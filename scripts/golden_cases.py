@@ -140,9 +140,13 @@ def _relative_path(value: str) -> bool:
     )
 
 
-def _test_identifier(value: str) -> bool:
-    path, separator, name = value.partition("::")
-    return bool(separator and _relative_path(path) and path.endswith(".py") and name.isidentifier())
+def _test_identifier(value: str, *, qualified: bool = False) -> bool:
+    path, separator, target = value.partition("::")
+    names = target.split("::") if qualified else [target]
+    return bool(
+        separator and _relative_path(path) and path.endswith(".py")
+        and all(name.isidentifier() for name in names)
+    )
 
 
 def _validate_workflow(case: str, name: str, workflow: JsonValue) -> None:
@@ -221,20 +225,36 @@ def load_case(case_root: Path) -> dict[str, JsonValue]:
     return document
 
 
+def _declared_test_nodes(body: list[ast.stmt], prefix: str) -> Iterator[str]:
+    """Read standard pytest function and class names without importing the test module."""
+    for member in body:
+        if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if member.name.startswith("test"):
+                yield f"{prefix}::{member.name}"
+        elif isinstance(member, ast.ClassDef) and member.name.startswith("Test"):
+            has_constructor = any(
+                isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and item.name in {"__init__", "__new__"}
+                for item in member.body
+            )
+            if not has_constructor:
+                yield from _declared_test_nodes(member.body, f"{prefix}::{member.name}")
+
+
 def _hidden_tests(hidden: Path) -> set[str]:
     tests: set[str] = set()
     for path in sorted((hidden / "tests").glob("*.py")):
+        if not (path.match("test_*.py") or path.match("*_test.py")):
+            continue
         try:
             source = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         except (SyntaxError, UnicodeError) as error:
             raise ValueError(f"invalid hidden test source: {path}") from error
         relative = path.relative_to(hidden).as_posix()
-        for member in source.body:
-            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name.startswith("test_"):
-                identifier = f"{relative}::{member.name}"
-                if identifier in tests:
-                    raise ValueError(f"duplicate hidden test definition: {identifier}")
-                tests.add(identifier)
+        for identifier in _declared_test_nodes(source.body, relative):
+            if identifier in tests:
+                raise ValueError(f"duplicate hidden test definition: {identifier}")
+            tests.add(identifier)
     return tests
 
 
@@ -262,7 +282,7 @@ def load_defects(case_root: Path) -> dict[str, JsonValue]:
         if not isinstance(severity, str) or severity not in _DEFECT_SEVERITIES:
             raise ValueError(f"{path}: invalid severity for {identifier}")
         tests = _strings(defect["detected_by"], "detected_by")
-        if not tests or not all(_test_identifier(test) for test in tests):
+        if not tests or not all(_test_identifier(test, qualified=True) for test in tests):
             raise ValueError(f"{path}: detected_by must contain test identifiers for {identifier}")
         coverage.update(tests)
 

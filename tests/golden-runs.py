@@ -340,7 +340,6 @@ class GoldenCaseTests(unittest.TestCase):
             self.assertNotEqual(tools.case_digest(case), case_before)
             self.assertEqual(tools.case_digest(case), tools.tree_digest(case))
 
-    @requires_pytest
     def test_suite_runs_other_checks_and_exits_three_without_pytest(self):
         tools = self.case_tools()
         isolated_suite = dedent("""\
@@ -368,8 +367,13 @@ class GoldenCaseTests(unittest.TestCase):
             sys.argv = sys.argv[1:]
             runpy.run_path(sys.argv[0], run_name="__main__")
         """)
+        checks = (
+            "GoldenCaseTests.test_catalog_matches_case_and_workflow_contracts",
+            "GoldenCaseTests.test_tree_digest_is_path_independent_and_skips_only_git_and_bytecode_directories",
+            "GoldenCaseTests.test_seed_open_tests_pass_before_any_workflow_edits",
+        )
         result = tools.run_command(
-            [sys.executable, "-I", "-S", "-c", isolated_suite, __file__, "-v"], cwd=ROOT,
+            [sys.executable, "-I", "-S", "-c", isolated_suite, __file__, "-v", *checks], cwd=ROOT,
         )
 
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
@@ -384,7 +388,6 @@ class GoldenCaseTests(unittest.TestCase):
         self.assertRegex(result.stderr, r"test_catalog_matches_case_and_workflow_contracts.* \.\.\. ok")
         self.assertRegex(result.stderr, r"test_tree_digest_is_path_independent.* \.\.\. ok")
         self.assertRegex(result.stderr, r"test_seed_open_tests_pass_before_any_workflow_edits.* \.\.\. skipped")
-
 
     def test_seed_context_is_ignored_in_a_symlink_preserving_copy(self) -> None:
         tools = self.case_tools()
