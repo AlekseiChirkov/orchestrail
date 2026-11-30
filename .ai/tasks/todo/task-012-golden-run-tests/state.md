@@ -478,11 +478,16 @@ T-03b | Interactive approval and run authorization | atomic-tests: green | atomi
   commits: c110dc087a454385203b19f7c12a9e19fbdad290 test(golden-runs): cover terminal approval and run authorization, 68bb1063853d3d8d1067d3a10d561d65bc89529c feat(golden-runs): require terminal approval before run authorization, 20cfe134f8f693f641588dec4e5b193dbd946939 test(golden-runs): reproduce approval output boundary failures, 9ac0b9c6ed667aec8ab70b6cbe384c29a6f8ac49 fix(golden-runs): preserve approval output integrity, 62058d830f18a08ba81c932b5e5be06d5a46fea7 fix(golden-runs): retain standalone reference building
   pr: #179 draft
 
-T-03c | Preflight and dry-run plan | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Preflight pinning and dry-run plan
+T-03c | Preflight and dry-run plan | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Verified approval predecessor and created the launch preflight branch; tests are next
   target_files: scripts/golden_runner.py, scripts/golden_manifest.py, scripts/golden-eval.py, the test double under tests/golden/, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #179 is the reviewed predecessor with matching remote and local tip. The resolver confirmed no explicit model override and unknown session-default identity. The upcoming preflight and dry runs use disposable source checkouts and version-only test doubles, with no actual model invocation.
+  branch: feat/golden-launch-preflight
+  base_branch: feat/golden-run-approval
+  base_commit: 28c804ce1a2cc8836729c6210df2bebdc7c07e9d
+  commits: none
+  pr: none
 
 [composite] T-04 | Runner execution | rollup: not-started | integration-validation: not-started
   children: T-04a, T-04b, T-04c, T-04d
