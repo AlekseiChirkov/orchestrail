@@ -13,8 +13,8 @@ from finalization_knowledge import integrity as knowledge_integrity
 from finalization_outputs import integrity as outputs_integrity
 
 
-IDENTITY_LEDGER = '.ai/tasks/completed/task-002-git-source-of-truth/state.md'
-PHASE_HANDOFF_SPEC = '.ai/specs/011-model-only-harnesses-and-rule-naming.md'
+IDENTITY_LEDGER_HEADING = '### Exact Identity' + ' Match Ledger'
+PHASE_HANDOFF_SLUG = 'model-only-harnesses-and-rule-naming'
 PHASE_HANDOFF = (
     '- Phase 2 names, content splits, final semantics records, finalization-journal relocation and '
     'integrated verification [source: specification phase boundary]. '
@@ -197,6 +197,8 @@ def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bo
         phases |= set(range(1, int(count) + 1))
     completed_phases: set[int] = set()
     original_spec = Path(journal['spec_original'])
+    handoff_spec = (original_spec.parent == root / '.ai/specs' and original_spec.suffix == '.md'
+                    and re.fullmatch(r'[0-9]+-' + PHASE_HANDOFF_SLUG, original_spec.stem) is not None)
     for parent in (root / '.ai/tasks/todo', root / '.ai/tasks/completed'):
         for state_path in sorted(parent.glob('*/state.md')):
             safe_path(state_path, root)
@@ -224,7 +226,7 @@ def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bo
             if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', text(state_path.parent / 'plan.md') if (state_path.parent / 'plan.md').exists() else '', re.M):
                 return False, 'unfinished-scope'
             preserved_handoff = (
-                original_spec == root / PHASE_HANDOFF_SPEC and phase_entries == [1, 2]
+                handoff_spec and phase_entries == [1, 2]
                 and state_path.parent == root / '.ai/tasks/completed' / ('task-' + original_spec.stem + '-p1')
                 and active == '1' and field(state, 'spec_phase_count', top=True) == '2'
                 and task in {root / '.ai/tasks' / directory / ('task-' + original_spec.stem + '-p2')
@@ -252,10 +254,18 @@ def section_nonempty(value: str, heading: str) -> bool:
     return body not in {'', 'none', '(none)', '- none', '- (none)'}
 
 
+def identity_ledger_path(root: Path) -> str | None:
+    directory = safe_path(root / '.ai/tasks/completed', root)
+    heading = IDENTITY_LEDGER_HEADING.encode()
+    matches = [path.relative_to(root).as_posix() for path in sorted(directory.glob('*/state.md'))
+               if heading in safe_path(path, root).read_bytes().splitlines()]
+    require(len(matches) <= 1, 'identity-ledger-invalid', 'Several completed tasks contain the identity ledger')
+    return matches[0] if matches else None
+
+
 def relocate_identity_ledger(content: str, source: str, destination: str) -> str:
-    title = '### Exact Identity' + ' Match Ledger'
     lines = content.splitlines(keepends=True)
-    headings = [index for index, line in enumerate(lines) if line.rstrip('\r\n') == title]
+    headings = [index for index, line in enumerate(lines) if line.rstrip('\r\n') == IDENTITY_LEDGER_HEADING]
     require(len(headings) == 1, 'identity-ledger-invalid', 'Expected one exact identity ledger heading')
     start = headings[0] + 1
     stop = next((index for index in range(start, len(lines)) if lines[index].startswith('### ')), len(lines))
@@ -286,12 +296,13 @@ def pointer_plans(root: Path, journal: dict, task_destination: Path, spec_destin
     original_spec = Path(journal['spec_original'])
     indexes = ('.ai/memory/state.md', '.ai/memory/architecture.md', '.ai/specs/README.md',
                '.ai/specs/00-remaining-scope-index.md', '.ai/README.md')
-    for relative in (*indexes, IDENTITY_LEDGER) if move_spec else indexes:
+    ledger = identity_ledger_path(root) if move_spec else None
+    for relative in (*indexes, ledger) if ledger else indexes:
         path = safe_path(root / relative, root)
         if not path.exists():
             continue
         before = path.read_bytes()
-        if relative == IDENTITY_LEDGER:
+        if relative == ledger:
             after = relocate_identity_ledger(before.decode(), original_spec.relative_to(root).as_posix(),
                                              spec_destination.relative_to(root).as_posix()).encode()
         else:

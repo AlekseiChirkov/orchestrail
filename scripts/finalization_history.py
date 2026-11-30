@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 import re
 
-from finalization_archive import integrity, journal_files, relocated_document, section_nonempty, validate_journal_document
+from finalization_archive import integrity, journal_files, relocated_document, spec_eligible, validate_journal_document
 from finalization_evidence import commit, git, git_blob
 from finalization_recovery import check_verified
 from finalization_relocation import JOURNAL_LIMIT, json_object, read_regular, spec_blob
@@ -65,9 +65,9 @@ def successor_snapshot(root: Path, active: Path, archived: Path, live: Path, cur
     completed = root / '.ai/tasks/completed' / successor
     if live == active:
         require(task.is_dir() and not safe_path(completed, root).exists(), INVALID, 'Expected one active final-phase task')
-        state = phase_state(root, task, active, phases, phases, archived=False)
-        require(not any(section_nonempty(state, title) for title in ('## Deferred', '## Outstanding Scope')),
-                INVALID, 'The final phase still records unfinished scope')
+        phase_state(root, task, active, phases, phases, archived=False)
+        eligible, reason = spec_eligible(root, task, active, {'spec_original': str(active)})
+        require(eligible, INVALID, f'The final phase does not establish complete specification scope: {reason}')
         head = commit(root, 'HEAD')
         require(Path(git(root, 'rev-parse', '--show-toplevel')) == root and head is not None
                 and git_blob(root, spec_blob(root, head, active.relative_to(root).as_posix())) == current
