@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Observe a live test attempt and replay disposable reference evidence on request."""
 
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,13 @@ def git(*arguments: str) -> str:
     ).stdout
 
 
+def git_identity() -> list[str]:
+    fields = git("log", "-1", "--format=%s%n%an <%ae>%n%aI%n%cn <%ce>%n%cI").splitlines()
+    for index in (2, 4):
+        fields[index] = datetime.fromisoformat(fields[index]).isoformat()
+    return fields
+
+
 def observe(settings: dict, argv: list[str]) -> dict:
     sys.path.insert(0, settings["source_scripts"])
     from golden_cases import tree_digest
@@ -39,7 +47,7 @@ def observe(settings: dict, argv: list[str]) -> dict:
         "reservation": [entry["event"] for entry in read_lines(Path(settings["ledger"]))],
         "seed_commit": git("rev-parse", "HEAD").strip(),
         "seed_digest": tree_digest(workspace),
-        "git_identity": git("log", "-1", "--format=%s%n%an <%ae>%n%aI%n%cn <%ce>%n%cI").splitlines(),
+        "git_identity": git_identity(),
         "remotes": git("remote").splitlines(),
         "refs": git("for-each-ref", "--format=%(refname)").splitlines(),
         "helper_marker": (helper / "source.txt").read_text(encoding="utf-8"),

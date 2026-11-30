@@ -5867,12 +5867,11 @@ class GoldenManifestTests(unittest.TestCase):
             "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid",
             "-c", "core.hooksPath=" + os.devnull, "commit", "-m", "Commit live attempt fixtures",
         )
-        fixture = self.bin / "attempt-fixture.py"
-        shutil.copy2(ROOT / "tests" / "golden" / "doubles" / fixture.name, fixture)
+        fixture = ROOT / "tests" / "golden" / "doubles" / "attempt-fixture.py"
+        _, body = fixture.read_bytes().split(b"\n", 1)
         claude = self.bin / "claude"
-        claude.write_text(
-            f'#!/bin/sh\nexec {shlex.join([sys.executable, "-I", "-B", str(fixture)])} "$@"\n', encoding="utf-8",
-        )
+        shebang = f"#!/usr/bin/env -S {shlex.quote(sys.executable)} -IB\n"
+        claude.write_bytes(os.fsencode(shebang) + body)
         claude.chmod(0o700)
 
     def live_manifest(self) -> dict[str, Any]:
@@ -5886,7 +5885,8 @@ class GoldenManifestTests(unittest.TestCase):
         return document
 
     def authorize_live(self, document: dict[str, Any]) -> Path:
-        self.write_preflight_approval(self.preflight_pins(document))
+        document.update(self.preflight_pins(document))
+        self.write_preflight_approval(document)
         return self.experiment_path(document)
 
     def set_live_script(self, directory: Path, **settings: Any) -> None:
