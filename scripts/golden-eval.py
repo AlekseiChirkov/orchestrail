@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and inspect offline golden-run references."""
+"""Build and inspect golden-run references and authorize experiment runs."""
 
 from __future__ import annotations
 
@@ -59,6 +59,19 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     manifest = commands.add_parser("validate-manifest", help="Validate a golden experiment manifest")
     manifest.add_argument("--manifest", type=Path, required=True)
     manifest.add_argument("--print-current", action="store_true")
+    approve = commands.add_parser("approve", help="Approve a golden experiment configuration from a terminal")
+    approve.add_argument("--manifest", type=Path, required=True)
+    approve.add_argument("--approved-by", required=True)
+    approve.add_argument("--out", type=Path, required=True)
+    run = commands.add_parser("run", help="Run a golden experiment with an approved manifest")
+    run.add_argument("--manifest", type=Path)
+    run.add_argument("--case")
+    run.add_argument("--workflow")
+    run.add_argument("--artifact-root", type=Path)
+    run.add_argument("--update", action="store_true")
+    run.add_argument("--dry-run", action="store_true")
+    run.add_argument("--resume", type=Path)
+    run.add_argument("--retry-incomplete", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -259,6 +272,41 @@ def _validate_manifest(args: argparse.Namespace) -> tuple[int, dict[str, JsonVal
     return SUCCESS, result
 
 
+def _confirm_approval(digest: str) -> None:
+    from golden_manifest import AuthorizationError
+
+    print(f"Configuration SHA-256 {digest}", file=sys.stderr)
+    print("Type the first 12 hexadecimal characters to approve.", file=sys.stderr, flush=True)
+    try:
+        reply = sys.stdin.readline(14)
+    except (OSError, UnicodeError) as error:
+        raise AuthorizationError("approval-refused", "the terminal confirmation could not be read") from error
+    if reply.removesuffix("\n") != digest[:12]:
+        raise AuthorizationError("approval-refused", "the confirmation does not match the configuration hash")
+
+
+def _approve(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_manifest import AuthorizationError, approve_manifest
+
+    if not (sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty()):
+        raise AuthorizationError("approval-refused", "approval requires a terminal on standard input and output")
+    try:
+        return SUCCESS, approve_manifest(args.manifest, args.out, args.approved_by, _confirm_approval, source=SOURCE)
+    except KeyboardInterrupt as error:
+        raise AuthorizationError("approval-refused", "approval was interrupted") from error
+
+
+def _run(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_manifest import authorize_run
+
+    validation = authorize_run(args.manifest, source=SOURCE)
+    print("The manifest is authorized. The experiment runner is unavailable.", file=sys.stderr)
+    return ENVIRONMENT_UNAVAILABLE, {
+        "schema_version": 1, "experiment_id": validation.document["experiment_id"],
+        "authorized": True, "launched": False, "reason": "runner-unavailable",
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 11):
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "python-unavailable", "Python 3.11 or newer is required")
@@ -268,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         CASE_CATALOG_PATH, CaseInputError, EnvironmentUnavailable, WorkspaceLocationError,
         build_reference, canonical_json,
     )
+    from golden_manifest import AuthorizationError
 
     try:
         try:
@@ -281,6 +330,10 @@ def main(argv: list[str] | None = None) -> int:
             code, result = _accept(args)
         elif args.command == "validate-manifest":
             code, result = _validate_manifest(args)
+        elif args.command == "approve":
+            code, result = _approve(args)
+        elif args.command == "run":
+            code, result = _run(args)
         else:
             case = Path(args.case)
             if "/" not in args.case:
@@ -291,6 +344,8 @@ def main(argv: list[str] | None = None) -> int:
                 code, result = _check(case, args)
             else:
                 code, result = SUCCESS, build_reference(SOURCE, case, args.workflow, args.out, args.date_base)
+    except AuthorizationError as error:
+        return _diagnostic(NOT_AUTHORIZED, error.reason, str(error))
     except CaseInputError as error:
         return _diagnostic(INVALID_INPUT, error.reason, str(error))
     except WorkspaceLocationError as error:
@@ -302,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as error:
         reason = {
             "check": "check-incomplete", "accept-expected": "acceptance-incomplete",
-            "build-reference": "reference-incomplete",
+            "build-reference": "reference-incomplete", "approve": "approval-incomplete", "run": "run-incomplete",
         }[args.command]
         return _diagnostic(INCOMPLETE, reason, str(error))
 
