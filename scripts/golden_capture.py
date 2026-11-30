@@ -14,7 +14,7 @@ from pathlib import Path
 
 from golden_cases import (
     CONTEXT_DIRECTORY, CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
-    _git, _project_files, _tree_files, canonical_json, seed_digest, tree_digest,
+    _git, _project_files, _tree_files, _versioned_document, canonical_json, seed_digest, tree_digest,
 )
 
 
@@ -166,7 +166,7 @@ def private_test_workspace(parent: Path, *, prefix: str) -> Iterator[tuple[Path,
         temporary = root / "tmp"
         home.mkdir()
         temporary.mkdir()
-        env.update(HOME=str(home), TMPDIR=str(temporary), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+        env.update(HOME=str(home), TMPDIR=str(temporary))
         yield root / "workspace", env
 
 
@@ -175,6 +175,7 @@ def _run_open_tests(capture: Path, argv: list[str], *, pytest_available: bool) -
                                     "stdout": None, "stderr": None, "status": "skipped"}
     if pytest_available:
         with private_test_workspace(capture.parent, prefix=".open-tests-") as (workspace, env):
+            env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
             _copy_tree(capture / "workspace", workspace)
             with ((capture / "open-tests.stdout").open("wb") as stdout,
                   (capture / "open-tests.stderr").open("wb") as stderr):
@@ -191,6 +192,18 @@ def _run_open_tests(capture: Path, argv: list[str], *, pytest_available: bool) -
     else:
         command["reason"] = "pytest-unavailable"
     (capture / "commands.json").write_bytes(canonical_json({"schema_version": 1, "open_tests": command}))
+
+
+def record_test_command(capture: Path, name: str, command: dict[str, JsonValue]) -> None:
+    """Publish a completed subprocess record alongside the existing capture evidence."""
+    with reading("capture/commands.json"):
+        path = capture / "commands.json"
+        document = _versioned_document(path)
+        document[name] = command
+        with tempfile.TemporaryDirectory(prefix=".commands-", dir=capture) as temporary:
+            pending = Path(temporary) / path.name
+            pending.write_bytes(canonical_json(document))
+            pending.replace(path)
 
 
 def capture_workspace(
