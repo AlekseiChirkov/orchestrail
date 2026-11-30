@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import shutil
 import subprocess
@@ -10,13 +11,22 @@ import tempfile
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from golden_cases import (
-    CONTEXT_DIRECTORY, CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
-    _git, _project_files, _tree_files, _versioned_document, canonical_json, seed_digest, tree_digest,
+    CASE_CATALOG_PATH, CONTEXT_DIRECTORY, PYTEST_PROVISIONING, CaseInputError, EnvironmentUnavailable,
+    JsonValue, WorkspaceLocationError, _git, _project_files, _tree_files, _versioned_document,
+    canonical_json, load_case, seed_digest, tree_digest,
 )
 
+
+if TYPE_CHECKING:
+    from golden_normalize import AttemptCandidate
+
+
+WORKSPACE_STAGES = ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")
 
 _TEST_ENV_NAMES = {"LANG", "LOGNAME", "SHELL", "TERM", "USER"}
 
@@ -208,11 +218,12 @@ def record_test_command(capture: Path, name: str, command: dict[str, JsonValue])
 
 def capture_workspace(
     capture: Path, workspace: Path, run_log: Path | None, case_root: Path,
-    test_command: list[str], *, pytest_available: bool,
+    test_command: list[str], *, pytest_available: bool, live_seed_digest: str | None = None,
 ) -> None:
     """Write the immutable workspace, Git, run-log and open-test evidence."""
     with reading("capture directory"):
-        capture.mkdir()
+        if live_seed_digest is None:
+            capture.mkdir()
     errors: list[JsonValue] = []
     metadata: dict[str, JsonValue] = {"schema_version": 1, "tree_digest": None, "seed_digest": None,
                                      "errors": errors}
@@ -226,7 +237,10 @@ def capture_workspace(
             git = _git_snapshot(snapshot)
             (capture / "git.json").write_bytes(canonical_json(git))
         with reading("seed comparison"):
-            metadata["seed_digest"] = seed_digest(case_root)
+            expected_seed = seed_digest(case_root)
+            metadata["seed_digest"] = expected_seed if live_seed_digest is None else live_seed_digest
+            if live_seed_digest is not None and live_seed_digest != expected_seed:
+                raise ValueError("the workspace seed digest differs from the case project")
             _verify_seed(snapshot, str(git["seed_commit"]), case_root / "project")
         with reading("run-log"):
             if run_log is None or not run_log.exists():
@@ -241,3 +255,182 @@ def capture_workspace(
     finally:
         with reading("capture.json"):
             (capture / "capture.json").write_bytes(canonical_json(metadata))
+
+
+@dataclass(frozen=True)
+class WorkspaceEvaluation:
+    source: Path
+    case_root: Path
+    workflow: str
+    workspace: Path
+    run_log: Path | None
+    out: Path | None
+    update: bool = False
+    live_seed_digest: str | None = None
+    attempt_candidate: AttemptCandidate | None = None
+
+
+def initial_steps() -> dict[str, JsonValue]:
+    return {stage: {"status": "not-run", "reason": None} for stage in WORKSPACE_STAGES}
+
+
+def _offline_output(args: WorkspaceEvaluation) -> Path:
+    inputs = [args.source / CASE_CATALOG_PATH, args.source / "tests" / "expected",
+              args.source / "output" / "golden" / "candidates",
+              *evaluator_git_paths(args.source), args.case_root, args.workspace]
+    if args.run_log is not None:
+        inputs.append(args.run_log)
+    return output_directory(args.out, inputs)
+
+
+def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonValue]]:
+    """Capture and evaluate either an offline workspace or the workspace of a live attempt."""
+    from golden_hidden import evaluate_hidden_checks, prepare_hidden_checks
+    from golden_normalize import _path_normalizer, _physical_absolute, compare_projection, write_projection
+    from golden_semantics import (
+        derive_check_outcome, evaluate_assertions, extract_facts, unavailable_assertions, write_assertions,
+    )
+
+    case_root = args.case_root
+    case = load_case(case_root)
+    workflows = cast(dict[str, dict[str, JsonValue]], case["workflows"])
+    if args.workflow not in workflows:
+        raise CaseInputError("unknown-workflow", f"case {case_root.name} has no workflow {args.workflow!r}")
+    workflow = workflows[args.workflow]
+
+    steps = initial_steps()
+    record: dict[str, JsonValue] = {"schema_version": 1, "case": case_root.name, "workflow": args.workflow,
+                                   "out": str(args.out) if args.out is not None else None, "steps": steps,
+                                   "workflow_claimed_success": None, "golden": {
+                                       "status": "not-run", "expected_sha256": None, "projection_sha256": None,
+                                   }}
+
+    def mark_error(stage: str, error: SourceError) -> None:
+        steps[stage] = {"status": "error", "source": error.source, "reason": error.reason}
+        print(error, file=sys.stderr)
+
+    stage = "capture"
+    pytest_available = True
+    out: Path | None = None
+    evidence = None
+    extraction = None
+    try:
+        out = args.out if args.live_seed_digest is not None else _offline_output(args)
+        assert out is not None
+        record["out"] = str(out)
+        try:
+            importlib.import_module("pytest")
+        except ImportError:
+            pytest_available = False
+            print(f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}", file=sys.stderr)
+
+        capture_workspace(out / "capture", args.workspace, args.run_log, case_root,
+                          cast(list[str], case["test_command"]), pytest_available=pytest_available,
+                          live_seed_digest=args.live_seed_digest)
+        steps[stage] = {"status": "passed", "reason": None}
+        stage = "extract"
+        extraction = extract_facts(
+            out, case_root, cast(list[str], case["test_globs"]),
+            workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
+            expect_flow=cast(str, workflow["expect_flow"]),
+        )
+        if extraction.first_error is None:
+            steps[stage] = {"status": "passed", "reason": None}
+        else:
+            mark_error(stage, extraction.first_error)
+    except SourceError as error:
+        mark_error(stage, error)
+        evidence = unavailable_assertions(case, workflow, error)
+
+    prepared_hidden = None
+    preparation_error = None
+    if out is not None and extraction is not None and extraction.first_error is None:
+        try:
+            prepared_hidden = prepare_hidden_checks(out, case_root, pytest_available=pytest_available)
+        except SourceError as error:
+            preparation_error = error
+    if out is not None and extraction is not None:
+        try:
+            evidence = evaluate_assertions(
+                out, case_root, case, workflow, pytest_available=pytest_available,
+                normalize_path=_path_normalizer(args.workspace.absolute(), _physical_absolute),
+                extraction=extraction,
+                seed_replay=dict(prepared_hidden.seed_replay) if prepared_hidden is not None else {},
+            )
+        except SourceError as error:
+            mark_error("assert", error)
+            evidence = unavailable_assertions(case, workflow, error)
+
+    assertion_statuses: dict[str, JsonValue] = {}
+    if out is not None and evidence is not None:
+        phases_status = evidence["SA-02"]["status"]
+        if phases_status in {"passed", "failed"}:
+            record["workflow_claimed_success"] = phases_status == "passed"
+        try:
+            assertion_statuses = write_assertions(out, evidence)
+            record["assertions"] = assertion_statuses
+            first_error = next((value for value in evidence.values() if value["status"] == "error"), None)
+            if first_error is not None:
+                steps["assert"] = {key: first_error[key] for key in ("status", "reason", "source")
+                                   if key in first_error}
+            elif "failed" in assertion_statuses.values():
+                steps["assert"] = {"status": "failed", "reason": None}
+            elif "skipped" in assertion_statuses.values():
+                steps["assert"] = {"status": "skipped", "reason": "pytest-unavailable"}
+            else:
+                steps["assert"] = {"status": "passed", "reason": None}
+        except SourceError as error:
+            mark_error("assert", error)
+
+    hidden: dict[str, JsonValue] = {}
+    if preparation_error is not None:
+        mark_error("evaluate", preparation_error)
+    elif out is not None and prepared_hidden is not None and assertion_statuses:
+        try:
+            evaluation, error = evaluate_hidden_checks(out, case_root, prepared_hidden,
+                                                       pytest_available=pytest_available)
+            record.update(evaluation)
+            hidden = cast(dict[str, JsonValue], evaluation["hidden"])
+            if error is not None:
+                raise error
+            if pytest_available:
+                steps["evaluate"] = {"status": "failed" if "failed" in hidden.values() else "passed",
+                                     "reason": None}
+            else:
+                steps["evaluate"] = {"status": "skipped", "reason": "pytest-unavailable"}
+        except SourceError as error:
+            mark_error("evaluate", error)
+
+    if out is not None and cast(dict[str, JsonValue], steps["evaluate"])["status"] in {"passed", "failed", "skipped"}:
+        if not pytest_available:
+            steps["normalize"] = {"status": "skipped", "reason": "pytest-unavailable"}
+        else:
+            try:
+                write_projection(out, case=case_root.name, workflow=args.workflow, workspace=args.workspace)
+                steps["normalize"] = {"status": "passed", "reason": None}
+            except SourceError as error:
+                mark_error("normalize", error)
+
+    outcome = derive_check_outcome(steps, assertion_statuses, hidden)
+    record["outcome"] = outcome
+    if out is not None and cast(dict[str, JsonValue], steps["normalize"])["status"] == "passed":
+        try:
+            comparison, golden, candidate = compare_projection(
+                args.source, out, case_root, args.workflow, workspace=args.workspace,
+                run_log=args.run_log, steps=steps, update=args.update, attempt=args.attempt_candidate,
+            )
+            steps["compare"] = comparison
+            record["golden"] = golden
+            if candidate is not None:
+                record["candidate"] = str(candidate)
+        except SourceError as error:
+            mark_error("compare", error)
+            cast(dict[str, JsonValue], record["golden"])["status"] = "error"
+    comparison_status = cast(dict[str, JsonValue], steps["compare"])["status"]
+    if not pytest_available:
+        return 3, record
+    if outcome == "technically-incomplete" or comparison_status == "error":
+        return 8, record
+    if outcome == "independently-accepted" and comparison_status == "passed":
+        return 0, record
+    return 1, record

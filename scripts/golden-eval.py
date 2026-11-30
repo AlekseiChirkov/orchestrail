@@ -4,11 +4,10 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from golden_cases import JsonValue
@@ -82,160 +81,12 @@ def _diagnostic(code: int, reason: str, message: str) -> int:
 
 
 def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
-    from golden_capture import SourceError, capture_workspace, evaluator_git_paths, output_directory
-    from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, PYTEST_PROVISIONING, load_case
-    from golden_hidden import evaluate_hidden_checks, prepare_hidden_checks
-    from golden_normalize import _path_normalizer, _physical_absolute, compare_projection, write_projection
-    from golden_semantics import (
-        derive_check_outcome, evaluate_assertions, extract_facts, unavailable_assertions, write_assertions,
-    )
+    from golden_capture import WorkspaceEvaluation, evaluate_workspace
 
-    case = load_case(case_root)
-    workflows = cast(dict[str, dict[str, JsonValue]], case["workflows"])
-    if args.workflow not in workflows:
-        raise CaseInputError("unknown-workflow", f"case {case_root.name} has no workflow {args.workflow!r}")
-    workflow = workflows[args.workflow]
-
-    stages = ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")
-    steps: dict[str, JsonValue] = {stage: {"status": "not-run", "reason": None} for stage in stages}
-    record: dict[str, JsonValue] = {"schema_version": 1, "case": case_root.name, "workflow": args.workflow,
-                                   "out": str(args.out) if args.out is not None else None, "steps": steps,
-                                   "workflow_claimed_success": None, "golden": {
-                                       "status": "not-run", "expected_sha256": None, "projection_sha256": None,
-                                   }}
-
-    def mark_error(stage: str, error: SourceError) -> None:
-        steps[stage] = {"status": "error", "source": error.source, "reason": error.reason}
-        print(error, file=sys.stderr)
-
-    inputs = [SOURCE / CASE_CATALOG_PATH, SOURCE / "tests" / "expected",
-              SOURCE / "output" / "golden" / "candidates",
-              *evaluator_git_paths(SOURCE), case_root, args.workspace]
-    if args.run_log is not None:
-        inputs.append(args.run_log)
-    stage = "capture"
-    pytest_available = True
-    out: Path | None = None
-    evidence = None
-    extraction = None
-    try:
-        out = output_directory(args.out, inputs)
-        record["out"] = str(out)
-        try:
-            importlib.import_module("pytest")
-        except ImportError:
-            pytest_available = False
-            print(f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}", file=sys.stderr)
-
-        capture_workspace(out / "capture", args.workspace, args.run_log, case_root,
-                          cast(list[str], case["test_command"]), pytest_available=pytest_available)
-        steps[stage] = {"status": "passed", "reason": None}
-        stage = "extract"
-        extraction = extract_facts(
-            out, case_root, cast(list[str], case["test_globs"]),
-            workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
-            expect_flow=cast(str, workflow["expect_flow"]),
-        )
-        if extraction.first_error is None:
-            steps[stage] = {"status": "passed", "reason": None}
-        else:
-            mark_error(stage, extraction.first_error)
-    except SourceError as error:
-        mark_error(stage, error)
-        evidence = unavailable_assertions(case, workflow, error)
-
-    prepared_hidden = None
-    preparation_error = None
-    if out is not None and extraction is not None and extraction.first_error is None:
-        try:
-            prepared_hidden = prepare_hidden_checks(out, case_root, pytest_available=pytest_available)
-        except SourceError as error:
-            preparation_error = error
-    if out is not None and extraction is not None:
-        try:
-            evidence = evaluate_assertions(
-                out, case_root, case, workflow, pytest_available=pytest_available,
-                normalize_path=_path_normalizer(args.workspace.absolute(), _physical_absolute),
-                extraction=extraction,
-                seed_replay=dict(prepared_hidden.seed_replay) if prepared_hidden is not None else {},
-            )
-        except SourceError as error:
-            mark_error("assert", error)
-            evidence = unavailable_assertions(case, workflow, error)
-
-    assertion_statuses: dict[str, JsonValue] = {}
-    if out is not None and evidence is not None:
-        phases_status = evidence["SA-02"]["status"]
-        if phases_status in {"passed", "failed"}:
-            record["workflow_claimed_success"] = phases_status == "passed"
-        try:
-            assertion_statuses = write_assertions(out, evidence)
-            record["assertions"] = assertion_statuses
-            first_error = next((value for value in evidence.values() if value["status"] == "error"), None)
-            if first_error is not None:
-                steps["assert"] = {key: first_error[key] for key in ("status", "reason", "source")
-                                   if key in first_error}
-            elif "failed" in assertion_statuses.values():
-                steps["assert"] = {"status": "failed", "reason": None}
-            elif "skipped" in assertion_statuses.values():
-                steps["assert"] = {"status": "skipped", "reason": "pytest-unavailable"}
-            else:
-                steps["assert"] = {"status": "passed", "reason": None}
-        except SourceError as error:
-            mark_error("assert", error)
-
-    hidden: dict[str, JsonValue] = {}
-    if preparation_error is not None:
-        mark_error("evaluate", preparation_error)
-    elif out is not None and prepared_hidden is not None and assertion_statuses:
-        try:
-            evaluation, error = evaluate_hidden_checks(out, case_root, prepared_hidden,
-                                                       pytest_available=pytest_available)
-            record.update(evaluation)
-            hidden = cast(dict[str, JsonValue], evaluation["hidden"])
-            if error is not None:
-                raise error
-            if pytest_available:
-                steps["evaluate"] = {"status": "failed" if "failed" in hidden.values() else "passed",
-                                     "reason": None}
-            else:
-                steps["evaluate"] = {"status": "skipped", "reason": "pytest-unavailable"}
-        except SourceError as error:
-            mark_error("evaluate", error)
-
-    if out is not None and cast(dict[str, JsonValue], steps["evaluate"])["status"] in {"passed", "failed", "skipped"}:
-        if not pytest_available:
-            steps["normalize"] = {"status": "skipped", "reason": "pytest-unavailable"}
-        else:
-            try:
-                write_projection(out, case=case_root.name, workflow=args.workflow, workspace=args.workspace)
-                steps["normalize"] = {"status": "passed", "reason": None}
-            except SourceError as error:
-                mark_error("normalize", error)
-
-    outcome = derive_check_outcome(steps, assertion_statuses, hidden)
-    record["outcome"] = outcome
-    if out is not None and cast(dict[str, JsonValue], steps["normalize"])["status"] == "passed":
-        try:
-            comparison, golden, candidate = compare_projection(
-                SOURCE, out, case_root, args.workflow, workspace=args.workspace,
-                run_log=args.run_log, steps=steps, update=args.update,
-            )
-            steps["compare"] = comparison
-            record["golden"] = golden
-            if candidate is not None:
-                record["candidate"] = str(candidate)
-        except SourceError as error:
-            mark_error("compare", error)
-            cast(dict[str, JsonValue], record["golden"])["status"] = "error"
-    comparison_status = cast(dict[str, JsonValue], steps["compare"])["status"]
-    if not pytest_available:
-        return ENVIRONMENT_UNAVAILABLE, record
-    if outcome == "technically-incomplete" or comparison_status == "error":
-        return INCOMPLETE, record
-    if outcome == "independently-accepted" and comparison_status == "passed":
-        return SUCCESS, record
-    return CHECK_FAILED, record
+    return evaluate_workspace(WorkspaceEvaluation(
+        source=SOURCE, case_root=case_root, workflow=args.workflow, workspace=args.workspace,
+        run_log=args.run_log, out=args.out, update=args.update,
+    ))
 
 
 def _accept(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
@@ -297,28 +148,30 @@ def _run(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_manifest import authorize_run
 
     authorization = authorize_run(args.manifest, source=SOURCE)
-    from golden_runner import ExperimentBusy, PreflightError, prepare_run
+    from golden_runner import ExperimentBusy, PreflightError, execute_run, prepare_run
 
+    result: dict[str, JsonValue] = {
+        "schema_version": 1, "experiment_id": authorization.manifest.document["experiment_id"],
+        "authorized": True, "launched": False,
+    }
     try:
-        planned = prepare_run(
+        with prepare_run(
             authorization, source=SOURCE, manifest=args.manifest, artifact_root=args.artifact_root,
             case=args.case, workflow=args.workflow, write_experiment=not args.dry_run and args.resume is None,
-        )
+        ) as planned:
+            if args.dry_run:
+                return SUCCESS, {**result, "preflight": planned.preflight, "plan": planned.plan}
+            if args.resume is not None:
+                print("Experiment resume is unavailable.", file=sys.stderr)
+                return ENVIRONMENT_UNAVAILABLE, {**result, "reason": "runner-unavailable"}
+            code, launched = execute_run(planned, update=args.update)
+            return code, {**result, "launched": launched}
     except ExperimentBusy as error:
         print(error, file=sys.stderr)
         return EXPERIMENT_BUSY, {"schema_version": 1, "reason": "busy"}
     except PreflightError as error:
         print(error, file=sys.stderr)
         return PREFLIGHT_FAILED, {"schema_version": 1, "reason": error.reason}
-    result: dict[str, JsonValue] = {
-        "schema_version": 1, "experiment_id": authorization.manifest.document["experiment_id"],
-        "authorized": True, "launched": False,
-    }
-    if args.dry_run:
-        return SUCCESS, {**result, **planned}
-
-    print("The manifest is authorized. The experiment runner is unavailable.", file=sys.stderr)
-    return ENVIRONMENT_UNAVAILABLE, {**result, "reason": "runner-unavailable"}
 
 
 def main(argv: list[str] | None = None) -> int:
