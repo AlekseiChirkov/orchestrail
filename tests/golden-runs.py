@@ -3067,6 +3067,291 @@ class GoldenReferenceTests(unittest.TestCase):
                 self.assert_semantic_status(checks, "SA-06", expected)
 
 
+    def isolated_expectation_evaluator(self):
+        # Keep all candidate and expectation writes out of the checkout.
+        source = self.temporary / "evaluator"
+        scripts = source / "scripts"
+        scripts.mkdir(parents=True)
+        for script in (ROOT / "scripts").glob("golden*.py"):
+            shutil.copy2(script, scripts / script.name)
+        catalog = source / "tests" / "golden" / "cases"
+        catalog.parent.mkdir(parents=True)
+        catalog.symlink_to(CASES, target_is_directory=True)
+        git_dir = self.git(ROOT, "rev-parse", "--absolute-git-dir").strip()
+        (source / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+        self.dispatcher = scripts / self.dispatcher.name
+        return source
+
+    def expectation_file_hashes(self, expected):
+        return {
+            path.relative_to(expected).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in expected.rglob("*") if path.is_file()
+        }
+
+    def seed_disposable_expectation(self, source, case, workflow, projection):
+        from datetime import datetime, timezone
+
+        pair = source / "tests" / "expected" / case / workflow
+        pair.mkdir(parents=True)
+        review = {
+            "schema_version": 1, "normalization_version": 1,
+            "projection_sha256": hashlib.sha256(projection).hexdigest(),
+            "source_revision": self.git(ROOT, "rev-parse", "HEAD").strip(),
+            "origin": "synthetic-reference", "reason": "Seed the disposable fixture",
+            "reviewed_by": "Fixture Reviewer",
+            "reviewed_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        }
+        (pair / "projection.json").write_bytes(projection)
+        (pair / "review.json").write_bytes(self.tools.canonical_json(review))
+
+    def assert_comparison_failure(self, result, reason, outcome):
+        record = self.machine_output(result, result.returncode)
+        self.assertEqual(record["steps"]["normalize"]["status"], "passed", record)
+        self.assertEqual(record["outcome"], outcome, record)
+        self.assertEqual(record["steps"]["compare"], {"status": "failed", "reason": reason})
+        self.assertEqual(result.returncode, 1, record)
+        return record
+
+    @requires_pytest
+    def test_reference_checks_match_reviewed_expectations_without_an_adapter(self):
+        import os
+        from unittest.mock import patch
+
+        executable = self.temporary / "bin" / "claude"
+        executable.parent.mkdir()
+        shutil.copy2(ROOT / "tests" / "golden" / "doubles" / "claude", executable)
+        ledger = executable.with_name("calls.jsonl")
+        ledger.touch()
+        path = os.pathsep.join((str(executable.parent), os.environ["PATH"]))
+
+        with patch.dict(os.environ, {"PATH": path}):
+            self.assertEqual(shutil.which("claude"), str(executable))
+            for case, workflows in WORKFLOWS.items():
+                for workflow in workflows:
+                    with self.subTest(case=case, workflow=workflow):
+                        workspace, log, _ = self.build(case, workflow)
+
+                        result = self.run_check(case, workflow, workspace, log=log,
+                                                out=self.temporary / f"compared-{case}-{workflow}")
+
+                        record = self.machine_output(result, result.returncode)
+                        self.assertEqual(record["outcome"], "independently-accepted")
+                        self.assertEqual(record["steps"]["compare"], {"status": "passed", "reason": None})
+                        self.assertEqual(result.returncode, 0, record)
+        self.assertEqual(ledger.read_bytes(), b"")
+
+    @requires_pytest
+    def test_check_missing_expectation_fails_only_comparison_and_writes_diff(self):
+        case, workflow = "flat", "spec-run"
+        workspace, log, _ = self.build(case, workflow)
+        source = self.isolated_expectation_evaluator()
+        expected = source / "tests" / "expected"
+        out = self.temporary / "missing-expectation"
+
+        result = self.run_check(case, workflow, workspace, out=out, log=log)
+
+        self.assert_comparison_failure(result, "missing-expected", "independently-accepted")
+        projection = self.tools.read_json(out / "projection.json")
+        indented = json.dumps(projection, sort_keys=True, ensure_ascii=False, indent=2)
+        diff = (out / "compare" / "diff.txt").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(diff[0].startswith("--- "))
+        self.assertTrue(diff[1].startswith("+++ "))
+        self.assertTrue(diff[2].startswith("@@ "))
+        self.assertIn("-{}", diff[3:])
+        self.assertEqual([line[1:] for line in diff[3:] if line.startswith("+")], indented.splitlines())
+        self.assertFalse(expected.exists())
+
+    @requires_pytest
+    def test_check_golden_mismatch_preserves_the_semantic_outcome(self):
+        case, workflow = "flat", "spec-run"
+        workspace, log, _ = self.build(case, workflow)
+        observed = self.tools.loads_json(self.projection_bytes(case, workflow, workspace, log, "baseline"))
+        source = self.isolated_expectation_evaluator()
+        expected = source / "tests" / "expected"
+        self.seed_disposable_expectation(
+            source, case, workflow, self.tools.canonical_json({**observed, "open_tests": {"exit_code": 1}}),
+        )
+        before = self.expectation_file_hashes(expected)
+        out = self.temporary / "different-expectation"
+
+        result = self.run_check(case, workflow, workspace, out=out, log=log)
+
+        self.assert_comparison_failure(result, "golden-mismatch", "independently-accepted")
+        diff = (out / "compare" / "diff.txt").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(diff[0].startswith("--- "))
+        self.assertTrue(diff[1].startswith("+++ "))
+        self.assertIn('-    "exit_code": 1', diff[2:])
+        self.assertIn('+    "exit_code": 0', diff[2:])
+        self.assertEqual(self.expectation_file_hashes(expected), before)
+
+    def check_candidate(self, source, out, record, expected_projection):
+        case, workflow = record["case"], record["workflow"]
+        projection_file = out / "projection.json"
+        body = projection_file.read_bytes()
+        digest = hashlib.sha256(body).hexdigest()
+        candidate = source / "output" / "golden" / "candidates" / case / workflow / digest[:12]
+        self.assertTrue(candidate.is_dir(), f"Missing update candidate: {candidate}")
+        self.assertCountEqual([path.name for path in candidate.iterdir()], [
+            "projection.json", "diff.txt", "changed-facts.json", "candidate.json",
+        ])
+        self.assertEqual((candidate / "projection.json").read_bytes(), body)
+        projection = self.tools.read_json(projection_file)
+        self.assertEqual(body, self.tools.canonical_json(projection))
+        changed = sorted(key for key in projection.keys() | expected_projection.keys()
+                         if projection.get(key) != expected_projection.get(key) or key not in expected_projection)
+        self.assertEqual((candidate / "changed-facts.json").read_bytes(), self.tools.canonical_json(changed))
+        metadata_file = candidate / "candidate.json"
+        metadata = self.tools.read_json(metadata_file)
+        self.assertEqual(metadata_file.read_bytes(), self.tools.canonical_json(metadata))
+        self.assertIn(metadata["origin"], ("check", "synthetic-reference"))
+        self.assertEqual(metadata, {
+            "schema_version": 1, "case": case, "workflow": workflow, "projection_sha256": digest,
+            "steps": {stage: record["steps"][stage] for stage in ("capture", "extract", "assert", "evaluate")},
+            "origin": metadata["origin"], "source_revision": self.git(ROOT, "rev-parse", "HEAD").strip(),
+        })
+        return candidate
+
+    @requires_pytest
+    def test_check_update_records_a_rejected_projection_without_changing_expectations(self):
+        case, workflow = "flat", "spec-run"
+        workspace, log, _ = self.build(case, workflow)
+        baseline = self.projection_bytes(case, workflow, workspace, log, "baseline")
+        source = self.isolated_expectation_evaluator()
+        expected = source / "tests" / "expected"
+        self.seed_disposable_expectation(source, case, workflow, baseline)
+        before = self.expectation_file_hashes(expected)
+        with (workspace / "tests" / "test_tokenize.py").open("a", encoding="utf-8") as tests:
+            tests.write("\n\ndef test_deliberate_open_failure():\n    assert False\n")
+        out = self.temporary / "rejected-projection"
+
+        result = self.run_check(case, workflow, workspace, out=out, log=log, update=True)
+
+        record = self.machine_output(result, 1)
+        self.assertEqual(record["assertions"]["SA-12"], "failed")
+        self.assertEqual(record["outcome"], "rejected-by-criteria")
+        self.assertEqual(self.expectation_file_hashes(expected), before)
+        candidate = self.check_candidate(source, out, record, self.tools.loads_json(baseline))
+        self.assert_comparison_failure(result, "golden-mismatch", "rejected-by-criteria")
+        diff = (out / "compare" / "diff.txt").read_bytes()
+        self.assertIn(b'+    "exit_code": 1', diff)
+        self.assertEqual((candidate / "diff.txt").read_bytes(), diff)
+
+        self.machine_output(self.accept_expected(candidate), 1)
+        self.assertEqual(self.expectation_file_hashes(expected), before)
+
+    @requires_pytest
+    def test_check_update_creates_candidate_for_a_matching_projection(self):
+        case, workflow = "quick", "pipeline"
+        workspace, log, _ = self.build(case, workflow)
+        baseline = self.projection_bytes(case, workflow, workspace, log, "baseline")
+        source = self.isolated_expectation_evaluator()
+        expected = source / "tests" / "expected"
+        self.seed_disposable_expectation(source, case, workflow, baseline)
+        before = self.expectation_file_hashes(expected)
+        out = self.temporary / "matching-projection"
+
+        result = self.run_check(case, workflow, workspace, out=out, log=log, update=True)
+
+        record = self.machine_output(result, 0)
+        self.assertEqual(self.expectation_file_hashes(expected), before)
+        candidate = self.check_candidate(source, out, record, self.tools.loads_json(baseline))
+        self.assertEqual(record["steps"]["compare"], {"status": "passed", "reason": None})
+        self.assertEqual((candidate / "diff.txt").read_bytes(), b"")
+
+    def candidate_for_review(self, source, case, workflow, projection):
+        from difflib import unified_diff
+
+        digest = hashlib.sha256(projection).hexdigest()
+        candidate = source / "output" / "golden" / "candidates" / case / workflow / digest[:12]
+        candidate.mkdir(parents=True)
+        value = self.tools.loads_json(projection)
+        indented = json.dumps(value, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+        diff = unified_diff(["{}\n"], indented.splitlines(keepends=True), "expected", "projection")
+        (candidate / "diff.txt").write_text("".join(diff), encoding="utf-8")
+        (candidate / "changed-facts.json").write_bytes(self.tools.canonical_json(sorted(value)))
+        (candidate / "projection.json").write_bytes(projection)
+        return candidate, {
+            "schema_version": 1, "case": case, "workflow": workflow, "projection_sha256": digest,
+            "steps": {stage: {"status": "passed", "reason": None}
+                      for stage in ("capture", "extract", "assert", "evaluate")},
+            "origin": "check", "source_revision": self.git(ROOT, "rev-parse", "HEAD").strip(),
+        }
+
+    def accept_expected(self, candidate):
+        return self.tools.run_command(
+            [sys.executable, "-I", str(self.dispatcher), "accept-expected", "--candidate", str(candidate),
+             "--reason", "Reviewed the captured evidence", "--reviewed-by", "Fixture Reviewer"], cwd=ROOT,
+        )
+
+    @requires_pytest
+    def test_accept_expected_refuses_each_nonpassing_evidence_step(self):
+        case, workflow = "quick", "pipeline"
+        workspace, log, _ = self.build(case, workflow)
+        projection = self.projection_bytes(case, workflow, workspace, log, "baseline")
+        source = self.isolated_expectation_evaluator()
+        expected = source / "tests" / "expected"
+        self.seed_disposable_expectation(source, case, workflow, projection)
+        before = self.expectation_file_hashes(expected)
+        candidate, metadata = self.candidate_for_review(source, case, workflow, projection)
+
+        for stage in metadata["steps"]:
+            with self.subTest(stage=stage):
+                steps = {**metadata["steps"], stage: {"status": "failed", "reason": "fixture failure"}}
+                (candidate / "candidate.json").write_bytes(self.tools.canonical_json({**metadata, "steps": steps}))
+
+                result = self.accept_expected(candidate)
+
+                self.assertEqual(self.expectation_file_hashes(expected), before)
+                self.machine_output(result, 1)
+
+    @requires_pytest
+    def test_accept_expected_writes_the_review_and_projection(self):
+        case, workflow = "quick", "pipeline"
+        workspace, log, _ = self.build(case, workflow)
+        projection = self.projection_bytes(case, workflow, workspace, log, "baseline")
+        source = self.isolated_expectation_evaluator()
+        expected = source / "tests" / "expected"
+        candidate, metadata = self.candidate_for_review(source, case, workflow, projection)
+        (candidate / "candidate.json").write_bytes(self.tools.canonical_json(metadata))
+
+        for run in ("first review", "repeated review"):
+            with self.subTest(run=run):
+                result = self.accept_expected(candidate)
+
+                self.machine_output(result, 0)
+                self.assertEqual(set(self.expectation_file_hashes(expected)), {
+                    f"{case}/{workflow}/projection.json", f"{case}/{workflow}/review.json",
+                })
+                pair = expected / case / workflow
+                self.assertEqual((pair / "projection.json").read_bytes(), projection)
+                review_file = pair / "review.json"
+                review = self.tools.read_json(review_file)
+                self.assertEqual(review_file.read_bytes(), self.tools.canonical_json(review))
+                reviewed_at = review.pop("reviewed_at")
+                self.assertRegex(reviewed_at, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+                self.assertEqual(review, {
+                    "schema_version": 1, "normalization_version": 1,
+                    "projection_sha256": metadata["projection_sha256"], "source_revision": metadata["source_revision"],
+                    "origin": metadata["origin"], "reason": "Reviewed the captured evidence",
+                    "reviewed_by": "Fixture Reviewer",
+                })
+
+    def test_shipped_expectations_pair_synthetic_review_with_canonical_projections(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    pair = ROOT / "tests" / "expected" / case / workflow
+                    projection_file, review_file = pair / "projection.json", pair / "review.json"
+                    self.assertTrue(projection_file.is_file(), f"Missing shipped expectation: {projection_file}")
+                    self.assertTrue(review_file.is_file(), f"Missing shipped review: {review_file}")
+                    projection = projection_file.read_bytes()
+                    review = self.tools.read_json(review_file)
+                    self.assertEqual(review["origin"], "synthetic-reference")
+                    self.assertEqual(review["projection_sha256"], hashlib.sha256(projection).hexdigest())
+                    self.assertEqual(projection, self.tools.canonical_json(self.tools.loads_json(projection)))
+                    self.assertEqual(review_file.read_bytes(), self.tools.canonical_json(review))
+
+
 class GoldenSemanticOutcomeTests(unittest.TestCase):
     def test_semantics_outcome_prioritizes_evidence_errors_and_ignores_compare_failures(self):
         import golden_semantics
