@@ -4886,6 +4886,103 @@ class GoldenManifestTests(unittest.TestCase):
             "isolated": 1,
         })
 
+    def test_approval_result_matches_publication_when_interrupted(self) -> None:
+        import io
+        import runpy
+
+        class Terminal(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        environment = self.approval_environment()
+        document = self.manifest()
+        output = self.scratch / "approval.json"
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        digest = self.approval_hash(document)
+        previous = self.approval_record(document)
+        previous_bytes = self.cases.canonical_json(previous)
+        evaluator = runpy.run_path(str(self.dispatcher))
+        replace = os.replace
+
+        for published in (False, True):
+            with self.subTest(publication_finished=published):
+                output.write_bytes(previous_bytes)
+                before = set(self.scratch.iterdir())
+                terminal_in = Terminal(digest[:12] + "\n")
+                terminal_out = Terminal()
+                diagnostics = io.StringIO()
+
+                def interrupted_replace(source: Path, target: Path) -> None:
+                    self.assertEqual(Path(target), output)
+                    if published:
+                        replace(source, target)
+                    raise KeyboardInterrupt
+
+                with (
+                    patch.dict(os.environ, environment, clear=True),
+                    patch.object(sys, "path", list(sys.path)),
+                    patch.object(sys, "stdin", terminal_in),
+                    patch.object(sys, "stdout", terminal_out),
+                    patch.object(sys, "stderr", diagnostics),
+                    patch.object(os, "replace", interrupted_replace),
+                ):
+                    code = evaluator["main"](self.approval_arguments(output))
+
+                self.assertEqual(set(self.scratch.iterdir()), before)
+                result = self.cases.loads_json(terminal_out.getvalue())
+                if not published:
+                    self.assertEqual(code, 4, diagnostics.getvalue())
+                    self.assertEqual(result["reason"], "approval-refused")
+                    self.assertEqual(output.read_bytes(), previous_bytes)
+                else:
+                    saved = self.cases.loads_json(output.read_text(encoding="utf-8"))
+                    self.assertNotEqual(saved["approval_id"], previous["approval_id"])
+                    self.assertEqual(UUID(saved["approval_id"]).version, 4)
+                    self.assertEqual(saved["config_sha256"], digest)
+                    self.assertEqual(saved["confirmation"], digest[:12])
+                    self.assertEqual(saved["scope"], previous["scope"])
+                    self.assertEqual(code, 0, diagnostics.getvalue())
+                    self.assertEqual(result, saved)
+
+    def test_approval_output_preserves_declared_owner_policy_files(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        digest = self.approval_hash(document)
+        default_environment = {name: value for name, value in environment.items() if name != "XDG_CONFIG_HOME"}
+        existing_policy = b'{"effort": "high"}\n'
+
+        for config, child_environment in (
+            (Path(environment["XDG_CONFIG_HOME"]), environment),
+            (self.home / ".config", default_environment),
+        ):
+            owner_dir = config / "orchestrail"
+            owner_dir.mkdir(parents=True)
+            for name, original in (("effort-policy.json", existing_policy), ("repair-policy.json", None)):
+                output = owner_dir / name
+                with self.subTest(config=config, policy=name):
+                    if original is not None:
+                        output.write_bytes(original)
+
+                    code, terminal = self.approve_in_terminal(
+                        self.approval_arguments(output), child_environment, digest, digest[:12],
+                    )
+
+                    if original is None:
+                        self.assertFalse(output.exists(), terminal)
+                    else:
+                        self.assertEqual(output.read_bytes(), original, terminal)
+                    self.assertNotEqual(code, 0, terminal)
+
+            standalone = owner_dir / "fixture-approval.json"
+            code, terminal = self.approve_in_terminal(
+                self.approval_arguments(standalone), child_environment, digest, digest[:12],
+            )
+            self.assertEqual(code, 0, terminal)
+            self.assertEqual(
+                self.cases.loads_json(standalone.read_text(encoding="utf-8"))["config_sha256"], digest,
+            )
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
