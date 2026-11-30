@@ -13,6 +13,15 @@ from finalization_knowledge import integrity as knowledge_integrity
 from finalization_outputs import integrity as outputs_integrity
 
 
+IDENTITY_LEDGER = '.ai/tasks/completed/task-002-git-source-of-truth/state.md'
+PHASE_HANDOFF_SPEC = '.ai/specs/011-model-only-harnesses-and-rule-naming.md'
+PHASE_HANDOFF = (
+    '- Phase 2 names, content splits, final semantics records, finalization-journal relocation and '
+    'integrated verification [source: specification phase boundary]. '
+    'Phase 2 begins after owner integration of the validated Phase 1 stack.'
+)
+
+
 def identity(root: Path, original_task: Path) -> str:
     return digest((str(root) + '\0' + original_task.relative_to(root).as_posix()).encode())
 
@@ -206,14 +215,24 @@ def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bo
                 if recorded != ['complete']:
                     return False, 'phase-completion-unverified'
             if active:
-                completed_phases.add(int(active))
+                number = int(active)
+                if number not in phases or number in completed_phases:
+                    return False, 'phase-manifest-ambiguous'
+                completed_phases.add(number)
             if re.search(r'^- (?:execution|validation): (?!complete\s*$)', state, re.M):
                 return False, 'active-other-phases'
             if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', text(state_path.parent / 'plan.md') if (state_path.parent / 'plan.md').exists() else '', re.M):
                 return False, 'unfinished-scope'
-            for heading in ('## Deferred', '## Outstanding Scope'):
-                if section_nonempty(state, heading):
-                    return False, 'unfinished-scope'
+            preserved_handoff = (
+                original_spec == root / PHASE_HANDOFF_SPEC and phase_entries == [1, 2]
+                and state_path.parent == root / '.ai/tasks/completed' / ('task-' + original_spec.stem + '-p1')
+                and active == '1' and field(state, 'spec_phase_count', top=True) == '2'
+                and task in {root / '.ai/tasks' / directory / ('task-' + original_spec.stem + '-p2')
+                             for directory in ('todo', 'completed')}
+                and section(state, '## Deferred').strip() == PHASE_HANDOFF
+            )
+            if (not preserved_handoff and section_nonempty(state, '## Deferred')) or section_nonempty(state, '## Outstanding Scope'):
+                return False, 'unfinished-scope'
     if phases and not phases <= completed_phases:
         return False, 'active-other-phases'
     # Explicit outstanding requirements remain product scope, even with validation complete.
@@ -233,16 +252,50 @@ def section_nonempty(value: str, heading: str) -> bool:
     return body not in {'', 'none', '(none)', '- none', '- (none)'}
 
 
+def relocate_identity_ledger(content: str, source: str, destination: str) -> str:
+    title = '### Exact Identity' + ' Match Ledger'
+    lines = content.splitlines(keepends=True)
+    headings = [index for index, line in enumerate(lines) if line.rstrip('\r\n') == title]
+    require(len(headings) == 1, 'identity-ledger-invalid', 'Expected one exact identity ledger heading')
+    start = headings[0] + 1
+    stop = next((index for index in range(start, len(lines)) if lines[index].startswith('### ')), len(lines))
+    row_prefix = re.compile(r'^\|[ \t]*`([^`]+)`[ \t]*\|')
+    count = r'`[^`]+`[ \t]*×[ \t]*0*[1-9][0-9]*(?:[ \t]+per line)?'
+    row_suffix = re.compile(rf'[ \t]*[0-9]+(?:,[ \t]*[0-9]+)*[ \t]*\|[ \t]*{count}'
+                            rf'(?:[ \t]*;[ \t]*{count})*[ \t]*\|')
+    matches = []
+    for index in range(start, stop):
+        line = lines[index]
+        entry = row_prefix.match(line)
+        if entry and entry[1] in {source, destination}:
+            require(entry[1] == source and row_suffix.fullmatch(line[entry.end():].rstrip('\r\n')),
+                    'identity-ledger-invalid', 'Invalid or competing specification identity locator')
+            matches.append((index, *entry.span(1)))
+        elif line.startswith('|') and (f'`{source}`' in line or f'`{destination}`' in line):
+            raise Refusal('identity-ledger-invalid', 'Malformed specification identity locator')
+    require(len(matches) <= 1, 'identity-ledger-invalid', 'Several identity ledger rows claim the specification')
+    if matches:
+        index, beginning, end = matches[0]
+        lines[index] = lines[index][:beginning] + destination + lines[index][end:]
+    return ''.join(lines)
+
+
 def pointer_plans(root: Path, journal: dict, task_destination: Path, spec_destination: Path, move_spec: bool) -> list[dict]:
     result: list[dict] = []
     original_task = Path(journal['task_original'])
     original_spec = Path(journal['spec_original'])
-    for relative in ('.ai/memory/state.md', '.ai/memory/architecture.md', '.ai/specs/README.md', '.ai/specs/00-remaining-scope-index.md', '.ai/README.md'):
+    indexes = ('.ai/memory/state.md', '.ai/memory/architecture.md', '.ai/specs/README.md',
+               '.ai/specs/00-remaining-scope-index.md', '.ai/README.md')
+    for relative in (*indexes, IDENTITY_LEDGER) if move_spec else indexes:
         path = safe_path(root / relative, root)
         if not path.exists():
             continue
         before = path.read_bytes()
-        after = relocated_document(path, path, before.decode(), root, original_task, task_destination, original_spec, spec_destination if move_spec else original_spec, current_index=True).encode()
+        if relative == IDENTITY_LEDGER:
+            after = relocate_identity_ledger(before.decode(), original_spec.relative_to(root).as_posix(),
+                                             spec_destination.relative_to(root).as_posix()).encode()
+        else:
+            after = relocated_document(path, path, before.decode(), root, original_task, task_destination, original_spec, spec_destination if move_spec else original_spec, current_index=True).encode()
         if after != before:
             recovery_path = Path(journal['snapshot_path']) / 'current-links' / relative
             copy_snapshot(path, recovery_path, root)
