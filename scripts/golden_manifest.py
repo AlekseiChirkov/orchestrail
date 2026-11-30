@@ -47,9 +47,10 @@ class ManifestError(CaseInputError):
     """A validation failure at a JSON path or a literal instruction entry."""
 
     def __init__(self, path: str, message: str, *, reason: str = "invalid-manifest") -> None:
-        self.path = path
-        self.message = message
-        super().__init__(reason, f"{reason}: {path}: {message}")
+        # Diagnostics can include filesystem bytes or names from a referenced document.
+        self.path = path.encode("utf-8", errors="backslashreplace").decode("utf-8")
+        self.message = message.encode("utf-8", errors="backslashreplace").decode("utf-8")
+        super().__init__(reason, f"{reason}: {self.path}: {self.message}")
 
     def as_json(self) -> dict[str, JsonValue]:
         return {"path": self.path, "reason": self.reason, "message": self.message}
@@ -251,6 +252,12 @@ def _case_name(value: JsonValue, path: str) -> None:
         raise ManifestError(path, "expected a case directory name")
 
 
+def _command_argument(value: JsonValue, path: str) -> None:
+    _nonempty(value, path)
+    if "\x00" in cast(str, value):
+        raise ManifestError(path, "expected a command argument without a null byte")
+
+
 def _network_target(value: JsonValue, path: str) -> None:
     if not isinstance(value, str) or not (match := re.fullmatch(r"(\[[^\s\[\]]+\]|[^:\s]+):([0-9]{1,5})", value)):
         raise ManifestError(path, "expected a host:port probe target")
@@ -380,7 +387,7 @@ _MANIFEST_FIELDS: dict[str, Schema] = {
     "environment": {
         "isolation": {
             "mechanism": _Nullable(_choice("none", "command-prefix")),
-            "prefix": _Nullable(_Array(_nonempty), False),
+            "prefix": _Nullable(_Array(_command_argument), False),
             "network_probe_target": _Nullable(_network_target, False),
         },
         "accepted_weaker_isolation": _Nullable({
@@ -599,6 +606,10 @@ def validate_manifest(path: Path, *, source: Path = SOURCE) -> ManifestValidatio
     order = cast(dict[str, JsonValue], document["order"])
     if order["method"] == "seeded-hash" and order["seed"] is None:
         raise ManifestError("$.order.seed", "seeded-hash order requires a seed")
+    environment = cast(dict[str, JsonValue], document["environment"])
+    isolation = cast(dict[str, JsonValue], environment["isolation"])
+    if isolation["mechanism"] == "command-prefix" and not isolation["prefix"]:
+        missing.add("$.environment.isolation.prefix")
 
     source = source.resolve()
     tasks = cast(list[dict[str, JsonValue]], document["tasks"])
