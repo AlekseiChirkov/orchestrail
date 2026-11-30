@@ -294,3 +294,7 @@ Verified strict manifest and adapter validation, current source and instruction 
 ## 2026-11-30 — Verified terminal approval and the early run gate
 
 Verified that terminal confirmation binds the configuration hash and approved limits before workspace or adapter activity. Approval output preserves declared owner policies, and interrupted publication reports the actual result. All 146 offline tests and 739 contract checks passed, with two optional hygiene skips. Preflight remains pending.
+
+## 2026-11-30 — Verified the manifest, approval and dry-run preflight gate
+
+Validated a pinned flat/spec-run manifest, approved it in a terminal, and confirmed that dry-run prints the unit plan with unchanged files and an empty model launch ledger. Combined faults exited in the required 2, 4, and 5 order. All 160 offline tests and 739 contract checks passed, with two optional contract skips. Experiment execution remains pending.

@@ -13,10 +13,10 @@
 | T-02c | leaf | Hidden checks and missed defects | throwaway copies → HC-1 → HC-2 replay → HC-3 and missed defects → missing-pytest path → guard re-pin | T-02a | reviewed |  |  |
 | T-02d | leaf | Semantic assertions and check outcome | SA-01–04, 14 → SA-05, 06 → SA-07–09, 12, 13, 15 → SA-10, 11 → propagation → outcome and exit → guard re-pin | T-02a, T-02b, T-02c | reviewed |  |  |
 | T-02e | leaf | Golden comparison, candidates and reviewed expectations | compare and diff → update candidates → accept-expected → recording double → accept five expected results → guard re-pin | T-02b, T-02d | reviewed |  |  |
-| T-03 | composite | Manifest, approval and run gate | (children: T-03a, T-03b, T-03c) | T-01, T-02 | in-progress |  |  |
+| T-03 | composite | Manifest, approval and run gate | (children: T-03a, T-03b, T-03c) | T-01, T-02 | reviewed |  |  |
 | T-03a | leaf | Manifest validation, hashing and instructions digest | DM-6 shape → cross-field rules → references → config hash → claude declaration → instructions digest → validate-manifest → guard re-pin | T-01a, T-01b | reviewed |  |  |
 | T-03b | leaf | Interactive approval and run authorization | approve with terminal confirmation → run validity stage → authorization stage → run-golden.sh → guard re-pin | T-03a, T-02e | reviewed |  |  |
-| T-03c | leaf | Preflight and dry-run plan | unit plan and keys → argv expansion → pinning → aliases and environment → workspace location → dry-run → double version → guard re-pin | T-03b, T-03a, T-01b | in-progress |  |  |
+| T-03c | leaf | Preflight and dry-run plan | unit plan and keys → argv expansion → pinning → aliases and environment → workspace location → dry-run → double version → guard re-pin | T-03b, T-03a, T-01b | reviewed |  |  |
 | T-04 | composite | Runner execution | (children: T-04a, T-04b, T-04c, T-04d) | T-02, T-03 | not-started |  |  |
 | T-04a | leaf | Experiment directory and ledger | lock → creation and copies → opening rules → fsynced ledger → wiring into run → guard re-pin | T-03c, T-03b | not-started |  |  |
 | T-04b | leaf | Attempt launch through the adapter | scripted double → workspace and homes → child environment → reserve and launch → result and model check → usage and record → capture to finished → exit aggregation → guard re-pin | T-04a, T-03c, T-02e, T-01b | not-started |  |  |
