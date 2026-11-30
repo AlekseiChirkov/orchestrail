@@ -361,6 +361,66 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         later_state.write_text(phase_two.replace('active_phase: 2', 'active_phase: 1'))
         self.assertFalse(spec_eligible(self.root, later, spec, original_paths)[0])
 
+    def test_archive_finds_current_identity_ledger_at_its_renumbered_task(self) -> None:
+        original, before = self.identity_ledger()
+        alternative = original.parent.with_name('task-044-source-history')
+        original.parent.rename(alternative)
+        ledger = alternative / original.name
+        prior = self.attested(self.clean_actions(self.prepare()))
+        archived = self.checkpoint('archive', prior)
+        self.assertEqual('archived', archived['status'], archived)
+        self.assertEqual(before.replace(b'| `.ai/specs/delivery.md` |',
+                                        b'| `.ai/specs/completed/delivery.md` |'), ledger.read_bytes())
+        self.assertFalse(original.exists())
+        journal = json.loads(Path(archived['journal_path']).read_bytes())
+        plan, = [row for row in journal['archive_intent']['current_links'] if row['path'] == str(ledger.relative_to(self.root))]
+        self.assertEqual(before, Path(plan['snapshot']).read_bytes())
+
+    def test_archive_refuses_identity_ledgers_in_distinct_completed_tasks(self) -> None:
+        first, before = self.identity_ledger()
+        second = first.parent.with_name('task-044-source-history') / first.name
+        second.parent.mkdir()
+        second.write_bytes(before)
+        prior = self.attested(self.clean_actions(self.prepare()))
+        self.blocked(self.checkpoint('archive', prior), 'identity-ledger-invalid')
+        self.assertEqual(before, first.read_bytes())
+        self.assertEqual(before, second.read_bytes())
+        self.assertTrue(self.spec.is_file())
+        self.assertTrue(self.task.is_dir())
+
+    def test_final_phase_archive_recognizes_historical_handoff_after_renumbering(self) -> None:
+        from finalization_archive import spec_eligible
+
+        stem = '044-model-only-harnesses-and-rule-naming'
+        spec = self.spec.with_name(stem + '.md')
+        self.spec.rename(spec)
+        spec.write_text(spec.read_text() + '\n## Phase 1\nFirst delivery.\n## Phase 2\nFinal delivery.\n')
+        earlier = self.root / '.ai/tasks/completed' / ('task-' + stem + '-p1')
+        earlier.mkdir(parents=True)
+        later = self.task.with_name('task-' + stem + '-p2')
+        self.task.rename(later)
+        common = self.state_text.replace('.ai/specs/delivery.md', str(spec.relative_to(self.root)))
+        handoff = ('\n## Deferred\n\n- Phase 2 names, content splits, final semantics records, '
+                   'finalization-journal relocation and integrated verification [source: specification phase boundary]. '
+                   'Phase 2 begins after owner integration of the validated Phase 1 stack.\n')
+        first = earlier / 'state.md'
+        first.write_text(common.replace('flow: full', 'flow: full\nactive_phase: 1\nspec_phase_count: 2') + handoff)
+        (later / 'state.md').write_text(common.replace('flow: full', 'flow: full\nactive_phase: 2\nspec_phase_count: 2'))
+        original_paths = {'spec_original': str(spec)}
+        self.assertEqual((True, 'complete'), spec_eligible(self.root, later, spec, original_paths))
+        first.write_text(first.read_text() + '\n- Keep this separately deferred requirement active.\n')
+        self.assertEqual((False, 'unfinished-scope'), spec_eligible(self.root, later, spec, original_paths))
+
+    def test_phase_history_refuses_unfinished_later_plan_despite_validation_marker(self) -> None:
+        earlier, _ = self.archive_earlier_phase()
+        successor = self.complete_later_phase()
+        plan = successor / 'plan.md'
+        original = plan.read_text()
+        for status in ('not-reached', 'deferred', 'blocked'):
+            with self.subTest(status=status):
+                plan.write_text(original.replace('| reviewed |', f'| {status} |'))
+                self.blocked(self.phase_history(earlier), 'completed-phase-history-invalid')
+
     def prepare(self) -> dict:
         result = self.call('prepare', args=('--authorize', '--expected-revision', 'absent'))
         if result['status'] == 'recovery-required':
