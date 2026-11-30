@@ -7116,6 +7116,76 @@ class GoldenManifestTests(unittest.TestCase):
             self.assertEqual(list((directory / "attempts").glob(f"*/capture/workspace/{private}")), [])
             self.assertEqual(self.live_lines(directory / "ledger.jsonl"), [])
 
+    def link_switch_overlay(self, document: dict[str, Any], source: Path, *, name: str) -> Path:
+        overlay = self.scratch / name
+        overlay.mkdir()
+        member = overlay / "policy.json"
+        member.hardlink_to(source)
+        document["variants"][0]["switches"].update(
+            overlay=overlay.name, overlay_digest=self.cases.tree_digest(overlay),
+        )
+        return member
+
+    def test_variant_overlay_rejects_hard_links_to_protected_case_and_review_files(self) -> None:
+        self.preflight_checkout()
+        hidden = self.checkout / "tests" / "golden" / "cases" / "flat" / "hidden"
+        reviewed = self.checkout / "tests" / "expected" / "disposable-review"
+        reviewed.mkdir(parents=True)
+        for name, root in (("case", hidden), ("review", reviewed)):
+            with self.subTest(protected_source=name):
+                protected = root / "private-fixture.json"
+                protected.write_bytes(self.cases.canonical_json({"fixture": name}))
+                document = self.manifest()
+                self.link_switch_overlay(document, protected, name=f"overlay with {name} alias")
+
+                self.assert_switch_manifest_refusal(document, r"overlay-protected-source")
+
+    @requires_pytest
+    def test_live_variant_overlay_rejects_hard_links_to_cli_selected_artifacts(self) -> None:
+        self.isolation_checkout(with_reference=True, with_metadata=False)
+        reference = self.live_reference()
+        active = self.scratch / "selected transcripts"
+        prior = active / "prior-run"
+        prior.mkdir(parents=True)
+        private = prior / "private-transcript.json"
+        private.write_bytes(self.cases.canonical_json({"fixture": "private-transcript-sentinel"}))
+        public = self.scratch / "public-policy.json"
+        public.write_bytes(self.cases.canonical_json({"fixture": "approved public policy"}))
+        document = self.isolation_manifest(prefix=True, network=True)
+        public_link = self.link_switch_overlay(document, public, name="overlay with public alias")
+        public_experiment = active / document["experiment_id"]
+        self.authorize_live(document)
+        self.set_live_script(public_experiment, script={
+            "reference": str(reference), "result": {"model_report": "test-model-1"},
+        })
+        self.set_isolation_observer()
+
+        accepted = self.run_live("--artifact-root", str(active))
+
+        self.assert_live_code(accepted, 0)
+        self.assertEqual(len(self.live_calls()), 1)
+        attempt, _ = self.live_attempt(public_experiment)
+        self.assertEqual((attempt / "capture" / "workspace" / public_link.name).read_bytes(), public.read_bytes())
+        document["experiment_id"] = "protected-artifact-alias"
+        private_link = self.link_switch_overlay(document, private, name="overlay with private alias")
+        private_experiment = active / document["experiment_id"]
+        self.authorize_live(document)
+        self.set_live_script(private_experiment, script={"exit_code": 1})
+        self.set_isolation_observer()
+
+        refused = self.run_live("--artifact-root", str(active))
+
+        with self.subTest(evidence="refusal"):
+            self.assert_live_code(refused, 5)
+            self.assertEqual(self.cases.loads_json(refused.stdout)["reason"], "overlay-protected-source")
+        with self.subTest(evidence="process calls"):
+            self.assertEqual(self.live_calls(), [])
+            self.assertEqual(self.isolation_observed("prefix"), [])
+            self.assertEqual(self.isolation_observed("adapter"), [])
+        with self.subTest(evidence="workspace and ledger"):
+            self.assertEqual(list((private_experiment / "attempts").glob(f"*/capture/workspace/{private_link.name}")), [])
+            self.assertEqual(self.live_lines(private_experiment / "ledger.jsonl"), [])
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
