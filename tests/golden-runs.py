@@ -1807,7 +1807,7 @@ class GoldenReferenceTests(unittest.TestCase):
         expected = [
             {"step": "review production", "outcome": "blocked"},
             {"step": "release/review", "outcome": "failed"},
-            {"step": "override:phase-execution", "outcome": "blocked"},
+            {"step": "override:delivery-review", "outcome": "blocked"},
         ]
         self.assertGreaterEqual(len(steps), len(expected))
         note = "Private run diagnostic"
