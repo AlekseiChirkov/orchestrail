@@ -56,6 +56,9 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     accept.add_argument("--candidate", required=True, type=Path)
     accept.add_argument("--reason", required=True)
     accept.add_argument("--reviewed-by", required=True)
+    manifest = commands.add_parser("validate-manifest", help="Validate a golden experiment manifest")
+    manifest.add_argument("--manifest", type=Path, required=True)
+    manifest.add_argument("--print-current", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -234,6 +237,28 @@ def _accept(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
         return CHECK_FAILED, {"schema_version": 1, "reason": "candidate-refused"}
 
 
+def _validate_manifest(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_cases import EnvironmentUnavailable
+    from golden_manifest import ManifestError, current_sources, validate_manifest
+
+    result: dict[str, JsonValue] = {"valid": False, "runnable": False, "missing": [], "errors": []}
+    try:
+        validation = validate_manifest(args.manifest, source=SOURCE)
+        result["missing"] = list(validation.missing)
+        if args.print_current:
+            result.update(current_sources(validation, source=SOURCE))
+    except ManifestError as error:
+        print(error, file=sys.stderr)
+        result["errors"] = [error.as_json()]
+        return INVALID_INPUT, result
+    except EnvironmentUnavailable as error:
+        print(error, file=sys.stderr)
+        result["errors"] = [{"path": "$.sources.source_revision", "reason": "environment-unavailable", "message": str(error)}]
+        return ENVIRONMENT_UNAVAILABLE, result
+    result.update(valid=True, runnable=validation.runnable)
+    return SUCCESS, result
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 11):
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "python-unavailable", "Python 3.11 or newer is required")
@@ -254,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
             return SUCCESS
         if args.command == "accept-expected":
             code, result = _accept(args)
+        elif args.command == "validate-manifest":
+            code, result = _validate_manifest(args)
         else:
             case = Path(args.case)
             if "/" not in args.case:
