@@ -591,11 +591,17 @@ T-04c | Isolation probes and evaluator-only material | atomic-tests: green | ato
   commits: 9c76dbc57b0d8d8dc7dd4656614b66d70dd676fc test(golden-runs): cover defensive isolation and hidden check routing, 012e7dad206aec9273e95b8bacb40fca84fc3481 test(golden-runs): approve weaker boundaries in existing offline fixtures, 390a14d748fbbe7d7358ff9bdb9418f58076207c feat(golden-runs): verify launch isolation and route hidden checks, 1260a3a23feee9853597c57584eeec90c6a54a2f test(golden-runs): cover malformed isolation probe addresses, 17809ef208ed06ad4c4365b8dfbac2d83b1ee01c fix(golden-runs): fail malformed isolation controls independently
   pr: #183 draft
 
-T-04d | Variant switches | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Apply and validate variant switches
+T-04d | Variant switches | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Created the variant switch branch from the reviewed isolation stack tip
   target_files: scripts/golden_manifest.py, scripts/golden_runner.py, scripts/golden_semantics.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #183 is the reviewed predecessor. The worker model resolver found no eligible explicit override. The authorized session-default worker's identity remains unknown.
+         The runner will apply only approved switches, keep pre-overlay seed provenance, and compare against the immutable approved overlay baseline. Isolation proofs and approved adapter launches must use the same variant-specific environment. Verification uses recording adapters and disposable local fixtures. This is the final child before runner integration validation.
+  branch: feat/golden-variant-switches
+  base_branch: feat/golden-isolation-verification
+  base_commit: 3ed3223b49fa95da48c43abefde5463ca0401df8
+  commits: none
+  pr: none
 
 [composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: not-started | integration-validation: not-started
   children: T-05a, T-05b, T-05c, T-05d
