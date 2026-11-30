@@ -40,3 +40,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0028 | Harness deployment engine | Accepted | 2026-11-25 | [0028-task-011-harness-deployment-engine.md](0028-task-011-harness-deployment-engine.md) |
 | 0029 | Adapter-declared deployment targets and canonical instruction names | Accepted | 2026-11-26 | [0029-task-011-instruction-contract-migration.md](0029-task-011-instruction-contract-migration.md) |
 | 0030 | Preserve completed phase evidence through specification archival | Accepted | 2026-11-30 | [0030-task-011-completed-phase-spec-evidence.md](0030-task-011-completed-phase-spec-evidence.md) |
+| 0031 | Share evidence checks across PR readiness and finalization | Accepted | 2026-11-30 | [0031-finalization-readiness.md](0031-finalization-readiness.md) |

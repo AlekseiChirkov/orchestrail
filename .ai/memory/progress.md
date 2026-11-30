@@ -278,3 +278,12 @@ is 2ba93324043ae5210d22354a095f07f65ee0de3c. Independent verification compared t
 harness outputs and the unchanged read-only historical journal. The native
 stack operation rebuilt six server tips. The reconciliation preserves both
 the original and server commit ancestry, verified in a local recovery pack.
+
+
+## 2026-11-30 — Finalization readiness before PR review
+
+Fixed the SHA-list reader and added support for the existing InvestAI roadmap path.
+New projects seed a default roadmap. Validation, the readiness gate and finalization
+share the evidence checks. The final tracked metadata commit is bound separately
+when it contains its own record. The [task record](../tasks/completed/task-028-finalization-readiness/state.md)
+retains the RED and GREEN evidence with isolated cleanup and archival.

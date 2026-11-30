@@ -101,6 +101,7 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
 
     def test_delivery_readiness_keeps_shared_fixes_and_metadata_through_finalization(self) -> None:
         self.github_pr_fixture()
+        self.git(self.repo, 'config', 'orchestrail.fixture', 'false')
         self.git(self.repo, 'checkout', 'feat/delivery')
         self.git(self.repo, 'commit', '--allow-empty', '-m', 'test: preserve regression evidence')
         red = self.git(self.repo, 'rev-parse', 'HEAD')
@@ -146,11 +147,23 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
             (original.replace('| Product delivery is integrated. | PASS: integration fixture verified. |', ''),
              'validation-evidence-missing', 'Acceptance Criteria'),
         )
+        invalid += (
+            (original.replace(f'{red}, {repair}', repair), 'original-ancestry-invalid', 'commits:'),
+            (original.replace(f'"source_tips": {{".": "{repair}"}}', f'"source_tips": {{".": "{red}"}}'),
+             'validation-evidence-missing', 'verification-record.source_tips'),
+        )
         for changed, check, field in invalid:
             path.write_text(changed)
             rejected = self.call('pre-review')
             self.blocked(rejected, check)
             self.assertIn(field, rejected['failures'][0]['reason'])
+        invalid_state, _, _ = invalid[1]
+        path.write_text(invalid_state)
+        result = subprocess.run(['bash', str(SOURCE / 'scripts/validate-task.sh'), str(self.task),
+                                 '--phase', 'validation'], env=self.environment(), text=True, capture_output=True)
+        self.assertEqual(1, result.returncode)
+        self.assertIn('[FAIL] Validation evidence conforms to the finalization contract', result.stdout)
+        self.assertIn('Acceptance Criteria', result.stdout)
         path.write_text(original)
         index = (self.repo / '.git/index').read_bytes()
         ready = self.call('pre-review')
@@ -165,6 +178,16 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
         merge = self.git(self.repo, 'rev-parse', 'HEAD')
         self.git(self.repo, 'push', 'origin', 'main')
         self.hosted_delivery(head, merge)
+        argv = ['git', 'show', merge + ':product']
+        verified = subprocess.run(argv, cwd=self.repo, env=self.environment(), text=True, capture_output=True)
+        self.assertEqual((0, 'delivered\n'), (verified.returncode, verified.stdout))
+        receipt = {'kind': 'verification', 'observed_at': datetime.now(timezone.utc).isoformat(),
+                   'task_path': str(self.task), 'state_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                   'source_tips': {str(self.repo): merge}, 'result': 'pass',
+                   'provenance': 'independent fixture integration verification', 'coverage': 'Integrated product contents.',
+                   'commands': [{'argv': argv, 'exit_code': verified.returncode, 'stdout': verified.stdout,
+                                 'stderr': verified.stderr}]}
+        self.put_evidence(provenance={'kind': 'caller'}, delivery_heads=records, attestations=[receipt])
         prior = self.prepare()
         self.assertEqual([self.tip, red, repair, head], prior['repositories'][0]['candidates'][0]['original_commits'])
         for action in prior['actions']:
@@ -172,9 +195,7 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
                 self.git(self.repo, *action['command'][3:])
         prior = self.clean_actions(prior)
         self.assertEqual('complete', prior['outcomes']['cleanup'])
-        # Preserve the explicit delivery head when adding independently executed integration evidence.
-        attested = self.put_evidence
-        self.put_evidence = lambda **fields: attested(provenance={'kind': 'caller'}, delivery_heads=records, **fields)
+        # Subsequent attestations may omit delivery_heads once prepare binds the record.
         prior = self.attested(prior)
         archived = self.checkpoint('archive', prior)
         self.assertEqual('archived', archived['status'], archived)

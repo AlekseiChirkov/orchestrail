@@ -248,11 +248,20 @@ else
   skip "fix-task bookkeeping" "no ## Fix-Tasks section"
 fi
 
-# ── Group 8: spec reconciliation ─────────────────────────────────────
+# ── Group 8: final evidence and spec reconciliation ───────────────────
 if grep -qE '^- validation: *complete' "$STATE"; then
-  check "the spec was reconciled after validation" \
-    "$(grep -q '^## Spec Sync' "$STATE" && echo pass \
-       || echo 'validation is complete but no ## Spec Sync record exists — run /spec-sync so the spec stops describing a system that changed')"
+  if phase_at_least validation; then
+    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    check "Validation evidence conforms to the finalization contract" \
+      "$(python3 -B "$SCRIPT_DIR/finalization_evidence.py" "$STATE" 2>&1 && echo pass)"
+  fi
+  if grep -qE '^spec_path: *[^ ]' "$STATE"; then
+    check "the spec was reconciled after validation" \
+      "$(grep -q '^## Spec Sync' "$STATE" && echo pass \
+         || echo 'validation is complete but no ## Spec Sync record exists — run /spec-sync so the spec stops describing a system that changed')"
+  else
+    skip "spec reconciliation" "legacy task without spec_path"
+  fi
 else
   skip "spec reconciliation" "validation not complete"
 fi
