@@ -1758,6 +1758,55 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertEqual(physical, linked)
 
     @requires_pytest
+    def test_projection_preserves_internal_file_symlink_paths(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        relative = Path("src/textstats/link.py")
+        link = workspace / relative
+        link.symlink_to("tokenize.py")
+        self.assertTrue(link.is_file())
+        alias = self.temporary / "workspace-alias"
+        alias.symlink_to(workspace, target_is_directory=True)
+        original = "target_files: src/textstats/tokenize.py, tests/test_tokenize.py"
+        self.assertIn(original, state)
+        projections = []
+
+        for name, path in (("relative", relative), ("absolute", link), ("other-root", alias / relative)):
+            replacement = f"target_files: {path.as_posix()}, tests/test_tokenize.py"
+            (task / "state.md").write_text(state.replace(original, replacement, 1), encoding="utf-8")
+            projections.append(self.projection_bytes("flat", "spec-run", workspace, log, name))
+
+        for mode, body in zip(("relative", "absolute", "other-root"), projections):
+            with self.subTest(mode=mode):
+                files = self.tools.loads_json(body)["leaves"][0]["target_files"]
+                self.assertEqual(files, [relative.as_posix(), "tests/test_tokenize.py"])
+        self.assertEqual(projections, [projections[0]] * 3)
+
+    @requires_pytest
+    def test_projection_preserves_logged_stop_names_and_omits_notes(self):
+        workspace, log, _ = self.build("quick", "pipeline")
+        run_path, = (log / "runs").glob("*.jsonl")
+        events = self.run_events(log)
+        steps = [event for event in events if event["event"] == "step"]
+        expected = [
+            {"step": "review production", "outcome": "blocked"},
+            {"step": "release/review", "outcome": "failed"},
+            {"step": "override:phase-execution", "outcome": "blocked"},
+        ]
+        self.assertGreaterEqual(len(steps), len(expected))
+        note = "Private run diagnostic"
+        for event, projected in zip(steps, expected):
+            event.update(projected, note=note)
+        events[-1]["note"] = note
+        run_path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+
+        body = self.projection_bytes("quick", "pipeline", workspace, log, "logged-stop-names")
+
+        self.assertEqual(self.tools.loads_json(body)["stops"],
+                         [*expected, {"step": "run-end", "outcome": "completed"}])
+        self.assertNotIn(note, body.decode("utf-8"))
+
+    @requires_pytest
     def test_projection_has_the_reference_field_set_without_free_text(self):
         for case, workflows in WORKFLOWS.items():
             for workflow, flow in workflows.items():
