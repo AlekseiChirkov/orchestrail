@@ -562,11 +562,17 @@ T-04b | Attempt launch through the adapter | atomic-tests: green | atomic-execut
   commits: e7bf13490bdc3387df0a68a432432c8ab33c888d test(golden-runs): cover approved adapter attempts and persisted schedules, 0f65f8422d0140997718c135b67bc50660f60543 test(golden-runs): correct attempt observation fixtures, 4466dcc50af0a794ddd6de96ee995e412371e150 feat(golden-runs): execute and evaluate approved adapter attempts, cb1089455b248e8b2d331468779184f6c1be3803 test(golden-runs): cover live interpreter and adapter result failures, 4e8830b14d8f69d35233bb2fc8f0f78c4807acdb fix(golden-runs): preserve preflight Python and incomplete results
   pr: #182 draft
 
-T-04c | Isolation probes and evaluator-only material | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Probe isolation and hidden material
+T-04c | Isolation probes and evaluator-only material | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Created the defensive isolation verification branch from the reviewed attempt runner
   target_files: scripts/golden_probe.py, scripts/golden_runner.py, scripts/golden_semantics.py, the test double under tests/golden/, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #182 is the reviewed predecessor. The security-floor model resolution found no eligible explicit selection. The authorized session-default worker's underlying identity remains unknown.
+         Probe and recording fixtures are disposable. Every network endpoint exercised by the suite is loopback. The child command prefix tests the declared boundaries without implementing a production sandbox. Dry-run must retain its read-only behavior, and any executable isolation checks it does not perform must be represented clearly.
+  branch: feat/golden-isolation-verification
+  base_branch: feat/golden-attempt-runner
+  base_commit: e22212a509ae488bcd93c09893e3493b72a640f3
+  commits: none
+  pr: none
 
 T-04d | Variant switches | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Apply and validate variant switches
