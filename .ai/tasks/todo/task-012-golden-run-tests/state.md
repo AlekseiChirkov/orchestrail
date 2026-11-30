@@ -243,7 +243,7 @@ T-01a | Golden case fixtures and catalog loader | atomic-tests: green | atomic-e
   base_branch: main
   base_commit: 0128f5fc250c42ca7e8c96f9cc743eace6a4c9ef
   commits: e5a3cf2e8b59bd78bd4b3db89e339c63325d7683 test(golden-runs): cover the offline case catalog, 1add1bd4a960d2f228ee1ef1b7cbeba785216fe8 feat(golden-runs): add the offline case catalog, ffe1746934ad8343c3f1db2d3b6873faab361c9f test(golden-runs): cover dependency and seed behavior, 53abbad8e1da4a646e61d8a9bc16c8b3a2c00108 fix(golden-runs): honor offline checks and seed rules, 7c66c0fe7c646f7061ab5372e8168de666b959f1 test(golden-runs): cover hidden unittest methods, 8101b603953f231c40806e791dfbc83e8c6249b7 fix(golden-runs): recognize hidden unittest test cases
-  pr: none
+  pr: #171 draft
 
 T-01b | Deterministic reference builder and reference histories | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Build deterministic reference histories
