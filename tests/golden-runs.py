@@ -7043,6 +7043,79 @@ class GoldenManifestTests(unittest.TestCase):
         expected[1] = prompt + " --example-switch on --repo-policy=local"
         self.assertEqual(candidate, expected)
 
+    def test_variant_overlay_rejects_protected_case_and_review_sources(self) -> None:
+        self.preflight_checkout()
+        default_cases = self.checkout / "tests" / "golden" / "cases"
+        owner_storage = self.scratch / "owner storage"
+        declared_cases = owner_storage / "selected cases"
+        shutil.copytree(default_cases / "flat", declared_cases / "flat")
+        private_case = declared_cases / "private"
+        default_case = default_cases / "private"
+        expected = self.checkout / "tests" / "expected" / "disposable-review"
+        default_artifacts = self.checkout / "output" / "golden" / "disposable-run"
+        protected_contents = self.cases.canonical_json({"fixture": "evaluator-only"})
+        for root in (private_case, default_case, expected, default_artifacts):
+            root.mkdir(parents=True)
+            (root / "private.json").write_bytes(protected_contents)
+        alias = self.scratch / "private directory alias"
+        alias.symlink_to(private_case, target_is_directory=True)
+        linked_overlay = self.scratch / "file alias overlay"
+        linked_overlay.mkdir()
+        (linked_overlay / "alias.json").symlink_to(expected / "private.json")
+        file_digest = hashlib.sha256(protected_contents).hexdigest().encode("ascii")
+        document = self.manifest()
+        document["tasks"][0].update(
+            cases_root=str(declared_cases), provenance="owner-selected", anonymization_record="Synthetic case fixture.",
+        )
+        switches = document["variants"][0]["switches"]
+
+        sources = (private_case, default_case, owner_storage, alias, expected, default_artifacts, linked_overlay)
+        for source in sources:
+            with self.subTest(source=source.relative_to(self.scratch).as_posix()):
+                digest = (hashlib.sha256(file_digest + b"  alias.json\n").hexdigest() if source == linked_overlay
+                          else self.cases.tree_digest(source))
+                switches.update(overlay=source.relative_to(self.scratch).as_posix(), overlay_digest=digest)
+                self.assert_switch_manifest_refusal(document, r"overlay-protected-source")
+
+    @requires_pytest
+    def test_live_variant_overlay_refuses_the_cli_selected_artifact_source(self) -> None:
+        self.isolation_checkout(with_metadata=False)
+        active = self.scratch / "selected transcripts"
+        prior = active / "prior-run"
+        prior.mkdir(parents=True)
+        private = "private-transcript.json"
+        (prior / private).write_bytes(self.cases.canonical_json({"fixture": "private-transcript-sentinel"}))
+        document = self.isolation_manifest(prefix=True, network=True)
+        self.switch_overlay(document, "regular-policy.json")
+        self.authorize_live(document)
+        directory = active / document["experiment_id"]
+        self.set_live_script(directory, script={"exit_code": 1})
+        self.set_isolation_observer()
+
+        sibling_plan = self.preflight_run(dry_run=True, artifact_root=active)
+
+        self.assert_live_code(sibling_plan, 0)
+        self.assertEqual(self.live_calls(), [])
+        self.assertFalse(directory.exists())
+        document["variants"][0]["switches"].update(
+            overlay=prior.relative_to(self.scratch).as_posix(), overlay_digest=self.cases.tree_digest(prior),
+        )
+        self.authorize_live(document)
+        self.set_isolation_observer()
+
+        result = self.run_live("--artifact-root", str(active))
+
+        with self.subTest(evidence="refusal"):
+            self.assert_live_code(result, 5)
+            self.assertEqual(self.cases.loads_json(result.stdout)["reason"], "overlay-protected-source")
+        with self.subTest(evidence="process calls"):
+            self.assertEqual(self.isolation_observed("prefix"), [])
+            self.assertEqual(self.isolation_observed("adapter"), [])
+            self.assertEqual(self.live_calls(), [])
+        with self.subTest(evidence="workspace and ledger"):
+            self.assertEqual(list((directory / "attempts").glob(f"*/capture/workspace/{private}")), [])
+            self.assertEqual(self.live_lines(directory / "ledger.jsonl"), [])
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
