@@ -2,8 +2,9 @@
 """Offline tests for the golden-run cases and evaluator."""
 
 import ast
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import errno
+import fcntl
 import hashlib
 from importlib.util import find_spec
 import json
@@ -13,6 +14,7 @@ import re
 import select
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -5409,6 +5411,401 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(self.source_index_snapshot(), index_before)
         self.assertFalse(witness.exists(), "Dry-run started the configured Git clean filter")
         self.assertEqual(self.preflight_files(), before)
+
+
+    def experiment_inputs(self) -> tuple[dict[str, Any], Path]:
+        self.preflight_checkout()
+        document = self.manifest(comparison=True)
+        document["variants"][0]["availability"] = "recorded"
+        document["variants"].append(self.variant("C", "unavailable"))
+        document["order"]["repetitions"] = 2
+        document["data"]["retention_days"] = 17
+        pinned = self.preflight_pins(document)
+        self.write_preflight_approval(pinned)
+        approval = self.scratch / pinned["approval"]
+        self.manifest_path.write_bytes(b" \n" + self.manifest_path.read_bytes() + b"\t\n")
+        approval.write_bytes(b"\n" + approval.read_bytes() + b" \n")
+        return pinned, approval
+
+    def experiment_path(self, document: dict[str, Any]) -> Path:
+        return self.artifacts / document["experiment_id"]
+
+    def experiment_snapshot(self, directory: Path) -> dict[Path, tuple[Any, ...]]:
+        snapshot = {}
+        for path in (directory, *directory.rglob("*")):
+            metadata = path.lstat()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+            snapshot[path.relative_to(directory)] = (
+                metadata.st_mode, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns,
+                metadata.st_ctime_ns, digest,
+            )
+        return snapshot
+
+    def assert_experiment_opened(self, result: subprocess.CompletedProcess[str], directory: Path) -> None:
+        if result.returncode == 3:
+            report = self.cases.loads_json(result.stdout)
+            if report["reason"] == "runner-unavailable":
+                self.assertTrue(report["authorized"], report)
+                self.assertFalse(report["launched"], report)
+            else:
+                self.assertEqual(report["reason"], "environment-unavailable")
+                self.assertIn("pytest", result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.bin / "calls.jsonl").exists(), "A recorded-only plan launched the fixture adapter")
+        self.assertTrue(directory.is_dir(), "The authorized run did not open its experiment directory")
+
+    def ledger_event(
+        self, seq: int, event: str, *, unit_id: str | None = None, attempt_key: str | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "seq": seq, "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "event": event,
+            "unit_id": unit_id, "attempt_key": attempt_key, "details": {} if details is None else details,
+        }
+
+    def ledger_lines(self, *events: dict[str, Any]) -> bytes:
+        return b"".join(self.cases.canonical_json(event) + b"\n" for event in events)
+
+    def experiment_json(self, directory: Path, name: str) -> dict[str, Any]:
+        contents = (directory / name).read_bytes()
+        record = self.cases.loads_json(contents.decode("utf-8"))
+        self.assertEqual(contents, self.cases.canonical_json(record))
+        return record
+
+    def seed_experiment(
+        self, document: dict[str, Any], approval: Path, *, events: tuple[dict[str, Any], ...] = (),
+    ) -> Path:
+        directory = self.experiment_path(document)
+        directory.mkdir(mode=0o700, parents=True)
+        manifest_bytes, approval_bytes = self.manifest_path.read_bytes(), approval.read_bytes()
+        started = datetime.now(timezone.utc)
+        config = self.approval_hash(document)
+        metadata = {
+            "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+            "approval_sha256": hashlib.sha256(approval_bytes).hexdigest(),
+            "config_sha256": config,
+            "started_at": started.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "retain_until": (started.date() + timedelta(days=document["data"]["retention_days"])).isoformat(),
+        }
+        labels = {
+            variant["variant_id"]: "V-" + hashlib.sha256(f"{config}:{variant['variant_id']}".encode()).hexdigest()[:8]
+            for variant in document["variants"]
+        }
+        files = {
+            ".lock": b"",
+            "manifest.json": manifest_bytes,
+            "approval.json": approval_bytes,
+            "experiment.json": self.cases.canonical_json(metadata),
+            "plan.json": self.cases.canonical_json({"config_sha256": config, "units": []}),
+            "blinding.json": self.cases.canonical_json(labels),
+            "ledger.jsonl": self.ledger_lines(*events),
+        }
+        for name, contents in files.items():
+            path = directory / name
+            path.write_bytes(contents)
+            path.chmod(0o600)
+        return directory
+
+    def test_run_lock_follows_authorization_and_precedes_preflight(self) -> None:
+        document, approval = self.experiment_inputs()
+        directory = self.seed_experiment(document, approval)
+        with (directory / ".lock").open("r+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            before = self.experiment_snapshot(directory)
+
+            original_approval = approval.read_bytes()
+            approval.unlink()
+            self.assert_preflight_refusal(self.preflight_run(), 4, "approval-missing")
+            approval.write_bytes(original_approval)
+            self.assertEqual(self.experiment_snapshot(directory), before)
+
+            dry_run_before = self.preflight_files()
+            self.assert_clean_source_preflight(self.preflight_run(dry_run=True))
+            self.assertEqual(self.preflight_files(), dry_run_before)
+            self.assertEqual(self.experiment_snapshot(directory), before)
+            with self.subTest(preflight="clean"):
+                self.assert_preflight_refusal(self.preflight_run(), 9, r"\bbusy\b")
+                self.assertEqual(self.experiment_snapshot(directory), before)
+
+            self.source_marker.write_bytes(b"Stale source content\n")
+            self.assert_preflight_refusal(self.preflight_run(dry_run=True), 5, r"dirty|tracked tree")
+            with self.subTest(preflight="dirty"):
+                result = self.preflight_run()
+                self.assertEqual(self.experiment_snapshot(directory), before)
+                self.assert_preflight_refusal(result, 9, r"\bbusy\b")
+                self.assertEqual(self.cases.loads_json(result.stdout)["reason"], "busy")
+
+    def test_run_initializes_private_experiment_copies_and_identities(self) -> None:
+        document, approval = self.experiment_inputs()
+        directory = self.experiment_path(document)
+        before = datetime.now(timezone.utc)
+        run = self.preflight_run()
+        after = datetime.now(timezone.utc)
+        self.assert_experiment_opened(run, directory)
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+        for name in ("experiment.json", "plan.json", "blinding.json"):
+            with self.subTest(file=name):
+                self.assertEqual(stat.S_IMODE((directory / name).stat().st_mode), 0o600)
+
+        manifest_bytes = self.manifest_path.read_bytes()
+        approval_bytes = approval.read_bytes()
+        self.assertEqual((directory / "manifest.json").read_bytes(), manifest_bytes)
+        self.assertEqual((directory / "approval.json").read_bytes(), approval_bytes)
+        self.assertTrue((directory / ".lock").is_file())
+        self.assertEqual((directory / "ledger.jsonl").read_bytes(), b"")
+        self.assertFalse((directory / "attempts").exists())
+
+        config = self.approval_hash(document)
+        record = self.experiment_json(directory, "experiment.json")
+        self.assertEqual(record["manifest_sha256"], hashlib.sha256(manifest_bytes).hexdigest())
+        self.assertEqual(record["approval_sha256"], hashlib.sha256(approval_bytes).hexdigest())
+        self.assertEqual(record["config_sha256"], config)
+        self.assertRegex(record["started_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+        started = datetime.fromisoformat(record["started_at"])
+        self.assertEqual(started.utcoffset(), timedelta(0))
+        self.assertLessEqual(before.replace(microsecond=0), started)
+        self.assertLessEqual(started, after)
+        self.assertEqual(
+            record["retain_until"], (started.date() + timedelta(days=document["data"]["retention_days"])).isoformat(),
+        )
+        labels = self.experiment_json(directory, "blinding.json")
+        self.assertEqual(set(labels), {variant["variant_id"] for variant in document["variants"]})
+        for variant, label in labels.items():
+            self.assertEqual(label, "V-" + hashlib.sha256(f"{config}:{variant}".encode()).hexdigest()[:8])
+
+        plan = self.experiment_json(directory, "plan.json")
+        self.assertEqual(plan["config_sha256"], config)
+        units = ["sample-flat.A1.r1", "sample-flat.A1.r2", "sample-flat.B1.r1", "sample-flat.B1.r2"]
+        self.assertEqual([unit["unit_id"] for unit in plan["units"]], units)
+        for unit in plan["units"]:
+            key = hashlib.sha256(f"{config}:{unit['unit_id']}:1".encode()).hexdigest()[:16]
+            self.assertEqual(unit["attempt_key"], "a-" + key)
+            self.assertEqual(unit["source"], "recorded")
+        if pytest is not None:
+            dry_run = self.preflight_run(dry_run=True)
+            self.assertEqual(dry_run.returncode, 0, dry_run.stdout + dry_run.stderr)
+            self.assertEqual(plan, self.cases.loads_json(dry_run.stdout)["plan"])
+
+    def test_run_uses_configured_and_default_artifact_roots(self) -> None:
+        document, _ = self.experiment_inputs()
+        arguments = ["run", "--manifest", str(self.manifest_path)]
+        default = self.checkout / "output" / "golden"
+        configured = self.scratch / "configured" / "experiments"
+        for setting, root in ((None, default), ("configured/experiments", configured)):
+            with self.subTest(artifact_root=setting):
+                document["data"]["artifact_root"] = setting
+                self.write_preflight_approval(document)
+                run = subprocess.run(
+                    self.approval_invocation(arguments), cwd=self.scratch, env=self.environment,
+                    capture_output=True, text=True, timeout=15, check=False,
+                )
+                self.assert_experiment_opened(run, root / document["experiment_id"])
+        self.assertFalse(self.artifacts.exists())
+        configured.mkdir(parents=True, exist_ok=True)
+        before = self.experiment_snapshot(configured)
+        self.assert_experiment_opened(self.preflight_run(), self.experiment_path(document))
+        self.assertEqual(self.experiment_snapshot(configured), before)
+
+    def test_run_reopens_identical_experiment_without_rewriting_files(self) -> None:
+        document, _ = self.experiment_inputs()
+        directory = self.experiment_path(document)
+        self.assert_experiment_opened(self.preflight_run(), directory)
+        before = self.experiment_snapshot(directory)
+        self.assert_experiment_opened(self.preflight_run(), directory)
+        self.assertEqual(self.experiment_snapshot(directory), before)
+
+    def test_run_rejects_manifest_or_approval_with_different_stored_bytes(self) -> None:
+        document, approval = self.experiment_inputs()
+        directory = self.seed_experiment(document, approval)
+        before = self.experiment_snapshot(directory)
+        for path in (self.manifest_path, approval):
+            with self.subTest(input=path.name):
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                try:
+                    self.assert_clean_source_preflight(self.preflight_run(dry_run=True))
+                    result = self.preflight_run()
+                    self.assertEqual(self.experiment_snapshot(directory), before)
+                    self.assertEqual(result.returncode, 4, result.stdout + result.stderr)
+                    self.assertIsInstance(self.cases.loads_json(result.stdout), dict)
+                finally:
+                    path.write_bytes(original)
+
+    def test_run_rejects_experiment_with_a_launched_event_without_resume(self) -> None:
+        document, approval = self.experiment_inputs()
+        unit_id = "sample-flat.A1.r1"
+        key = "a-" + hashlib.sha256(f"{self.approval_hash(document)}:{unit_id}:1".encode()).hexdigest()[:16]
+        events = tuple(self.ledger_event(seq, kind, unit_id=unit_id, attempt_key=key)
+                       for seq, kind in enumerate(("reserved", "launched"), 1))
+        directory = self.seed_experiment(document, approval, events=events)
+        before = self.experiment_snapshot(directory)
+        result = self.preflight_run()
+        self.assertEqual(self.experiment_snapshot(directory), before)
+        self.assert_preflight_refusal(result, 2, r"\bexperiment-exists\b")
+        self.assertEqual(self.cases.loads_json(result.stdout)["reason"], "experiment-exists")
+
+    def test_run_reopens_experiment_with_only_import_and_evaluation_events(self) -> None:
+        document, _ = self.experiment_inputs()
+        directory = self.experiment_path(document)
+        self.assert_experiment_opened(self.preflight_run(), directory)
+        unit_id = "sample-flat.A1.r1"
+        key = "a-" + hashlib.sha256(f"{self.approval_hash(document)}:{unit_id}:1".encode()).hexdigest()[:16]
+        events = (
+            self.ledger_event(1, "reserved", unit_id=unit_id, attempt_key=key, details={"source": "recorded"}),
+            self.ledger_event(2, "finished", unit_id=unit_id, attempt_key=key),
+            self.ledger_event(3, "evaluation-recorded", unit_id=unit_id, attempt_key=key),
+        )
+        (directory / "ledger.jsonl").write_bytes(self.ledger_lines(*events))
+        before = self.experiment_snapshot(directory)
+        self.assert_experiment_opened(self.preflight_run(), directory)
+        self.assertEqual(self.experiment_snapshot(directory), before)
+
+    def test_existing_experiment_open_leaves_missing_paths_absent(self) -> None:
+        import golden_runner
+
+        directory = self.scratch / "absent" / "experiment"
+        self.assertTrue(hasattr(golden_runner, "open_experiment"), "A shared experiment open operation is required")
+        with self.assertRaises(self.cases.CaseInputError):
+            with golden_runner.open_experiment(directory, create=False):
+                self.fail("Opened a nonexistent experiment")
+        self.assertFalse(directory.parent.exists())
+
+    def test_ledger_append_syncs_consecutive_complete_events(self) -> None:
+        import golden_runner
+
+        self.assertTrue(hasattr(golden_runner, "append_ledger"), "A durable ledger append operation is required")
+        directory = self.scratch / "experiment"
+        directory.mkdir()
+        ledger = directory / "ledger.jsonl"
+        ledger.touch()
+        sync = os.fsync
+        synced = []
+
+        def observe_sync(fd: int) -> None:
+            sync(fd)
+            if os.fstat(fd).st_ino == ledger.stat().st_ino:
+                synced.append(ledger.read_bytes())
+
+        with patch.object(os, "fsync", side_effect=observe_sync):
+            golden_runner.append_ledger(directory, event="resumed", details={"operator": "Fixture owner"})
+            first = ledger.read_bytes()
+            self.assertEqual(synced, [first])
+            golden_runner.append_ledger(
+                directory, event="reserved", unit_id="sample-flat.A1.r1", attempt_key="a-0123456789abcdef",
+                details={"source": "recorded"},
+            )
+        contents = ledger.read_bytes()
+        self.assertEqual(synced, [first, contents])
+        self.assertTrue(contents.startswith(first))
+        self.assertTrue(contents.endswith(b"\n"))
+        records = [self.cases.loads_json(line.decode("utf-8")) for line in contents.splitlines()]
+        self.assertEqual(contents, self.ledger_lines(*records))
+        expected = [
+            {"seq": 1, "event": "resumed", "unit_id": None, "attempt_key": None,
+             "details": {"operator": "Fixture owner"}},
+            {"seq": 2, "event": "reserved", "unit_id": "sample-flat.A1.r1",
+             "attempt_key": "a-0123456789abcdef", "details": {"source": "recorded"}},
+        ]
+        for record in records:
+            self.assertRegex(record.pop("ts"), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+        self.assertEqual(records, expected)
+
+    def test_ledger_recovers_complete_events_and_appends_after_truncated_tail(self) -> None:
+        import golden_runner
+
+        self.assertTrue(hasattr(golden_runner, "read_ledger"), "A crash-tolerant ledger reader is required")
+        directory = self.scratch / "experiment"
+        directory.mkdir()
+        record = self.ledger_event(1, "resumed")
+        ledger = directory / "ledger.jsonl"
+        prefix = self.ledger_lines(record)
+        interrupted = prefix + b'{"seq":2,"event":"reserv'
+        ledger.write_bytes(interrupted)
+
+        self.assertEqual(golden_runner.read_ledger(directory), [record])
+        self.assertEqual(ledger.read_bytes(), interrupted)
+        golden_runner.append_ledger(
+            directory, event="reserved", unit_id="sample-flat.A1.r1", attempt_key="a-0123456789abcdef",
+            details={"source": "recorded"},
+        )
+        self.assertTrue(ledger.read_bytes().startswith(prefix))
+        records = golden_runner.read_ledger(directory)
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0], record)
+        self.assertEqual(records[1]["seq"], 2)
+        self.assertEqual(records[1]["event"], "reserved")
+
+    def test_ledger_append_reports_sync_failure(self) -> None:
+        import golden_runner
+
+        self.assertTrue(hasattr(golden_runner, "append_ledger"), "A durable ledger append operation is required")
+        directory = self.scratch / "experiment"
+        directory.mkdir()
+        (directory / "ledger.jsonl").touch()
+        with patch.object(os, "fsync", side_effect=OSError(errno.ENOSPC, "fixture ledger is full")):
+            with self.assertRaisesRegex(OSError, "fixture ledger is full"):
+                golden_runner.append_ledger(directory, event="resumed", details={})
+
+    def test_run_reports_exit_eight_when_ledger_cannot_be_written(self) -> None:
+        self.experiment_inputs()
+        deny_ledger_write = dedent("""\
+            import builtins
+            import errno
+            import io
+            import os
+            from pathlib import Path
+            import runpy
+            import sys
+
+            def reject_ledger_write(original):
+                def checked_open(path, *args, **kwargs):
+                    access = args[0] if args else kwargs.get("flags", kwargs.get("mode", "r"))
+                    if isinstance(access, int):
+                        writing = access & (os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC)
+                    else:
+                        writing = any(flag in access for flag in "wax+")
+                    if (not isinstance(path, int) and writing
+                            and Path(os.fsdecode(path)).name.lstrip(".").startswith("ledger.jsonl")):
+                        raise OSError(errno.ENOSPC, "fixture ledger is full")
+                    return original(path, *args, **kwargs)
+                return checked_open
+
+            builtins.open = reject_ledger_write(builtins.open)
+            io.open = reject_ledger_write(io.open)
+            os.open = reject_ledger_write(os.open)
+            sys.argv = sys.argv[1:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", deny_ledger_write, str(self.dispatcher), "run",
+             "--manifest", str(self.manifest_path), "--artifact-root", str(self.artifacts)],
+            cwd=self.scratch, env=self.environment, capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assert_preflight_refusal(result, 8, "fixture ledger is full")
+
+    def test_run_cannot_write_artifacts_into_expected_result_store(self) -> None:
+        document, _ = self.experiment_inputs()
+        expected = self.checkout / "tests" / "expected"
+        pair = Path("flat", "pipeline")
+        shutil.copytree(ROOT / "tests" / "expected" / pair, expected / pair)
+        alias = self.scratch / "expected-alias"
+        alias.symlink_to(expected, target_is_directory=True)
+        self.artifacts.mkdir()
+        self.experiment_path(document).symlink_to(expected / pair, target_is_directory=True)
+        before = self.experiment_snapshot(expected)
+        for root in (expected / pair, alias / pair, self.artifacts):
+            with self.subTest(root=root):
+                result = subprocess.run(
+                    self.approval_invocation([
+                        "run", "--manifest", str(self.manifest_path), "--artifact-root", str(root), "--update",
+                    ]),
+                    cwd=self.scratch, env=self.environment, capture_output=True, text=True, timeout=15, check=False,
+                )
+                self.assertEqual(self.experiment_snapshot(expected), before)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertRegex(result.stdout + result.stderr, r"expected[- ]result store|tests/expected")
 
 
 def main() -> int:
