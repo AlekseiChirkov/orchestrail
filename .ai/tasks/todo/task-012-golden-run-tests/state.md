@@ -419,7 +419,7 @@ T-02e | Golden comparison, candidates and reviewed expectations | atomic-tests: 
   base_branch: feat/golden-semantic-assertions
   base_commit: 194a327b7358a2943dac69da8baeddf3906336bf
   commits: ed8e28d7f53cf39acfbcbc1122a0c2cf7cef5a91 test(golden-runs): cover comparison and reviewed expectations, 482c0fa7bfe3d3fac0915777afae7cf70a1bc478 feat(golden-runs): compare projections and accept reviewed expectations, 6c80beb375633a21714c002303644321206e34d5 test(golden-runs): reproduce interrupted and malformed reviews, 972748a731df66d79175908be44fd9f18b0f6e6f fix(golden-runs): preserve valid paired expectation records, eb5c04f45d9e8e6858c9bc6ec2a1e6a49d55cb73 feat(golden-runs): record reviewed synthetic expectations, 13bdd5c8c8f12759c5becc7417645f3040236ba2 test(golden-runs): require assertions before hidden evaluation, 69851b810e7e8feb5e86d003a8abdfc12b51396d fix(golden-runs): publish assertions before final hidden checks
-  pr: none
+  pr: #177 draft
 
 [composite] T-03 | Manifest, approval and run gate | rollup: not-started | integration-validation: not-started
   children: T-03a, T-03b, T-03c
