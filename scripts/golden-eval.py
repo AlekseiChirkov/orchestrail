@@ -290,10 +290,7 @@ def _approve(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
 
     if not (sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty()):
         raise AuthorizationError("approval-refused", "approval requires a terminal on standard input and output")
-    try:
-        return SUCCESS, approve_manifest(args.manifest, args.out, args.approved_by, _confirm_approval, source=SOURCE)
-    except KeyboardInterrupt as error:
-        raise AuthorizationError("approval-refused", "approval was interrupted") from error
+    return SUCCESS, approve_manifest(args.manifest, args.out, args.approved_by, _confirm_approval, source=SOURCE)
 
 
 def _run(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:

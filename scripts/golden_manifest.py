@@ -690,18 +690,36 @@ def _approval_scope(document: dict[str, JsonValue]) -> dict[str, JsonValue]:
     return {name: limits[name] for name in _APPROVAL_SCOPE}
 
 
+def _owner_policy_output(output: Path, destination: Path) -> str | None:
+    if not (os.environ.get("XDG_CONFIG_HOME") or os.environ.get("HOME")):
+        return None
+    for entry in OWNER_POLICY_ENTRIES:
+        policy = _resolved_instruction(entry, os.environ)
+        if output == Path(os.path.abspath(policy)):
+            return entry
+        try:
+            if destination == policy.resolve():
+                return entry
+        except (OSError, RuntimeError):
+            continue
+    return None
+
+
 def _approval_destination(manifest: Path, output: Path, source: Path) -> Path:
     expected = source / "tests" / "expected"
+    lexical_output = Path(os.path.abspath(output))
     try:
         destination = output.resolve()
         protected = expected.resolve()
         input_path = manifest.resolve()
     except RuntimeError as error:
         raise ManifestError("--out", f"cannot resolve approval output: {error}", reason="approval-output-invalid") from error
-    if destination.is_relative_to(protected) or Path(os.path.abspath(output)).is_relative_to(expected):
+    if destination.is_relative_to(protected) or lexical_output.is_relative_to(expected):
         raise ManifestError("--out", "put the approval outside the expected-result store", reason="approval-output-invalid")
     if destination == input_path:
         raise ManifestError("--out", "the approval cannot replace the manifest", reason="approval-output-invalid")
+    if policy := _owner_policy_output(lexical_output, destination):
+        raise ManifestError("--out", f"the approval cannot replace owner policy {policy}", reason="approval-output-invalid")
     try:
         mode = destination.stat().st_mode
     except FileNotFoundError:
@@ -728,11 +746,18 @@ def _publish_approval(destination: Path, record: dict[str, JsonValue]) -> None:
             staged.unlink(missing_ok=True)
 
 
-def approve_manifest(
-    path: Path, output: Path, approved_by: str, confirm: Callable[[str], None], *, source: Path = SOURCE,
+def _approval_installed(destination: Path, record: dict[str, JsonValue]) -> bool:
+    contents = canonical_json(record)
+    try:
+        with _open_file(destination) as stream:
+            return stream.read(len(contents) + 1) == contents
+    except (OSError, ValueError):
+        return False
+
+
+def _confirmed_approval(
+    document: dict[str, JsonValue], approved_by: str, confirm: Callable[[str], None],
 ) -> dict[str, JsonValue]:
-    """Record the manifest configuration after the caller confirms its hash."""
-    document = load_manifest(path, source=source)
     _nonempty(approved_by, "--approved-by")
     _decode_value(approved_by, "--approved-by")
     scope = _approval_scope(document)
@@ -743,7 +768,7 @@ def approve_manifest(
         raise AuthorizationError("approval-refused", f"approval requires a complete experiment ID and scope: {error}") from error
     digest = configuration_hash(document)
     confirm(digest)
-    record: dict[str, JsonValue] = {
+    return {
         "schema_version": 1,
         "approval_id": str(uuid4()),
         "experiment_id": document["experiment_id"],
@@ -753,8 +778,24 @@ def approve_manifest(
         "scope": scope,
         "confirmation": digest[:12],
     }
-    _publish_approval(_approval_destination(path, output, source), record)
-    return record
+
+
+def approve_manifest(
+    path: Path, output: Path, approved_by: str, confirm: Callable[[str], None], *, source: Path = SOURCE,
+) -> dict[str, JsonValue]:
+    """Record the manifest configuration after the caller confirms its hash."""
+    destination: Path | None = None
+    record: dict[str, JsonValue] | None = None
+    try:
+        record = _confirmed_approval(load_manifest(path, source=source), approved_by, confirm)
+        destination = _approval_destination(path, output, source)
+        _publish_approval(destination, record)
+        return record
+    except KeyboardInterrupt as error:
+        # An interrupt may arrive after the atomic replacement has installed the complete record.
+        if destination is not None and record is not None and _approval_installed(destination, record):
+            return record
+        raise AuthorizationError("approval-refused", "approval was interrupted") from error
 
 
 def _validate_approval(manifest: Path, document: dict[str, JsonValue]) -> None:
