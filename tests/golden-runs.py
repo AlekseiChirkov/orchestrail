@@ -5141,13 +5141,14 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(pinned["sources"]["source_revision"], self.preflight_git("rev-parse", "HEAD").strip())
         stale_case = {**pinned["tasks"][1], "case_digest": "0" * 64}
         cases = [
-            (r"source[-_ ]revision", {"sources": {**pinned["sources"], "source_revision": "0" * 40}}),
-            (r"case[-_ ]digest", {"tasks": [pinned["tasks"][0], stale_case]}),
-            (r"instructions[-_ ]digest", {"sources": {**pinned["sources"], "instructions_digest": "0" * 64}}),
+            ("source-pin", r"source[-_ ]revision", {"sources": {**pinned["sources"], "source_revision": "0" * 40}}),
+            ("case-pin", r"case[-_ ]digest", {"tasks": [pinned["tasks"][0], stale_case]}),
+            ("instructions-pin", r"instructions[-_ ]digest",
+             {"sources": {**pinned["sources"], "instructions_digest": "0" * 64}}),
         ]
-        for diagnostic, changes in cases:
+        for experiment_id, diagnostic, changes in cases:
             with self.subTest(pin=diagnostic):
-                self.write_preflight_approval({**pinned, **changes})
+                self.write_preflight_approval({**pinned, **changes, "experiment_id": experiment_id})
                 self.assert_preflight_refusal(self.preflight_run(), 5, diagnostic)
 
     def test_run_rejects_a_dirty_tracked_source_tree(self) -> None:
@@ -5239,9 +5240,10 @@ class GoldenManifestTests(unittest.TestCase):
 
     def test_run_rejects_an_alias_or_empty_model(self) -> None:
         self.preflight_checkout()
-        for model in ("sonnet", ""):
+        for experiment_id, model in (("model-alias", "sonnet"), ("empty-model", "")):
             with self.subTest(model=model):
                 document = self.manifest()
+                document["experiment_id"] = experiment_id
                 for role in document["variants"][0]["roles"].values():
                     role["model"] = model
                 self.write_preflight_approval(self.preflight_pins(document))

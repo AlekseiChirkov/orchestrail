@@ -1,24 +1,37 @@
-"""Check approved golden experiment inputs and produce a read-only unit plan."""
+"""Open golden experiments, maintain their ledger, and preflight unit plans."""
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
-from collections.abc import Mapping
-from contextlib import ExitStack
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, contextmanager, nullcontext
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import cast
+from typing import BinaryIO, cast
+from uuid import uuid4
 
 from golden_cases import (
-    _LOG_ENV_NAMES, _git_environment, EnvironmentUnavailable, JsonValue, WorkspaceLocationError, load_case,
+    _LOG_ENV_NAMES, _git_environment, CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
+    canonical_json, load_case, loads_json,
 )
 from golden_manifest import (
-    _open_file, _resolved_instruction, XDG_PREFIX, ManifestError, ManifestValidation, claude_declaration,
-    configuration_hash, current_case_digests, instructions_digest, source_revision,
+    _open_file, _resolved_instruction, SOURCE, XDG_PREFIX, AuthorizationError, ManifestError, ManifestValidation,
+    RunAuthorization, claude_declaration, configuration_hash, current_case_digests, instructions_digest, source_revision,
 )
+
+LEDGER_NAME = "ledger.jsonl"
+LEDGER_EVENTS = frozenset({
+    "reserved", "launched", "finished", "refused", "resumed", "evaluation-recorded",
+    "dispute-opened", "dispute-resolved", "exclusion-recorded", "usage-attached",
+})
+LEDGER_FIELDS = {"seq", "ts", "event", "unit_id", "attempt_key", "details"}
+TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 
 
 class PreflightError(Exception):
@@ -27,6 +40,258 @@ class PreflightError(Exception):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+
+
+class ExperimentBusy(Exception):
+    """The experiment lock is held by another process."""
+
+
+def _experiment_destination(experiment: Path, source: Path) -> Path:
+    expected = source.resolve() / "tests" / "expected"
+    try:
+        destination = experiment.resolve()
+        protected = expected.resolve()
+    except RuntimeError as error:
+        raise CaseInputError("experiment-path", f"cannot resolve experiment directory {experiment}: {error}") from error
+    if Path(os.path.abspath(experiment)).is_relative_to(expected) or destination.is_relative_to(protected):
+        raise CaseInputError("experiment-path", "experiment artifacts cannot be written into the expected-result store")
+    if experiment.is_symlink():
+        raise CaseInputError("experiment-path", f"experiment directory cannot be a symbolic link: {experiment}")
+    return destination
+
+
+def _make_private_directories(directory: Path) -> None:
+    missing = []
+    while not directory.is_dir():
+        missing.append(directory)
+        directory = directory.parent
+    for path in reversed(missing):
+        try:
+            path.mkdir(mode=0o700)
+        except FileExistsError:
+            if not path.is_dir():
+                raise
+        else:
+            if stat.S_IMODE(path.stat(follow_symlinks=False).st_mode) != 0o700:
+                path.chmod(0o700, follow_symlinks=False)
+            parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+
+
+def _regular_descriptor(path: Path | str, flags: int, *, directory: int | None = None) -> int:
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"experiment file must be regular: {path}")
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+@contextmanager
+def open_experiment(experiment: Path, *, create: bool = False, source: Path = SOURCE) -> Iterator[int]:
+    """Hold an exclusive experiment lock and yield its open directory descriptor."""
+    destination = _experiment_destination(experiment, source)
+    try:
+        directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError as error:
+        if not create:
+            raise CaseInputError("experiment-missing", f"experiment directory does not exist: {experiment}") from error
+        _make_private_directories(destination)
+        directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        lock = _regular_descriptor(".lock", os.O_RDWR | os.O_CREAT, directory=directory)
+        try:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ExperimentBusy(f"experiment directory is busy: {experiment}") from error
+            yield directory
+        finally:
+            os.close(lock)
+    finally:
+        os.close(directory)
+
+
+def _utc_timestamp(value: datetime) -> str:
+    return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _ledger_descriptor(experiment: Path | int, flags: int) -> int:
+    if isinstance(experiment, Path):
+        return _regular_descriptor(experiment / LEDGER_NAME, flags)
+    return _regular_descriptor(LEDGER_NAME, flags, directory=experiment)
+
+
+def _valid_ledger_event(record: JsonValue, seq: int) -> bool:
+    if not isinstance(record, dict) or record.keys() != LEDGER_FIELDS:
+        return False
+    timestamp, event = record["ts"], record["event"]
+    return (
+        type(record["seq"]) is int and record["seq"] == seq
+        and isinstance(timestamp, str) and TIMESTAMP.fullmatch(timestamp) is not None
+        and isinstance(event, str) and event in LEDGER_EVENTS
+        and all(record[name] is None or isinstance(record[name], str) for name in ("unit_id", "attempt_key"))
+        and isinstance(record["details"], dict)
+    )
+
+
+def _read_ledger(stream: BinaryIO) -> tuple[list[dict[str, JsonValue]], int, bool]:
+    events = []
+    valid_bytes = 0
+    terminated = True
+    for seq, line in enumerate(stream, 1):
+        try:
+            event = loads_json(line.decode("utf-8"))
+        except (ValueError, RecursionError) as error:
+            if not line.endswith(b"\n"):
+                break
+            raise CaseInputError("invalid-ledger", f"invalid ledger JSON at line {seq}: {error}") from error
+        if not _valid_ledger_event(event, seq):
+            raise CaseInputError("invalid-ledger", f"invalid ledger event at line {seq}")
+        events.append(cast(dict[str, JsonValue], event))
+        valid_bytes += len(line)
+        terminated = line.endswith(b"\n")
+    return events, valid_bytes, terminated
+
+
+def read_ledger(experiment: Path | int) -> list[dict[str, JsonValue]]:
+    """Read complete ledger events, ignoring an interrupted final JSON line."""
+    with os.fdopen(_ledger_descriptor(experiment, os.O_RDONLY), "rb") as stream:
+        return _read_ledger(stream)[0]
+
+
+def append_ledger(
+    experiment: Path | int, *, event: str, unit_id: str | None = None, attempt_key: str | None = None,
+    details: dict[str, JsonValue],
+) -> None:
+    """Append and sync one event while the caller holds the experiment lock."""
+    with os.fdopen(_ledger_descriptor(experiment, os.O_RDWR | os.O_APPEND), "r+b") as stream:
+        if os.fstat(stream.fileno()).st_nlink != 1:
+            raise OSError("experiment ledger must have a single hard link")
+        events, valid_bytes, terminated = _read_ledger(stream)
+        seq = len(events) + 1
+        record: dict[str, JsonValue] = {
+            "seq": seq, "ts": _utc_timestamp(datetime.now(timezone.utc)), "event": event,
+            "unit_id": unit_id, "attempt_key": attempt_key, "details": details,
+        }
+        if not _valid_ledger_event(record, seq):
+            raise CaseInputError("invalid-ledger", f"invalid ledger event at sequence {seq}")
+        line = canonical_json(record) + b"\n"
+        if stream.seek(0, os.SEEK_END) != valid_bytes:
+            stream.truncate(valid_bytes)
+        if not terminated:
+            line = b"\n" + line
+        stream.write(line)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _experiment_file(directory: int, name: str) -> bytes | None:
+    try:
+        fd = _regular_descriptor(name, os.O_RDONLY, directory=directory)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        return stream.read()
+
+
+def _publish_experiment_file(directory: int, name: str, contents: bytes) -> None:
+    # An empty ledger needs no staging. A crash can safely leave the empty file.
+    staged = f".{name}.{uuid4().hex}" if contents else name
+    fd = _regular_descriptor(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, directory=directory)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if staged != name:
+            os.link(staged, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+    finally:
+        if staged != name:
+            os.unlink(staged, dir_fd=directory)
+
+
+def _experiment_inputs(authorization: RunAuthorization) -> dict[str, bytes]:
+    return {"manifest.json": authorization.manifest.original_bytes, "approval.json": authorization.approval_bytes}
+
+
+def _read_experiment_object(contents: bytes, name: str) -> dict[str, JsonValue]:
+    try:
+        record = loads_json(contents.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise CaseInputError("invalid-experiment", f"invalid experiment file {name}: {error}") from error
+    if not isinstance(record, dict):
+        raise CaseInputError("invalid-experiment", f"expected a JSON object in experiment file {name}")
+    return record
+
+
+def _experiment_is_initialized(directory: int, authorization: RunAuthorization) -> bool:
+    inputs = _experiment_inputs(authorization)
+    stored = {name: _experiment_file(directory, name) for name in inputs}
+    for name, contents in stored.items():
+        if contents is not None and contents != inputs[name]:
+            raise AuthorizationError("experiment-input-mismatch", f"supplied {name} differs from the stored copy")
+    metadata = _experiment_file(directory, "experiment.json")
+    if metadata is None:
+        if _experiment_file(directory, LEDGER_NAME):
+            raise OSError("an uninitialized experiment directory contains ledger data")
+        return False
+    if any(contents is None for contents in stored.values()):
+        raise OSError("an initialized experiment directory is missing a stored input")
+    record = _read_experiment_object(metadata, "experiment.json")
+    config = configuration_hash(authorization.manifest.document)
+    if (
+        record.get("manifest_sha256") != hashlib.sha256(inputs["manifest.json"]).hexdigest()
+        or record.get("approval_sha256") != hashlib.sha256(inputs["approval.json"]).hexdigest()
+        or record.get("config_sha256") != config
+    ):
+        raise CaseInputError("invalid-experiment", "stored experiment input digests do not match its input copies")
+    for name in ("plan.json", "blinding.json"):
+        contents = _experiment_file(directory, name)
+        if contents is None:
+            raise OSError(f"an initialized experiment directory is missing {name}")
+        _read_experiment_object(contents, name)
+    if any(record["event"] == "launched" for record in read_ledger(directory)):
+        raise CaseInputError("experiment-exists", "experiment-exists: the experiment has already launched an attempt")
+    return True
+
+
+def _initialize_experiment(
+    directory: int, authorization: RunAuthorization, plan: dict[str, JsonValue],
+) -> None:
+    inputs = _experiment_inputs(authorization)
+    document = authorization.manifest.document
+    config = cast(str, plan["config_sha256"])
+    data = cast(dict[str, JsonValue], document["data"])
+    retention_days = cast(int, data["retention_days"])
+    started = datetime.now(timezone.utc)
+    record: dict[str, JsonValue] = {
+        "manifest_sha256": hashlib.sha256(inputs["manifest.json"]).hexdigest(),
+        "approval_sha256": hashlib.sha256(inputs["approval.json"]).hexdigest(),
+        "config_sha256": config, "started_at": _utc_timestamp(started),
+        "retain_until": (started.date() + timedelta(days=retention_days)).isoformat(),
+    }
+    labels = {
+        cast(str, variant["variant_id"]): "V-" + _sha256(f"{config}:{variant['variant_id']}")[:8]
+        for variant in cast(list[dict[str, JsonValue]], document["variants"])
+    }
+    files = {**inputs, "plan.json": canonical_json(plan), "blinding.json": canonical_json(labels), LEDGER_NAME: b""}
+    for name, contents in files.items():
+        stored = _experiment_file(directory, name)
+        if stored is None:
+            _publish_experiment_file(directory, name, contents)
+        elif stored != contents:
+            raise OSError(f"cannot initialize experiment with conflicting data in {name}")
+    os.fsync(directory)
+    # Publish the metadata only after the other artifacts are durable.
+    _publish_experiment_file(directory, "experiment.json", canonical_json(record))
+    os.fsync(directory)
 
 
 def _read_source_git(source: Path, *arguments: str) -> bytes:
@@ -282,8 +547,7 @@ def _sha256(text: str) -> str:
 
 
 def _plan(
-    validation: ManifestValidation, declaration: dict[str, JsonValue], tasks: list[dict[str, JsonValue]],
-    variants: list[dict[str, JsonValue]],
+    validation: ManifestValidation, tasks: list[dict[str, JsonValue]], variants: list[dict[str, JsonValue]],
 ) -> dict[str, JsonValue]:
     document = validation.document
     digest = configuration_hash(document)
@@ -302,7 +566,10 @@ def _plan(
         for variant in variants:
             variant_id = variant["variant_id"]
             executable = variant["availability"] == "executable"
-            argv = _adapter_arguments(declaration, variant, prompt, cap) if executable else None
+            argv = None
+            if executable:
+                adapter = cast(str, variant["adapter"])
+                argv = _adapter_arguments(validation.adapters[adapter], variant, prompt, cap)
             for repetition in range(1, repetitions + 1):
                 unit_id = f"{task_id}.{variant_id}.r{repetition}"
                 units.append({
@@ -318,11 +585,25 @@ def _plan(
     return {"config_sha256": digest, "units": cast(list[JsonValue], units)}
 
 
-def preflight_plan(
-    validation: ManifestValidation, *, source: Path, manifest: Path, artifact_root: Path | None,
-    case: str | None, workflow: str | None,
+def _check_run_inputs(
+    validation: ManifestValidation, declaration: dict[str, JsonValue], variants: list[dict[str, JsonValue]],
+    *, source: Path, artifact_root: Path,
 ) -> dict[str, JsonValue]:
-    """Check the authorized inputs, then return the preflight results and exact unit plan."""
+    try:
+        pins = _check_pins(validation, source, declaration)
+    except ManifestError as error:
+        raise PreflightError(error.reason, str(error)) from error
+    _check_models(variants, declaration)
+    locations = _check_locations(source, artifact_root, list(validation.case_roots.values()), os.environ)
+    return {**pins, **locations, "tracked_tree": "clean"}
+
+
+def prepare_run(
+    authorization: RunAuthorization, *, source: Path, manifest: Path, artifact_root: Path | None,
+    case: str | None, workflow: str | None, write_experiment: bool,
+) -> dict[str, JsonValue]:
+    """Prepare the authorized experiment and check its inputs without launching an attempt."""
+    validation = authorization.manifest
     document = validation.document
     manifest_tasks = cast(list[dict[str, JsonValue]], document["tasks"])
     tasks = [
@@ -335,20 +616,24 @@ def preflight_plan(
         variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
         if variant["availability"] in ("executable", "recorded")
     ]
-    try:
-        declaration = claude_declaration(validation, source)
-        pins = _check_pins(validation, source, declaration)
-    except ManifestError as error:
-        raise PreflightError(error.reason, str(error)) from error
-    _check_models(variants, declaration)
-
-    data = cast(dict[str, JsonValue], document["data"])
     if artifact_root is None:
+        data = cast(dict[str, JsonValue], document["data"])
         configured = cast(str | None, data["artifact_root"])
         artifact_root = manifest.absolute().parent / configured if configured is not None else source / "output" / "golden"
-    locations = _check_locations(source, artifact_root, list(validation.case_roots.values()), os.environ)
-    dependencies = _check_dependencies(declaration, os.environ)
-    return {
-        "preflight": {**pins, **locations, **dependencies, "tracked_tree": "clean"},
-        "plan": _plan(validation, declaration, tasks, variants),
-    }
+    experiment = artifact_root / cast(str, document["experiment_id"])
+    context = open_experiment(experiment, create=True, source=source) if write_experiment else nullcontext(None)
+    with context as directory:
+        plan = None
+        if directory is not None and not _experiment_is_initialized(directory, authorization):
+            plan = _plan(validation, tasks, variants)
+            _initialize_experiment(directory, authorization, plan)
+        try:
+            declaration = claude_declaration(validation, source)
+        except ManifestError as error:
+            raise PreflightError(error.reason, str(error)) from error
+        checked = _check_run_inputs(validation, declaration, variants, source=source, artifact_root=artifact_root)
+        dependencies = _check_dependencies(declaration, os.environ)
+        return {
+            "preflight": {**checked, **dependencies},
+            "plan": _plan(validation, tasks, variants) if plan is None else plan,
+        }
