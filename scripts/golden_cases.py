@@ -21,6 +21,7 @@ from typing import NoReturn, TypeAlias, cast
 JsonValue: TypeAlias = "None | bool | int | str | list[JsonValue] | dict[str, JsonValue]"
 
 CONTEXT_DIRECTORY = ".ai"
+CASE_CATALOG_PATH = Path("tests") / "golden" / "cases"
 IGNORED_DIRECTORIES = {".git", "__pycache__"}
 OPEN_TEST_COMMAND = ["python3", "-m", "pytest", "-q", "tests"]
 OPEN_TEST_GLOBS = ["tests/**/*.py"]
@@ -71,6 +72,10 @@ class CaseInputError(ValueError):
 
 class EnvironmentUnavailable(OSError):
     """A required local executable is unavailable."""
+
+
+class WorkspaceLocationError(ValueError):
+    """An output path overlaps evaluator-only case files."""
 
 
 def _object_pairs(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
@@ -646,13 +651,20 @@ def build_reference(
     if workflow not in workflows:
         raise CaseInputError("unknown-workflow", f"case {case_root.name} has no workflow {workflow!r}")
 
+    try:
+        out = output.resolve()
+    except RuntimeError as error:
+        raise CaseInputError("invalid-output", f"cannot resolve reference output: {output}") from error
+    catalog = (source / CASE_CATALOG_PATH).resolve()
+    if out.is_relative_to(case_root.resolve()) or out.is_relative_to(catalog):
+        raise WorkspaceLocationError(f"Put the reference output outside the case and catalog: {out}")
+    if output.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
+        raise CaseInputError("output-exists", f"reference output must be absent or empty: {out}")
+
     reference = case_root / "reference" / workflow
     overlay = _project_files((reference / "overlay").resolve(strict=True))
     date, steps = _load_history(reference, overlay, date_base)
     source_revision = _git(source, "rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
-    out = output.absolute()
-    if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
-        raise CaseInputError("output-exists", f"reference output must be absent or empty: {out}")
     out.parent.mkdir(parents=True, exist_ok=True)
     workspace = out / "workspace"
     with tempfile.TemporaryDirectory(prefix=".golden-reference-", dir=out.parent) as temporary:

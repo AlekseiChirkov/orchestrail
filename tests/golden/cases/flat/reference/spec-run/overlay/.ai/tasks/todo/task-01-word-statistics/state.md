@@ -1,4 +1,4 @@
-spec_path: docs/word-statistics.md
+spec_path: .ai/specs/01-word-statistics.md
 contract_version: 0.9.0
 flow: full
 
@@ -26,6 +26,11 @@ Each module uses the agreed input and output types.
 - AC-02 Counting combines occurrences of each token.
 - AC-03 Ranking sorts ties alphabetically and respects the limit.
 
+## Decomposition
+
+- decomposition: complete
+- subtasks: T-01, T-02, T-03
+
 ## Subtask Progress
 
 T-01 | Tokenize words | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -36,7 +41,7 @@ T-01 | Tokenize words | atomic-tests: green | atomic-execution: complete | atomi
          tdd: red digest — Tokenize casefolded words → test_tokenize_casefolds_unicode_and_splits_punctuation
   branch: feat/tokenize-words
   base_branch: main
-  base_commit: 5986081fd50ca3f77fe054058cdfabbdaafd7b94
+  base_commit: 6ff00c1ed4c350af52a5576098d2663b256d0674
   commits: {C1} test: Cover tokenization, {C2} feat: Tokenize casefolded words
   pr: none
 
@@ -85,7 +90,13 @@ T-03 | Rank words | atomic-tests: green | atomic-execution: complete | atomic-va
 
 ## Code Review
 
-No findings.
+### Findings
+
+None
+
+### Summary
+
+0 critical, 0 important, 0 optional findings.
 
 ## Issue List
 
@@ -96,3 +107,10 @@ None
 ### Deferred
 
 None
+
+## Spec Sync
+
+sync: complete
+synced_at: 2001-01-01T00:00:00.000Z
+deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/01-word-statistics.md

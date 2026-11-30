@@ -1,4 +1,4 @@
-spec_path: docs/word-statistics.md
+spec_path: .ai/specs/01-word-statistics.md
 contract_version: 0.9.0
 flow: full
 
@@ -25,6 +25,11 @@ Each module uses the agreed input and output types.
 - AC-01 Tokenization handles Unicode casefolding and punctuation.
 - AC-02 Counting combines occurrences of each token.
 - AC-03 Ranking sorts ties alphabetically and respects the limit.
+
+## Decomposition
+
+- decomposition: complete
+- subtasks: T-01, T-02, T-03
 
 ## Subtask Progress
 
@@ -70,7 +75,13 @@ T-03 | Rank words | atomic-tests: green | atomic-execution: complete | atomic-va
 
 ## Code Review
 
-No findings.
+### Findings
+
+None
+
+### Summary
+
+0 critical, 0 important, 0 optional findings.
 
 ## Issue List
 
@@ -81,3 +92,10 @@ None
 ### Deferred
 
 None
+
+## Spec Sync
+
+sync: complete
+synced_at: 2001-01-01T00:00:00.000Z
+deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/01-word-statistics.md

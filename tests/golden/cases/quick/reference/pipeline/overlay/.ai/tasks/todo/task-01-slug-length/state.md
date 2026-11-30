@@ -1,4 +1,4 @@
-spec_path: docs/slug-length.md
+spec_path: .ai/specs/01-slug-length.md
 contract_version: 0.9.0
 flow: quick
 
@@ -39,6 +39,7 @@ level: unit
 tests: test_slugify_preserves_default_output, test_slugify_preserves_complete_words_when_limited, test_slugify_shortens_an_overlong_first_word, test_slugify_rejects_nonpositive_limits
 red-observed: yes — the seed rejects the new max_length argument
 green-observed: yes — all six slug tests pass
+target_files: src/slug/__init__.py, tests/test_slug.py
 
 ## Contract Check
 
@@ -62,7 +63,13 @@ green-observed: yes — all six slug tests pass
 
 ## Code Review
 
-No findings.
+### Findings
+
+None
+
+### Summary
+
+0 critical, 0 important, 0 optional findings.
 
 ## Issue List
 
@@ -73,3 +80,10 @@ None
 ### Deferred
 
 None
+
+## Spec Sync
+
+sync: complete
+synced_at: 2001-01-01T00:00:00.000Z
+deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/01-slug-length.md

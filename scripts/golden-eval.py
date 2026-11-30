@@ -20,7 +20,6 @@ INCOMPLETE = 8
 EXPERIMENT_BUSY = 9
 
 SOURCE = Path(__file__).resolve().parents[1]
-CASE_CATALOG = SOURCE / "tests" / "golden" / "cases"
 
 
 class Parser(argparse.ArgumentParser):
@@ -55,7 +54,10 @@ def main(argv: list[str] | None = None) -> int:
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "python-unavailable", "Python 3.11 or newer is required")
 
     sys.path.insert(0, str(SOURCE / "scripts"))
-    from golden_cases import CaseInputError, EnvironmentUnavailable, build_reference, canonical_json
+    from golden_cases import (
+        CASE_CATALOG_PATH, CaseInputError, EnvironmentUnavailable, WorkspaceLocationError,
+        build_reference, canonical_json,
+    )
 
     try:
         try:
@@ -67,12 +69,14 @@ def main(argv: list[str] | None = None) -> int:
             return SUCCESS
         case = Path(args.case)
         if "/" not in args.case:
-            case = CASE_CATALOG / case
+            case = SOURCE / CASE_CATALOG_PATH / case
         if not (case / "case.json").is_file():
             raise CaseInputError("unknown-case", f"unknown case {args.case!r}")
         result = build_reference(SOURCE, case, args.workflow, args.out, args.date_base)
     except CaseInputError as error:
         return _diagnostic(INVALID_INPUT, error.reason, str(error))
+    except WorkspaceLocationError as error:
+        return _diagnostic(PREFLIGHT_FAILED, "workspace-location", str(error))
     except (ValueError, OverflowError) as error:
         return _diagnostic(INVALID_INPUT, "invalid-input", str(error))
     except EnvironmentUnavailable as error:

@@ -2,21 +2,35 @@
 
 ## Goal
 
-Count word occurrences.
+Count occurrences of each token in a dictionary.
 
 ## Context
 
-- Dependency: T-01
+- Dependencies: T-01 provides the canonical tokenizer.
+- Constraints: Reuse the tokenizer and return a plain dictionary of word counts.
+- Reason: Ranking consumes the count representation without tokenizing again.
+
+Off-limits: Keep changes within this module and its listed tests.
 
 ## Scope
 
-Change only src/textstats/counts.py and tests/test_counts.py.
+- **In scope:** Count occurrences of each token in a dictionary.
+- **Out of scope:** Changes to the public behavior of neighboring modules.
+- **Target files:** src/textstats/counts.py, tests/test_counts.py
 
 ## Steps
 
-1. Write the test for the requested behavior and observe the failure.
-2. Implement the behavior and verify the open tests.
+1. Observe the new counting test fail before the function is implemented.
+2. Count the normalized tokens and return the dictionary.
+3. Run the open tests and verify the unchanged neighboring behavior.
 
 ## Acceptance Criteria
 
 - Counting combines occurrences of each token.
+
+## Test Plan
+
+- **Level:** unit
+- **Scenarios:**
+  - Count 'Red, blue RED' → red occurs twice and blue once.
+- **Edge cases:** Case variants and repeated words.

@@ -1,4 +1,4 @@
-spec_path: docs/money-amounts.md
+spec_path: .ai/specs/01-money-amounts.md
 contract_version: 0.9.0
 flow: full
 
@@ -26,6 +26,12 @@ Parsing and formatting share integer cents.
 - AC-02 Formatting produces a signed amount with two fractional digits.
 - AC-03 Canonical amounts round-trip through the shared integer representation.
 
+## Decomposition
+
+- decomposition: complete
+- subtasks: T-01, T-01a, T-01b
+- composites: T-01 (T-01a, T-01b)
+
 ## Subtask Progress
 
 [composite] T-01 | Parse and format amounts | rollup: done | integration-validation: complete
@@ -41,7 +47,7 @@ T-01a | Parse amounts | atomic-tests: green | atomic-execution: complete | atomi
          tdd: red digest — Parse integer cents → test_parse_amount_returns_cents_and_rejects_invalid_text
   branch: feat/parse-amounts
   base_branch: main
-  base_commit: 9b049b47fe705bca689c4c55d2ac080d5b0dd267
+  base_commit: acc21d2985949149c7456518ef4d0353ded3587a
   commits: {C1} test: Cover amount parsing, {C2} feat: Parse integer cents
   pr: none
 
@@ -78,7 +84,13 @@ T-01b | Format amounts | atomic-tests: green | atomic-execution: complete | atom
 
 ## Code Review
 
-No findings.
+### Findings
+
+None
+
+### Summary
+
+0 critical, 0 important, 0 optional findings.
 
 ## Issue List
 
@@ -89,3 +101,10 @@ None
 ### Deferred
 
 None
+
+## Spec Sync
+
+sync: complete
+synced_at: 2001-01-01T00:00:00.000Z
+deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/01-money-amounts.md

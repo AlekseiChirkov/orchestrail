@@ -2,21 +2,36 @@
 
 ## Goal
 
-Rank words by frequency.
+Return at most the requested number of words in frequency order.
 
 ## Context
 
-- Dependency: T-02
+- Dependencies: T-02 provides normalized word counts.
+- Constraints: Use the shared count dictionary and return word-count pairs.
+- Reason: Ordering is independently verifiable once the count interface exists.
+
+Off-limits: Keep changes within this module and its listed tests.
 
 ## Scope
 
-Change only src/textstats/top.py and tests/test_top.py.
+- **In scope:** Return at most the requested number of words in frequency order.
+- **Out of scope:** Changes to the public behavior of neighboring modules.
+- **Target files:** src/textstats/top.py, tests/test_top.py
 
 ## Steps
 
-1. Write the test for the requested behavior and observe the failure.
-2. Implement the behavior and verify the open tests.
+1. Observe the ranking test fail before the function is implemented.
+2. Sort by decreasing count then alphabetical word, and apply the limit.
+3. Run the open tests and verify the unchanged neighboring behavior.
 
 ## Acceptance Criteria
 
 - Ranking sorts ties alphabetically and respects the limit.
+
+## Test Plan
+
+- **Level:** unit
+- **Scenarios:**
+  - Rank tied words with a limit of two → the higher count first and the alphabetical winner second.
+  - Rank with a nonpositive limit → an empty list.
+- **Edge cases:** Ties, zero and negative limits, and limits above the vocabulary size.

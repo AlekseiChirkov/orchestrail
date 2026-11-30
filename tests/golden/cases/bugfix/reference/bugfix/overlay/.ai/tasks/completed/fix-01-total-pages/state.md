@@ -46,6 +46,7 @@ level: unit
 tests: test_total_pages_counts_a_partially_filled_page, test_total_pages_rejects_nonpositive_page_sizes
 red-observed: yes — the seed counts only two pages for five items at size two
 green-observed: yes — all six pagination tests pass
+target_files: src/pager/__init__.py, tests/test_pager.py
 
 ## Contract Check
 
@@ -68,7 +69,13 @@ green-observed: yes — all six pagination tests pass
 
 ## Code Review
 
-No findings.
+### Findings
+
+None
+
+### Summary
+
+0 critical, 0 important, 0 optional findings.
 
 ## Issue List
 
