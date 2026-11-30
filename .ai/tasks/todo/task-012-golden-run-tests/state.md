@@ -500,7 +500,7 @@ T-03c | Preflight and dry-run plan | atomic-tests: green | atomic-execution: com
   base_branch: feat/golden-run-approval
   base_commit: 28c804ce1a2cc8836729c6210df2bebdc7c07e9d
   commits: 16bf356d5cce5fa4fc3fc083ab4eb84329f41224 test(golden-runs): cover preflight and deterministic run planning, 35cbd06b23fa3b02ab5661e12a16251a47431c06 feat(golden-runs): preflight approved runs and plan units, f4e0753174dae284b78478d10a19575fd63f1623 test(golden-runs): require exact read-only source verification, f383121637ed76a656959c6b5d3fc4642f122bf9 fix(golden-runs): verify tracked source without Git filters
-  pr: none
+  pr: #180 draft
 
 [composite] T-04 | Runner execution | rollup: not-started | integration-validation: not-started
   children: T-04a, T-04b, T-04c, T-04d
