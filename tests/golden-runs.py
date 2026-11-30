@@ -2980,6 +2980,71 @@ class GoldenSemanticOutcomeTests(unittest.TestCase):
             with self.subTest(steps=steps, assertions=semantic_checks, hidden=hidden_checks):
                 self.assertEqual(derive(steps, semantic_checks, hidden_checks), expected)
 
+    def test_semantics_distinguishes_skipped_replay_from_definitive_results(self):
+        from golden_cases import canonical_json
+        from golden_semantics import evaluate_assertions
+
+        tests = {
+            "test_tokenize_module_is_importable": ["tests/test_tokenize.py::test_tokenize_module_is_importable"],
+            "test_tokenize_words": ["tests/test_tokenize.py::test_tokenize_words"],
+        }
+        confirmed, skipped = (nodes[0] for nodes in tests.values())
+        leaf = {
+            "atomic-tests": "green", "atomic-execution": "complete",
+            "target_files": "src/textstats/tokenize.py, tests/test_tokenize.py", "blocker": "none",
+            "notes": [], "none_justifications": [], "test_nodes": tests,
+        }
+        facts = {
+            "schema_version": 1,
+            "task_directory": f"{CONTEXT}/tasks/todo/word-statistics",
+            "phases": dict.fromkeys(("discovery", "execution", "validation"), "complete"),
+            "contract_check": {"acceptance": [], "invariants": [], "off_limits": []},
+            "issues": {"approved": [], "deferred": []}, "composites": {},
+            "open_tests": {"exit_code": 0}, "changed_paths": [],
+            "head": "seed", "seed_commit": "seed", "commits": [], "refs": {},
+        }
+        case = {"test_globs": ["tests/**/*.py"], "acceptance_ids": [], "allowed_paths": [],
+                "forbidden_paths": [], "max_changed_files": None, "dependency_chain": [], "pinned_tests": []}
+        scenarios = (
+            ("pinned", "passed", ("error", "seed-replay-incomplete")),
+            ("red", "passed", ("error", "seed-replay-incomplete")),
+            ("quick", "passed", ("error", "seed-replay-incomplete")),
+            ("pinned", "failed", ("failed", "pinned-on-new-behaviour")),
+            ("red", "failed", ("passed", None)),
+            ("quick", "failed", ("passed", None)),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            hidden = output / "hidden"
+            hidden.mkdir()
+            for mode, observed, expected in scenarios:
+                with self.subTest(mode=mode, other_test=observed):
+                    quick = mode == "quick"
+                    flow = "quick" if quick else "full"
+                    if quick:
+                        progress = {"leaves": {}, "plan_statuses": None, "quick": {
+                            "contract": {"Off-limits": [], "Invariants": [], "Acceptance Criteria": []},
+                            "tdd": {"level": "unit", "red-observed": "yes", "green-observed": "yes",
+                                    "test_nodes": tests},
+                            "decomposed": False,
+                        }}
+                    else:
+                        progress = {"leaves": {"T-01": {**leaf, "mode": mode}},
+                                    "plan_statuses": {"T-01": "reviewed"}, "quick": None}
+                    (output / "facts.json").write_bytes(canonical_json({**facts, **progress, "flow": flow}))
+                    (hidden / "results.json").write_bytes(canonical_json({
+                        "schema_version": 1,
+                        "seed_replay": {confirmed: observed, skipped: "skipped"},
+                    }))
+
+                    results = evaluate_assertions(
+                        output, output / "case", case, {"entry": "pipeline", "commits": False, "expect_flow": flow},
+                        pytest_available=True, normalize_path=lambda path: path,
+                    )
+
+                    assertion = results["SA-05"]
+                    self.assertEqual((assertion["status"], assertion["reason"]), expected)
+
 
 class GoldenProjectionTests(unittest.TestCase):
     def normalization_tools(self):
