@@ -164,9 +164,11 @@ def _git_snapshot(workspace: Path) -> dict[str, JsonValue]:
 
 
 @contextmanager
-def private_test_workspace(parent: Path, *, prefix: str) -> Iterator[tuple[Path, dict[str, str]]]:
+def private_test_workspace(
+    parent: Path, *, prefix: str, test_python: str | None = None,
+) -> Iterator[tuple[Path, dict[str, str]]]:
     """Allocate a disposable test workspace path and an allowlisted child environment."""
-    interpreter_directory = str(Path(sys.executable).absolute().parent)
+    interpreter_directory = str(Path(test_python or sys.executable).absolute().parent)
     env = {name: value for name, value in os.environ.items()
            if name in _TEST_ENV_NAMES or name.startswith("LC_")}
     env["PATH"] = os.pathsep.join((interpreter_directory, os.environ.get("PATH", os.defpath)))
@@ -180,11 +182,15 @@ def private_test_workspace(parent: Path, *, prefix: str) -> Iterator[tuple[Path,
         yield root / "workspace", env
 
 
-def _run_open_tests(capture: Path, argv: list[str], *, pytest_available: bool) -> None:
+def _run_open_tests(
+    capture: Path, argv: list[str], *, pytest_available: bool, test_python: str | None = None,
+) -> None:
+    if test_python is not None:
+        argv = [test_python, *argv[1:]]
     command: dict[str, JsonValue] = {"argv": argv, "exit_code": None, "duration_ms": None,
                                     "stdout": None, "stderr": None, "status": "skipped"}
     if pytest_available:
-        with private_test_workspace(capture.parent, prefix=".open-tests-") as (workspace, env):
+        with private_test_workspace(capture.parent, prefix=".open-tests-", test_python=test_python) as (workspace, env):
             env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
             _copy_tree(capture / "workspace", workspace)
             with ((capture / "open-tests.stdout").open("wb") as stdout,
@@ -219,6 +225,7 @@ def record_test_command(capture: Path, name: str, command: dict[str, JsonValue])
 def capture_workspace(
     capture: Path, workspace: Path, run_log: Path | None, case_root: Path,
     test_command: list[str], *, pytest_available: bool, live_seed_digest: str | None = None,
+    test_python: str | None = None,
 ) -> None:
     """Write the immutable workspace, Git, run-log and open-test evidence."""
     with reading("capture directory"):
@@ -248,7 +255,7 @@ def capture_workspace(
             else:
                 _copy_tree(run_log, capture / "run-log")
         with reading("commands.json"):
-            _run_open_tests(capture, test_command, pytest_available=pytest_available)
+            _run_open_tests(capture, test_command, pytest_available=pytest_available, test_python=test_python)
     except SourceError as error:
         errors.append({"source": error.source, "reason": error.reason})
         raise
@@ -268,6 +275,7 @@ class WorkspaceEvaluation:
     update: bool = False
     live_seed_digest: str | None = None
     attempt_candidate: AttemptCandidate | None = None
+    test_python: str | None = None
 
 
 def initial_steps() -> dict[str, JsonValue]:
@@ -318,15 +326,16 @@ def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonVa
         out = args.out if args.live_seed_digest is not None else _offline_output(args)
         assert out is not None
         record["out"] = str(out)
-        try:
-            importlib.import_module("pytest")
-        except ImportError:
-            pytest_available = False
-            print(f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}", file=sys.stderr)
+        if args.test_python is None:
+            try:
+                importlib.import_module("pytest")
+            except ImportError:
+                pytest_available = False
+                print(f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}", file=sys.stderr)
 
         capture_workspace(out / "capture", args.workspace, args.run_log, case_root,
                           cast(list[str], case["test_command"]), pytest_available=pytest_available,
-                          live_seed_digest=args.live_seed_digest)
+                          live_seed_digest=args.live_seed_digest, test_python=args.test_python)
         steps[stage] = {"status": "passed", "reason": None}
         stage = "extract"
         extraction = extract_facts(
@@ -346,7 +355,9 @@ def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonVa
     preparation_error = None
     if out is not None and extraction is not None and extraction.first_error is None:
         try:
-            prepared_hidden = prepare_hidden_checks(out, case_root, pytest_available=pytest_available)
+            prepared_hidden = prepare_hidden_checks(
+                out, case_root, pytest_available=pytest_available, test_python=args.test_python,
+            )
         except SourceError as error:
             preparation_error = error
     if out is not None and extraction is not None:
@@ -387,8 +398,9 @@ def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonVa
         mark_error("evaluate", preparation_error)
     elif out is not None and prepared_hidden is not None and assertion_statuses:
         try:
-            evaluation, error = evaluate_hidden_checks(out, case_root, prepared_hidden,
-                                                       pytest_available=pytest_available)
+            evaluation, error = evaluate_hidden_checks(
+                out, case_root, prepared_hidden, pytest_available=pytest_available, test_python=args.test_python,
+            )
             record.update(evaluation)
             hidden = cast(dict[str, JsonValue], evaluation["hidden"])
             if error is not None:

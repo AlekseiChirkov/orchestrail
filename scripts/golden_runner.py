@@ -546,7 +546,7 @@ def _probe(executable: str, arguments: list[str], environment: dict[str, str]) -
 
 def _check_dependencies(
     declaration: dict[str, JsonValue], environment: Mapping[str, str],
-) -> tuple[dict[str, JsonValue], str]:
+) -> tuple[dict[str, JsonValue], str, str]:
     child = {name: value for name, value in environment.items() if name in _LOG_ENV_NAMES or name.startswith("LC_")}
     child.setdefault("PATH", os.defpath)
     child.update(PYTHONDONTWRITEBYTECODE="1", PYTHONSAFEPATH="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
@@ -572,7 +572,7 @@ def _check_dependencies(
         raise EnvironmentUnavailable(f"pytest is unavailable on the child PATH: {error}") from error
     if result.returncode:
         raise EnvironmentUnavailable("python3 -m pytest --version failed on the child PATH")
-    return {"adapter_version": actual, "pytest": "available"}, adapter
+    return {"adapter_version": actual, "pytest": "available"}, adapter, python
 
 
 def _adapter_arguments(
@@ -667,6 +667,7 @@ class PreparedRun:
     declaration: dict[str, JsonValue]
     declaration_digest: str
     executable: str
+    test_python: str
 
 
 def _artifact_root(document: dict[str, JsonValue], manifest: Path, source: Path) -> Path:
@@ -741,9 +742,9 @@ def prepare_run(
         digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
         if directory is not None and initialized:
             _verify_planned_launches(directory, selected)
-        dependencies, executable = _check_dependencies(declaration, os.environ)
+        dependencies, executable, test_python = _check_dependencies(declaration, os.environ)
         yield PreparedRun(validation, source, experiment.resolve(), directory, selected, {**checked, **dependencies},
-                          declaration, digest, executable)
+                          declaration, digest, executable, test_python)
 
 
 @dataclass(frozen=True)
@@ -834,8 +835,8 @@ def _adapter_process(
                 exit_code = process.wait()
     invocation: dict[str, JsonValue] = {"argv": argv, "exit_code": exit_code, "env_names": sorted(environment)}
     (evidence / "invocation.json").write_bytes(canonical_json(invocation))
-    result, parsed = _adapter_result(exit_code, stdout_path, run.declaration)
-    (evidence / "result.json").write_bytes(canonical_json(parsed))
+    result, encoded = _adapter_result(exit_code, stdout_path, run.declaration)
+    (evidence / "result.json").write_bytes(encoded if encoded is not None else canonical_json(None))
     return result
 
 
@@ -845,14 +846,15 @@ def _nonnegative_decimal(value: JsonValue) -> bool:
 
 def _adapter_result(
     exit_code: int | None, stdout: Path, declaration: dict[str, JsonValue],
-) -> tuple[AdapterResult, dict[str, JsonValue] | None]:
+) -> tuple[AdapterResult, bytes | None]:
     if exit_code is None:
         return AdapterResult(None, None, None, None, "launch-failed"), None
     try:
-        # Adapter JSON follows the same strict decimal-string contract as stored evidence.
+        # A parsed result must also be publishable as canonical UTF-8 evidence.
         result = loads_json(stdout.read_text(encoding="utf-8"))
         if not isinstance(result, dict):
             raise ValueError("expected a JSON object")
+        encoded = canonical_json(result)
     except (ValueError, RecursionError):
         return AdapterResult(exit_code, None, None, None, "adapter-result-unavailable"), None
     mapping = cast(dict[str, str | None], declaration["result"])
@@ -865,7 +867,7 @@ def _adapter_result(
     problem = None if model_valid and cost_valid and calls_valid else "adapter-result-invalid"
     return AdapterResult(exit_code, cast(str | None, model) if model_valid else None,
                          cast(str | None, cost) if cost_valid else None,
-                         cast(int | None, calls) if calls_valid else None, problem), result
+                         cast(int | None, calls) if calls_valid else None, problem), encoded
 
 
 def _attempt_event(run: PreparedRun, unit: dict[str, JsonValue], event: str, details: dict[str, JsonValue]) -> None:
@@ -952,7 +954,7 @@ def _capture_attempt(
     _, evaluated = evaluate_workspace(WorkspaceEvaluation(
         source=run.source, case_root=attempt.case_root, workflow=cast(str, record["workflow"]),
         workspace=attempt.workspace, run_log=attempt.log_root, out=output, update=update,
-        live_seed_digest=attempt.seed_digest, attempt_candidate=candidate,
+        live_seed_digest=attempt.seed_digest, attempt_candidate=candidate, test_python=run.test_python,
     ))
     for name in ("steps", "golden", "assertions", "hidden", "workflow_claimed_success", "missed_defects", "outcome"):
         if name in evaluated:
