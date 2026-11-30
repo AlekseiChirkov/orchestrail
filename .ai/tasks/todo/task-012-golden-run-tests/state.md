@@ -502,16 +502,21 @@ T-03c | Preflight and dry-run plan | atomic-tests: green | atomic-execution: com
   commits: 16bf356d5cce5fa4fc3fc083ab4eb84329f41224 test(golden-runs): cover preflight and deterministic run planning, 35cbd06b23fa3b02ab5661e12a16251a47431c06 feat(golden-runs): preflight approved runs and plan units, f4e0753174dae284b78478d10a19575fd63f1623 test(golden-runs): require exact read-only source verification, f383121637ed76a656959c6b5d3fc4642f122bf9 fix(golden-runs): verify tracked source without Git filters
   pr: #180 draft
 
-[composite] T-04 | Runner execution | rollup: not-started | integration-validation: not-started
+[composite] T-04 | Runner execution | rollup: in-progress | integration-validation: not-started
   children: T-04a, T-04b, T-04c, T-04d
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-04a | Experiment directory and ledger | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Lock experiment directory and ledger
+T-04a | Experiment directory and ledger | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Verified preflight predecessor and created the experiment directory branch; tests are next
   target_files: scripts/golden_runner.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #180 is the reviewed predecessor. The model resolver confirmed no explicit override and unknown session-default identity. The experiment directory and durable ledger will be verified with disposable authorized manifests only and no model launches.
+  branch: feat/golden-experiment-ledger
+  base_branch: feat/golden-launch-preflight
+  base_commit: 223fdc403a6f13a26ba38b52032c70ce3e7d22dc
+  commits: none
+  pr: none
 
 T-04b | Attempt launch through the adapter | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Launch attempts through adapter
