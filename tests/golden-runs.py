@@ -1361,6 +1361,23 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first, self.tools.canonical_json(self.tools.loads_json(first.decode("utf-8"))))
 
+    @requires_pytest
+    def test_each_reference_produces_identical_facts_and_projection_for_the_same_inputs(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, log, _ = self.build(case, workflow)
+                    outputs = [self.temporary / f"checked-{case}-{workflow}-{label}" for label in ("first", "second")]
+
+                    for out in outputs:
+                        record = self.machine_output(self.run_check(case, workflow, workspace, log=log, out=out), 0)
+                        self.assertEqual(record["steps"]["compare"]["status"], "passed", record)
+
+                    for name in ("facts.json", "projection.json"):
+                        first, second = ((out / name).read_bytes() for out in outputs)
+                        self.assertEqual(first, second, name)
+                        self.assertEqual(first, self.tools.canonical_json(self.tools.loads_json(first)), name)
+
     def test_check_prints_default_output_and_records_an_absent_log_store(self):
         workspace, _, _ = self.build("quick", "pipeline")
 
@@ -1981,6 +1998,33 @@ class GoldenReferenceTests(unittest.TestCase):
                 self.assertEqual(evidence["failed_defects"], [defect])
 
     @requires_pytest
+    def test_hidden_test_failure_rejects_a_matching_reference_projection(self):
+        case, workflow = "flat", "spec-run"
+        workspace, log, _ = self.build(case, workflow)
+        override = self.copy_case_for_hidden_check(case)
+        source = override / "hidden" / "tests" / "test_word_statistics.py"
+        hidden = source.read_text(encoding="utf-8")
+        correct = '[("pear", 2), ("apple", 1), ("plum", 1)]'
+        self.assertIn(correct, hidden)
+        source.write_text(hidden.replace(correct, "[]", 1), encoding="utf-8")
+        expected = ROOT / "tests" / "expected" / case / workflow / "projection.json"
+        out = self.temporary / "hidden-only-failure"
+
+        result = self.run_check(override, workflow, workspace, log=log, out=out)
+
+        record = self.machine_output(result, 1)
+        self.assertIs(record["workflow_claimed_success"], True)
+        self.assertEqual(record["steps"]["assert"]["status"], "passed", record)
+        self.assertEqual(record["hidden"]["HC-1"], "failed", record)
+        self.assertEqual(record["missed_defects"], [
+            {"defect_id": "D-1", "severity": "important", "source": "hidden"},
+        ])
+        self.assertEqual(record["steps"]["evaluate"]["status"], "failed", record)
+        self.assertEqual(record["outcome"], "rejected-by-criteria", record)
+        self.assertEqual(record["steps"]["compare"], {"status": "passed", "reason": None}, record)
+        self.assertEqual((out / "projection.json").read_bytes(), expected.read_bytes())
+
+    @requires_pytest
     def test_check_detects_critical_money_type_defect_when_open_tests_pass(self):
         workspace, log, _ = self.build("composite", "spec-run")
         parser = workspace / "src" / "money" / "parse.py"
@@ -2219,6 +2263,69 @@ class GoldenReferenceTests(unittest.TestCase):
         processes = ([self.tools.loads_json(line) for line in audited.read_text(encoding="utf-8").splitlines()]
                      if audited.is_file() else [])
         return result, [process for process in processes if process["argv"] != TEST_COMMAND]
+
+    @requires_pytest
+    def test_final_hidden_launch_observes_published_assertions_from_seed_replay(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        digest_prefix = "         tdd: red digest"
+        self.assertIn(digest_prefix, state)
+        pinned = state.replace(digest_prefix, "         tdd: characterize — Preserve tokenization\n" + digest_prefix, 1)
+        (task / "state.md").write_text(pinned, encoding="utf-8")
+        out = self.temporary / "ordered-check"
+        audit_log = self.temporary / "hidden-launch.jsonl"
+        probe = dedent("""\
+            from hashlib import sha256
+            import json
+            import os
+            import runpy
+            import sys
+            from pathlib import Path
+
+            output, audit_log = map(Path, sys.argv[1:3])
+
+            def observe_launch(event, args):
+                if event != "subprocess.Popen":
+                    return
+                _, argv, _, _ = args
+                if not any(Path(os.fsdecode(word)).parts[-2:] == ("hidden", "tests") for word in argv):
+                    return
+                path = output / "assertions.json"
+                body = path.read_bytes() if path.is_file() else None
+                assertions = json.loads(body)["assertions"] if body is not None else {}
+                commands = json.loads((output / "capture" / "commands.json").read_bytes())
+                with audit_log.open("a", encoding="utf-8") as stream:
+                    print(json.dumps({
+                        "assertions_sha256": sha256(body).hexdigest() if body is not None else None,
+                        "tdd": assertions.get("SA-05"),
+                        "seed_replay_exit": commands.get("seed_replay", {}).get("exit_code"),
+                        "hidden_results_written": (output / "hidden" / "results.json").is_file(),
+                    }), file=stream)
+
+            sys.addaudithook(observe_launch)
+            sys.argv = sys.argv[3:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+
+        result = self.tools.run_command(
+            [sys.executable, "-I", "-c", probe, str(out), str(audit_log), str(self.dispatcher),
+             *self.check_argv("flat", "spec-run", workspace, out=out, log=log)], cwd=ROOT,
+        )
+
+        record = self.machine_output(result, 1)
+        self.assertEqual(record["steps"]["evaluate"]["status"], "passed", record)
+        self.assertEqual(record["outcome"], "rejected-by-criteria", record)
+        published = (out / "assertions.json").read_bytes()
+        assertions = self.tools.loads_json(published)["assertions"]
+        self.assert_semantic_status(assertions, "SA-05", "failed", "pinned-on-new-behaviour")
+        self.assertTrue(audit_log.is_file(), "The final-workspace hidden test launch was not observed")
+        observations = [self.tools.loads_json(line) for line in audit_log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(observations, [{
+            "assertions_sha256": hashlib.sha256(published).hexdigest(),
+            "tdd": assertions["SA-05"],
+            "seed_replay_exit": 1,
+            "hidden_results_written": False,
+        }])
 
     def captured_hidden_command(self, capture, commands, name, code):
         self.assertIn(name, commands, f"Missing command record for {name}")
