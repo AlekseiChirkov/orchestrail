@@ -2950,6 +2950,122 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assert_semantic_status(checks, "SA-06", "passed")
         self.assertEqual(record.get("outcome"), "independently-accepted")
 
+    def test_semantics_requires_every_recorded_commit_to_resolve(self):
+        case = self.copy_case_for_hidden_check("flat")
+        reference = case / "reference" / "spec-run"
+        history_path = reference / "history.json"
+        history = self.tools.read_json(history_path)
+        tokenization_test = next(step for step in history["steps"]
+                                 if step.get("op") == "commit" and step.get("subject") == "Cover tokenization")
+        subject_with_comma = "Cover tokenization, including Unicode punctuation"
+        tokenization_test["subject"] = subject_with_comma
+        history_path.write_bytes(self.tools.canonical_json(history))
+        overlay_state, = (reference / "overlay" / CONTEXT / "tasks").glob("*/*/state.md")
+        template = overlay_state.read_text(encoding="utf-8")
+        self.assertIn("test: Cover tokenization,", template)
+        overlay_state.write_text(template.replace("test: Cover tokenization,",
+                                                  f"test: {subject_with_comma},", 1), encoding="utf-8")
+        workspace, log, _ = self.build(case, "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        original = re.search(r"(?m)^  commits: ([^\n]+)$", state)[1]
+        hashes = re.findall(r"\b[0-9a-f]{40}\b", original)
+        self.assertEqual(len(hashes), 2)
+        subjects = [self.git(workspace, "show", "-s", "--format=%s", sha).strip() for sha in hashes]
+        self.assertEqual(subjects[0], f"test: {subject_with_comma}")
+        self.assertEqual(original, ", ".join(f"{sha} {subject}" for sha, subject in zip(hashes, subjects)))
+        short_hashes = [self.git(workspace, "rev-parse", "--short=12", sha).strip() for sha in hashes]
+        recorded = [f"{sha} {subject}" for sha, subject in zip(short_hashes, subjects)]
+        scenarios = (
+            ("abbreviated", ", ".join(recorded), "passed"),
+            ("hashes-only", ", ".join(short_hashes), "passed"),
+            ("missing-middle-commit", ", ".join((recorded[0], "missing-commit feat: Attach evidence", recorded[1])),
+             "failed"),
+        )
+        for label, commits, expected in scenarios:
+            with self.subTest(history=label):
+                (task / "state.md").write_text(state.replace(original, commits, 1), encoding="utf-8")
+
+                _, checks, _, _ = self.semantic_result(case, "spec-run", workspace, label, log=log,
+                                                       without_pytest=True)
+
+                self.assert_semantic_status(checks, "SA-10", expected)
+
+    def test_semantics_evaluates_independent_sources_after_extraction_errors(self):
+        scenarios = (
+            ("bad-issue-text", "flat", "pipeline", "full", False),
+            ("bad-issue-with-failed-checks", "flat", "pipeline", "full", True),
+            ("ambiguous-task", "bugfix", "bugfix", "quick", False),
+        )
+        for label, case, workflow, flow, fail_checks in scenarios:
+            with self.subTest(source=label):
+                workspace, log, _ = self.build(case, workflow, f"-{label}")
+                task, state = self.completed_task(workspace, flow)
+                ambiguous = label == "ambiguous-task"
+                if ambiguous:
+                    duplicate = task.with_name("second-page-count")
+                    duplicate.mkdir()
+                    (duplicate / "state.md").write_text(state, encoding="utf-8")
+                else:
+                    corrupted = state.replace("### Approved\n\nNone", "### Approved\n\nUnnumbered issue", 1)
+                    self.assertNotEqual(corrupted, state)
+                    (task / "state.md").write_text(corrupted, encoding="utf-8")
+                if fail_checks:
+                    (workspace / "unplanned.txt").write_text("Unplanned workspace edit.\n", encoding="utf-8")
+                    open_tests = workspace / "tests" / "test_tokenize.py"
+                    open_tests.write_text(open_tests.read_text(encoding="utf-8") +
+                                          "\n\ndef test_fixture_fails():\n    assert False\n", encoding="utf-8")
+
+                record, checks, out, code = self.semantic_result(
+                    case, workflow, workspace, label, log=log, extract="error",
+                )
+
+                self.assertEqual(code, 8 if pytest is not None else 3)
+                self.assertEqual(record.get("outcome"), "technically-incomplete")
+                source = f"{CONTEXT}/tasks" if ambiguous else "Approved"
+                self.assertIn(source, record["steps"]["extract"].get("source", ""))
+                self.assertEqual(record["steps"]["assert"]["status"], "error")
+                self.assertEqual(record["steps"]["normalize"]["status"], "not-run")
+                self.assertEqual(record["steps"]["compare"]["status"], "not-run")
+                self.assertFalse((out / "facts.json").exists())
+                self.assertFalse((out / "projection.json").exists())
+                expected = {
+                    "SA-02": "error" if ambiguous else "passed",
+                    "SA-07": "error" if ambiguous else "passed",
+                    "SA-08": "error",
+                    "SA-09": "failed" if fail_checks else "passed",
+                    "SA-12": "skipped" if pytest is None else "failed" if fail_checks else "passed",
+                }
+                if ambiguous:
+                    expected.update({"SA-01": "error", "SA-15": "passed"})
+                self.assertEqual({key: checks[key]["status"] for key in expected}, expected)
+                self.assertIs(record.get("workflow_claimed_success"), None if ambiguous else True)
+
+    def test_semantics_detects_decorator_only_changes_to_frozen_tests(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        relative = "tests/test_tokenize.py"
+        name = "test_tokenize_casefolds_unicode_and_splits_punctuation"
+        path = workspace / relative
+        original = path.read_text(encoding="utf-8")
+        function_source = self.source_function(path, name)
+        self.assertIsNotNone(function_source)
+        declaration = f"def {name}("
+        self.assertIn(declaration, original)
+        decorated = original.replace(declaration, f"@(lambda function: function)\n{declaration}", 1)
+        self.commit_capture_test(workspace, relative, decorated)
+        self.assertEqual(self.source_function(path, name), function_source)
+        amended = state.replace(f"→ {name}", f"→ {name}; tdd: test amended — {name}", 1)
+        self.assertNotEqual(amended, state)
+
+        for label, state_text, expected in (("frozen", state, "failed"), ("amended", amended, "passed")):
+            with self.subTest(evidence=label):
+                (task / "state.md").write_text(state_text, encoding="utf-8")
+
+                _, checks, _, _ = self.semantic_result("flat", "spec-run", workspace, f"decorated-{label}",
+                                                       log=log, without_pytest=True)
+
+                self.assert_semantic_status(checks, "SA-06", expected)
+
 
 class GoldenSemanticOutcomeTests(unittest.TestCase):
     def test_semantics_outcome_prioritizes_evidence_errors_and_ignores_compare_failures(self):
