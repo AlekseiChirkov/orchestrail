@@ -270,3 +270,11 @@ Verified historical phase inspection across specification completion and archiva
 The final phase retains the original requirements body and exact identity occurrence.
 The completion follow-up passed independent review and isolated staging. Owner
 integration and archival are tracked separately.
+
+## 2026-11-30 — Integrated the instruction migration and completion repair
+
+All eight reviewed pull requests merged into main. The integrated source tip
+is 2ba93324043ae5210d22354a095f07f65ee0de3c. Independent verification compared the source tree, both staged
+harness outputs and the unchanged read-only historical journal. The native
+stack operation rebuilt six server tips. The reconciliation preserves both
+the original and server commit ancestry, verified in a local recovery pack.

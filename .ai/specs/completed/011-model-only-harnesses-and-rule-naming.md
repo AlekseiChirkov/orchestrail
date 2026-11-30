@@ -6,7 +6,7 @@ completed_at: 2026-11-30
 # 011. Two model harnesses, declared capabilities and one naming scheme
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
-> [the parallel execution specification](027-parallel-execution-program.md). References
+> [the parallel execution specification](../027-parallel-execution-program.md). References
 > below to its numbered requirements or data models describe a historical design preserved
 > at Git revision `42325d2`. This specification's sequential capability gate is reconciled;
 > the parallel program retains its own unresolved implementation blockers.
@@ -46,7 +46,7 @@ completed_at: 2026-11-30
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** Claude/Codex capability records and project registration/hook ownership exist.
 - **Outstanding scope and limits:** Deployment still writes legacy Windsurf paths and setup still creates legacy project rule directories. Data-driven deploy.env, migration ownership for all skills, metadata/naming changes, and coordinated global refresh remain undelivered.
-- **Sources:** [`scripts/sync.sh`](../../scripts/sync.sh), [`scripts/setup-new-project.sh`](../../scripts/setup-new-project.sh), [`scripts/install-hooks.py`](../../scripts/install-hooks.py), [`harness/claude/capabilities.md`](../../harness/claude/capabilities.md), [`harness/codex/capabilities.md`](../../harness/codex/capabilities.md).
+- **Sources:** [`scripts/sync.sh`](../../../scripts/sync.sh), [`scripts/setup-new-project.sh`](../../../scripts/setup-new-project.sh), [`scripts/install-hooks.py`](../../../scripts/install-hooks.py), [`harness/claude/capabilities.md`](../../../harness/claude/capabilities.md), [`harness/codex/capabilities.md`](../../../harness/codex/capabilities.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ## Context & Problem
