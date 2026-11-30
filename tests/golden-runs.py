@@ -1626,6 +1626,23 @@ class GoldenReferenceTests(unittest.TestCase):
 
         self.review_extract_error(result, "runs/invalid-encoding.jsonl", r"(?i)utf-8")
 
+    def test_review_bugfix_requires_its_kind_marker(self):
+        workspace, _, _ = self.build("bugfix", "bugfix")
+        task, state = self.completed_task(workspace, "quick")
+        state_path = task / "state.md"
+        source = state_path.relative_to(workspace).as_posix()
+        marker = "kind: bugfix\n"
+        self.assertIn(marker, state)
+        for problem, replacement in (("missing", ""), ("invalid", "kind: typo\n")):
+            with self.subTest(problem=problem):
+                state_path.write_text(state.replace(marker, replacement, 1), encoding="utf-8")
+                out = self.temporary / problem
+
+                result = self.run_check("bugfix", "bugfix", workspace, out=out)
+
+                self.review_extract_error(result, source, r"(?i)\bkind\b")
+                self.assertFalse((out / "facts.json").exists())
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
