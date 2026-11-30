@@ -1730,6 +1730,34 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertNotIn(str(workspace), self.tools.canonical_json(projection).decode())
 
     @requires_pytest
+    def test_projection_treats_physical_and_symlink_workspace_paths_equivalently(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        alias = self.temporary / "workspace-alias"
+        alias.symlink_to(workspace, target_is_directory=True)
+        self.assertEqual(alias.resolve(), workspace)
+        physical_path = workspace / "src" / "textstats" / "tokenize.py"
+        alias_path = alias / "tests" / "test_tokenize.py"
+        doubled_path = f"/{workspace / 'pyproject.toml'}"
+        external = self.temporary / "elsewhere" / "private.txt"
+        external.parent.mkdir()
+        external.touch()
+        original = "target_files: src/textstats/tokenize.py, tests/test_tokenize.py"
+        self.assertIn(original, state)
+        replacement = f"target_files: {physical_path}, {alias_path}, {doubled_path}, /{external}"
+        (task / "state.md").write_text(state.replace(original, replacement, 1), encoding="utf-8")
+
+        physical = self.projection_bytes("flat", "spec-run", workspace, log, "physical-root")
+        linked = self.projection_bytes("flat", "spec-run", alias, log, "linked-root")
+
+        expected = ["<EXTERNAL>/private.txt", "pyproject.toml", "src/textstats/tokenize.py", "tests/test_tokenize.py"]
+        for root, body in (("physical", physical), ("symlink", linked)):
+            with self.subTest(root=root):
+                files = self.tools.loads_json(body)["leaves"][0]["target_files"]
+                self.assertEqual(files, expected)
+        self.assertEqual(physical, linked)
+
+    @requires_pytest
     def test_projection_has_the_reference_field_set_without_free_text(self):
         for case, workflows in WORKFLOWS.items():
             for workflow, flow in workflows.items():
@@ -1796,6 +1824,26 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertEqual(record["steps"]["normalize"]["status"], "error", record)
         self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
         self.assertIn(criterion, result.stderr)
+        self.assertFalse((out / "projection.json").exists())
+
+    @requires_pytest
+    def test_check_reports_normalization_error_for_an_invalid_quick_test_level(self):
+        workspace, log, _ = self.build("quick", "pipeline")
+        task, state = self.completed_task(workspace, "quick")
+        self.assertIn("level: unit\n", state)
+        (task / "state.md").write_text(state.replace("level: unit\n", "level: private\n", 1), encoding="utf-8")
+        out = self.temporary / "invalid-quick-level"
+
+        result = self.run_check("quick", "pipeline", workspace, out=out, log=log)
+
+        record = self.machine_output(result, result.returncode)
+        self.assertEqual(record["steps"]["capture"]["status"], "passed", record)
+        self.assertEqual(record["steps"]["extract"]["status"], "passed", record)
+        facts = self.tools.read_json(out / "facts.json")
+        self.assertEqual(facts["quick"]["tdd"]["level"], "private")
+        self.assertEqual(record["steps"]["normalize"]["status"], "error", record)
+        self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
+        self.assertRegex(result.stderr, r"(?i)\blevel\b")
         self.assertFalse((out / "projection.json").exists())
 
 
@@ -1917,6 +1965,48 @@ class GoldenProjectionTests(unittest.TestCase):
                     "contract_sections": ["Gate", "Invariants"], "tdd_level": "none",
                     "red_observed": observed, "decomposed": True,
                 })
+
+    def test_projection_rejects_invalid_closed_fact_values(self):
+        project = self.normalization_tools().project_facts
+        seed = "0" * 40
+        facts = {
+            "schema_version": 1, "flow": "full", "branch_model": None,
+            "phases": {"discovery": "complete", "execution": "in-progress", "validation": "not-started"},
+            "leaves": {}, "composites": {}, "plan_statuses": None,
+            "contract_check": {"acceptance": [], "invariants": [], "off_limits": []},
+            "issues": {"approved": [], "deferred": []}, "fix_tasks": 0,
+            "seed_commit": seed, "head": seed,
+            "commits": [{"sha": seed, "parents": [], "subject": "seed: Initial project", "changed_paths": []}],
+            "refs": {"refs/heads/main": seed}, "changed_paths": [], "open_tests": {"exit_code": 0},
+            "run_log_events": [], "quick": None,
+        }
+        quick = {"contract": {}, "tdd": {}, "decomposed": False}
+        location = Path("/workspace/project")
+        absent = project({**facts, "flow": "quick", "quick": quick},
+                         case="example", workflow="spec-run", workspace=location)
+        self.assertIsNone(absent["quick"]["tdd_level"])
+        self.assertEqual(absent["quick"]["red_observed"], "absent")
+
+        event = {"run_id": "example-run", "seq": 1}
+        mutations = (
+            ("level", {"flow": "quick", "quick": {**quick, "tdd": {"level": "banana"}}}),
+            ("outcome", {"run_log_events": [{**event, "event": "run-end", "outcome": "success"}]}),
+            ("child", {"composites": {"T-01": {
+                "rollup": "in-progress", "integration-validation": "not-started",
+                "children": "T-01a, Private progress notes",
+            }}}),
+            ("step", {"run_log_events": [
+                {**event, "event": "step", "step": "Private notes", "outcome": "blocked"},
+            ]}),
+            ("step", {"run_log_events": [
+                {**event, "event": "step", "step": "validate\nprivate", "outcome": "failed"},
+            ]}),
+        )
+
+        for index, (field, mutation) in enumerate(mutations):
+            with self.subTest(field=field, case=index):
+                with self.assertRaisesRegex(ValueError, rf"(?i){field}"):
+                    project({**facts, **mutation}, case="example", workflow="spec-run", workspace=location)
 
 
 def main() -> int:
