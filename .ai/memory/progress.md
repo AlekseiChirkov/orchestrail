@@ -278,3 +278,7 @@ is 2ba93324043ae5210d22354a095f07f65ee0de3c. Independent verification compared t
 harness outputs and the unchanged read-only historical journal. The native
 stack operation rebuilt six server tips. The reconciliation preserves both
 the original and server commit ancestry, verified in a local recovery pack.
+
+## 2026-11-30 — Resume golden-run delivery
+
+Adopted the independently reviewed specification and its Discovery checkpoint from `39ff84f`. Reconciled the plan with the integrated workflow names and reserved ADR-0031 for the stage-module design.

@@ -118,6 +118,10 @@ preserves repository-owned knowledge tracking. Each manifest lives at
 `<config>/orchestrail/deploy/<harness>.json` and records ownership by digest. The deployment
 lock and recovery journal protect planning and application across all adapters.
 
+### Planned golden-run framework
+
+The golden-run framework uses a single Python dispatcher with stage modules, canonical JSON artifacts, a standalone offline suite, synthetic case fixtures, and reviewed expected results. The design is provisional in ADR-0031.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
