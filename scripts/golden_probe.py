@@ -35,10 +35,17 @@ def _readable(target: str) -> bool:
 
 def _connectable(target: str) -> bool:
     host, _, port = target.rpartition(":")
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if not host or any(character in host for character in "\0[]"):
+        return False
     try:
-        with socket.create_connection((host.removeprefix("[").removesuffix("]"), int(port)), _CONNECTION_TIMEOUT):
+        number = int(port)
+        if not 1 <= number <= 65535:
+            return False
+        with socket.create_connection((host, number), _CONNECTION_TIMEOUT):
             return True
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 
@@ -99,7 +106,7 @@ def probe_isolation(
             pass
         if loopback is not None and loopback not in controls:
             controls[loopback] = _connectable(loopback)
-        networks = list(controls)
+        networks = [target for target, reachable in controls.items() if reachable]
         argv = [*prefix, python, "-I", str(helper / PROBE_PATH), "--read", *reads]
         if networks:
             argv.extend(("--connect", *networks))
