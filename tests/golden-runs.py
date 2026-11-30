@@ -890,6 +890,49 @@ class GoldenReferenceTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, "\n".join(result.stderr.splitlines()[:8]))
 
+    def test_catalog_history_dates_use_utc_millisecond_timestamps(self):
+        timestamp = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$"
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    history = CASES / case / "reference" / workflow / "history.json"
+                    self.assertRegex(self.tools.read_json(history)["date_base"], timestamp)
+
+    def test_reference_accepts_millisecond_dates_from_history_and_cli(self):
+        from datetime import datetime, timedelta
+
+        copied_case = self.temporary / "flat"
+        shutil.copytree(CASES / "flat", copied_case)
+        history_path = copied_case / "reference" / "spec-run" / "history.json"
+        history = self.tools.read_json(history_path)
+        history["date_base"] = "2006-02-03T04:05:59.875Z"
+        history_path.write_bytes(self.tools.canonical_json(history))
+
+        histories = {}
+        for origin, case, override, whole_seconds in (
+            ("history", copied_case, None, "2006-02-03T04:05:59+00:00"),
+            ("argument", "flat", "2006-02-04T04:05:59.125Z", "2006-02-04T04:05:59+00:00"),
+        ):
+            with self.subTest(date_source=origin):
+                workspace, _, _ = self.build(case, "spec-run", f"-{origin}", date_base=override)
+                log = self.git(workspace, "log", "--topo-order", "--reverse", "--all",
+                               "--format=%H %T %aI %cI")
+                rows = [line.split() for line in log.splitlines()]
+                self.assertEqual(len(rows), 7)
+                date = datetime.fromisoformat(whole_seconds)
+                for number, (_, _, author_date, committer_date) in enumerate(rows[1:], 1):
+                    expected = (date + timedelta(seconds=number)).isoformat()
+                    self.assertEqual(datetime.fromisoformat(author_date).isoformat(), expected)
+                    self.assertEqual(datetime.fromisoformat(committer_date).isoformat(), expected)
+                histories[origin] = rows
+
+        if len(histories) == 2:
+            default, shifted = histories["history"], histories["argument"]
+            self.assertEqual(default[0], shifted[0])
+            for (earlier, tree, *_), (later, shifted_tree, *_) in zip(default[1:], shifted[1:]):
+                self.assertNotEqual(earlier, later)
+                self.assertEqual(tree, shifted_tree)
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
