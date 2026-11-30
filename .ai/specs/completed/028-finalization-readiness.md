@@ -1,6 +1,5 @@
 ---
 status: done
-completed_task: task-028-finalization-readiness
 completed_at: 2026-11-30
 ---
 
@@ -26,5 +25,5 @@ pull request #19. Add a readiness gate before PR review and support its existing
 
 ## Verification
 
-See [task evidence](../../tasks/completed/task-028-finalization-readiness/state.md)
+See [task evidence](../../context/finalization-readiness-delivery.md)
 and [the design decision](../../adr/0031-finalization-readiness.md).

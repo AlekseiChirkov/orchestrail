@@ -250,10 +250,10 @@ fi
 
 # ── Group 8: final evidence and spec reconciliation ───────────────────
 if grep -qE '^- validation: *complete' "$STATE"; then
-  if phase_at_least validation; then
+  if [ "$PHASE" = validation ] || { [ -z "$PHASE" ] && grep -qx 'contract-format: exact' "$STATE"; }; then
     SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
     check "Validation evidence conforms to the finalization contract" \
-      "$(python3 -B "$SCRIPT_DIR/finalization_evidence.py" "$STATE" 2>&1 && echo pass)"
+      "$(python3 -B "$SCRIPT_DIR/finalization_evidence.py" "$STATE" --canonical 2>&1 && echo pass)"
   fi
   if grep -qE '^spec_path: *[^ ]' "$STATE"; then
     check "the spec was reconciled after validation" \

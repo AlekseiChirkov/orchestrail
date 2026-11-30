@@ -1214,9 +1214,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Check recorded task Validation evidence without Git or network access.')
     parser.add_argument('state', type=Path)
     parser.add_argument('--before-completion', action='store_true')
+    parser.add_argument('--canonical', action='store_true')
     args = parser.parse_args()
     try:
-        validation(text(args.state), args.state.parent, canonical=args.before_completion,
+        validation(text(args.state), args.state.parent, canonical=args.canonical or args.before_completion,
                    before_completion=args.before_completion)
     except Refusal as error:
         parser.exit(1, f'{error.check}: {error.reason}\n')

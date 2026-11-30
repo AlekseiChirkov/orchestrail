@@ -1,12 +1,12 @@
 # Finalization readiness
 
-spec_path: .ai/specs/completed/028-finalization-readiness.md
+[Requirements](../specs/completed/028-finalization-readiness.md)
 
 ## Source and scope
 
 The owner requested support for closing the integrated InvestAI pull request #19 and
 a pre-review check for future deliveries. The original requirements are in the linked
-specification. The [decision record](../../../adr/0031-finalization-readiness.md)
+specification. The [decision record](../adr/0031-finalization-readiness.md)
 explains the shared format, delivery head binding and independent integration stage.
 
 ## RED
@@ -34,3 +34,18 @@ explains the shared format, delivery head binding and independent integration st
   stage required a dated receipt with real command output before cleanup.
 - Consumer Git actions ran only in disposable repositories. Live InvestAI data
   was outside this implementation and verification scope.
+
+## Full preflight follow-up
+
+The first full run exposed two integration issues: the general task validator
+applied the new evidence format to completed historical tasks, and the source
+guard still pinned the previous reviewed dependency bytes. The phase-specific
+validator now requires canonical evidence for active Validation, and the general
+validator checks canonical records when present. Historical records retain their
+original validation behavior. The seven dependency records were reviewed and
+updated without changing the existing classified call sites.
+
+In the primary checkout, the first synchronization's identity scan also found
+duplicate identity ledger text in untracked finalization snapshots. The existing
+local journal and stack recovery directories were excluded in the local Git
+exclude file. Their contents were retained.

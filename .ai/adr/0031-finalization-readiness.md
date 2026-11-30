@@ -29,5 +29,5 @@ A second readiness parser would let Validation and Finalization drift again. Wri
 commit's SHA into the tracked state it contains would create a new commit and a new SHA.
 
 ## Verification
-The [task record](../tasks/completed/task-028-finalization-readiness/state.md) contains
+The [task record](../context/finalization-readiness-delivery.md) contains
 the test-first and isolated closure evidence.
