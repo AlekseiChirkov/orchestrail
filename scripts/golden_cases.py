@@ -225,20 +225,74 @@ def load_case(case_root: Path) -> dict[str, JsonValue]:
     return document
 
 
-def _declared_test_nodes(body: list[ast.stmt], prefix: str) -> Iterator[str]:
-    """Read standard pytest function and class names without importing the test module."""
+def _dotted_name(node: ast.expr) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parent = _dotted_name(node.value)
+        if parent:
+            return f"{parent}.{node.attr}"
+    return ""
+
+
+def _unittest_base_names(body: list[ast.stmt]) -> set[str]:
+    names: set[str] = set()
+    for statement in body:
+        if isinstance(statement, ast.Import):
+            for imported in statement.names:
+                if imported.name in {"unittest", "unittest.case"}:
+                    module = imported.asname or "unittest"
+                    names.add(f"{module}.TestCase")
+                    if imported.name == "unittest" or not imported.asname:
+                        names.add(f"{module}.case.TestCase")
+        elif isinstance(statement, ast.ImportFrom) and statement.level == 0:
+            if statement.module in {"unittest", "unittest.case"}:
+                for imported in statement.names:
+                    if imported.name == "TestCase":
+                        names.add(imported.asname or imported.name)
+                    elif statement.module == "unittest" and imported.name == "case":
+                        names.add(f"{imported.asname or imported.name}.TestCase")
+    return names
+
+
+def _declared_test_nodes(
+    body: list[ast.stmt], prefix: str, imported_bases: set[str] | None = None,
+    outer_classes: dict[str, tuple[bool, set[str]]] | None = None,
+) -> Iterator[str]:
+    """Find declared pytest functions and unittest methods without importing test code."""
+    unittest_bases = (imported_bases or set()) | _unittest_base_names(body)
+    classes = dict(outer_classes or {})
     for member in body:
         if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if member.name.startswith("test"):
                 yield f"{prefix}::{member.name}"
-        elif isinstance(member, ast.ClassDef) and member.name.startswith("Test"):
-            has_constructor = any(
-                isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and item.name in {"__init__", "__new__"}
-                for item in member.body
-            )
-            if not has_constructor:
-                yield from _declared_test_nodes(member.body, f"{prefix}::{member.name}")
+            continue
+        if not isinstance(member, ast.ClassDef):
+            continue
+
+        bases = [_dotted_name(base) for base in member.bases]
+        local_bases = [classes[base] for base in bases if base in classes]
+        is_unittest = any(base in unittest_bases for base in bases) or any(
+            base_is_unittest for base_is_unittest, _ in local_bases
+        )
+        declared = [
+            item.name for item in member.body
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
+        inherited = {name for _, methods in local_bases for name in methods}
+        classes[member.name] = is_unittest, inherited | set(declared)
+        class_prefix = f"{prefix}::{member.name}"
+        if is_unittest:
+            methods = [
+                name for name in (*sorted(inherited - set(declared)), *declared)
+                if name.startswith("test")
+            ]
+            if not methods and "runTest" in classes[member.name][1]:
+                methods = ["runTest"]
+            for name in methods:
+                yield f"{class_prefix}::{name}"
+        elif member.name.startswith("Test") and not {"__init__", "__new__"}.intersection(declared):
+            yield from _declared_test_nodes(member.body, class_prefix, unittest_bases, classes)
 
 
 def _hidden_tests(hidden: Path) -> set[str]:
