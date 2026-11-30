@@ -70,6 +70,7 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
     workflows = cast(dict[str, dict[str, JsonValue]], case["workflows"])
     if args.workflow not in workflows:
         raise CaseInputError("unknown-workflow", f"case {case_root.name} has no workflow {args.workflow!r}")
+    workflow = workflows[args.workflow]
 
     stages = ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")
     steps: dict[str, JsonValue] = {stage: {"status": "not-run", "reason": None} for stage in stages}
@@ -95,7 +96,7 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
         steps[stage] = {"status": "passed", "reason": None}
         stage = "extract"
         extract_facts(out, case_root, cast(list[str], case["test_globs"]),
-                      commits=cast(bool, workflows[args.workflow]["commits"]))
+                      commits=cast(bool, workflow["commits"]), expect_flow=cast(str, workflow["expect_flow"]))
         steps[stage] = {"status": "passed", "reason": None}
     except SourceError as error:
         steps[stage] = {"status": "error", "source": error.source, "reason": error.reason}

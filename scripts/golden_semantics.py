@@ -274,7 +274,7 @@ def _plan(path: Path) -> dict[str, str]:
     return statuses
 
 
-def _contract_check(lines: list[str]) -> dict[str, JsonValue]:
+def _contract_check(lines: list[str], *, complete: bool) -> dict[str, JsonValue]:
     _, sections = _document(lines, 3)
     checks: dict[str, JsonValue] = {}
     for title, key, column in (("Acceptance Criteria", "acceptance", "Criterion"),
@@ -282,9 +282,9 @@ def _contract_check(lines: list[str]) -> dict[str, JsonValue]:
                                ("Off-limits", "off_limits", "Constraint")):
         rows: list[JsonValue] = []
         checks[key] = rows
-        if title not in sections:
+        if not complete and title not in sections:
             continue
-        for row in _rows(sections[title], {column, "Status"}):
+        for row in _rows(_required(sections, title), {column, "Status"}):
             status = re.match(r"(?:PASS|FAIL)\b", row["Status"])
             if status is None:
                 raise ValueError(f"{title}: unrecognized row status {row['Status']!r}")
@@ -297,6 +297,7 @@ def _contract_check(lines: list[str]) -> dict[str, JsonValue]:
 def _issues(lines: list[str]) -> dict[str, JsonValue]:
     _, sections = _document(lines, 3)
     issues: dict[str, JsonValue] = {}
+    seen: set[int] = set()
     for title in ("Approved", "Deferred"):
         entries: list[JsonValue] = []
         issues[title.lower()] = entries
@@ -306,24 +307,35 @@ def _issues(lines: list[str]) -> dict[str, JsonValue]:
             entry = _ISSUE.match(line)
             if entry is None:
                 raise SourceError(f"Issue List / {title}", f"unrecognized entry: {line.strip()}")
-            entries.append({"id": int(entry[1]), "text": line[entry.end():].strip()})
+            identifier = int(entry[1])
+            if identifier in seen:
+                raise SourceError(f"Issue List / {title}", f"ambiguous duplicate issue number: {identifier}")
+            seen.add(identifier)
+            entries.append({"id": identifier, "text": line[entry.end():].strip()})
     return issues
 
 
-def _quick(sections: dict[str, list[str]], task: Path, leaves: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    _, contract = _document(_required(sections, "Contract (quick)"), 3)
-    tdd: dict[str, JsonValue] = dict(_fields(_required(sections, "TDD (quick)"), {
+def _quick(
+    sections: dict[str, list[str]], task: Path, has_progress: bool, *, required: bool,
+) -> dict[str, JsonValue] | None:
+    contract_title, tdd_title = "Contract (quick)", "TDD (quick)"
+    if not required and contract_title not in sections and tdd_title not in sections:
+        return None
+    contract_lines = _required(sections, contract_title) if required else sections.get(contract_title, [])
+    tdd_lines = _required(sections, tdd_title) if required else sections.get(tdd_title, [])
+    _, contract = _document(contract_lines, 3)
+    tdd: dict[str, JsonValue] = dict(_fields(tdd_lines, {
         "level", "tests", "red-observed", "green-observed", "target_files",
     }))
     tdd["tests"] = [name.strip() for name in str(tdd.get("tests", "")).split(",") if name.strip()]
     return {"contract": contract, "tdd": tdd,
-            "decomposed": bool(leaves) or any(path.is_dir() for path in task.glob("T-*"))}
+            "decomposed": has_progress or any(path.is_dir() for path in task.glob("T-*"))}
 
 
 def _file_hashes(root: Path) -> dict[bytes, bytes]:
     resolved = root.resolve(strict=True)
     hashes = {}
-    for name, path in _tree_files(resolved, resolved):
+    for name, path in _tree_files(resolved, resolved, ignored_directories={".git"}):
         with path.open("rb") as source:
             hashes[name] = hashlib.file_digest(source, "sha256").digest()
     return hashes
@@ -341,8 +353,11 @@ def _changed_paths(workspace: Path, seed: Path, overlay: Path | None) -> list[st
 def _run_log_events(run_log: Path) -> list[JsonValue]:
     events: dict[tuple[str, int], JsonValue] = {}
     for path in sorted(run_log.rglob("*.jsonl")):
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            with reading(f"run-log/{path.relative_to(run_log)}:{number}"):
+        source = f"run-log/{path.relative_to(run_log).as_posix()}"
+        with reading(source):
+            lines = path.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, 1):
+            with reading(f"{source}:{number}"):
                 event = loads_json(line)
                 if not isinstance(event, dict):
                     raise ValueError("run-log event must be a JSON object")
@@ -356,7 +371,8 @@ def _run_log_events(run_log: Path) -> list[JsonValue]:
 
 
 def extract_facts(
-    output: Path, case_root: Path, test_globs: list[str], *, commits: bool, overlay: Path | None = None,
+    output: Path, case_root: Path, test_globs: list[str], *, commits: bool, expect_flow: str,
+    overlay: Path | None = None,
 ) -> None:
     """Read the capture and publish deterministic raw facts for later evaluation stages."""
     capture = output / "capture"
@@ -372,8 +388,10 @@ def extract_facts(
         if flow not in ("full", "quick"):
             raise ValueError("missing or invalid flow")
         phases = _phases(sections)
+    matching_flow = flow == expect_flow
     with reading(f"{state_path} / Subtask Progress"):
-        progress = _required(sections, "Subtask Progress") if flow == "full" else sections.get("Subtask Progress", [])
+        progress = (_required(sections, "Subtask Progress") if flow == "full" and matching_flow
+                    else sections.get("Subtask Progress", []))
         leaves, composites = _progress(progress)
     with reading(f"{state_path} / branch_model"):
         branch_model = top.get("branch_model")
@@ -382,18 +400,24 @@ def extract_facts(
         blocks = (*leaves.values(), *composites.values())
         if branch_model is None and any("branch" in cast(dict[str, JsonValue], block) for block in blocks):
             branch_model = "per-leaf"
-    with reading(f"{task}/plan.md"):
-        plan = _plan(workspace / task / "plan.md") if flow == "full" else None
+    plan = None
+    if flow == "full":
+        with reading(f"{task}/plan.md"):
+            try:
+                plan = _plan(workspace / task / "plan.md")
+            except FileNotFoundError:
+                if matching_flow:
+                    raise
     with reading(f"{state_path} / Contract Check"):
-        contract_lines = (_required(sections, "Contract Check") if phases["validation"] == "complete"
+        completed_validation = phases["validation"] == "complete"
+        contract_lines = (_required(sections, "Contract Check") if completed_validation
                           else sections.get("Contract Check", []))
-        contract = _contract_check(contract_lines)
+        contract = _contract_check(contract_lines, complete=completed_validation)
     with reading(f"{state_path} / Issue List"):
         issues = _issues(sections.get("Issue List", []))
     with reading(f"{state_path} / quick records"):
-        quick = _quick(sections, workspace / task, leaves) if flow == "quick" else None
-        if quick is not None and composites:
-            quick["decomposed"] = True
+        quick = (_quick(sections, workspace / task, bool(leaves or composites), required=matching_flow)
+                 if flow == "quick" or not matching_flow else None)
     with reading(f"{state_path} / Fix-Tasks"):
         fields = _fields(sections.get("Fix-Tasks", []), {"fixes-count"})
         fix_tasks = int(fields.get("fixes-count", "0"))

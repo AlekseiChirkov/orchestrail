@@ -13,7 +13,7 @@ import stat
 import subprocess
 import tempfile
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Sequence, Set
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NoReturn, TypeAlias, cast
@@ -114,12 +114,14 @@ def canonical_json(value: JsonValue) -> bytes:
     ).encode("utf-8")
 
 
-def _tree_files(directory: Path, root: Path) -> Iterator[tuple[bytes, Path]]:
+def _tree_files(
+    directory: Path, root: Path, *, ignored_directories: Set[str] = IGNORED_DIRECTORIES,
+) -> Iterator[tuple[bytes, Path]]:
     for entry in directory.iterdir():
         mode = entry.lstat().st_mode
         if stat.S_ISDIR(mode):
-            if entry.name not in IGNORED_DIRECTORIES:
-                yield from _tree_files(entry, root)
+            if entry.name not in ignored_directories:
+                yield from _tree_files(entry, root, ignored_directories=ignored_directories)
             continue
 
         relative = os.fsencode(entry.relative_to(root).as_posix())

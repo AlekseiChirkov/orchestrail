@@ -18,6 +18,9 @@ from golden_cases import (
 )
 
 
+_OPEN_TEST_ENV_NAMES = {"LANG", "LOGNAME", "SHELL", "TERM", "USER"}
+
+
 class SourceError(ValueError):
     """Describe a source that could not be captured or interpreted."""
 
@@ -70,7 +73,7 @@ def evaluator_git_paths(source: Path) -> list[Path]:
 def _copy_tree(source: Path, destination: Path) -> None:
     source = source.resolve(strict=True)
     links = []
-    for name, target in _tree_files(source, source):
+    for name, target in _tree_files(source, source, ignored_directories={".git"}):
         relative = Path(os.fsdecode(name))
         if (source / relative).is_symlink():
             links.append((relative, target.relative_to(source)))
@@ -155,10 +158,17 @@ def _run_open_tests(capture: Path, argv: list[str], *, pytest_available: bool) -
                                     "stdout": None, "stderr": None, "status": "skipped"}
     if pytest_available:
         interpreter_directory = str(Path(sys.executable).absolute().parent)
-        env = dict(os.environ)
-        env["PATH"] = os.pathsep.join((interpreter_directory, env.get("PATH", os.defpath)))
+        env = {name: value for name, value in os.environ.items()
+               if name in _OPEN_TEST_ENV_NAMES or name.startswith("LC_")}
+        env["PATH"] = os.pathsep.join((interpreter_directory, os.environ.get("PATH", os.defpath)))
         with tempfile.TemporaryDirectory(prefix=".open-tests-", dir=capture.parent) as scratch:
-            workspace = Path(scratch) / "workspace"
+            scratch_root = Path(scratch)
+            workspace = scratch_root / "workspace"
+            home = scratch_root / "home"
+            temporary = scratch_root / "tmp"
+            home.mkdir()
+            temporary.mkdir()
+            env.update(HOME=str(home), TMPDIR=str(temporary), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
             _copy_tree(capture / "workspace", workspace)
             with ((capture / "open-tests.stdout").open("wb") as stdout,
                   (capture / "open-tests.stderr").open("wb") as stderr):

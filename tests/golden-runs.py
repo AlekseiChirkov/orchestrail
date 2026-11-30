@@ -1102,6 +1102,8 @@ class GoldenReferenceTests(unittest.TestCase):
         return argv
 
     def run_check(self, case, workflow, workspace, *, python_flags=(), **options):
+        if pytest is None and "-S" not in python_flags:
+            python_flags = (*python_flags, "-S")
         return self.tools.run_command(
             [sys.executable, "-I", *python_flags, str(self.dispatcher),
              *self.check_argv(case, workflow, workspace, **options)],
@@ -1110,7 +1112,7 @@ class GoldenReferenceTests(unittest.TestCase):
 
     def capture_and_extract_passed(self, result):
         # Offline stages added later may produce an unsuccessful comparison.
-        self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
+        self.assertIn(result.returncode, (0, 1) if pytest is not None else (3,), result.stdout + result.stderr)
         output = self.machine_output(result, result.returncode)
         steps = output.get("steps", {})
         for stage in ("capture", "extract"):
@@ -1121,7 +1123,7 @@ class GoldenReferenceTests(unittest.TestCase):
         return output
 
     def step_error(self, result, stage, source, reason):
-        output = self.machine_output(result, 8)
+        output = self.machine_output(result, 8 if pytest is not None else 3)
         steps = output.get("steps", {})
         preceding = "passed" if stage == "extract" else "not-run"
         other = "capture" if stage == "extract" else "extract"
@@ -1168,7 +1170,6 @@ class GoldenReferenceTests(unittest.TestCase):
             self.assertEqual(set(commit["changed_paths"]), set(paths))
         return git_snapshot
 
-    @requires_pytest
     def test_check_captures_and_extracts_every_catalog_reference(self):
         for case, workflows in WORKFLOWS.items():
             for workflow, flow in workflows.items():
@@ -1195,7 +1196,14 @@ class GoldenReferenceTests(unittest.TestCase):
                     self.assertEqual(metadata["tree_digest"], original)
                     self.assertEqual(metadata["seed_digest"], self.tools.seed_digest(CASES / case))
                     self.assertEqual(metadata["errors"], [])
-                    self.assert_open_command(capture, 0)
+                    if pytest is not None:
+                        self.assert_open_command(capture, 0)
+                    else:
+                        command = self.tools.read_json(capture / "commands.json")["open_tests"]
+                        self.assertEqual(command["argv"], TEST_COMMAND)
+                        self.assertEqual(command["status"], "skipped")
+                        self.assertEqual(command["reason"], "pytest-unavailable")
+                        self.assertIsNone(command["exit_code"])
                     git_snapshot = self.assert_git_snapshot(capture, workspace)
 
                     facts = self.tools.read_json(out / "facts.json")
@@ -1209,7 +1217,7 @@ class GoldenReferenceTests(unittest.TestCase):
                     self.assertEqual(facts["commits"], git_snapshot["commits"])
                     self.assertEqual(facts["refs"], git_snapshot["refs"])
                     self.assertEqual(facts["run_log_events"], self.run_events(log))
-                    self.assertEqual(facts["open_tests"]["exit_code"], 0)
+                    self.assertEqual(facts["open_tests"]["exit_code"], 0 if pytest is not None else None)
                     rows = facts["contract_check"]["acceptance"]
                     self.assertEqual([row["criterion_id"] for row in rows],
                                      self.tools.load_case(CASES / case)["acceptance_ids"])
@@ -1231,7 +1239,6 @@ class GoldenReferenceTests(unittest.TestCase):
                                   facts["changed_paths"])
                     self.assertFalse(any(".git" in Path(path).parts for path in facts["changed_paths"]))
 
-    @requires_pytest
     def test_check_rejects_a_seed_commit_that_differs_from_the_case(self):
         workspace, _, _ = self.build("quick", "pipeline")
         case = self.temporary / "quick"
@@ -1246,7 +1253,6 @@ class GoldenReferenceTests(unittest.TestCase):
         self.step_error(result, "capture", "seed", r"(?i)(mismatch|differ|comparison)")
         self.assertFalse((out / "facts.json").exists())
 
-    @requires_pytest
     def test_check_reports_invalid_and_ambiguous_task_sources(self):
         cases = (
             ("duplicate", f"{CONTEXT}/tasks", r"(?i)(two|2|multiple|ambiguous|exactly one)"),
@@ -1286,7 +1292,6 @@ class GoldenReferenceTests(unittest.TestCase):
                  "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
                  "commit", "-m", "test: Add digest fixtures")
 
-    @requires_pytest
     def test_check_extracts_only_digest_test_names_across_notes_entries(self):
         workspace, _, _ = self.build("flat", "spec-run")
         task, state = self.completed_task(workspace, "full")
@@ -1308,7 +1313,6 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertEqual(facts["leaves"][leaf]["tests"], {"test_a": relative, "test_b": relative})
         self.assertNotIn("finalization", facts["phases"])
 
-    @requires_pytest
     def test_check_reports_duplicate_digest_definitions_at_head(self):
         workspace, _, _ = self.build("flat", "spec-run")
         support = "tests/test_tokenize.py"
@@ -1322,7 +1326,6 @@ class GoldenReferenceTests(unittest.TestCase):
 
         self.step_error(result, "extract", test, r"(?i)(ambiguous|duplicate|multiple|two files)")
 
-    @requires_pytest
     def test_check_reads_explicit_legacy_and_absent_branch_models(self):
         for workflow, field, expected in (
             ("spec-run", "per-composite", "per-composite"),
@@ -1345,7 +1348,6 @@ class GoldenReferenceTests(unittest.TestCase):
                     self.capture_and_extract_passed(result)
                     self.assertEqual(self.tools.read_json(out / "facts.json")["branch_model"], expected)
 
-    @requires_pytest
     def test_check_writes_byte_identical_canonical_facts(self):
         workspace, log, _ = self.build("flat", "spec-run")
         outputs = (self.temporary / "first", self.temporary / "second")
@@ -1359,7 +1361,6 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first, self.tools.canonical_json(self.tools.loads_json(first.decode("utf-8"))))
 
-    @requires_pytest
     def test_check_prints_default_output_and_records_an_absent_log_store(self):
         workspace, _, _ = self.build("quick", "pipeline")
 
