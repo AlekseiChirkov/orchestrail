@@ -560,7 +560,7 @@ T-04b | Attempt launch through the adapter | atomic-tests: green | atomic-execut
   base_branch: feat/golden-experiment-ledger
   base_commit: 08d18c4e748e1c46818b65d84b13c55100e33b75
   commits: e7bf13490bdc3387df0a68a432432c8ab33c888d test(golden-runs): cover approved adapter attempts and persisted schedules, 0f65f8422d0140997718c135b67bc50660f60543 test(golden-runs): correct attempt observation fixtures, 4466dcc50af0a794ddd6de96ee995e412371e150 feat(golden-runs): execute and evaluate approved adapter attempts, cb1089455b248e8b2d331468779184f6c1be3803 test(golden-runs): cover live interpreter and adapter result failures, 4e8830b14d8f69d35233bb2fc8f0f78c4807acdb fix(golden-runs): preserve preflight Python and incomplete results
-  pr: none
+  pr: #182 draft
 
 T-04c | Isolation probes and evaluator-only material | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Probe isolation and hidden material
