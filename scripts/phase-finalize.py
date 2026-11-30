@@ -8,7 +8,7 @@ Recovery verification initializes/writes only disposable isolated temporary Git 
 
 CLI (one JSON object on stdout, exit 0 success / 1 blocked / 2 usage):
   phase-finalize.py inspect TARGET --root ROOT [--evidence JSON] [--relocation-evidence FILE] [--dry-run]
-  phase-finalize.py inspect ARCHIVED_TASK --root ROOT --completed-phase-history [--dry-run]
+  inspect ARCHIVED_TASK --root ROOT --completed-phase-history [--dry-run]
   phase-finalize.py prepare|attempt|record|knowledge|archive|finish TARGET --root ROOT
       [--evidence JSON] --authorize --expected-revision absent|SHA256 [--dry-run]
 No implicit project root/repository discovery, project Git initialization, checkout, fetch, PR/history merge,

@@ -147,7 +147,7 @@ verifies the archived Git trees, tracked current files and original specificatio
 before returning `relocation: verified-read-only`. The result carries no lifecycle action
 plan or cleanup authorization, and mutating commands refuse the relocation aliases.
 
-Use `phase-finalize.py inspect ARCHIVED_TASK --root ROOT --completed-phase-history`
+Use the helper's `inspect ARCHIVED_TASK --root ROOT --completed-phase-history` subcommand
 to verify a completed earlier phase against the current shared specification. Select the
 exact archived task directory. Inspection verifies the original snapshots and recovery
 bindings, and accepts the tracked final-phase completion header only when the original
