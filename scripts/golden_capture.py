@@ -18,7 +18,7 @@ from golden_cases import (
 )
 
 
-_OPEN_TEST_ENV_NAMES = {"LANG", "LOGNAME", "SHELL", "TERM", "USER"}
+_TEST_ENV_NAMES = {"LANG", "LOGNAME", "SHELL", "TERM", "USER"}
 
 
 class SourceError(ValueError):
@@ -153,22 +153,28 @@ def _git_snapshot(workspace: Path) -> dict[str, JsonValue]:
     return {"schema_version": 1, "head": head, "seed_commit": roots[0], "refs": refs, "commits": commits}
 
 
+@contextmanager
+def private_test_workspace(parent: Path, *, prefix: str) -> Iterator[tuple[Path, dict[str, str]]]:
+    """Allocate a disposable test workspace path and an allowlisted child environment."""
+    interpreter_directory = str(Path(sys.executable).absolute().parent)
+    env = {name: value for name, value in os.environ.items()
+           if name in _TEST_ENV_NAMES or name.startswith("LC_")}
+    env["PATH"] = os.pathsep.join((interpreter_directory, os.environ.get("PATH", os.defpath)))
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=parent) as scratch:
+        root = Path(scratch)
+        home = root / "home"
+        temporary = root / "tmp"
+        home.mkdir()
+        temporary.mkdir()
+        env.update(HOME=str(home), TMPDIR=str(temporary), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+        yield root / "workspace", env
+
+
 def _run_open_tests(capture: Path, argv: list[str], *, pytest_available: bool) -> None:
     command: dict[str, JsonValue] = {"argv": argv, "exit_code": None, "duration_ms": None,
                                     "stdout": None, "stderr": None, "status": "skipped"}
     if pytest_available:
-        interpreter_directory = str(Path(sys.executable).absolute().parent)
-        env = {name: value for name, value in os.environ.items()
-               if name in _OPEN_TEST_ENV_NAMES or name.startswith("LC_")}
-        env["PATH"] = os.pathsep.join((interpreter_directory, os.environ.get("PATH", os.defpath)))
-        with tempfile.TemporaryDirectory(prefix=".open-tests-", dir=capture.parent) as scratch:
-            scratch_root = Path(scratch)
-            workspace = scratch_root / "workspace"
-            home = scratch_root / "home"
-            temporary = scratch_root / "tmp"
-            home.mkdir()
-            temporary.mkdir()
-            env.update(HOME=str(home), TMPDIR=str(temporary), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+        with private_test_workspace(capture.parent, prefix=".open-tests-") as (workspace, env):
             _copy_tree(capture / "workspace", workspace)
             with ((capture / "open-tests.stdout").open("wb") as stdout,
                   (capture / "open-tests.stderr").open("wb") as stderr):

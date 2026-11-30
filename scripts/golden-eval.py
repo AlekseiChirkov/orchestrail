@@ -64,6 +64,7 @@ def _diagnostic(code: int, reason: str, message: str) -> int:
 def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_capture import SourceError, capture_workspace, evaluator_git_paths, output_directory
     from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, PYTEST_PROVISIONING, load_case
+    from golden_hidden import evaluate_hidden_checks
     from golden_normalize import write_projection
     from golden_semantics import extract_facts
 
@@ -100,6 +101,16 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
                       workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
                       expect_flow=cast(str, workflow["expect_flow"]))
         steps[stage] = {"status": "passed", "reason": None}
+        stage = "evaluate"
+        evaluation, error = evaluate_hidden_checks(out, case_root, pytest_available=pytest_available)
+        record.update(evaluation)
+        if error is not None:
+            raise error
+        if pytest_available:
+            hidden = cast(dict[str, JsonValue], evaluation["hidden"])
+            steps[stage] = {"status": "failed" if "failed" in hidden.values() else "passed", "reason": None}
+        else:
+            steps[stage] = {"status": "skipped", "reason": "pytest-unavailable"}
         stage = "normalize"
         if not pytest_available:
             steps[stage] = {"status": "skipped", "reason": "pytest-unavailable"}
