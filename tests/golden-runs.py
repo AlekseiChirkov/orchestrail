@@ -5844,6 +5844,496 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(record["retain_until"], f"+{started.year + 10000:06d}-{started.month:02d}-{started.day:02d}")
 
 
+    def live_checkout(self, *, with_reference: bool = False) -> None:
+        self.preflight_checkout()
+        adapter = self.checkout / "tests" / "golden" / "adapters" / "claude.json"
+        declaration = self.cases.read_json(adapter)
+        declaration["env_passthrough"] = ["FIXTURE_PASSTHROUGH"]
+        declaration["result"].update(model="model_report", cost_usd="cost_report", calls="calls_report")
+        adapter.write_bytes(self.cases.canonical_json(declaration))
+        self.live_declaration = adapter
+        if with_reference:
+            shutil.copy2(ROOT / "scripts" / "log-step.sh", self.checkout / "scripts" / "log-step.sh")
+            shutil.copytree(ROOT / "workflows", self.checkout / "workflows")
+            pair = Path("tests", "expected", "flat", "spec-run")
+            shutil.copytree(ROOT / pair, self.checkout / pair)
+            for name in ("awk", "bash", "cat", "date", "dirname", "flock", "jq", "mkdir", "mv",
+                         "od", "rm", "sed", "sort", "touch", "tr", "truncate", "wc"):
+                executable = shutil.which(name, path=os.defpath)
+                if executable is not None:
+                    (self.bin / name).symlink_to(executable)
+        self.preflight_git("add", "--force", "--all")
+        self.preflight_git(
+            "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid",
+            "-c", "core.hooksPath=" + os.devnull, "commit", "-m", "Commit live attempt fixtures",
+        )
+        fixture = self.bin / "attempt-fixture.py"
+        shutil.copy2(ROOT / "tests" / "golden" / "doubles" / fixture.name, fixture)
+        claude = self.bin / "claude"
+        claude.write_text(
+            f'#!/bin/sh\nexec {shlex.join([sys.executable, "-I", "-B", str(fixture)])} "$@"\n', encoding="utf-8",
+        )
+        claude.chmod(0o700)
+
+    def live_manifest(self) -> dict[str, Any]:
+        document = self.manifest()
+        document["tasks"] = [self.task("flat", "spec-run")]
+        document["limits"]["max_cost_usd_per_attempt"] = "0.5"
+        variant = document["variants"][0]
+        variant.update(permission_mode="dontAsk", allowed_tools=["Read", "Edit"], disallowed_tools=[])
+        for role in variant["roles"].values():
+            role["model"] = "test-model-1"
+        return document
+
+    def authorize_live(self, document: dict[str, Any]) -> Path:
+        self.write_preflight_approval(self.preflight_pins(document))
+        return self.experiment_path(document)
+
+    def set_live_script(self, directory: Path, **settings: Any) -> None:
+        settings.update(source_scripts=str(self.checkout / "scripts"), ledger=str(directory / "ledger.jsonl"))
+        (self.bin / "attempt-fixture.json").write_bytes(self.cases.canonical_json(settings))
+
+    def live_argv(self, *options: str) -> list[str]:
+        return self.approval_invocation([
+            "run", "--manifest", str(self.manifest_path), "--artifact-root", str(self.artifacts), *options,
+        ])
+
+    def run_live(self, *options: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(self.live_argv(*options), cwd=self.scratch, env=self.environment,
+                              capture_output=True, text=True, timeout=60, check=False)
+
+    def live_lines(self, path: Path) -> list[dict[str, Any]]:
+        if not path.exists():
+            return []
+        return [self.cases.loads_json(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+    def live_calls(self) -> list[dict[str, Any]]:
+        return self.live_lines(self.bin / "calls.jsonl")
+
+    def live_attempt(self, directory: Path, unit_id: str = "sample-flat.A1.r1") -> tuple[Path, dict[str, Any]]:
+        plan = self.experiment_json(directory, "plan.json")
+        key = next((unit["attempt_key"] for unit in plan["units"] if unit["unit_id"] == unit_id), None)
+        self.assertIsNotNone(key, f"Missing {unit_id} from the approved plan")
+        attempt = directory / "attempts" / key
+        self.assertTrue((attempt / "attempt.json").is_file(), f"No published attempt for {unit_id}")
+        record = self.experiment_json(attempt, "attempt.json")
+        self.assertEqual((record["unit_id"], record["attempt_key"]), (unit_id, key))
+        return attempt, record
+
+    def live_reference(self) -> Path:
+        reference = self.scratch / "reference"
+        result = subprocess.run(
+            self.approval_invocation(["build-reference", "--case", "flat", "--workflow", "spec-run",
+                                      "--out", str(reference)]),
+            cwd=self.scratch, env=self.environment, capture_output=True, text=True, timeout=45, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(Path(self.cases.loads_json(result.stdout)["workspace"]), reference / "workspace")
+        return reference
+
+    def assert_live_code(self, result: subprocess.CompletedProcess[str], expected: int) -> None:
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        self.assertIsInstance(self.cases.loads_json(result.stdout), dict)
+
+    @requires_pytest
+    def test_live_attempt_launches_exact_argv_with_private_seed_and_allowlisted_environment(self) -> None:
+        self.live_checkout()
+        self.environment.update(FIXTURE_PASSTHROUGH="allowed-value-d3ec34", FIXTURE_DROP="dropped-value-90a5ef",
+                                LC_TIME="C", LANG="C.UTF-8", ORCHESTRAIL_HOME="untrusted-home",
+                                ORCHESTRAIL_LOG_ROOT="untrusted-log-root")
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"result": {"model_report": "test-model-1"}})
+        prompt = self.cases.load_case(CASES / "flat")["workflows"]["spec-run"]["prompt"]
+
+        run = self.run_live()
+
+        calls = self.live_calls()
+        self.assertEqual(len(calls), 1, run.stdout + run.stderr)
+        launch, = calls
+        self.assertEqual(launch["argv"], [
+            "-p", prompt, "--model", "test-model-1", "--effort", "high", "--output-format", "json",
+            "--max-budget-usd", "0.5", "--permission-mode", "dontAsk", "--allowedTools", "Read,Edit",
+            "--no-session-persistence",
+        ])
+        workspace, helper, log = (Path(launch[name]) for name in ("cwd", "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT"))
+        self.assertEqual({path.parent for path in (workspace, helper, log)}, {self.temporary})
+        self.assertEqual(len({workspace, helper, log}), 3)
+        self.assertTrue(workspace.name.startswith("orchestrail-golden-"))
+        self.assertEqual(launch["helper_marker"], "Committed source content\n")
+        self.assertTrue(launch["log_is_empty"])
+        self.assertEqual(launch["process_group"], launch["pid"])
+        self.assertNotEqual(launch["process_group"], launch["parent_group"])
+        self.assertEqual(launch["remotes"], [])
+        self.assertEqual(launch["refs"], ["refs/heads/main"])
+        self.assertEqual(launch["git_identity"], [
+            "seed: initial project", "Golden Seed <seed@example.invalid>", "2000-01-01T00:00:00+00:00",
+            "Golden Seed <seed@example.invalid>", "2000-01-01T00:00:00+00:00",
+        ])
+        allowed = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "XDG_CONFIG_HOME",
+                   "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT",
+                   "FIXTURE_PASSTHROUGH"}
+        self.assertEqual({name for name in launch["env_names"] if not name.startswith("LC_")} - allowed, set())
+        self.assertTrue({"FIXTURE_PASSTHROUGH", "LC_TIME", "HOME", "PATH", "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT"}
+                        <= set(launch["env_names"]))
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual(record["adapter"]["declaration_sha256"], hashlib.sha256(self.live_declaration.read_bytes()).hexdigest())
+        capture = attempt / "capture"
+        self.assertEqual(self.experiment_json(capture, "capture.json")["seed_digest"], launch["seed_digest"])
+        self.assertEqual(launch["seed_digest"], self.cases.seed_digest(CASES / "flat"))
+        self.assertEqual(self.experiment_json(capture, "git.json")["seed_commit"], launch["seed_commit"])
+        adapter_evidence = list((capture / "adapter").glob("*"))
+        self.assertTrue(adapter_evidence, "No captured adapter evidence")
+        public_bytes = b"\n".join(path.read_bytes() for path in adapter_evidence if path.is_file())
+        self.assertIn(b"FIXTURE_PASSTHROUGH", public_bytes)
+        self.assertNotIn(b"FIXTURE_DROP", public_bytes)
+        for value in (b"allowed-value-d3ec34", b"dropped-value-90a5ef", b"untrusted-home", b"untrusted-log-root"):
+            self.assertNotIn(value, public_bytes + run.stdout.encode() + run.stderr.encode())
+
+    @requires_pytest
+    def test_live_attempt_rejects_model_alias_and_halts_only_the_mismatched_variant(self) -> None:
+        self.live_checkout()
+        document = self.live_manifest()
+        document["experiment_id"] = "alias-refusal"
+        for role in document["variants"][0]["roles"].values():
+            role["model"] = "sonnet"
+        directory = self.authorize_live(document)
+        self.set_live_script(directory)
+        self.assert_preflight_refusal(self.run_live(), 5, r"\bmodel-alias\b")
+        self.assertEqual(self.live_lines(directory / "ledger.jsonl"), [])
+
+        document = self.live_manifest()
+        document["order"]["repetitions"] = 2
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"result": {"model_report": "other-model"}})
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 6)
+        self.assertEqual(len(self.live_calls()), 1)
+        _, first = self.live_attempt(directory)
+        self.assertEqual((first["outcome"], first["outcome_reason"]), ("stopped-by-policy", "model-mismatch"))
+        self.assertEqual(first["actual"]["model"], "other-model")
+        launched = [entry["unit_id"] for entry in self.live_lines(directory / "ledger.jsonl")
+                    if entry["event"] == "launched"]
+        self.assertEqual(launched, ["sample-flat.A1.r1"])
+
+    @requires_pytest
+    def test_live_attempt_reserves_before_launch_and_never_retries_silent_failure(self) -> None:
+        self.live_checkout()
+        document = self.live_manifest()
+        document["limits"]["max_attempts_per_unit"] = 3
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"exit_code": 1})
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 8)
+        launch, = self.live_calls()
+        self.assertEqual(launch["reservation"][:1], ["reserved"])
+        _, record = self.live_attempt(directory)
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([entry["seq"] for entry in ledger], [1, 2, 3])
+        self.assertEqual([entry["event"] for entry in ledger], ["reserved", "launched", "finished"])
+        self.assertEqual({entry["attempt_key"] for entry in ledger}, {record["attempt_key"]})
+        self.assertEqual(record["outcome"], "technically-incomplete")
+        self.assertEqual((record["attempt_no"], record["exit_code"]), (1, 1))
+        self.assert_live_code(self.run_live(), 2)
+        self.assertEqual(self.live_calls(), [launch])
+        self.assertEqual(self.live_lines(directory / "ledger.jsonl"), ledger)
+
+    @requires_pytest
+    def test_live_attempt_cannot_start_is_recorded_once(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, remove_executable=True)
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 8)
+        self.assertEqual(self.live_calls(), [])
+        _, record = self.live_attempt(directory)
+        self.assertEqual(record["outcome"], "technically-incomplete")
+        self.assertEqual(record["steps"]["launch"]["status"], "error")
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([entry["event"] for entry in ledger], ["reserved", "finished"])
+        self.assertEqual({entry["attempt_key"] for entry in ledger}, {record["attempt_key"]})
+
+    @requires_pytest
+    def test_live_attempt_leaves_unreported_usage_unknown(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"result": {"model_report": "test-model-1", "token_count": 11}})
+
+        run = self.run_live()
+
+        self.assertEqual(len(self.live_calls()), 1, run.stdout + run.stderr)
+        _, record = self.live_attempt(directory)
+        self.assertEqual(record["actual"], {"model": "test-model-1"})
+        usage = record["usage"]
+        self.assertIsNone(usage["cost_usd"])
+        self.assertEqual(usage["cost_source"], "absent")
+        self.assertIn(usage["coverage"], {"unknown", "incomplete"})
+        self.assertIsNone(usage["calls"])
+        self.assertEqual(usage["tokens"], dict.fromkeys(("input", "cached_input", "cache_write", "output")))
+
+    def test_attempt_writer_rejects_absent_cost_with_a_value(self) -> None:
+        import golden_runner
+
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        record = {
+            "attempt_key": "a-0123456789abcdef", "unit_id": "sample-flat.A1.r1", "experiment_id": "example",
+            "task_id": "sample-flat", "case": "flat", "workflow": "spec-run", "variant_id": "A1",
+            "blinded_label": "V-01234567", "repetition": 1, "attempt_no": 1, "split": "tuning",
+            "execution_source": "live", "seed_context": "verified", "started_at": now, "ended_at": now,
+            "elapsed_ms": 0, "exit_code": 1, "requested": {"model": "test-model-1", "effort": "high"},
+            "actual": {"model": None}, "adapter": {"name": "claude", "cli_version": "2.1.323", "declaration_sha256": "a" * 64},
+            "isolation": {"hidden_material": "enforced", "network": "enforced", "reason": None},
+            "steps": {stage: {"status": "not-run", "reason": None}
+                      for stage in ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")},
+            "assertions": {}, "hidden": {}, "missed_defects": [], "workflow_claimed_success": None,
+            "outcome": "technically-incomplete", "outcome_reason": "adapter-result-unavailable",
+            "golden": {"status": "not-run", "expected_sha256": None, "projection_sha256": None},
+            "usage": {"cost_usd": "0", "cost_source": "absent", "coverage": "unknown", "calls": None,
+                      "tokens": dict.fromkeys(("input", "cached_input", "cache_write", "output"))},
+        }
+        attempt = self.scratch / record["attempt_key"]
+        attempt.mkdir()
+        writer = getattr(golden_runner, "write_attempt_record", None)
+        self.assertTrue(callable(writer), "The attempt writer must reject inconsistent usage before publishing")
+
+        with self.assertRaisesRegex(ValueError, r"cost_source|cost_usd|absent"):
+            writer(attempt, record)
+
+        self.assertFalse((attempt / "attempt.json").exists())
+
+    def inject_live_fault(self, fault: str) -> subprocess.CompletedProcess[str]:
+        harness = dedent("""\
+            from pathlib import Path
+            import os
+            import runpy
+            import sys
+
+            sys.path.insert(0, str(Path(sys.argv[1]).parent))
+            import golden_runner
+
+        """) + dedent(fault) + dedent("""\
+
+            sys.argv = sys.argv[1:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        argv = self.live_argv()
+        return subprocess.run([*argv[:2], "-c", harness, *argv[2:]], cwd=self.scratch, env=self.environment,
+                              capture_output=True, text=True, timeout=25, check=False)
+
+    @requires_pytest
+    def test_live_attempt_does_not_launch_if_reservation_cannot_sync(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"exit_code": 1})
+        reject_reservation_sync = """\
+            actual_sync = os.fsync
+            ledger = Path(sys.argv[-1]) / "example" / "ledger.jsonl"
+
+            def reject_reservation(fd):
+                if ledger.exists() and os.path.samestat(ledger.stat(), os.fstat(fd)):
+                    if b'"event":"reserved"' in ledger.read_bytes():
+                        raise OSError("fixture reservation cannot sync")
+                return actual_sync(fd)
+
+            os.fsync = reject_reservation
+        """
+
+        result = self.inject_live_fault(reject_reservation_sync)
+
+        self.assert_live_code(result, 8)
+        self.assertIn("fixture reservation cannot sync", result.stderr)
+        self.assertEqual(self.live_calls(), [])
+        events = self.live_lines(directory / "ledger.jsonl")
+        self.assertTrue(all(entry["event"] == "reserved" for entry in events))
+
+    @requires_pytest
+    def test_live_attempt_rejects_invalid_usage_before_publishing(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"result": {"model_report": "test-model-1"}})
+        corrupt_usage = """\
+            actual_write = getattr(golden_runner, "write_attempt_record", None)
+            if actual_write is not None:
+                def write_invalid_usage(directory, record):
+                    record["usage"].update(cost_source="absent", cost_usd="0")
+                    return actual_write(directory, record)
+
+                golden_runner.write_attempt_record = write_invalid_usage
+        """
+
+        result = self.inject_live_fault(corrupt_usage)
+
+        self.assert_live_code(result, 8)
+        self.assertRegex(result.stdout + result.stderr, r"cost_source|cost_usd|absent")
+        self.assertEqual(len(self.live_calls()), 1)
+        self.assertEqual(list((directory / "attempts").rglob("attempt.json")), [])
+        self.assertEqual([entry["event"] for entry in self.live_lines(directory / "ledger.jsonl")],
+                         ["reserved", "launched"])
+
+
+    @requires_pytest
+    def test_live_attempt_replay_accepts_and_stages_attempt_origin(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"reference": str(reference), "result": {
+            "model_report": "test-model-1", "cost_report": "0.2", "calls_report": 2, "token_count": 11,
+        }})
+        expected = self.checkout / "tests" / "expected"
+        before = self.experiment_snapshot(expected)
+
+        result = self.run_live("--update")
+
+        self.assert_live_code(result, 0)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual({stage: value["status"] for stage, value in record["steps"].items()}, dict.fromkeys(
+            ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare"), "passed",
+        ))
+        self.assertEqual((record["outcome"], record["execution_source"], record["seed_context"]),
+                         ("independently-accepted", "live", "verified"))
+        self.assertEqual(record["usage"], {"cost_usd": "0.2", "cost_source": "adapter-reported",
+                         "coverage": "incomplete", "calls": 2,
+                         "tokens": dict.fromkeys(("input", "cached_input", "cache_write", "output"))})
+        launch, = self.live_calls()
+        for name in ("cwd", "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT"):
+            self.assertFalse(Path(launch[name]).exists(), f"The live {name} directory survived capture")
+        capture = attempt / "capture"
+        self.assertEqual(self.experiment_json(capture, "capture.json")["seed_digest"], launch["seed_digest"])
+        for workspace in (reference / "workspace", capture / "workspace"):
+            with patch.dict(os.environ, self.environment, clear=True):
+                remote = self.cases.run_command(["git", "remote"], cwd=workspace)
+            self.assertEqual((remote.returncode, remote.stdout), (0, ""), remote.stderr)
+        self.assertTrue((capture / "adapter").is_dir())
+        self.assertTrue(any((capture / "run-log").rglob("*.jsonl")))
+        projection = (attempt / "projection.json").read_bytes()
+        digest = hashlib.sha256(projection).hexdigest()
+        candidate = self.artifacts / "candidates" / "flat" / "spec-run" / digest[:12]
+        evidence = self.experiment_json(candidate, "candidate.json")
+        self.assertEqual(evidence["origin"], f"attempt:{record['experiment_id']}/{record['attempt_key']}")
+        self.assertEqual(evidence["projection_sha256"], digest)
+        self.assertEqual((candidate / "projection.json").read_bytes(), projection)
+        self.assertEqual(self.experiment_snapshot(expected), before)
+
+    @requires_pytest
+    def test_live_attempt_exit_code_uses_highest_outcome_or_compare_failure(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.live_manifest()
+        scripts = {
+            "test-model-1": {"reference": str(reference), "write": [f"{CONTEXT}/fixture-note.md"],
+                             "result": {"model_report": "test-model-1"}},
+            "test-model-2": {"reference": str(reference), "result": {"model_report": "other-model"}},
+            "test-model-3": {"exit_code": 1},
+        }
+        for codes in ((1,), (1, 6), (1, 6, 8)):
+            with self.subTest(codes=codes):
+                document["experiment_id"] = "mixed-" + str(len(codes))
+                if len(codes) == 2:
+                    comparison = self.manifest(comparison=True)
+                    document.update({key: comparison[key] for key in ("purpose", "quality", "analysis", "baseline_variant")})
+                if len(codes) > 1:
+                    variant = self.variant("B" if len(codes) == 2 else "C", "executable")
+                    for role in variant["roles"].values():
+                        role["model"] = f"test-model-{len(codes)}"
+                    document["variants"].append(variant)
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, by_model=scripts)
+                calls = self.bin / "calls.jsonl"
+                calls.unlink(missing_ok=True)
+
+                result = self.run_live()
+
+                self.assert_live_code(result, max(codes))
+                self.assertEqual(len(self.live_calls()), len(codes))
+                _, compared = self.live_attempt(directory)
+                self.assertEqual(compared["outcome"], "independently-accepted")
+                self.assertEqual(compared["steps"]["compare"], {"status": "failed", "reason": "golden-mismatch"})
+                if len(codes) > 1:
+                    _, stopped = self.live_attempt(directory, "sample-flat.B1.r1")
+                    self.assertEqual(stopped["outcome"], "stopped-by-policy")
+                if len(codes) > 2:
+                    _, incomplete = self.live_attempt(directory, "sample-flat.C1.r1")
+                    self.assertEqual(incomplete["outcome"], "technically-incomplete")
+
+    @requires_pytest
+    def test_live_attempt_holds_the_experiment_lock_while_the_adapter_is_running(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.live_manifest())
+        rendezvous = [self.scratch / name for name in ("entered", "release")]
+        for path in rendezvous:
+            os.mkfifo(path, 0o600)
+        entered, release = [os.open(path, os.O_RDWR | os.O_NONBLOCK) for path in rendezvous]
+        self.addCleanup(os.close, release)
+        self.addCleanup(os.close, entered)
+        self.set_live_script(directory, rendezvous=[str(path) for path in rendezvous], script={"exit_code": 1})
+
+        with subprocess.Popen(self.live_argv(), cwd=self.scratch, env=self.environment,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as first:
+            try:
+                ready, _, _ = select.select([entered], [], [], 5)
+                if not ready:
+                    if first.poll() is None:
+                        first.kill()
+                    stdout, stderr = first.communicate(timeout=5)
+                    self.fail(f"The adapter never entered the attempt\n{stdout}{stderr}")
+                self.assertEqual(os.read(entered, 1), b"1")
+                with (directory / ".lock").open("r+b") as lock, self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                concurrent = self.run_live()
+                self.assert_live_code(concurrent, 9)
+                self.assertEqual(self.cases.loads_json(concurrent.stdout)["reason"], "busy")
+            finally:
+                os.write(release, b"1")
+            try:
+                stdout, stderr = first.communicate(timeout=25)
+            except subprocess.TimeoutExpired:
+                first.kill()
+                first.communicate()
+                raise
+            self.assertEqual(first.returncode, 8, stdout + stderr)
+        self.assertEqual(len(self.live_calls()), 1)
+
+    def test_live_plan_persists_all_units_before_launch_and_reopens_for_a_different_selector(self) -> None:
+        self.live_checkout()
+        document = self.live_manifest()
+        document["tasks"].extend((self.task("composite", "spec-run"),
+                                  {**self.task("flat", "pipeline"), "task_id": "sample-flat-pipeline"}))
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, version="different-version")
+        chosen = "sample-flat-pipeline.A1.r1"
+        expected_units = ["sample-flat.A1.r1", "sample-composite.A1.r1", chosen]
+
+        self.assert_preflight_refusal(self.run_live("--case", "composite", "--workflow", "spec-run"), 5, "version")
+        plan = self.experiment_json(directory, "plan.json")
+        before = (directory / "plan.json").read_bytes()
+        self.assertEqual([unit["unit_id"] for unit in plan["units"]], expected_units)
+        self.assertEqual(self.live_lines(directory / "ledger.jsonl"), [])
+        keys = {unit["unit_id"]: unit["attempt_key"] for unit in plan["units"]}
+        digest = self.approval_hash(document)
+        self.assertEqual(keys, {unit: "a-" + hashlib.sha256(f"{digest}:{unit}:1".encode()).hexdigest()[:16]
+                                for unit in expected_units})
+        self.set_live_script(directory, script={"exit_code": 1})
+
+        result = self.run_live("--case", "flat", "--workflow", "pipeline")
+
+        self.assertEqual((directory / "plan.json").read_bytes(), before)
+        if pytest is None:
+            self.assert_preflight_refusal(result, 3, r"\bpytest\b")
+            return
+        self.assert_live_code(result, 8)
+        launch, = self.live_calls()
+        self.assertEqual(launch["argv"][1], self.cases.load_case(CASES / "flat")["workflows"]["pipeline"]["prompt"])
+        events = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([entry["event"] for entry in events], ["reserved", "launched", "finished"])
+        self.assertEqual({(entry["unit_id"], entry["attempt_key"]) for entry in events}, {(chosen, keys[chosen])})
+        self.assertEqual([path.name for path in (directory / "attempts").iterdir()], [keys[chosen]])
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
