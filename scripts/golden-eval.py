@@ -96,7 +96,8 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
         steps[stage] = {"status": "passed", "reason": None}
         stage = "extract"
         extract_facts(out, case_root, cast(list[str], case["test_globs"]),
-                      commits=cast(bool, workflow["commits"]), expect_flow=cast(str, workflow["expect_flow"]))
+                      workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
+                      expect_flow=cast(str, workflow["expect_flow"]))
         steps[stage] = {"status": "passed", "reason": None}
     except SourceError as error:
         steps[stage] = {"status": "error", "source": error.source, "reason": error.reason}

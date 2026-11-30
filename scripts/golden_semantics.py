@@ -371,7 +371,7 @@ def _run_log_events(run_log: Path) -> list[JsonValue]:
 
 
 def extract_facts(
-    output: Path, case_root: Path, test_globs: list[str], *, commits: bool, expect_flow: str,
+    output: Path, case_root: Path, test_globs: list[str], *, workflow_entry: str, commits: bool, expect_flow: str,
     overlay: Path | None = None,
 ) -> None:
     """Read the capture and publish deterministic raw facts for later evaluation stages."""
@@ -387,6 +387,9 @@ def extract_facts(
         flow = top.get("flow")
         if flow not in ("full", "quick"):
             raise ValueError("missing or invalid flow")
+        kind = top.get("kind")
+        if workflow_entry == "bugfix" and kind != "bugfix":
+            raise ValueError("missing or invalid kind: expected 'bugfix'")
         phases = _phases(sections)
     matching_flow = flow == expect_flow
     with reading(f"{state_path} / Subtask Progress"):
@@ -444,7 +447,7 @@ def extract_facts(
         if type(code) is not int and open_tests.get("reason") != "pytest-unavailable":
             raise ValueError(str(open_tests.get("reason") or "missing open-test exit code"))
     facts: dict[str, JsonValue] = {
-        "schema_version": 1, "task_directory": task.as_posix(), "flow": flow, "kind": top.get("kind"),
+        "schema_version": 1, "task_directory": task.as_posix(), "flow": flow, "kind": kind,
         "phases": phases, "leaves": leaves, "composites": composites, "plan_statuses": plan,
         "plan_order": list(plan) if plan is not None else [],
         "contract_check": contract, "issues": issues, "fix_tasks": fix_tasks, "quick": quick,
