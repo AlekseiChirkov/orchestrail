@@ -4636,7 +4636,7 @@
     "count": 1,
     "reason": "This fixture starts the checked evaluator or its disposable byte-identical copy using the current Python in isolated mode and attaches both standard streams to a pseudo-terminal for the literal approve command. The test supplies synthetic input and kills an unfinished child during cleanup.",
     "dependencies": {
-      "scripts/golden-eval.py": "176fe79e1d284b8c9bea87abf82ce6e1b514e68c03c11a3089dcfe4b8f1791a1",
+      "scripts/golden-eval.py": "af875fc3bc2338eb1414ac52ef89c709ff0294c0250a737f90a37bdc4417a052",
       "scripts/golden_manifest.py": "4bb8963894c2c8f77cd7a46d632af122bbbedb629f4c9465d1ed4ee2456a92d5",
       "scripts/golden_cases.py": "b483251149b17fc85ae2edd9aa3c91c7e96ed0ec73184796c4ac4b7fd652f610",
       "tests/golden/doubles/claude": "1341f174db05d423eb574812db7bc31d12e12327350a41b449261fd6f5ef679c"
@@ -4652,7 +4652,7 @@
     "count": 1,
     "reason": "This fixture starts the checked evaluator with the literal run command and scratch artifact root, verifies refusal before workspace or recording adapter activity, and applies a 15 second timeout. Its optional constant Python shim denies only the designated fixture file when testing an unreadable input.",
     "dependencies": {
-      "scripts/golden-eval.py": "176fe79e1d284b8c9bea87abf82ce6e1b514e68c03c11a3089dcfe4b8f1791a1",
+      "scripts/golden-eval.py": "af875fc3bc2338eb1414ac52ef89c709ff0294c0250a737f90a37bdc4417a052",
       "scripts/golden_manifest.py": "4bb8963894c2c8f77cd7a46d632af122bbbedb629f4c9465d1ed4ee2456a92d5",
       "scripts/golden_cases.py": "b483251149b17fc85ae2edd9aa3c91c7e96ed0ec73184796c4ac4b7fd652f610",
       "tests/golden/doubles/claude": "1341f174db05d423eb574812db7bc31d12e12327350a41b449261fd6f5ef679c"
@@ -4668,7 +4668,7 @@
     "count": 1,
     "reason": "This fixture runs the checked evaluator with the literal approve command, disposable files, and the current Python in isolated mode. At least one of the standard streams is a pipe, the fake confirmation is fixture data, and a 15 second timeout applies.",
     "dependencies": {
-      "scripts/golden-eval.py": "176fe79e1d284b8c9bea87abf82ce6e1b514e68c03c11a3089dcfe4b8f1791a1",
+      "scripts/golden-eval.py": "af875fc3bc2338eb1414ac52ef89c709ff0294c0250a737f90a37bdc4417a052",
       "scripts/golden_manifest.py": "4bb8963894c2c8f77cd7a46d632af122bbbedb629f4c9465d1ed4ee2456a92d5",
       "scripts/golden_cases.py": "b483251149b17fc85ae2edd9aa3c91c7e96ed0ec73184796c4ac4b7fd652f610",
       "tests/golden/doubles/claude": "1341f174db05d423eb574812db7bc31d12e12327350a41b449261fd6f5ef679c"

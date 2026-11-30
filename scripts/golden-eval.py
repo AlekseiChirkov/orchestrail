@@ -313,7 +313,6 @@ def main(argv: list[str] | None = None) -> int:
         CASE_CATALOG_PATH, CaseInputError, EnvironmentUnavailable, WorkspaceLocationError,
         build_reference, canonical_json,
     )
-    from golden_manifest import AuthorizationError
 
     try:
         try:
@@ -327,10 +326,13 @@ def main(argv: list[str] | None = None) -> int:
             code, result = _accept(args)
         elif args.command == "validate-manifest":
             code, result = _validate_manifest(args)
-        elif args.command == "approve":
-            code, result = _approve(args)
-        elif args.command == "run":
-            code, result = _run(args)
+        elif args.command in ("approve", "run"):
+            from golden_manifest import AuthorizationError
+
+            try:
+                code, result = _approve(args) if args.command == "approve" else _run(args)
+            except AuthorizationError as error:
+                return _diagnostic(NOT_AUTHORIZED, error.reason, str(error))
         else:
             case = Path(args.case)
             if "/" not in args.case:
@@ -341,8 +343,6 @@ def main(argv: list[str] | None = None) -> int:
                 code, result = _check(case, args)
             else:
                 code, result = SUCCESS, build_reference(SOURCE, case, args.workflow, args.out, args.date_base)
-    except AuthorizationError as error:
-        return _diagnostic(NOT_AUTHORIZED, error.reason, str(error))
     except CaseInputError as error:
         return _diagnostic(INVALID_INPUT, error.reason, str(error))
     except WorkspaceLocationError as error:
