@@ -308,7 +308,7 @@ T-02a | Capture and fact extraction | atomic-tests: green | atomic-execution: co
   base_branch: feat/golden-reference-builder
   base_commit: 0c47278020010329ba7e55d30c685997a1816fc3
   commits: 70c959235303361eb863a5a9463ce4a3c8b5db9b test(golden-runs): cover capture and fact extraction, 5d4addeabc7e739dffbc2c85acae2aa095d02577 feat(golden-runs): capture workspaces and extract facts, 112c2d5e321e4a32069047c8a7d0e1c0d9032d83 test(golden-runs): cover capture review findings, fb9701f71b3c29fa483e33a62d75b7ddf1d87908 fix(golden-runs): preserve capture evidence and isolate tests, 42e66ef10be80fbc82c765630c3d1f468b3d393d test(golden-runs): require the bugfix state marker, 9b6baa4b625badec8e2dab59def4f93250272bb4 fix(golden-runs): validate captured bugfix state markers
-  pr: none
+  pr: #173 draft
 
 T-02b | Semantic projection normalization | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Normalize facts into projections
