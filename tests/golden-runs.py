@@ -5340,6 +5340,77 @@ class GoldenManifestTests(unittest.TestCase):
             self.assertEqual(unit["attempt_key"], "a-" + attempt_hash[:16])
 
 
+    def source_index_snapshot(self) -> tuple[bytes, int, int, int, int]:
+        index = self.checkout / ".git" / "index"
+        metadata = index.stat()
+        return index.read_bytes(), metadata.st_mode, metadata.st_ino, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+    def assert_clean_source_preflight(self, result: subprocess.CompletedProcess[str]) -> None:
+        if pytest is None:
+            self.assert_preflight_refusal(result, 3, r"\bpytest\b")
+            return
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.cases.loads_json(result.stdout)["preflight"]["tracked_tree"], "clean")
+
+    def test_run_rejects_changes_hidden_by_source_index_flags(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        original = self.source_marker.read_bytes()
+        for flag, clear_flag, indicator in (
+            ("--assume-unchanged", "--no-assume-unchanged", "h"),
+            ("--skip-worktree", "--no-skip-worktree", "S"),
+        ):
+            with self.subTest(index_flag=flag):
+                path = self.source_marker.name
+                self.preflight_git("update-index", flag, "--", path)
+                try:
+                    self.assertEqual(self.preflight_git("ls-files", "-v", "--", path), f"{indicator} {path}\n")
+                    index_before = self.source_index_snapshot()
+                    clean_before = self.preflight_files()
+                    self.assert_clean_source_preflight(self.preflight_run(dry_run=True))
+                    self.assertEqual(self.source_index_snapshot(), index_before)
+                    self.assertEqual(self.preflight_files(), clean_before)
+
+                    self.source_marker.write_bytes(b"Changed content hidden by an index flag\n")
+                    dirty_before = self.preflight_files()
+                    result = self.preflight_run(dry_run=True)
+                    self.assertEqual(self.source_index_snapshot(), index_before)
+                    self.assertEqual(self.preflight_files(), dirty_before)
+                    self.assert_preflight_refusal(result, 5, r"dirty|tracked tree")
+                finally:
+                    self.source_marker.write_bytes(original)
+                    self.preflight_git("update-index", clear_flag, "--", path)
+
+    def test_dry_run_does_not_start_a_configured_git_clean_filter(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        witness = self.scratch / "filter-started"
+        filter_script = self.scratch / "clean-filter.py"
+        filter_script.write_text(dedent(f"""\
+            import sys
+            from pathlib import Path
+
+            Path({str(witness)!r}).write_text("Git started the fixture filter\\n", encoding="utf-8")
+            sys.stdout.buffer.write(sys.stdin.buffer.read())
+        """), encoding="utf-8")
+        self.preflight_git(
+            "config", "--local", "filter.fixture.clean",
+            shlex.join([sys.executable, "-I", "-B", str(filter_script)]),
+        )
+        attributes = self.checkout / ".git" / "info" / "attributes"
+        attributes.write_text(f"{self.source_marker.name} filter=fixture\n", encoding="utf-8")
+        metadata = self.source_marker.stat()
+        os.utime(self.source_marker, ns=(metadata.st_atime_ns, metadata.st_mtime_ns - 2_000_000_000))
+
+        index_before = self.source_index_snapshot()
+        before = self.preflight_files()
+        result = self.preflight_run(dry_run=True)
+        self.assert_clean_source_preflight(result)
+        self.assertEqual(self.source_index_snapshot(), index_before)
+        self.assertFalse(witness.exists(), "Dry-run started the configured Git clean filter")
+        self.assertEqual(self.preflight_files(), before)
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
