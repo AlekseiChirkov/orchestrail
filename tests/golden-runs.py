@@ -440,6 +440,59 @@ class GoldenCaseTests(unittest.TestCase):
                     self.fail(f"One defect mapped to a collected class test must load: {error}")
                 self.assertIn(node_id, loaded["defects"][0]["detected_by"])
 
+    def test_hidden_unittest_cases_require_class_qualified_defect_mappings(self) -> None:
+        tools = self.case_tools()
+        with tempfile.TemporaryDirectory() as temporary:
+            original = self.case_file("flat").parent
+            case = Path(temporary) / original.name
+            shutil.copytree(original, case)
+            hidden = case / "hidden"
+            (hidden / "tests" / "test_unittest_cases.py").write_text(
+                dedent("""\
+                    import unittest
+                    from unittest import TestCase as BaseCase
+
+
+                    class RegressionSuite(unittest.TestCase):
+                        def test_retains_punctuation(self) -> None:
+                            self.assertEqual("red, fox".split(), ["red,", "fox"])
+
+
+                    class AliasSuite(BaseCase):
+                        def test_strips_surrounding_spaces(self) -> None:
+                            self.assertEqual("  fox  ".strip(), "fox")
+
+
+                    class InheritedSuite(RegressionSuite):
+                        def test_normalizes_case(self) -> None:
+                            self.assertEqual("FOX".lower(), "fox")
+                """),
+                encoding="utf-8",
+            )
+            mapping = hidden / "defects.json"
+            node_ids = [
+                "tests/test_unittest_cases.py::RegressionSuite::test_retains_punctuation",
+                "tests/test_unittest_cases.py::AliasSuite::test_strips_surrounding_spaces",
+                "tests/test_unittest_cases.py::InheritedSuite::test_retains_punctuation",
+                "tests/test_unittest_cases.py::InheritedSuite::test_normalizes_case",
+            ]
+
+            with self.subTest(mapping="missing"):
+                with self.assertRaises(ValueError):
+                    tools.load_defects(case)
+
+            data = json.loads(mapping.read_bytes())
+            data["defects"][0]["detected_by"].extend(node_ids)
+            mapping.write_bytes(tools.canonical_json(data))
+
+            with self.subTest(mapping="present"):
+                try:
+                    loaded = tools.load_defects(case)
+                except ValueError as error:
+                    self.fail(f"Mappings for collected unittest methods must load: {error}")
+                self.assertTrue(set(node_ids) <= set(loaded["defects"][0]["detected_by"]))
+
+
     def test_stdlib_suite_check_is_run_by_an_interpreter_without_pytest(self) -> None:
         tools = self.case_tools()
         test_name = "test_suite_runs_other_checks_and_exits_three_without_pytest"
