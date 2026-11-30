@@ -412,6 +412,7 @@ def _git(
     env = _git_environment()
     if identity is not None and date is not None:
         name, email = identity
+        # Git stores commit timestamps at whole-second precision.
         stamp = date.isoformat(timespec="seconds")
         env.update(
             GIT_AUTHOR_NAME=name, GIT_AUTHOR_EMAIL=email, GIT_AUTHOR_DATE=stamp,
@@ -483,7 +484,8 @@ def copy_helper_home(source: Path, revision: str, destination: Path) -> None:
 
 
 def _date_base(value: str) -> datetime:
-    timestamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})"
+    timestamp = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                 r"(?:\.[0-9]{3})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
     if not re.fullmatch(timestamp, value):
         raise ValueError(f"invalid date base: {value!r}; expected a timestamp with a UTC offset")
     return datetime.fromisoformat(value).astimezone(timezone.utc)

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "date_base": "2001-01-01T00:00:00Z",
+  "date_base": "2001-01-01T00:00:00.000Z",
   "steps": [
     {
       "op": "log",
