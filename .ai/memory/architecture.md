@@ -138,6 +138,8 @@ Approval binds the canonical configuration hash and approved limits to the exact
 
 Authorized runs open the experiment under a nonblocking exclusive lock before preflight. The runner stores exact manifest and approval bytes, a plan and blinded variant labels. It publishes retention metadata after the other artifacts are durable. Ledger writes flush and fsync before the next action, and a truncated final JSON line leaves all earlier events readable.
 
+The locked runner keeps the full approved schedule on disk and applies invocation filters to the current execution. It reserves each attempt before launch, builds the deterministic seed and helper home, starts the approved adapter in a separate process group, and records raw output and named environment variables. The live path shares the offline evaluation stages and uses the Python interpreter verified by preflight. It publishes an attempt record before syncing the finished event.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
