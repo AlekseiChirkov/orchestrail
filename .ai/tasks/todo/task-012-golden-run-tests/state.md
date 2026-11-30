@@ -281,6 +281,11 @@ T-02a | Capture and fact extraction | atomic-tests: not-started | atomic-executi
   target_files: scripts/golden-eval.py, scripts/golden_capture.py, scripts/golden_semantics.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes:
+  branch: feat/golden-run-capture
+  base_branch: feat/golden-reference-builder
+  base_commit: 0c47278020010329ba7e55d30c685997a1816fc3
+  commits:
+  pr: none
 
 T-02b | Semantic projection normalization | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Normalize facts into projections
