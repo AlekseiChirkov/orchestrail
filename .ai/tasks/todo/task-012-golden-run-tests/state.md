@@ -250,6 +250,11 @@ T-01b | Deterministic reference builder and reference histories | atomic-tests: 
   target_files: scripts/golden-eval.py, scripts/golden_cases.py, tests/golden/cases/flat/reference/{spec-run,phase-pipeline}/**, tests/golden/cases/composite/reference/spec-run/**, tests/golden/cases/quick/reference/phase-pipeline/**, tests/golden/cases/bugfix/reference/bugfix/**, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes:
+  branch: feat/golden-reference-builder
+  base_branch: feat/golden-case-catalog
+  base_commit: df16ef143314b756a93f2d6cd48e2df21563d0dc
+  commits:
+  pr: none
 
 [composite] T-02 | Offline semantic check and golden comparison | rollup: not-started | integration-validation: not-started
   children: T-02a, T-02b, T-02c, T-02d, T-02e
