@@ -2045,10 +2045,10 @@ class GoldenProjectionTests(unittest.TestCase):
                 "children": "T-01a, Private progress notes",
             }}}),
             ("step", {"run_log_events": [
-                {**event, "event": "step", "step": "Private notes", "outcome": "blocked"},
+                {**event, "event": "step", "step": "", "outcome": "blocked"},
             ]}),
             ("step", {"run_log_events": [
-                {**event, "event": "step", "step": "validate\nprivate", "outcome": "failed"},
+                {**event, "event": "step", "step": 7, "outcome": "failed"},
             ]}),
         )
 

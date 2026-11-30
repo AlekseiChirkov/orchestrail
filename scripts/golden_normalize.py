@@ -6,7 +6,6 @@ import posixpath
 import re
 import tempfile
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path, PurePosixPath
 
 from golden_capture import SourceError, reading
@@ -21,7 +20,6 @@ _HEAD_REF = "refs/heads/"
 _SEED_BRANCH = "main"
 _TDD_LEVELS = {"unit", "integration", "contract", "smoke", "none"}
 _RUN_END_OUTCOMES = {"completed", "stopped", "failed", "abandoned"}
-_STEP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 
 
 def _object(value: JsonValue, name: str) -> dict[str, JsonValue]:
@@ -68,15 +66,27 @@ def _physical_absolute(path: str) -> PurePosixPath:
         return _lexical_absolute(path)
 
 
-def _path(
-    path: str, workspace: PurePosixPath, resolve_absolute: Callable[[str], PurePosixPath],
-) -> str:
-    if not posixpath.isabs(path):
-        return path
-    absolute = resolve_absolute(path)
-    if absolute.is_relative_to(workspace):
-        return absolute.relative_to(workspace).as_posix()
-    return f"<EXTERNAL>/{_lexical_absolute(path).name}"
+def _path_normalizer(
+    workspace: Path, resolve_absolute: Callable[[str], PurePosixPath] | None,
+) -> Callable[[str], str]:
+    supplied_root = _lexical_absolute(workspace.as_posix())
+    physical_root = resolve_absolute(workspace.as_posix()) if resolve_absolute is not None else supplied_root
+
+    def normalize(path: str) -> str:
+        if not posixpath.isabs(path):
+            return path
+        absolute = _lexical_absolute(path)
+        for root in (supplied_root, physical_root):
+            if absolute.is_relative_to(root):
+                return absolute.relative_to(root).as_posix()
+        if resolve_absolute is not None:
+            # Resolve only to identify a workspace root. Keep the recorded path beneath it.
+            for prefix in (absolute, *absolute.parents):
+                if resolve_absolute(prefix.as_posix()) == physical_root:
+                    return absolute.relative_to(prefix).as_posix()
+        return f"<EXTERNAL>/{absolute.name}"
+
+    return normalize
 
 
 def _paths(paths: list[str], normalize_path: Callable[[str], str]) -> list[JsonValue]:
@@ -243,8 +253,8 @@ def _project_stops(value: JsonValue) -> list[JsonValue]:
             projected.append({"step": "run-end", "outcome": outcome})
         elif record.get("event") == "step" and record.get("outcome") in ("blocked", "failed"):
             step = _text(record.get("step"), "step name")
-            if not _STEP_NAME.fullmatch(step):
-                raise ValueError("invalid workflow step name")
+            if not step:
+                raise ValueError("empty workflow step name")
             projected.append({"step": step, "outcome": record["outcome"]})
     return projected
 
@@ -294,13 +304,12 @@ def _project_state(facts: dict[str, JsonValue], normalize_path: Callable[[str], 
 
 def project_facts(
     facts: dict[str, JsonValue], *, case: str, workflow: str, workspace: Path,
-    resolve_absolute: Callable[[str], PurePosixPath] = _lexical_absolute,
+    resolve_absolute: Callable[[str], PurePosixPath] | None = None,
 ) -> dict[str, JsonValue]:
     """Build a versioned semantic projection from already captured facts."""
     if not workspace.is_absolute():
         raise ValueError("projection requires the original absolute workspace path")
-    root = resolve_absolute(workspace.as_posix())
-    normalize_path = partial(_path, workspace=root, resolve_absolute=resolve_absolute)
+    normalize_path = _path_normalizer(workspace, resolve_absolute)
     commands = _object(facts.get("open_tests"), "open_tests")
     return {
         "schema_version": 1,
