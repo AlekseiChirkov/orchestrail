@@ -341,6 +341,11 @@ T-02c | Hidden checks and missed defects | atomic-tests: not-started | atomic-ex
   target_files: scripts/golden_semantics.py (or a hidden-check module chosen by design), scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes:
+  branch: feat/golden-hidden-checks
+  base_branch: feat/golden-semantic-projection
+  base_commit: 617c68caa474cb4434863412543cbb3099cd1b97
+  commits:
+  pr: none
 
 T-02d | Semantic assertions and check outcome | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Evaluate semantic assertions and outcome
