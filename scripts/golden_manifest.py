@@ -6,19 +6,20 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import tempfile
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO, TypeAlias, cast
 from uuid import uuid4
 
 from golden_cases import (
     CASE_CATALOG_PATH, IGNORED_DIRECTORIES, CaseInputError, EnvironmentUnavailable, JsonValue,
-    canonical_json, case_digest, load_case, loads_json, run_command,
+    _project_files, canonical_json, case_digest, load_case, loads_json, run_command,
 )
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -307,9 +308,31 @@ def _decimal(*, fraction: bool = False, allow_zero: bool = True) -> Check:
 def _switch_environment(value: JsonValue, path: str) -> None:
     for name, content in _as_object(value, path).items():
         location = _key(path, name)
-        if not JSON_SHORTHAND.fullmatch(name):
-            raise ManifestError(location, "expected an environment variable name")
+        if not re.fullmatch(r"ORCHESTRAIL_[A-Z0-9_]{1,56}", name):
+            raise ManifestError(location, "expected an ORCHESTRAIL_ environment variable name")
+        if name in {"ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT"}:
+            raise ManifestError(location, "this environment variable is reserved by the runner")
         _text(content, location)
+        if "\x00" in cast(str, content):
+            raise ManifestError(location, "expected an environment value without a null byte")
+
+
+def _switch_prompt_args(value: JsonValue, path: str) -> None:
+    arguments = _as_list(value, path)
+    for index, argument in enumerate(arguments):
+        _text(argument, f"{path}[{index}]")
+    # The case prompt is validated separately. Parse the suffix as appended at launch.
+    suffix = " ".join(cast(list[str], arguments))
+    if "\x00" in suffix:
+        raise ManifestError(path, "expected prompt arguments without a null byte")
+    try:
+        words = shlex.split(suffix)
+    except ValueError as error:
+        raise ManifestError(path, "malformed workflow prompt arguments") from error
+    for word in words:
+        option = word.partition("=")[0]
+        if option in {"--allow-pr", "--repo", "--parallel"}:
+            raise ManifestError(path, f"{option} is forbidden in variant switches")
 
 
 _LEVEL = _choice("low", "medium", "high")
@@ -350,7 +373,7 @@ _VARIANT_FIELDS: dict[str, Schema] = {
     "escalation": _Nullable(_text),
     "selection_rationale": _Nullable(_text),
     "switches": {
-        "prompt_args": _Array(_text),
+        "prompt_args": _switch_prompt_args,
         "env": _switch_environment,
         "overlay": _Nullable(_relative_path, False),
         "overlay_digest": _Nullable(_DIGEST, False),
@@ -493,6 +516,10 @@ def _variant(value: JsonValue, path: str, missing: set[str]) -> None:
         if isinstance(label, str):
             raise ManifestError(error.path, f"variant {label!r}: {error.message}", reason=error.reason) from error
         raise
+    switches = cast(dict[str, JsonValue], variant["switches"])
+    if (switches["overlay"] is None) != (switches["overlay_digest"] is None):
+        field = "overlay" if switches["overlay"] is None else "overlay_digest"
+        missing.add(f"{path}.switches.{field}")
 
 
 def _identifiers(values: list[dict[str, JsonValue]], collection: str, field: str) -> set[str]:
@@ -638,6 +665,46 @@ def _case_reference(
     return case_path
 
 
+def switch_overlay_files(path: Path, cases: Iterable[Path], location: str) -> dict[str, Path]:
+    """Resolve materializable overlay files and refuse paths occupied by a seed."""
+    files = _project_files(path.resolve(strict=True))
+    for case in sorted(set(cases)):
+        seed = _project_files((case / "project").resolve(strict=True))
+        seed_directories = {parent.as_posix() for name in seed for parent in PurePosixPath(name).parents}
+        for name in sorted(files):
+            if name in seed or name in seed_directories or any(
+                parent.as_posix() in seed for parent in PurePosixPath(name).parents
+            ):
+                raise ManifestError(location, f"{name!r} conflicts with the seed of case {case.name!r}",
+                                    reason="overlay-conflict")
+    return files
+
+
+def _check_variant_switches(
+    variants: list[dict[str, JsonValue]], parent: Path, cases: Iterable[Path],
+    adapters: dict[str, dict[str, JsonValue]],
+) -> None:
+    for index, variant in enumerate(variants):
+        location = f"$.variants[{index}].switches"
+        switches = cast(dict[str, JsonValue], variant["switches"])
+        adapter = cast(str | None, variant["adapter"])
+        if adapter is not None and adapter in adapters:
+            env = cast(dict[str, str], switches["env"])
+            passthrough = cast(list[str], adapters[adapter]["env_passthrough"])
+            if collisions := sorted(env.keys() & set(passthrough)):
+                raise ManifestError(_key(f"{location}.env", collisions[0]),
+                                    "this environment variable is reserved by the adapter allowlist")
+        overlay = cast(str | None, switches["overlay"])
+        if overlay is not None and switches["overlay_digest"] is not None:
+            try:
+                switch_overlay_files(parent / overlay, cases, f"{location}.overlay")
+            except ManifestError:
+                raise
+            except (OSError, ValueError, RuntimeError):
+                # Overlay availability and contents are verified during preflight.
+                continue
+
+
 def validate_manifest(path: Path, *, source: Path = SOURCE) -> ManifestValidation:
     """Validate a manifest and report unset values or unavailable document references."""
     try:
@@ -683,6 +750,7 @@ def validate_manifest(path: Path, *, source: Path = SOURCE) -> ManifestValidatio
             missing.add(location)
         except ManifestError as error:
             raise ManifestError(location, f"{name} declaration at {error.path}: {error.message}") from error
+    _check_variant_switches(variant_records, path.absolute().parent, case_roots.values(), adapters)
     return ManifestValidation(document, tuple(sorted(missing)), case_roots, adapters, contents)
 
 

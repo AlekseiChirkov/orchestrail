@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -278,6 +278,7 @@ class WorkspaceEvaluation:
     test_python: str | None = None
     hidden_command_prefix: tuple[str, ...] = ()
     hidden_temporary_parent: Path | None = None
+    overlay: Mapping[bytes, bytes] | None = None
 
 
 def initial_steps() -> dict[str, JsonValue]:
@@ -343,7 +344,7 @@ def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonVa
         extraction = extract_facts(
             out, case_root, cast(list[str], case["test_globs"]),
             workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
-            expect_flow=cast(str, workflow["expect_flow"]),
+            expect_flow=cast(str, workflow["expect_flow"]), overlay=args.overlay,
         )
         if extraction.first_error is None:
             steps[stage] = {"status": "passed", "reason": None}

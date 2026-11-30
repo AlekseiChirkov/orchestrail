@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -23,14 +23,15 @@ from uuid import uuid4
 
 from golden_capture import SourceError, WorkspaceEvaluation, evaluate_workspace, initial_steps
 from golden_cases import (
-    _LOG_ENV_NAMES, _claim_builder_directory, _git_environment, CaseInputError, EnvironmentUnavailable,
-    JsonValue, WorkspaceLocationError,
+    _LOG_ENV_NAMES, _claim_builder_directory, _file_mode, _git_environment,
+    CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
     canonical_json, copy_helper_home, create_seed_workspace, load_case, loads_json, seed_digest, tree_digest,
 )
 from golden_manifest import (
     _open_file, _resolved_instruction, ADAPTER_CATALOG_PATH, DECIMAL_PATTERN, SOURCE, XDG_PREFIX,
     AuthorizationError, ManifestError, ManifestValidation,
     RunAuthorization, claude_declaration, configuration_hash, current_case_digests, instructions_digest, source_revision,
+    switch_overlay_files,
 )
 from golden_normalize import AttemptCandidate
 from golden_probe import PROBE_PATH, ProbeReport, probe_isolation
@@ -585,8 +586,11 @@ def _adapter_arguments(
 ) -> list[str]:
     roles = cast(dict[str, dict[str, JsonValue]], variant["roles"])
     executor = cast(dict[str, str], roles["orchestrator"])
+    switches = cast(dict[str, JsonValue], variant["switches"])
+    arguments = cast(list[str], switches["prompt_args"])
     values = {
-        "{prompt}": prompt, "{model}": executor["model"], "{permission_mode}": cast(str, variant["permission_mode"]),
+        "{prompt}": " ".join((prompt, *arguments)),
+        "{model}": executor["model"], "{permission_mode}": cast(str, variant["permission_mode"]),
         "{effort}": None if executor["effort"] == "session-default" else executor["effort"],
         "{allowed_tools}": ",".join(cast(list[str], variant["allowed_tools"])) or None,
         "{disallowed_tools}": ",".join(cast(list[str], variant["disallowed_tools"])) or None,
@@ -662,6 +666,61 @@ def _check_run_inputs(
 
 
 @dataclass(frozen=True)
+class OverlayFile:
+    relative: bytes
+    contents: bytes
+    mode: int
+    content_hash: bytes
+
+
+@dataclass(frozen=True)
+class ApprovedSwitches:
+    environment: Mapping[str, str]
+    overlay: tuple[OverlayFile, ...]
+
+
+def _snapshot_overlay(
+    path: Path, variant_id: str, expected_digest: str, cases: Iterable[Path],
+) -> tuple[OverlayFile, ...]:
+    tree = hashlib.sha256()
+    overlay: list[OverlayFile] = []
+    try:
+        sources = switch_overlay_files(path, cases, f"variant {variant_id} overlay")
+        for name in sorted(sources, key=os.fsencode):
+            relative = os.fsencode(name)
+            with _open_file(sources[name]) as stream:
+                contents = stream.read()
+                mode = _file_mode(bool(os.fstat(stream.fileno()).st_mode & 0o111))
+            content_hash = hashlib.sha256(contents).digest()
+            tree.update(content_hash.hex().encode("ascii") + b"  " + relative + b"\n")
+            overlay.append(OverlayFile(relative, contents, mode, content_hash))
+    except ManifestError:
+        raise
+    except (OSError, ValueError, RuntimeError) as error:
+        raise PreflightError("overlay-digest",
+                             f"cannot verify the overlay_digest for variant {variant_id}: {error}") from error
+    if tree.hexdigest() != expected_digest:
+        raise PreflightError("overlay-digest", f"overlay_digest mismatch for variant {variant_id}")
+    return tuple(overlay)
+
+
+def _prepare_switches(
+    manifest: Path, validation: ManifestValidation, variants: list[dict[str, JsonValue]],
+) -> dict[str, ApprovedSwitches]:
+    prepared: dict[str, ApprovedSwitches] = {}
+    parent = manifest.absolute().parent
+    for variant in variants:
+        variant_id = cast(str, variant["variant_id"])
+        switches = cast(dict[str, JsonValue], variant["switches"])
+        path = cast(str | None, switches["overlay"])
+        overlay = () if path is None else _snapshot_overlay(
+            parent / path, variant_id, cast(str, switches["overlay_digest"]), validation.case_roots.values(),
+        )
+        prepared[variant_id] = ApprovedSwitches(cast(dict[str, str], switches["env"]), overlay)
+    return prepared
+
+
+@dataclass(frozen=True)
 class PreparedRun:
     validation: ManifestValidation
     source: Path
@@ -675,6 +734,7 @@ class PreparedRun:
     test_python: str
     command_prefix: tuple[str, ...]
     isolation: dict[str, AttemptIsolation]
+    switches: dict[str, ApprovedSwitches]
 
 
 def _artifact_root(document: dict[str, JsonValue], manifest: Path, source: Path) -> Path:
@@ -747,19 +807,20 @@ def prepare_run(
             raise PreflightError(error.reason, str(error)) from error
         checked = _check_run_inputs(validation, declaration, variants, source=source, artifact_root=artifact_root)
         digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
+        switches = _prepare_switches(manifest, validation, variants)
         if directory is not None and initialized:
             _verify_planned_launches(directory, selected)
         prefix: tuple[str, ...] = ()
         isolation: dict[str, AttemptIsolation] = {}
         if directory is not None:
             prefix, isolation = _check_isolation(
-                directory, validation, source, experiment.resolve(), selected, checked, declaration, workspaces,
+                directory, validation, source, experiment.resolve(), selected, checked, declaration, switches, workspaces,
             )
         else:
             checked["isolation"] = {"hidden_material": "unprobed", "network": "unprobed"}
         dependencies, executable, test_python = _check_dependencies(declaration, os.environ)
         yield PreparedRun(validation, source, experiment.resolve(), directory, selected, {**checked, **dependencies},
-                          declaration, digest, executable, test_python, prefix, isolation)
+                          declaration, digest, executable, test_python, prefix, isolation, switches)
 
 
 @dataclass(frozen=True)
@@ -817,7 +878,8 @@ def _allocate_attempt_locations(parent: Path, cleanup: ExitStack) -> AttemptLoca
 
 
 def _new_attempt_workspace(
-    locations: AttemptLocations, case_root: Path, source: Path, revision: str, *, staged_probe: bool,
+    locations: AttemptLocations, case_root: Path, source: Path, revision: str, *,
+    staged_probe: bool, overlay: tuple[OverlayFile, ...],
 ) -> AttemptWorkspace:
     workspace, helper, log = locations.workspace, locations.helper_home, locations.log_root
     if staged_probe:
@@ -831,14 +893,23 @@ def _new_attempt_workspace(
     observed_seed = tree_digest(workspace)
     if observed_seed != seed_digest(case_root):
         raise SourceError("seed comparison", "the workspace seed digest differs from the case project")
+    for file in overlay:
+        destination = workspace / os.fsdecode(file.relative)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as stream:
+            stream.write(file.contents)
+        destination.chmod(file.mode)
     copy_helper_home(source, revision, helper, precreated=True)
     return AttemptWorkspace(workspace, helper, log, case_root, observed_seed)
 
 
-def _launch_environment(declaration: dict[str, JsonValue], attempt: AttemptLocations) -> dict[str, str]:
+def _launch_environment(
+    declaration: dict[str, JsonValue], attempt: AttemptLocations, switches: Mapping[str, str],
+) -> dict[str, str]:
     allowed = _LOG_ENV_NAMES | set(cast(list[str], declaration["env_passthrough"]))
     environment = {name: value for name, value in os.environ.items() if name in allowed or name.startswith("LC_")}
     environment.setdefault("PATH", os.defpath)
+    environment.update(switches)
     environment.update(ORCHESTRAIL_HOME=str(attempt.helper_home), ORCHESTRAIL_LOG_ROOT=str(attempt.log_root))
     return environment
 
@@ -887,7 +958,7 @@ def _isolation_decision(report: ProbeReport, accepted: dict[str, JsonValue]) -> 
 def _probe_attempt_workspace(
     prefix: tuple[str, ...], case_root: Path, validation: ManifestValidation, source: Path, experiment: Path,
     preflight: dict[str, JsonValue], declaration: dict[str, JsonValue], network_target: str | None,
-    resources: ExitStack,
+    switches: Mapping[str, str], resources: ExitStack,
 ) -> tuple[AttemptLocations | None, ProbeReport]:
     try:
         locations = _allocate_attempt_locations(Path(cast(str, preflight["workspace_parent"])), resources)
@@ -901,7 +972,7 @@ def _probe_attempt_workspace(
     except (OSError, ValueError, EnvironmentUnavailable, PreflightError):
         resources.close()
         return None, ProbeReport({}, {}, {}, "probe-workspace-unavailable", network_target, None)
-    child = _launch_environment(declaration, locations)
+    child = _launch_environment(declaration, locations, switches)
     try:
         python = _find_executable("python3", child)
     except EnvironmentUnavailable:
@@ -915,7 +986,8 @@ def _probe_attempt_workspace(
 
 def _check_isolation(
     directory: int, validation: ManifestValidation, source: Path, experiment: Path, plan: dict[str, JsonValue],
-    preflight: dict[str, JsonValue], declaration: dict[str, JsonValue], workspaces: ExitStack,
+    preflight: dict[str, JsonValue], declaration: dict[str, JsonValue],
+    switches: dict[str, ApprovedSwitches], workspaces: ExitStack,
 ) -> tuple[tuple[str, ...], dict[str, AttemptIsolation]]:
     environment = cast(dict[str, JsonValue], validation.document["environment"])
     isolation = cast(dict[str, JsonValue], environment["isolation"])
@@ -936,8 +1008,9 @@ def _check_isolation(
         resources = workspaces.enter_context(ExitStack())
         if prefix:
             case_root = validation.case_roots[cast(str, unit["task_id"])]
+            switch_env = switches[cast(str, unit["variant_id"])].environment
             locations, report = _probe_attempt_workspace(
-                prefix, case_root, validation, source, experiment, preflight, declaration, target, resources,
+                prefix, case_root, validation, source, experiment, preflight, declaration, target, switch_env, resources,
             )
         else:
             locations = None
@@ -959,9 +1032,10 @@ def _check_isolation(
 
 def _adapter_process(
     run: PreparedRun, unit: dict[str, JsonValue], attempt: AttemptWorkspace, evidence: Path,
+    switches: Mapping[str, str],
 ) -> AdapterResult:
     argv = cast(list[str], unit["argv"])
-    environment = _launch_environment(run.declaration, attempt)
+    environment = _launch_environment(run.declaration, attempt, switches)
     stdout_path = evidence / "stdout.txt"
     stderr_path = evidence / "stderr.txt"
     with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
@@ -1101,7 +1175,8 @@ def write_attempt_record(attempt: Path, record: dict[str, JsonValue]) -> None:
 
 
 def _capture_attempt(
-    run: PreparedRun, attempt: AttemptWorkspace, output: Path, record: dict[str, JsonValue], *, update: bool,
+    run: PreparedRun, attempt: AttemptWorkspace, output: Path, record: dict[str, JsonValue], *,
+    update: bool, overlay: tuple[OverlayFile, ...],
 ) -> None:
     candidate = AttemptCandidate(run.experiment.parent, f"attempt:{record['experiment_id']}/{record['attempt_key']}",
                                  cast(str, run.preflight["source_revision"]))
@@ -1111,6 +1186,7 @@ def _capture_attempt(
         live_seed_digest=attempt.seed_digest, attempt_candidate=candidate, test_python=run.test_python,
         hidden_command_prefix=run.command_prefix,
         hidden_temporary_parent=Path(cast(str, run.preflight["workspace_parent"])) if run.command_prefix else None,
+        overlay={file.relative: file.content_hash for file in overlay},
     ))
     for name in ("steps", "golden", "assertions", "hidden", "workflow_claimed_success", "missed_defects", "outcome"):
         if name in evaluated:
@@ -1170,6 +1246,7 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
     started = time.monotonic()
     key = cast(str, unit["attempt_key"])
     prepared = run.isolation[key]
+    switches = run.switches[cast(str, unit["variant_id"])]
     record = _new_attempt_record(run, unit, datetime.now(timezone.utc), prepared.record)
     output = _new_attempt_output(run, key)
     with prepared.resources as cleanup:
@@ -1181,6 +1258,7 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
             revision = cast(str, run.preflight["source_revision"])
             attempt = _new_attempt_workspace(
                 locations, case_root, run.source, revision, staged_probe=prepared.locations is not None,
+                overlay=switches.overlay,
             )
         except (OSError, ValueError, EnvironmentUnavailable) as error:
             print(f"cannot prepare the attempt workspace: {error}", file=sys.stderr)
@@ -1190,8 +1268,8 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
             result = AdapterResult(None, None, None, None, "workspace-setup-failed")
         else:
             record["seed_context"] = "verified"
-            result = _adapter_process(run, unit, attempt, output / "capture" / "adapter")
-            _capture_attempt(run, attempt, output, record, update=update)
+            result = _adapter_process(run, unit, attempt, output / "capture" / "adapter", switches.environment)
+            _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
         _finish_attempt(output, record, result, started)
         _attempt_event(run, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
     return FinishedAttempt(_attempt_code(record), result.exit_code is not None, record["outcome_reason"])
