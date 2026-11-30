@@ -553,6 +553,14 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def commit_metadata(self, workspace, commit):
+        from datetime import datetime
+
+        fields = self.git(workspace, "show", "-s", "--format=%s%n%an%n%ae%n%aI%n%cn%n%ce%n%cI", commit)
+        subject, author, author_email, authored, committer, committer_email, committed = fields.splitlines()
+        return [subject, author, author_email, datetime.fromisoformat(authored).isoformat(),
+                committer, committer_email, datetime.fromisoformat(committed).isoformat()]
+
     def test_hostile_git_config_and_date_base_preserve_reference_trees(self):
         import os
         from unittest.mock import patch
@@ -599,8 +607,7 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertGreater(len(base), 1)
         self.assertEqual(len(base), len(moved))
         self.assertEqual(base[0], moved[0])
-        seed = self.git(first, "show", "-s", "--format=%s%n%an%n%ae%n%aI%n%cn%n%ce%n%cI", base[0][0])
-        self.assertEqual(seed.splitlines(), [
+        self.assertEqual(self.commit_metadata(first, base[0][0]), [
             "seed: initial project",
             "Golden Seed", "seed@example.invalid", "2000-01-01T00:00:00+00:00",
             "Golden Seed", "seed@example.invalid", "2000-01-01T00:00:00+00:00",
@@ -759,7 +766,7 @@ class GoldenReferenceTests(unittest.TestCase):
         )
         for commit, second in ((changed, "01"), (merged, "02")):
             self.assertEqual(
-                self.git(workspace, "show", "-s", "--format=%an%n%ae%n%aI%n%cn%n%ce%n%cI", commit).splitlines(),
+                self.commit_metadata(workspace, commit)[1:],
                 ["Golden Reference", "reference@example.invalid", f"2001-01-01T00:00:{second}+00:00",
                  "Golden Reference", "reference@example.invalid", f"2001-01-01T00:00:{second}+00:00"],
             )

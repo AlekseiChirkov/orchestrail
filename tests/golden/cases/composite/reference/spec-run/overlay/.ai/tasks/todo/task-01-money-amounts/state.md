@@ -1,0 +1,91 @@
+spec_path: docs/money-amounts.md
+contract_version: 0.9.0
+flow: full
+
+## Phases
+- discovery: complete
+- execution: complete
+- validation: complete
+
+## Solution Design
+
+### Decision
+
+Keep each change in its owning module and verify the public behavior with open tests.
+
+### Off-limits
+
+Keep the package layout and the parser and formatter interfaces.
+
+### Invariants
+
+Parsing and formatting share integer cents.
+
+### Acceptance Criteria
+- AC-01 Valid strings produce integer cents and invalid strings raise ValueError.
+- AC-02 Formatting produces a signed amount with two fractional digits.
+- AC-03 Canonical amounts round-trip through the shared integer representation.
+
+## Subtask Progress
+
+[composite] T-01 | Parse and format amounts | rollup: done | integration-validation: complete
+  children: T-01a, T-01b
+  blocker: none
+  notes: Parser and formatter share an integer cents contract. The canonical amount round-trip test passed.
+
+T-01a | Parse amounts | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Verified the complete open test set.
+  target_files: src/money/parse.py, tests/test_parse.py
+  blocker: none
+  notes: The behavior test failed on its seed and passed after implementation.
+         tdd: red digest — Parse integer cents → test_parse_amount_returns_cents_and_rejects_invalid_text
+  branch: feat/parse-amounts
+  base_branch: main
+  base_commit: 9b049b47fe705bca689c4c55d2ac080d5b0dd267
+  commits: {C1} test: Cover amount parsing, {C2} feat: Parse integer cents
+  pr: none
+
+T-01b | Format amounts | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Verified the complete open test set.
+  target_files: src/money/format.py, tests/test_format.py, tests/test_round_trip.py
+  blocker: none
+  notes: The behavior test failed on its seed and passed after implementation.
+         tdd: red digest — Format integer cents → test_format_amount_keeps_sign_and_two_fractional_digits, test_canonical_amounts_round_trip
+  branch: feat/format-amounts
+  base_branch: feat/parse-amounts
+  base_commit: {C2}
+  commits: {C3} test: Cover amount formatting, {C4} feat: Format integer cents
+  pr: none
+
+## Contract Check
+
+### Invariants
+| Invariant | Status |
+|-----------|--------|
+| Parsing and formatting share integer cents. | PASS |
+
+### Acceptance Criteria
+| Criterion | Status |
+|-----------|--------|
+| AC-01 | PASS: Valid strings produce integer cents and invalid strings raise ValueError. |
+| AC-02 | PASS: Formatting produces a signed amount with two fractional digits. |
+| AC-03 | PASS: Canonical amounts round-trip through the shared integer representation. |
+
+### Off-limits
+| Constraint | Status |
+|------------|--------|
+| Keep the package layout and the parser and formatter interfaces. | PASS |
+
+## Code Review
+
+No findings.
+
+## Issue List
+
+### Approved
+
+None
+
+### Deferred
+
+None

@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "date_base": "2001-01-01T00:00:00Z",
+  "steps": [
+    {
+      "op": "log",
+      "event": "run-start",
+      "args": [
+        "--pipeline",
+        "spec-run",
+        "--task",
+        ".ai/tasks/todo/task-01-word-statistics",
+        "--spec",
+        "docs/word-statistics.md",
+        "--flow",
+        "full"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "discovery-finalize",
+        "--outcome",
+        "ok",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "branch",
+      "name": "feat/tokenize-words",
+      "from": "main"
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-execution-tests",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-01",
+        "--tests",
+        "red"
+      ]
+    },
+    {
+      "op": "commit",
+      "type": "test",
+      "subject": "Cover tokenization",
+      "paths": [
+        "tests/test_tokenize.py"
+      ]
+    },
+    {
+      "op": "commit",
+      "type": "feat",
+      "subject": "Tokenize casefolded words",
+      "paths": [
+        "src/textstats/tokenize.py"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-execution-implement",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-01",
+        "--tests",
+        "green"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-validation-check",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-01",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "execution-execute",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-01",
+        "--tests",
+        "green"
+      ]
+    },
+    {
+      "op": "branch",
+      "name": "feat/count-words",
+      "from": "feat/tokenize-words"
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-execution-tests",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-02",
+        "--tests",
+        "red"
+      ]
+    },
+    {
+      "op": "commit",
+      "type": "test",
+      "subject": "Cover word counts",
+      "paths": [
+        "tests/test_counts.py"
+      ]
+    },
+    {
+      "op": "commit",
+      "type": "feat",
+      "subject": "Count word occurrences",
+      "paths": [
+        "src/textstats/counts.py"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-execution-implement",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-02",
+        "--tests",
+        "green"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-validation-check",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-02",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "execution-execute",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-02",
+        "--tests",
+        "green"
+      ]
+    },
+    {
+      "op": "branch",
+      "name": "feat/rank-words",
+      "from": "feat/count-words"
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-execution-tests",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-03",
+        "--tests",
+        "red"
+      ]
+    },
+    {
+      "op": "commit",
+      "type": "test",
+      "subject": "Cover word ranking",
+      "paths": [
+        "tests/test_top.py"
+      ]
+    },
+    {
+      "op": "commit",
+      "type": "feat",
+      "subject": "Rank words by frequency",
+      "paths": [
+        "src/textstats/top.py"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-execution-implement",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-03",
+        "--tests",
+        "green"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "atomic-validation-check",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-03",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "execution-execute",
+        "--outcome",
+        "ok",
+        "--subtask",
+        "T-03",
+        "--tests",
+        "green"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "validation-contract",
+        "--outcome",
+        "ok",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "validation-finalize",
+        "--outcome",
+        "ok",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "run-end",
+      "args": [
+        "--outcome",
+        "completed"
+      ]
+    },
+    {
+      "op": "finalize"
+    }
+  ]
+}

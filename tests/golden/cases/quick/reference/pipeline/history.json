@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "date_base": "2001-01-01T00:00:00Z",
+  "steps": [
+    {
+      "op": "log",
+      "event": "run-start",
+      "args": [
+        "--pipeline",
+        "pipeline",
+        "--task",
+        ".ai/tasks/todo/task-01-limit-slug-length",
+        "--spec",
+        "docs/slug-length.md",
+        "--flow",
+        "quick"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "discovery-analyze",
+        "--outcome",
+        "ok",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "execution-execute",
+        "--outcome",
+        "ok",
+        "--tests",
+        "red"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "execution-execute",
+        "--outcome",
+        "ok",
+        "--tests",
+        "green"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "validation-contract",
+        "--outcome",
+        "ok",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "step",
+      "args": [
+        "--step",
+        "validation-finalize",
+        "--outcome",
+        "ok",
+        "--gate",
+        "pass"
+      ]
+    },
+    {
+      "op": "log",
+      "event": "run-end",
+      "args": [
+        "--outcome",
+        "completed"
+      ]
+    },
+    {
+      "op": "finalize"
+    }
+  ]
+}
