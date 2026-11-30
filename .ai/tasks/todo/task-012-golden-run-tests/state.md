@@ -450,11 +450,16 @@ T-03a | Manifest validation, hashing and instructions digest | atomic-tests: gre
   commits: 289f3fe1aaeceb7dc84913d17c5de000c8df6cef test(golden-runs): cover manifest validation and provenance hashes, e6ac8e7ec1cb35eb6caee8ec47940dbba3b42353 feat(golden-runs): validate manifests and hash declared inputs, 9af0a2e67ea10ca253f3f5ea4cd5ac0581fb9dfd test(golden-runs): require usable isolation and Unicode diagnostics, c89b8c35a45e959253da868650ad22f89d00b1bd fix(golden-runs): gate isolation commands and preserve diagnostics
   pr: #178 draft
 
-T-03b | Interactive approval and run authorization | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Gate runs on interactive approval
+T-03b | Interactive approval and run authorization | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Verified manifest predecessor and created the terminal approval branch; tests are next
   target_files: scripts/golden_manifest.py, scripts/golden-eval.py, tests/run-golden.sh, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #178 is the reviewed predecessor with matching local and remote tip. The configuration resolver confirmed no model override and an unknown session-default identity. A session-default Implementer and separate Validator will verify offline authorization with disposable owners and a recording double. No real experiment is authorized or started by this delivery.
+  branch: feat/golden-run-approval
+  base_branch: feat/golden-experiment-manifest
+  base_commit: e866ef507b4b2524c25ba2381d6615affd819ef4
+  commits: none
+  pr: none
 
 T-03c | Preflight and dry-run plan | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Preflight pinning and dry-run plan
