@@ -182,6 +182,185 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual('blocked', result['status'], result)
         self.assertIn(code, [item['check'] for item in result['failures']], result)
 
+    def phase_history(self, target: Path, command: str = 'inspect', *options: str) -> dict:
+        result = subprocess.run([sys.executable, str(HELPER), command, str(target),
+                                 '--root', str(self.root), '--completed-phase-history', *options],
+                                capture_output=True, text=True, env=self.environment())
+        self.assertTrue(result.stdout, f'History command did not return JSON: {result.stderr}')
+        return json.loads(result.stdout)
+
+    def archive_earlier_phase(self, deferred: str = '') -> tuple[Path, dict]:
+        self.spec.write_text(self.spec.read_text() + '\n## Phase 1\nFirst delivery.\n## Phase 2\nFinal delivery.\n')
+        earlier = self.task.with_name(self.task.name + '-p1')
+        self.task.rename(earlier)
+        self.task = earlier
+        self.write_state()
+        state = earlier / 'state.md'
+        state.write_text(self.state_text.replace('flow: full', 'flow: full\nactive_phase: 1\nspec_phase_count: 2')
+                         + deferred)
+        self.put_evidence(knowledge_inventory=[{'kind': 'current-record', 'path': '.ai/memory/state.md'}])
+        prior = self.attested(self.clean_actions(self.prepare()))
+        archived = self.checkpoint('archive', prior)
+        self.assertEqual('archived', archived['status'], archived)
+        completed = self.checkpoint('finish', archived)
+        self.assertEqual('complete', completed['status'], completed)
+        self.assertTrue(self.spec.exists())
+        return Path(completed['resolution']['task_path']), completed
+
+    def complete_later_phase(self) -> Path:
+        successor = self.task.with_name('task-delivery-p2')
+        successor.mkdir()
+        (successor / 'state.md').write_text(
+            self.state_text.replace('flow: full', 'flow: full\nactive_phase: 2\nspec_phase_count: 2'))
+        (successor / 'plan.md').write_text('## Subtasks\n| ID | Name | Status |\n|---|---|---|\n| T-01 | Deliver | reviewed |\n')
+        completion = b'---\nstatus: done\ncompleted_task: task-delivery-p2\ncompleted_at: 2026-11-26\n---\n'
+        self.spec.write_bytes(completion + self.spec.read_bytes())
+        self.git(self.repo, 'add', '-f', '.ai/specs/delivery.md')
+        self.git(self.repo, 'commit', '-m', 'docs: record final phase completion')
+        return successor
+
+    def assert_phase_history(self, result: dict, earlier: Path, expected_spec: Path, prior: dict) -> None:
+        self.assertEqual('ready', result['status'], result)
+        self.assertEqual('verified-read-only', result['completed_phase_history'], result)
+        self.assertEqual(str(earlier), result['resolution']['task_path'], result)
+        self.assertEqual(str(expected_spec), result['resolution']['spec_path'], result)
+        self.assertEqual(prior['revision'], result['revision'], result)
+        self.assertIs(result['complete'], False, result)
+        self.assertFalse(result.get('actions'), result)
+
+    def test_phase_history_preserves_earlier_evidence_across_active_completion(self) -> None:
+        earlier, prior = self.archive_earlier_phase()
+        memory = self.root / '.ai/memory/state.md'
+        memory.write_text('## Active Tasks\nLater shared knowledge replaced the earlier working state.\n')
+        self.assert_phase_history(self.phase_history(earlier), earlier, self.spec, prior)
+        self.complete_later_phase()
+        before = {path: path.read_bytes() for path in self.root.rglob('*') if path.is_file()}
+        self.assert_phase_history(self.phase_history(earlier), earlier, self.spec, prior)
+        self.assertEqual(before, {path: path.read_bytes() for path in self.root.rglob('*') if path.is_file()})
+        self.blocked(self.call(target=earlier), 'knowledge-content-changed')
+
+    def test_phase_history_verifies_the_later_archive_without_mutating_under_either_selector(self) -> None:
+        earlier, prior = self.archive_earlier_phase()
+        self.task = self.complete_later_phase()
+        self.put_evidence()
+        later = self.attested(self.clean_actions(self.prepare()))
+        archived = self.checkpoint('archive', later)
+        self.assertEqual('archived', archived['status'], archived)
+        completed = self.checkpoint('finish', archived)
+        self.assertEqual('complete', completed['status'], completed)
+        archived_spec = self.root / '.ai/specs/completed/delivery.md'
+        self.assertTrue(archived_spec.is_file(), completed)
+        before = {path: path.read_bytes() for path in self.root.rglob('*') if path.is_file()}
+        self.assert_phase_history(self.phase_history(earlier), earlier, archived_spec, prior)
+        self.blocked(self.phase_history(archived_spec), 'completed-phase-history-invalid')
+        for command in ('prepare', 'attempt', 'record', 'knowledge', 'archive', 'finish'):
+            with self.subTest(command=command):
+                self.blocked(self.phase_history(earlier, command, '--authorize', '--expected-revision',
+                                                prior['revision']), 'completed-phase-history-inspect-only')
+        self.assertEqual(before, {path: path.read_bytes() for path in self.root.rglob('*') if path.is_file()})
+
+    def test_phase_history_refuses_changed_requirements_metadata_and_bindings(self) -> None:
+        earlier, prior = self.archive_earlier_phase()
+        successor = self.complete_later_phase()
+        original = self.spec.read_bytes()
+        successor_state = successor / 'state.md'
+        saved_state = successor_state.read_text()
+        for forged in (original + b'Extra requirements.\n',
+                       original.replace(b'2026-11-26', b'2026-02-31'),
+                       original.replace(b'completed_task: task-delivery-p2', b'completed_task: task-delivery-p1'),
+                       original.replace(b'status: done', b'status: done\nstatus: done')):
+            with self.subTest(spec=forged.splitlines()[:5]):
+                self.spec.write_bytes(forged)
+                self.blocked(self.phase_history(earlier), 'completed-phase-history-invalid')
+        self.spec.write_bytes(original)
+        for marker, replacement in (('- validation: complete', '- validation: in-progress'),
+                                    ('active_phase: 2', 'active_phase: 1'),
+                                    ('spec_path: .ai/specs/delivery.md', 'spec_path: .ai/specs/other.md')):
+            with self.subTest(marker=marker):
+                successor_state.write_text(saved_state.replace(marker, replacement))
+                self.blocked(self.phase_history(earlier), 'completed-phase-history-invalid')
+        successor_state.write_text(saved_state)
+        competing = self.root / '.ai/specs/completed/delivery.md'
+        competing.parent.mkdir(exist_ok=True)
+        competing.write_bytes(original)
+        self.blocked(self.phase_history(earlier), 'completed-phase-history-invalid')
+        competing.unlink()
+        competing.symlink_to(self.spec)
+        self.blocked(self.phase_history(earlier), 'completed-phase-history-invalid')
+        competing.unlink()
+        snapshot = Path(prior['snapshot_path']) / 'spec.md'
+        snapshot.write_bytes(snapshot.read_bytes() + b'Changed recovery snapshot.\n')
+        self.blocked(self.phase_history(earlier), 'completed-phase-history-invalid')
+
+    def identity_ledger(self, duplicate: bool = False) -> tuple[Path, bytes]:
+        ledger = self.root / '.ai/tasks/completed/task-002-git-source-of-truth/state.md'
+        ledger.parent.mkdir(parents=True)
+        title = '### Exact Identity' + ' Match Ledger'
+        token = 'agentic' + '-workflows'
+        row = f'| `.ai/specs/delivery.md` | 35 | `{token}` × 1 |\n'
+        before = (f'## Review\n{title}\n\n| Path | Line | Expected token counts |\n'
+                  f'|---|---:|---|\n| `README.md` | 13 | `{token}` × 1 |\n'
+                  + row + (row if duplicate else '')
+                  + '\n### History\nOriginal locator example: `.ai/specs/delivery.md`.\n')
+        ledger.write_text(before)
+        return ledger, before.encode()
+
+    def test_archive_updates_only_the_exact_current_identity_ledger_locator(self) -> None:
+        ledger, before = self.identity_ledger()
+        prior = self.attested(self.clean_actions(self.prepare()))
+        archived = self.checkpoint('archive', prior)
+        self.assertEqual('archived', archived['status'], archived)
+        self.assertEqual(before.replace(b'| `.ai/specs/delivery.md` |',
+                                        b'| `.ai/specs/completed/delivery.md` |'), ledger.read_bytes())
+        journal = json.loads(Path(archived['journal_path']).read_text())
+        plan, = [row for row in journal['archive_intent']['current_links'] if row['path'] == str(ledger.relative_to(self.root))]
+        self.assertEqual(before, Path(plan['snapshot']).read_bytes())
+        self.assertEqual('complete', self.checkpoint('finish', archived)['status'])
+
+    def test_archive_refuses_ambiguous_identity_ledger_locator_before_moving_files(self) -> None:
+        ledger, before = self.identity_ledger(duplicate=True)
+        prior = self.attested(self.clean_actions(self.prepare()))
+        self.blocked(self.checkpoint('archive', prior), 'identity-ledger-invalid')
+        self.assertEqual(before, ledger.read_bytes())
+        self.assertTrue(self.spec.is_file())
+        self.assertTrue(self.task.is_dir())
+
+    def test_final_phase_archive_only_resolves_the_recorded_historical_handoff(self) -> None:
+        from finalization_archive import spec_eligible
+
+        original_task = self.task
+        earlier_task = self.task.with_name('task-011-model-only-harnesses-and-rule-naming-p1')
+        spec = self.spec.with_name('011-model-only-harnesses-and-rule-naming.md')
+        original_task.rename(earlier_task)
+        self.spec.rename(spec)
+        spec.write_text(spec.read_text() + '\n## Phase 1\nFirst delivery.\n## Phase 2\nFinal delivery.\n')
+        previous = earlier_task / 'state.md'
+        common = self.state_text.replace('.ai/specs/delivery.md', str(spec.relative_to(self.root)))
+        handoff = ('\n## Deferred\n\n- Phase 2 names, content splits, final semantics records, '
+                   'finalization-journal relocation and integrated verification [source: specification phase boundary]. '
+                   'Phase 2 begins after owner integration of the validated Phase 1 stack.\n')
+        phase_one = common.replace('flow: full', 'flow: full\nactive_phase: 1\nspec_phase_count: 2') + handoff
+        previous.write_text(phase_one)
+        earlier_archive = self.root / '.ai/tasks/completed' / earlier_task.name
+        earlier_archive.parent.mkdir()
+        earlier_task.rename(earlier_archive)
+        earlier_state = earlier_archive / 'state.md'
+        later = earlier_task.with_name('task-011-model-only-harnesses-and-rule-naming-p2')
+        later.mkdir()
+        later_state = later / 'state.md'
+        phase_two = common.replace('flow: full', 'flow: full\nactive_phase: 2\nspec_phase_count: 2')
+        later_state.write_text(phase_two)
+        original_paths = {'spec_original': str(spec)}
+        self.assertEqual((True, 'complete'), spec_eligible(self.root, later, spec, original_paths))
+        for changed in ('\n- Independent deferred scope.\n', '\n- Another open hold.\n'):
+            earlier_state.write_text(phase_one + changed)
+            self.assertEqual((False, 'unfinished-scope'), spec_eligible(self.root, later, spec, original_paths))
+        earlier_state.write_text(phase_one)
+        later_state.write_text(phase_two.replace('- validation: complete', '- validation: in-progress'))
+        self.assertEqual((False, 'phase-completion-unverified'), spec_eligible(self.root, later, spec, original_paths))
+        later_state.write_text(phase_two.replace('active_phase: 2', 'active_phase: 1'))
+        self.assertFalse(spec_eligible(self.root, later, spec, original_paths)[0])
+
     def prepare(self) -> dict:
         result = self.call('prepare', args=('--authorize', '--expected-revision', 'absent'))
         if result['status'] == 'recovery-required':
