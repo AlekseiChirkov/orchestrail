@@ -4019,6 +4019,22 @@ class GoldenManifestTests(unittest.TestCase):
             "$.variants[0].availability", "$.variants[0].roles.validator.model",
         ))
 
+    def test_manifest_requires_a_command_for_command_prefix_isolation(self) -> None:
+        document = self.manifest()
+        isolation = document["environment"]["isolation"]
+        isolation["mechanism"] = "command-prefix"
+        for prefix in (None, []):
+            with self.subTest(prefix=prefix):
+                isolation["prefix"] = prefix
+                self.assert_validation(document, runnable=False, missing=("$.environment.isolation.prefix",))
+
+        for prefix, index in (([" "], 0), (["example-isolation-wrapper", "invalid\x00word"], 1)):
+            with self.subTest(prefix=prefix):
+                isolation["prefix"] = prefix
+                self.assert_invalid(document, f"$.environment.isolation.prefix[{index}]")
+        isolation["prefix"] = ["example-isolation-wrapper", "--demo"]
+        self.assert_validation(document, runnable=True)
+
     def test_manifest_rejects_malformed_and_strict_json_with_exact_paths(self) -> None:
         document = self.manifest()
         original = self.cases.canonical_json(document)
@@ -4040,6 +4056,21 @@ class GoldenManifestTests(unittest.TestCase):
         self.assert_invalid(document, "$.tasks[0].priority")
         self.assert_invalid({**self.manifest(), "schema_version": 2}, "$.schema_version")
         self.assert_invalid({**self.manifest(), "schema_version": True}, "$.schema_version")
+
+    def test_manifest_reports_missing_path_with_non_utf8_filename_as_json(self) -> None:
+        manifest = self.scratch / os.fsdecode(b"absent-\xff.json")
+        argv = [sys.executable, "-I", str(self.dispatcher), "validate-manifest", "--manifest", str(manifest)]
+        with patch.dict(os.environ, self.environment, clear=True):
+            result = self.cases.run_command(argv, cwd=ROOT)
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        output = self.cases.loads_json(result.stdout)
+        self.assertIsInstance(output, dict, result.stdout)
+        self.assertIs(output["valid"], False, output)
+        self.assertIs(output["runnable"], False, output)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertRegex(json.dumps(output["errors"]), r"(?<![\w$.])\$(?![\w.\[])")
+        self.assertFalse(manifest.exists())
 
     def test_manifest_validates_purpose_and_baseline(self) -> None:
         regression = self.manifest()
@@ -4095,6 +4126,25 @@ class GoldenManifestTests(unittest.TestCase):
         case_path.write_bytes(self.cases.canonical_json(case))
         task.update(cases_root=str(copied_case.parent), workflow="pipeline", case_digest=self.cases.case_digest(copied_case))
         self.assert_invalid(document, "$.tasks[0].workflow", "parallel-unsupported", "flat", "pipeline")
+
+    def test_manifest_reports_malformed_case_workflow_text_as_json(self) -> None:
+        document = self.manifest()
+        copied_case = self.scratch / "private-cases" / "flat"
+        shutil.copytree(CASES / "flat", copied_case)
+        case_path = copied_case / "case.json"
+        case = self.cases.read_json(case_path)
+        case["workflows"]["\ud800"] = {"parallel": 2}
+        case_path.write_text(json.dumps(case, ensure_ascii=True), encoding="utf-8")
+        document["tasks"][0].update(cases_root=str(copied_case.parent), case_digest=self.cases.case_digest(copied_case))
+
+        output, stderr = self.validate(document, 2)
+        self.assertIs(output["valid"], False, output)
+        self.assertIs(output["runnable"], False, output)
+        self.assertNotIn("Traceback", stderr)
+        self.assertRegex(
+            json.dumps(output["errors"]),
+            r"(?<![\w$.])\$.tasks\[0\]\.(?:case|workflow)(?![\w.\[])",
+        )
 
     def test_manifest_reports_missing_declared_adapter_without_launching_it(self) -> None:
         source = self.scratch / "source-without-adapters"
