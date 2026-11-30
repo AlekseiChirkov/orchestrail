@@ -933,6 +933,163 @@ class GoldenReferenceTests(unittest.TestCase):
                 self.assertNotEqual(earlier, later)
                 self.assertEqual(tree, shifted_tree)
 
+    def test_catalog_histories_are_canonical_json_bytes(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    history = CASES / case / "reference" / workflow / "history.json"
+                    canonical = self.tools.canonical_json(self.tools.read_json(history))
+                    self.assertTrue(history.read_bytes() == canonical, f"{history} is not canonical JSON")
+
+    def test_case_workflow_prompts_resolve_discovery_specs(self):
+        for case, workflows in WORKFLOWS.items():
+            project = CASES / case / "project"
+            metadata = self.tools.load_case(CASES / case)["workflows"]
+            for workflow in workflows:
+                if workflow == "bugfix":
+                    continue
+                with self.subTest(case=case, workflow=workflow):
+                    argument = shlex.split(metadata[workflow]["prompt"])[1]
+                    spec = (project / argument).resolve()
+                    specs_root = (project / CONTEXT / "specs").resolve()
+                    self.assertTrue(spec.is_relative_to(specs_root), f"Discovery does not admit {argument}")
+                    self.assertTrue(spec.is_file(), spec)
+                    headings = re.findall(r"(?m)^#{1,6} .+$", spec.read_text(encoding="utf-8"))
+                    self.assertTrue(headings and headings[0].startswith("# "), spec)
+
+    def assert_protected_reference_location(self, dispatcher, case, out, protected):
+        before = self.tools.tree_digest(protected)
+        existed = out.exists()
+        parent_existed = out.parent.exists()
+        result = self.tools.run_command(
+            [sys.executable, "-I", str(dispatcher), *self.reference_argv(case, "spec-run", out)],
+            cwd=dispatcher.parents[1],
+        )
+        self.assertEqual(
+            (result.returncode, out.exists(), out.parent.exists(), self.tools.tree_digest(protected)),
+            (5, existed, parent_existed, before),
+            result.stdout + result.stderr,
+        )
+        output = self.machine_output(result, 5)
+        self.assertEqual(output.get("reason"), "workspace-location")
+
+    def test_reference_output_cannot_mutate_the_selected_case(self):
+        case = self.temporary / "flat"
+        shutil.copytree(CASES / "flat", case)
+        alias = self.temporary / "case alias"
+        alias.symlink_to(case, target_is_directory=True)
+        for label, out in (
+            ("selected case directory", case),
+            ("selected case descendant", case / "generated" / "reference"),
+            ("symlinked parent", alias / "redirected" / "reference"),
+        ):
+            with self.subTest(location=label):
+                self.assert_protected_reference_location(self.dispatcher, case, out, case)
+
+    def test_reference_output_cannot_mutate_a_different_case_or_the_catalog(self):
+        fixture = self.temporary / "source checkout"
+        scripts = fixture / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("golden-eval.py", "golden_cases.py"):
+            shutil.copy2(ROOT / "scripts" / name, scripts / name)
+        # Only committed reads use the source repository. Build outputs stay in this fixture.
+        git_directory = self.git(ROOT, "rev-parse", "--absolute-git-dir").strip()
+        (fixture / ".git").write_text(f"gitdir: {git_directory}\n", encoding="utf-8")
+        catalog = fixture / CASES.relative_to(ROOT)
+        shutil.copytree(CASES, catalog)
+
+        for label, out in (
+            ("different case", catalog / "bugfix" / "generated" / "reference"),
+            ("catalog", catalog / "generated" / "reference"),
+        ):
+            with self.subTest(location=label):
+                self.assert_protected_reference_location(scripts / "golden-eval.py", "flat", out, catalog)
+
+    @staticmethod
+    def reference_section(text, name):
+        _, _, section = f"\n{text}".partition(f"\n## {name}\n")
+        return section.split("\n## ", 1)[0]
+
+    def check_full_reference_plan(self, task, state, case):
+        plan = (task / "plan.md").read_text(encoding="utf-8")
+        descriptions = sorted(task.glob("T-*/description.md"))
+        self.assertTrue(descriptions)
+        with self.subTest(check="subtask table"):
+            table = [line.strip("|").split("|") for line in self.reference_section(plan, "Subtasks").splitlines()
+                     if line.startswith("|")]
+            self.assertEqual(len(table), len(descriptions) + 2)
+            fields = [cell.strip() for cell in table[0]]
+            expected = ["ID", "Name", "Key Steps (summary)", "Depends On", "Status"]
+            if case == "composite":
+                expected.append("Type")
+            self.assertCountEqual(fields, expected)
+            if case == "composite":
+                rows = [dict(zip(fields, (cell.strip() for cell in row))) for row in table[2:]]
+                self.assertEqual([row.get("Type") for row in rows], ["composite", "leaf", "leaf"])
+                children = ", ".join(row["ID"] for row in rows[1:])
+                self.assertEqual(rows[0]["Key Steps (summary)"], f"(children: {children})")
+        with self.subTest(check="execution strategy"):
+            self.assertTrue(self.reference_section(plan, "Execution Strategy").strip())
+        with self.subTest(check="decomposition decisions"):
+            decisions = self.reference_section(plan, "Decomposition Decisions")
+            self.assertRegex(decisions, r"(?m)^\|\s*Subtask\s*\|\s*Decision\s*\|\s*Signals\s*\|\s*Rationale\s*\|$")
+
+        for path in descriptions:
+            description = path.read_text(encoding="utf-8")
+            composite = "type: composite" in description
+            with self.subTest(description=path.parent.name):
+                test_plan = self.reference_section(description, "Test Plan")
+                self.assertTrue(test_plan.strip(), "Missing Test Plan")
+                levels = "integration|contract" if composite else "unit|integration|contract|smoke"
+                self.assertRegex(test_plan, rf"(?m)^- \*\*Level:\*\* (?:{levels})\b")
+                self.assertIn("**Scenarios:**", test_plan)
+                self.assertIn("**Edge cases:**", test_plan)
+            if composite:
+                with self.subTest(check="composite children"):
+                    children = re.findall(r"(?m)^  children: (.+)$", state)
+                    self.assertEqual(len(children), 1)
+                    self.assertIn(f"children: {children[0]}", description)
+
+    def test_reference_artifacts_follow_applicable_workflow_contracts(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow, flow in workflows.items():
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, log, _ = self.build(case, workflow)
+                    task, state = self.completed_task(workspace, flow)
+                    if flow == "full":
+                        self.check_full_reference_plan(task, state, case)
+                    with self.subTest(check="code review structure"):
+                        review = self.reference_section(state, "Code Review")
+                        self.assertRegex(review, r"(?m)^### Findings$")
+                        self.assertRegex(review, r"(?m)^### Summary$")
+
+                    if workflow == "bugfix":
+                        with self.subTest(check="completion directory"):
+                            self.assertEqual(task.parent, workspace / CONTEXT / "tasks" / "completed")
+                        with self.subTest(check="quick TDD target files"):
+                            tdd = self.reference_section(state, "TDD (quick)")
+                            fields = re.findall(r"(?m)^target_files: (.+)$", tdd)
+                            self.assertEqual(len(fields), 1, "Missing target_files in quick TDD")
+                            self.assertCountEqual(
+                                fields[0].split(", "), ["src/pager/__init__.py", "tests/test_pager.py"],
+                            )
+                    else:
+                        with self.subTest(check="discovery spec location"):
+                            metadata = self.tools.load_case(CASES / case)["workflows"][workflow]
+                            spec = shlex.split(metadata["prompt"])[1]
+                            self.assertEqual(re.findall(r"(?m)^spec_path: (.+)$", state), [spec])
+                            self.assertTrue((workspace / spec).is_file(), spec)
+                            self.assertEqual(task.name, f"task-{Path(spec).stem}")
+                            self.assertEqual(self.run_events(log)[0].get("spec"), spec)
+                        with self.subTest(check="spec reconciliation"):
+                            sync = self.reference_section(state, "Spec Sync")
+                            self.assertRegex(sync, r"(?m)^sync: complete$")
+                            self.assertRegex(sync, r"(?m)^synced_at: .+(?:Z|[+-][0-9]{2}:[0-9]{2})$")
+                            self.assertRegex(sync, r"(?m)^deltas: [0-9]+ \(")
+                            spec_paths = re.findall(r"(?m)^spec_path: (.+)$", state)
+                            self.assertEqual(len(spec_paths), 1)
+                            self.assertRegex(sync, rf"(?m)^spec: {re.escape(spec_paths[0])}$")
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
