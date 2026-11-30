@@ -5,6 +5,7 @@ import ast
 import hashlib
 from importlib.util import find_spec
 import json
+import os
 import re
 import shlex
 import shutil
@@ -13,6 +14,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from textwrap import dedent
+from typing import Any
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -3792,6 +3795,660 @@ class GoldenProjectionTests(unittest.TestCase):
             with self.subTest(field=field, case=index):
                 with self.assertRaisesRegex(ValueError, rf"(?i){field}"):
                     project({**facts, **mutation}, case="example", workflow="spec-run", workspace=location)
+
+
+class GoldenManifestTests(unittest.TestCase):
+    ROLES = ("orchestrator", "arbiter", "implementer", "validator")
+    STRATEGY_KEYS = {
+        "A": ("planner_and_reviewer", "same_models_by_role"),
+        "B": ("reviewer_cost", "repair_policy", "escalation_limits"),
+        "C": ("handover", "shared_plan_scope", "plan_staleness"),
+        "D": ("routing_rules", "features", "switch_point"),
+        "E": ("level_order", "transition_conditions", "early_stop_risks"),
+        "F": ("composition", "frozen_rules"),
+    }
+    INSTRUCTION_PATHS = (
+        "~/.claude/CLAUDE.md",
+        "~/.claude/settings.json",
+        "~/.claude/skills",
+        "$XDG_CONFIG_HOME/orchestrail/effort-policy.json",
+        "$XDG_CONFIG_HOME/orchestrail/repair-policy.json",
+    )
+
+    def setUp(self) -> None:
+        import golden_cases
+
+        self.cases = golden_cases
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.scratch = Path(scratch.name)
+        self.home = self.scratch / "home"
+        self.home.mkdir()
+        self.bin = self.scratch / "bin"
+        self.bin.mkdir()
+        git = shutil.which("git")
+        self.assertIsNotNone(git, "Git is required by the golden evaluator")
+        (self.bin / "git").symlink_to(git)
+        self.environment = {
+            "HOME": str(self.home),
+            "PATH": str(self.bin),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        self.manifest_path = self.scratch / "experiment.json"
+        self.dispatcher = ROOT / "scripts" / "golden-eval.py"
+
+    def variant(self, strategy: str, availability: str) -> dict[str, Any]:
+        return {
+            "variant_id": strategy + "1",
+            "strategy": strategy,
+            "availability": availability,
+            "adapter": "claude",
+            "roles": {role: {"model": "claude-test-model", "effort": "high"} for role in self.ROLES},
+            "permission_mode": "default",
+            "allowed_tools": ["Read"],
+            "disallowed_tools": ["WebSearch"],
+            "context_preparation": "Use the supplied case.",
+            "verification": "Run the case checks.",
+            "retries": "Record incomplete attempts.",
+            "escalation": "Stop on a critical defect.",
+            "selection_rationale": "Use a synthetic comparison arm.",
+            "strategy_details": {key: "Declared for the comparison." for key in self.STRATEGY_KEYS[strategy]},
+            "switches": {"prompt_args": [], "env": {}, "overlay": None, "overlay_digest": None},
+        }
+
+    def task(self, case: str, workflow: str, *, split: str = "tuning") -> dict[str, Any]:
+        return {
+            "task_id": "sample-" + case,
+            "case": case,
+            "workflow": workflow,
+            "split": split,
+            "risk": "low",
+            "complexity": "medium",
+            "context_size": "high",
+            "observability": "Use the supplied checks.",
+            "provenance": "synthetic",
+            "cases_root": None,
+            "anonymization_record": None,
+            "case_digest": self.cases.case_digest(CASES / case),
+        }
+
+    def manifest(self, *, comparison: bool = False) -> dict[str, Any]:
+        document = {
+            "schema_version": 1,
+            "experiment_id": "example",
+            "experiment_family": "example-family",
+            "created": "2026-11-30",
+            "owner": "Example owner — evaluation",
+            "purpose": "regression",
+            "approval": None,
+            "execution_enabled": True,
+            "sources": {"source_revision": "a" * 40, "instructions_digest": "b" * 64},
+            "tasks": [self.task("flat", "pipeline")],
+            "exclusion_rules": [{"rule_id": "unusable-seed", "description": "Exclude an unusable seed."}],
+            "variants": [self.variant("A", "executable")],
+            "baseline_variant": None,
+            "order": {"repetitions": 1, "method": "fixed", "seed": None},
+            "cache": {"condition": "cold", "reuse_policy": "Use a fresh workspace."},
+            "limits": {
+                "max_attempts": 8,
+                "max_attempts_per_unit": 1,
+                "max_wall_seconds_per_attempt": 180,
+                "max_total_wall_seconds": 900,
+                "termination_grace_seconds": 1,
+                "max_cost_usd": "8.50",
+                "max_cost_usd_per_attempt": "1.25",
+                "unknown_cost_policy": "refuse",
+                "accept_unverified_cost_cap": False,
+            },
+            "quality": None,
+            "analysis": None,
+            "evaluation": {"owner": "Example evaluator", "dispute_resolver": "Example resolver"},
+            "environment": {
+                "isolation": {"mechanism": "none", "prefix": None, "network_probe_target": None},
+                "accepted_weaker_isolation": None,
+            },
+            "data": {"artifact_root": None, "retention_days": 1, "export_policy": "Keep locally."},
+            "stop": {"resume_allowed": True},
+            "decision": {"rollback": "Withdraw approval."},
+        }
+        if comparison:
+            document["purpose"] = "comparison"
+            document["variants"].append(self.variant("B", "recorded"))
+            document["baseline_variant"] = "A1"
+            document["quality"] = {
+                "primary_metric": "independent_acceptance_rate", "delta": "0", "followup_window_days": 0,
+            }
+            document["analysis"] = {
+                "method": "paired-cluster-bootstrap", "confidence": "0.95", "resamples": 1,
+                "seed": 0, "multiplicity": "bonferroni", "decision_split": "tuning",
+                "selected_candidate": None, "denominator": "planned", "r_max": "0.10",
+            }
+        return document
+
+    def validate(
+        self, document: dict[str, Any] | bytes, code: int, *, current: bool = False,
+        environment: dict[str, str] | None = None, refuse_read: Path | None = None,
+    ) -> tuple[dict[str, Any], str]:
+        self.manifest_path.write_bytes(document if isinstance(document, bytes) else self.cases.canonical_json(document))
+        argv = [sys.executable, "-I"]
+        if refuse_read is not None:
+            simulate_unreadable = dedent("""\
+                import builtins
+                import io
+                import os
+                import runpy
+                import sys
+
+                blocked = sys.argv[1]
+
+                def checked_open(original):
+                    def open_file(path, *args, **kwargs):
+                        if not isinstance(path, int) and os.fsdecode(path) == blocked:
+                            raise PermissionError(13, "Permission denied", blocked)
+                        return original(path, *args, **kwargs)
+                    return open_file
+
+                builtins.open = checked_open(builtins.open)
+                io.open = checked_open(io.open)
+                os.open = checked_open(os.open)
+                sys.argv = sys.argv[2:]
+                runpy.run_path(sys.argv[0], run_name="__main__")
+            """)
+            argv.extend(("-c", simulate_unreadable, str(refuse_read)))
+        argv.extend((str(self.dispatcher), "validate-manifest", "--manifest", str(self.manifest_path)))
+        if current:
+            argv.append("--print-current")
+        with patch.dict(os.environ, self.environment if environment is None else environment, clear=True):
+            result = self.cases.run_command(argv, cwd=ROOT)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        try:
+            output = self.cases.loads_json(result.stdout)
+        except ValueError as error:
+            self.fail(f"Expected one JSON object on stdout: {error}\n{result.stderr}")
+        self.assertIsInstance(output, dict, result.stdout)
+        for key, expected_type in (("valid", bool), ("runnable", bool), ("missing", list), ("errors", list)):
+            self.assertIsInstance(output.get(key), expected_type, output)
+        return output, result.stderr
+
+    def assert_validation(
+        self, document: dict[str, Any], *, runnable: bool, missing: tuple[str, ...] = (),
+    ) -> None:
+        output, _ = self.validate(document, 0)
+        self.assertEqual(set(output), {"valid", "runnable", "missing", "errors"})
+        self.assertIs(output["valid"], True, output)
+        self.assertIs(output["runnable"], runnable, output)
+        self.assertEqual(output["errors"], [], output)
+        if missing:
+            self.assertTrue(set(missing).issubset(output["missing"]), output)
+        else:
+            self.assertEqual(output["missing"], [], output)
+
+    def assert_invalid(
+        self, document: dict[str, Any] | bytes, path: str, *details: str,
+    ) -> None:
+        output, stderr = self.validate(document, 2)
+        self.assertIs(output["valid"], False, output)
+        self.assertIs(output["runnable"], False, output)
+        self.assertTrue(output["errors"], output)
+        diagnostic = json.dumps(output["errors"], ensure_ascii=False) + "\n" + stderr
+        self.assertRegex(diagnostic, rf"(?<![\w$.]){re.escape(path)}(?![\w.\[])")
+        for detail in details:
+            self.assertIn(detail, diagnostic)
+
+    def manifest_tools(self) -> Any:
+        self.assertIsNotNone(find_spec("golden_manifest"), "The golden manifest module has not been supplied")
+        import golden_manifest
+
+        return golden_manifest
+
+    def test_manifest_distinguishes_runnable_disabled_and_unset_values(self) -> None:
+        document = self.manifest()
+        self.assert_validation(document, runnable=True)
+        self.assert_validation({**document, "execution_enabled": False}, runnable=False)
+
+        document["owner"] = None
+        document["sources"] = dict.fromkeys(document["sources"])
+        document["limits"] = dict.fromkeys(document["limits"])
+        variant = document["variants"][0]
+        variant.update(availability=None, adapter=None, permission_mode=None, allowed_tools=None, disallowed_tools=None)
+        for role in self.ROLES:
+            variant["roles"][role] = {"model": None, "effort": None}
+        self.assert_validation(document, runnable=False, missing=(
+            "$.owner", "$.sources.instructions_digest", "$.limits.max_attempts", "$.limits.max_cost_usd",
+            "$.variants[0].availability", "$.variants[0].roles.validator.model",
+        ))
+
+    def test_manifest_rejects_malformed_and_strict_json_with_exact_paths(self) -> None:
+        document = self.manifest()
+        original = self.cases.canonical_json(document)
+        before = b'"implementer":{"effort":"high","model":"claude-test-model"}'
+        after = before[:-1] + b',"model":"other"}'
+        duplicate = original.replace(before, after, 1)
+        self.assertNotEqual(duplicate, original)
+        for value, expected_path in (
+            (b"{", "$"),
+            (duplicate, "$.variants[0].roles.implementer.model"),
+            *(
+                (original.replace(b'"max_attempts":8', b'"max_attempts":' + number), "$.limits.max_attempts")
+                for number in (b"8.2", b"8e0", b"NaN", b"Infinity", b"-Infinity")
+            ),
+        ):
+            with self.subTest(value=value[:20], path=expected_path):
+                self.assert_invalid(value, expected_path)
+        document["tasks"][0]["priority"] = "low"
+        self.assert_invalid(document, "$.tasks[0].priority")
+        self.assert_invalid({**self.manifest(), "schema_version": 2}, "$.schema_version")
+        self.assert_invalid({**self.manifest(), "schema_version": True}, "$.schema_version")
+
+    def test_manifest_validates_purpose_and_baseline(self) -> None:
+        regression = self.manifest()
+        comparison = self.manifest(comparison=True)
+        self.assert_validation(comparison, runnable=True)
+        for document, path in (
+            ({**regression, "variants": comparison["variants"]}, "$.variants"),
+            ({**regression, "analysis": comparison["analysis"]}, "$.analysis"),
+            ({**regression, "quality": comparison["quality"]}, "$.quality"),
+            ({**regression, "baseline_variant": "A1"}, "$.baseline_variant"),
+            ({**comparison, "variants": regression["variants"]}, "$.variants"),
+            ({**comparison, "baseline_variant": None}, "$.baseline_variant"),
+            ({**comparison, "baseline_variant": "F1"}, "$.baseline_variant"),
+            ({**comparison, "analysis": None}, "$.analysis"),
+            ({**comparison, "quality": None}, "$.quality"),
+        ):
+            with self.subTest(purpose=document["purpose"], path=path):
+                self.assert_invalid(document, path)
+
+    def test_manifest_requires_selected_candidate_and_decision_split_for_holdout(self) -> None:
+        document = self.manifest(comparison=True)
+        document["tasks"].append(self.task("composite", "spec-run", split="holdout"))
+        analysis = document["analysis"]
+        analysis.update(multiplicity="holdout", decision_split="holdout")
+        self.assert_invalid(document, "$.analysis.selected_candidate")
+        analysis["selected_candidate"] = "F1"
+        self.assert_invalid(document, "$.analysis.selected_candidate")
+        analysis.update(selected_candidate="B1", decision_split="tuning")
+        self.assert_invalid(document, "$.analysis.decision_split")
+        analysis["decision_split"] = "holdout"
+        self.assert_validation(document, runnable=True)
+
+    def test_manifest_rejects_published_holdout_and_accepts_tuning(self) -> None:
+        document = self.manifest(comparison=True)
+        document["tasks"][0]["split"] = "holdout"
+        self.assert_invalid(document, "$.tasks[0].split", "published-case-holdout", "flat")
+        document["tasks"][0]["split"] = "tuning"
+        self.assert_validation(document, runnable=True)
+
+    def test_manifest_checks_case_and_workflow_references_and_rejects_parallel(self) -> None:
+        document = self.manifest()
+        task = document["tasks"][0]
+        task["case"] = "unknown-case"
+        self.assert_validation(document, runnable=False, missing=("$.tasks[0].case",))
+        task.update(case="flat", workflow="unknown-workflow")
+        self.assert_validation(document, runnable=False, missing=("$.tasks[0].workflow",))
+
+        copied_case = self.scratch / "private-cases" / "flat"
+        shutil.copytree(CASES / "flat", copied_case)
+        case_path = copied_case / "case.json"
+        case = self.cases.read_json(case_path)
+        case["workflows"]["pipeline"]["parallel"] = 2
+        case_path.write_bytes(self.cases.canonical_json(case))
+        task.update(cases_root=str(copied_case.parent), workflow="pipeline", case_digest=self.cases.case_digest(copied_case))
+        self.assert_invalid(document, "$.tasks[0].workflow", "parallel-unsupported", "flat", "pipeline")
+
+    def test_manifest_reports_missing_declared_adapter_without_launching_it(self) -> None:
+        source = self.scratch / "source-without-adapters"
+        scripts = source / "scripts"
+        scripts.mkdir(parents=True)
+        for script in sorted((ROOT / "scripts").glob("golden*.py")):
+            shutil.copyfile(script, scripts / script.name)
+        shutil.copytree(CASES / "flat", source / "tests" / "golden" / "cases" / "flat")
+        self.dispatcher = scripts / self.dispatcher.name
+        self.assert_validation(self.manifest(), runnable=False, missing=("$.variants[0].adapter",))
+
+    def test_manifest_checks_seed_order_and_owner_selected_provenance(self) -> None:
+        document = self.manifest()
+        document["order"]["method"] = "seeded-hash"
+        self.assert_invalid(document, "$.order.seed")
+        document["order"]["seed"] = -19
+        self.assert_validation(document, runnable=True)
+
+        task = document["tasks"][0]
+        task.update(provenance="owner-selected", cases_root=str(CASES), anonymization_record="Reviewed for disclosure.")
+        self.assert_invalid(document, "$.tasks[0].cases_root")
+        copied_case = self.scratch / "private-cases" / "flat"
+        shutil.copytree(CASES / "flat", copied_case)
+        task.update(cases_root=str(copied_case.parent), anonymization_record="")
+        self.assert_invalid(document, "$.tasks[0].anonymization_record")
+        task["anonymization_record"] = "Reviewed for disclosure."
+        self.assert_validation(document, runnable=True)
+
+    def test_manifest_enforces_exact_named_role_keys_and_uniform_executable_roles(self) -> None:
+        document = self.manifest(comparison=True)
+        variant = document["variants"][0]
+        roles = variant["roles"]
+        validator = roles.pop("validator")
+        self.assert_invalid(document, "$.variants[0].roles.validator", "A1")
+        roles["validator"] = validator
+        roles["planner"] = validator
+        self.assert_invalid(document, "$.variants[0].roles.planner", "A1")
+        del roles["planner"]
+        for field, value in (("model", "other-model"), ("effort", "medium"), ("model", None), ("effort", None)):
+            with self.subTest(field=field, value=value):
+                roles["validator"] = {**validator, field: value}
+                self.assert_invalid(document, f"$.variants[0].roles.validator.{field}", "A1")
+        roles["validator"] = validator
+        variant["adapter"] = None
+        self.assert_invalid(document, "$.variants[0].adapter", "A1")
+        variant["adapter"] = "unknown-adapter"
+        self.assert_invalid(document, "$.variants[0].adapter", "A1")
+
+    def test_manifest_preserves_all_strategies_and_availability_values(self) -> None:
+        document = self.manifest(comparison=True)
+        availability = ("executable", "recorded", "manual", "unavailable", "manual", "recorded")
+        document["variants"] = [
+            self.variant(strategy, status) for strategy, status in zip(self.STRATEGY_KEYS, availability)
+        ]
+        for variant in document["variants"]:
+            if variant["availability"] != "executable":
+                variant["roles"]["validator"] = {"model": "alternate-test-model", "effort": "xhigh"}
+        self.assert_validation(document, runnable=True)
+
+        loaded = self.manifest_tools().load_manifest(self.manifest_path)
+        self.assertEqual(
+            [(row["strategy"], row["availability"]) for row in loaded["variants"]],
+            list(zip(self.STRATEGY_KEYS, availability)),
+        )
+        for index, (strategy, keys) in enumerate(self.STRATEGY_KEYS.items()):
+            details = document["variants"][index]["strategy_details"]
+            original = details.pop(keys[0])
+            with self.subTest(strategy=strategy, field=keys[0]):
+                self.assert_invalid(document, f"$.variants[{index}].strategy_details.{keys[0]}")
+            details[keys[0]] = original
+        details = document["variants"][0]["strategy_details"]
+        details["handover"] = "An unrelated field."
+        self.assert_invalid(document, "$.variants[0].strategy_details.handover")
+        del details["handover"]
+        details["planner_and_reviewer"] = ""
+        self.assert_invalid(document, "$.variants[0].strategy_details.planner_and_reviewer")
+
+    def test_manifest_validates_switch_values_without_applying_them(self) -> None:
+        document = self.manifest()
+        switches = document["variants"][0]["switches"]
+        switches.update(
+            prompt_args=["--repair-policy", "bounded-local"],
+            env={"ORCHESTRAIL_SCOPED_VERIFICATION": "off"},
+            overlay="private-overlay",
+            overlay_digest="e" * 64,
+        )
+        self.assert_validation(document, runnable=True)
+        for field, value, path in (
+            ("prompt_args", [1], ".prompt_args[0]"),
+            ("env", {"ORCHESTRAIL_SCOPED_VERIFICATION": False}, ".env.ORCHESTRAIL_SCOPED_VERIFICATION"),
+            ("overlay", "/private-overlay", ".overlay"),
+            ("overlay_digest", "not-a-digest", ".overlay_digest"),
+            ("unknown_switch", [], ".unknown_switch"),
+        ):
+            original = switches.copy()
+            switches[field] = value
+            with self.subTest(field=field):
+                self.assert_invalid(document, "$.variants[0].switches" + path)
+            switches.clear()
+            switches.update(original)
+
+    def test_manifest_validates_identifier_decimal_and_numeric_boundaries(self) -> None:
+        document = self.manifest(comparison=True)
+        document.update(experiment_id="a" * 64, experiment_family="b" * 64)
+        document["tasks"][0]["task_id"] = "t" * 32
+        document["variants"][0]["variant_id"] = "A" + "v" * 15
+        document["baseline_variant"] = document["variants"][0]["variant_id"]
+        document["analysis"]["confidence"] = "0.0001"
+        self.assert_validation(document, runnable=True)
+
+        for target, field, value, path in (
+            (document, "experiment_id", "a" * 65, "$.experiment_id"),
+            (document, "experiment_family", "Example", "$.experiment_family"),
+            (document, "created", "2026/11/30", "$.created"),
+            (document, "owner", "", "$.owner"),
+            (document, "execution_enabled", 1, "$.execution_enabled"),
+            (document["sources"], "source_revision", "a" * 39, "$.sources.source_revision"),
+            (document["tasks"][0], "task_id", "t" * 33, "$.tasks[0].task_id"),
+            (document["tasks"][0], "risk", "urgent", "$.tasks[0].risk"),
+            (document["variants"][0], "variant_id", "A" + "v" * 16, "$.variants[0].variant_id"),
+            (document["variants"][0], "availability", "active", "$.variants[0].availability"),
+            (document["variants"][0]["roles"]["arbiter"], "effort", "extreme", "$.variants[0].roles.arbiter.effort"),
+            (document["order"], "repetitions", 0, "$.order.repetitions"),
+            (document["limits"], "max_attempts", True, "$.limits.max_attempts"),
+            (document["limits"], "max_cost_usd", "08.50", "$.limits.max_cost_usd"),
+            (document["quality"], "delta", "1", "$.quality.delta"),
+            (document["quality"], "followup_window_days", -1, "$.quality.followup_window_days"),
+            (document["analysis"], "confidence", "0", "$.analysis.confidence"),
+            (document["analysis"], "confidence", "1", "$.analysis.confidence"),
+            (document["analysis"], "r_max", "1", "$.analysis.r_max"),
+        ):
+            original = target[field]
+            target[field] = value
+            with self.subTest(path=path, value=value):
+                self.assert_invalid(document, path)
+            target[field] = original
+
+    def test_configuration_hash_canonicalizes_every_field_except_approval(self) -> None:
+        configuration_hash = self.manifest_tools().configuration_hash
+        document = self.manifest(comparison=True)
+        projected = {key: value for key, value in document.items() if key != "approval"}
+        canonical = json.dumps(projected, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        digest = hashlib.sha256(canonical).hexdigest()
+        self.assertEqual(configuration_hash(document), digest)
+        self.assertEqual(configuration_hash(dict(reversed(list(document.items())))), digest)
+        self.assertEqual(configuration_hash({**document, "approval": "reviews/approval.json"}), digest)
+        for target, field, value in (
+            (document, "owner", "Another owner"),
+            (document, "execution_enabled", False),
+            (document["limits"], "max_attempts", 9),
+            (document["sources"], "instructions_digest", "c" * 64),
+            (document["sources"], "source_revision", "d" * 40),
+            (document["tasks"][0], "case_digest", "e" * 64),
+            (document["variants"][0]["switches"], "prompt_args", ["--repair-policy", "bounded-local"]),
+            (document["variants"][0]["switches"], "env", {"ORCHESTRAIL_SCOPED_VERIFICATION": "off"}),
+        ):
+            original = target[field]
+            target[field] = value
+            with self.subTest(field=field):
+                self.assertNotEqual(configuration_hash(document), digest)
+            target[field] = original
+
+    def test_shipped_claude_declaration_matches_the_adapter_contract(self) -> None:
+        path = ROOT / "tests" / "golden" / "adapters" / "claude.json"
+        self.assertTrue(path.is_file(), "The shipped Claude declaration has not been supplied")
+        declaration = {
+            "schema_version": 1,
+            "adapter": "claude",
+            "executable": "claude",
+            "verified_cli_version": "2.1.323",
+            "version_argv": ["--version"],
+            "argv": [
+                "-p", "{prompt}", "--model", "{model}", "--effort", "{effort}", "--output-format", "json",
+                "--max-budget-usd", "{max_cost_usd_per_attempt}", "--permission-mode", "{permission_mode}",
+                "--allowedTools", "{allowed_tools}", "--disallowedTools", "{disallowed_tools}",
+                "--no-session-persistence",
+            ],
+            "alias_names": ["fable", "haiku", "opus", "sonnet"],
+            "effort_values": ["low", "medium", "high", "xhigh", "max"],
+            "per_attempt_cost_cap": "unverified",
+            "instruction_paths": list(self.INSTRUCTION_PATHS),
+            "env_passthrough": [],
+            "result": {"format": "json", "cost_usd": None, "model": None, "calls": None},
+        }
+        self.assertEqual(self.cases.read_json(path), declaration)
+        self.assertEqual(self.manifest_tools().load_adapter(path), declaration)
+
+    def test_adapter_declaration_rejects_invalid_fields_at_their_paths(self) -> None:
+        load_adapter = self.manifest_tools().load_adapter
+        original = self.cases.read_json(ROOT / "tests" / "golden" / "adapters" / "claude.json")
+        path = self.scratch / "claude.json"
+        for field, value, error_path in (
+            ("schema_version", 2, "$.schema_version"),
+            ("executable", 4, "$.executable"),
+            ("argv", ["{undeclared}"], "$.argv[0]"),
+            ("per_attempt_cost_cap", "claimed", "$.per_attempt_cost_cap"),
+            ("result", {**original["result"], "cost_usd": False}, "$.result.cost_usd"),
+            ("unexpected", True, "$.unexpected"),
+        ):
+            with self.subTest(field=field):
+                path.write_bytes(self.cases.canonical_json({**original, field: value}))
+                with self.assertRaisesRegex(ValueError, re.escape(error_path)):
+                    load_adapter(path)
+
+    def current(
+        self, document: dict[str, Any], *, environment: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        output, stderr = self.validate(document, 0, current=True, environment=environment)
+        self.assertIs(output["valid"], True, output)
+        self.assertIs(output["runnable"], True, output)
+        self.assertEqual(output["missing"], [], output)
+        self.assertEqual(output["errors"], [], stderr)
+        self.assertEqual(set(output), {
+            "valid", "runnable", "missing", "errors", "source_revision", "instructions_digest", "case_digests",
+        })
+        self.assertRegex(output.get("source_revision", ""), r"^[0-9a-f]{40}$")
+        self.assertRegex(output.get("instructions_digest", ""), r"^[0-9a-f]{64}$")
+        return output
+
+    def expected_instructions(self, contributions: dict[str, str]) -> str:
+        lines = (
+            contributions.get(entry, f"absent  {entry}\n")
+            for entry in self.INSTRUCTION_PATHS
+        )
+        return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+    def test_print_current_uses_literal_absence_home_and_xdg_precedence(self) -> None:
+        document = self.manifest(comparison=True)
+        document["tasks"].append(self.task("composite", "spec-run"))
+        current_case_digests = [task["case_digest"] for task in document["tasks"]]
+        document["tasks"][1]["case_digest"] = "f" * 64
+        first = self.current(document)
+        with patch.dict(os.environ, self.environment, clear=True):
+            head = self.cases.run_command(["git", "rev-parse", "HEAD"], cwd=ROOT)
+        self.assertEqual(head.returncode, 0, head.stderr)
+        self.assertEqual(first["source_revision"], head.stdout.strip())
+        self.assertEqual(sorted(first["case_digests"].values()), sorted(current_case_digests))
+        self.assertEqual(first["instructions_digest"], self.expected_instructions({}))
+        self.assertEqual(self.current(document), first)
+
+        entry = self.INSTRUCTION_PATHS[3]
+        default_policy = self.home / ".config" / "orchestrail" / "effort-policy.json"
+        default_policy.parent.mkdir(parents=True)
+        default_contents = b'{"effort":"high"}'
+        default_policy.write_bytes(default_contents)
+        default_digest = self.expected_instructions({entry: f"{hashlib.sha256(default_contents).hexdigest()}  {entry}\n"})
+        self.assertNotEqual(default_digest, first["instructions_digest"])
+        self.assertEqual(self.current(document)["instructions_digest"], default_digest)
+        empty_xdg = {**self.environment, "XDG_CONFIG_HOME": ""}
+        self.assertEqual(self.current(document, environment=empty_xdg)["instructions_digest"], default_digest)
+
+        alternate = self.scratch / "other-config"
+        alternate_policy = alternate / "orchestrail" / "effort-policy.json"
+        alternate_policy.parent.mkdir(parents=True)
+        alternate_contents = b'{"effort":"low"}'
+        alternate_policy.write_bytes(alternate_contents)
+        alternate_digest = self.expected_instructions({
+            entry: f"{hashlib.sha256(alternate_contents).hexdigest()}  {entry}\n",
+        })
+        environment = {**self.environment, "XDG_CONFIG_HOME": str(alternate)}
+        default_policy.write_bytes(b"Invalid and outside the selected configuration directory")
+        self.assertEqual(self.current(document, environment=environment)["instructions_digest"], alternate_digest)
+
+    def test_print_current_hashes_instruction_files_and_visible_skill_tree_in_declared_order(self) -> None:
+        document = self.manifest()
+        notes, settings, skills = self.INSTRUCTION_PATHS[:3]
+        claude = self.home / ".claude"
+        visible = claude / "skills" / "workflow"
+        visible.mkdir(parents=True)
+        notes_bytes = b"Local instructions\n"
+        settings_bytes = b'{"local":"setting"}'
+        (claude / "CLAUDE.md").write_bytes(notes_bytes)
+        (claude / "settings.json").write_bytes(settings_bytes)
+        (visible / "SKILL.md").write_bytes(b"Visible skill\n")
+        (visible / ".draft").write_bytes(b"Ignored draft\n")
+        ignored_dir = claude / "skills" / ".private"
+        ignored_dir.mkdir()
+        (ignored_dir / "rejected.md").write_bytes(b"Ignored directory\n")
+        (claude / "skills" / "about.md").write_bytes(b"Skill collection\n")
+        files = (("about.md", b"Skill collection\n"), ("workflow/SKILL.md", b"Visible skill\n"))
+        tree_input = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files)
+        expected = self.expected_instructions({
+            notes: f"{hashlib.sha256(notes_bytes).hexdigest()}  {notes}\n",
+            settings: f"{hashlib.sha256(settings_bytes).hexdigest()}  {settings}\n",
+            skills: f"{hashlib.sha256(tree_input.encode('utf-8')).hexdigest()}  {skills}/\n",
+        })
+        self.assertEqual(self.current(document)["instructions_digest"], expected)
+        (visible / ".draft").write_bytes(b"A different ignored draft\n")
+        self.assertEqual(self.current(document)["instructions_digest"], expected)
+
+    def test_policy_bytes_change_both_digests_but_absolute_roots_do_not(self) -> None:
+        document = self.manifest()
+        policy_contents = {
+            "effort-policy.json": b'{"effort":"high"}',
+            "repair-policy.json": b'{"repairs":1}',
+        }
+        environments = []
+        policies = []
+        for index in range(2):
+            home = self.scratch / f"home-{index}"
+            xdg = self.scratch / f"config-{index}"
+            policy_dir = xdg / "orchestrail"
+            home.mkdir()
+            policy_dir.mkdir(parents=True)
+            for name, content in policy_contents.items():
+                (policy_dir / name).write_bytes(content)
+            environments.append({**self.environment, "HOME": str(home), "XDG_CONFIG_HOME": str(xdg)})
+            policies.append(policy_dir / "repair-policy.json")
+
+        configuration_hash = self.manifest_tools().configuration_hash
+        instructions = [self.current(document, environment=env)["instructions_digest"] for env in environments]
+        self.assertEqual(instructions[0], instructions[1])
+        document["sources"]["instructions_digest"] = instructions[0]
+        first = configuration_hash(document)
+        document["sources"]["instructions_digest"] = instructions[1]
+        self.assertEqual(configuration_hash(document), first)
+        policies[1].write_bytes(b'{"repairs":2}')
+        changed = self.current(document, environment=environments[1])["instructions_digest"]
+        self.assertNotEqual(changed, instructions[0])
+        document["sources"]["instructions_digest"] = changed
+        self.assertNotEqual(configuration_hash(document), first)
+
+    def test_print_current_rejects_present_invalid_owner_policy_instead_of_absence(self) -> None:
+        document = self.manifest()
+        entry = self.INSTRUCTION_PATHS[4]
+        policy = self.home / ".config" / "orchestrail" / "repair-policy.json"
+        policy.parent.mkdir(parents=True)
+        for kind, contents in (
+            ("directory", None), ("unreadable", b'{"repairs":1}'), ("malformed", b"{"),
+            ("duplicate", b'{"repairs":1,"repairs":2}'), ("multiple-documents", b"{} {}"),
+            ("non-integer", b'{"repairs":1.5}'),
+        ):
+            with self.subTest(kind=kind):
+                refuse_read = None
+                if kind == "directory":
+                    policy.mkdir()
+                else:
+                    policy.write_bytes(contents)
+                    if kind == "unreadable":
+                        policy.chmod(0)
+                        # Privileged processes can read mode-zero files. Simulate the denied read there.
+                        if os.access(policy, os.R_OK):
+                            refuse_read = policy
+                try:
+                    output, stderr = self.validate(document, 2, current=True, refuse_read=refuse_read)
+                    diagnostic = json.dumps(output, ensure_ascii=False) + "\n" + stderr
+                    self.assertIn("policy-file-invalid", diagnostic)
+                    self.assertIn(entry, diagnostic)
+                    self.assertIsNone(output.get("instructions_digest"), output)
+                finally:
+                    if kind == "directory":
+                        policy.rmdir()
+                    else:
+                        policy.unlink()
 
 
 def main() -> int:
