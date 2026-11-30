@@ -290,3 +290,7 @@ Accepted reviewed expectations for all five synthetic references. Repeated offli
 ## 2026-11-30 — Verified experiment manifests and provenance
 
 Verified strict manifest and adapter validation, current source and instruction digests, and structured diagnostics for malformed inputs. All 133 offline tests and 739 contract checks passed, with two optional hygiene skips in the contract suite and zero adapter calls. Approval and launch gates remain open.
+
+## 2026-11-30 — Verified terminal approval and the early run gate
+
+Verified that terminal confirmation binds the configuration hash and approved limits before workspace or adapter activity. Approval output preserves declared owner policies, and interrupted publication reports the actual result. All 146 offline tests and 739 contract checks passed, with two optional hygiene skips. Preflight remains pending.

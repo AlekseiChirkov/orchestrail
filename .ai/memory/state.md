@@ -21,7 +21,7 @@ evidence. See [the reference review](../../docs/analysis/2026-11-25-specificatio
 
 
 
-- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | phase: execution | status: in-progress | note: The case catalog, reference builds, offline evaluator, and manifest validation passed independent review. Approval, runner, evaluation, and reporting work are pending. ADR-0031 is provisional.
+- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | phase: execution | status: in-progress | note: The case catalog, reference builds, offline evaluator, manifest validation, and terminal approval gate passed independent review. Preflight, runner, evaluation, and reporting are pending. ADR-0031 is provisional.
 
 The ordered roadmap and prerequisites are in `specs/README.md`. ADR-0026 records
 the current three-digit numbering across active and completed specifications; the
