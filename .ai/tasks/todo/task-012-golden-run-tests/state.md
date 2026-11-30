@@ -360,7 +360,7 @@ T-02c | Hidden checks and missed defects | atomic-tests: green | atomic-executio
   base_branch: feat/golden-semantic-projection
   base_commit: 617c68caa474cb4434863412543cbb3099cd1b97
   commits: 6b13ed7be2d544e281cfd22d4402b4045fe8fadc test(golden-runs): cover hidden checks and seed replay, 1fc4df701fe5abc16eca1068b3bf417cdfc303f2 feat(golden-runs): evaluate hidden checks and replay seed tests, 9136877e286732f1d263b222a48229c4db175d90 test(golden-runs): cover complete hidden test evidence, f2d9e05e4f07f5df668f505502d09920a4dd9871 fix(golden-runs): retain isolated hidden test evidence, 3bdad2c23077024f9de316fa0638a7fd3b1ae21f test(golden-runs): cover dependency-independent hidden checks, f528933b975cc2ca3e51e16cc000f0510f4c56ce test(golden-runs): run hidden metadata checks without pytest
-  pr: none
+  pr: #175 draft
 
 T-02d | Semantic assertions and check outcome | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Evaluate semantic assertions and outcome
