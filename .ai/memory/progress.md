@@ -263,3 +263,10 @@ their canonical sources byte-for-byte. The strict checker returned the single ex
 
 Phase 2 retains the naming migration, read-only
 journal relocation, and whole-spec verification.
+
+## 2026-11-30 — Validated instruction migration closure
+
+Verified historical phase inspection across specification completion and archival.
+The final phase retains the original requirements body and exact identity occurrence.
+The completion follow-up passed independent review and isolated staging. Owner
+integration and archival are tracked separately.

@@ -6,7 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Names, finalization and integrated verification](../specs/011-model-only-harnesses-and-rule-naming.md#phase-2--names-finalization-and-integrated-verification) | phase: execution | status: complete | note: Seven independently reviewed drafts are open as PRs #160–#166. Specification completion is blocked by the prior phase journal's byte binding and the exact identity ledger.
 
 
 
@@ -31,6 +30,7 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Names, finalization and integrated verification](../specs/011-model-only-harnesses-and-rule-naming.md#phase-2--names-finalization-and-integrated-verification) | completed | note: Implementation and validation complete, including verified read-only earlier-phase journal inspection and exact archival locator maintenance. Owner integration and archival are recorded separately.
 - [Harness infrastructure and inventory](../specs/011-model-only-harnesses-and-rule-naming.md#phase-1--harness-infrastructure-and-inventory) | completed | note: All 19 PRs merged on 2026-11-25 and Phase 1 integrated at `c7e986fbd79b01868efb8adc54dd1ba6ff379204`. Verified recovery and local and remote branch cleanup. Fresh isolated staging passed 725 contract checks with two optional skips. Phase 2 remains active.
 - [task-026-spec-driven-pr-review-p1](../tasks/completed/task-026-spec-driven-pr-review-p1/state.md) | completed | note: offline protocol and synthetic verification integrated through PRs #132–#137 at `04f2c35`; validation evidence corrected at `cb7b720`; recovery verified and six local and remote stack branches cleaned up. Historical comparison remains pending approved inputs and locked settings. The local finalization journal records the former paths. Read-only inspection accepts the verified archive relocation with explicit evidence.
 - Finalization evidence compatibility | completed: 2026-11-23 | note: accepts recorded contract tables, reviewed fix aliases and repository-bound PR number and URL pairs. A read-only reproduction now reaches integration evidence checks. Delivery and live installation are tracked separately.
