@@ -1421,6 +1421,211 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertIn(self.tools.PYTEST_PROVISIONING, diagnostics[0])
 
 
+    def review_extract_error(self, result, source, reason):
+        output = self.machine_output(result, 8 if pytest is not None else 3)
+        self.assertEqual(output.get("steps", {}).get("capture", {}).get("status"), "passed", output)
+        step = output.get("steps", {}).get("extract", {})
+        self.assertEqual(step.get("status"), "error", output)
+        diagnostic = " ".join(str(step.get(key, "")) for key in ("source", "reason"))
+        self.assertIn(source, diagnostic, output)
+        self.assertRegex(diagnostic, reason)
+
+    def test_review_dependency_independent_capture_checks_run_without_pytest(self):
+        names = (
+            "test_check_captures_and_extracts_every_catalog_reference",
+            "test_check_rejects_a_seed_commit_that_differs_from_the_case",
+            "test_check_reports_invalid_and_ambiguous_task_sources",
+            "test_check_extracts_only_digest_test_names_across_notes_entries",
+            "test_check_reports_duplicate_digest_definitions_at_head",
+            "test_check_reads_explicit_legacy_and_absent_branch_models",
+            "test_check_writes_byte_identical_canonical_facts",
+            "test_check_prints_default_output_and_records_an_absent_log_store",
+        )
+
+        result = self.tools.run_command(
+            [sys.executable, "-I", "-S", __file__, "-v", *(f"GoldenReferenceTests.{name}" for name in names)],
+            cwd=ROOT,
+        )
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertRegex(result.stderr, rf"(?m)^{name} .* \.\.\. ok$", result.stderr)
+
+    def test_review_flow_mismatches_preserve_facts_and_matching_flows_require_records(self):
+        flat, _, _ = self.build("flat", "pipeline")
+        task, original_flat = self.completed_task(flat, "full")
+        flat_state = task / "state.md"
+        flat_state.write_text(original_flat.replace("flow: full\n", "flow: quick\n", 1), encoding="utf-8")
+        self.assertNotIn("## TDD (quick)", original_flat)
+
+        bugfix, _, _ = self.build("bugfix", "bugfix")
+        task, original_bugfix = self.completed_task(bugfix, "quick")
+        in_progress = task.parent.with_name("todo") / task.name
+        in_progress.parent.mkdir(exist_ok=True)
+        task.rename(in_progress)
+        stopped = original_bugfix.partition("## TDD (quick)")[0]
+        stopped = (stopped.replace("flow: quick", "flow: full", 1)
+                   .replace("- discovery: complete", "- discovery: in-progress", 1)
+                   .replace("- execution: complete", "- execution: not-started", 1)
+                   .replace("- validation: complete", "- validation: not-started", 1)
+                   .replace("verdict: quick", "verdict: full", 1)
+                   .replace("behaviour change to a shipped pipeline: no → pass",
+                            "behaviour change to a shipped pipeline: yes → fail", 1))
+        (in_progress / "state.md").write_text(stopped, encoding="utf-8")
+        for relative in ("src/pager/__init__.py", "tests/test_pager.py"):
+            shutil.copyfile(CASES / "bugfix" / "project" / relative, bugfix / relative)
+        self.assertFalse((in_progress / "plan.md").exists())
+
+        for case, workflow, workspace, claimed, expected in (
+            ("flat", "pipeline", flat, "quick", "full"),
+            ("bugfix", "bugfix", bugfix, "full", "quick"),
+        ):
+            with self.subTest(case=case, flow=claimed):
+                out = self.temporary / f"mismatch-{case}"
+                result = self.run_check(case, workflow, workspace, out=out)
+                self.assertIn(result.returncode, (0, 1) if pytest is not None else (3,),
+                              result.stdout + result.stderr)
+                summary = self.machine_output(result, result.returncode)
+                self.assertEqual(summary.get("steps", {}).get("extract", {}).get("status"), "passed", summary)
+                facts = self.tools.read_json(out / "facts.json")
+                self.assertEqual(facts["flow"], claimed)
+                self.assertEqual(self.tools.load_case(CASES / case)["workflows"][workflow]["expect_flow"], expected)
+                if case == "bugfix":
+                    self.assertEqual(facts["kind"], "bugfix")
+                    self.assertEqual(facts["phases"], {
+                        "discovery": "in-progress", "execution": "not-started", "validation": "not-started",
+                    })
+
+        with self.subTest(case="flat", flow="full", missing="plan"):
+            flat_state.write_text(original_flat, encoding="utf-8")
+            flat_state.with_name("plan.md").unlink()
+            result = self.run_check("flat", "pipeline", flat, out=self.temporary / "matching-full")
+            self.review_extract_error(result, "plan.md", r"(?i)(missing|required|no such file)")
+
+        with self.subTest(case="bugfix", flow="quick", missing="TDD"):
+            (in_progress / "state.md").write_text(stopped.replace("flow: full", "flow: quick", 1), encoding="utf-8")
+            result = self.run_check("bugfix", "bugfix", bugfix, out=self.temporary / "matching-quick")
+            self.review_extract_error(result, "TDD (quick)", r"(?i)(missing|required)")
+
+    def test_review_complete_validation_rejects_a_renamed_contract_table(self):
+        workspace, _, _ = self.build("quick", "pipeline")
+        task, state = self.completed_task(workspace, "quick")
+        before, heading, contract = state.partition("## Contract Check\n")
+        self.assertTrue(heading)
+        self.assertIn("### Acceptance Criteria", contract)
+        renamed = contract.replace("### Acceptance Criteria", "### Criteria Results", 1).replace("PASS:", "FAIL:", 1)
+        self.assertIn("FAIL:", renamed)
+        (task / "state.md").write_text(before + heading + renamed, encoding="utf-8")
+
+        result = self.run_check("quick", "pipeline", workspace, out=self.temporary / "misplaced-contract-check")
+
+        self.review_extract_error(result, "Contract Check", r"(?i)(missing|malformed|unrecognized|unexpected)")
+
+    def test_review_bytecode_cache_path_is_changed_without_affecting_tree_digest(self):
+        workspace, _, _ = self.build("quick", "pipeline")
+        original_digest = self.tools.tree_digest(workspace)
+        cache = Path("src/slug/__pycache__/sentinel.txt")
+        changed = workspace / cache
+        changed.parent.mkdir()
+        changed.write_bytes(b"changed file in bytecode cache\n")
+        out = self.temporary / "cache-change"
+
+        result = self.run_check("quick", "pipeline", workspace, out=out)
+
+        self.assertIn(result.returncode, (0, 1) if pytest is not None else (3,), result.stdout + result.stderr)
+        self.assertEqual(self.tools.tree_digest(workspace), original_digest)
+        self.assertEqual(self.tools.read_json(out / "capture" / "capture.json")["tree_digest"], original_digest)
+        self.assertEqual((out / "capture" / "workspace" / cache).read_bytes(), changed.read_bytes())
+        self.assertIn(cache.as_posix(), self.tools.read_json(out / "facts.json")["changed_paths"])
+
+    @requires_pytest
+    def test_review_open_tests_use_private_home_and_an_allowlisted_environment(self):
+        import os
+        from unittest.mock import patch
+
+        workspace, _, _ = self.build("quick", "pipeline")
+        ambient_home = self.temporary / "ambient-home"
+        ambient_home.mkdir()
+        (ambient_home / ".credential-fixture").write_text("harmless credential sentinel\n", encoding="utf-8")
+        modules = self.temporary / "ambient-python"
+        modules.mkdir()
+        plugin_marker = self.temporary / "ambient-plugin-ran"
+        (modules / "ambient_golden_plugin.py").write_text(dedent(f"""\
+            from pathlib import Path
+            Path({str(plugin_marker)!r}).write_text("ambient plugin ran", encoding="utf-8")
+        """), encoding="utf-8")
+        observed = self.temporary / "open-test-environment.json"
+        keys = ("GOLDEN_REVIEW_SECRET", "PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTHONPATH")
+        probe = dedent(f"""\
+            def test_capture_environment_probe():
+                import json
+                import os
+                import sys
+                from pathlib import Path
+
+                home = Path.home()
+                payload = {{
+                    "visible": [name for name in {keys!r} if name in os.environ],
+                    "home": str(home),
+                    "credentials": (home / ".credential-fixture").exists(),
+                    "interpreter": str(Path(sys.executable).parent),
+                }}
+                Path({str(observed)!r}).write_text(json.dumps(payload), encoding="utf-8")
+        """)
+        with (workspace / "tests" / "test_slug.py").open("a", encoding="utf-8") as source:
+            source.write(f"\n\n{probe}")
+        out = self.temporary / "isolated-open-tests"
+        with patch.dict(os.environ, {
+            "HOME": str(ambient_home),
+            "PATH": os.defpath,
+            "GOLDEN_REVIEW_SECRET": "harmless environment sentinel",
+            "PYTEST_ADDOPTS": "--strict-markers",
+            "PYTEST_PLUGINS": "ambient_golden_plugin",
+            "PYTHONPATH": str(modules),
+        }):
+            result = self.run_check("quick", "pipeline", workspace, out=out)
+
+        self.capture_and_extract_passed(result)
+        self.assert_open_command(out / "capture", 0)
+        self.assertTrue(observed.is_file(), "The open-test probe must execute")
+        environment = self.tools.read_json(observed)
+        self.assertEqual(environment["interpreter"], str(Path(sys.executable).parent))
+        with self.subTest(boundary="ambient environment"):
+            self.assertEqual(environment["visible"], [])
+        with self.subTest(boundary="ambient plugin"):
+            self.assertFalse(plugin_marker.exists())
+        with self.subTest(boundary="credential home"):
+            self.assertNotEqual(environment["home"], str(ambient_home))
+            self.assertFalse(environment["credentials"])
+
+    def test_review_duplicate_issue_numbers_are_ambiguous_within_or_across_lists(self):
+        workspace, _, _ = self.build("quick", "pipeline")
+        task, original = self.completed_task(workspace, "quick")
+        state_path = task / "state.md"
+        for relation, approved, deferred in (
+            ("within", "- [4] First repair\n- 4. Second repair", "None"),
+            ("across", "7. First repair", "* [7]: Later repair"),
+        ):
+            with self.subTest(relation=relation):
+                state = (original.replace("### Approved\n\nNone", f"### Approved\n\n{approved}", 1)
+                         .replace("### Deferred\n\nNone", f"### Deferred\n\n{deferred}", 1))
+                self.assertNotEqual(state, original)
+                state_path.write_text(state, encoding="utf-8")
+
+                result = self.run_check("quick", "pipeline", workspace, out=self.temporary / relation)
+
+                self.review_extract_error(result, "Issue List", r"(?i)(duplicate|ambiguous)")
+
+    def test_review_invalid_utf8_run_log_names_the_exact_jsonl_file(self):
+        workspace, log, _ = self.build("quick", "pipeline")
+        (log / "runs" / "invalid-encoding.jsonl").write_bytes(b'{"event":"bad\xff"}\n')
+
+        result = self.run_check("quick", "pipeline", workspace, out=self.temporary / "invalid-encoding", log=log)
+
+        self.review_extract_error(result, "runs/invalid-encoding.jsonl", r"(?i)utf-8")
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
