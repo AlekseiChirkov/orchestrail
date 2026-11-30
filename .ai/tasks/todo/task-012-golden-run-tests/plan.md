@@ -10,7 +10,7 @@
 | T-02 | composite | Offline semantic check and golden comparison | (children: T-02a, T-02b, T-02c, T-02d, T-02e) | T-01 | in-progress |  |  |
 | T-02a | leaf | Capture and fact extraction | check skeleton → capture → open tests → task, notes, validation, git and log facts → facts.json → guard re-pin | T-01b | reviewed |  |  |
 | T-02b | leaf | Semantic projection normalization | DM-4 fields → NR-1 paths → NR-2 commit aliases → NR-3 branch aliases → NR-4 and canonical output → guard re-pin | T-02a | reviewed |  |  |
-| T-02c | leaf | Hidden checks and missed defects | throwaway copies → HC-1 → HC-2 replay → HC-3 and missed defects → missing-pytest path → guard re-pin | T-02a | not-started |  |  |
+| T-02c | leaf | Hidden checks and missed defects | throwaway copies → HC-1 → HC-2 replay → HC-3 and missed defects → missing-pytest path → guard re-pin | T-02a | reviewed |  |  |
 | T-02d | leaf | Semantic assertions and check outcome | SA-01–04, 14 → SA-05, 06 → SA-07–09, 12, 13, 15 → SA-10, 11 → propagation → outcome and exit → guard re-pin | T-02a, T-02b, T-02c | not-started |  |  |
 | T-02e | leaf | Golden comparison, candidates and reviewed expectations | compare and diff → update candidates → accept-expected → recording double → accept five expected results → guard re-pin | T-02b, T-02d | not-started |  |  |
 | T-03 | composite | Manifest, approval and run gate | (children: T-03a, T-03b, T-03c) | T-01, T-02 | not-started |  |  |
