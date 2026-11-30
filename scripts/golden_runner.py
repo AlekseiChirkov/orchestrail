@@ -11,7 +11,7 @@ import stat
 import subprocess
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, cast
 from uuid import uuid4
@@ -92,6 +92,48 @@ def _regular_descriptor(path: Path | str, flags: int, *, directory: int | None =
     return fd
 
 
+def _publish_experiment_lock(directory: int) -> int:
+    staged = f".experiment-lock.{uuid4().hex}"
+    with ExitStack() as close_on_error:
+        lock = _regular_descriptor(staged, os.O_RDWR | os.O_CREAT | os.O_EXCL, directory=directory)
+        close_on_error.callback(os.close, lock)
+        try:
+            os.fchmod(lock, 0o600)
+            os.fsync(lock)
+            # Hold the inode lock through publication and removal of the staging link.
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.link(staged, ".lock", src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+        finally:
+            os.unlink(staged, dir_fd=directory)
+        close_on_error.pop_all()
+        return lock
+
+
+def _acquire_experiment_lock(descriptor: int, experiment: Path) -> None:
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise ExperimentBusy(f"experiment directory is busy: {experiment}") from error
+
+
+def _experiment_lock(directory: int, experiment: Path) -> int:
+    try:
+        return _regular_descriptor(".lock", os.O_RDWR, directory=directory)
+    except FileNotFoundError:
+        # Serialize first publication before any candidate creates a staging entry.
+        _acquire_experiment_lock(directory, experiment)
+        try:
+            try:
+                return _regular_descriptor(".lock", os.O_RDWR, directory=directory)
+            except FileNotFoundError:
+                try:
+                    return _publish_experiment_lock(directory)
+                except FileExistsError:
+                    return _regular_descriptor(".lock", os.O_RDWR, directory=directory)
+        finally:
+            fcntl.flock(directory, fcntl.LOCK_UN)
+
+
 @contextmanager
 def open_experiment(experiment: Path, *, create: bool = False, source: Path = SOURCE) -> Iterator[int]:
     """Hold an exclusive experiment lock and yield its open directory descriptor."""
@@ -104,12 +146,9 @@ def open_experiment(experiment: Path, *, create: bool = False, source: Path = SO
         _make_private_directories(destination)
         directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        lock = _regular_descriptor(".lock", os.O_RDWR | os.O_CREAT, directory=directory)
+        lock = _experiment_lock(directory, experiment)
         try:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise ExperimentBusy(f"experiment directory is busy: {experiment}") from error
+            _acquire_experiment_lock(lock, experiment)
             yield directory
         finally:
             os.close(lock)
@@ -119,6 +158,15 @@ def open_experiment(experiment: Path, *, create: bool = False, source: Path = SO
 
 def _utc_timestamp(value: datetime) -> str:
     return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _retention_date(started: date, days: int) -> str:
+    # Gregorian leap years repeat every 400 years. Keep the date conversion within one cycle.
+    cycles, day = divmod(started.toordinal() - 1 + days, 146097)
+    within_cycle = date.fromordinal(day + 1)
+    year = cycles * 400 + within_cycle.year
+    year_text = f"{year:04d}" if year <= 9999 else f"+{year:06d}"
+    return f"{year_text}-{within_cycle.month:02d}-{within_cycle.day:02d}"
 
 
 def _ledger_descriptor(experiment: Path | int, flags: int) -> int:
@@ -275,7 +323,7 @@ def _initialize_experiment(
         "manifest_sha256": hashlib.sha256(inputs["manifest.json"]).hexdigest(),
         "approval_sha256": hashlib.sha256(inputs["approval.json"]).hexdigest(),
         "config_sha256": config, "started_at": _utc_timestamp(started),
-        "retain_until": (started.date() + timedelta(days=retention_days)).isoformat(),
+        "retain_until": _retention_date(started.date(), retention_days),
     }
     labels = {
         cast(str, variant["variant_id"]): "V-" + _sha256(f"{config}:{variant['variant_id']}")[:8]
