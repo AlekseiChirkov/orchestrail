@@ -617,7 +617,9 @@ def _node_ids(group: _Fact) -> list[str]:
 def _seed_results(nodes: list[str], replay: _Fact, pytest_available: bool) -> set[JsonValue]:
     if not pytest_available:
         return {"unavailable"}
-    return {replay.get(node, "error") for node in nodes}
+    # Only a completed test can supply evidence for the rule.
+    observed = (replay.get(node) for node in nodes)
+    return {status if status in ("passed", "failed") else "error" for status in observed}
 
 
 def _quick_tdd(quick: JsonValue, replay: _Fact, pytest_available: bool) -> _Assertion:
