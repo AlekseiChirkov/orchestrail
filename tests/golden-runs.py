@@ -6740,6 +6740,72 @@ class GoldenManifestTests(unittest.TestCase):
         )
 
 
+    def run_with_numeric_probe_resolution(self) -> subprocess.CompletedProcess[str]:
+        numeric_resolution = dedent("""\
+            import runpy
+            import socket
+            import sys
+
+            native_resolver = socket.getaddrinfo
+
+            def resolve_numeric(host, port, family=0, type=0, proto=0, flags=0):
+                return native_resolver(host, port, family, type, proto, flags | socket.AI_NUMERICHOST)
+
+            socket.getaddrinfo = resolve_numeric
+            sys.argv = sys.argv[1:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        argv = self.live_argv()
+        return subprocess.run([*argv[:2], "-c", numeric_resolution, *argv[2:]], cwd=self.scratch,
+                              env=self.environment, capture_output=True, text=True, timeout=60, check=False)
+
+    def exercise_invalid_network_addresses(self, *, accepted: bool) -> None:
+        self.isolation_checkout(with_metadata=False)
+        hostnames = (
+            ("overlong-label", "9" * 64),
+            ("embedded-null", "127.0.0.1\0fixture"),
+            ("unmatched-left-bracket", "[127.0.0.1"),
+            ("unmatched-right-bracket", "127.0.0.1]"),
+        )
+        for name, host in hostnames:
+            with self.subTest(address=name, weaker_network=accepted):
+                listener, local = self.isolation_loopback(listen=True)
+                target = f"{host}:{local.rpartition(':')[2]}"
+                document = self.isolation_manifest(prefix=True, target=target, network=accepted)
+                document["experiment_id"] = "address-" + name
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, script={"exit_code": 1})
+                self.set_isolation_observer()
+
+                result = self.run_with_numeric_probe_resolution()
+
+                with self.subTest(check="numeric address was never truncated to the reachable fixture"):
+                    self.assertEqual(self.isolation_connections(listener), 0)
+                if accepted:
+                    self.assert_live_code(result, 8)
+                    self.assertEqual(len(self.live_calls()), 1)
+                    self.assertEqual(len(self.isolation_observed("adapter")), 2)
+                    self.assert_attempt_isolation(directory, "enforced", "weakened")
+                else:
+                    self.assert_isolation_refusal(result, directory)
+                experiment = self.experiment_json(directory, "experiment.json")
+                probe, = experiment["isolation"]["attempts"].values()
+                loopback = probe["loopback"]
+                self.assertNotEqual(loopback, target)
+                self.assertEqual(probe["control_connections"], {target: False, loopback: True})
+                self.assertEqual(probe["prefix_connections"], {loopback: False})
+                self.assertEqual(probe["result"]["hidden_material"], "enforced")
+                self.assertEqual(probe["result"]["network"], "weakened" if accepted else "unverified")
+                self.assertTrue(self.isolation_observed("prefix"))
+
+    def test_live_isolation_refuses_unusable_addresses_without_losing_hidden_verification(self) -> None:
+        self.exercise_invalid_network_addresses(accepted=False)
+
+    @requires_pytest
+    def test_live_isolation_accepts_only_the_network_boundary_for_unusable_addresses(self) -> None:
+        self.exercise_invalid_network_addresses(accepted=True)
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
