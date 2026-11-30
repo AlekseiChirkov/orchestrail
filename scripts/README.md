@@ -72,6 +72,7 @@ The `phase-finalize.py` header is authoritative for CLI, journal and evidence sc
 | `finalization_recovery.py` | Self-contained original-object recovery packs, isolated closure verification and immutable digests |
 | `finalization_archive.py`, `finalization_support.py` | Stable old-path resolution, snapshots/manifests, no-overwrite archival, mechanical link/pointer relocation, atomic writes |
 | `finalization_relocation.py` | Read-only verification of the pinned archival relocation and its original journal identity |
+| `finalization_history.py` | Read-only verification of archived earlier phases after the shared specification is completed or archived |
 | `check-phase-finalize.py` | Isolated evidence, safety, recovery and archive behavior |
 | `check-finalization-safety.py` | Hook receipts/rails and isolated staged provider parity |
 | `check-finalization-workflow.py` | Standalone workflow contracts, failed/recovered commands and checks, SSH aliases, interruption checkpoints and task validation |
@@ -145,6 +146,14 @@ path. Supply the journal ID and SHA-256 of independently read journal bytes. Ins
 verifies the archived Git trees, tracked current files and original specification snapshot
 before returning `relocation: verified-read-only`. The result carries no lifecycle action
 plan or cleanup authorization, and mutating commands refuse the relocation aliases.
+
+Use the helper's `inspect ARCHIVED_TASK --root ROOT --completed-phase-history` subcommand
+to verify a completed earlier phase against the current shared specification. Select the
+exact archived task directory. Inspection verifies the original snapshots and recovery
+bindings, and accepts the tracked final-phase completion header only when the original
+requirements remain byte-identical. After the final phase archives the specification, its
+completed journal must verify the exact mechanical link changes. The result is read-only
+and grants no action authority.
 
 Completed reruns use persisted journal evidence; an old optional evidence file bound to raw
 state before the completion marker is stale, and must not be presented as fresh evidence.

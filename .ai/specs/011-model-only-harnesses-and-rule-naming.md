@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: task-011-model-only-harnesses-and-rule-naming-p2
+completed_at: 2026-11-30
+---
 # 011. Two model harnesses, declared capabilities and one naming scheme
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into

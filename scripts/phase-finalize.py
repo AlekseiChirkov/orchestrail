@@ -8,6 +8,7 @@ Recovery verification initializes/writes only disposable isolated temporary Git 
 
 CLI (one JSON object on stdout, exit 0 success / 1 blocked / 2 usage):
   phase-finalize.py inspect TARGET --root ROOT [--evidence JSON] [--relocation-evidence FILE] [--dry-run]
+  inspect ARCHIVED_TASK --root ROOT --completed-phase-history [--dry-run]
   phase-finalize.py prepare|attempt|record|knowledge|archive|finish TARGET --root ROOT
       [--evidence JSON] --authorize --expected-revision absent|SHA256 [--dry-run]
 No implicit project root/repository discovery, project Git initialization, checkout, fetch, PR/history merge,
@@ -36,6 +37,14 @@ values are lowercase SHA-256 strings; paths are exact project-relative locations
 Inspect verifies the journal, immutable Git provenance, tracked current bytes and original
 specification snapshot. It returns the same identity and verified paths for each of the
 four selectors, with relocation: verified-read-only and no lifecycle action plan.
+
+Completed phase history requires the exact archived earlier task directory. It verifies
+the immutable first-phase evidence and the unchanged requirements at the current canonical
+specification location. The only active successor variation is the tracked completion header
+of the completed final phase. Archive variations require the final phase's completed journal
+and the exact mechanical link transformation of its saved specification. The result carries
+completed_phase_history: verified-read-only, complete: false, and no action plan. This mode
+cannot be combined with other evidence or authorization inputs.
 Mutating subcommands refuse those selectors and the relocation option before any writes.
 
 Internal attempt input: evidence.command_attempt is exactly {attempt_id, operation_id,
@@ -246,6 +255,7 @@ from finalization_attempts import observe_operations, record_attempt, receipt_is
 from finalization_archive import (apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
                                   pointer_plans, resolve, snapshot, spec_eligible)
 from finalization_evidence import assess, commit, evidence_file, git, remote_refs
+from finalization_history import inspect_completed_phase
 from finalization_recovery import check_verified, prepare_recovery, recovery_plan
 from finalization_knowledge import (capture as capture_knowledge, capture_indexes, changes as knowledge_changes,
                                     index_observations, reconcile_indexes)
@@ -535,6 +545,12 @@ def execute(args: argparse.Namespace) -> dict:
     root = safe_path(Path(args.root))
     require(root.is_dir(), 'root-invalid', 'Explicit project root does not exist')
     selected = Path(args.target)
+    if args.completed_phase_history:
+        require(args.command == 'inspect' and not args.authorize and args.expected_revision is None,
+                'completed-phase-history-inspect-only', 'Completed phase history supplies no mutation authority')
+        require(args.evidence is None and args.relocation_evidence is None,
+                'completed-phase-history-invalid', 'Completed phase history cannot use other evidence inputs')
+        return inspect_completed_phase(root, selected)
     if args.command != 'inspect':
         require(args.relocation_evidence is None and not matches_alias(root, selected),
                 'relocation-inspect-only', 'Archived relocation selectors and evidence are only supported by inspect')
@@ -648,6 +664,7 @@ def main() -> int:
     parser.add_argument('--root', required=True)
     parser.add_argument('--evidence')
     parser.add_argument('--relocation-evidence', action='append')
+    parser.add_argument('--completed-phase-history', action='store_true')
     parser.add_argument('--authorize', action='store_true')
     parser.add_argument('--expected-revision')
     parser.add_argument('--dry-run', action='store_true')
