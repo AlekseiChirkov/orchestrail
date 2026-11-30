@@ -1105,6 +1105,7 @@ def unavailable_assertions(case: _Fact, workflow: _Fact, error: SourceError) -> 
 def evaluate_assertions(
     output: Path, case_root: Path, case: _Fact, workflow: _Fact, *,
     pytest_available: bool, normalize_path: Callable[[str], str], extraction: ExtractedFacts | None = None,
+    seed_replay: _Fact | None = None,
 ) -> dict[str, _Assertion]:
     """Evaluate each rule with just its required verified evidence."""
     if extraction is None:
@@ -1121,9 +1122,9 @@ def evaluate_assertions(
         return _source_failure(error) if error is not None else _inspect(callback)
 
     hidden = output / "hidden" / "results.json"
-    replay: _Fact = {}
+    replay = seed_replay if seed_replay is not None else {}
     replay_error = None
-    if extraction.first_error is None and hidden.is_file():
+    if seed_replay is None and extraction.first_error is None and hidden.is_file():
         try:
             with reading("hidden/results.json"):
                 captured_replay = _versioned_document(hidden).get("seed_replay")

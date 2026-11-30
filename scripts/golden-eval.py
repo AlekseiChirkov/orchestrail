@@ -68,7 +68,7 @@ def _diagnostic(code: int, reason: str, message: str) -> int:
 def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_capture import SourceError, capture_workspace, evaluator_git_paths, output_directory
     from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, PYTEST_PROVISIONING, load_case
-    from golden_hidden import evaluate_hidden_checks
+    from golden_hidden import evaluate_hidden_checks, prepare_hidden_checks
     from golden_normalize import _path_normalizer, _physical_absolute, compare_projection, write_projection
     from golden_semantics import (
         derive_check_outcome, evaluate_assertions, extract_facts, unavailable_assertions, write_assertions,
@@ -128,27 +128,20 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
         mark_error(stage, error)
         evidence = unavailable_assertions(case, workflow, error)
 
-    hidden: dict[str, JsonValue] = {}
+    prepared_hidden = None
+    preparation_error = None
     if out is not None and extraction is not None and extraction.first_error is None:
         try:
-            evaluation, error = evaluate_hidden_checks(out, case_root, pytest_available=pytest_available)
-            record.update(evaluation)
-            hidden = cast(dict[str, JsonValue], evaluation["hidden"])
-            if error is not None:
-                raise error
-            if pytest_available:
-                steps["evaluate"] = {"status": "failed" if "failed" in hidden.values() else "passed",
-                                     "reason": None}
-            else:
-                steps["evaluate"] = {"status": "skipped", "reason": "pytest-unavailable"}
+            prepared_hidden = prepare_hidden_checks(out, case_root, pytest_available=pytest_available)
         except SourceError as error:
-            mark_error("evaluate", error)
+            preparation_error = error
     if out is not None and extraction is not None:
         try:
             evidence = evaluate_assertions(
                 out, case_root, case, workflow, pytest_available=pytest_available,
                 normalize_path=_path_normalizer(args.workspace.absolute(), _physical_absolute),
                 extraction=extraction,
+                seed_replay=dict(prepared_hidden.seed_replay) if prepared_hidden is not None else {},
             )
         except SourceError as error:
             mark_error("assert", error)
@@ -174,6 +167,25 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
                 steps["assert"] = {"status": "passed", "reason": None}
         except SourceError as error:
             mark_error("assert", error)
+
+    hidden: dict[str, JsonValue] = {}
+    if preparation_error is not None:
+        mark_error("evaluate", preparation_error)
+    elif out is not None and prepared_hidden is not None and assertion_statuses:
+        try:
+            evaluation, error = evaluate_hidden_checks(out, case_root, prepared_hidden,
+                                                       pytest_available=pytest_available)
+            record.update(evaluation)
+            hidden = cast(dict[str, JsonValue], evaluation["hidden"])
+            if error is not None:
+                raise error
+            if pytest_available:
+                steps["evaluate"] = {"status": "failed" if "failed" in hidden.values() else "passed",
+                                     "reason": None}
+            else:
+                steps["evaluate"] = {"status": "skipped", "reason": "pytest-unavailable"}
+        except SourceError as error:
+            mark_error("evaluate", error)
 
     if out is not None and cast(dict[str, JsonValue], steps["evaluate"])["status"] in {"passed", "failed", "skipped"}:
         if not pytest_available:
