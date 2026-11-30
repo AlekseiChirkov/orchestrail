@@ -23,7 +23,8 @@ from uuid import uuid4
 
 from golden_capture import SourceError, WorkspaceEvaluation, evaluate_workspace, initial_steps
 from golden_cases import (
-    _LOG_ENV_NAMES, _git_environment, CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
+    _LOG_ENV_NAMES, _claim_builder_directory, _git_environment, CaseInputError, EnvironmentUnavailable,
+    JsonValue, WorkspaceLocationError,
     canonical_json, copy_helper_home, create_seed_workspace, load_case, loads_json, seed_digest, tree_digest,
 )
 from golden_manifest import (
@@ -32,6 +33,7 @@ from golden_manifest import (
     RunAuthorization, claude_declaration, configuration_hash, current_case_digests, instructions_digest, source_revision,
 )
 from golden_normalize import AttemptCandidate
+from golden_probe import PROBE_PATH, ProbeReport, probe_isolation
 
 LEDGER_NAME = "ledger.jsonl"
 LEDGER_EVENTS = frozenset({
@@ -256,7 +258,7 @@ def _experiment_file(directory: int, name: str) -> bytes | None:
         return stream.read()
 
 
-def _publish_experiment_file(directory: int, name: str, contents: bytes) -> None:
+def _publish_experiment_file(directory: int, name: str, contents: bytes, *, replace: bool = False) -> None:
     # An empty ledger needs no staging. A crash can safely leave the empty file.
     staged = f".{name}.{uuid4().hex}" if contents else name
     fd = _regular_descriptor(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, directory=directory)
@@ -266,7 +268,10 @@ def _publish_experiment_file(directory: int, name: str, contents: bytes) -> None
             stream.write(contents)
             stream.flush()
             os.fsync(stream.fileno())
-        if staged != name:
+        if replace:
+            os.replace(staged, name, src_dir_fd=directory, dst_dir_fd=directory)
+            staged = name
+        elif staged != name:
             os.link(staged, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
     finally:
         if staged != name:
@@ -668,6 +673,8 @@ class PreparedRun:
     declaration_digest: str
     executable: str
     test_python: str
+    command_prefix: tuple[str, ...]
+    isolation: dict[str, AttemptIsolation]
 
 
 def _artifact_root(document: dict[str, JsonValue], manifest: Path, source: Path) -> Path:
@@ -728,7 +735,7 @@ def prepare_run(
     artifact_root = _artifact_root(document, manifest, source) if artifact_root is None else artifact_root
     experiment = artifact_root / cast(str, document["experiment_id"])
     context = open_experiment(experiment, create=True, source=source) if write_experiment else nullcontext(None)
-    with context as directory:
+    with context as directory, ExitStack() as workspaces:
         initialized = directory is not None and _experiment_is_initialized(directory, authorization)
         plan = _plan(validation, tasks, variants)
         selected = _select_units(plan, case=case, workflow=workflow)
@@ -742,18 +749,37 @@ def prepare_run(
         digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
         if directory is not None and initialized:
             _verify_planned_launches(directory, selected)
+        prefix: tuple[str, ...] = ()
+        isolation: dict[str, AttemptIsolation] = {}
+        if directory is not None:
+            prefix, isolation = _check_isolation(
+                directory, validation, source, experiment.resolve(), selected, checked, declaration, workspaces,
+            )
+        else:
+            checked["isolation"] = {"hidden_material": "unprobed", "network": "unprobed"}
         dependencies, executable, test_python = _check_dependencies(declaration, os.environ)
         yield PreparedRun(validation, source, experiment.resolve(), directory, selected, {**checked, **dependencies},
-                          declaration, digest, executable, test_python)
+                          declaration, digest, executable, test_python, prefix, isolation)
 
 
 @dataclass(frozen=True)
-class AttemptWorkspace:
+class AttemptLocations:
     workspace: Path
     helper_home: Path
     log_root: Path
+
+
+@dataclass(frozen=True)
+class AttemptWorkspace(AttemptLocations):
     case_root: Path
     seed_digest: str
+
+
+@dataclass(frozen=True)
+class AttemptIsolation:
+    locations: AttemptLocations | None
+    record: dict[str, JsonValue]
+    resources: ExitStack
 
 
 @dataclass(frozen=True)
@@ -782,28 +808,153 @@ def _private_directory(path: Path, *, exist_ok: bool = False) -> None:
             os.close(parent)
 
 
-def _new_attempt_workspace(unit: dict[str, JsonValue], run: PreparedRun, cleanup: ExitStack) -> AttemptWorkspace:
-    parent = Path(cast(str, run.preflight["workspace_parent"]))
+def _allocate_attempt_locations(parent: Path, cleanup: ExitStack) -> AttemptLocations:
     locations = [Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix=prefix, dir=parent)))
                  for prefix in ("orchestrail-golden-", "orchestrail-golden-home-", "orchestrail-golden-log-")]
     for path in locations:
         path.chmod(0o700)
-    workspace, helper, log = locations
-    case_root = run.validation.case_roots[cast(str, unit["task_id"])]
+    return AttemptLocations(*locations)
+
+
+def _new_attempt_workspace(
+    locations: AttemptLocations, case_root: Path, source: Path, revision: str, *, staged_probe: bool,
+) -> AttemptWorkspace:
+    workspace, helper, log = locations.workspace, locations.helper_home, locations.log_root
+    if staged_probe:
+        staged_script = helper / PROBE_PATH
+        if helper.is_symlink() or staged_script.parent.is_symlink():
+            raise OSError(f"unexpected change to the staged helper directory: {helper}")
+        staged_script.unlink()
+        staged_script.parent.rmdir()
+    _claim_builder_directory(log, precreated=True)
     create_seed_workspace(case_root, workspace, precreated=True)
     observed_seed = tree_digest(workspace)
     if observed_seed != seed_digest(case_root):
         raise SourceError("seed comparison", "the workspace seed digest differs from the case project")
-    copy_helper_home(run.source, cast(str, run.preflight["source_revision"]), helper, precreated=True)
+    copy_helper_home(source, revision, helper, precreated=True)
     return AttemptWorkspace(workspace, helper, log, case_root, observed_seed)
 
 
-def _launch_environment(declaration: dict[str, JsonValue], attempt: AttemptWorkspace) -> dict[str, str]:
+def _launch_environment(declaration: dict[str, JsonValue], attempt: AttemptLocations) -> dict[str, str]:
     allowed = _LOG_ENV_NAMES | set(cast(list[str], declaration["env_passthrough"]))
     environment = {name: value for name, value in os.environ.items() if name in allowed or name.startswith("LC_")}
     environment.setdefault("PATH", os.defpath)
     environment.update(ORCHESTRAIL_HOME=str(attempt.helper_home), ORCHESTRAIL_LOG_ROOT=str(attempt.log_root))
     return environment
+
+
+def _store_isolation(directory: int, mechanism: JsonValue, attempts: dict[str, JsonValue]) -> None:
+    contents = _experiment_file(directory, "experiment.json")
+    assert contents is not None
+    metadata = _read_experiment_object(contents, "experiment.json")
+    previous = metadata.get("isolation")
+    if isinstance(previous, dict) and isinstance(prior_attempts := previous.get("attempts"), dict):
+        attempts = {**prior_attempts, **attempts}
+    metadata["isolation"] = {"mechanism": mechanism, "attempts": attempts}
+    updated = canonical_json(metadata)
+    if updated != contents:
+        _publish_experiment_file(directory, "experiment.json", updated, replace=True)
+        os.fsync(directory)
+
+
+def _isolation_targets(validation: ManifestValidation, case: Path, experiment: Path) -> list[str]:
+    roots = [path.parent for path in validation.case_roots.values()]
+    paths = [case / "hidden", case / "reference", *roots, experiment.parent, experiment / "blinding.json"]
+    return list(dict.fromkeys(str(path.resolve()) for path in paths))
+
+
+def _isolation_decision(report: ProbeReport, accepted: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    passed = {"hidden_material": report.hidden_material, "network": report.network}
+    record: dict[str, JsonValue] = {}
+    failed = []
+    for dimension, verified in passed.items():
+        if verified:
+            record[dimension] = "enforced"
+        else:
+            record[dimension] = "weakened" if accepted.get(dimension) is True else "unverified"
+            failed.append(dimension.replace("_", " "))
+    if not failed:
+        record["reason"] = None
+    else:
+        reason = f"Isolation unverified for {', '.join(failed)}."
+        approval = accepted.get("reason")
+        if "weakened" in record.values() and isinstance(approval, str) and approval.strip():
+            reason += f" Owner approval: {approval.strip()}"
+        record["reason"] = reason
+    return record
+
+
+def _probe_attempt_workspace(
+    prefix: tuple[str, ...], case_root: Path, validation: ManifestValidation, source: Path, experiment: Path,
+    preflight: dict[str, JsonValue], declaration: dict[str, JsonValue], network_target: str | None,
+    resources: ExitStack,
+) -> tuple[AttemptLocations | None, ProbeReport]:
+    try:
+        locations = _allocate_attempt_locations(Path(cast(str, preflight["workspace_parent"])), resources)
+        revision = cast(str, preflight["source_revision"])
+        contents = _read_source_git(source, "show", f"{revision}:{PROBE_PATH.as_posix()}")
+        target_script = locations.helper_home / PROBE_PATH
+        target_script.parent.mkdir(mode=0o700)
+        target_script.parent.chmod(0o700)
+        target_script.write_bytes(contents)
+        target_script.chmod(0o600)
+    except (OSError, ValueError, EnvironmentUnavailable, PreflightError):
+        resources.close()
+        return None, ProbeReport({}, {}, {}, "probe-workspace-unavailable", network_target, None)
+    child = _launch_environment(declaration, locations)
+    try:
+        python = _find_executable("python3", child)
+    except EnvironmentUnavailable:
+        report = ProbeReport({}, {}, {}, "probe-python-unavailable", network_target, None)
+    else:
+        targets = _isolation_targets(validation, case_root, experiment)
+        report = probe_isolation(prefix, python, locations.workspace, locations.helper_home, child,
+                                 targets, network_target)
+    return locations, report
+
+
+def _check_isolation(
+    directory: int, validation: ManifestValidation, source: Path, experiment: Path, plan: dict[str, JsonValue],
+    preflight: dict[str, JsonValue], declaration: dict[str, JsonValue], workspaces: ExitStack,
+) -> tuple[tuple[str, ...], dict[str, AttemptIsolation]]:
+    environment = cast(dict[str, JsonValue], validation.document["environment"])
+    isolation = cast(dict[str, JsonValue], environment["isolation"])
+    accepted = cast(dict[str, JsonValue], environment["accepted_weaker_isolation"] or {})
+    mechanism = isolation["mechanism"]
+    prefix = tuple(cast(list[str], isolation["prefix"])) if mechanism == "command-prefix" else ()
+    target = cast(str | None, isolation["network_probe_target"])
+    reserved = {event["attempt_key"] for event in read_ledger(directory) if event["event"] == "reserved"}
+    selected = cast(list[dict[str, JsonValue]], plan["units"])
+    results: dict[str, AttemptIsolation] = {}
+    evidence: dict[str, JsonValue] = {}
+    # Verify every workspace location before any adapter command. Keep the
+    # locations empty except for the pinned probe until reservation succeeds.
+    for unit in selected:
+        key = cast(str, unit["attempt_key"])
+        if unit["source"] != "live" or key in reserved:
+            continue
+        resources = workspaces.enter_context(ExitStack())
+        if prefix:
+            case_root = validation.case_roots[cast(str, unit["task_id"])]
+            locations, report = _probe_attempt_workspace(
+                prefix, case_root, validation, source, experiment, preflight, declaration, target, resources,
+            )
+        else:
+            locations = None
+            report = ProbeReport({}, {}, {}, "no-isolation-mechanism", target, None)
+        decision = _isolation_decision(report, accepted)
+        evidence[key] = {
+            "reads": report.reads, "control_connections": report.controls, "prefix_connections": report.connections,
+            "network_probe_target": report.target, "loopback": report.loopback, "error": report.error,
+            "result": decision,
+        }
+        if "unverified" in decision.values():
+            _store_isolation(directory, mechanism, evidence)
+            raise PreflightError("isolation-unverified", cast(str, decision["reason"]))
+        results[key] = AttemptIsolation(locations, decision, resources)
+    if evidence:
+        _store_isolation(directory, mechanism, evidence)
+    return prefix, results
 
 
 def _adapter_process(
@@ -817,8 +968,9 @@ def _adapter_process(
         for stream in (stdout, stderr):
             os.fchmod(stream.fileno(), 0o600)
         try:
-            process = subprocess.Popen([run.executable, *argv], cwd=attempt.workspace, env=environment,
-                                       stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, start_new_session=True)
+            process = subprocess.Popen([*run.command_prefix, run.executable, *argv], cwd=attempt.workspace,
+                                       env=environment, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+                                       start_new_session=True)
         except (OSError, ValueError) as error:
             print(f"cannot start the adapter: {error}", file=sys.stderr)
             exit_code = None
@@ -876,7 +1028,9 @@ def _attempt_event(run: PreparedRun, unit: dict[str, JsonValue], event: str, det
                   attempt_key=None if event == "refused" else cast(str, unit["attempt_key"]), details=details)
 
 
-def _new_attempt_record(run: PreparedRun, unit: dict[str, JsonValue], started_at: datetime) -> dict[str, JsonValue]:
+def _new_attempt_record(
+    run: PreparedRun, unit: dict[str, JsonValue], started_at: datetime, isolation: dict[str, JsonValue],
+) -> dict[str, JsonValue]:
     identifiers = ("attempt_key", "unit_id", "task_id", "case", "workflow", "variant_id", "repetition", "attempt_no", "split")
     variant = next(item for item in cast(list[dict[str, JsonValue]], run.validation.document["variants"])
                    if item["variant_id"] == unit["variant_id"])
@@ -890,7 +1044,7 @@ def _new_attempt_record(run: PreparedRun, unit: dict[str, JsonValue], started_at
             "name": run.declaration["adapter"], "cli_version": run.preflight["adapter_version"],
             "declaration_sha256": run.declaration_digest,
         },
-        "isolation": {"hidden_material": "enforced", "network": "enforced", "reason": None},
+        "isolation": isolation,
         "started_at": _utc_timestamp(started_at), "steps": initial_steps(),
         "assertions": {}, "hidden": {}, "workflow_claimed_success": None, "missed_defects": [],
         "golden": {"status": "not-run", "expected_sha256": None, "projection_sha256": None},
@@ -955,6 +1109,8 @@ def _capture_attempt(
         source=run.source, case_root=attempt.case_root, workflow=cast(str, record["workflow"]),
         workspace=attempt.workspace, run_log=attempt.log_root, out=output, update=update,
         live_seed_digest=attempt.seed_digest, attempt_candidate=candidate, test_python=run.test_python,
+        hidden_command_prefix=run.command_prefix,
+        hidden_temporary_parent=Path(cast(str, run.preflight["workspace_parent"])) if run.command_prefix else None,
     ))
     for name in ("steps", "golden", "assertions", "hidden", "workflow_claimed_success", "missed_defects", "outcome"):
         if name in evaluated:
@@ -1012,11 +1168,20 @@ class FinishedAttempt:
 def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bool) -> FinishedAttempt:
     _attempt_event(run, unit, "reserved", {"source": "live"})
     started = time.monotonic()
-    record = _new_attempt_record(run, unit, datetime.now(timezone.utc))
-    output = _new_attempt_output(run, cast(str, unit["attempt_key"]))
-    with ExitStack() as cleanup:
+    key = cast(str, unit["attempt_key"])
+    prepared = run.isolation[key]
+    record = _new_attempt_record(run, unit, datetime.now(timezone.utc), prepared.record)
+    output = _new_attempt_output(run, key)
+    with prepared.resources as cleanup:
         try:
-            attempt = _new_attempt_workspace(unit, run, cleanup)
+            locations = prepared.locations or _allocate_attempt_locations(
+                Path(cast(str, run.preflight["workspace_parent"])), cleanup,
+            )
+            case_root = run.validation.case_roots[cast(str, unit["task_id"])]
+            revision = cast(str, run.preflight["source_revision"])
+            attempt = _new_attempt_workspace(
+                locations, case_root, run.source, revision, staged_probe=prepared.locations is not None,
+            )
         except (OSError, ValueError, EnvironmentUnavailable) as error:
             print(f"cannot prepare the attempt workspace: {error}", file=sys.stderr)
             if isinstance(error, SourceError):
