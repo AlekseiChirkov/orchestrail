@@ -10,7 +10,7 @@ import posixpath
 import re
 import stat
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from difflib import unified_diff
@@ -21,10 +21,11 @@ from golden_cases import (
     REFERENCE_RECEIPT, JsonValue, _git, _relative_path, _strings, _versioned_document,
     canonical_json, case_digest, loads_json, tree_digest,
 )
-from golden_semantics import _SUBTASK_ID
+from golden_semantics import (
+    _PHASE_STATUSES, _PHASES, _PLAN_STATUSES, _PROGRESS_STATUSES, _SUBTASK_ID, _TEST_STATUSES,
+)
 
 
-_PHASES = ("discovery", "execution", "validation")
 _COMMIT_ID = re.compile(r"[0-9a-fA-F]{7,}")
 _COMMIT_TYPE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?!?: ")
 _HEAD_REF = "refs/heads/"
@@ -34,12 +35,10 @@ _RUN_END_OUTCOMES = {"completed", "stopped", "failed", "abandoned"}
 _EXPECTED = ("tests", "expected")
 _ARTIFACTS = ("output", "golden", "candidates")
 _EVIDENCE_STAGES = ("capture", "extract", "assert", "evaluate")
-_PROJECTION_TYPES = {
-    "schema_version": int, "normalization_version": int, "case": str, "workflow": str,
-    "flow": str, "branch_model": (str, type(None)), "phases": dict, "leaves": list,
-    "composites": list, "contract_check": dict, "issues": dict, "fix_tasks": int,
-    "commits": list, "branches": dict, "changed_paths": list, "open_tests": dict,
-    "stops": list, "quick": (dict, type(None)),
+_PROJECTION_FIELDS = {
+    "schema_version", "normalization_version", "case", "workflow", "flow", "branch_model",
+    "phases", "leaves", "composites", "contract_check", "issues", "fix_tasks", "commits",
+    "branches", "changed_paths", "open_tests", "stops", "quick",
 }
 
 
@@ -403,20 +402,165 @@ def _canonical_document(path: Path) -> tuple[bytes, JsonValue]:
     return body, value
 
 
+def _closed_object(value: JsonValue, name: str, *fields: str) -> dict[str, JsonValue]:
+    document = _object(value, name)
+    if set(document) != set(fields):
+        raise ValueError(f"{name}: invalid fields")
+    return document
+
+
+def _choice(value: JsonValue, name: str, choices: Collection[str], *, optional: bool = False) -> None:
+    if optional and value is None:
+        return
+    if _text(value, name) not in choices:
+        raise ValueError(f"{name}: invalid value")
+
+
+def _counter(value: JsonValue, name: str) -> None:
+    if _integer(value, name) < 0:
+        raise ValueError(f"{name}: expected a nonnegative integer")
+
+
+def _sorted_paths(value: JsonValue, name: str) -> None:
+    paths = _strings(value, name)
+    if paths != sorted(paths) or any(posixpath.isabs(path) for path in paths):
+        raise ValueError(f"{name}: expected sorted normalized paths")
+
+
+def _validate_progress(leaves: JsonValue, composites: JsonValue) -> None:
+    leaf_ids = []
+    for value in _array(leaves, "leaves"):
+        leaf = _closed_object(value, "leaf", "id", "mode", "atomic_tests", "atomic_execution",
+                              "atomic_validation", "plan_status", "tdd_order", "target_files")
+        leaf_ids.append(_text(leaf["id"], "leaf id"))
+        _choice(leaf["mode"], "leaf mode", {"red", "pinned", "n-a", "pre-tdd"})
+        _choice(leaf["atomic_tests"], "atomic_tests", _TEST_STATUSES, optional=True)
+        _choice(leaf["atomic_execution"], "atomic_execution", _PROGRESS_STATUSES)
+        _choice(leaf["atomic_validation"], "atomic_validation", _PROGRESS_STATUSES)
+        _choice(leaf["plan_status"], "plan_status", _PLAN_STATUSES, optional=True)
+        _choice(leaf["tdd_order"], "tdd_order", {"git", "not-observed"})
+        _sorted_paths(leaf["target_files"], "target_files")
+    composite_ids = []
+    for value in _array(composites, "composites"):
+        composite = _closed_object(value, "composite", "id", "rollup", "integration_validation", "children")
+        composite_ids.append(_text(composite["id"], "composite id"))
+        _choice(composite["rollup"], "rollup", {"not-started", "in-progress", "done", "blocked"})
+        _choice(composite["integration_validation"], "integration_validation", _PHASE_STATUSES | {"failed"})
+        if any(not re.fullmatch(_SUBTASK_ID, child) for child in _strings(composite["children"], "children")):
+            raise ValueError("children: invalid identifier")
+    if (leaf_ids != sorted(set(leaf_ids)) or composite_ids != sorted(set(composite_ids))
+            or set(leaf_ids).intersection(composite_ids)
+            or any(not re.fullmatch(_SUBTASK_ID, identifier) for identifier in (*leaf_ids, *composite_ids))):
+        raise ValueError("progress: expected sorted, distinct subtask identifiers")
+
+
+def _validate_git_projection(commits: JsonValue, branches: JsonValue) -> None:
+    aliases: dict[str, int] = {}
+    seeds: set[str] = set()
+    for number, value in enumerate(_array(commits, "commits"), 1):
+        commit = _closed_object(value, "commit", "id", "parents", "type", "paths")
+        alias = f"<C{number}>"
+        if commit["id"] != alias or not set(_strings(commit["parents"], "parents")) <= aliases.keys():
+            raise ValueError("commits: invalid commit alias or parent")
+        kind = _text(commit["type"], "commit type")
+        if not re.fullmatch(r"[a-z]+", kind):
+            raise ValueError("commits: invalid commit type")
+        _sorted_paths(commit["paths"], "commit paths")
+        if kind == "seed":
+            seeds.add(alias)
+        aliases[alias] = number
+    if not seeds:
+        raise ValueError("commits: missing seed")
+
+    tips = {name: _text(tip, "branch tip") for name, tip in _object(branches, "branches").items()}
+    if "" in tips or not set(tips.values()) <= aliases.keys():
+        raise ValueError("branches: invalid branch name or commit alias")
+
+    def ordered_aliases() -> bool:
+        names = [f"<B{index}>" for index in range(1, len(tips) + 1)]
+        if not tips.keys() == set(names):
+            return False
+        positions = [aliases[tips[name]] for name in names]
+        return positions == sorted(positions)
+
+    if _SEED_BRANCH in tips:
+        tips.pop(_SEED_BRANCH)
+    elif not ordered_aliases():
+        numbered = {f"<B{index}>" for index in range(1, len(tips))}
+        unaliased = tips.keys() - numbered
+        if len(unaliased) != 1 or tips[unaliased.pop()] not in seeds:
+            raise ValueError("branches: invalid unaliased seed branch")
+        # A seed branch can have an alias-shaped name. Ignore its original name when checking the sequence.
+        tips = {name: tip for name, tip in tips.items() if name in numbered}
+    if not ordered_aliases():
+        raise ValueError("branches: expected aliases in commit order")
+
+
+def _validate_validation_projection(document: dict[str, JsonValue]) -> None:
+    contract = _closed_object(document["contract_check"], "contract_check", "acceptance", "unnumbered",
+                              "invariants_failed", "off_limits_failed")
+    for identifier, status in _object(contract["acceptance"], "acceptance").items():
+        if not re.fullmatch(r"AC-\d+", identifier):
+            raise ValueError("acceptance: invalid criterion identifier")
+        _choice(status, "acceptance status", {"PASS", "FAIL"})
+    counts = _closed_object(contract["unnumbered"], "unnumbered", "pass", "fail")
+    for name, count in counts.items():
+        _counter(count, f"unnumbered {name}")
+    for name in ("invariants_failed", "off_limits_failed"):
+        _counter(contract[name], name)
+    for name, count in _closed_object(document["issues"], "issues", "approved", "deferred").items():
+        _counter(count, f"{name} issues")
+    _counter(document["fix_tasks"], "fix_tasks")
+
+
+def _validate_projection(document: dict[str, JsonValue]) -> None:
+    _choice(document["flow"], "flow", {"full", "quick"})
+    _choice(document["branch_model"], "branch_model", {"per-leaf", "per-composite"}, optional=True)
+    for name, status in _closed_object(document["phases"], "phases", *_PHASES).items():
+        _choice(status, name, _PHASE_STATUSES)
+    _validate_progress(document["leaves"], document["composites"])
+    _validate_validation_projection(document)
+    _validate_git_projection(document["commits"], document["branches"])
+    _sorted_paths(document["changed_paths"], "changed_paths")
+    open_tests = _closed_object(document["open_tests"], "open_tests", "exit_code")
+    _integer(open_tests["exit_code"], "open-test exit code")
+
+    for value in _array(document["stops"], "stops"):
+        stop = _closed_object(value, "stop", "step", "outcome")
+        step = _text(stop["step"], "stop step")
+        if not step:
+            raise ValueError("stop: empty workflow step name")
+        outcomes = {"blocked", "failed"}
+        _choice(stop["outcome"], "stop outcome", outcomes | _RUN_END_OUTCOMES if step == "run-end" else outcomes)
+
+    if document["quick"] is not None:
+        if document["flow"] != "quick":
+            raise ValueError("quick: inconsistent with recorded flow")
+        quick = _closed_object(document["quick"], "quick", "contract_sections", "tdd_level",
+                               "red_observed", "decomposed")
+        sections = [_text(title, "quick contract section")
+                    for title in _array(quick["contract_sections"], "contract_sections")]
+        if sections != sorted(set(sections)):
+            raise ValueError("contract_sections: expected sorted, distinct headings")
+        _choice(quick["tdd_level"], "tdd_level", _TDD_LEVELS, optional=True)
+        _choice(quick["red_observed"], "red_observed", {"yes", "n-a", "absent"})
+        if type(quick["decomposed"]) is not bool:
+            raise ValueError("quick decomposed: expected a boolean")
+
+
 def _projection_document(path: Path, case: str, workflow: str) -> tuple[bytes, dict[str, JsonValue]]:
     body, value = _canonical_document(path)
     document = _object(value, "projection")
-    if (set(document) != set(_PROJECTION_TYPES)
-            or any(not isinstance(document[key], kind) for key, kind in _PROJECTION_TYPES.items())
-            or type(document["fix_tasks"]) is not int
+    if (set(document) != _PROJECTION_FIELDS
             or any(type(document[key]) is not int or document[key] != 1
                    for key in ("schema_version", "normalization_version"))):
         raise ValueError(f"{path}: invalid projection shape or version")
     if (document["case"], document["workflow"]) != (case, workflow):
         raise ValueError(f"{path}: projection case or workflow differs")
-    open_tests = _object(document["open_tests"], "open_tests")
-    if set(open_tests) != {"exit_code"} or type(open_tests["exit_code"]) is not int:
-        raise ValueError(f"{path}: invalid open-test evidence")
+    try:
+        _validate_projection(document)
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
     return body, document
 
 
@@ -464,18 +608,18 @@ def _publish_documents(parent: Path, name: str, documents: dict[str, bytes], *, 
             if candidate and filename == "projection.json" and old != documents[filename]:
                 raise ValueError(f"{directory}: candidate projection digest prefix already exists")
             (backup / filename).write_bytes(old)
-        installed: list[str] = []
+        attempted: list[str] = []
         try:
             for filename in documents:
+                attempted.append(filename)
                 (stage / filename).replace(directory / filename)
-                installed.append(filename)
         except (OSError, KeyboardInterrupt):
-            for filename in reversed(installed):
+            for filename in reversed(attempted):
                 original = backup / filename
                 if original.exists():
                     original.replace(directory / filename)
                 else:
-                    (directory / filename).unlink()
+                    (directory / filename).unlink(missing_ok=True)
             raise
 
 
