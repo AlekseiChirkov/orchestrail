@@ -1509,6 +1509,22 @@ class GoldenReferenceTests(unittest.TestCase):
             result = self.run_check("bugfix", "bugfix", bugfix, out=self.temporary / "matching-quick")
             self.review_extract_error(result, "TDD (quick)", r"(?i)(missing|required)")
 
+    def test_review_dependency_independent_hidden_checks_run_without_pytest(self):
+        names = (
+            "test_check_fails_closed_when_hidden_tests_lack_valid_defect_mapping",
+            "test_capture_omits_attempt_metadata_for_hidden_commands_that_never_launch",
+        )
+
+        result = self.tools.run_command(
+            [sys.executable, "-I", "-S", __file__, "-v", *(f"GoldenReferenceTests.{name}" for name in names)],
+            cwd=ROOT,
+        )
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertRegex(result.stderr, rf"(?m)^{name} .* \.\.\. ok$", result.stderr)
+
     def test_review_complete_validation_rejects_a_renamed_contract_table(self):
         workspace, _, _ = self.build("quick", "pipeline")
         task, state = self.completed_task(workspace, "quick")
