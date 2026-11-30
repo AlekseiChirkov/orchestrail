@@ -367,6 +367,11 @@ T-02d | Semantic assertions and check outcome | atomic-tests: not-started | atom
   target_files: scripts/golden_semantics.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes:
+  branch: feat/golden-semantic-assertions
+  base_branch: feat/golden-hidden-checks
+  base_commit: d4645f933d75cca240dd594285357a2cb86c91fe
+  commits:
+  pr: none
 
 T-02e | Golden comparison, candidates and reviewed expectations | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Compare, update and accept expectations
