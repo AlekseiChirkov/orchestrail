@@ -122,6 +122,8 @@ lock and recovery journal protect planning and application across all adapters.
 
 The golden-run framework uses a single Python dispatcher with stage modules, canonical JSON artifacts, a standalone offline suite, synthetic case fixtures, and reviewed expected results. The design is provisional in ADR-0031.
 
+The offline case catalog lives in `scripts/golden_cases.py`. It validates strict JSON case and defect records and computes canonical tree, seed, and case digests. `tests/golden-runs.py` runs the standalone fixture and dependency checks.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
