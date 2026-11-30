@@ -10,7 +10,9 @@ import re
 import tempfile
 import tokenize
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import cast
@@ -283,24 +285,20 @@ def _plan(path: Path) -> dict[str, str]:
     return statuses
 
 
-def _contract_check(lines: list[str], *, complete: bool) -> dict[str, JsonValue]:
-    _, sections = _document(lines, 3)
-    checks: dict[str, JsonValue] = {}
-    for title, key, column in (("Acceptance Criteria", "acceptance", "Criterion"),
-                               ("Invariants", "invariants", "Invariant"),
-                               ("Off-limits", "off_limits", "Constraint")):
-        rows: list[JsonValue] = []
-        checks[key] = rows
-        if not complete and title not in sections:
-            continue
-        for row in _rows(_required(sections, title), {column, "Status"}):
-            status = re.match(r"(?:PASS|FAIL)\b", row["Status"])
-            if status is None:
-                raise ValueError(f"{title}: unrecognized row status {row['Status']!r}")
-            criterion = re.search(r"\bAC-\d+\b", row[column]) if key == "acceptance" else None
-            rows.append({"criterion_id": criterion[0] if criterion else None, "text": row[column],
-                         "status": status[0], "detail": row["Status"]})
-    return checks
+def _contract_rows(
+    sections: dict[str, list[str]], title: str, column: str, *, complete: bool,
+) -> list[JsonValue]:
+    rows: list[JsonValue] = []
+    if not complete and title not in sections:
+        return rows
+    for row in _rows(_required(sections, title), {column, "Status"}):
+        status = re.match(r"(?:PASS|FAIL)\b", row["Status"])
+        if status is None:
+            raise ValueError(f"{title}: unrecognized row status {row['Status']!r}")
+        criterion = re.search(r"\bAC-\d+\b", row[column]) if column == "Criterion" else None
+        rows.append({"criterion_id": criterion[0] if criterion else None, "text": row[column],
+                     "status": status[0], "detail": row["Status"]})
+    return rows
 
 
 def _issues(lines: list[str]) -> dict[str, JsonValue]:
@@ -379,75 +377,177 @@ def _run_log_events(run_log: Path) -> list[JsonValue]:
     return [events[key] for key in sorted(events)]
 
 
-def extract_facts(
-    output: Path, case_root: Path, test_globs: list[str], *, workflow_entry: str, commits: bool, expect_flow: str,
-    overlay: Path | None = None,
+_Fact = dict[str, JsonValue]
+
+
+@dataclass
+class ExtractedFacts:
+    """Facts and source failures collected from one captured workspace."""
+
+    facts: _Fact = field(default_factory=lambda: {"schema_version": 1})
+    errors: dict[str, SourceError] = field(default_factory=dict)
+
+    @property
+    def first_error(self) -> SourceError | None:
+        return next(iter(self.errors.values()), None)
+
+    @contextmanager
+    def read(self, source: str, *fields: str) -> Iterator[None]:
+        try:
+            with reading(source):
+                yield
+        except SourceError as error:
+            for name in fields:
+                self.errors[name] = error
+
+    def unavailable(self, *fields: str) -> SourceError | None:
+        for name in fields:
+            if name in self.errors:
+                return self.errors[name]
+            value: JsonValue = self.facts
+            for key in name.split("."):
+                if not isinstance(value, dict) or key not in value:
+                    return self.errors.get(key) or self.first_error or SourceError("facts.json", f"missing {name}")
+                value = value[key]
+        return None
+
+
+def _read_task_facts(
+    extraction: ExtractedFacts, workspace: Path, task: Path, *, workflow_entry: str, expect_flow: str,
 ) -> None:
-    """Read the capture and publish deterministic raw facts for later evaluation stages."""
-    capture = output / "capture"
-    workspace = capture / "workspace"
-    seed = case_root / "project"
-    with reading(_TASKS.as_posix()):
-        task = _find_task(workspace, seed)
-    state_path = task / "state.md"
-    with reading(state_path.as_posix()):
+    facts, state_path = extraction.facts, task / "state.md"
+    source = state_path.as_posix()
+    with extraction.read(source, "state"):
         metadata, sections = _document((workspace / state_path).read_text(encoding="utf-8").splitlines(), 2)
+    if "state" in extraction.errors:
+        return
+    top: dict[str, str] = {}
+    with extraction.read(source, "flow", "kind", "branch_model"):
         top = _fields(metadata, {"flow", "kind", "branch_model"})
-        flow = top.get("flow")
-        if flow not in ("full", "quick"):
-            raise ValueError("missing or invalid flow")
-        kind = top.get("kind")
-        if workflow_entry == "bugfix" and kind != "bugfix":
-            raise ValueError("missing or invalid kind: expected 'bugfix'")
-        phases = _phases(sections)
+    if "flow" not in extraction.errors:
+        with extraction.read(source, "flow"):
+            if top.get("flow") not in ("full", "quick"):
+                raise ValueError("missing or invalid flow")
+            facts["flow"] = top["flow"]
+        with extraction.read(source, "kind"):
+            kind = top.get("kind")
+            if workflow_entry == "bugfix" and kind != "bugfix":
+                raise ValueError("missing or invalid kind: expected 'bugfix'")
+            facts["kind"] = kind
+    with extraction.read(source, "phases"):
+        facts["phases"] = _phases(sections)
+    flow = facts.get("flow")
     matching_flow = flow == expect_flow
-    with reading(f"{state_path} / Subtask Progress"):
+    with extraction.read(f"{source} / Subtask Progress", "leaves", "composites"):
         progress = (_required(sections, "Subtask Progress") if flow == "full" and matching_flow
                     else sections.get("Subtask Progress", []))
-        leaves, composites = _progress(progress)
-    with reading(f"{state_path} / branch_model"):
-        branch_model = top.get("branch_model")
-        if "branch_model" in top and branch_model not in ("per-leaf", "per-composite"):
-            raise ValueError(f"invalid branch model: {branch_model!r}")
-        blocks = (*leaves.values(), *composites.values())
-        if branch_model is None and any("branch" in cast(dict[str, JsonValue], block) for block in blocks):
-            branch_model = "per-leaf"
-    plan = None
+        facts["leaves"], facts["composites"] = _progress(progress)
+    if "branch_model" not in extraction.errors:
+        with extraction.read(f"{source} / branch_model", "branch_model"):
+            branch_model = top.get("branch_model")
+            if "branch_model" in top and branch_model not in ("per-leaf", "per-composite"):
+                raise ValueError(f"invalid branch model: {branch_model!r}")
+            if branch_model is None:
+                error = extraction.unavailable("leaves", "composites")
+                if error is not None:
+                    raise error
+                blocks = (*cast(_Fact, facts["leaves"]).values(), *cast(_Fact, facts["composites"]).values())
+                if any("branch" in cast(_Fact, block) for block in blocks):
+                    branch_model = "per-leaf"
+            facts["branch_model"] = branch_model
     if flow == "full":
-        with reading(f"{task}/plan.md"):
+        with extraction.read(f"{task}/plan.md", "plan_statuses", "plan_order"):
+            plan = None
             try:
                 plan = _plan(workspace / task / "plan.md")
             except FileNotFoundError:
                 if matching_flow:
                     raise
-    with reading(f"{state_path} / Contract Check"):
-        completed_validation = phases["validation"] == "complete"
-        contract_lines = (_required(sections, "Contract Check") if completed_validation
-                          else sections.get("Contract Check", []))
-        contract = _contract_check(contract_lines, complete=completed_validation)
-    with reading(f"{state_path} / Issue List"):
-        issues = _issues(sections.get("Issue List", []))
-    with reading(f"{state_path} / quick records"):
-        quick = (_quick(sections, workspace / task, "Subtask Progress" in sections, required=matching_flow)
-                 if flow == "quick" or not matching_flow else None)
-    with reading(f"{state_path} / Fix-Tasks"):
-        fields = _fields(sections.get("Fix-Tasks", []), {"fixes-count"})
-        fix_tasks = int(fields.get("fixes-count", "0"))
-        if fix_tasks < 0:
+            facts.update(plan_statuses=plan, plan_order=list(plan) if plan is not None else [])
+    elif flow == "quick":
+        facts.update(plan_statuses=None, plan_order=[])
+    phases = cast(_Fact, facts.get("phases", {}))
+    _read_contract_facts(extraction, source, sections, phases.get("validation"))
+    with extraction.read(f"{source} / Issue List", "issues"):
+        facts["issues"] = _issues(sections.get("Issue List", []))
+    if flow is not None:
+        with extraction.read(f"{source} / quick records", "quick"):
+            facts["quick"] = (_quick(sections, workspace / task, "Subtask Progress" in sections, required=matching_flow)
+                              if flow == "quick" or not matching_flow else None)
+    with extraction.read(f"{source} / Fix-Tasks", "fix_tasks"):
+        fixes = int(_fields(sections.get("Fix-Tasks", []), {"fixes-count"}).get("fixes-count", "0"))
+        if fixes < 0:
             raise ValueError("fixes-count must be nonnegative")
-    with reading("git.json"):
+        facts["fix_tasks"] = fixes
+
+
+def _read_contract_facts(
+    extraction: ExtractedFacts, source: str, sections: dict[str, list[str]], validation: JsonValue,
+) -> None:
+    source = f"{source} / Contract Check"
+    with extraction.read(source, "contract_check"):
+        lines = _required(sections, "Contract Check") if validation == "complete" else sections.get("Contract Check", [])
+        _, tables = _document(lines, 3)
+    if "contract_check" in extraction.errors:
+        return
+    contract: _Fact = {}
+    for title, key, column in (("Acceptance Criteria", "acceptance", "Criterion"),
+                               ("Invariants", "invariants", "Invariant"), ("Off-limits", "off_limits", "Constraint")):
+        with extraction.read(source, f"contract_check.{key}"):
+            if validation is None and title not in tables:
+                error = extraction.unavailable("phases")
+                if error is not None:
+                    raise error
+            contract[key] = _contract_rows(tables, title, column, complete=validation == "complete")
+    extraction.facts["contract_check"] = contract
+
+
+def _read_test_facts(
+    extraction: ExtractedFacts, workspace: Path, test_globs: list[str], *, commits: bool,
+) -> None:
+    facts = extraction.facts
+    if commits and extraction.unavailable("head") is not None:
+        return
+    if "task_directory" not in facts:
+        return
+    source = f"{facts['task_directory']}/state.md / TDD evidence"
+    head = str(facts["head"]) if commits else None
+    if "leaves" in facts:
+        with extraction.read(source, "leaf_tests"):
+            _populate_tests(cast(_Fact, facts["leaves"]), None, workspace, head, test_globs)
+    if isinstance(facts.get("quick"), dict):
+        with extraction.read(source, "quick_tests"):
+            _populate_tests({}, cast(_Fact, facts["quick"]), workspace, head, test_globs)
+
+
+def extract_facts(
+    output: Path, case_root: Path, test_globs: list[str], *, workflow_entry: str, commits: bool, expect_flow: str,
+    overlay: Path | None = None,
+) -> ExtractedFacts:
+    """Read independent sources and publish facts only when every source is verified."""
+    extraction = ExtractedFacts()
+    facts = extraction.facts
+    capture = output / "capture"
+    workspace = capture / "workspace"
+    seed = case_root / "project"
+    task = None
+    with extraction.read(_TASKS.as_posix(), "task_directory"):
+        task = _find_task(workspace, seed)
+        facts["task_directory"] = task.as_posix()
+    if task is not None:
+        _read_task_facts(extraction, workspace, task, workflow_entry=workflow_entry, expect_flow=expect_flow)
+    with extraction.read("git.json", "head", "seed_commit", "refs", "commits"):
         git = _versioned_document(capture / "git.json")
         if (not isinstance(git.get("head"), str) or not isinstance(git.get("seed_commit"), str)
                 or not isinstance(git.get("refs"), dict) or not isinstance(git.get("commits"), list)):
             raise ValueError("missing or invalid Git snapshot fields")
-    with reading(f"{state_path} / TDD evidence"):
-        head = str(git["head"]) if commits else None
-        _populate_tests(leaves, quick, workspace, head, test_globs)
-    with reading("workspace and baseline tree"):
-        paths = _changed_paths(workspace, seed, overlay)
-    with reading("run-log"):
-        events = _run_log_events(capture / "run-log")
-    with reading("commands.json / open_tests"):
+        facts.update({key: git[key] for key in ("head", "seed_commit", "refs", "commits")})
+    _read_test_facts(extraction, workspace, test_globs, commits=commits)
+    with extraction.read("workspace and baseline tree", "changed_paths"):
+        facts["changed_paths"] = _changed_paths(workspace, seed, overlay)
+    with extraction.read("run-log", "run_log_events"):
+        facts["run_log_events"] = _run_log_events(capture / "run-log")
+    with extraction.read("commands.json / open_tests", "open_tests"):
         commands = _versioned_document(capture / "commands.json")
         open_tests = commands.get("open_tests")
         if not isinstance(open_tests, dict):
@@ -455,28 +555,27 @@ def extract_facts(
         code = open_tests.get("exit_code")
         if type(code) is not int and open_tests.get("reason") != "pytest-unavailable":
             raise ValueError(str(open_tests.get("reason") or "missing open-test exit code"))
-    facts: dict[str, JsonValue] = {
-        "schema_version": 1, "task_directory": task.as_posix(), "flow": flow, "kind": kind,
-        "phases": phases, "leaves": leaves, "composites": composites, "plan_statuses": plan,
-        "plan_order": list(plan) if plan is not None else [],
-        "contract_check": contract, "issues": issues, "fix_tasks": fix_tasks, "quick": quick,
-        "head": git["head"], "seed_commit": git["seed_commit"], "commits": git["commits"],
-        "refs": git["refs"], "branch_model": branch_model, "changed_paths": paths,
-        "run_log_events": events, "open_tests": {"exit_code": code},
-    }
-    with reading("facts.json"):
-        (output / "facts.json").write_bytes(canonical_json(facts))
+        facts["open_tests"] = {"exit_code": code}
+    if extraction.first_error is None:
+        with extraction.read("facts.json", "facts.json"):
+            with tempfile.TemporaryDirectory(dir=output, prefix=".facts-") as temporary:
+                staged = Path(temporary) / "facts.json"
+                staged.write_bytes(canonical_json(facts))
+                staged.replace(output / "facts.json")
+    return extraction
 
 
 _Assertion = dict[str, JsonValue]
-_Fact = dict[str, JsonValue]
 _Blocks = dict[str, _Fact]
 _ASSERTIONS = tuple(f"SA-{number:02d}" for number in range(1, 16))
 _PRE_TDD_NOTE = "pre-TDD task, TDD step skipped"
 _AMENDED_TEST = re.compile(r"tdd: test amended — (test_\w+)(?:\s+—.*)?$")
 _COMMIT_ID = re.compile(r"[0-9a-fA-F]{7,}")
 _COMMIT_TYPE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?!?: ")
-_COMMIT_ENTRY = re.compile(r"(?:^|,\s+)([0-9a-fA-F]{7,})(?=\s|,|$)")
+_COMMIT_ENTRY = re.compile(r"[0-9a-fA-F]{7,}(?=\s|,|$)")
+_COMMIT_BOUNDARY = re.compile(
+    r",\s+(?=(?:[0-9a-fA-F]{7,}(?:\s|,|$)|[^,\s]+\s+(?:[a-z]+(?:\([^)]*\))?!?: |Merge branch )))"
+)
 _MERGE_SUBJECT = re.compile(r"^Merge branch '[^']+' into \S+$")
 
 
@@ -518,14 +617,29 @@ class _CommitEvidence:
         return matches[0] if len(matches) == 1 else None
 
     def listed(self, block: _Fact) -> list[str]:
-        raw = str(block.get("commits", ""))
-        references = list(_COMMIT_ENTRY.finditer(raw))
-        if not references or references[0].start() != 0:
-            return []
-        resolved = [self.resolve(match[1]) for match in references]
-        if None in resolved or len(set(resolved)) != len(resolved):
-            return []
-        return cast(list[str], resolved)
+        remaining = str(block.get("commits", "")).strip()
+        resolved: list[str] = []
+        while remaining:
+            entry = _COMMIT_ENTRY.match(remaining)
+            if entry is None:
+                return []
+            sha = self.resolve(entry[0])
+            if sha is None or sha in resolved:
+                return []
+            resolved.append(sha)
+            tail = remaining[entry.end():].lstrip()
+            if tail and not tail.startswith(","):
+                subject = self.subject(sha)
+                if tail == subject or tail.startswith(f"{subject},"):
+                    tail = tail[len(subject):]
+                else:
+                    # Historical display text can differ from the Git subject.
+                    boundary = _COMMIT_BOUNDARY.search(tail)
+                    tail = tail[boundary.start():] if boundary else ""
+            if not tail:
+                return resolved
+            remaining = tail.removeprefix(",").strip()
+        return []
 
     def parents(self, sha: str) -> list[str]:
         return cast(list[str], self.commits[sha]["parents"])
@@ -656,7 +770,7 @@ def _test_precedes_implementation(graph: _CommitEvidence, leaf: _Fact, patterns:
 
 def _leaf_tdd(
     leaves: _Blocks, legacy: set[str], legacy_check: _Assertion, complete: bool,
-    graph: _CommitEvidence, commits: bool, patterns: list[str], replay: _Fact, pytest_available: bool,
+    graph: _CommitEvidence | None, commits: bool, patterns: list[str], replay: _Fact, pytest_available: bool,
 ) -> _Assertion:
     if complete:
         for identifier, leaf in leaves.items():
@@ -690,14 +804,18 @@ def _leaf_tdd(
     for identifier, leaf in leaves.items():
         if leaf["mode"] == "n-a" and not any(cast(list[str], leaf["none_justifications"])):
             return _result("failed", "unjustified-n-a", subtask=identifier)
-    if commits:
+    if commits and recorded:
+        if graph is None:
+            return _result("error", "commit-evidence-unavailable")
         for identifier, leaf in recorded.items():
             if not _test_precedes_implementation(graph, leaf, patterns):
                 return _result("failed", "implementation-before-test", subtask=identifier)
     return incomplete_replay if incomplete_replay is not None else _result("passed")
 
 
-def _function_source(source: bytes, label: str, qualified: str) -> str | None:
+def _function_source(
+    source: bytes, label: str, qualified: str, *, include_decorators: bool = False,
+) -> str | None:
     encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
     text = source.decode(encoding)
     outer = ast.parse(text, filename=label).body
@@ -727,10 +845,21 @@ def _function_source(source: bytes, label: str, qualified: str) -> str | None:
                 found = method(base.body)
                 pending.extend(classes[name.id] for name in reversed(base.bases)
                                if isinstance(name, ast.Name) and name.id in classes)
-    return ast.get_source_segment(text, found) if found is not None else None
+    if found is None:
+        return None
+    segment = ast.get_source_segment(text, found)
+    if segment is None or not include_decorators or not found.decorator_list:
+        return segment
+    lines = io.StringIO(text, newline="").readlines()
+    first = found.decorator_list[0].lineno - 1
+    while first > 0 and not lines[first].lstrip().startswith("@"):
+        first -= 1
+    return "".join(lines[first:found.lineno - 1]) + segment
 
 
-def _git_test_sources(workspace: Path, revision: str, nodes: list[str]) -> dict[str, str | None]:
+def _git_test_sources(
+    workspace: Path, revision: str, nodes: list[str], *, include_decorators: bool = False,
+) -> dict[str, str | None]:
     tree = git_tree(workspace, revision)
     sources: dict[str, str | None] = {}
     for node in nodes:
@@ -740,7 +869,8 @@ def _git_test_sources(workspace: Path, revision: str, nodes: list[str]) -> dict[
             sources[node] = None
             continue
         with reading(f"{revision}:{path}"):
-            sources[node] = _function_source(git_blob(workspace, entry[1]), path, qualified)
+            sources[node] = _function_source(git_blob(workspace, entry[1]), path, qualified,
+                                             include_decorators=include_decorators)
     return sources
 
 
@@ -764,26 +894,29 @@ def _test_sources_unchanged(
                       candidates[0] if candidates else None)
         if commit is None:
             return _result("failed", "test-commit-missing", subtask=identifier)
-        initial = _git_test_sources(workspace, commit, nodes)
-        final = _git_test_sources(workspace, head, nodes)
+        initial = _git_test_sources(workspace, commit, nodes, include_decorators=True)
+        final = _git_test_sources(workspace, head, nodes, include_decorators=True)
         changed = [node for node in nodes if initial[node] is None or initial[node] != final[node]]
         if changed:
             return _result("failed", "test-source-changed", subtask=identifier, tests=cast(list[JsonValue], changed))
     return _result("passed")
 
 
-def _contract_checks(facts: _Fact, case: _Fact) -> tuple[_Assertion, _Assertion]:
+def _acceptance_check(facts: _Fact, case: _Fact) -> _Assertion:
     contract = cast(dict[str, list[_Fact]], facts["contract_check"])
     acceptance = contract["acceptance"]
     criteria = cast(list[str], case["acceptance_ids"])
     unmatched = set(criteria) - {row["criterion_id"] for row in acceptance}
     accepted = len(acceptance) >= len(criteria) and all(row["status"] == "PASS" for row in acceptance)
+    return _require(accepted, "acceptance-criteria-not-met",
+                    unmatched_ids=cast(list[JsonValue], sorted(unmatched)))
+
+
+def _issue_check(facts: _Fact) -> _Assertion:
+    contract = cast(dict[str, list[_Fact]], facts["contract_check"])
     failures = sum(row["status"] == "FAIL" for rows in contract.values() for row in rows)
     issues = cast(dict[str, list[_Fact]], facts["issues"])
-    return (
-        _require(accepted, "acceptance-criteria-not-met", unmatched_ids=cast(list[JsonValue], sorted(unmatched))),
-        _require(failures <= len(issues["approved"]) + len(issues["deferred"]), "unrecorded-contract-failure"),
-    )
+    return _require(failures <= len(issues["approved"]) + len(issues["deferred"]), "unrecorded-contract-failure")
 
 
 def _changed_path_check(facts: _Fact, case: _Fact) -> _Assertion:
@@ -880,7 +1013,7 @@ def _completion_order(pairs: list[tuple[str, str]], events: list[_Fact]) -> _Ass
 
 
 def _dependency_order(
-    case: _Fact, facts: _Fact, leaves: _Blocks, composites: _Blocks, graph: _CommitEvidence,
+    case: _Fact, facts: _Fact, leaves: _Blocks, composites: _Blocks, graph: _CommitEvidence | None,
     commits: bool, normalize_path: Callable[[str], str],
 ) -> _Assertion:
     chain = cast(list[str], case["dependency_chain"])
@@ -897,6 +1030,8 @@ def _dependency_order(
     pairs = list(zip(owning_leaves, owning_leaves[1:]))
     if not commits:
         return _completion_order(pairs, cast(list[_Fact], facts["run_log_events"]))
+    if graph is None:
+        return _result("error", "commit-evidence-unavailable")
     composite_model = facts["branch_model"] == "per-composite"
     owners = _composite_owners(composites) if composite_model else {}
     entries = {**leaves, **composites}
@@ -950,8 +1085,12 @@ def _pinned_tests(seed: Path, workspace: Path, pins: list[str], head: str | None
     return _require(not changed, "pinned-test-source-changed", tests=changed)
 
 
+def _source_failure(error: SourceError) -> _Assertion:
+    return _result("error", error.reason, source=error.source)
+
+
 def unavailable_assertions(case: _Fact, workflow: _Fact, error: SourceError) -> dict[str, _Assertion]:
-    """Mark checks whose required facts could not be extracted."""
+    """Mark applicable checks when a trustworthy capture is unavailable."""
     inactive = set()
     if not workflow["commits"]:
         inactive.update(("SA-06", "SA-10"))
@@ -960,55 +1099,104 @@ def unavailable_assertions(case: _Fact, workflow: _Fact, error: SourceError) -> 
     if not case["pinned_tests"]:
         inactive.add("SA-15")
     return {identifier: (_result("not-applicable") if identifier in inactive else
-                         _result("error", error.reason, source=error.source)) for identifier in _ASSERTIONS}
+                         _source_failure(error)) for identifier in _ASSERTIONS}
 
 
 def evaluate_assertions(
     output: Path, case_root: Path, case: _Fact, workflow: _Fact, *,
-    pytest_available: bool, normalize_path: Callable[[str], str],
+    pytest_available: bool, normalize_path: Callable[[str], str], extraction: ExtractedFacts | None = None,
 ) -> dict[str, _Assertion]:
-    """Evaluate the independent rules against captured facts and available replay evidence."""
-    with reading("facts.json"):
-        facts = _versioned_document(output / "facts.json")
+    """Evaluate each rule with just its required verified evidence."""
+    if extraction is None:
+        with reading("facts.json"):
+            extraction = ExtractedFacts(_versioned_document(output / "facts.json"))
+    facts = extraction.facts
+    extraction_errors = extraction.errors
+
+    def check(required: tuple[str, ...], callback: Callable[[], _Assertion], *,
+              test_group: str | None = None) -> _Assertion:
+        error = extraction.unavailable(*required)
+        if error is None and test_group is not None:
+            error = extraction_errors.get(test_group)
+        return _source_failure(error) if error is not None else _inspect(callback)
+
     hidden = output / "hidden" / "results.json"
     replay: _Fact = {}
-    if hidden.is_file():
-        with reading("hidden/results.json"):
-            replay = cast(_Fact, _versioned_document(hidden)["seed_replay"])
-    leaves = cast(_Blocks, facts["leaves"])
-    composites = cast(_Blocks, facts["composites"])
+    replay_error = None
+    if extraction.first_error is None and hidden.is_file():
+        try:
+            with reading("hidden/results.json"):
+                captured_replay = _versioned_document(hidden).get("seed_replay")
+                if not isinstance(captured_replay, dict):
+                    raise ValueError("missing or invalid seed replay")
+                replay = captured_replay
+        except SourceError as error:
+            replay_error = error
+    leaves = cast(_Blocks, facts.get("leaves", {}))
+    composites = cast(_Blocks, facts.get("composites", {}))
     commits = bool(workflow["commits"])
-    graph = _CommitEvidence(facts)
-    head = str(facts["head"])
+    git_required = ("head", "refs", "commits")
+    graph = _CommitEvidence(facts) if extraction.unavailable("refs", "commits") is None else None
     workspace = output / "capture" / "workspace"
     seed = case_root / "project"
-    legacy, legacy_check = _legacy_leaves(seed, Path(str(facts["task_directory"])), leaves)
-    complete = all(cast(_Fact, facts["phases"]).get(phase) == "complete" for phase in _PHASES)
-    if facts["flow"] == "quick" or workflow["entry"] == "bugfix":
-        tdd = _quick_tdd(facts["quick"], replay, pytest_available)
-    else:
-        tdd = _leaf_tdd(leaves, legacy, legacy_check, complete, graph, commits,
-                        cast(list[str], case["test_globs"]), replay, pytest_available)
-    acceptance, issues = _contract_checks(facts, case)
+    head = str(facts["head"]) if "head" in facts else None
+    legacy_error = extraction.unavailable("task_directory", "leaves")
+    legacy, legacy_check = ((set(), _source_failure(legacy_error)) if legacy_error is not None else
+                            _legacy_leaves(seed, Path(str(facts["task_directory"])), leaves))
+    flow = facts.get("flow")
+    complete = all(cast(_Fact, facts.get("phases", {})).get(phase) == "complete" for phase in _PHASES)
+
+    def tdd_check() -> _Assertion:
+        if flow == "quick" or workflow["entry"] == "bugfix":
+            result = check(("quick",), lambda: _quick_tdd(facts["quick"], replay, pytest_available),
+                           test_group="quick_tests")
+        else:
+            result = check(
+                ("flow", "phases", "leaves", *(git_required if commits else ())),
+                lambda: _leaf_tdd(leaves, legacy, legacy_check, complete, graph, commits,
+                                  cast(list[str], case["test_globs"]), replay, pytest_available),
+                test_group="leaf_tests",
+            )
+        if result["reason"] == "seed-replay-incomplete" and replay_error is not None:
+            return _source_failure(replay_error)
+        return result
+
+    full_flow = flow == "full"
+    plan_required = ("flow", "plan_statuses", "leaves", "composites") if (
+        full_flow and flow == workflow["expect_flow"]
+    ) else ("flow",)
+    progress_required = ("flow", "leaves", "composites") if full_flow else ("flow",)
+    dependency_sources = (("leaves", "branch_model", *git_required) if commits
+                          else ("leaves", "run_log_events"))
     return {
-        "SA-01": _require(bool(facts["task_directory"]), "task-directory-missing"),
-        "SA-02": _require(complete, "phases-incomplete"),
-        "SA-03": _plan_and_flow(facts, workflow, leaves, composites),
-        "SA-04": _progress_evidence(facts["flow"], leaves, composites, legacy, legacy_check),
-        "SA-05": tdd,
-        "SA-06": (_inspect(lambda: _test_sources_unchanged(workspace, head, leaves, graph))
+        "SA-01": check(("task_directory",), lambda: _require(bool(facts["task_directory"]), "task-directory-missing")),
+        "SA-02": check(("phases",), lambda: _require(complete, "phases-incomplete")),
+        "SA-03": check(plan_required, lambda: _plan_and_flow(facts, workflow, leaves, composites)),
+        "SA-04": check(progress_required, lambda: _progress_evidence(flow, leaves, composites, legacy, legacy_check)),
+        "SA-05": tdd_check(),
+        "SA-06": (check(("leaves", *git_required),
+                        lambda: _test_sources_unchanged(workspace, cast(str, head), leaves, cast(_CommitEvidence, graph)),
+                        test_group="leaf_tests") if commits else _result("not-applicable")),
+        "SA-07": check(("contract_check.acceptance",), lambda: _acceptance_check(facts, case)),
+        "SA-08": check(("contract_check.acceptance", "contract_check.invariants", "contract_check.off_limits", "issues"),
+                       lambda: _issue_check(facts)),
+        "SA-09": check(("changed_paths",), lambda: _changed_path_check(facts, case)),
+        "SA-10": (check(("leaves", "composites", "branch_model", "plan_order", *git_required),
+                        lambda: _branch_stack(facts, leaves, composites, cast(_CommitEvidence, graph)))
                   if commits else _result("not-applicable")),
-        "SA-07": acceptance,
-        "SA-08": issues,
-        "SA-09": _changed_path_check(facts, case),
-        "SA-10": _branch_stack(facts, leaves, composites, graph) if commits else _result("not-applicable"),
-        "SA-11": _dependency_order(case, facts, leaves, composites, graph, commits, normalize_path),
-        "SA-12": (_require(cast(_Fact, facts["open_tests"])["exit_code"] == 0, "open-tests-failed")
-                  if pytest_available else _result("skipped", "pytest-unavailable")),
-        "SA-13": _quick_contract(facts),
+        "SA-11": (check(dependency_sources,
+                        lambda: _dependency_order(case, facts, leaves, composites, graph, commits, normalize_path))
+                  if case["dependency_chain"] else _result("not-applicable")),
+        "SA-12": check(("open_tests.exit_code",), lambda: (
+            _require(cast(_Fact, facts["open_tests"])["exit_code"] == 0, "open-tests-failed")
+            if pytest_available else _result("skipped", "pytest-unavailable")
+        )),
+        "SA-13": check(("flow", "quick") if not full_flow else ("flow",), lambda: _quick_contract(facts)),
         "SA-14": legacy_check,
-        "SA-15": _inspect(lambda: _pinned_tests(seed, workspace, cast(list[str], case["pinned_tests"]),
-                                              head if commits else None)),
+        "SA-15": (check(("head",) if commits else (),
+                        lambda: _pinned_tests(seed, workspace, cast(list[str], case["pinned_tests"]),
+                                              head if commits else None))
+                  if case["pinned_tests"] else _result("not-applicable")),
     }
 
 

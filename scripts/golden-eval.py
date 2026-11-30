@@ -94,6 +94,7 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
     pytest_available = True
     out: Path | None = None
     evidence = None
+    extraction = None
     try:
         out = output_directory(args.out, inputs)
         record["out"] = str(out)
@@ -107,16 +108,21 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
                           cast(list[str], case["test_command"]), pytest_available=pytest_available)
         steps[stage] = {"status": "passed", "reason": None}
         stage = "extract"
-        extract_facts(out, case_root, cast(list[str], case["test_globs"]),
-                      workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
-                      expect_flow=cast(str, workflow["expect_flow"]))
-        steps[stage] = {"status": "passed", "reason": None}
+        extraction = extract_facts(
+            out, case_root, cast(list[str], case["test_globs"]),
+            workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
+            expect_flow=cast(str, workflow["expect_flow"]),
+        )
+        if extraction.first_error is None:
+            steps[stage] = {"status": "passed", "reason": None}
+        else:
+            mark_error(stage, extraction.first_error)
     except SourceError as error:
         mark_error(stage, error)
         evidence = unavailable_assertions(case, workflow, error)
 
     hidden: dict[str, JsonValue] = {}
-    if out is not None and evidence is None:
+    if out is not None and extraction is not None and extraction.first_error is None:
         try:
             evaluation, error = evaluate_hidden_checks(out, case_root, pytest_available=pytest_available)
             record.update(evaluation)
@@ -130,10 +136,12 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
                 steps["evaluate"] = {"status": "skipped", "reason": "pytest-unavailable"}
         except SourceError as error:
             mark_error("evaluate", error)
+    if out is not None and extraction is not None:
         try:
             evidence = evaluate_assertions(
                 out, case_root, case, workflow, pytest_available=pytest_available,
                 normalize_path=_path_normalizer(args.workspace.absolute(), _physical_absolute),
+                extraction=extraction,
             )
         except SourceError as error:
             mark_error("assert", error)
