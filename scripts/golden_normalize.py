@@ -5,10 +5,13 @@ from __future__ import annotations
 import posixpath
 import re
 import tempfile
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from golden_capture import SourceError, reading
 from golden_cases import JsonValue, _strings, _versioned_document, canonical_json
+from golden_semantics import _SUBTASK_ID
 
 
 _PHASES = ("discovery", "execution", "validation")
@@ -16,6 +19,9 @@ _COMMIT_ID = re.compile(r"[0-9a-fA-F]{7,}")
 _COMMIT_TYPE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?!?: ")
 _HEAD_REF = "refs/heads/"
 _SEED_BRANCH = "main"
+_TDD_LEVELS = {"unit", "integration", "contract", "smoke", "none"}
+_RUN_END_OUTCOMES = {"completed", "stopped", "failed", "abandoned"}
+_STEP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 
 
 def _object(value: JsonValue, name: str) -> dict[str, JsonValue]:
@@ -51,17 +57,30 @@ def _comma_list(value: JsonValue, name: str) -> list[str]:
     return [item for part in text.split(",") if (item := part.strip())]
 
 
-def _path(path: str, workspace: PurePosixPath) -> str:
+def _lexical_absolute(path: str) -> PurePosixPath:
+    return PurePosixPath("/" + posixpath.normpath(path).lstrip("/"))
+
+
+def _physical_absolute(path: str) -> PurePosixPath:
+    try:
+        return Path("/" + path.lstrip("/")).resolve()
+    except (OSError, RuntimeError):
+        return _lexical_absolute(path)
+
+
+def _path(
+    path: str, workspace: PurePosixPath, resolve_absolute: Callable[[str], PurePosixPath],
+) -> str:
     if not posixpath.isabs(path):
         return path
-    absolute = PurePosixPath(posixpath.normpath(path))
+    absolute = resolve_absolute(path)
     if absolute.is_relative_to(workspace):
         return absolute.relative_to(workspace).as_posix()
-    return f"<EXTERNAL>/{absolute.name}"
+    return f"<EXTERNAL>/{_lexical_absolute(path).name}"
 
 
-def _paths(paths: list[str], workspace: PurePosixPath) -> list[JsonValue]:
-    return sorted(_path(path, workspace) for path in paths)
+def _paths(paths: list[str], normalize_path: Callable[[str], str]) -> list[JsonValue]:
+    return sorted(map(normalize_path, paths))
 
 
 def resolve_commit_alias(identifier: str, aliases: dict[str, str]) -> str:
@@ -102,7 +121,7 @@ def _commit_type(subject: str, *, is_seed: bool) -> str:
 
 
 def _project_commits(
-    commits: list[dict[str, JsonValue]], aliases: dict[str, str], seed: str, workspace: PurePosixPath,
+    commits: list[dict[str, JsonValue]], aliases: dict[str, str], seed: str, normalize_path: Callable[[str], str],
 ) -> list[JsonValue]:
     projected: list[JsonValue] = []
     for commit in commits:
@@ -113,7 +132,7 @@ def _project_commits(
             "id": alias,
             "parents": [_required_commit(parent, aliases) for parent in parents],
             "type": _commit_type(subject, is_seed=alias == seed),
-            "paths": _paths(_strings(commit.get("changed_paths"), "commit changed_paths"), workspace),
+            "paths": _paths(_strings(commit.get("changed_paths"), "commit changed_paths"), normalize_path),
         })
     return projected
 
@@ -139,16 +158,16 @@ def _project_branches(refs: dict[str, JsonValue], aliases: dict[str, str], seed:
     return branches
 
 
-def _project_git(facts: dict[str, JsonValue], workspace: PurePosixPath) -> dict[str, JsonValue]:
+def _project_git(facts: dict[str, JsonValue], normalize_path: Callable[[str], str]) -> dict[str, JsonValue]:
     commits = [_object(commit, "commit") for commit in _array(facts.get("commits"), "commits")]
     aliases = _commit_aliases(commits)
     seed = _required_commit(_text(facts.get("seed_commit"), "seed_commit"), aliases)
     refs = _object(facts.get("refs"), "refs")
-    return {"commits": _project_commits(commits, aliases, seed, workspace),
+    return {"commits": _project_commits(commits, aliases, seed, normalize_path),
             "branches": _project_branches(refs, aliases, seed)}
 
 
-def _project_leaves(facts: dict[str, JsonValue], workspace: PurePosixPath) -> list[JsonValue]:
+def _project_leaves(facts: dict[str, JsonValue], normalize_path: Callable[[str], str]) -> list[JsonValue]:
     leaves = _object(facts.get("leaves"), "leaves")
     plan = facts.get("plan_statuses")
     statuses = {} if plan is None else _object(plan, "plan_statuses")
@@ -163,7 +182,7 @@ def _project_leaves(facts: dict[str, JsonValue], workspace: PurePosixPath) -> li
             "atomic_validation": _text(leaf.get("atomic-validation"), "atomic-validation"),
             "plan_status": _optional_text(statuses.get(identifier), "plan status"),
             "tdd_order": _text(leaf.get("order"), "test order"),
-            "target_files": _paths(_comma_list(leaf.get("target_files"), "target_files"), workspace),
+            "target_files": _paths(_comma_list(leaf.get("target_files"), "target_files"), normalize_path),
         })
     return projected
 
@@ -172,11 +191,14 @@ def _project_composites(blocks: JsonValue) -> list[JsonValue]:
     projected: list[JsonValue] = []
     for identifier, value in sorted(_object(blocks, "composites").items()):
         composite = _object(value, f"composite {identifier}")
+        children = _comma_list(composite.get("children"), "children")
+        if any(not re.fullmatch(_SUBTASK_ID, child) for child in children):
+            raise ValueError(f"invalid child identifier in composite {identifier}")
         projected.append({
             "id": identifier,
             "rollup": _text(composite.get("rollup"), "rollup"),
             "integration_validation": _text(composite.get("integration-validation"), "integration-validation"),
-            "children": _comma_list(composite.get("children"), "children"),
+            "children": children,
         })
     return projected
 
@@ -215,9 +237,15 @@ def _project_stops(value: JsonValue) -> list[JsonValue]:
     for event in _array(value, "run_log_events"):
         record = _object(event, "run-log event")
         if record.get("event") == "run-end":
-            projected.append({"step": "run-end", "outcome": _text(record.get("outcome"), "run-end outcome")})
+            outcome = _text(record.get("outcome"), "run-end outcome")
+            if outcome not in _RUN_END_OUTCOMES:
+                raise ValueError("invalid run-end outcome")
+            projected.append({"step": "run-end", "outcome": outcome})
         elif record.get("event") == "step" and record.get("outcome") in ("blocked", "failed"):
-            projected.append({"step": _text(record.get("step"), "step name"), "outcome": record["outcome"]})
+            step = _text(record.get("step"), "step name")
+            if not _STEP_NAME.fullmatch(step):
+                raise ValueError("invalid workflow step name")
+            projected.append({"step": step, "outcome": record["outcome"]})
     return projected
 
 
@@ -227,16 +255,19 @@ def _project_quick(value: JsonValue) -> dict[str, JsonValue] | None:
     quick = _object(value, "quick")
     contract = _object(quick.get("contract"), "quick contract")
     tdd = _object(quick.get("tdd"), "quick TDD")
+    level = _optional_text(tdd.get("level"), "TDD level")
+    if level is not None and level not in _TDD_LEVELS:
+        raise ValueError("invalid quick TDD level")
     red = _optional_text(tdd.get("red-observed"), "red-observed") or ""
     observed = red.partition(" —")[0].strip()
     decomposed = quick.get("decomposed")
     if type(decomposed) is not bool:
         raise ValueError("quick decomposed: expected a boolean")
-    return {"contract_sections": sorted(contract), "tdd_level": _optional_text(tdd.get("level"), "TDD level"),
+    return {"contract_sections": sorted(contract), "tdd_level": level,
             "red_observed": observed if observed in {"yes", "n-a"} else "absent", "decomposed": decomposed}
 
 
-def _project_state(facts: dict[str, JsonValue], workspace: PurePosixPath) -> dict[str, JsonValue]:
+def _project_state(facts: dict[str, JsonValue], normalize_path: Callable[[str], str]) -> dict[str, JsonValue]:
     flow = _text(facts.get("flow"), "flow")
     if flow not in {"full", "quick"}:
         raise ValueError(f"invalid flow: {flow}")
@@ -252,7 +283,7 @@ def _project_state(facts: dict[str, JsonValue], workspace: PurePosixPath) -> dic
         "flow": flow,
         "branch_model": branch_model,
         "phases": {phase: _text(phases.get(phase), phase) for phase in _PHASES},
-        "leaves": _project_leaves(facts, workspace),
+        "leaves": _project_leaves(facts, normalize_path),
         "composites": _project_composites(facts.get("composites")),
         "contract_check": _project_contract(facts.get("contract_check")),
         "issues": {kind: len(_array(issues.get(kind), f"{kind} issues")) for kind in ("approved", "deferred")},
@@ -263,20 +294,22 @@ def _project_state(facts: dict[str, JsonValue], workspace: PurePosixPath) -> dic
 
 def project_facts(
     facts: dict[str, JsonValue], *, case: str, workflow: str, workspace: Path,
+    resolve_absolute: Callable[[str], PurePosixPath] = _lexical_absolute,
 ) -> dict[str, JsonValue]:
     """Build a versioned semantic projection from already captured facts."""
-    root = PurePosixPath(posixpath.normpath(workspace.as_posix()))
-    if not root.is_absolute():
+    if not workspace.is_absolute():
         raise ValueError("projection requires the original absolute workspace path")
+    root = resolve_absolute(workspace.as_posix())
+    normalize_path = partial(_path, workspace=root, resolve_absolute=resolve_absolute)
     commands = _object(facts.get("open_tests"), "open_tests")
     return {
         "schema_version": 1,
         "normalization_version": 1,
         "case": case,
         "workflow": workflow,
-        **_project_state(facts, root),
-        **_project_git(facts, root),
-        "changed_paths": _paths(_strings(facts.get("changed_paths"), "changed_paths"), root),
+        **_project_state(facts, normalize_path),
+        **_project_git(facts, normalize_path),
+        "changed_paths": _paths(_strings(facts.get("changed_paths"), "changed_paths"), normalize_path),
         "open_tests": {"exit_code": _integer(commands.get("exit_code"), "open-test exit code")},
         "stops": _project_stops(facts.get("run_log_events")),
     }
@@ -287,7 +320,8 @@ def write_projection(output: Path, *, case: str, workflow: str, workspace: Path)
     with reading("facts.json"):
         facts = _versioned_document(output / "facts.json")
         try:
-            projection = project_facts(facts, case=case, workflow=workflow, workspace=workspace.absolute())
+            projection = project_facts(facts, case=case, workflow=workflow, workspace=workspace.absolute(),
+                                       resolve_absolute=_physical_absolute)
         except Exception as error:
             raise SourceError("facts.json", str(error) or type(error).__name__) from error
     with reading("projection.json"):
