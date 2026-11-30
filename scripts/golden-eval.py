@@ -64,6 +64,7 @@ def _diagnostic(code: int, reason: str, message: str) -> int:
 def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_capture import SourceError, capture_workspace, evaluator_git_paths, output_directory
     from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, PYTEST_PROVISIONING, load_case
+    from golden_normalize import write_projection
     from golden_semantics import extract_facts
 
     case = load_case(case_root)
@@ -99,11 +100,17 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
                       workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
                       expect_flow=cast(str, workflow["expect_flow"]))
         steps[stage] = {"status": "passed", "reason": None}
+        stage = "normalize"
+        if not pytest_available:
+            steps[stage] = {"status": "skipped", "reason": "pytest-unavailable"}
+            return ENVIRONMENT_UNAVAILABLE, record
+        write_projection(out, case=case_root.name, workflow=args.workflow, workspace=args.workspace)
+        steps[stage] = {"status": "passed", "reason": None}
     except SourceError as error:
         steps[stage] = {"status": "error", "source": error.source, "reason": error.reason}
         print(error, file=sys.stderr)
         return (INCOMPLETE if pytest_available else ENVIRONMENT_UNAVAILABLE), record
-    return (SUCCESS if pytest_available else ENVIRONMENT_UNAVAILABLE), record
+    return SUCCESS, record
 
 
 def main(argv: list[str] | None = None) -> int:
