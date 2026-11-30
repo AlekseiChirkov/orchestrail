@@ -315,6 +315,11 @@ T-02b | Semantic projection normalization | atomic-tests: not-started | atomic-e
   target_files: scripts/golden_normalize.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes:
+  branch: feat/golden-semantic-projection
+  base_branch: feat/golden-run-capture
+  base_commit: 17d720789d19000e82ed4e484e1ace8284fdedcd
+  commits:
+  pr: none
 
 T-02c | Hidden checks and missed defects | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Run hidden checks offline
