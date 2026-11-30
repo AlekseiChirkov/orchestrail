@@ -3336,6 +3336,84 @@ class GoldenReferenceTests(unittest.TestCase):
                     "reviewed_by": "Fixture Reviewer",
                 })
 
+    @requires_pytest
+    def test_accept_expected_restores_existing_pair_when_projection_replacement_is_interrupted(self):
+        from unittest.mock import patch
+
+        from golden_normalize import accept_expected
+
+        case, workflow = "quick", "pipeline"
+        workspace, log, _ = self.build(case, workflow)
+        projection = self.projection_bytes(case, workflow, workspace, log, "baseline")
+        observed = self.tools.loads_json(projection)
+        original = self.tools.canonical_json({**observed, "open_tests": {"exit_code": 1}})
+        source = self.isolated_expectation_evaluator()
+        self.seed_disposable_expectation(source, case, workflow, original)
+        target = source / "tests" / "expected" / case / workflow / "projection.json"
+        review = target.with_name("review.json")
+        original_review = review.read_bytes()
+        candidate, metadata = self.candidate_for_review(source, case, workflow, projection)
+        (candidate / "candidate.json").write_bytes(self.tools.canonical_json(metadata))
+        self.assertNotEqual(projection, original)
+
+        replace = Path.replace
+        interrupted = False
+
+        def interrupt_after_projection_replace(path, destination):
+            nonlocal interrupted
+            result = replace(path, destination)
+            if destination == target and not interrupted:
+                interrupted = True
+                raise KeyboardInterrupt("Fixture interrupt after projection replacement")
+            return result
+
+        with patch.object(Path, "replace", interrupt_after_projection_replace):
+            with self.assertRaises(KeyboardInterrupt):
+                accept_expected(source, candidate, reason="Reviewed the captured evidence",
+                                reviewed_by="Fixture Reviewer")
+
+        self.assertTrue(interrupted)
+        self.assertEqual(review.read_bytes(), original_review)
+        self.assertEqual(target.read_bytes(), original)
+
+    @requires_pytest
+    def test_accept_expected_refuses_digest_valid_malformed_projection_records(self):
+        case, workflow = "flat", "spec-run"
+        workspace, log, _ = self.build(case, workflow)
+        projection = self.projection_bytes(case, workflow, workspace, log, "baseline")
+        valid = self.tools.loads_json(projection)
+        source = self.isolated_expectation_evaluator()
+        expected = source / "tests" / "expected"
+        candidate, metadata = self.candidate_for_review(source, case, workflow, projection)
+        (candidate / "candidate.json").write_bytes(self.tools.canonical_json(metadata))
+        self.machine_output(self.accept_expected(candidate), 0)
+
+        variants = (
+            ("empty phases", {"phases": {}}),
+            ("non-object leaf", {"leaves": [None]}),
+            ("free-text leaf note", {"leaves": [{**valid["leaves"][0], "notes": "Unexpected note"},
+                                             *valid["leaves"][1:]]}),
+            ("non-object composite", {"composites": [False]}),
+            ("non-object commit", {"commits": ["seed"]}),
+            ("non-object stop", {"stops": [1]}),
+            ("negative issue counter", {"issues": {**valid["issues"], "approved": -1}}),
+            ("negative contract count", {
+                "contract_check": {**valid["contract_check"], "unnumbered": {"pass": -1, "fail": 0}},
+            }),
+            ("branch points to an unknown commit", {"branches": {**valid["branches"], "main": "<C999>"}}),
+        )
+        for label, change in variants:
+            with self.subTest(projection=label):
+                before = self.expectation_file_hashes(expected)
+                corrupted = self.tools.canonical_json({**valid, **change})
+                candidate, metadata = self.candidate_for_review(source, case, workflow, corrupted)
+                (candidate / "candidate.json").write_bytes(self.tools.canonical_json(metadata))
+
+                result = self.accept_expected(candidate)
+
+                after = self.expectation_file_hashes(expected)
+                self.assertEqual((result.returncode, after), (2, before), result.stdout + result.stderr)
+
     def test_shipped_expectations_pair_synthetic_review_with_canonical_projections(self):
         for case, workflows in WORKFLOWS.items():
             for workflow in workflows:
