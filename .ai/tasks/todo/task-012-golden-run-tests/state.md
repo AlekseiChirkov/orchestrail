@@ -386,7 +386,7 @@ T-02d | Semantic assertions and check outcome | atomic-tests: green | atomic-exe
   base_branch: feat/golden-hidden-checks
   base_commit: d4645f933d75cca240dd594285357a2cb86c91fe
   commits: 6db0e6afcad98d1a694486dea4673ac8034e98b6 test(golden-runs): cover semantic assertions and outcomes, 40b1bfc3c0abb22fa90ba79f835defabb09673d7 feat(golden-runs): evaluate semantic assertions and outcomes, 304395bb17cd8ca9c34f167a301e5a906b58decb test(golden-runs): reproduce incomplete replay evidence, 802023aa5db4859af359f104dd569f469585d6c5 fix(golden-runs): require decisive replay evidence for TDD, fa2724fe1579d2e9e8298a6336d5bc6f5d766a75 test(golden-runs): reproduce independent evidence regressions, f7be984183dc2df6ea9111af8b04f7d3e7667450 test(golden-runs): use a neutral recorded step label, e31dfb5637d1c3ad6bdf9b01c7662e3bc28f69bb fix(golden-runs): validate and preserve independent semantic evidence
-  pr: none
+  pr: #176 draft
 
 T-02e | Golden comparison, candidates and reviewed expectations | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Compare, update and accept expectations
