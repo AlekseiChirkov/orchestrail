@@ -286,3 +286,7 @@ Adopted the independently reviewed specification and its Discovery checkpoint fr
 ## 2026-11-30 — Verified the golden-run offline evaluator
 
 Accepted reviewed expectations for all five synthetic references. Repeated offline checks produced identical canonical facts and projections with zero adapter calls. The suite passed all 111 tests with pytest, and the full contract validator passed 739 checks with two optional hygiene skips. The manifest and runner work remain open.
+
+## 2026-11-30 — Verified experiment manifests and provenance
+
+Verified strict manifest and adapter validation, current source and instruction digests, and structured diagnostics for malformed inputs. All 133 offline tests and 739 contract checks passed, with two optional hygiene skips in the contract suite and zero adapter calls. Approval and launch gates remain open.
