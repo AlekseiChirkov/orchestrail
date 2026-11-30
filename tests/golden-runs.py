@@ -386,6 +386,69 @@ class GoldenCaseTests(unittest.TestCase):
         self.assertRegex(result.stderr, r"test_seed_open_tests_pass_before_any_workflow_edits.* \.\.\. skipped")
 
 
+    def test_seed_context_is_ignored_in_a_symlink_preserving_copy(self) -> None:
+        tools = self.case_tools()
+        for name in WORKFLOWS:
+            with tempfile.TemporaryDirectory() as temporary:
+                project = Path(temporary) / name
+                source = self.case_file(name).parent / "project"
+                shutil.copytree(source, project, symlinks=True)
+                context_file = f"{CONTEXT}/memory/state.md"
+
+                result = tools.run_command(["git", "init", "-q"], cwd=project)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = tools.run_command(["git", "check-ignore", context_file], cwd=project)
+
+                with self.subTest(case=name, check="effective Git rule"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), context_file)
+                with self.subTest(case=name, check="regular ignore file"):
+                    ignore_file = project / ".gitignore"
+                    self.assertTrue(ignore_file.is_file() and not ignore_file.is_symlink())
+
+    def test_hidden_class_test_must_have_one_defect_mapping(self) -> None:
+        tools = self.case_tools()
+        with tempfile.TemporaryDirectory() as temporary:
+            source = self.case_file("flat").parent
+            case = Path(temporary) / source.name
+            shutil.copytree(source, case)
+            hidden = case / "hidden"
+            (hidden / "tests" / "test_extra.py").write_text(
+                "class TestExtra:\n"
+                "    def test_unmapped(self) -> None:\n"
+                "        assert 2 + 2 == 4\n",
+                encoding="utf-8",
+            )
+            mapping = hidden / "defects.json"
+            node_id = "tests/test_extra.py::TestExtra::test_unmapped"
+
+            with self.subTest(mapping="missing"):
+                with self.assertRaises(ValueError):
+                    tools.load_defects(case)
+
+            data = json.loads(mapping.read_bytes())
+            data["defects"][0]["detected_by"].append(node_id)
+            mapping.write_bytes(tools.canonical_json(data))
+
+            with self.subTest(mapping="present"):
+                try:
+                    loaded = tools.load_defects(case)
+                except ValueError as error:
+                    self.fail(f"One defect mapped to a collected class test must load: {error}")
+                self.assertIn(node_id, loaded["defects"][0]["detected_by"])
+
+    def test_stdlib_suite_check_is_run_by_an_interpreter_without_pytest(self) -> None:
+        tools = self.case_tools()
+        test_name = "test_suite_runs_other_checks_and_exits_three_without_pytest"
+        result = tools.run_command(
+            [sys.executable, "-I", "-S", __file__, "-v", f"GoldenCaseTests.{test_name}"],
+            cwd=ROOT,
+        )
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertRegex(result.stderr, rf"{test_name}.* \.\.\. ok")
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
