@@ -37,8 +37,8 @@ Each criterion must be:
 Format: "Given <condition>, <subject> <does/returns/produces> <exact result>."
 
 ## Test Plan
-Consumed by `/pae-tests` to write the failing tests before implementation begins.
-Contract: the `tdd` rule. Style: `testing-standards`.
+Consumed by `/atomic-execution-tests` to write the failing tests before implementation begins.
+Contract: the `contract-tdd` rule. Style: `testing-standards`.
 
 - **Level:** unit | integration | contract | smoke | none
   Classify with the test-level gate — evaluate unit → integration → contract → smoke → none

@@ -20,47 +20,49 @@ invoked Finalization closes the selected task with safe cleanup and archival. Pr
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 43 workflows, 14 rules, 4 principles, 13 shell and 52 Python files
+Current inventory: 42 workflows, 21 rules, 4 principles, 13 shell and 53 Python files
 under `scripts/`, with automated consistency and smoke checks.
 
 ## Components
 
-### Layer 1 — `rules/` (rule skills, 14 files)
+### Layer 1 — `rules/` (rule skills)
 The deployment engine installs these policies as skills under the mandatory `rule-`
 prefix. The `load` field declares `always` or `on-demand`. Each harness always-on file
-summarizes essential policies. Several basenames also occur in workflows. Key files:
+summarizes essential policies. Rule and workflow stems are disjoint. Key files:
 
 | File | Owns |
 |---|---|
-| `workflow-globals.md` | phase contract, never-auto-advance, mode overrides registry, `--batch` semantics, flow tiers summary, **Canonical Status Formats** (`state.md`, `## Subtask Progress` leaf/composite blocks, `## Fix-Tasks`, `plan.md` statuses) |
-| `workflow-reference.md` | file responsibilities, Description Amendment, Protected Sections Contract, multi-phase rules, `.ai/memory/state.md` entry format, **Autonomous Decision Protocol**, **Autonomous Subtask Classifier** (S1–S5, Type 2/3, tripwire), Decomposition Rules |
-| `tdd.md` | RED/GREEN/pinned/n-a/failed states, test-level gate, frozen RED set, characterization mode |
-| `git-flow.md` | preflight, stacked branch model, two-commit rule, no-attribution rule, pipeline identifiers out of the repo, safety rails with an Enforcement column (`hook: deny` / `hook: ask` / `hook: allow with restack journal` / `text only`), owner-approval protocol and never-evade rule, recorded git fields |
-| `orchestration.md` | four roles (Orchestrator, Arbiter, Implementer, Validator), shared-file discipline (one writer per shared file), class A/B escalation, Discovery batch gate |
-| `quick-flow.md` | four-condition gate, what quick skips and still mandates, mid-flight promotion |
-| `run-log.md` | log store, three `scripts/log-step.sh` calls, field vocabulary, never-block rule, canonical per-boundary capability/evidence routing and receipt-confirmed suppression; unobserved prompt boundaries remain approximate |
-| `language.md` | English in every project file |
-| `phase-*.md` (6) | per-phase Context Bootstrap (which `.ai/` files to load and in what order), Blocker Reconciliation |
+| `contract-phases.md` | phase contract, never-auto-advance, mode overrides registry, `--batch` semantics, flow tiers summary, **Canonical Status Formats** (`state.md`, `## Subtask Progress` leaf/composite blocks, `## Fix-Tasks`, `plan.md` statuses) |
+| `contract-state-files.md` | file responsibilities, Description Amendment, Protected Sections Contract, multi-phase rules and project memory entry format |
+| `protocol-autonomous-decision.md` and `protocol-subtask-classifier.md` | decision scoring, subtask classification, tripwire and decomposition rules |
+| `contract-tdd.md` | RED/GREEN/pinned/n-a/failed states, test-level gate, frozen RED set, characterization mode |
+| `contract-git-flow.md` | preflight, stacked branch model, two-commit rule, no-attribution rule, pipeline identifiers out of the repo, safety rails with an Enforcement column (`hook: deny` / `hook: ask` / `hook: allow with restack journal` / `text only`), owner-approval protocol and never-evade rule, recorded git fields |
+| `contract-orchestration.md` | four roles (Orchestrator, Arbiter, Implementer, Validator), shared-file discipline (one writer per shared file), class A/B escalation, Discovery batch gate |
+| `contract-quick-flow.md` | four-condition gate, what quick skips and still mandates, mid-flight promotion |
+| `contract-run-log.md` | log store, three `scripts/log-step.sh` calls, field vocabulary, never-block rule, canonical per-boundary capability/evidence routing and receipt-confirmed suppression; unobserved prompt boundaries remain approximate |
+| `contract-language.md` | English in every project file |
+| `bootstrap-*.md` | per-phase context and behavior load order |
+| `protocol-*-conduct.md` and `procedure-blocker-reconciliation.md` | relocated phase behavior and atomic blocker reconciliation |
 
 ### Layer 2 — `principles/` (engineering standards, 4 files)
 `code-quality.md`, `python-standards.md`, `testing-standards.md`, `infra-standards.md`.
 Domain-quality rules for Python, FastAPI and GCP, deployed as `principle-*` skills.
-`testing-standards` defines test style. `rules/tdd.md` defines the test process.
+`testing-standards` defines test style. `rules/contract-tdd.md` defines the test process.
 
-### Layer 3 — `workflows/` (slash commands, 43 files)
+### Layer 3 — `workflows/` (slash commands, 42 files)
 
 ```
-Orchestrators        phase-discovery  phase-execution  phase-validation  phase-pipeline
-Post-integration     phase-finalize (separate invocation, no public children)
-Atomic orchestrators phase-atomic-execution  phase-atomic-validation  phase-composite-validation
-Discovery children   pd-analyze → pd-decompose → (pd-select-model) → pd-design → pd-finalize → pd-archive
-Execution children   pe-execute → pe-finalize
-Atomic children      pae-tests → pae-implement → pae-finalize ; pav-check → pav-propose → pav-close
-Validation children  pv-contract → pv-review → pv-issues → pv-create-fixes (→ pv-classify-fixes) → pv-execute-fixes → pv-finalize
+Orchestrators        discovery  execution  validation  pipeline
+Post-integration     finalization (separate invocation, no public children)
+Atomic orchestrators atomic-execution  atomic-validation  composite-validation
+Discovery children   discovery-analyze → discovery-decompose → (discovery-select-model) → discovery-design → discovery-finalize → discovery-archive
+Execution children   execution-execute → execution-finalize
+Atomic children      atomic-execution-tests → atomic-execution-implement → atomic-execution-finalize ; atomic-validation-check → atomic-validation-propose → atomic-validation-close
+Validation children  validation-contract → validation-review → validation-issues → validation-create-fixes (→ validation-classify-fixes) → validation-execute-fixes → validation-finalize
 Orchestrated mode    spec-run, restack
 Entry points         spec-draft, bugfix, onboard-legacy-project, adr-new, spec-sync
 Utilities            context-pack, compress-state, retro, suggest-commit-message, suggest-pr-description, suggest-commit-pr
-Reference            PIPELINE.md (not executable)
+Reference            docs/PIPELINE.md (documentation)
 ```
 
 Every executable workflow declares a front-matter `description:`, `phase:` and `step:`
@@ -76,19 +78,21 @@ root), `AGENTS.md` (Codex, per project), `subtask-description.md` and `spec.md`
 
 ### Harness adapters
 
+Each model harness declares its targets in `harness/<name>/deploy.env`.
 `harness/claude/always-on.md` supplies `~/.claude/CLAUDE.md` and
-`harness/codex/always-on.md` supplies `~/.codex/AGENTS.md`. Each adapter declares
-its global paths in `deploy.env` and includes ordered canonical records in
-`capabilities.md`. Hook support describes the shipped implementation, with current
-installation and checkpoint coverage verified separately. The sync command manages both
-deployed global instruction files. Edits to deployed files surface as ownership conflicts.
+`harness/codex/always-on.md` supplies `~/.codex/AGENTS.md`. Sync appends each adapter's
+`capabilities.md` declaration and its current hook installation result exactly once.
+Workflows read the declared capability records and verify actual tool access and permission
+at dispatch. Hook support, current installation and checkpoint coverage are separate facts.
+Sync manages both deployed global instruction files and reports an ownership conflict when
+their current bytes differ from the recorded digest.
 
 ### Layer 5 — scripts
 | Script | Role |
 |---|---|
 | `scripts/validate-contracts.sh` | Consistency and smoke checks across layers 1–3, including bidirectional canonical JSON-table/runtime contract comparison (`--run-log-contract-only`); includes an optional tracked-file public-hygiene scanner using local patterns (`--hygiene-only`, `--root`, `--denylist`); run by `scripts/sync.sh`; any failure blocks deploy |
-| `scripts/validate-task.sh` | applies the same contracts to one task directory's artifacts; run by `/pd-finalize` and `/pe-finalize` |
-| `scripts/lint-instructions.py` | Standalone checker for instruction metadata, capability records, executable references and retired names. It validates the name map and its usage table. The frozen validator oracle pins the map digest for path-only changes. |
+| `scripts/validate-task.sh` | applies the same contracts to one task directory's artifacts; run by `/discovery-finalize` and `/execution-finalize` |
+| `scripts/lint-instructions.py` | Standalone checker for instruction metadata, capability records, executable references and retired names. It validates canonical rule kinds and casefolded installed names, checks bootstrap headings and audited size exceptions, and checks `docs/name-map.json` against its usage table and declared harness reservations. It checks the canonical phase rule and shared capability extensions across declared harnesses. The frozen validator oracle pins the map digest for path-only changes. |
 | `scripts/sync.sh` | Runs contract and finalization preflight, installs hooks, reports retired files, and delegates deployment. `--stage <directory>` renders the declared harness outputs in an isolated destination. |
 | `scripts/deploy-skills.py` | Plans and applies deployment under a lock. It validates targets and ownership, persists a recovery journal before atomic writes, advances the harness manifests, and refreshes registered project links. It defers global changes while a registered consumer is active, records working-tree HEAD, and reports former skill directories. |
 | `scripts/report-legacy-artifacts.sh` | Reports legacy global and project objects with shell-quoted paths. It uses a non-dereferencing metadata check. |
@@ -106,10 +110,13 @@ deployed global instruction files. Edits to deployed files surface as ownership 
 
 `harness/claude/hooks.json` contains the portable native hook fragment: the git-rails `PreToolUse` group for `Bash` (`onFailure: block`) and the Stop/SubagentStop logging groups (`onFailure: continue`). `harness/claude/permissions.json` is the deny-only permission fragment `{"permissions":{"deny":[…]}}`: five exact rules for blanket staging and commit-all, defence in depth beside the hook, each with a positive and a negative fixture under the recorded match semantics. Claude and Codex capability declarations under `harness/` distinguish mechanism support, current installation status and demonstrated checkpoint coverage. Sync rebuilds the existing global instruction bodies and appends each capability block and installation result once; installation unavailability does not interrupt the other deployment targets or consumer refresh. The Claude capability record also carries a verified `git-rails` section (PreToolUse/Bash exit and JSON protocol, the anchored `git-rails ask-capable modes:` allowlist, permission-rule match semantics, the blocking failure option, limitations and residual risks X1–X10); the Codex record declares `git-rails: none (textual rules only)`. Contract checks in `scripts/validate-contracts.sh` pin each field.
 
-Project setup is the sole writer of the XDG configuration project registry. It atomically
-registers canonical roots under a dedicated lock. Both deployment and the hook adapter read
-the registry. Deployment refreshes owned links in eligible roots and preserves existing
-knowledge tracking. Each manifest lives at `<config>/orchestrail/deploy/<harness>.json`.
+Project setup is the sole writer of the physical-root registry at
+`${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`. It atomically registers canonical
+roots under a dedicated lock. Deployment and the hook adapter read the registry. The
+deployment pass uses the registry to refresh owned skill links in eligible projects and
+preserves repository-owned knowledge tracking. Each manifest lives at
+`<config>/orchestrail/deploy/<harness>.json` and records ownership by digest. The deployment
+lock and recovery journal protect planning and application across all adapters.
 
 ### Executable acceptance checks
 
@@ -157,9 +164,9 @@ scripts/setup-new-project.sh (per project) ──▶ CLAUDE.md, AGENTS.md, .ai/ 
         │
         ▼
 spec in .ai/specs/NN-slug.md
-  ──▶ /phase-discovery  ──▶ .ai/tasks/todo/task-NN-slug/{state.md, plan.md, T-XX/description.md}
-  ──▶ /phase-execution  ──▶ per T-XX: pae-tests (RED) → pae-implement (GREEN) → pae-finalize → pav-*
-  ──▶ /phase-validation ──▶ contract → review → issues → fix-tasks → finalize → ADR, progress.md, spec-sync
+  ──▶ /discovery  ──▶ .ai/tasks/todo/task-NN-slug/{state.md, plan.md, T-XX/description.md}
+  ──▶ /execution  ──▶ per T-XX: atomic-execution-tests (RED) → atomic-execution-implement (GREEN) → atomic-execution-finalize → atomic-validation-*
+  ──▶ /validation ──▶ contract → review → issues → fix-tasks → finalize → ADR, progress.md, spec-sync
   (or /spec-run: same, plus Arbiter, stacked branches, test:/feat: commits, draft→ready PRs;
    with --repo flags, one stack per declared repository under a non-git shared root)
         │
@@ -169,24 +176,23 @@ scripts/log-step.sh ──▶ logs/runs/*.jsonl ──▶ read-only lint ──�
 
 ## Contract surface (what must stay consistent across files)
 
-- **Canonical Status Formats** (`workflow-globals`) — every reader/writer of `state.md`
+- **Canonical Status Formats** (`contract-phases`) — every reader/writer of `state.md`
   and `plan.md`; readers key on field names, never on position; missing `atomic-tests:`
   is read as `not-started`.
-- **Protected Sections Contract** (`workflow-reference`) — what `/compress-state` may never
+- **Protected Sections Contract** (`contract-state-files`) — what `/compress-state` may never
   remove (`notes:`, `target_files:`, git fields, `tdd:` lines, composite blocks,
   `## Improvement Proposals`, `### Fix Classification`).
 - **Cross-reference syntax** — `<file> → ## <Section>`; offline instruction checks
   validate canonical workflow/rule section targets, alongside the existing contract checks.
-- **Mode overrides registry** (`workflow-globals → Workflow-declared mode overrides`) —
-  the only place a workflow may declare autonomy; `phase-pipeline → ## Pipeline
-  Overrides` is the detail.
+- **Mode overrides registry** (`contract-phases → ## Context Pack`) —
+  the only place a workflow may declare autonomy; `/pipeline → ## Pipeline Overrides` is the detail.
 - **`--batch`** — proposal callers record, prompt for nothing, apply nothing.
-  `/pae-tests --batch` only suppresses duplicate digest display; it grants no authority.
+  `/atomic-execution-tests --batch` only suppresses duplicate digest display; it grants no authority.
 - **Rule-name resolution** — Claude Code and Codex install rules as `rule-<name>` skills.
 - **Active-run metadata** — a fixed format header and escaped values preserve multiline caller text without interpreting it as records; ordinary legacy metadata remains readable. JSONL events retain their existing schema.
-- **Repository set** (`workflow-globals`, `git-flow → ## Multi-repository runs`) — task
+- **Repository set** (`contract-phases`, `contract-git-flow → ## Multi-repository runs`) — task
   `## Repositories` lines and the leaf `repo:` field; read by `/spec-run`, `/restack`,
-  `/pd-decompose`, `/pv-classify-fixes` and `scripts/repo-set.py`; absent means single-repository.
+  `/discovery-decompose`, `/validation-classify-fixes` and `scripts/repo-set.py`; absent means single-repository.
 - **Run-log vocabulary** — the helper enforces event-specific enums, bounded counts, exact legacy aliases, and safe run identifiers through one runtime contract exposed by `contract`; rejected arguments leave accepted event state unchanged.
 
 ## External Dependencies
@@ -262,7 +268,7 @@ without separate current-day matching execution evidence.
 Focused offline gates are --model-catalog-only, --model-selection-only and --model-plan-only;
 the same suites are included in default validation. All three helpers have passed focused
 acceptance and independent review. Workflow integration has passed fresh independent revalidation.
-The canonical model-column and resolution contract is owned by workflow-reference. The selector
+The canonical model-column and resolution contract is owned by contract-state-files. The selector
 uses cached lookup, explicit research/atomic refresh and session-preserving unavailable behavior;
 all execution and discovery readers reference the same additive contract. Installed skills resolve
 the guide from the same configured or already-verified source root as the helper, never CWD.
@@ -353,8 +359,8 @@ kills or pauses the tool; any other value is ignored. A state file changed at th
 is exit 4 `state-file-changed` with the tool's temporary file removed. The suite `tests/state-tool.py` is registered
 through the focused `--state-tool-only` validator mode and the default-run check
 `test_state_tool_acceptance`, via one exact, named extension of the frozen validator
-inventory. `state_receipts:` is defined on one anchored line in `rules/workflow-globals.md`
-(blocks without it stay valid) and protected in `rules/workflow-reference.md`;
+inventory. `state_receipts:` is defined on one anchored line in `rules/contract-phases.md`
+(blocks without it stay valid) and protected in `rules/contract-state-files.md`;
 `scripts/validate-task.sh` checks every receipts line, and the contract validator checks the
 definition, the protected entry, and that the tool's vocabulary constants equal the
 anchored lines.
@@ -381,8 +387,7 @@ without `repo:`). Discovery records the set in task `## Repositories`; leaf bloc
 `repo:`. No branch or pull request is based on another repository's branch; cross-repository
 dependencies are recorded in the plan, the state and pull request bodies. `/restack` takes
 `--repo`. Atomic workers whose repository has no local `.ai/` fall back to the umbrella
-runbook and run its commands from the umbrella root (`phase-atomic-execution → ## Context
-Bootstrap`). Acceptance: `python3 scripts/check-repo-set.py` (38 tests).
+runbook and run its commands from the umbrella root (`bootstrap-atomic-execution → ## Context Bootstrap`). Acceptance: `python3 scripts/check-repo-set.py` (38 tests).
 
 ## Post-merge task closure mechanics
 
@@ -397,5 +402,8 @@ without creating locks, assessing lifecycle actions, or issuing cleanup authoriz
 ## Harness migration status
 
 Phase 1 integrated at `c7e986fbd79b01868efb8adc54dd1ba6ff379204`. It delivered the deployment engine,
-standalone instruction checker and pinned inventory relocation checks. Phase 2 owns
-the naming migration, read-only finalization journal relocation and whole-spec verification.
+standalone instruction checker and pinned inventory relocation checks. The Phase 2 source
+uses the canonical rule names and workflow commands and supports verified read-only
+finalization journal relocation. [ADR-0029](../adr/0029-task-011-instruction-contract-migration.md)
+records the naming, deployment-target and inventory decisions. Whole-spec verification,
+owner integration and live deployment each require their own evidence.

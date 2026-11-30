@@ -9,11 +9,12 @@ still apply to the shell scripts.
 ## Principles
 
 ### P1 — The repository is the only source of truth
-Edits happen here and nowhere else. Deployed copies (`~/.claude/skills`, `~/.codex/skills`,
-`~/.codeium/windsurf/global_*`, project `.windsurf/rules/`) are disposable and overwritten
-by `scripts/sync.sh`. A fix applied to a deployed copy is lost; a fix applied here reaches every
-harness and every project.
-*Rationale:* three harnesses, N projects, one author — divergence is the default failure.
+Edit the source checkout. `scripts/sync.sh` updates the harness outputs declared in
+`harness/<name>/deploy.env` and refreshes links in registered projects. Ownership records
+protect foreign files and make edits to managed always-on instructions a conflict.
+Changes to shared global outputs defer while an active project depends on them unless
+the operator supplies `--force`.
+*Rationale:* the two harnesses and their registered projects use one versioned source.
 
 ### P2 — State lives on disk, not in the conversation
 Every phase reads `state.md` before acting and writes it before finishing. A workflow must
@@ -23,7 +24,7 @@ counts; only what is written counts.
 
 ### P3 — Canonical formats are contracts, and contracts are additive
 Status vocabularies, block layouts, section names, and cross-reference syntax are defined
-once (`workflow-globals`, `workflow-reference`) and consumed everywhere. A change is made
+once (`contract-phases`, `contract-state-files`) and consumed everywhere. A change is made
 by extension with a backward-compatibility rule for readers (e.g. a missing
 `atomic-tests:` reads as `not-started`), never by renaming. Parsers key on field names,
 never on position.
@@ -38,7 +39,7 @@ the resume point for every later step.
 
 ### P5 — Every stop is declared
 A workflow stops only at a named `**stop**` with a reported reason, at a `## Guard`, or at
-a condition listed in `workflow-globals → Workflow-declared mode overrides`. An autonomous
+a condition listed in `contract-phases → ## Context Pack`. An autonomous
 mode licenses *unblocked* decisions, never *unrecorded* ones. There is no silent decision
 and no undeclared stop.
 *Rationale:* an operator must be able to predict where a run will wait.
@@ -46,14 +47,14 @@ and no undeclared stop.
 ### P6 — Rules govern, workflows execute, reference explains
 A `rules/` file states a contract in the fewest words that make it unambiguous. A
 `workflows/` file is an executable sequence that cites rules by `file → ## Section`. Rationale,
-worked examples, and incident history belong in `workflow-reference` or in the rule's own
+worked examples, and incident history belong in `contract-state-files` or in the rule's own
 "why" paragraph — never spread across workflows. A statement that exists in two places is
 a defect (see the 2026-07 audit: ten dangling references).
 *Rationale:* the always-on context budget is finite; duplication drifts.
 
 ### P7 — Test-first is not suspended by any mode
-`/pae-tests` precedes `/pae-implement` on every leaf; the quick tier runs the same cycle
-inline; `/phase-pipeline` and `/spec-run` do not override it; `none` needs a written
+`/atomic-execution-tests` precedes `/atomic-execution-implement` on every leaf; the quick tier runs the same cycle
+inline; `/pipeline` and `/spec-run` do not override it; `none` needs a written
 justification. This repository applies it to itself at the `smoke` level via
 `scripts/validate-contracts.sh`.
 *Rationale:* tests written after the code describe the code, not the requirement.
@@ -82,10 +83,9 @@ roadmap (`specs/`) is ordered by it.
 non-vocabulary statuses); the interpreter of these rules is probabilistic.
 
 ### P11 — Environment parity is stated, not assumed
-Where a harness cannot execute a mechanism (sub-agents on Windsurf, always-on rules on
-Claude Code), the documentation says so and the rule provides the closest substitute
-(`rule-*` skills, `harness/<name>/always-on.md` essentials). A capability that only works in one
-harness is labelled with that harness.
+Each harness records capability states and their evidence in `harness/<name>/capabilities.md`.
+Check the current session's tools and permissions before dispatch. The workflow follows
+the stated fallback or stops at its guard when a required capability is unavailable.
 *Rationale:* an undocumented gap is a workflow that silently does something else.
 
 ### P12 — The system measures itself

@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Check the instruction lint command with isolated source trees."""
 
+from collections import Counter
+from functools import cache
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,10 +27,44 @@ CAPABILITY_KEYS = (
     "worktrees",
     "git",
 )
+RECEIPT_HISTORY_FRAME = (
+    "The following historical verification record preserves its original citation.\n"
+    "The current policy is `contract-git-flow → ## Finalization Git ownership`.\n\n"
+)
 ALWAYS_ON_RELOCATIONS = (
     ("rules/global-claude.md", "harness/claude/always-on.md"),
     ("templates/codex-global-AGENTS.md", "harness/codex/always-on.md"),
 )
+PHASE_CONTRACT = "rules/contract-phases.md"
+RESOLUTION_LINE = "A reference to rule `<name>` resolves to skill `rule-<name>` on every supported harness."
+BOOTSTRAP_HEADER = "| Phase | Skill | Loaded by |"
+BOOTSTRAP_ROWS = (
+    "| Discovery | `rule-bootstrap-discovery` | `/discovery`, `/discovery-analyze` |",
+    "| Execution | `rule-bootstrap-execution` | `/execution`, `/execution-execute` |",
+    "| Validation | `rule-bootstrap-validation` | `/validation`, `/validation-contract`, `/validation-review` |",
+    "| Finalization | `rule-bootstrap-finalization` | `/finalization` |",
+    "| Atomic Execution | `rule-bootstrap-atomic-execution` | `/atomic-execution`, "
+    "`/atomic-execution-tests`, `/atomic-execution-implement` |",
+    "| Atomic Validation | `rule-bootstrap-atomic-validation` | `/atomic-validation`, `/atomic-validation-check` |",
+)
+BEHAVIOUR_HEADER = "| Behaviour | Workflow | Requires | Without it |"
+BEHAVIOUR_ROWS = (
+    "| Orchestrated run with Implementer, Validator and Arbiter workers | `spec-run` | "
+    "`sub-agents`, `agent-messaging`, `git` | Stop before Step 0; use `/pipeline <task-directory>` |",
+    "| Parallel children | `spec-run` | `worktrees`, `concurrent-sub-agents` | "
+    "Sequential path with a reason until parallel support is established |",
+    "| Devil's Advocate critic | `spec-draft` | `sub-agents`, `agent-messaging` | Inline review, `critic: inline` |",
+    "| Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | "
+    "Run inline when no explicit switch is required, otherwise stop |",
+    "| Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `pipeline`, "
+    "`spec-run`, `retro` | `hooks` | Prompt logging with `note: approximate` |",
+)
+MISSING_PHASE_CONTRACT_FINDINGS = (
+    f"resolution-rule-missing {PHASE_CONTRACT}:0 Expected one canonical rule-reference line.",
+    f"bootstrap-table-invalid {PHASE_CONTRACT}:0 Expected one row for each phase and its bootstrap skill.",
+    f"capability-behaviour-table-invalid {PHASE_CONTRACT}:0 Expected the capability behaviour table.",
+)
+MISSING_PHASE_CONTRACT_OUTPUT = "\n".join(MISSING_PHASE_CONTRACT_FINDINGS) + "\n"
 
 
 def workflow(step: str, phase: str = "discovery", name: str = "demo") -> str:
@@ -38,6 +76,11 @@ def workflow(step: str, phase: str = "discovery", name: str = "demo") -> str:
 
 def words(count: int) -> str:
     return " ".join(["word"] * count)
+
+
+def sized_bootstrap(count: int) -> str:
+    template = RULE + "\n# Bootstrap\n\n## Context Bootstrap\n\n```text\n{}\n```\n\n## Phase Behaviors\n"
+    return template.format(words(count - len(template.format("").split())))
 
 
 def capability_record(name: str, state: str) -> str:
@@ -94,6 +137,13 @@ class InstructionMetadataTests(unittest.TestCase):
             any(line.startswith(f"{code} {relative}:") for line in result.stdout.splitlines()),
             f"Expected {code} for {relative}. Output:\n{result.stdout}{result.stderr}",
         )
+
+    def findings_for_minimal_fixture(self, result: subprocess.CompletedProcess[str]) -> list[str]:
+        findings = result.stdout.splitlines()
+        for expected in MISSING_PHASE_CONTRACT_FINDINGS:
+            self.assertEqual(findings.count(expected), 1, result.stdout)
+            findings.remove(expected)
+        return findings
 
     def test_accepts_valid_rule_and_workflow_metadata(self) -> None:
         self.write("rules/contract-demo.md", RULE)
@@ -158,6 +208,294 @@ class InstructionMetadataTests(unittest.TestCase):
         self.write(f"{directory}/capabilities.md", capabilities + "\n")
         self.write(f"{directory}/always-on.md", body)
 
+    def write_phase_contract_fixture(self) -> str:
+        bootstrap_phases = ("discovery", "execution", "validation", "finalization", "atomic-execution", "atomic-validation")
+        for phase in bootstrap_phases:
+            self.write(f"rules/bootstrap-{phase}.md", sized_bootstrap(30))
+            self.write(f"workflows/{phase}.md", workflow('"-"', phase, phase))
+        for name, phase in (
+            ("discovery-analyze", "discovery"), ("execution-execute", "execution"),
+            ("validation-contract", "validation"), ("validation-review", "validation"),
+            ("atomic-execution-tests", "atomic-execution"), ("atomic-execution-implement", "atomic-execution"),
+            ("atomic-validation-check", "atomic-validation"), ("pipeline", "orchestrated"),
+            ("spec-run", "orchestrated"), ("spec-draft", "entry"), ("retro", "utility"),
+        ):
+            self.write(f"workflows/{name}.md", workflow('"-"', phase, name))
+        for name, hooks in (("fixture-first", "yes"), ("fixture-second", "no")):
+            self.write_adapter(name, "Fixture instructions", capability_declaration(name, hooks))
+
+        contract = "\n".join((
+            RULE, "# Phase contracts", "", "## Rule references", "", RESOLUTION_LINE, "",
+            "## Context Bootstrap", "", BOOTSTRAP_HEADER, "| --- | --- | --- |", *BOOTSTRAP_ROWS, "",
+            "## Capabilities", "",
+            "Read the always-on records. No, unknown and absent capabilities are unavailable.",
+            "A yes still requires tool access and permission. Supply new evidence when a record changes.", "",
+            BEHAVIOUR_HEADER, "| --- | --- | --- | --- |", *BEHAVIOUR_ROWS, "",
+        ))
+        self.write(PHASE_CONTRACT, contract)
+        return contract
+
+    def test_rule_resolution_requires_one_canonical_anchor_in_the_scan_set(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        self.write("docs/audits/historical-example.md", RESOLUTION_LINE + "\n")
+        self.write("README.md", "# Guide\n")
+
+        with self.subTest(anchor="canonical, with a historical copy"):
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        mutations = {
+            "missing": contract.replace(RESOLUTION_LINE, ""),
+            "embedded in prose": contract.replace(RESOLUTION_LINE, f"As a reminder, {RESOLUTION_LINE}"),
+            "outside the section": contract.replace(RESOLUTION_LINE, "") + f"\n## History\n\n{RESOLUTION_LINE}\n",
+            "fenced": contract.replace(RESOLUTION_LINE, f"```text\n{RESOLUTION_LINE}\n```"),
+            "repeated in the section": contract.replace(RESOLUTION_LINE, f"{RESOLUTION_LINE}\n\n{RESOLUTION_LINE}"),
+        }
+        for label, mutation in mutations.items():
+            with self.subTest(anchor=label):
+                self.write(PHASE_CONTRACT, mutation)
+                self.assert_finding(self.run_checker(), "resolution-rule-missing", PHASE_CONTRACT)
+
+        self.write(PHASE_CONTRACT, contract)
+        for label, extra in {
+            "second active copy": RESOLUTION_LINE,
+            "obsolete wording": "The rule uses a bare basename.",
+            "obsolete column": "| Phase | Rules file (on disk) |\n| --- | --- |\n| Discovery | Bootstrap |",
+        }.items():
+            with self.subTest(anchor=label):
+                self.write("README.md", f"# Guide\n\n{extra}\n")
+                result = self.run_checker()
+                self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+                self.assertTrue(
+                    any(line.startswith("resolution-rule-missing ") for line in result.stdout.splitlines()),
+                    result.stdout,
+                )
+
+    def test_phase_contract_requires_the_canonical_source(self) -> None:
+        self.write_phase_contract_fixture()
+        (self.root / PHASE_CONTRACT).rename(self.root / "rules/workflow-globals.md")
+
+        result = self.run_checker()
+
+        for code in ("resolution-rule-missing", "bootstrap-table-invalid", "capability-behaviour-table-invalid"):
+            with self.subTest(diagnostic=code):
+                self.assert_finding(result, code, PHASE_CONTRACT)
+
+    def test_bootstrap_table_requires_exact_phases_and_existing_skills(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        first_bootstrap = BOOTSTRAP_ROWS[0]
+        with self.subTest(table="six canonical rows"):
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        mutations = {
+            "wrong header": contract.replace(BOOTSTRAP_HEADER, "| Phase | Skill name | Loaded by |"),
+            "missing row": contract.replace(first_bootstrap + "\n", ""),
+            "seventh row": contract.replace(BOOTSTRAP_ROWS[-1], f"{BOOTSTRAP_ROWS[-1]}\n{first_bootstrap}"),
+            "duplicate phase": contract.replace("| Execution |", "| Discovery |"),
+            "skill for another phase": contract.replace("`rule-bootstrap-discovery`", "`rule-bootstrap-execution`"),
+            "legacy skill": contract.replace("`rule-bootstrap-discovery`", "`rule-phase-discovery`"),
+            "extra cell": contract.replace(first_bootstrap, first_bootstrap + " Additional |"),
+            "wrong section": contract.replace("## Context Bootstrap", "## Example Bootstrap"),
+        }
+        for label, mutation in mutations.items():
+            with self.subTest(table=label):
+                self.write(PHASE_CONTRACT, mutation)
+                self.assert_finding(self.run_checker(), "bootstrap-table-invalid", PHASE_CONTRACT)
+
+        self.write(PHASE_CONTRACT, contract)
+        (self.root / "rules/bootstrap-discovery.md").unlink()
+        with self.subTest(table="referenced rule is missing"):
+            self.assert_finding(self.run_checker(), "bootstrap-table-invalid", PHASE_CONTRACT)
+
+    def test_capability_behaviour_table_requires_behaviours_workflows_and_fallbacks(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        with self.subTest(table="five canonical behaviours"):
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        mutations = {
+            "wrong header": contract.replace(BEHAVIOUR_HEADER, "| Behavior | Workflow | Requires | Without it |"),
+            "missing behaviour": contract.replace(BEHAVIOUR_ROWS[1] + "\n", ""),
+            "changed behaviour label": contract.replace("| Parallel children |", "| Parallel work |"),
+            "duplicate behaviour": contract.replace(BEHAVIOUR_ROWS[1], f"{BEHAVIOUR_ROWS[1]}\n{BEHAVIOUR_ROWS[1]}"),
+            "wrong capability key": contract.replace("`sub-agents`", "`subagents`", 1),
+            "wrong canonical capability": contract.replace("| `hooks` |", "| `git` |"),
+            "unknown workflow": contract.replace("`retro`", "`missing-command`"),
+            "path instead of workflow name": contract.replace("`retro`", "`workflows/retro.md`"),
+            "missing fallback": contract.replace("Inline review, `critic: inline`", ""),
+            "wrong section": contract.replace("## Capabilities", "## Capability Examples"),
+        }
+        for label, mutation in mutations.items():
+            with self.subTest(table=label):
+                self.write(PHASE_CONTRACT, mutation)
+                self.assert_finding(self.run_checker(), "capability-behaviour-table-invalid", PHASE_CONTRACT)
+
+        self.write(PHASE_CONTRACT, contract)
+        (self.root / "workflows/retro.md").unlink()
+        self.write("workflows/archive.md", workflow('"-"', "utility", "archive"))
+        (self.root / "workflows/retro.md").symlink_to("archive.md")
+        with self.subTest(table="named workflow is a symlink"):
+            self.assert_finding(self.run_checker(), "capability-behaviour-table-invalid", PHASE_CONTRACT)
+
+    def test_capability_behaviour_extension_requires_a_record_in_every_harness(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        extension = "| Set worker effort | `spec-run` | `sub-agent-effort` | Use the default effort |\n"
+        self.write(PHASE_CONTRACT, contract + extension)
+        declarations = {
+            "fixture-first": capability_declaration("fixture-first", "yes"),
+            "fixture-second": capability_declaration("fixture-second", "no"),
+        }
+        for name, declaration in declarations.items():
+            record = capability_record("sub-agent-effort", "unknown" if name == "fixture-first" else "yes")
+            self.write(f"harness/{name}/capabilities.md", f"{declaration}\n\n{record}\n")
+
+        with self.subTest(extension="declared by both adapters, including an unknown state"):
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        with self.subTest(extension="misspelled"):
+            self.write(PHASE_CONTRACT, contract + extension.replace("sub-agent-effort", "subagent-effort"))
+            self.assert_finding(self.run_checker(), "capability-behaviour-table-invalid", PHASE_CONTRACT)
+
+        self.write(PHASE_CONTRACT, contract + extension)
+        second = declarations["fixture-second"]
+        with self.subTest(extension="absent from the second adapter"):
+            self.write("harness/fixture-second/capabilities.md", second + "\n")
+            self.assert_finding(self.run_checker(), "capability-behaviour-table-invalid", PHASE_CONTRACT)
+
+        with self.subTest(extension="named outside the record section"):
+            record = capability_record("sub-agent-effort", "yes")
+            self.write("harness/fixture-second/capabilities.md", f"{second}\n\n## Example\n\n{record}\n")
+            self.assert_finding(self.run_checker(), "capability-behaviour-table-invalid", PHASE_CONTRACT)
+
+    def test_bootstrap_table_counts_rows_without_outer_pipes(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        last = BOOTSTRAP_ROWS[-1]
+
+        with self.subTest(table="six rows with mixed pipe styles"):
+            self.write(PHASE_CONTRACT, contract.replace(last, last.strip("| ")))
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        with self.subTest(table="seventh row without outer pipes"):
+            extra = BOOTSTRAP_ROWS[0].strip("| ")
+            self.write(PHASE_CONTRACT, contract.replace(last, f"{last}\n{extra}"))
+            self.assert_finding(self.run_checker(), "bootstrap-table-invalid", PHASE_CONTRACT)
+
+    def test_capability_table_validates_rows_without_outer_pipes(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        last = BEHAVIOUR_ROWS[-1]
+
+        with self.subTest(table="five rows with mixed pipe styles"):
+            self.write(PHASE_CONTRACT, contract.replace(last, last.strip("| ")))
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        for label, row in (
+            ("undeclared extension", "Set worker effort | `spec-run` | `sub-agent-effort` | Use default effort"),
+            ("uninstalled workflow", "Send a message | `missing-command` | `agent-messaging` | Run inline"),
+        ):
+            with self.subTest(table=label):
+                self.write(PHASE_CONTRACT, contract + row + "\n")
+                self.assert_finding(self.run_checker(), "capability-behaviour-table-invalid", PHASE_CONTRACT)
+
+    def test_rule_reference_rejects_obsolete_markdown_column_variants(self) -> None:
+        self.write_phase_contract_fixture()
+
+        for label, table in (
+            ("no outer pipes", "Phase | Rules file\n--- | ---\nDiscovery | Bootstrap"),
+            ("code span", "| Phase | `Rules file` |\n| --- | --- |\n| Discovery | Bootstrap |"),
+        ):
+            with self.subTest(header=label):
+                self.write("README.md", f"# Guide\n\n{table}\n")
+                self.assert_finding(self.run_checker(), "resolution-rule-missing", "README.md")
+
+    def test_phase_contract_uses_visible_markdown_content(self) -> None:
+        contract = self.write_phase_contract_fixture()
+
+        with self.subTest(markdown="comment-only anchor"):
+            self.write(PHASE_CONTRACT, contract.replace(RESOLUTION_LINE, f"<!--\n{RESOLUTION_LINE}\n-->"))
+            self.assert_finding(self.run_checker(), "resolution-rule-missing", PHASE_CONTRACT)
+
+        with self.subTest(markdown="comment-only phase sections"):
+            self.write(PHASE_CONTRACT, RULE + f"\n<!--\n{contract.removeprefix(RULE)}-->\n")
+            result = self.run_checker()
+            for code in ("resolution-rule-missing", "bootstrap-table-invalid", "capability-behaviour-table-invalid"):
+                with self.subTest(diagnostic=code):
+                    self.assert_finding(result, code, PHASE_CONTRACT)
+
+        with self.subTest(markdown="commented heading beside the live table"):
+            self.write(PHASE_CONTRACT, contract.replace("## Capabilities", "<!--\n## Capabilities\n-->\n\n## Capabilities"))
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        with self.subTest(markdown="comment opener inside a fenced example"):
+            self.write(PHASE_CONTRACT, contract.replace("## Capabilities", "```text\n<!--\n```\n\n## Capabilities"))
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+    def test_phase_tables_continue_after_a_pipe_less_body_row(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        last = BOOTSTRAP_ROWS[-1]
+        trailing_bootstrap = BOOTSTRAP_ROWS[0]
+
+        with self.subTest(table="bootstrap"):
+            self.write(PHASE_CONTRACT, contract.replace(last, f"{last}\nSingle cell\n{trailing_bootstrap}"))
+            self.assert_finding(self.run_checker(), "bootstrap-table-invalid", PHASE_CONTRACT)
+
+        invalid_behaviour = "Send a message | `missing-command` | `agent-messaging` | Run inline"
+        with self.subTest(table="capabilities"):
+            self.write(PHASE_CONTRACT, contract + f"Single cell\n{invalid_behaviour}\n")
+            result = self.run_checker()
+            self.assert_finding(result, "capability-behaviour-table-invalid", PHASE_CONTRACT)
+            self.assertIn("Invalid capability behaviour row: Send a message.", result.stdout)
+
+        for label, boundary in (
+            ("heading", "### Appendix"), ("blank line", ""), ("blockquote", "> Appendix | Project notes"),
+        ):
+            with self.subTest(boundary=label):
+                self.write(PHASE_CONTRACT, contract + f"{boundary}\n{invalid_behaviour}\n")
+                result = self.run_checker()
+                self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+    def test_phase_table_delimiter_accepts_single_dashes(self) -> None:
+        contract = self.write_phase_contract_fixture()
+
+        with self.subTest(delimiter="canonical tables with single dashes and alignment"):
+            compact = contract.replace("| --- | --- | --- |", "| - | :-: | -: |")
+            self.write(PHASE_CONTRACT, compact.replace("| - | :-: | -: | --- |", "| - | :-: | -: | :- |"))
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+
+        with self.subTest(delimiter="obsolete header with single dashes"):
+            self.write(PHASE_CONTRACT, contract)
+            self.write("README.md", "# Guide\n\nPhase | Rules file\n- | :-:\nDiscovery | Bootstrap\n")
+            self.assert_finding(self.run_checker(), "resolution-rule-missing", "README.md")
+
+        for label, obsolete in (("bold", "**Rules file** (old)"), ("italic", "_Rules file_")):
+            with self.subTest(delimiter="ordinary", header=label):
+                self.write("README.md", f"# Guide\n\n| Phase | {obsolete} |\n| --- | --- |\n| Discovery | Bootstrap |\n")
+                self.assert_finding(self.run_checker(), "resolution-rule-missing", "README.md")
+
+    def test_phase_table_headers_remain_exact_after_filtering_comments(self) -> None:
+        contract = self.write_phase_contract_fixture()
+
+        for header, code in (
+            (BOOTSTRAP_HEADER, "bootstrap-table-invalid"),
+            (BEHAVIOUR_HEADER, "capability-behaviour-table-invalid"),
+        ):
+            with self.subTest(header=header):
+                self.write(PHASE_CONTRACT, contract.replace(header, header + "<!-- header note -->"))
+                self.assert_finding(self.run_checker(), code, PHASE_CONTRACT)
+
+    def test_visible_rule_reference_anchor_requires_exact_source_text(self) -> None:
+        contract = self.write_phase_contract_fixture()
+        synthetic_anchor = RESOLUTION_LINE.replace("resolves", "re<!-- hidden -->solves")
+        self.write(PHASE_CONTRACT, contract.replace(RESOLUTION_LINE, synthetic_anchor))
+
+        self.assert_finding(self.run_checker(), "resolution-rule-missing", PHASE_CONTRACT)
+
     def test_counts_only_the_always_on_body_at_the_size_limit(self) -> None:
         capabilities = words(1607)
         self.write_adapter("at-limit", words(1200), capabilities)
@@ -179,6 +517,208 @@ class InstructionMetadataTests(unittest.TestCase):
         self.assert_finding(result, "input-encoding", "rules/contract-invalid-utf8.md")
         self.assert_finding(result, "input-encoding", "workflows/invalid-separator.md")
 
+    def test_requires_a_canonical_rule_kind_and_subject(self) -> None:
+        invalid = ("guide", "rules-tdd", "contract", "protocol-")
+        for name in (*invalid, "contract-guide", "protocol-guide", "procedure-guide"):
+            self.write(f"rules/{name}.md", RULE)
+        self.write("rules/bootstrap-guide.md", sized_bootstrap(30))
+
+        result = self.run_checker()
+
+        self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+        self.assertCountEqual(
+            [(line.split()[0], line.split()[1].rsplit(":", 1)[0])
+             for line in self.findings_for_minimal_fixture(result)],
+            [("kind-prefix-invalid", f"rules/{name}.md") for name in invalid],
+        )
+
+    def test_reports_equal_rule_and_workflow_stems(self) -> None:
+        self.write("rules/discovery.md", RULE)
+        self.write("workflows/discovery.md", workflow("1", name="discovery"))
+
+        result = self.run_checker()
+
+        self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+        self.assertCountEqual(
+            [line.split()[0] for line in self.findings_for_minimal_fixture(result)],
+            ["kind-prefix-invalid", "name-collision"],
+        )
+
+    def test_reports_collisions_after_adding_installed_prefixes(self) -> None:
+        self.write("rules/tdd.md", RULE)
+        self.write("workflows/rule-tdd.md", workflow("1", name="rule-tdd"))
+        self.write("principles/quality.md", "# Quality\n")
+        self.write("workflows/principle-quality.md", workflow("1", name="principle-quality"))
+
+        result = self.run_checker()
+
+        self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+        self.assertCountEqual(
+            [line.split()[0] for line in self.findings_for_minimal_fixture(result)],
+            ["kind-prefix-invalid", "installed-name-collision", "installed-name-collision"],
+        )
+        for name in ("rule-tdd", "principle-quality"):
+            with self.subTest(installed_name=name):
+                self.assertTrue(
+                    any(line.startswith("installed-name-collision ") and name in line
+                        for line in result.stdout.splitlines()),
+                    result.stdout,
+                )
+
+    def test_reports_casefolded_installed_workflow_names(self) -> None:
+        self.write("workflows/retro.md", workflow("1", name="retro"))
+        if (self.root / "workflows/Retro.md").exists():
+            self.skipTest("The temporary filesystem is case-insensitive.")
+        self.write("workflows/Retro.md", workflow("1", name="Retro"))
+
+        result = self.run_checker()
+
+        self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+        self.assertEqual([line.split()[0] for line in self.findings_for_minimal_fixture(result)],
+                         ["installed-name-collision"])
+
+    def test_requires_exact_ordered_bootstrap_headings(self) -> None:
+        context = "## Context Bootstrap\n"
+        behaviors = "## Phase Behaviors\n"
+        self.write("rules/bootstrap-valid.md", RULE + context + "```md\n## Fenced example\n```\n" + behaviors)
+        fixtures = {
+            "extra": context + behaviors + "## Additional Notes\n",
+            "duplicate": context + context + behaviors,
+            "missing": context,
+            "reversed": behaviors + context,
+            "renamed": "## Context Bootstrap — Notes\n" + behaviors,
+        }
+        for name, body in fixtures.items():
+            self.write(f"rules/bootstrap-{name}.md", RULE + body)
+
+        result = self.run_checker()
+
+        self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+        self.assertCountEqual(
+            [(line.split()[0], line.split()[1].rsplit(":", 1)[0])
+             for line in self.findings_for_minimal_fixture(result)],
+            [("bootstrap-sections", f"rules/bootstrap-{name}.md") for name in fixtures],
+        )
+
+    def test_bootstrap_word_limit_includes_front_matter_and_fenced_code(self) -> None:
+        self.write("rules/bootstrap-at-limit.md", sized_bootstrap(300))
+        self.write("rules/bootstrap-over-limit.md", sized_bootstrap(301))
+        self.write("rules/contract-long.md", RULE + words(301))
+
+        result = self.run_checker()
+
+        self.assert_finding(result, "bootstrap-size", "rules/bootstrap-over-limit.md")
+        self.assertEqual(len(self.findings_for_minimal_fixture(result)), 1, result.stdout)
+
+    def test_bootstrap_size_exception_applies_to_the_named_rule_at_the_listed_count(self) -> None:
+        for name in ("exact", "changed", "unlisted"):
+            self.write(f"rules/bootstrap-{name}.md", sized_bootstrap(316))
+        self.write(
+            "docs/audits/2024-02-29-rule-migration-map.md",
+            "## Bootstrap size exceptions\n\n| Rule | Words | Reason |\n| --- | --- | --- |\n"
+            "| `bootstrap-exact` | 316 | Context and citing line exceed 300 words |\n"
+            "| `bootstrap-changed` | 315 | Context and citing line exceed 300 words |\n",
+        )
+
+        result = self.run_checker()
+
+        self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+        self.assertCountEqual(
+            [(line.split()[0], line.split()[1].rsplit(":", 1)[0])
+             for line in self.findings_for_minimal_fixture(result)],
+            [("bootstrap-size", f"rules/bootstrap-{name}.md") for name in ("changed", "unlisted")],
+        )
+
+    def write_pipeline_command(self, name: str) -> None:
+        self.write(f"workflows/{name}.md", workflow('"-"', "orchestrated", name))
+        self.write("docs/name-map.json", json.dumps({
+            "schema_version": 1,
+            "rows": [{"kind": "workflow", "old": "phase-pipeline", "new": [name]}],
+        }))
+        self.write(
+            "docs/USAGE.md",
+            "## Renamed commands and rules\n\n| Kind | Old | New |\n| --- | --- | --- |\n"
+            f"| workflow | `phase-pipeline` | `{name}` |\n",
+        )
+
+    def test_absent_reserved_listing_is_informational(self) -> None:
+        self.write_pipeline_command("pipeline")
+        self.write_adapter("demo", "Fixture instructions", capability_declaration("demo", "no"))
+
+        result = self.run_checker()
+
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, MISSING_PHASE_CONTRACT_OUTPUT + "info reserved-names-absent demo\n", ""))
+
+    def test_reserved_command_requires_the_prefixed_workflow_and_invocation(self) -> None:
+        self.write_pipeline_command("pipeline")
+        self.write_adapter("demo", "Fixture instructions", capability_declaration("demo", "no"))
+        self.write_adapter("another", "Fixture instructions", capability_declaration("another", "no"))
+        self.write(
+            "harness/demo/reserved-names.txt",
+            "runtime: Fixture runtime 1.0\nverified: 2024-02-29\nevidence: https://example.org/skills\n\n"
+            "# Names from the fixture listing\npipeline\n",
+        )
+
+        with self.subTest(command="reserved"):
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+            findings = [line for line in self.findings_for_minimal_fixture(result) if not line.startswith("info ")]
+            self.assertEqual(len(findings), 1, result.stdout)
+            self.assertTrue(findings[0].startswith("reserved-name-collision "), result.stdout)
+            self.assertIn("orchestrail-pipeline", findings[0])
+
+        (self.root / "workflows/pipeline.md").unlink()
+        self.write_pipeline_command("orchestrail-pipeline")
+        source = "rules/contract-caller.md"
+        self.write(source, RULE + "\nInvoke `/pipeline`.\n")
+        with self.subTest(command="uninstalled"):
+            self.assert_finding(self.run_checker(), "reference-missing", source)
+
+        self.write(source, RULE + "\nInvoke `/orchestrail-pipeline`.\n")
+        with self.subTest(command="prefixed"):
+            result = self.run_checker()
+            self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+            self.assertTrue(all(line.startswith("info ") for line in self.findings_for_minimal_fixture(result)),
+                            result.stdout)
+
+    def test_workflow_symlink_does_not_resolve_as_an_installed_command(self) -> None:
+        self.write_pipeline_command("orchestrail-pipeline")
+        (self.root / "workflows/pipeline.md").symlink_to("orchestrail-pipeline.md")
+        caller = "workflows/caller.md"
+        self.write(
+            caller,
+            workflow("1", name="caller") + "\nCall `/orchestrail-pipeline`.\nCall `/pipeline`.\n",
+        )
+
+        result = self.run_checker()
+
+        self.assert_finding(result, "reference-missing", caller)
+        missing = [line for line in result.stdout.splitlines() if line.startswith("reference-missing ")]
+        self.assertEqual(len(missing), 1, result.stdout)
+        self.assertTrue(missing[0].startswith(f"reference-missing {caller}:10 "), result.stdout)
+
+    def test_rejects_a_reserved_names_fifo_without_blocking(self) -> None:
+        self.write_pipeline_command("pipeline")
+        self.write_adapter("demo", "Fixture instructions", capability_declaration("demo", "no"))
+        relative = "harness/demo/reserved-names.txt"
+        os.mkfifo(self.root / relative)
+
+        try:
+            result = subprocess.run(
+                [sys.executable, "-I", str(CHECKER), "--root", str(self.root)],
+                cwd=self.workspace,
+                env=self.environment,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=2,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("The checker blocked while opening the reserved-names FIFO.")
+
+        self.assert_finding(result, "input-encoding", relative)
+
     def test_checks_capability_records_for_each_adapter(self) -> None:
         first = capability_declaration("fixture-first", "yes").replace(
             "evidence: docs/example.md", "evidence: docs/example.md\nevidence: docs/another.md", 1,
@@ -188,7 +728,10 @@ class InstructionMetadataTests(unittest.TestCase):
         self.write_adapter("fixture-second", "Fixture instructions", second)
 
         baseline = self.run_checker()
-        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        self.assertEqual((baseline.returncode, baseline.stderr), (1, ""), baseline.stdout)
+        self.assertEqual(self.findings_for_minimal_fixture(baseline),
+                         ["info reserved-names-absent fixture-first", "info reserved-names-absent fixture-second"],
+                         baseline.stdout)
 
         disabled_hooks = capability_record("hooks", "no")
         mutations = {
@@ -245,9 +788,13 @@ class InstructionMetadataTests(unittest.TestCase):
                 self.assertCountEqual(actual, [f"{key}={value}" for key, value in expected.items()])
 
     def test_delivered_capabilities_preserve_prior_text_and_validate(self) -> None:
-        for name in ("git-flow", "phase-finalize", "tdd", "workflow-globals"):
+        legacy_rules = ("git-flow", "phase-finalize", "tdd", "workflow-globals")
+        for name in legacy_rules:
             self.write(f"rules/{name}.md", RULE)
-        for name in ("pae-tests", "pae-implement", "phase-finalize"):
+        for name in ("contract-git-flow", "contract-tdd", "contract-phases"):
+            self.write(f"rules/{name}.md", RULE)
+        self.write("rules/bootstrap-finalization.md", sized_bootstrap(100))
+        for name in ("atomic-execution-tests", "atomic-execution-implement", "finalization", "phase-finalize"):
             self.write(f"workflows/{name}.md", workflow('"-"', name=name))
 
         # Hash the original prefix to protect existing text without copying it into the fixtures.
@@ -259,8 +806,14 @@ class InstructionMetadataTests(unittest.TestCase):
             with self.subTest(adapter=name):
                 relative = f"harness/{name}/capabilities.md"
                 declaration = (SOURCE / relative).read_bytes()
-                self.assertEqual(hashlib.sha256(declaration[:length]).hexdigest(), digest)
-                lines = declaration[length:].decode("utf-8").lstrip("\n").splitlines()
+                original_declaration = declaration
+                if name == "claude":
+                    heading = b"## Finalization receipt support\n\n"
+                    framed = heading + RECEIPT_HISTORY_FRAME.encode("utf-8")
+                    self.assertEqual(declaration.count(framed), 1, relative)
+                    original_declaration = declaration.replace(framed, heading, 1)
+                self.assertEqual(hashlib.sha256(original_declaration[:length]).hexdigest(), digest)
+                lines = original_declaration[length:].decode("utf-8").lstrip("\n").splitlines()
                 self.assertTrue(lines and lines[0] == "## Capability records", f"Missing records in {relative}")
                 record_names = [line.removeprefix("name: ") for line in lines if line.startswith("name: ")]
                 canonical = [key for key in record_names if key in CAPABILITY_KEYS]
@@ -273,7 +826,16 @@ class InstructionMetadataTests(unittest.TestCase):
                 self.write(body, (SOURCE / body).read_bytes())
                 self.write(relative, declaration)
                 result = self.run_checker()
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
+                self.assertCountEqual(
+                    [" ".join(line.split()[:2]) for line in self.findings_for_minimal_fixture(result)
+                     if not line.startswith("info ")],
+                    [
+                        *(f"kind-prefix-invalid rules/{rule}.md:0" for rule in legacy_rules),
+                        "name-collision workflows/phase-finalize.md:0",
+                    ],
+                    result.stdout,
+                )
 
                 text = declaration.decode("utf-8")
                 path_line = next(line for line in lines if line.startswith("always-on-path: "))
@@ -368,7 +930,8 @@ class InstructionMetadataTests(unittest.TestCase):
 
         self.write("docs/USAGE.md", f"{heading}{row}, `contract-guide-extra` |\n")
         aligned = self.run_checker()
-        self.assertEqual(aligned.returncode, 0, aligned.stdout + aligned.stderr)
+        self.assertEqual((aligned.returncode, aligned.stdout, aligned.stderr),
+                         (1, MISSING_PHASE_CONTRACT_OUTPUT, ""))
 
     def test_resolves_executable_references_and_section_order(self) -> None:
         self.write("rules/contract-target.md", RULE + "\n## Guide — Notes\n### Run\n#### Finish\n## End\n")
@@ -399,7 +962,8 @@ class InstructionMetadataTests(unittest.TestCase):
         result = self.run_checker()
 
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertEqual({" ".join(line.split()[:2]) for line in result.stdout.splitlines()}, expected, result.stdout)
+        self.assertEqual({" ".join(line.split()[:2]) for line in self.findings_for_minimal_fixture(result)},
+                         expected, result.stdout)
 
     def test_reports_stale_names_with_scan_and_retention_exceptions(self) -> None:
         self.write("docs/name-map.json", json.dumps({"schema_version": 1, "rows": [
@@ -440,11 +1004,14 @@ class InstructionMetadataTests(unittest.TestCase):
     def test_delivered_rule_metadata_preserves_rule_names_and_load_policy(self) -> None:
         rules = {
             "always": (
-                "git-flow", "language", "orchestration", "quick-flow", "run-log", "tdd", "workflow-globals",
+                "contract-git-flow", "contract-language", "contract-orchestration",
+                "contract-quick-flow", "contract-run-log", "contract-tdd", "contract-phases",
             ),
             "on-demand": (
-                "phase-atomic-execution", "phase-atomic-validation", "phase-discovery", "phase-execution",
-                "phase-finalize", "phase-validation", "workflow-reference",
+                *BOOTSTRAPS.values(), "contract-state-files",
+                "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
+                "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
+                "protocol-finalization-conduct", "procedure-blocker-reconciliation",
             ),
         }
         self.assertCountEqual(
@@ -458,34 +1025,12 @@ class InstructionMetadataTests(unittest.TestCase):
                     self.assertIn(f"load: {load}", metadata)
 
     def test_delivered_workflow_metadata_preserves_workflow_names_and_step_order(self) -> None:
-        phases = {
-            "discovery": {
-                "phase-discovery": '"-"', "pd-analyze": "1", "pd-decompose": "2", "pd-select-model": "2.5",
-                "pd-design": "3", "pd-finalize": "4", "pd-archive": "4b",
-            },
-            "execution": {"phase-execution": '"-"', "pe-execute": "1", "pe-finalize": "2"},
-            "validation": {
-                "phase-validation": '"-"', "pv-contract": "1", "pv-review": "2", "pv-issues": "3",
-                "pv-create-fixes": "4", "pv-classify-fixes": "4a", "pv-execute-fixes": "5", "pv-finalize": "6",
-            },
-            "atomic-execution": {
-                "phase-atomic-execution": '"-"', "pae-tests": "1", "pae-implement": "2", "pae-finalize": "3",
-            },
-            "atomic-validation": {
-                "phase-atomic-validation": '"-"', "phase-composite-validation": '"-"',
-                "pav-check": "1", "pav-propose": "2", "pav-close": "3",
-            },
-            "finalization": {"phase-finalize": '"-"'},
-            "orchestrated": dict.fromkeys(("phase-pipeline", "spec-run"), '"-"'),
-            "entry": dict.fromkeys(("spec-draft", "spec-sync", "bugfix", "onboard-legacy-project"), '"-"'),
-            "utility": dict.fromkeys((
-                "adr-new", "context-pack", "retro", "restack", "compress-state", "suggest-commit-message",
-                "suggest-commit-pr", "suggest-pr-description",
-            ), '"-"'),
-        }
+        phases = {phase: dict.fromkeys(names, '"-"') for phase, names in UNCHANGED_WORKFLOWS.items()}
+        for _, new, phase, step, _ in COMMANDS:
+            phases.setdefault(phase, {})[new] = step
         self.assertCountEqual(
             [path.stem for path in (SOURCE / "workflows").glob("*.md")],
-            ["PIPELINE", *(name for workflows in phases.values() for name in workflows)],
+            [name for workflows in phases.values() for name in workflows],
         )
         for phase, workflows in phases.items():
             for name, step in workflows.items():
@@ -502,12 +1047,14 @@ class InstructionMetadataTests(unittest.TestCase):
         return metadata
 
     def test_delivered_active_documents_record_legacy_integrations_as_removed(self) -> None:
-        active_paths = {"rules/workflow-globals.md", "CLAUDE.md", "docs/USAGE.md"}
+        active_paths = {"rules/contract-phases.md", "CLAUDE.md", "docs/USAGE.md"}
         usage = (SOURCE / "docs/USAGE.md").read_bytes().splitlines(keepends=True)
         self.assertIn(b"## Removed integrations\n", usage)
+        setup = section(current("docs/USAGE.md"), "## 4. Initial Setup (new machine / standalone project)")
         self.assertEqual(
-            hashlib.sha256(usage[255]).hexdigest(),
-            "76ca60298a3212a6b48f4f8de8668ab06e4d2d246278bc9ff37889af11210809",
+            [hashlib.sha256(line.encode()).hexdigest() for line in setup.splitlines(keepends=True)
+             if line.startswith("git clone ")],
+            ["76ca60298a3212a6b48f4f8de8668ab06e4d2d246278bc9ff37889af11210809"],
         )
 
         result = self.run_checker(SOURCE)
@@ -519,7 +1066,7 @@ class InstructionMetadataTests(unittest.TestCase):
         self.assertEqual(findings, [], "\n".join(findings))
 
     def test_orchestration_implementer_references_keep_the_step_locator(self) -> None:
-        orchestration = (SOURCE / "rules/orchestration.md").read_text(encoding="utf-8")
+        orchestration = (SOURCE / "rules/contract-orchestration.md").read_text(encoding="utf-8")
         implementer = orchestration.split("\n### Implementer\n", 1)[1].split("\n### ", 1)[0]
         loop = "`/spec-run → ## Step 4 — Subtask loop`"
         references = [paragraph for paragraph in implementer.split("\n\n") if loop in paragraph]
@@ -529,25 +1076,29 @@ class InstructionMetadataTests(unittest.TestCase):
             prose = " ".join(paragraph.split("`")[::2])
             self.assertIn("4.2", prose)
 
-    def test_intermediate_source_tree_has_only_the_deferred_name_table_finding(self) -> None:
+    def test_delivered_source_tree_has_only_recorded_migration_findings(self) -> None:
         result = self.run_checker(SOURCE)
 
         self.assertEqual(result.stderr, "")
-        self.assertIn(
-            (result.returncode, result.stdout),
-            (
-                (0, ""),
-                (1, "usage-map-mismatch docs/USAGE.md:0 The renamed names table must match the name map in order.\n"),
-            ),
-            result.stdout,
-        )
+        findings = [line for line in result.stdout.splitlines() if not line.startswith("info ")]
+        if any(row["kind"] == "workflow" for row in name_map()["rows"]):
+            self.assertEqual((result.returncode, findings), (0, []), result.stdout)
+        else:
+            record, = SOURCE.glob("docs/audits/*-rule-migration-map.md")
+            evidence = section(current(record), "## Pending command checks")
+            trace = "\n".join(findings) + "\n"
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn(f"Findings: {len(findings)}", evidence)
+            self.assertIn(f"SHA-256: {hashlib.sha256(trace.encode()).hexdigest()}", evidence)
 
     def test_rejects_invalid_deploy_env_as_data(self) -> None:
         env_path = "harness/demo/deploy.env"
         self.write_adapter("demo", "Fixture instructions", capability_declaration("demo", "no"))
         original = (self.root / env_path).read_bytes()
         baseline = self.run_checker()
-        self.assertEqual((baseline.returncode, baseline.stdout, baseline.stderr), (0, "", ""))
+        info = "info reserved-names-absent demo"
+        self.assertEqual((baseline.returncode, baseline.stdout, baseline.stderr),
+                         (1, MISSING_PHASE_CONTRACT_OUTPUT + info + "\n", ""))
         skills_line = b"skills_dir=$HOME/demo/skills\n"
         marker = self.workspace / "command-executed"
         fixtures = {
@@ -569,7 +1120,9 @@ class InstructionMetadataTests(unittest.TestCase):
 
                 self.assertFalse(marker.exists(), "The checker executed an adapter command.")
                 self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
-                findings = result.stdout.splitlines()
+                findings = self.findings_for_minimal_fixture(result)
+                self.assertIn(info, findings)
+                findings.remove(info)
                 self.assertEqual(len(findings), 1, result.stdout)
                 prefix = f"deploy-env-invalid {env_path}:"
                 if line is not None:
@@ -588,7 +1141,7 @@ class InstructionMetadataTests(unittest.TestCase):
         result = self.run_checker()
 
         self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
-        findings = [line.split(maxsplit=2)[:2] for line in result.stdout.splitlines()]
+        findings = [line.split(maxsplit=2)[:2] for line in self.findings_for_minimal_fixture(result)]
         self.assertCountEqual(
             findings,
             [
@@ -605,7 +1158,7 @@ class InstructionMetadataTests(unittest.TestCase):
 
         result = self.run_checker()
 
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, MISSING_PHASE_CONTRACT_OUTPUT, ""))
 
 
     def test_frozen_rule_load_checks_follow_front_matter_scalar_grammar(self) -> None:
@@ -619,9 +1172,9 @@ class InstructionMetadataTests(unittest.TestCase):
             definition = helper + body + closing
 
         checks = {
-            "TDD: rules/tdd.md is always_on": ("rules/tdd.md",),
-            "ORCH: $f is always_on": ("rules/git-flow.md", "rules/orchestration.md"),
-            "LOG: rules/run-log.md is always_on": ("rules/run-log.md",),
+            "TDD: rules/tdd.md is always_on": ("rules/contract-tdd.md",),
+            "ORCH: $f is always_on": ("rules/contract-git-flow.md", "rules/contract-orchestration.md"),
+            "LOG: rules/run-log.md is always_on": ("rules/contract-run-log.md",),
         }
         plain = RULE.replace("Check the contract", "Fixture — UTF-8").replace("on-demand", "always")
         fixtures = (
@@ -656,7 +1209,7 @@ class InstructionMetadataTests(unittest.TestCase):
 
 
 class GlobalInstructionGuidanceTests(unittest.TestCase):
-    guidance_paths = ("rules/language.md", "docs/USAGE.md")
+    guidance_paths = ("rules/contract-language.md", "docs/USAGE.md")
     global_paths = ("~/.claude/CLAUDE.md", "~/.codex/AGENTS.md")
 
     def test_chat_language_guidance_points_to_project_local_instructions(self) -> None:
@@ -712,6 +1265,904 @@ class InstructionSourceIsolationTests(unittest.TestCase):
         for path in (CHECKER, SOURCE / "scripts/deploy-skills.py", Path(__file__)):
             with self.subTest(path=path.name):
                 self.assertEqual(offline_source_findings(path.read_text(encoding="utf-8")), [])
+
+
+BASELINE_SHA256 = "9a11abfcfda9db1ff7411fc6f9b879f98e3c20ac967dc61c282df4dbc79ce7bc"
+STATE_RULE = "workflow" + "-reference"
+PHASE_RULE = "workflow" + "-globals"
+BOOTSTRAPS = {
+    f"phase-{phase if phase != 'finalization' else 'finalize'}": f"bootstrap-{phase}"
+    for phase in ("discovery", "execution", "validation", "atomic-execution", "atomic-validation", "finalization")
+}
+CONTRACTS = {
+    name: f"contract-{name}"
+    for name in ("tdd", "git-flow", "orchestration", "quick-flow", "run-log", "language")
+}
+DISCOVERY = next(old for old, new in BOOTSTRAPS.items() if new == "bootstrap-discovery")
+ATOMIC_EXECUTION = next(old for old, new in BOOTSTRAPS.items() if new == "bootstrap-atomic-execution")
+RULE_TARGETS = {
+    **{old: [new] for old, new in (CONTRACTS | BOOTSTRAPS).items()},
+    PHASE_RULE: ["contract-phases"],
+    STATE_RULE: ["contract-state-files", "protocol-autonomous-decision", "protocol-subtask-classifier"],
+    DISCOVERY: ["bootstrap-discovery", "protocol-discovery-conduct"],
+    ATOMIC_EXECUTION: ["bootstrap-atomic-execution", "procedure-blocker-reconciliation"],
+}
+PIPELINE = Path("workflows", "PIPELINE.md")
+PUBLIC_PIPELINE = Path("docs", PIPELINE.name)
+CONTEXT = "## Context Bootstrap"
+BEHAVIORS = "## Phase Behaviors"
+BLOCKER = "## Blocker Reconciliation"
+PROTECTED = "## Protected Sections Contract"
+DISCOVERY_HEADINGS = ("## Codebase Reading Rules", "## Decision Protocol")
+STATE_SPLITS = {
+    "## Autonomous Decision Protocol": "protocol-autonomous-decision",
+    **dict.fromkeys(
+        ("## Autonomous Subtask Classifier", "## Decomposition Decisions", "## Decomposition Rules"),
+        "protocol-subtask-classifier",
+    ),
+}
+
+
+def source(stem: str, group: str = "rules") -> Path:
+    return Path(group, f"{stem}.md")
+
+
+def current(path: Path | str) -> str:
+    return (SOURCE / path).read_bytes().decode("utf-8")
+
+
+@cache
+def migration_baseline() -> dict:
+    data = (SOURCE / "docs/audits/rule-migration-baseline.json").read_bytes()
+    if hashlib.sha256(data).hexdigest() != BASELINE_SHA256:
+        raise ValueError("Rule migration baseline differs from the audited fixture")
+    return json.loads(data)
+
+
+def original_section(path: Path, heading: str) -> str:
+    return migration_baseline()["rules"][path.as_posix()][heading]["text"]
+
+
+def headings(document: str) -> list[tuple[str, str]]:
+    starts = list(re.finditer(r"(?m)^## [^\n]+", document))
+    ends = [match.start() for match in starts[1:]] + ([len(document)] if starts else [])
+    return [(start.group(), document[start.start():end]) for start, end in zip(starts, ends, strict=True)]
+
+
+def cells(line: str) -> tuple[str, ...]:
+    values = (cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", line.strip().strip("|")))
+    return tuple(re.sub(r"^(`{2,}) (.+) \1$", r"`\2`", cell) for cell in values)
+
+
+def section(document: str, heading: str) -> str:
+    return next((section for title, section in headings(document) if title == heading), "")
+
+
+def name_map() -> dict:
+    return json.loads(current("docs/name-map.json"))
+
+
+def normalized(text: str, rows: list[dict]) -> str:
+    for row in rows:
+        old = row["old"]
+        new = row["new"][0]
+        if row["kind"] == "file":
+            text = text.replace(old, new)
+        elif row["kind"] == "workflow":
+            text = re.sub(r"/" + re.escape(old) + r"(?![\w-])", f"/{new}", text)
+            text = text.replace(str(source(old, "workflows")), str(source(new, "workflows")))
+            text = re.sub(r"`" + re.escape(old) + r"(?= → )", f"`/{new}", text)
+            text = re.sub(r"(?<![\w-])" + re.escape(old) + r"(?![\w-]| DONE\b| done\b)", new, text)
+        else:
+            for title, owner in STATE_SPLITS.items() if old == STATE_RULE else ():
+                text = text.replace(f"`{old} → {title}", f"`{owner} → {title}")
+            if old == ATOMIC_EXECUTION:
+                text = text.replace(f"**Blocker Reconciliation** (`{old}` rules)",
+                                    "**Blocker Reconciliation** (`procedure-blocker-reconciliation` rule)")
+            text = text.replace(str(source(old)), str(source(new)))
+            text = re.sub(r"(?<![\w-])rule-" + re.escape(old) + r"(?![\w-])", f"rule-{new}", text)
+            text = re.sub(r"`" + re.escape(old) + r"(?:\.md)?(?= → |` rules?\b)", f"`{new}", text)
+            if old in CONTRACTS:
+                text = text.replace(f"`{old}`", f"`{new}`")
+    return text
+
+
+class RuleSourceMigration(unittest.TestCase):
+    def record(self) -> str:
+        records = list(SOURCE.glob("docs/audits/*-rule-migration-map.md"))
+        self.assertEqual(len(records), 1, "Expected one rule migration semantics record")
+        return current(records[0])
+
+    def migrated_sections(self, first_target: str, title: str) -> str:
+        if first_target == "contract-state-files":
+            return STATE_SPLITS.get(title, first_target)
+        if first_target == "bootstrap-discovery" and title in DISCOVERY_HEADINGS:
+            return "protocol-discovery-conduct"
+        if first_target == "bootstrap-atomic-execution" and title == BLOCKER:
+            return "procedure-blocker-reconciliation"
+        return first_target
+
+    def isolated_command(self, *command: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory(prefix="rule-source-contract-") as directory:
+            paths = {name: str(Path(directory, leaf)) for name, leaf in (
+                ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"),
+            )}
+            for path in paths.values():
+                Path(path).mkdir()
+            return subprocess.run(
+                [sys.executable, *command], cwd=directory,
+                env={**os.environ, **paths, "PYTHONDONTWRITEBYTECODE": "1"},
+                capture_output=True, text=True, check=False, timeout=timeout,
+            )
+
+    def test_name_map_and_usage_declare_each_canonical_source(self) -> None:
+        rows = name_map()["rows"]
+        mapped_rules = {row["old"]: row["new"] for row in rows if row["kind"] == "rule"}
+        self.assertEqual(set(mapped_rules), set(RULE_TARGETS))
+        for old, targets in RULE_TARGETS.items():
+            with self.subTest(source=old):
+                self.assertEqual(mapped_rules[old][:len(targets)], targets)
+                extras = mapped_rules[old][len(targets):]
+                allowed = [f"protocol-{BOOTSTRAPS[old].removeprefix('bootstrap-')}-conduct"] if old in BOOTSTRAPS else []
+                self.assertTrue(set(extras) <= set(allowed), extras)
+                self.assertFalse((SOURCE / source(old)).exists(), "The old rule is still present")
+                for target in mapped_rules[old]:
+                    load = "always" if target.startswith("contract-") and target != "contract-state-files" else "on-demand"
+                    self.assertIn(f"\nload: {load}\n", current(source(target)).split("---", 2)[1])
+        self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")},
+                         {target for values in mapped_rules.values() for target in values})
+        self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
+        expected = [
+            (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
+            for row in rows
+        ]
+        usage = section(current("docs/USAGE.md"), "## Renamed commands and rules")
+        table = [cells(line) for line in usage.splitlines() if line.startswith("|")]
+        self.assertEqual(table[0], ("Kind", "Old", "New"))
+        self.assertEqual(table[2:], expected)
+
+    def test_bootstrap_registry_and_size_exceptions_match_delivery(self) -> None:
+        path = source("contract-phases")
+        self.assertTrue((SOURCE / path).is_file(), "The shared phase contract has not moved")
+        phase_contract = current(path)
+        references = section(phase_contract, "## Rule references").splitlines()
+        anchor = "A reference to rule `<name>` resolves to skill `rule-<name>` on every supported harness."
+        self.assertEqual(references.count(anchor), 1)
+        self.assertTrue(all(any(f"`{prefix}" in line for line in references)
+                            for prefix in ("principle-", "ref-")))
+        registry = section(phase_contract, CONTEXT)
+        table = [cells(line) for line in registry.splitlines() if line.startswith("|")]
+        self.assertEqual(table[0], ("Phase", "Skill", "Loaded by"))
+        self.assertEqual(Counter(row[1] for row in table[2:]), Counter(f"`rule-{name}`" for name in BOOTSTRAPS.values()))
+        for _, _, loaders in table[2:]:
+            commands = re.findall(r"`/([a-z-]+)`", loaders)
+            self.assertTrue(commands, loaders)
+            for command in commands:
+                self.assertTrue((SOURCE / source(command, "workflows")).is_file(), loaders)
+        exceptions = section(self.record(), "## Bootstrap size exceptions").splitlines()
+        sizes = {row[0].strip("`"): int(row[1]) for row in map(cells, exceptions)
+                 if len(row) == 3 and row[1].isdecimal()}
+        observed = {}
+        for target in BOOTSTRAPS.values():
+            with self.subTest(rule=target):
+                text = current(source(target))
+                self.assertEqual([heading for heading, _ in headings(text)], [CONTEXT, BEHAVIORS])
+                if len(text.split()) > 300:
+                    observed[target] = len(text.split())
+                    preamble, behavior = text.split(BEHAVIORS, 1)
+                    overflow = f"protocol-{target.removeprefix('bootstrap-')}-conduct"
+                    self.assertEqual(behavior.strip(), f"Load the `{overflow}` rule before acting.")
+                    self.assertTrue((SOURCE / source(overflow)).is_file())
+                    self.assertGreater(len((preamble + BEHAVIORS + behavior).split()), 300)
+        self.assertEqual(sizes, observed)
+
+    def test_every_rule_section_has_its_canonical_owner_and_parent_digest(self) -> None:
+        record = self.record()
+        self.assertIn("SHA-256", record)
+        rows = [cells(line) for line in record.splitlines() if line.startswith("|")]
+        indexed = Counter((row[0].strip("`"), row[1].strip("`"), row[2].strip("`"), row[3].strip("`"))
+                          for row in rows if len(row) == 8 and re.fullmatch(r"[a-f0-9]{64}", row[2].strip("`")))
+        missing = []
+        installed = {path.stem: current(path).splitlines() for path in (SOURCE / "rules").glob("*.md")}
+        baseline = migration_baseline()["rules"]
+        for old, paths in RULE_TARGETS.items():
+            old_path = source(old)
+            for title, evidence in baseline[old_path.as_posix()].items():
+                target = source(self.migrated_sections(paths[0], title))
+                owners = [str(source(name)) for name in (*paths, old)
+                          for line in installed.get(name, ()) if line == title]
+                record_key = (str(old_path), title, evidence["sha256"], str(target))
+                if owners != [str(target)] or indexed[record_key] != 1:
+                    missing.append((str(old_path), title, str(target), owners, indexed[record_key]))
+        self.assertFalse(bool(missing), f"{len(missing)} invalid section owners or digests. First: {missing[:3]}")
+
+    def test_blocker_reconciliation_and_discovery_conduct_have_one_authority(self) -> None:
+        owner = source("procedure-blocker-reconciliation")
+        self.assertTrue((SOURCE / owner).is_file(), "Blocker reconciliation is still embedded in the bootstrap")
+        rows = name_map()["rows"]
+        self.assertEqual(section(current(owner), BLOCKER).rstrip("\n"),
+                         normalized(original_section(source(ATOMIC_EXECUTION), BLOCKER), rows).rstrip("\n"))
+        owners = [path.stem for path in (SOURCE / "rules").glob("*.md") if BLOCKER in current(path).splitlines()]
+        self.assertEqual(owners, [owner.stem])
+        workflows = {row["old"]: row["new"][0] for row in rows if row["kind"] == "workflow"}
+        for old in (ATOMIC_EXECUTION, "pae-implement"):
+            command = workflows.get(old, old)
+            self.assertRegex(current(source(command, "workflows")),
+                             rf"`(?:rule-)?{owner.stem}(?:` rules?\b| → {BLOCKER}`)")
+        conduct = source("protocol-discovery-conduct")
+        rules = {path.stem: current(path) for path in (SOURCE / "rules").glob("*.md")}
+        for title in DISCOVERY_HEADINGS:
+            with self.subTest(section=title):
+                self.assertEqual([name for name, body in rules.items() if title in body.splitlines()], [conduct.stem])
+                self.assertEqual(section(rules[conduct.stem], title).rstrip("\n"),
+                                 normalized(original_section(source(DISCOVERY), title), rows).rstrip("\n"))
+
+    def test_protected_body_and_status_stop_lines_survive_rule_migration(self) -> None:
+        path = source("contract-state-files")
+        self.assertTrue((SOURCE / path).is_file(), "The protected sections contract has not moved")
+        rows = name_map()["rows"]
+        self.assertEqual(normalized(original_section(source(STATE_RULE), PROTECTED), rows),
+                         section(current(path), PROTECTED))
+
+        def protected_lines(texts: list[str]) -> Counter[str]:
+            return Counter(line for text in texts for line in normalized(text, rows).splitlines()
+                           if line.startswith("Status values for") or any(marker in line for marker in (
+                               "**stop**", "atomic-tests", "pre-TDD task, TDD step skipped",
+                           )))
+
+        delivered = list(SOURCE.glob("rules/*.md")) + list(SOURCE.glob("workflows/*.md"))
+        delivered += list(SOURCE.glob("harness/*/always-on.md")) + [SOURCE / PUBLIC_PIPELINE]
+        expected_lines = protected_lines(["\n".join(lines) for lines in migration_baseline()["protected_lines"].values()])
+        actual_lines = protected_lines([current(path) for path in delivered])
+        self.assertFalse(expected_lines - actual_lines, f"Changed protected lines: {expected_lines - actual_lines}")
+        if any(row["kind"] == "workflow" for row in rows):
+            preflight = section(current("workflows/spec-run.md"), "## Guard")
+            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight]),
+                             "The capability refusal is the only additional protected line")
+
+    def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rule-source-installation-") as directory:
+            fixture = Path(directory)
+            result = subprocess.run(
+                [sys.executable, "-I", str(SOURCE / "scripts/deploy-skills.py"), "deploy",
+                 "--from", str(SOURCE), "--hook-result", '{"status":"unavailable","reason":"fixture"}'],
+                cwd=fixture, env={**os.environ, "HOME": str(fixture / "home"),
+                                  "XDG_CONFIG_HOME": str(fixture / "config"), "XDG_STATE_HOME": str(fixture / "state")},
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for adapter in sorted(SOURCE.glob("harness/*/deploy.env")):
+                with self.subTest(adapter=adapter.parent.name):
+                    setting = next(line for line in current(adapter).splitlines() if line.startswith("skills_dir="))
+                    skills = fixture / "home" / setting.removeprefix("skills_dir=$HOME/")
+                    self.assertTrue(skills.is_dir(), f"Fixture installation did not create {skills}")
+                    self.assertFalse(any(entry.name == PIPELINE.stem
+                                         for entry in skills.iterdir()), "The pipeline reference was installed as a skill")
+                    for source_rule in (SOURCE / "rules").glob("*.md"):
+                        installed = skills / ("rule-" + source_rule.stem) / "SKILL.md"
+                        self.assertEqual(installed.read_bytes(), source_rule.read_bytes(), str(installed))
+        self.assertTrue((SOURCE / PUBLIC_PIPELINE).is_file())
+        self.assertFalse((SOURCE / PIPELINE).exists())
+        self.assertTrue(all(current(path).count("\nInvocation: ") == 1 for path in SOURCE.glob("workflows/*.md")))
+
+    def test_current_rule_readers_and_frozen_inventory_are_coherent(self) -> None:
+        lint = self.isolated_command("-I", str(SOURCE / "scripts/lint-instructions.py"), "--root", str(SOURCE))
+        findings = [line for line in lint.stdout.splitlines() if not line.startswith("info ")]
+        workflow_rows = [row for row in name_map()["rows"] if row["kind"] == "workflow"]
+        self.assertEqual(lint.stderr, "")
+        if workflow_rows:
+            self.assertEqual((lint.returncode, findings), (0, []), lint.stdout)
+        else:
+            self.assertEqual(lint.returncode, 1, lint.stdout)
+            for finding in findings:
+                match = re.fullmatch(r"stale-name (.+):(\d+) Stale names: (.+)\.", finding)
+                self.assertIsNotNone(match, finding)
+                path, line_number, names = match.groups()
+                line = current(path).splitlines()[int(line_number) - 1]
+                for name in names.split(", "):
+                    self.assertIn(name, BOOTSTRAPS, finding)
+                    self.assertTrue((SOURCE / source(name, "workflows")).is_file(), finding)
+                    self.assertRegex(line, rf"(?<![\w-]){name}(?![\w-])", finding)
+                    self.assertNotRegex(line, rf"rule-{name}\b|rules/{name}\.md|`{name}` rules?\b", finding)
+            trace = "\n".join(findings) + "\n"
+            evidence = section(self.record(), "## Pending command checks")
+            self.assertIn(f"Findings: {len(findings)}", evidence)
+            self.assertIn(f"SHA-256: {hashlib.sha256(trace.encode()).hexdigest()}", evidence)
+        oracle = self.isolated_command(
+            "-B", str(SOURCE / "tests/validator-runtime-oracle.py"),
+            "OracleContract.test_frozen_source_detects_actual_name_expression_and_order_changes",
+            "OracleContract.test_amendment_pins_unrelated_fields_order_and_resource_changes",
+        )
+        self.assertEqual(oracle.returncode, 0, oracle.stdout + oracle.stderr)
+
+
+class RuleMigrationRepairTests(unittest.TestCase):
+    def test_export_checks_preserved_sections_without_git_metadata(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rule-migration-source-export-") as name:
+            directory = Path(name)
+            package = directory / "source package"
+            package.mkdir()
+            for relative in ("rules", "workflows", "harness", "docs/audits"):
+                shutil.copytree(SOURCE / relative, package / relative)
+            for relative in ("scripts/check-lint-instructions.py", "docs/name-map.json", "docs/PIPELINE.md"):
+                target = package / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(SOURCE / relative, target)
+            self.assertFalse((package / ".git").exists())
+            environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            environment.update(HOME=name, XDG_CONFIG_HOME=name, XDG_STATE_HOME=name)
+            arguments = [
+                "-B", str(package / "scripts/check-lint-instructions.py"),
+                "RuleSourceMigration.test_every_rule_section_has_its_canonical_owner_and_parent_digest",
+                "RuleSourceMigration.test_protected_body_and_status_stop_lines_survive_rule_migration",
+            ]
+
+            result = subprocess.run([sys.executable, *arguments], cwd=package, env=environment, capture_output=True,
+                                    text=True, check=False, timeout=30)
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            target = package / "rules/protocol-subtask-classifier.md"
+            target.write_text(target.read_text().replace("## Decomposition Rules", "## Removed section", 1))
+            invalid = subprocess.run([sys.executable, *arguments], cwd=package, env=environment, capture_output=True,
+                                     text=True, check=False, timeout=30)
+            self.assertEqual(invalid.returncode, 1, invalid.stdout + invalid.stderr)
+            self.assertIn("invalid section owners or digests", invalid.stderr)
+            self.assertNotIn("CalledProcessError", invalid.stderr)
+
+    def test_finalization_capability_frames_the_old_citation_as_historical(self) -> None:
+        receipt = section(current("harness/claude/capabilities.md"), "## Finalization receipt support")
+        framing, printed_record, historical = receipt.partition("The source git-rails core additionally recognizes")
+
+        self.assertTrue(printed_record, receipt)
+        self.assertIn("Canonical policy: `rules/git-flow.md → Finalization Git\nownership`.", historical)
+        self.assertRegex(framing, r"(?i)historical")
+        self.assertIn("`contract-git-flow → ## Finalization Git ownership`", framing)
+
+
+# Public names, metadata and arguments are independent of the delivered name map.
+COMMAND_MOVES = """\
+phase-discovery discovery discovery "-" <path-to-spec> [--phase N] [--step-by-step]
+pd-analyze discovery-analyze discovery 1 <task-directory> [--step-by-step]
+pd-decompose discovery-decompose discovery 2 <task-directory> [--step-by-step]
+pd-select-model discovery-select-model discovery 2.5 <path-to-atomic-description | task-directory> [--refresh]
+pd-design discovery-design discovery 3 <task-directory> [--step-by-step]
+pd-finalize discovery-finalize discovery 4 <task-directory> [--step-by-step]
+pd-archive discovery-archive discovery 4b <task-directory>
+phase-execution execution execution "-" <task-directory>
+pe-execute execution-execute execution 1 <task-directory>
+pe-finalize execution-finalize execution 2 <task-directory>
+phase-validation validation validation "-" <task-directory>
+pv-contract validation-contract validation 1 <task-directory>
+pv-review validation-review validation 2 <task-directory>
+pv-issues validation-issues validation 3 <task-directory>
+pv-create-fixes validation-create-fixes validation 4 <task-directory>
+pv-classify-fixes validation-classify-fixes validation 4a <task-directory>
+pv-execute-fixes validation-execute-fixes validation 5 <task-directory>
+pv-finalize validation-finalize validation 6 <task-directory>
+phase-atomic-execution atomic-execution atomic-execution "-" <path-to-atomic-description>
+pae-tests atomic-execution-tests atomic-execution 1 <path-to-atomic-description> [--batch] [--characterize]
+pae-implement atomic-execution-implement atomic-execution 2 <path-to-atomic-description>
+pae-finalize atomic-execution-finalize atomic-execution 3 <path-to-atomic-description>
+phase-atomic-validation atomic-validation atomic-validation "-" <path-to-atomic-description> [--batch]
+pav-check atomic-validation-check atomic-validation 1 <path-to-atomic-description>
+pav-propose atomic-validation-propose atomic-validation 2 <path-to-atomic-description> [--batch]
+pav-close atomic-validation-close atomic-validation 3 <path-to-atomic-description>
+phase-composite-validation composite-validation atomic-validation "-" <path-to-composite-description>
+phase-finalize finalization finalization "-" <task-directory|spec-path> [--dry-run]
+phase-pipeline pipeline orchestrated "-" <spec-path|task-directory>
+"""
+COMMANDS = tuple(tuple(line.split(maxsplit=4)) for line in COMMAND_MOVES.splitlines())
+UNCHANGED_WORKFLOWS = {
+    "orchestrated": ("spec-run",),
+    "entry": ("spec-draft", "spec-sync", "bugfix", "onboard-legacy-project"),
+    "utility": ("adr-new", "context-pack", "retro", "restack", "compress-state",
+                "suggest-commit-message", "suggest-commit-pr", "suggest-pr-description"),
+}
+
+
+class CanonicalWorkflowMigration(unittest.TestCase):
+    def test_command_map_usage_and_invocations_agree(self) -> None:
+        rows = name_map()["rows"]
+        expected = [{"kind": "workflow", "old": old, "new": [new]} for old, new, *_ in sorted(COMMANDS)]
+        observed = [row for row in rows if row["kind"] == "workflow"]
+        self.assertEqual(observed, expected, "The map must publish all command renames in old-name order")
+        usage = section(current("docs/USAGE.md"), "## Renamed commands and rules")
+        table = [cells(line) for line in usage.splitlines() if line.startswith("|")]
+        self.assertEqual(table[2:], [
+            (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
+            for row in rows
+        ])
+        for old, new, phase, step, arguments in COMMANDS:
+            with self.subTest(command=new):
+                self.assertFalse((SOURCE / source(old, "workflows")).exists(), old)
+                self.assertTrue((SOURCE / source(new, "workflows")).is_file(), new)
+                document = current(source(new, "workflows"))
+                metadata = document.split("---", 2)[1].splitlines()
+                self.assertIn(f"phase: {phase}", metadata)
+                self.assertIn(f"step: {step}", metadata)
+                self.assertEqual(re.findall(r"(?m)^Invocation: .+$", document),
+                                 [f"Invocation: `/{new} {arguments}`"])
+        for phase, names in UNCHANGED_WORKFLOWS.items():
+            for name in names:
+                with self.subTest(command=name):
+                    document = current(source(name, "workflows"))
+                    metadata = document.split("---", 2)[1].splitlines()
+                    self.assertIn(f"phase: {phase}", metadata)
+                    self.assertIn('step: "-"', metadata)
+                    self.assertRegex(document, rf"(?m)^Invocation: `/{name}(?:`| )")
+
+    def test_dispatches_and_capability_table_use_installed_commands(self) -> None:
+        dispatches = {
+            "pipeline": ("discovery", "execution", "validation", "finalization"),
+            "discovery": ("discovery-analyze", "discovery-decompose", "discovery-select-model",
+                          "discovery-design", "discovery-finalize"),
+            "discovery-finalize": ("discovery-archive",),
+            "execution": ("execution-execute", "execution-finalize"),
+            "execution-execute": ("atomic-execution", "atomic-validation"),
+            "atomic-execution": ("atomic-execution-tests", "atomic-execution-implement",
+                                 "atomic-execution-finalize"),
+            "atomic-validation": ("atomic-validation-check", "atomic-validation-propose",
+                                  "atomic-validation-close"),
+            "atomic-validation-close": ("composite-validation",),
+            "validation": ("validation-contract", "validation-review", "validation-issues",
+                           "validation-create-fixes", "validation-execute-fixes", "validation-finalize"),
+            "validation-create-fixes": ("validation-classify-fixes",),
+        }
+        for caller, children in dispatches.items():
+            with self.subTest(caller=caller):
+                path = SOURCE / source(caller, "workflows")
+                self.assertTrue(path.is_file(), f"Missing installed dispatch source {caller}")
+                references = set(re.findall(r"`/([a-z0-9-]+)(?=[ `])", path.read_text()))
+                self.assertFalse(set(children) - references, f"Missing child calls in {caller}")
+        capability = section(current(PHASE_CONTRACT), "## Capabilities")
+        delivered = {row[0]: row[1:] for row in map(cells, capability.splitlines()) if len(row) == 4}
+        for required in BEHAVIOUR_ROWS:
+            behaviour, workflows, requires, _ = cells(required)
+            with self.subTest(behaviour=behaviour):
+                self.assertIn(behaviour, delivered)
+                self.assertEqual(delivered[behaviour][:2], (workflows, requires))
+        self.assertIn("`/pipeline <task-directory>`", delivered[cells(BEHAVIOUR_ROWS[0])[0]][2])
+        self.assertIn("`note: approximate`", delivered[cells(BEHAVIOUR_ROWS[-1])[0]][2])
+
+    def test_spec_run_stops_at_first_unavailable_sequential_capability_before_side_effects(self) -> None:
+        document = current("workflows/spec-run.md")
+        guard = section(document, "## Guard")
+        self.assertTrue(guard)
+        order = ("sub-agents", "agent-messaging", "git")
+        mentions = re.findall(r"`(sub-agents|agent-messaging|git)`", guard)
+        self.assertEqual(tuple(dict.fromkeys(mentions)), order)
+        self.assertRegex(guard, r"(?i)first\s+(?:required\s+)?(?:unavailable|failing|failure|key)")
+        self.assertIn("always-on", guard)
+        stop = [line for line in guard.splitlines() if "**stop**" in line]
+        message = ("spec-run requires capability <key> (declared: <yes|no|unknown|absent>; "
+                   "session tool: <available|unavailable>). <next-step>")
+        self.assertEqual(len(stop), 1, guard)
+        self.assertIn(message, stop[0])
+        self.assertTrue(any(
+            "Use /pipeline <task-directory> for the single-session path." in line and "**stop**" not in line
+            for line in guard.splitlines()
+        ), guard)
+        self.assertRegex(guard, r"(?is)state: yes.{0,180}(?:session|tool)")
+        self.assertRegex(guard, r"(?is)before.{0,200}writ.{0,200}branch.{0,100}commit.{0,100}spawn.{0,100}(?:log|telemetry)")
+        for heading in ("## Run Logging", "## Step 0"):
+            self.assertLess(document.index("## Guard"), document.index(heading))
+        self.assertNotRegex(guard, r"(?m)\brequire\b[^\n]*(?:worktrees|concurrent-sub-agents)")
+
+    def test_isolated_export_installation_matches_all_resolved_sources(self) -> None:
+        commands = {new for _, new, *_ in COMMANDS} | {name for names in UNCHANGED_WORKFLOWS.values() for name in names}
+        paths = {name: source(name, "workflows") for name in commands}
+        for directory, prefix in (("rules", "rule-"), ("principles", "principle-")):
+            paths.update({prefix + path.stem: path.relative_to(SOURCE)
+                          for path in (SOURCE / directory).glob("*.md")})
+        with tempfile.TemporaryDirectory(prefix="command-installation-") as directory:
+            fixture = Path(directory)
+            package = fixture / "source export"
+            for relative in ("workflows", "rules", "principles", "harness"):
+                shutil.copytree(SOURCE / relative, package / relative)
+            (package / "docs").mkdir()
+            shutil.copyfile(SOURCE / "docs/name-map.json", package / "docs/name-map.json")
+            (package / "scripts").mkdir()
+            shutil.copyfile(SOURCE / "scripts/deploy-skills.py", package / "scripts/deploy-skills.py")
+            environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            environment.update(HOME=str(fixture / "home"), XDG_CONFIG_HOME=str(fixture / "config"),
+                               XDG_STATE_HOME=str(fixture / "state"), GIT_CEILING_DIRECTORIES=str(fixture))
+            hook = '{"reason":"fixture","status":"unavailable"}'
+            result = subprocess.run(
+                [sys.executable, "-I", str(package / "scripts/deploy-skills.py"), "deploy",
+                 "--from", str(package), "--hook-result", hook],
+                cwd=package, env=environment, capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for adapter in sorted((package / "harness").glob("*/deploy.env")):
+                with self.subTest(harness=adapter.parent.name):
+                    settings = dict(line.split("=", 1) for line in adapter.read_text().splitlines()
+                                    if line.startswith(("skills_dir=", "always_on_path=")))
+                    skills = fixture / "home" / settings["skills_dir"].removeprefix("$HOME/")
+                    self.assertEqual({entry.name for entry in skills.iterdir()}, set(paths))
+                    for name, relative in paths.items():
+                        self.assertEqual({p.name for p in (skills / name).iterdir()}, {"SKILL.md"}, name)
+                        self.assertEqual((skills / name / "SKILL.md").read_bytes(), (package / relative).read_bytes(), name)
+                    installed = fixture / "home" / settings["always_on_path"].removeprefix("$HOME/")
+                    hook_result = hook if (adapter.parent / "hooks.json").is_file() else (
+                        '{"reason":"no-native-adapter","status":"unavailable"}'
+                    )
+                    instructions = (adapter.parent / "always-on.md").read_bytes()
+                    declaration = (adapter.parent / "capabilities.md").read_bytes()
+                    self.assertEqual(installed.read_bytes(), instructions + b"\n<!-- Logging capabilities -->\n"
+                                     + declaration + b"\n## Current hook installation\n\ninstallation-result: "
+                                     + hook_result.encode() + b"\n")
+
+    def test_strict_checker_accepts_the_complete_migration(self) -> None:
+        result = subprocess.run([sys.executable, "-I", str(CHECKER)], cwd=SOURCE,
+                                capture_output=True, text=True, check=False, timeout=30)
+        findings = [line for line in result.stdout.splitlines() if not line.startswith("info ")]
+        self.assertEqual((result.returncode, result.stderr, findings), (0, "", []), result.stdout)
+
+    def test_audited_pipeline_reference_rows_name_the_applied_command_fixes(self) -> None:
+        record, = SOURCE.glob("docs/audits/*-rule-migration-map.md")
+        table = section(current(record), "## Pre-existing reference defects")
+        pipeline = SOURCE / "workflows/pipeline.md"
+        self.assertTrue(pipeline.is_file(), "Missing the pipeline that dispatches the canonical commands")
+        current_pipeline = pipeline.read_text()
+        mapped = {old: new for old, new, *_ in COMMANDS}
+        mapped["compress-state"] = "compress-state"
+        fixes = [
+            (old.strip("`").removesuffix(".md"), fix)
+            for location, old, fix in (row for row in map(cells, table.splitlines()) if len(row) == 3)
+            if location.startswith("`workflows/phase-pipeline.md:")
+        ]
+        self.assertEqual(len(fixes), 22, table)
+        for old, fix in fixes:
+            with self.subTest(audited_reference=old):
+                self.assertIn(old, mapped)
+                self.assertIn(f"`/{mapped[old]}`", fix)
+                self.assertRegex(current_pipeline, rf"`/{mapped[old]}(?=[ `])")
+
+    def test_finalization_retains_journal_authority_and_uses_the_new_log_name(self) -> None:
+        old = "phase-finalize"
+        canonical = "finalization"
+        fixtures = runpy.run_path(str(SOURCE / "scripts/check-phase-finalize.py"))
+        case = fixtures["FinalizationChecks"]()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        prior = case.prepare()
+        journal = Path(prior["journal_path"])
+        prepared = json.loads(journal.read_bytes())
+        authority = {"invocation": old, "task_path": str(case.task), "cleanup": True}
+        self.assertEqual(prepared["authorization"], authority)
+        recorded = case.checkpoint("record", prior)
+        self.assertEqual(recorded["status"], "recorded", recorded)
+        valid = journal.read_bytes()
+        invalid = json.loads(valid)
+        self.assertEqual(invalid["authorization"], authority)
+        invalid["authorization"]["invocation"] = canonical
+        journal.write_text(json.dumps(invalid, sort_keys=True, indent=2) + "\n")
+        changed = journal.read_bytes()
+        revision = hashlib.sha256(changed).hexdigest()
+        case.blocked(case.checkpoint("attempt", {"revision": revision}), "authorization-required")
+        self.assertEqual(journal.read_bytes(), changed)
+
+        path = SOURCE / source(canonical, "workflows")
+        self.assertTrue(path.is_file(), "The compatible finalization command has not been installed under its new name")
+        logging = section(path.read_text(), "## Run Logging")
+        pipeline = re.search(r"\brun-start --pipeline ([a-z-]+)\b", logging)
+        step = re.search(r"\bstep --run [^\s]+ --step ([a-z-]+)\b", logging)
+        self.assertIsNotNone(pipeline, logging)
+        self.assertIsNotNone(step, logging)
+        self.assertEqual((pipeline[1], step[1]), (canonical, canonical), logging)
+
+        current_producer = SOURCE / "scripts/log-step.sh"
+        old_source = case.root / "pre-migration source"
+        old_producer = old_source / "scripts/log-step.sh"
+        old_producer.parent.mkdir(parents=True)
+        old_workflow = old_source / source(old, "workflows")
+        old_workflow.parent.mkdir()
+        old_workflow.write_text(workflow('"-"', phase=canonical, name=old))
+        shutil.copyfile(current_producer, old_producer)
+
+        def log(*arguments: str, producer: Path = current_producer) -> str:
+            result = subprocess.run(
+                ["bash", str(producer), *arguments], cwd=case.root,
+                env={**case.environment(), "ORCHESTRAIL_HOME": str(producer.parents[1]),
+                     "ORCHESTRAIL_LOG_ROOT": str(case.root / "telemetry")},
+                capture_output=True, text=True, check=False, timeout=10,
+            )
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+            return result.stdout.strip()
+
+        history = log("run-start", "--pipeline", old, producer=old_producer)
+        history_file = Path(log("path", "--run", history))
+        log("step", "--run", history, "--step", old, "--outcome", "ok", producer=old_producer)
+        log("run-end", "--run", history, "--outcome", "completed", producer=old_producer)
+        history_bytes = history_file.read_bytes()
+
+        current_run = log("run-start", "--pipeline", pipeline[1])
+        current_file = Path(log("path", "--run", current_run))
+        log("step", "--run", current_run, "--step", step[1], "--outcome", "ok")
+        log("run-end", "--run", current_run, "--outcome", "completed")
+        entries = [json.loads(line) for line in current_file.read_bytes().splitlines()]
+        self.assertEqual([entry["pipeline"] for entry in entries], [canonical] * 3)
+        self.assertEqual(entries[1]["step"], canonical)
+        self.assertEqual(history_file.read_bytes(), history_bytes)
+        self.assertEqual([json.loads(line)["pipeline"] for line in history_bytes.splitlines()], [old] * 3)
+
+
+class CapabilityDispatchContract(unittest.TestCase):
+    def test_capabilities_require_dispatch_access_and_fresh_evidence(self) -> None:
+        declaration = section(current(PHASE_CONTRACT), "## Capabilities").partition("| Behaviour |")[0]
+        prose = " ".join(declaration.replace("`", "").lower().split())
+        expectations = {
+            "declaration source": r"\balways-on\b",
+            "unavailable declarations": r"(?=[^.]*\bno\b)(?=[^.]*\bunknown\b)(?=[^.]*\babsent\b)[^.]*\bunavailable\b",
+            "declared yes still needs access": r"(?=[^.]*\byes\b)(?=[^.]*\bsession\b)(?=[^.]*\btools?\b)[^.]*\bpermissions?\b",
+            "dispatch timing": r"\bat dispatch\b",
+            "no network probing": r"\b(?:without|avoid|no)\b[^.]*\bnetwork prob(?:e|es|ing)\b",
+            "fresh evidence": r"(?=[^.]*\brecords?\b)(?=[^.]*\bchang(?:e|es|ed|ing)\b)[^.]*\bnew evidence\b",
+        }
+        for requirement, pattern in expectations.items():
+            with self.subTest(requirement=requirement):
+                self.assertRegex(prose, pattern)
+
+        spec_run = current("workflows/spec-run.md")
+        repository_mode = section(spec_run, "## Repository mode")
+        self.assertLess(spec_run.index("\n## Guard\n"), spec_run.index("\n## Repository mode\n"))
+        self.assertRegex(repository_mode, r"(?i)\b(?:after|once) (?:the )?(?:capability )?(?:guard|preflight)\b")
+        self.assertNotIn("before anything else", repository_mode.lower())
+
+
+class InstructionKnowledgeContract(unittest.TestCase):
+    def test_migration_decision_preserves_prior_authority(self) -> None:
+        adr_dir = SOURCE / ".ai/adr"
+        index = section(current(adr_dir / "index.md"), "## Records")
+        rows = [cells(line) for line in index.splitlines() if re.match(r"^\| [0-9]{4} \|", line)]
+        records = {number: (status, link) for number, _, status, _, link in rows}
+        self.assertEqual(len(records), len(rows), "Decision numbers must be unique")
+
+        status, _ = records["0003"]
+        supersession = re.search(r"\bdeployment targets only\b.*\bADR-(\d{4})\b", status)
+        self.assertTrue(status.startswith("Accepted"), status)
+        self.assertIsNotNone(supersession, "ADR-0003 must supersede its deployment targets only")
+        migration = supersession[1]
+        self.assertRegex(records["0018"][0], rf"^Provisional\b.*schema-2\b.*\bamend\w*\b.*ADR-{migration}\b")
+        self.assertEqual(records["0019"][0], "Accepted")
+        self.assertIn(migration, records)
+        status, link = records[migration]
+        self.assertEqual(status, "Accepted")
+        filename = re.fullmatch(r"\[[^\]]+\]\(([^/]+\.md)\)", link)
+        self.assertIsNotNone(filename, link)
+        self.assertTrue(filename[1].startswith(f"{migration}-"), link)
+        decision = current(adr_dir / filename[1])
+        self.assertEqual(section(decision, "## Status").partition("\n")[2].strip(), "Accepted")
+        prose = " ".join(decision.replace("`", "").split())
+        for pattern in (
+            r"ADR-0003.{0,120}deployment targets only",
+            r"ADR-0009.{0,100}Decision 2",
+            r"ADR-0009.{0,100}Decision 3",
+            r"rule-.{0,50}prefix",
+            r"\bduplicat\w*\b.{0,80}\bessentials\b",
+            r"ADR-0018.{0,160}schema-2",
+            r"ADR-0019.{0,100}Decision 3",
+            r"\bscripts/lint-instructions\.py\b",
+            r"\btests/fixtures/validator-runtime/inventory-amendment\.json\b",
+        ):
+            with self.subTest(decision=pattern):
+                self.assertRegex(prose, pattern)
+
+        verification = " ".join(section(decision, "## Verification").split())
+        self.assertIn("python3 -I scripts/lint-instructions.py", verification)
+        self.assertRegex(verification, r"\bPython \d+\.\d+\.\d+\b")
+        self.assertRegex(verification, r"\bLinux\s+\S+")
+        self.assertRegex(verification, r"\b[0-9a-f]{40}\b")
+        elapsed = re.search(r"\b(\d+\.\d+)\s*(?:seconds\b|s\b)", verification)
+        self.assertIsNotNone(elapsed, "Record the measured checker duration")
+        seconds = float(elapsed[1])
+        self.assertGreater(seconds, 0)
+        if seconds > 30:
+            self.assertRegex(verification.lower(), r"\b(?:overrun|exceed\w*)\b")
+        self.assertRegex(verification, r"\b(?:0|zero) (?:strict )?findings\b")
+
+    def test_guidance_names_canonical_deployment_inputs(self) -> None:
+        paths = (
+            "memory/architecture.md", "context/environment.md", "context/integrations.md",
+            "context/runbook.md", "principles/domain.md", "principles/coding.md",
+        )
+        guidance = {path: current(f".ai/{path}") for path in paths}
+        for path, document in guidance.items():
+            with self.subTest(document=path):
+                self.assertNotRegex(document, r"(?i)windsurf|codeium|\bdevin\b")
+        collective = "\n".join(guidance.values())
+        for path in (
+            "harness/<name>/deploy.env", "<config>/orchestrail/deploy/<harness>.json",
+            "docs/name-map.json", "scripts/lint-instructions.py", "orchestrail/projects",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, collective)
+        sentences = re.split(r"(?<=[.!?])\s+", " ".join(collective.lower().split()))
+        self.assertTrue(any(
+            all(term in sentence for term in ("registry", "refresh", "project", "link"))
+            for sentence in sentences
+        ), "Explain how the registry drives the project link refresh")
+
+    def test_domain_and_coding_define_the_instruction_contract(self) -> None:
+        vocabulary = section(current(".ai/principles/domain.md"), "## Vocabulary")
+        rows = [cells(line) for line in vocabulary.splitlines() if line.startswith("| **")]
+        definitions = {term.strip("*`").lower(): definition.lower() for term, definition in rows}
+        self.assertEqual(len(definitions), len(rows), "Vocabulary terms must be unique")
+        meanings = {
+            "Harness": ("model runtime", "harness/<name>/", "deploy.env"),
+            "Adapter files": ("deploy.env", "always-on.md", "capabilities.md", "optional",
+                              "hooks.json", "permissions.json", "reserved-names.txt"),
+            "Rule": ("rules/<stem>.md", "rule-<stem>"),
+            "Rule kind": ("stem", "prefix", "bootstrap", "contract", "protocol", "procedure"),
+            "Bootstrap rule": ("bootstrap-<phase>", "exactly", "## context bootstrap", "## phase behaviors"),
+            "Workflow": ("workflows/<stem>.md", "front matter", "invocation:"),
+            "Load mode": ("always", "on-demand", "requirement", "context"),
+            "Capability": ("operation", "state", "runtime", "date", "evidence", "permission"),
+            "Capability record": ("name:", "capabilities.md"),
+            "Registry": ("${xdg_config_home:-$home/.config}/orchestrail/projects",),
+            "Active project": ("registered", "in-progress", "unreadable"),
+            "Active consumer": ("active project", "global", "source checkout"),
+            "Deploy manifest": ("ownership", "orchestrail/deploy/<harness>.json"),
+            "Owned object": ("bytes", "digest", "manifest", "journal"),
+            "Plan": ("create", "replace", "remove", "before the first write"),
+            "Legacy object": ("path", "scripts/report-legacy-artifacts.sh"),
+            "Leftover skill": ("skills_dir", "unowned", "previous"),
+            "Name map": ("docs/name-map.json",),
+            "Installed name": ("skill directory", "source"),
+            "Executable reference": ("instruction", "reference"),
+            "Active reference": ("occurrence", "scan set"),
+            "Word": ("maximal", "non-empty", "non-whitespace"),
+            "Always-on body": ("harness/<name>/always-on.md", "capability declaration", "installation record"),
+            "Inventory amendment": ("tests/fixtures/validator-runtime/inventory-amendment.json",),
+            "bootstrap": ("ordered", "context", "phase", "behavio"),
+            "contract": ("formats", "vocabular", "invariants", "obligations", "across workflows"),
+            "protocol": ("decision point", "inputs", "criteria", "outcomes"),
+            "procedure": ("ordered", "actions", "named condition", "more than one workflow"),
+        }
+        for term, fragments in meanings.items():
+            with self.subTest(term=term):
+                definition = definitions.get(term.lower(), "").replace("`", "")
+                self.assertEqual([fragment for fragment in fragments if fragment not in definition], [])
+
+        coding = current(".ai/principles/coding.md")
+        shape = re.search(r"(?ms)^### Rule file shape[^\n]*\n(.*?)(?=^#{1,3} |\Z)", coding)
+        self.assertIsNotNone(shape, "Missing the rule file shape guidance")
+        self.assertNotRegex(coding, r"trigger:\s*always_on\b")
+        self.assertNotIn("trigger:", shape[1])
+        for fragment in (
+            "description:", "load:", "always", "on-demand", "loads", "column 0", "---",
+            "JSON string", "tabs", "comments", "duplicate keys", "continuation lines",
+        ):
+            with self.subTest(metadata=fragment):
+                self.assertIn(fragment, shape[1])
+
+    def test_runbook_records_owner_controlled_rollback(self) -> None:
+        runbook = current(".ai/context/runbook.md")
+        subsection = re.search(r"(?ms)^### [^\n]*[Rr]ollback[^\n]*\n(.*?)(?=^#{1,3} |\Z)", runbook)
+        self.assertIsNotNone(subsection, "Missing the deployment rollback procedure")
+        prose = " ".join(subsection[1].replace("`", "").lower().split())
+        rollback = re.search(r"\brevert\w*\b.{0,100}\bordinary commits\b", prose)
+        reset = re.search(r"\bowner\b.{0,80}\bdelet\w*\b.{0,80}<config>/orchestrail/deploy/", prose)
+        self.assertIsNotNone(rollback, "Document the ordinary revert commits")
+        self.assertIsNotNone(reset, "The owner must remove the former deploy records")
+        self.assertLess(rollback.start(), reset.start())
+        for fragment in (
+            "overwrites", "always-on", "no manifest", "retired targets", "new-name skills",
+            "manifests", "journal", "ownership-conflict", "first run", "adopt", "leftovers",
+            "removes nothing", "task history",
+        ):
+            with self.subTest(rollback=fragment):
+                self.assertIn(fragment, prose)
+
+
+class MigrationEvidenceContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.path, = SOURCE.glob("docs/audits/*-rule-migration-map.md")
+        cls.record = current(cls.path)
+
+    def table(self, heading: str, columns: int) -> list[tuple[str, ...]]:
+        document = section(self.record, heading) if heading else self.record.split("\n## ", 1)[0]
+        rows = [cells(line) for line in document.splitlines() if line.startswith("|")]
+        self.assertTrue(rows[2:], f"Missing populated table for {heading or 'section migration'}")
+        for row in rows:
+            self.assertEqual(len(row), columns, row)
+        return rows[2:]
+
+    def test_migrated_sections_name_current_readers_and_evidence(self) -> None:
+        rows = self.table("", 8)
+        readers = self.table("## Rule consumers", 2)
+        targets = {row[3] for row in rows}
+        self.assertCountEqual([target for target, _ in readers], targets)
+        guidance_paths = ("rules/*.md", "workflows/*.md", "harness/*/always-on.md", "principles/*.md",
+                          "templates/**/*.md", "docs/*.md", ".ai/principles/*.md", ".ai/context/*.md",
+                          ".ai/memory/architecture.md", "CLAUDE.md", "README.md")
+        guidance = {path.relative_to(SOURCE).as_posix(): current(path)
+                    for pattern in guidance_paths for path in SOURCE.glob(pattern)}
+        for target, consumers in readers:
+            path = target.strip("`")
+            stem = re.escape(Path(path).stem)
+            citation = re.compile(rf"(?<![a-z0-9-])(?:rule-)?{stem}(?![a-z0-9-])")
+            expected = [file for file, document in guidance.items() if file != path and citation.search(document)]
+            with self.subTest(target=target):
+                self.assertTrue(expected, target)
+                self.assertCountEqual(re.findall(r"`([^`]+)`", consumers), expected)
+
+        topics = set()
+        for old, title, digest, target, heading, consumers, evidence, verdict in rows:
+            with self.subTest(source=old, heading=title, target=target):
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                if heading != "`(preamble)`":
+                    self.assertIn(heading.strip("`"), current(target.strip("`")).splitlines())
+                self.assertIn(f"[Rule consumers](#rule-consumers) for {target}", consumers)
+                self.assertIn("[Section verification](#section-verification)", evidence)
+                topic = evidence.partition(" — ")[2]
+                self.assertTrue(topic.strip(), evidence)
+                self.assertRegex(verdict, r"^[A-Za-z][A-Za-z -]* \d{4}-\d{2}-\d{2} pass$")
+                topics.add(topic)
+        self.assertGreater(len(topics), len(targets), "Evidence must distinguish sections within each rule")
+
+    def test_audit_index_phase_one_evidence_and_supersession_receipts(self) -> None:
+        relative = self.path.relative_to(SOURCE / "docs").as_posix()
+        self.assertIn(f"]({relative})", current("docs/README.md"))
+        history = section(self.record, "## Phase 1 checker evidence")
+        self.assertIn("usage-map-mismatch docs/USAGE.md:0 The renamed names table must match the name map in order.", history)
+        self.assertIn("> Signed: Independent validator 2026-11-25 c955d28827dd28ae6842594d37d6dd1f53742a88", history)
+        amendment = json.loads(current("tests/fixtures/validator-runtime/inventory-amendment.json"))
+        rows = self.table("## Superseded checks", 5)
+        self.assertCountEqual([(key.strip("`"), requirement) for key, _, _, requirement, _ in rows],
+                              [(entry["key"], entry["requirement"]) for entry in amendment["contract_changes"]])
+        for key, before, after, _, verdict in rows:
+            with self.subTest(key=key):
+                self.assertTrue(before and after and before != after)
+                self.assertRegex(verdict, r"^pass — \S")
+
+    def test_recorded_reference_repairs_are_exactly_present_in_canonical_sources(self) -> None:
+        rows = self.table("## Pre-existing reference defects", 3)
+        mapped = {f"{row['kind']}s/{row['old']}.md": f"{row['kind']}s/{row['new'][0]}.md"
+                  for row in name_map()["rows"] if row["kind"] in {"rule", "workflow"}}
+        for location, _, fix in rows:
+            old_path, _, _ = location.strip("`").partition(":")
+            path = mapped.get(old_path, old_path)
+            with self.subTest(location=location):
+                span = fix.strip("` ") if fix.endswith("`") else re.search(r"`([^`]+)`", fix)[1]
+                self.assertIn(f"`{span}`", current(path))
+                stem, *headings = re.split(r" → (?=#{2,4} )", span)
+                if not headings:
+                    self.assertRegex(stem, r"^/[a-z][a-z0-9-]+$")
+                    self.assertTrue((SOURCE / source(stem[1:], "workflows")).is_file(), span)
+                    continue
+                group = "workflows" if stem.startswith("/") else "rules"
+                target = current(source(stem.removeprefix("/"), group)).splitlines()
+                for heading in headings:
+                    self.assertRegex(heading, r"^#{2,4} \S")
+                    self.assertIn(heading, target)
+
+    def test_retained_names_record_exact_current_source_lines(self) -> None:
+        unquote = runpy.run_path(str(CHECKER))["unquote_record_cell"]
+        entries = self.table("## Retained old names", 3)
+        retained = {(unquote(path), unquote(line)) for path, line, _ in entries}
+        self.assertEqual(len(retained), len(entries), "Duplicate retained source line")
+        source_lines = {path: current(path).splitlines() for path, _ in retained}
+        obsolete = sorted((path, line) for path, line in retained if line not in source_lines[path])
+        self.assertFalse(obsolete, f"No longer present in source: {obsolete[:3]} ({len(obsolete)} total)")
+        for path, line, reason in entries:
+            self.assertTrue(reason.strip(), (path, line))
+        legacy_name = "-".join(("phase", "finalize"))
+        legacy = re.compile(rf"(?<![a-z0-9-]){legacy_name}(?![a-z0-9-]|\.py)")
+        finalization_sources = ("hooks/git_rails.py", "scripts/*finaliz*.py", "workflows/finalization.md",
+                                "scripts/check-lint-instructions.py")
+        relevant = {(path.relative_to(SOURCE).as_posix(), line)
+                    for pattern in finalization_sources for path in SOURCE.glob(pattern)
+                    for line in current(path).splitlines() if legacy.search(line)}
+        missing = sorted(relevant - retained)
+        self.assertFalse(missing, f"Missing retained protocol or fixture lines: {missing[:3]} ({len(missing)} total)")
+
+    def test_live_guidance_uses_canonical_workflow_families(self) -> None:
+        for path in ("harness/claude/always-on.md", "rules/contract-run-log.md",
+                     "rules/contract-state-files.md", "docs/USAGE.md"):
+            with self.subTest(path=path):
+                self.assertNotRegex(current(path), r"\b(?:phase|phase-atomic|pae|pav)-\*")
 
 
 if __name__ == "__main__":

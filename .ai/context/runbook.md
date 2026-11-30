@@ -2,7 +2,7 @@
 
 ## Purpose
 How to validate, deploy, audit, and recover the workflow system. The `## Commands` keys
-are read by `/pae-implement` and `/bugfix` for the automated verification step.
+are read by `/atomic-execution-implement` and `/bugfix` for the automated verification step.
 
 ## Commands
 test:      bash scripts/validate-contracts.sh
@@ -12,7 +12,7 @@ build:     bash scripts/sync.sh --from "$(pwd)"
 
 Notes:
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
-  that fails before a change and passes after it is the RED test (`rules/tdd.md`).
+  that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
 - `build:` deploys to the current machine's harness directories. To produce reviewable
   provider artifacts without installing them, use
   `scripts/sync.sh --from <source-tree> --stage <empty-directory>`.
@@ -32,6 +32,12 @@ Notes:
   verified system interpreter, e.g. `PATH=/usr/bin:/bin bash scripts/sync.sh
   --from <source-tree> --stage <empty-directory>`. Selecting an unknown mise
   version can start an installation; it is not required for verification.
+- Run `python3 -I scripts/lint-instructions.py` directly for rule and workflow metadata,
+  executable references, adapter and capability declarations, and the delivered name map.
+  Run `python3 -I scripts/check-lint-instructions.py` and
+  `python3 -I scripts/check-deploy-skills.py` for their isolated acceptance suites.
+  All three are standalone under [ADR-0029](../adr/0029-task-011-instruction-contract-migration.md)
+  and run outside the frozen validator and sync preflight.
 - `bash scripts/check-spec-draft.sh` pins the `/spec-draft` review contract (critic, round
   limit, rubric and threshold) in about 30 ms. It runs standalone, outside the frozen validator
   inventory, so run it after every change to `workflows/spec-draft.md`.
@@ -39,7 +45,7 @@ Notes:
   (the read-only `scripts/repo-set.py` helper against disposable git repositories, plus the
   instruction contract) in a few seconds. It is standalone, outside the frozen validator
   inventory, so run it after every change to `scripts/repo-set.py`, `workflows/spec-run.md`,
-  `rules/git-flow.md → ## Multi-repository runs` or the `## Repositories` state format.
+  `contract-git-flow → ## Multi-repository runs` or the `## Repositories` state format.
 - `python3 -I scripts/audit-instructions.py extract|verify|render` is the read-only audit tool
   for rules, workflows and harness adapters;
   `python3 -I scripts/audit-instructions.py verify --root . --report docs/audits/<date>-rules-workflows-audit.md`
@@ -92,23 +98,28 @@ requires a configured file and fails closed.
 1. `bash scripts/validate-contracts.sh` — must report 0 failed.
 2. `bash scripts/sync.sh` (or `scripts/sync.sh --from <dir>`). Sync validates the source,
    deploys managed files to the declared Claude Code and Codex targets, and refreshes
-   existing skill-link directories in registered projects.
-3. Check the target paths printed by sync and confirm `/phase-discovery` is available.
+   existing skill-link directories in eligible projects from the registry at
+   `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`. Active consumers defer
+   global changes. `--force` overrides that deferment and the active-project skip.
+   Ownership checks, input validation and the deployment lock still apply.
+3. Check the target paths printed by sync and confirm `/discovery` is available.
 4. Restart open sessions to load the refreshed global instructions.
 
 ### Add a workflow
 1. Create `workflows/<name>.md` following `.ai/principles/coding.md → Workflow file shape`.
-2. Ensure the basename does not collide with a file in `rules/` (if it must, the rule
-   deploys as `rule-<name>` automatically — but avoid it).
-3. Add its row to `docs/USAGE.md → ## 7` and `## 9`, and to `PIPELINE.md` if it is a pipeline step.
+2. Require the workflow basename to differ from every rule basename. Check the workflow
+   name and installed skill prefixes before adding it.
+3. Add its row to `docs/USAGE.md → ## 7` and `## 9`, and to `docs/PIPELINE.md` if it is a pipeline step.
 4. If it writes a `state.md` section, add a "has writer" check to `scripts/validate-contracts.sh`
    group 1 and list the section in the Protected Sections Contract if `/compress-state`
    must preserve it.
-5. If it is an orchestrator, add run-log calls per `rules/run-log.md`.
+5. If it is an orchestrator, add run-log calls per `rules/contract-run-log.md`.
 6. Deploy.
 
 ### Add or change a rule
-1. Write the check in `scripts/validate-contracts.sh` first; run it; it must fail.
+1. Write and observe a failing check before editing the rule. Follow
+   [Changing a contract](../principles/coding.md#changing-a-contract) for the
+   standalone check and frozen validator inventory policy.
 2. Edit the rule. Keep vocabulary on anchored definition lines.
 3. Grep `workflows/ rules/ docs/ templates/` for every reader of the
    changed text; update them.
@@ -121,7 +132,7 @@ requires a configured file and fails closed.
 
 ### Change a canonical status format
 Follow `.ai/principles/coding.md → Changing a contract`. Additionally:
-- Add the backward-compatibility sentence for readers in `workflow-globals`.
+- Add the backward-compatibility sentence for readers in `contract-phases`.
 - Update `scripts/validate-task.sh` so existing task directories in other repositories still pass
   (or are reported as legacy, not failed).
 - Update `compress-state.md` if the field is protected.
@@ -142,28 +153,45 @@ Follow `.ai/principles/coding.md → Changing a contract`. Additionally:
 
 ### Initialize a consumer project
 1. `cd <project>`; `bash <orchestrail>/scripts/setup-new-project.sh`.
-2. Fill `.ai/context/runbook.md → ## Commands` (`test:` is required — `/pae-tests` stops
+2. Fill `.ai/context/runbook.md → ## Commands` (`test:` is required — `/atomic-execution-tests` stops
    without it), `CLAUDE.md → ## Standards`, `AGENTS.md → ## Project Context` and `## Commands`.
 3. For an existing codebase run `/onboard-legacy-project` once.
 4. Multi-repo: `scripts/setup-umbrella.sh` at the root first, then `scripts/setup-all-repos.sh` or
    `scripts/setup-new-project.sh` per service.
    One shared spec in a root that is not a git repository runs across its repositories with
    `/spec-run .ai/specs/<spec>.md --repo <directory>=<base-branch> …` from that root
-   (`rules/git-flow.md → ## Multi-repository runs`); start with `--dry-run`.
+   (`contract-git-flow → ## Multi-repository runs`); start with `--dry-run`.
 5. Respect repository-owned tracking policy. New consumers keep `.ai/` ignored by default; existing tracked knowledge is preserved and is not a preflight failure.
 6. A consumer that tracks `.ai/` gets the two state-tool ignore entries by adding `.state-tool.lock` and `.state.md.*.tmp` to its `.gitignore` by hand, or by rerunning `scripts/setup-new-project.sh`, which appends both and skips its `.ai/` entry where files under `.ai/` are tracked.
 
 ### Recover from a bad deploy
-- Deployed copies are disposable. Fix the source here, re-run `scripts/sync.sh`.
+- Fix the canonical source, then re-run `scripts/sync.sh`. If a local edit caused
+  `ownership-conflict`, save the edit elsewhere and delete the conflicting file
+  or restore its recorded bytes before re-running sync.
 - If a workflow skill shadows a rule skill (or vice versa), check that `rule-` prefixes
   are present: `ls -d ~/.claude/skills/rule-* | wc -l` must equal the count of `rules/*.md`.
 - A project-local directory at `.claude/skills/<name>` can shadow the global skill. Sync
   preserves existing directories. Review the local contents before restoring the skill link.
 
+### Deployment rollback
+
+1. Revert the migration delivery commits with ordinary commits. The resulting tree
+   carries the previous `scripts/sync.sh`. Its sync reads no manifest, overwrites
+   both always-on files and every skill it deploys, restores retired targets, and
+   removes nothing. New-name skills stay installed until the owner removes them.
+2. After running the prior sync, the owner deletes `<config>/orchestrail/deploy/`
+   including its manifests and journal. Here `<config>` is non-empty
+   `XDG_CONFIG_HOME` or `$HOME/.config`. The old digests would cause
+   `ownership-conflict` on re-delivery for the overwritten paths. With the record
+   directory cleared, the re-delivered engine proceeds as a first run: adopt
+   eligible files, remove nothing, and report leftovers.
+
+Consumer task history stays intact through rollback and re-delivery.
+
 ### Recover a task whose state is corrupt
 1. `bash scripts/validate-task.sh <task-dir>` — read every `[FAIL]`.
 2. Repair the `## Subtask Progress` block by hand to the canonical format
-   (`workflow-globals → Canonical Status Formats`); never delete `base_commit`, `commits`,
+   (`contract-phases → ## Canonical Status Formats`); never delete `base_commit`, `commits`,
    `notes:`, or `tdd:` lines.
 3. Re-run the same phase command; Guards will find the resume point.
 4. Under `/spec-run`, Step 0 reconciles recorded branches against git; if a branch tip
@@ -188,7 +216,7 @@ Follow `.ai/principles/coding.md → Changing a contract`. Additionally:
    actual results and optional-tool limitations in task evidence.
 
 ### Close a merged consumer task
-Use `/phase-finalize <task-directory|spec-path> --dry-run` for a read-only plan,
+Use `/finalization <task-directory|spec-path> --dry-run` for a read-only plan,
 then the same invocation without `--dry-run` for the entire finalization.
 Cleanup is mandatory and the ordinary invocation authorizes only the resolved
 task's proven resources. Rerun the same command after resolving a blocker; the

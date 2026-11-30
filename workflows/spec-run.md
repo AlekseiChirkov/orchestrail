@@ -5,8 +5,10 @@ step: "-"
 ---
 
 Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] [--allow-pr] [--dry-run]`
-You are the **Orchestrator**. Load `orchestration` and `git-flow` before Step 0.
+You are the **Orchestrator**. Load `contract-orchestration` and `contract-git-flow` before Step 0.
 They own roles, shared-file discipline, escalation and git rails.
+
+Use `contract-phases → ## Capabilities` for the declared mechanisms and their fallback paths.
 
 - `--allow-pr` authorizes pushes and draft PRs; without it run no push or `gh` command.
 - `--dry-run` reports preflight, existing plan and proposed stack without project writes,
@@ -18,10 +20,26 @@ They own roles, shared-file discipline, escalation and git rails.
   multi-repository project. Without it the run is single-repository and every rule below
   applies as written. See `## Repository mode`.
 
+## Guard
+
+Read the capability records from the always-on instructions. Check `sub-agents`,
+`agent-messaging`, then `git`, in that order. For each, require `state: yes` and
+the matching session tool with permission to use it. Run this check before
+repository mode, Step 0, and any write, branch, commit, spawn or run-log record.
+For the first unavailable key, report its declaration, including `absent` if the
+record is missing, and the session tool's availability. **stop**: "spec-run requires capability <key> (declared: <yes|no|unknown|absent>; session tool: <available|unavailable>). <next-step>"
+Replace `<next-step>` with `Use /pipeline <task-directory> for the single-session path.`
+Unavailable `worktrees` or `concurrent-sub-agents` do not stop the sequential run.
+
+Require an existing spec, supported worker messaging, and passing git preflight. Read
+state before mutation. Resume completed checkpoints rather than recreating their branches
+or commits. Existing class-B questions must be answered before execution; an overwrite
+still needs explicit authorization. A completed run with no remaining PR promotion stops.
+
 ## Repository mode
 
-The **project root** `ROOT` is the directory holding `.ai/specs/<spec>`. Classify it before
-anything else. When no `--repo` flag was given and `git -C "$ROOT" rev-parse
+After the Guard succeeds, classify the **project root** `ROOT`, the directory holding
+`.ai/specs/<spec>`. When no `--repo` flag was given and `git -C "$ROOT" rev-parse
 --is-inside-work-tree` prints `true`, the run is **single-repository**: `WORK_DIR = ROOT`,
 everything below applies unchanged, and the helper is never used. Otherwise classify with
 `repo-set.py mode`, a read-only helper resolved from the configured or independently
@@ -36,7 +54,7 @@ python3 -I "$REPO_HELPER" mode --root "$ROOT" [--repo <directory>=<base-branch> 
   git work tree → **stop**: rerun without `--repo`.
 - `multi-repository` — `ROOT` is not a git repository and the repository set comes from
   `--repo` or, on resume, from task `state.md → ## Repositories`
-  (`git-flow → ## Multi-repository runs`). Each leaf's `WORK_DIR` is its own repository;
+  (`contract-git-flow → ## Multi-repository runs`). Each leaf's `WORK_DIR` is its own repository;
   shared files (`.ai/`, the spec, task state) stay in `ROOT` outside every repository and are
   never staged. Run every git command of a leaf inside its repository with a literal path
   (`git -C <ROOT>/<repository> …`). Never initialize a repository in `ROOT` or move files.
@@ -51,18 +69,11 @@ Every `preflight`, `route` and `reconcile` call below takes `--root "$ROOT"`, th
 `--repo` flags when given, and `--state <task state.md>` once it exists. Exit 1 means stop
 before mutation; report each failure as repository, check and reason.
 
-## Guard
-
-Require an existing spec, supported worker messaging, and passing git preflight. Read
-state before mutation. Resume completed checkpoints rather than recreating their branches
-or commits. Existing class-B questions must be answered before execution; an overwrite
-still needs explicit authorization. A completed run with no remaining PR promotion stops.
-
 ---
 
 ## Run Logging
 
-This pipeline writes a run log. Follow the **`run-log`** rule in full — it defines the
+This pipeline writes a run log. Follow the **`contract-run-log`** rule in full — it defines the
 store, the field vocabulary, and the rule that logging never blocks a run.
 
 After Step 0 resolves the task and resume point, open the run with `scripts/log-step.sh run-start` through the configured helper:
@@ -79,7 +90,7 @@ fi
 
 The Orchestrator owns prompt log calls and adapter dispatch/status/fallback calls.
 Native hooks deliver their own correlated writes; a sub-agent never calls
-`scripts/log-step.sh` and returns its report marker. Follow `run-log → ## Workflow coverage and routing`
+`scripts/log-step.sh` and returns its report marker. Follow `contract-run-log → ## Workflow coverage and routing`
 for every boundary, including uncertain resumes and unavailable status.
 
 Log each executed numbered step once, plus one synthetic aggregate per subtask
@@ -96,13 +107,13 @@ In multi-repository mode pass `--project "$ROOT"`.
 
 ## Step 0 — Preflight and resume
 
-1. Resolve the project `WORK_DIR` and run `git-flow → ## Preflight (mandatory, before any branch is created)`. Report any failure
+1. Resolve the project `WORK_DIR` and run `contract-git-flow → ## Preflight (mandatory, before any branch is created)`. Report any failure
    and **stop**. Dry-run performs read-only checks and reads an existing plan if available;
    otherwise report "unknown until Discovery" and stop after closing telemetry.
    In multi-repository mode run `repo-set.py preflight` after item 2 instead, with
    `--allow-pr` when given; it applies the same checks to every participating repository
    and lists undeclared nested repositories as ignored.
-2. Run `phase-discovery` Step 0 in full for resolution only, adopting its working directory, task path,
+2. Run `discovery` Step 0 in full for resolution only, adopting its working directory, task path,
    multi-phase selection and collision guards. Resolution itself writes nothing; let
    Discovery initialize a fresh task once.
 3. If resolution found a new task without state, start at Step 1. Otherwise read
@@ -122,7 +133,7 @@ In multi-repository mode pass `--project "$ROOT"`.
    - Unreviewed leaves: Step 4 at the first one, at its existing atomic/git checkpoint.
      In multi-repository mode that is `repo-set.py route`'s `next` leaf, the earliest
      unfinished leaf of the shared order, in whichever repository it belongs to.
-   - Leaves reviewed, execution finalization missing: `/pe-finalize` before Step 5.
+   - Leaves reviewed, execution finalization missing: `/execution-finalize` before Step 5.
    - Execution complete, Validation incomplete: Step 5, including its pending fixes.
    - Validation complete: Step 7 if authorized PR promotion is outstanding; otherwise report.
 6. Report the resume point and flags. Restore the Arbiter from current artifacts on a new
@@ -133,7 +144,7 @@ In multi-repository mode pass `--project "$ROOT"`.
 ## Step 1 — Discovery, with the batch gate
 
 Pass the resolved `--phase N` for multi-phase specs so the child keeps the selected
-phase. Run `/phase-discovery` in autonomous **orchestrated** mode, allowing normal initialization
+phase. Run `/discovery` in autonomous **orchestrated** mode, allowing normal initialization
 for a fresh task and resuming existing Discovery artifacts otherwise. It owns child sequencing and quick/full routing; never pass `--step-by-step`.
 In multi-repository mode supply the repository set; Discovery records it in
 `state.md → ## Repositories` and routes every leaf to one repository. Discovery writes
@@ -143,12 +154,12 @@ state, plan and relevant project context. Use the session-default role worker wi
 model override after checking current worker capabilities, permissions and restrictions;
 no leaf plan cell governs this spawn. Retain it by message for this session.
 
-`orchestration → ## Escalation protocol` governs Discovery: resolve class A with cited
+`contract-orchestration → ## Escalation protocol` governs Discovery: resolve class A with cited
 sources; collect class B in `## Open Questions (batch)`. No worker may infer missing intent.
 
 ### The batch gate — the only planned human stop
 
-After `/pd-finalize`, read `## Open Questions (batch)`.
+After `/discovery-finalize`, read `## Open Questions (batch)`.
 
 - **Empty** → report "No open questions. Proceeding to execution." and continue.
 - **Non-empty** → present every question as one list. For each: the question, why it is not
@@ -161,18 +172,18 @@ Write the human's answers into `### Assumptions` (one line each, source: `user`)
 The batch gate runs before any branch is created. After answers, reconcile any affected
 unstarted plan, descriptions and design before continuing; skip no unresolved questions
 on resume. If `flow: quick`, this branch-per-leaf workflow has no leaf plan: **stop** and
-report `/phase-pipeline <task-directory>` as the supported inline route. Do not invent a
+report `/pipeline <task-directory>` as the supported inline route. Do not invent a
 leaf, silently promote the tier or implement code in the Orchestrator.
 
 ---
 
 ## Step 2 — Model selection
 
-Verify the discovery `## Model Selection` checkpoint and current leaf digests. For older completed discovery without a valid checkpoint, run `/pd-select-model <task-directory>` in bulk mode; unavailable or incomplete selection stops before execution. Selection writes the optional
+Verify the discovery `## Model Selection` checkpoint and current leaf digests. For older completed discovery without a valid checkpoint, run `/discovery-select-model <task-directory>` in bulk mode; unavailable or incomplete selection stops before execution. Selection writes the optional
 `Model (Claude)` / `Model (Codex)` columns in `plan.md → ## Subtasks`, preserving
 legacy `Model` values through explicit migration. Read the active provider column,
 legacy fallback and session default under
-`workflow-reference → ### Model columns and resolution`.
+`contract-state-files → ### Model columns and resolution`.
 
 Plan model intent applies only to leaf execution workers: Implementers, including
 recreated Implementers. The Arbiter runs before Step 2 with no leaf or plan row for
@@ -210,12 +221,12 @@ receipt with caller provenance; successful spawning alone is insufficient.
 
 ## Step 3 — Resolve the stack
 
-Read `plan.md → ## Subtasks`. Build the execution order exactly as `/pe-execute` does:
+Read `plan.md → ## Subtasks`. Build the execution order exactly as `/execution-execute` does:
 topological order over `Depends On`, honouring any ordering policy in `## Execution Strategy`.
 Composite rows are containers — they get no branch and no agent; their children appear in the
 order as ordinary leaves.
 
-Derive the branch stack per `git-flow → ## Branch model — the stack`: subtask N branches from the tip of
+Derive the branch stack per `contract-git-flow → ## Branch model — the stack`: subtask N branches from the tip of
 subtask N-1, with subtask 1 branching from the repository default branch.
 
 Print the plan before executing:
@@ -232,7 +243,7 @@ PRs: draft on creation, promoted to ready after validation | not created (no --a
 Subtask identifiers appear in this plan and in `state.md`; whether those records are tracked
 follows repository policy. They never reach a branch name, a commit message, or pull request
 text — see
-`git-flow → ### Pipeline identifiers stay out of the repository`.
+`contract-git-flow → ### Pipeline identifiers stay out of the repository`.
 
 **Multi-repository mode.** Run `repo-set.py route --plan <plan.md>`. It returns the shared
 order, one stack per repository (`stacks`), each leaf's `stack_parent` and `base_branch`,
@@ -271,7 +282,7 @@ work, not entries to leave behind in the originally printed stack. Update remain
 positions and PR totals; preserve already created branch points.
 
 **4.1 Branch.** Derive the branch name from the subtask's `## Goal` as `<type>/<feature-slug>`
-in domain language — never from its identifier (`git-flow → ## Branch model — the stack`). For a new leaf, create it from
+in domain language — never from its identifier (`contract-git-flow → ## Branch model — the stack`). For a new leaf, create it from
 the previous reviewed leaf's tip (default branch for the first) and check it out.
 For a resumed leaf, check out its reconciled existing branch.
 Immediately record in the subtask's `## Subtask Progress` block: `branch:`, `base_branch:`,
@@ -287,9 +298,9 @@ Leaves of other repositories never move this repository's stack.
 
 **4.2 Implementer — one agent, two checkpoints.** Before the existing spawn, check native
 capability, current installation and native session identity as required by
-`run-log → ## Workflow coverage and routing`. Only when the profile/payload is supported,
+`contract-run-log → ## Workflow coverage and routing`. Only when the profile/payload is supported,
 installation is available, `RUN_ID` is usable and `CLAUDE_CODE_SESSION_ID` is present,
-provisionally dispatch the expected `pae-tests` boundary. Assign one stable logical
+provisionally dispatch the expected `atomic-execution-tests` boundary. Assign one stable logical
 `actor_id` to this worker, retain it for the checkpoint, and invoke the readable adapter
 through Bash:
 
@@ -298,7 +309,7 @@ HOOK_ADAPTER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/hooks/log-step-hook.sh}"
 DISPATCH_LINE=""
 if [ -r "$HOOK_ADAPTER" ]; then
   DISPATCH_LINE=$(bash "$HOOK_ADAPTER" dispatch --run "$RUN_ID" \
-    --agent-id "$actor_id" --boundary subagent --expected-skill pae-tests) || DISPATCH_LINE=""
+    --agent-id "$actor_id" --boundary subagent --expected-skill atomic-execution-tests) || DISPATCH_LINE=""
 fi
 ```
 
@@ -317,36 +328,36 @@ claiming selection, even when default model identity/support is unknown.
 Unavailable worker spawning stops execution; never replace the worker with inline implementation.
 Give the fresh sub-agent: the path to
 `T-XX/description.md`, the resolved `WORK_DIR`, the branch name,
-and the instruction to run `/pae-tests` → **report RED and wait** → `/pae-implement` →
-`/pae-finalize`. It loads `.ai/` context itself. Do **not** pass it the transcript of any
+and the instruction to run `/atomic-execution-tests` → **report RED and wait** → `/atomic-execution-implement` →
+`/atomic-execution-finalize`. It loads `.ai/` context itself. Do **not** pass it the transcript of any
 previous subtask.
 
 The Implementer reports before implementation so the Orchestrator can create the
 required test-only commit. Workers never run git:
 
-a. The agent runs `/pae-tests`, then **stops and reports**: the RED digest and the test files
+a. The agent runs `/atomic-execution-tests`, then **stops and reports**: the RED digest and the test files
    it wrote. At this point `target_files:` holds test files only.
    When a provisional envelope was supplied and RED was actually established, append
    one unindented canonical `ORCHESTRAIL_REPORT_V1` line outside code fences to this
    final response. Use the exact retained tuple with `"outcome":"ok","tests":"red"`,
    compact key-sorted JSON and no step or timestamp fields. Marker construction and
-   native evidence follow `run-log → ## Native hook adapter → ### Dispatch and native evidence`. A genuine unique
-   native `Skill` invocation of `pae-tests` remains required; the expected-skill flag
+   native evidence follow `contract-run-log → ## Native hook adapter → ### Dispatch and native evidence`. A genuine unique
+   native `Skill` invocation of `atomic-execution-tests` remains required; the expected-skill flag
    alone, a wrapper invocation, or reading the workflow file cannot establish coverage.
    The orchestrator resolves status or serialized fallback before the git checkpoint,
-   using `run-log → ## Workflow coverage and routing`. Match the retained tuple and
+   using `contract-run-log → ## Workflow coverage and routing`. Match the retained tuple and
    acceptance receipt; suppress only this named RED row after acceptance. If no envelope
-   was ever issued, log `--step pae-tests --outcome ok --tests red --note approximate`.
+   was ever issued, log `--step atomic-execution-tests --outcome ok --tests red --note approximate`.
    Do not fabricate native events, poll, or delay the git handoff for telemetry.
 b. The orchestrator commits exactly those paths as `test: <what the tests assert>`. Stage
    explicit paths — never `git add -A`. Verify staged paths follow the repository-owned
-   tracking policy in `git-flow → ## Commits`. Append the sha to `commits:`.
+   tracking policy in `contract-git-flow → ## Commits`. Append the sha to `commits:`.
 c. The orchestrator sends the **same** agent one message to continue. It runs
-   `/pae-implement` → `/pae-finalize` in the context it already holds, so the GREEN step still
+   `/atomic-execution-implement` → `/atomic-execution-finalize` in the context it already holds, so the GREEN step still
    reads the RED set it is satisfying — the reason tests and implementation share one agent
-   (`orchestration → ### Implementer`).
+   (`contract-orchestration → ### Implementer`).
    The GREEN batch must never reuse the RED marker or envelope for its return; retain
-   approximate logging for `pae-implement`, `pae-finalize` and the existing aggregate.
+   approximate logging for `atomic-execution-implement`, `atomic-execution-finalize` and the existing aggregate.
 d. On the GREEN report, the orchestrator commits the implementation paths added to
    `target_files:` as `feat: <what was implemented>`, under the same staging rules, and appends
    that sha to `commits:`.
@@ -354,15 +365,15 @@ d. On the GREEN report, the orchestrator commits the implementation paths added 
 When the test-level gate returned `none` (`atomic-tests: n-a`), emit no RED report and
 no RED timing row. Leave any provisional checkpoint uncovered: there is no RED checkpoint
 and no `test:` commit — the agent runs straight through and the subtask gets a single
-implementation commit, exactly as `git-flow → ## Commits` specifies for that case.
+implementation commit, exactly as `contract-git-flow → ## Commits` specifies for that case.
 
-Follow `git-flow → ## Commits` for explicit staging, repository tracking policy and
+Follow `contract-git-flow → ## Commits` for explicit staging, repository tracking policy and
 messages. Verify the recorded digest/commits before skipping an interrupted checkpoint.
 In multi-repository mode `WORK_DIR` is the leaf's repository: stage and commit only paths
 inside it, with `git -C <ROOT>/<repository>`; the shared `.ai/` in `ROOT` is outside every
 repository and is never staged.
 A characterization (`pinned`) checkpoint uses the same test-first commit handoff without
-claiming RED or emitting a named RED marker; follow `tdd` for its evidence.
+claiming RED or emitting a named RED marker; follow `contract-tdd` for its evidence.
 
 **4.3 Validator.** Spawn a **separate** sub-agent as a session-default role worker
 without a model override after checking fresh worker capabilities, permissions and
@@ -372,65 +383,65 @@ Keep unknown default identity unknown; successful spawning does not identify exe
 Unavailable worker spawning stops the run. Give it: the path to the same
 `T-XX/description.md`, the test files, and the subtask diff (`git diff <base_commit>..HEAD`,
 run inside the leaf's repository in multi-repository mode).
-Do **not** give it the Implementer's reasoning or report. Instruct it to run `/pav-check` →
-`/pav-propose --batch` → `/pav-close`.
+Do **not** give it the Implementer's reasoning or report. Instruct it to run `/atomic-validation-check` →
+`/atomic-validation-propose --batch` → `/atomic-validation-close`.
 
 Keep the three-skill validation batch and its internal prompt steps approximate under
-`run-log → ## Workflow coverage and routing`.
+`contract-run-log → ## Workflow coverage and routing`.
 
 If the verdict is NEEDS WORK → the subtask does not close. Record the findings, leave the
 branch and commits intact, and **stop the run**: the stack is sequential and nothing above
 this subtask can be built on a failing base.
 
 **4.4 Composite rollup.** When the closed subtask is the last child of a composite,
-`/pav-close` triggers `/phase-composite-validation` automatically. It runs on the current
+`/atomic-validation-close` triggers `/composite-validation` automatically. It runs on the current
 branch — the tip already contains every child. Do not create a branch for the composite.
 In multi-repository mode that is the current branch of the composite's one repository.
 
 **4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`). Push the
 branch, then open a **draft** PR with base = the previous subtask's branch (for T-01, base =
-the repository default branch). Build the body per `git-flow → ## Pull requests`, including
+the repository default branch). Build the body per `contract-git-flow → ## Pull requests`, including
 the stack position and the dependency warning. Record `pr:` in the block.
 In multi-repository mode push and open the PR from the leaf's repository. Its base is
 `next.base_branch` from Step 4.1 — the stack parent in the same repository or that
 repository's base branch — never a branch of another repository. State the stack position
 within that repository and add one line per cross-repository dependency, naming the other
 repository, its branch and its PR URL (or "local branch"), per
-`git-flow → ## Multi-repository runs`.
+`contract-git-flow → ## Multi-repository runs`.
 
 A subtask that is `blocked` or whose validation `failed` gets no PR.
 
 **4.6 Shared state.** Apply returned plan, composite and knowledge deltas per
-`orchestration → ## Shared-file discipline`; verify each progress block is intact.
+`contract-orchestration → ## Shared-file discipline`; verify each progress block is intact.
 Compress task state with `/compress-state --auto`. After all leaves are reviewed, run
-`/pe-finalize` once to record Execution completion and collect batched proposals before
+`/execution-finalize` once to record Execution completion and collect batched proposals before
 Task-level Validation. In this mode, retain batched proposals pending and report them
 at delivery; apply none and request no new proposal choice. This named override is
-registered in `workflow-globals`. The Orchestrator delegates approved code work to an Implementer.
+registered in `contract-phases`. The Orchestrator delegates approved code work to an Implementer.
 
 ---
 
 ## Step 5 — Task-level validation
 
-Run `/phase-validation <task-directory>` on the stack tip. In multi-repository mode first
+Run `/validation <task-directory>` on the stack tip. In multi-repository mode first
 check out each repository's stack tip; validation then reads every repository through each
 subtask's `working_dir:`, and the whole run passes or fails as one. Its children own issue
 collection, fix creation/classification, fix execution and finalization; do not rerun those
 steps separately afterward. Inside this invocation:
 
-- `/pv-issues`: approve `critical`/`important`, defer `optional`, and record the split.
-- `/pav-propose`: pass `--batch`; record proposals and apply nothing.
-- `/pv-contract`: preserve the critical-failure gate; failed Invariant/Off-limits stops.
+- `/validation-issues`: approve `critical`/`important`, defer `optional`, and record the split.
+- `/atomic-validation-propose`: pass `--batch`; record proposals and apply nothing.
+- `/validation-contract`: preserve the critical-failure gate; failed Invariant/Off-limits stops.
 - `/spec-sync`: pass `--auto-mode` after validation checks; failed criteria remain defects.
 
 ## Step 6 — Fix-tasks
 
-This is a callback **during Step 5**, not a second fix pass. `/pv-create-fixes` calls
-`/pv-classify-fixes`: gate-qualified fixes share a branch/PR; others get dedicated branches.
+This is a callback **during Step 5**, not a second fix pass. `/validation-create-fixes` calls
+`/validation-classify-fixes`: gate-qualified fixes share a branch/PR; others get dedicated branches.
 The Orchestrator applies shared deltas and runs Step 4's Implementer/Validator/commit
-handoffs for each group before `/pv-finalize`. Shared groups execute leaves sequentially
+handoffs for each group before `/validation-finalize`. Shared groups execute leaves sequentially
 on their recorded branch; only dedicated groups create another branch. Use domain-named
-`fix:` branches/messages and test-first commits under `git-flow`. In multi-repository
+`fix:` branches/messages and test-first commits under `contract-git-flow`. In multi-repository
 mode each fix group belongs to one repository and its branch extends that repository's
 stack from its tip; rerun `repo-set.py route` after the fix rows are added, so each fix
 leaf carries `Repo` and `working_dir:` like any other leaf.
@@ -439,7 +450,7 @@ leaf carries `Repo` and `working_dir:` like any other leaf.
 
 ## Step 7 — Promote pull requests
 
-Only with `--allow-pr`, only after `/phase-validation` completes with no unresolved critical
+Only with `--allow-pr`, only after `/validation` completes with no unresolved critical
 findings. Convert every draft PR in the stack to **ready for review**, in stack order.
 In multi-repository mode promote only after validation of the whole run, repository by
 repository, each in its own stack order.
@@ -496,5 +507,5 @@ is reconciled against its own repository, and the run resumes at the earliest un
 leaf of the shared order with both stacks and their dependencies intact.
 
 After the owner merges the delivered branches into their intended integration branches,
-suggest `/phase-finalize <task-directory>` for separately invoked evidence-backed closure.
+suggest `/finalization <task-directory>` for separately invoked evidence-backed closure.
 Do not invoke it, perform its cleanup or change this workflow's Validation/delivery endpoint.

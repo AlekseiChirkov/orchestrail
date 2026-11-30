@@ -8,7 +8,7 @@ of a codebase whose language is instructional markdown plus bash.
 ## Standards
 
 ### Language and tone
-- English only, in every file (`rules/language.md`).
+- English only, in every file (`rules/contract-language.md`).
 - Imperative, second person to the agent ("Read `state.md`", "**stop**: …"). No hedging
   ("try to", "ideally") in a contract — a rule either holds or does not.
 - Explain *why* once, next to the rule, in one paragraph. Do not repeat the rationale in
@@ -32,8 +32,24 @@ of a codebase whose language is instructional markdown plus bash.
    rule's body into a workflow.
 
 ### Rule file shape (`rules/*.md`)
-- Front matter includes a one-line `description:` and `load: always` or
-  `load: on-demand`. Sync installs the file as a `rule-<name>` skill.
+- The first line and the line closing front matter are both `---`. Every non-empty
+  line between them uses `<key>: <value>` at column 0, with a key matching
+  `[a-z_]+`. A value starting with a double quote is a JSON string that consumes
+  the rest of the line. A plain value is the non-empty remainder with trailing
+  spaces removed. Its first character must be outside the set
+  `` ' [ { | > & * ! % @ ` ``.
+  The scalar grammar rejects tabs, comments, duplicate keys and continuation lines.
+- Required keys are a non-empty one-line `description:` and `load:` with either
+  `always` or `on-demand`. The registered extension is `loads`. An empty value or
+  `[]` on its column-0 line opens a block through the next column-0 line or
+  closing delimiter. The owning validator checks block contents under its own
+  grammar. Until that validator is registered in `scripts/lint-instructions.py`,
+  the checker reports `metadata-unknown-field` for the extension.
+- The stem starts with one of the rule kinds defined in
+  [the domain vocabulary](domain.md#vocabulary). Sync installs the file as a
+  `rule-<stem>` skill. Bootstrap rules use only the two prescribed level-two
+  headings. The checker applies the 300-word limit and accepts an audited size
+  exception only while its word count equals the recorded value.
 - Contract first, rationale second, worked examples last. Target: a rule readable in one
   screen before its first example.
 - Any vocabulary (status values, field names, enum) is defined on **one anchored line**
@@ -45,16 +61,19 @@ of a codebase whose language is instructional markdown plus bash.
 ### Cross-references
 - Syntax: `` `file → ## Section` `` or `` `file → ## Section → ### Subsection` ``. The
   section must exist with that exact heading text.
-- Adding a reference means adding a check in `scripts/validate-contracts.sh` if the target is a
-  section other workflows do not already depend on.
+- Check references to new instruction sections with `scripts/lint-instructions.py`.
+  Add focused coverage in the standalone suite when the contract requires it.
 - A concept has exactly one canonical definition. If two files must mention it, one of
   them says "canonical definition: `file → ## Section`".
 
 ### Changing a contract
-1. Write the failing check in `scripts/validate-contracts.sh` first (RED at `smoke` level).
+1. Write and observe the failing check first. Preserve the frozen inventory of
+   `scripts/validate-contracts.sh`. For independently verified instruction or
+   deployment contracts, extend the corresponding standalone suite
+   (`scripts/check-lint-instructions.py` or `scripts/check-deploy-skills.py`).
 2. Update the canonical definition.
 3. Update every reader and writer — grep for the old value across `workflows/`, `rules/`,
-   `docs/USAGE.md`, `PIPELINE.md`, `templates/`.
+   `docs/USAGE.md`, `docs/PIPELINE.md`, `templates/`.
 4. Add the backward-compatibility rule if artifacts in the old shape may exist.
 5. Run `scripts/validate-contracts.sh`, then `scripts/sync.sh`.
 6. Record the change in `.ai/adr/` if it alters a format, a stop, or a mode override.
@@ -76,7 +95,7 @@ Every document that is *about* the project rather than *part of* the pipeline go
 |---|---|---|
 | Analysis, comparison, research, review of the system | `docs/analysis/` | `YYYY-MM-DD-<slug>.md` (`.ru.md` suffix for a Russian original) |
 | Audit prompts, audit reports, audit fix specs | `docs/audits/` | prompts by name (`AUDIT-PROMPT.md`); reports and fix specs `YYYY-MM-DD-<slug>.md` |
-| Retro reports produced by `/retro` | `logs/` (untracked, per `run-log`) — copy a report to `docs/retros/YYYY-MM-DD-retro.md` only when it drives a spec |
+| Retro reports produced by `/retro` | `logs/` (untracked, per `contract-run-log`) — copy a report to `docs/retros/YYYY-MM-DD-retro.md` only when it drives a spec |
 | Operating manuals, quickstarts, harness matrices, guides | `docs/` root | descriptive upper-case names (`USAGE.md`, `SPEC-RUN-QUICKSTART.md`) |
 | Worked examples of finished tasks | `docs/examples/<slug>/` | — |
 
@@ -92,7 +111,7 @@ actionable change goes to `.ai/specs/<NN>-<slug>.md` so the pipeline can pick it
 the analysis that motivated it stays in `docs/`.
 
 ### Documentation
-- `docs/USAGE.md` is the operating manual; `PIPELINE.md` the reference; a workflow's own header
+- `docs/USAGE.md` is the operating manual; `docs/PIPELINE.md` the reference; a workflow's own header
   is the authority on its invocation. When they disagree, fix the two derived ones to
   match the workflow (until `specs/19-generated-reference-docs.md` makes them generated).
 - Numbers quoted in docs (check counts, file counts) are updated in the same change that
@@ -108,5 +127,5 @@ the analysis that motivated it stays in `docs/`.
 ### Commits (once the repository is under git)
 - `<type>[(<scope>)]: <imperative summary>`; scope names a layer or workflow in plain words
   (`rules`, `spec-run`, `sync`), never a task or spec identifier.
-- No authorship attribution trailers of any kind (`rules/git-flow.md → ## Commits`).
+- No authorship attribution trailers of any kind (`contract-git-flow → ## Commits`).
 - One contract change per commit where possible: rule + its readers + its check together.

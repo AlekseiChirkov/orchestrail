@@ -24,8 +24,11 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "e426a747d44ba56a94468d74fccd8ba0816e3c853a263470860f482be33cec68"
+AMENDMENT_SHA256 = "a12dd4fed16ad275670945907991c38a7f74b8ae97cff12e6de373fa9d6f79c2"
 APPROVED_PATHS = frozenset({
+    "tests/hook-timing.sh",
+    "tests/hook-workflow-contract.sh",
+    "tests/workflow-instructions.py",
     "scripts/model-catalog.py", "scripts/model_selection.py", "tests/model-plan.py",
     "tests/usage-observation-bundle-schema.py", "tests/usage-status-large-authority.py",
     "tests/usage-status-large-parts.py", "tests/usage-status-parts-cli.py",

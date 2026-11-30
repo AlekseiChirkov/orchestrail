@@ -9,18 +9,44 @@ appears in a rule.
 
 | Term | Meaning |
 |---|---|
-| **Workflow** | A slash-command definition in `workflows/` installed as a Claude Code and Codex skill. |
-| **Rule** | A policy in `rules/` with a declared load policy, installed as a `rule-<name>` skill. |
+| **Harness** | A supported model runtime, declared by a `harness/<name>/` directory containing `deploy.env`. |
+| **Adapter files** | The harness files `deploy.env`, `always-on.md`, `capabilities.md` and optional `hooks.json`, `permissions.json` and `reserved-names.txt`. |
+| **Rule** | A top-level `rules/<stem>.md` policy deployed as the skill `rule-<stem>`. |
+| **Rule kind** | The file-stem prefix before the first hyphen: `bootstrap`, `contract`, `protocol` or `procedure`. |
+| **Bootstrap rule** | A `bootstrap-<phase>` rule with exactly two level-two headings, `## Context Bootstrap` and `## Phase Behaviors`. |
+| **`bootstrap`** | Lists the ordered context sources a phase loads before acting and the phase behaviours. |
+| **`contract`** | States formats, vocabularies, invariants or obligations that hold across workflows regardless of the current decision point. |
+| **`protocol`** | Defines how to decide at a named decision point, including inputs, criteria and outcomes. |
+| **`procedure`** | Gives ordered actions triggered by a named condition and usable from more than one workflow. |
+| **Workflow** | An invocable `workflows/<stem>.md` skill source with front matter and one `Invocation:` line. |
+| **Load mode** | The `always` or `on-demand` loading requirement. Actual presence in the current context must be established separately. |
+| **Capability** | An operation offered by a harness to shipped workflows. Its record declares state, runtime, date and evidence. At dispatch, verify the actual session tool and permission separately. |
+| **Capability record** | A block in `capabilities.md` that starts with `name:`. |
+| **Registry** | The list of physical consumer roots at `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`, written by project setup. |
+| **Active project** | A registered root with at least one task phase `in-progress` or an unreadable task state. |
+| **Active consumer** | An active project counted when a global deployment change is planned. A registered, active source checkout also counts. |
+| **Deploy manifest** | The per-harness ownership record `<config>/orchestrail/deploy/<harness>.json`. The generator manifest and hook installer receipt have separate purposes. |
+| **Owned object** | An installed path whose current bytes match a digest in its deploy manifest or recovery journal. |
+| **Plan** | The complete list of create, replace and remove actions computed before the first write. |
+| **Legacy object** | A path in the fixed set of former integration targets identified by `scripts/report-legacy-artifacts.sh`. |
+| **Leftover skill** | An unowned directory under `skills_dir` named by the previous sync from an old workflow, old prefixed rule, or retired skill-producing file in the name map. |
+| **Name map** | `docs/name-map.json`, the record of migrated workflow names, rule names and file paths. |
+| **Installed name** | The skill directory name derived from a source file and shared across harnesses. |
+| **Executable reference** | A reference in an instruction file that the checker resolves as a command, section, rule or repository path under the documented grammar. |
+| **Active reference** | Any occurrence of a name in the stale-name scan set. The migration record identifies individual old-name occurrences allowed to stay. |
+| **Word** | A maximal non-empty run of non-whitespace characters. |
+| **Always-on body** | The text of `harness/<name>/always-on.md`, comprising its provenance line, header and core. The capability declaration and installation record are appended at assembly. |
+| **Inventory amendment** | `tests/fixtures/validator-runtime/inventory-amendment.json`, the audited changes to the frozen validator inventory. |
 | **Principle** | An engineering standard in `principles/` installed as a `principle-<name>` skill. |
 | **Spec** | The immutable task statement, `.ai/specs/<NN>-<slug>.md`; H1 title required; only `/spec-sync` may edit it after Discovery starts. |
 | **Task directory** | `.ai/tasks/todo/task-<NN>-<slug>/` holding `state.md`, `plan.md`, `state-archive.md`, and `T-XX-<slug>/description.md` per subtask. |
 | **Phase** | Discovery, Execution, Validation, or separately invoked post-merge Finalization. Existing autonomous parents advance only through Validation; transitions into Finalization remain owner-initiated. |
 | **Finalization** | Evidence-backed closure of one validated development task after integration, with mandatory safe cleanup, current knowledge reconciliation and lossless archival; it does not close the whole product or imply deployment. |
-| **Atomic cycle** | The per-subtask sequence: atomic execution (`pae-tests` → `pae-implement` → `pae-finalize`) then atomic validation (`pav-check` → `pav-propose` → `pav-close`). |
+| **Atomic cycle** | The per-subtask sequence: atomic execution (`atomic-execution-tests` → `atomic-execution-implement` → `atomic-execution-finalize`) then atomic validation (`atomic-validation-check` → `atomic-validation-propose` → `atomic-validation-close`). |
 | **Leaf** | A subtask with no children; the unit that runs an atomic cycle. |
-| **Composite (Type 2)** | A subtask owning leaf children `T-XXa…`; has integration-level Acceptance Criteria checked by `/phase-composite-validation`; never nested (depth-2 cap). |
+| **Composite (Type 2)** | A subtask owning leaf children `T-XXa…`; has integration-level Acceptance Criteria checked by `/composite-validation`; never nested (depth-2 cap). |
 | **Type 3 re-slice** | A cross-repo producer/consumer pair split by capability into slices; all leaves, grouped by the `Slice` column. |
-| **Tripwire** | Runtime detection in `/pae-implement` that a leaf is actually a composite; triggers the Composite Promotion Protocol. |
+| **Tripwire** | Runtime detection in `/atomic-execution-implement` that a leaf is actually a composite; triggers the Composite Promotion Protocol. |
 | **Flow tier** | `full` (default, complete pipeline) or `quick` (four-condition gate, inline contract, inline TDD, no decomposition). |
 | **Quick gate** | ≤3 files incl. tests; no new invariant; no behaviour change to a shipped pipeline; no schema change/migration. All four must hold. |
 | **RED** | A test that exists, was run, and failed for the expected reason. |
@@ -43,10 +69,10 @@ appears in a rule.
 | **Repository set** | The repositories a multi-repository run declares with `--repo <directory>=<base-branch>`, recorded in task `state.md → ## Repositories`. |
 | **Cross-repository dependency** | A `Depends On` edge between leaves of different repositories: an ordering, merge and deployment fact, never a git base. |
 | **`base_commit`** | The sha at branch creation, written once, never recomputed; the only input that makes `/restack` merge-strategy-agnostic. |
-| **Fix-task** | A `T-XX-fix-<slug>` subtask created by `/pv-create-fixes` from an approved review issue. |
+| **Fix-task** | A `T-XX-fix-<slug>` subtask created by `/validation-create-fixes` from an approved review issue. |
 | **Run log** | The central JSONL store written by `scripts/log-step.sh`; read only by `/retro`. |
 | **Retro** | `/retro` — aggregates the run log and recommends edits to this repository; never applies them. |
-| **Context Bootstrap** | The ordered `.ai/` load list a phase performs before touching any file; defined per phase in `rules/phase-*.md`. |
+| **Context Bootstrap** | The ordered `.ai/` load list a phase performs before touching any file; defined per phase in `rules/bootstrap-*.md`. |
 | **Context pack** | `.ai/context-pack.md` — a manifest-verified cache of bootstrap sources 1–7. |
 | **Umbrella** | The root `.ai/` of a multi-repo project; loaded before the service's own `.ai/`. |
 | **Sync** | `scripts/sync.sh` — validate then deploy this repository to all harness locations. |
@@ -55,12 +81,12 @@ appears in a rule.
 
 1. Implementation is never the first step of an atomic cycle (test-first, all modes).
 2. A RED set is frozen during GREEN; any amendment carries a `tdd: test amended` note.
-3. A phase never auto-advances into the next phase, except inside `/phase-pipeline` and
+3. A phase never auto-advances into the next phase, except inside `/pipeline` and
    `/spec-run`, which declare it.
 4. Every workflow reads `state.md` before writing anything, and resumes rather than restarts.
 5. Exactly one writer per shared file at any moment; sub-agents return deltas.
 6. Proposal `--batch` means record, prompt for nothing, apply nothing. The separate
-   `/pae-tests --batch` flag suppresses duplicate digest display only; all evidence gates hold.
+   `/atomic-execution-tests --batch` flag suppresses duplicate digest display only; all evidence gates hold.
 7. `notes:` and `target_files:` are always written, even when empty; `atomic-tests:` is
    never removed or downgraded; git fields are touched only by `/spec-run` and `/restack`.
 8. No pipeline identifier and no tool attribution ever enters a consumer repository.
