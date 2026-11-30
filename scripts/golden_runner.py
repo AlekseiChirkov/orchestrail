@@ -28,10 +28,10 @@ from golden_cases import (
     canonical_json, copy_helper_home, create_seed_workspace, load_case, loads_json, seed_digest, tree_digest,
 )
 from golden_manifest import (
-    _open_file, _resolved_instruction, ADAPTER_CATALOG_PATH, DECIMAL_PATTERN, SOURCE, XDG_PREFIX,
+    _open_file, _resolved_instruction, ADAPTER_CATALOG_PATH, DECIMAL_PATTERN, OVERLAY_PROTECTED_SOURCE, SOURCE, XDG_PREFIX,
     AuthorizationError, ManifestError, ManifestValidation,
-    RunAuthorization, claude_declaration, configuration_hash, current_case_digests, instructions_digest, source_revision,
-    switch_overlay_files,
+    RunAuthorization, claude_declaration, configuration_hash, configured_artifact_root,
+    current_case_digests, instructions_digest, source_revision, switch_overlay_files,
 )
 from golden_normalize import AttemptCandidate
 from golden_probe import PROBE_PATH, ProbeReport, probe_isolation
@@ -679,22 +679,37 @@ class ApprovedSwitches:
     overlay: tuple[OverlayFile, ...]
 
 
+def _open_overlay_file(path: Path) -> BinaryIO:
+    # Walk the already checked absolute path without following replacement symlinks.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        directory = os.open(path.anchor, flags)
+        stack.callback(os.close, directory)
+        for part in path.parts[1:-1]:
+            directory = os.open(part, flags, dir_fd=directory)
+            stack.callback(os.close, directory)
+        descriptor = _regular_descriptor(path.name, os.O_RDONLY, directory=directory)
+    return os.fdopen(descriptor, "rb")
+
+
 def _snapshot_overlay(
-    path: Path, variant_id: str, expected_digest: str, cases: Iterable[Path],
+    path: Path, variant_id: str, expected_digest: str, cases: Iterable[Path], protected_roots: tuple[Path, ...],
 ) -> tuple[OverlayFile, ...]:
     tree = hashlib.sha256()
     overlay: list[OverlayFile] = []
     try:
-        sources = switch_overlay_files(path, cases, f"variant {variant_id} overlay")
+        sources = switch_overlay_files(path, cases, f"variant {variant_id} overlay", protected_roots)
         for name in sorted(sources, key=os.fsencode):
             relative = os.fsencode(name)
-            with _open_file(sources[name]) as stream:
+            with _open_overlay_file(sources[name]) as stream:
                 contents = stream.read()
                 mode = _file_mode(bool(os.fstat(stream.fileno()).st_mode & 0o111))
             content_hash = hashlib.sha256(contents).digest()
             tree.update(content_hash.hex().encode("ascii") + b"  " + relative + b"\n")
             overlay.append(OverlayFile(relative, contents, mode, content_hash))
-    except ManifestError:
+    except ManifestError as error:
+        if error.reason == OVERLAY_PROTECTED_SOURCE:
+            raise PreflightError(error.reason, str(error)) from error
         raise
     except (OSError, ValueError, RuntimeError) as error:
         raise PreflightError("overlay-digest",
@@ -705,16 +720,18 @@ def _snapshot_overlay(
 
 
 def _prepare_switches(
-    manifest: Path, validation: ManifestValidation, variants: list[dict[str, JsonValue]],
+    manifest: Path, validation: ManifestValidation, variants: list[dict[str, JsonValue]], artifact_root: Path,
 ) -> dict[str, ApprovedSwitches]:
     prepared: dict[str, ApprovedSwitches] = {}
     parent = manifest.absolute().parent
+    protected_roots = (*validation.overlay_protected_roots, artifact_root)
     for variant in variants:
         variant_id = cast(str, variant["variant_id"])
         switches = cast(dict[str, JsonValue], variant["switches"])
         path = cast(str | None, switches["overlay"])
         overlay = () if path is None else _snapshot_overlay(
             parent / path, variant_id, cast(str, switches["overlay_digest"]), validation.case_roots.values(),
+            protected_roots,
         )
         prepared[variant_id] = ApprovedSwitches(cast(dict[str, str], switches["env"]), overlay)
     return prepared
@@ -735,13 +752,6 @@ class PreparedRun:
     command_prefix: tuple[str, ...]
     isolation: dict[str, AttemptIsolation]
     switches: dict[str, ApprovedSwitches]
-
-
-def _artifact_root(document: dict[str, JsonValue], manifest: Path, source: Path) -> Path:
-    configured = cast(dict[str, JsonValue], document["data"])["artifact_root"]
-    if configured is None:
-        return source / "output" / "golden"
-    return manifest.absolute().parent / cast(str, configured)
 
 
 def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str | None) -> dict[str, JsonValue]:
@@ -792,7 +802,8 @@ def prepare_run(
         raise ValueError("no manifest task matches the requested case and workflow")
     variants = [variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
                 if variant["availability"] in ("executable", "recorded")]
-    artifact_root = _artifact_root(document, manifest, source) if artifact_root is None else artifact_root
+    if artifact_root is None:
+        artifact_root = configured_artifact_root(document, manifest.absolute().parent, source)
     experiment = artifact_root / cast(str, document["experiment_id"])
     context = open_experiment(experiment, create=True, source=source) if write_experiment else nullcontext(None)
     with context as directory, ExitStack() as workspaces:
@@ -807,7 +818,7 @@ def prepare_run(
             raise PreflightError(error.reason, str(error)) from error
         checked = _check_run_inputs(validation, declaration, variants, source=source, artifact_root=artifact_root)
         digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
-        switches = _prepare_switches(manifest, validation, variants)
+        switches = _prepare_switches(manifest, validation, variants, artifact_root)
         if directory is not None and initialized:
             _verify_planned_launches(directory, selected)
         prefix: tuple[str, ...] = ()

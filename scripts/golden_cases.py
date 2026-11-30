@@ -13,7 +13,7 @@ import stat
 import subprocess
 import tempfile
 from collections import Counter
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Callable, Iterator, Sequence, Set
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NoReturn, TypeAlias, cast
@@ -117,12 +117,13 @@ def canonical_json(value: JsonValue) -> bytes:
 
 def _tree_files(
     directory: Path, root: Path, *, ignored_directories: Set[str] = IGNORED_DIRECTORIES,
+    check_source: Callable[[Path], None] | None = None,
 ) -> Iterator[tuple[bytes, Path]]:
     for entry in directory.iterdir():
         mode = entry.lstat().st_mode
         if stat.S_ISDIR(mode):
             if entry.name not in ignored_directories:
-                yield from _tree_files(entry, root, ignored_directories=ignored_directories)
+                yield from _tree_files(entry, root, ignored_directories=ignored_directories, check_source=check_source)
             continue
 
         relative = os.fsencode(entry.relative_to(root).as_posix())
@@ -131,10 +132,14 @@ def _tree_files(
                 target = entry.resolve(strict=True)
             except (OSError, RuntimeError) as error:
                 raise ValueError(f"invalid tree symlink: {entry}") from error
+            if check_source is not None:
+                check_source(target)
             if not target.is_relative_to(root) or not target.is_file():
                 raise ValueError(f"tree symlink must resolve to a file inside its root: {entry}")
             yield relative, target
         elif stat.S_ISREG(mode):
+            if check_source is not None:
+                check_source(entry)
             yield relative, entry
         else:
             raise ValueError(f"unsupported tree entry: {entry}")
@@ -448,9 +453,9 @@ def _write_file(target: Path, data: bytes, mode: int) -> None:
     target.chmod(mode)
 
 
-def _project_files(root: Path) -> dict[str, Path]:
+def _project_files(root: Path, *, check_source: Callable[[Path], None] | None = None) -> dict[str, Path]:
     files = {}
-    for relative, source in _tree_files(root, root):
+    for relative, source in _tree_files(root, root, check_source=check_source):
         name = os.fsdecode(relative)
         if not _relative_path(name) or any(part.casefold() == ".git" for part in name.split("/")):
             raise ValueError(f"unsafe file path: {name!r}")

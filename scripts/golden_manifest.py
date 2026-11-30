@@ -24,6 +24,8 @@ from golden_cases import (
 
 SOURCE = Path(__file__).resolve().parents[1]
 ADAPTER_CATALOG_PATH = Path("tests") / "golden" / "adapters"
+DEFAULT_ARTIFACT_PATH = Path("output") / "golden"
+OVERLAY_PROTECTED_SOURCE = "overlay-protected-source"
 ROLE_NAMES = ("orchestrator", "arbiter", "implementer", "validator")
 STRATEGY_FIELDS = {
     "A": ("planner_and_reviewer", "same_models_by_role"),
@@ -606,6 +608,7 @@ class ManifestValidation:
     case_roots: dict[str, Path]
     adapters: dict[str, dict[str, JsonValue]]
     original_bytes: bytes
+    overlay_protected_roots: tuple[Path, ...]
 
     @property
     def runnable(self) -> bool:
@@ -635,9 +638,8 @@ def _cases_root(task: dict[str, JsonValue], parent: Path, source: Path, path: st
 
 
 def _case_reference(
-    task: dict[str, JsonValue], parent: Path, source: Path, path: str, missing: set[str],
+    task: dict[str, JsonValue], root: Path, path: str, missing: set[str],
 ) -> Path | None:
-    root = _cases_root(task, parent, source, path)
     if task["provenance"] == "owner-selected":
         _nonempty(task["anonymization_record"], f"{path}.anonymization_record")
     name = cast(str | None, task["case"])
@@ -665,9 +667,26 @@ def _case_reference(
     return case_path
 
 
-def switch_overlay_files(path: Path, cases: Iterable[Path], location: str) -> dict[str, Path]:
-    """Resolve materializable overlay files and refuse paths occupied by a seed."""
-    files = _project_files(path.resolve(strict=True))
+def configured_artifact_root(document: dict[str, JsonValue], parent: Path, source: Path) -> Path:
+    configured = cast(str | None, cast(dict[str, JsonValue], document["data"])["artifact_root"])
+    return source / DEFAULT_ARTIFACT_PATH if configured is None else parent / configured
+
+
+def switch_overlay_files(
+    path: Path, cases: Iterable[Path], location: str, protected_roots: Iterable[Path],
+) -> dict[str, Path]:
+    """Resolve overlay files before rejecting overlap with protected sources or the seed."""
+    protected = tuple(root.resolve() for root in protected_roots)
+
+    def check_source(candidate: Path) -> None:
+        resolved = candidate.resolve()
+        if any(resolved.is_relative_to(root) or root.is_relative_to(resolved) for root in protected):
+            raise ManifestError(location, f"overlay source overlaps evaluator-only material: {candidate}",
+                                reason=OVERLAY_PROTECTED_SOURCE)
+
+    root = path.resolve()
+    check_source(root)
+    files = _project_files(root, check_source=check_source)
     for case in sorted(set(cases)):
         seed = _project_files((case / "project").resolve(strict=True))
         seed_directories = {parent.as_posix() for name in seed for parent in PurePosixPath(name).parents}
@@ -682,7 +701,7 @@ def switch_overlay_files(path: Path, cases: Iterable[Path], location: str) -> di
 
 def _check_variant_switches(
     variants: list[dict[str, JsonValue]], parent: Path, cases: Iterable[Path],
-    adapters: dict[str, dict[str, JsonValue]],
+    adapters: dict[str, dict[str, JsonValue]], protected_roots: tuple[Path, ...],
 ) -> None:
     for index, variant in enumerate(variants):
         location = f"$.variants[{index}].switches"
@@ -697,7 +716,7 @@ def _check_variant_switches(
         overlay = cast(str | None, switches["overlay"])
         if overlay is not None and switches["overlay_digest"] is not None:
             try:
-                switch_overlay_files(parent / overlay, cases, f"{location}.overlay")
+                switch_overlay_files(parent / overlay, cases, f"{location}.overlay", protected_roots)
             except ManifestError:
                 raise
             except (OSError, ValueError, RuntimeError):
@@ -728,14 +747,24 @@ def validate_manifest(path: Path, *, source: Path = SOURCE) -> ManifestValidatio
         missing.add("$.environment.isolation.prefix")
 
     source = source.resolve()
+    parent = path.absolute().parent
     tasks = cast(list[dict[str, JsonValue]], document["tasks"])
     _identifiers(tasks, "tasks", "task_id")
     case_roots: dict[str, Path] = {}
+    protected = {
+        source / CASE_CATALOG_PATH, source / "tests" / "expected", source / DEFAULT_ARTIFACT_PATH,
+        configured_artifact_root(document, parent, source),
+    }
     for index, task in enumerate(tasks):
-        root = _case_reference(task, path.absolute().parent, source, f"$.tasks[{index}]", missing)
+        location = f"$.tasks[{index}]"
+        cases = _cases_root(task, parent, source, location)
+        protected.add(cases)
+        root = _case_reference(task, cases, location, missing)
         task_id = cast(str | None, task["task_id"])
-        if root is not None and task_id is not None:
-            case_roots[task_id] = root
+        if root is not None:
+            protected.add(root)
+            if task_id is not None:
+                case_roots[task_id] = root
 
     adapters: dict[str, dict[str, JsonValue]] = {}
     for index, variant in enumerate(variant_records):
@@ -750,8 +779,9 @@ def validate_manifest(path: Path, *, source: Path = SOURCE) -> ManifestValidatio
             missing.add(location)
         except ManifestError as error:
             raise ManifestError(location, f"{name} declaration at {error.path}: {error.message}") from error
-    _check_variant_switches(variant_records, path.absolute().parent, case_roots.values(), adapters)
-    return ManifestValidation(document, tuple(sorted(missing)), case_roots, adapters, contents)
+    protected_roots = tuple(sorted(protected))
+    _check_variant_switches(variant_records, parent, case_roots.values(), adapters, protected_roots)
+    return ManifestValidation(document, tuple(sorted(missing)), case_roots, adapters, contents, protected_roots)
 
 
 def load_manifest(path: Path, *, source: Path = SOURCE) -> dict[str, JsonValue]:
