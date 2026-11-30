@@ -533,11 +533,17 @@ T-04a | Experiment directory and ledger | atomic-tests: green | atomic-execution
   commits: d7474f4e912c2daf1ca3e58f538984facfd92b61 test(golden-runs): cover experiment locking and durable ledger records, ddd4671528d54fe2fed0f85f0d79bd5ad3946ac3 feat(golden-runs): initialize locked experiments and durable ledgers, 41de50f50e19817ce04116c09dcd1e8743314b31 test(golden-runs): cover private lock reopening and large retention dates, bffb61275ee1c961f98543922ab756dab4d9e393 fix(golden-runs): publish private locks and preserve large retention dates
   pr: #181 draft
 
-T-04b | Attempt launch through the adapter | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Launch attempts through adapter
+T-04b | Attempt launch through the adapter | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Created the attempt runner branch from the reviewed experiment storage stack tip
   target_files: scripts/golden_runner.py, scripts/golden_capture.py, scripts/golden-eval.py, the test double under tests/golden/, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #181 is the reviewed predecessor. The worker model resolver found no eligible explicit selection. The session-default worker is authorized and its underlying identity remains unknown. The attempt lifecycle will be verified exclusively with an offline recording double.
+         Launch integration adopts a complete durable plan from the approved manifest. The case and workflow invocation filters select a subset of that plan for the current run. This keeps a stable approved schedule and denominator when an identical experiment is reopened, and every launched unit must already be present in the durable plan. Independent experiment storage review reproduced a differing filtered reopen, so the launch tests will pin both identities and the selection behavior.
+  branch: feat/golden-attempt-runner
+  base_branch: feat/golden-experiment-ledger
+  base_commit: 08d18c4e748e1c46818b65d84b13c55100e33b75
+  commits: none
+  pr: none
 
 T-04c | Isolation probes and evaluator-only material | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Probe isolation and hidden material
