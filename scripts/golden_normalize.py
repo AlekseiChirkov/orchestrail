@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
+import json
+import os
 import posixpath
 import re
+import stat
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from difflib import unified_diff
 from pathlib import Path, PurePosixPath
 
 from golden_capture import SourceError, reading
-from golden_cases import JsonValue, _strings, _versioned_document, canonical_json
+from golden_cases import (
+    REFERENCE_RECEIPT, JsonValue, _git, _relative_path, _strings, _versioned_document,
+    canonical_json, case_digest, loads_json, tree_digest,
+)
 from golden_semantics import _SUBTASK_ID
 
 
@@ -20,6 +31,20 @@ _HEAD_REF = "refs/heads/"
 _SEED_BRANCH = "main"
 _TDD_LEVELS = {"unit", "integration", "contract", "smoke", "none"}
 _RUN_END_OUTCOMES = {"completed", "stopped", "failed", "abandoned"}
+_EXPECTED = ("tests", "expected")
+_ARTIFACTS = ("output", "golden", "candidates")
+_EVIDENCE_STAGES = ("capture", "extract", "assert", "evaluate")
+_PROJECTION_TYPES = {
+    "schema_version": int, "normalization_version": int, "case": str, "workflow": str,
+    "flow": str, "branch_model": (str, type(None)), "phases": dict, "leaves": list,
+    "composites": list, "contract_check": dict, "issues": dict, "fix_tasks": int,
+    "commits": list, "branches": dict, "changed_paths": list, "open_tests": dict,
+    "stops": list, "quick": (dict, type(None)),
+}
+
+
+class CandidateRefused(ValueError):
+    """The candidate did not pass every required evidence stage."""
 
 
 def _object(value: JsonValue, name: str) -> dict[str, JsonValue]:
@@ -338,3 +363,253 @@ def write_projection(output: Path, *, case: str, workflow: str, workspace: Path)
             staged = Path(temporary) / "projection.json"
             staged.write_bytes(canonical_json(projection))
             staged.replace(output / "projection.json")
+
+
+def _pair_part(value: JsonValue, name: str) -> str:
+    part = _text(value, name)
+    if not _relative_path(part) or "/" in part or not part.isprintable():
+        raise ValueError(f"{name}: expected a single path component")
+    return part
+
+
+def _store_directory(source: Path, parts: tuple[str, ...], *, create: bool = False) -> Path:
+    directory = source
+    for part in parts:
+        directory /= part
+        if create:
+            directory.mkdir(mode=0o700, exist_ok=True)
+        if not stat.S_ISDIR(directory.lstat().st_mode):
+            raise ValueError(f"{directory}: expected a real directory")
+    return directory
+
+
+def _regular_bytes(path: Path) -> bytes:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"{path}: expected a regular file")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f"{path}: expected a regular file")
+        return stream.read()
+
+
+def _canonical_document(path: Path) -> tuple[bytes, JsonValue]:
+    body = _regular_bytes(path)
+    try:
+        value = loads_json(body.decode("utf-8"))
+        if canonical_json(value) != body:
+            raise ValueError("expected canonical JSON")
+    except (ValueError, RecursionError) as error:
+        raise ValueError(f"{path}: {error}") from error
+    return body, value
+
+
+def _projection_document(path: Path, case: str, workflow: str) -> tuple[bytes, dict[str, JsonValue]]:
+    body, value = _canonical_document(path)
+    document = _object(value, "projection")
+    if (set(document) != set(_PROJECTION_TYPES)
+            or any(not isinstance(document[key], kind) for key, kind in _PROJECTION_TYPES.items())
+            or type(document["fix_tasks"]) is not int
+            or any(type(document[key]) is not int or document[key] != 1
+                   for key in ("schema_version", "normalization_version"))):
+        raise ValueError(f"{path}: invalid projection shape or version")
+    if (document["case"], document["workflow"]) != (case, workflow):
+        raise ValueError(f"{path}: projection case or workflow differs")
+    open_tests = _object(document["open_tests"], "open_tests")
+    if set(open_tests) != {"exit_code"} or type(open_tests["exit_code"]) is not int:
+        raise ValueError(f"{path}: invalid open-test evidence")
+    return body, document
+
+
+def _unified_projection_diff(expected: dict[str, JsonValue], projection: dict[str, JsonValue]) -> bytes:
+    def indented(value: JsonValue) -> list[str]:
+        source = json.dumps(value, sort_keys=True, ensure_ascii=False, indent=2)
+        return [line + "\n" for line in source.split("\n")]
+
+    return "".join(unified_diff(indented(expected), indented(projection),
+                                "expected/projection.json", "observed/projection.json")).encode("utf-8")
+
+
+@contextmanager
+def _locked_directory(directory: Path, operation: int) -> Iterator[None]:
+    lock = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, operation)
+        yield
+    finally:
+        os.close(lock)
+
+
+def _publish_documents(parent: Path, name: str, documents: dict[str, bytes], *, candidate: bool = False) -> None:
+    """Stage complete documents and serialize replacements in the store."""
+    directory = parent / name
+    with (_locked_directory(parent, fcntl.LOCK_EX),
+          tempfile.TemporaryDirectory(dir=parent, prefix=".golden-") as temporary):
+        stage = Path(temporary) / "documents"
+        stage.mkdir(mode=0o700)
+        for filename, contents in documents.items():
+            (stage / filename).write_bytes(contents)
+        try:
+            _store_directory(parent, (name,))
+        except FileNotFoundError:
+            stage.rename(directory)
+            return
+
+        backup = Path(temporary) / "backup"
+        backup.mkdir(mode=0o700)
+        for filename in documents:
+            try:
+                old = _regular_bytes(directory / filename)
+            except FileNotFoundError:
+                continue
+            if candidate and filename == "projection.json" and old != documents[filename]:
+                raise ValueError(f"{directory}: candidate projection digest prefix already exists")
+            (backup / filename).write_bytes(old)
+        installed: list[str] = []
+        try:
+            for filename in documents:
+                (stage / filename).replace(directory / filename)
+                installed.append(filename)
+        except (OSError, KeyboardInterrupt):
+            for filename in reversed(installed):
+                original = backup / filename
+                if original.exists():
+                    original.replace(directory / filename)
+                else:
+                    (directory / filename).unlink()
+            raise
+
+
+def _candidate_origin(
+    output: Path, case_root: Path, workflow: str, workspace: Path, run_log: Path | None, revision: str,
+) -> str:
+    if run_log is None:
+        return "check"
+    try:
+        build = workspace.resolve().parent
+        if workspace.resolve() != build / "workspace" or run_log.resolve() != build / "run-log":
+            return "check"
+        _, receipt = _canonical_document(build / REFERENCE_RECEIPT)
+        if not isinstance(receipt, dict) or receipt.get("source_revision") != revision:
+            return "check"
+        capture = output / "capture"
+        metadata = _versioned_document(capture / "capture.json")
+        git = _versioned_document(capture / "git.json")
+        evidence = {
+            "schema_version": 1, "case": case_root.name, "workflow": workflow,
+            "source_revision": revision, "case_sha256": case_digest(case_root),
+            "workspace_sha256": metadata["tree_digest"], "run_log_sha256": tree_digest(capture / "run-log"),
+            "head": git["head"], "refs": git["refs"],
+        }
+    except (OSError, ValueError, RuntimeError, KeyError):
+        return "check"
+    return "synthetic-reference" if receipt == evidence else "check"
+
+
+def compare_projection(
+    source: Path, output: Path, case_root: Path, workflow: str, *, workspace: Path,
+    run_log: Path | None, steps: dict[str, JsonValue], update: bool,
+) -> tuple[dict[str, JsonValue], dict[str, JsonValue], Path | None]:
+    """Compare a normalized check and optionally stage it for review."""
+    case = _pair_part(case_root.name, "case")
+    _pair_part(workflow, "workflow")
+    with reading("projection.json"):
+        body, projection = _projection_document(output / "projection.json", case, workflow)
+    with reading("expected projection"):
+        try:
+            directory = _store_directory(source, (*_EXPECTED, case, workflow))
+            expected_body, expected = _projection_document(directory / "projection.json", case, workflow)
+        except FileNotFoundError:
+            expected_body, expected = None, {}
+
+    reason = None
+    diff = b""
+    if expected_body != body:
+        reason = "missing-expected" if expected_body is None else "golden-mismatch"
+        diff = _unified_projection_diff(expected, projection)
+        with reading("compare/diff.txt"):
+            comparison = _store_directory(output, ("compare",), create=True)
+            (comparison / "diff.txt").write_bytes(diff)
+    status = "failed" if reason is not None else "passed"
+    digest = hashlib.sha256(body).hexdigest()
+    expected_digest = hashlib.sha256(expected_body).hexdigest() if expected_body is not None else None
+    candidate = None
+    if update:
+        with reading("update candidate"):
+            revision = _git(source, "rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
+            origin = _candidate_origin(output, case_root, workflow, workspace, run_log, revision)
+            metadata = {
+                "schema_version": 1, "case": case, "workflow": workflow, "projection_sha256": digest,
+                "steps": {stage: steps[stage] for stage in _EVIDENCE_STAGES},
+                "origin": origin, "source_revision": revision,
+            }
+            missing = object()
+            changed = sorted(key for key in expected.keys() | projection.keys()
+                             if expected.get(key, missing) != projection.get(key, missing))
+            parent = _store_directory(source, (*_ARTIFACTS, case, workflow), create=True)
+            prefix = digest[:12]
+            _publish_documents(parent, prefix, {
+                "projection.json": body, "diff.txt": diff,
+                "changed-facts.json": canonical_json(changed), "candidate.json": canonical_json(metadata),
+            }, candidate=True)
+            candidate = parent / prefix
+    return {"status": status, "reason": reason}, {
+        "status": status, "expected_sha256": expected_digest, "projection_sha256": digest,
+    }, candidate
+
+
+def _read_candidate(candidate: Path) -> tuple[bytes, str, str, str, str, str]:
+    if not stat.S_ISDIR(candidate.lstat().st_mode):
+        raise ValueError("candidate must be a real directory")
+    with _locked_directory(candidate.parent.resolve(), fcntl.LOCK_SH):
+        _, value = _canonical_document(candidate / "candidate.json")
+        metadata = _object(value, "candidate")
+        version = metadata.get("schema_version")
+        if type(version) is not int or version != 1:
+            raise ValueError("candidate: unsupported schema_version")
+
+        steps = metadata.get("steps")
+        for name in _EVIDENCE_STAGES:
+            stage = steps.get(name) if isinstance(steps, dict) else None
+            if not isinstance(stage, dict) or stage.get("status") != "passed":
+                raise CandidateRefused(f"candidate evidence did not pass: {name}")
+
+        case = _pair_part(metadata.get("case"), "case")
+        workflow = _pair_part(metadata.get("workflow"), "workflow")
+        origin = _text(metadata.get("origin"), "origin")
+        revision = _text(metadata.get("source_revision"), "source_revision")
+        if origin not in {"check", "synthetic-reference"} and not re.fullmatch(
+            r"attempt:[a-z0-9][a-z0-9-]{0,63}/a-[0-9a-f]{16}", origin,
+        ):
+            raise ValueError("candidate: invalid origin")
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("candidate: invalid source_revision")
+        body, projection = _projection_document(candidate / "projection.json", case, workflow)
+        digest = hashlib.sha256(body).hexdigest()
+        if metadata.get("projection_sha256") != digest:
+            raise ValueError("candidate: projection digest differs")
+        _, changed_facts = _canonical_document(candidate / "changed-facts.json")
+        changed = _strings(changed_facts, "changed-facts.json")
+        if len(set(changed)) != len(changed) or not set(changed) <= projection.keys():
+            raise ValueError("candidate: invalid changed projection fields")
+        _regular_bytes(candidate / "diff.txt").decode("utf-8")
+    return body, case, workflow, digest, origin, revision
+
+
+def accept_expected(source: Path, candidate: Path, *, reason: str, reviewed_by: str) -> dict[str, JsonValue]:
+    """Publish a reviewed projection only after its required evidence passed."""
+    if not reason.strip() or not reviewed_by.strip():
+        raise ValueError("acceptance requires a nonempty reason and reviewer")
+    try:
+        body, case, workflow, digest, origin, revision = _read_candidate(candidate)
+    except FileNotFoundError as error:
+        raise ValueError(f"missing candidate evidence: {error.filename}") from error
+
+    timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    review = {
+        "schema_version": 1, "projection_sha256": digest, "normalization_version": 1,
+        "source_revision": revision, "origin": origin, "reason": reason,
+        "reviewed_by": reviewed_by, "reviewed_at": timestamp,
+    }
+    parent = _store_directory(source, (*_EXPECTED, case), create=True)
+    _publish_documents(parent, workflow, {"projection.json": body, "review.json": canonical_json(review)})
+    return {"schema_version": 1, "case": case, "workflow": workflow, "projection_sha256": digest}

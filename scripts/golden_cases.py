@@ -22,6 +22,7 @@ JsonValue: TypeAlias = "None | bool | int | str | list[JsonValue] | dict[str, Js
 
 CONTEXT_DIRECTORY = ".ai"
 CASE_CATALOG_PATH = Path("tests") / "golden" / "cases"
+REFERENCE_RECEIPT = "reference.json"
 IGNORED_DIRECTORIES = {".git", "__pycache__"}
 OPEN_TEST_COMMAND = ["python3", "-m", "pytest", "-q", "tests"]
 OPEN_TEST_GLOBS = ["tests/**/*.py"]
@@ -660,6 +661,8 @@ def build_reference(
     catalog = (source / CASE_CATALOG_PATH).resolve()
     if out.is_relative_to(case_root.resolve()) or out.is_relative_to(catalog):
         raise WorkspaceLocationError(f"Put the reference output outside the case and catalog: {out}")
+    if out.is_relative_to((source / "tests" / "expected").resolve()):
+        raise WorkspaceLocationError(f"Put the reference output outside the expected-result store: {out}")
     if output.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
         raise CaseInputError("output-exists", f"reference output must be absent or empty: {out}")
 
@@ -676,9 +679,19 @@ def build_reference(
         helper = build / "helper-home"
         log = build / "run-log"
         log.mkdir()
-        create_seed_workspace(case_root, build / "workspace")
+        project = build / "workspace"
+        create_seed_workspace(case_root, project)
         copy_helper_home(source, source_revision, helper)
-        _apply_history(build / "workspace", helper, log, workspace, date, overlay, steps)
+        _apply_history(project, helper, log, workspace, date, overlay, steps)
+        refs = _git(project, "for-each-ref", "--format=%(refname) %(objectname)").decode("utf-8")
+        receipt = {
+            "schema_version": 1, "case": case_root.name, "workflow": workflow,
+            "source_revision": source_revision, "case_sha256": case_digest(case_root),
+            "workspace_sha256": tree_digest(project), "run_log_sha256": tree_digest(log),
+            "head": _git(project, "rev-parse", "HEAD").strip().decode("ascii"),
+            "refs": dict(line.split(" ", 1) for line in refs.splitlines()),
+        }
+        (build / REFERENCE_RECEIPT).write_bytes(canonical_json(receipt))
         build.rename(out)
     return {
         "schema_version": 1, "case": case_root.name, "workflow": workflow,
