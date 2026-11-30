@@ -2,16 +2,23 @@
 """Offline tests for the golden-run cases and evaluator."""
 
 import ast
+from datetime import datetime, timezone
+import errno
 import hashlib
 from importlib.util import find_spec
 import json
 import os
+import pty
 import re
+import select
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from uuid import UUID
 from pathlib import Path
 from textwrap import dedent
 from typing import Any
@@ -4499,6 +4506,385 @@ class GoldenManifestTests(unittest.TestCase):
                         policy.rmdir()
                     else:
                         policy.unlink()
+
+    def approval_environment(self) -> dict[str, str]:
+        (self.bin / "python3").symlink_to(sys.executable)
+        if dirname := shutil.which("dirname"):
+            (self.bin / "dirname").symlink_to(dirname)
+        shutil.copy2(ROOT / "tests" / "golden" / "doubles" / "claude", self.bin / "claude")
+        temporary = self.scratch / "tmp"
+        temporary.mkdir()
+        return {
+            **self.environment,
+            "TMPDIR": str(temporary),
+            "XDG_CONFIG_HOME": str(self.scratch / "config"),
+        }
+
+    def approval_hash(self, document: dict[str, Any]) -> str:
+        configuration = {name: value for name, value in document.items() if name != "approval"}
+        return hashlib.sha256(self.cases.canonical_json(configuration)).hexdigest()
+
+    def approval_record(self, document: dict[str, Any]) -> dict[str, Any]:
+        digest = self.approval_hash(document)
+        return {
+            "schema_version": 1,
+            "approval_id": "8c8e8cf5-0c1a-40db-af66-47defb807356",
+            "experiment_id": document["experiment_id"],
+            "config_sha256": digest,
+            "approved_by": "Fixture Owner",
+            "approved_at": "2026-01-01T00:00:00.000Z",
+            "scope": {"max_attempts": 8, "max_cost_usd": "8.50"},
+            "confirmation": digest[:12],
+        }
+
+    def approval_arguments(self, path: Path) -> list[str]:
+        return ["approve", "--manifest", str(self.manifest_path), "--approved-by", "Fixture Owner", "--out", str(path)]
+
+    def approval_invocation(self, arguments: list[str], *, unreadable: Path | None = None) -> list[str]:
+        argv = [sys.executable, "-I"]
+        if unreadable is not None and os.access(unreadable, os.R_OK):
+            # Keep the denied read reproducible when the test process can bypass file permissions.
+            simulate_denied_read = dedent("""\
+                import builtins
+                import io
+                import os
+                import runpy
+                import sys
+
+                blocked = sys.argv[1]
+
+                def checked_open(original):
+                    def open_file(path, *args, **kwargs):
+                        if not isinstance(path, int) and os.fsdecode(path) == blocked:
+                            raise PermissionError(13, "Permission denied", blocked)
+                        return original(path, *args, **kwargs)
+                    return open_file
+
+                builtins.open = checked_open(builtins.open)
+                io.open = checked_open(io.open)
+                os.open = checked_open(os.open)
+                sys.argv = sys.argv[2:]
+                runpy.run_path(sys.argv[0], run_name="__main__")
+            """)
+            argv.extend(("-c", simulate_denied_read, str(unreadable)))
+        return [*argv, str(self.dispatcher), *arguments]
+
+    def approve_in_terminal(
+        self, arguments: list[str], environment: dict[str, str], digest: str, reply: str,
+    ) -> tuple[int, str]:
+        argv = self.approval_invocation(arguments)
+        master, slave = pty.openpty()
+        with os.fdopen(master, "rb+", buffering=0) as terminal, os.fdopen(slave, "rb+", buffering=0) as child:
+            with subprocess.Popen(argv, cwd=self.scratch, env=environment, stdin=child, stdout=child, stderr=child) as process:
+                child.close()
+                output = bytearray()
+                sent = False
+                deadline = time.monotonic() + 15
+                try:
+                    while select.select([terminal], [], [], max(0, deadline - time.monotonic()))[0]:
+                        try:
+                            chunk = terminal.read(4096)
+                        except OSError as error:
+                            if error.errno != errno.EIO:
+                                raise
+                            break
+                        if not chunk:
+                            break
+                        output.extend(chunk)
+                        if not sent and digest.encode("ascii") in output:
+                            terminal.write(reply.encode("ascii") + b"\n")
+                            sent = True
+                    else:
+                        self.fail(f"Approval terminal timed out: {output.decode(errors='replace')}")
+                    code = process.wait(timeout=15)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+        return code, output.decode("utf-8", errors="replace")
+
+    def assert_run_refused(
+        self, environment: dict[str, str], code: int, *, manifest: bool = True,
+        reason: str | None = None, unreadable: Path | None = None, entry: str | None = None,
+    ) -> None:
+        artifact_root = self.scratch / "artifacts"
+        arguments = ["run", "--artifact-root", str(artifact_root)]
+        if manifest:
+            arguments.extend(("--manifest", str(self.manifest_path)))
+        before = set(self.scratch.rglob("*"))
+        result = subprocess.run(
+            self.approval_invocation(arguments, unreadable=unreadable),
+            cwd=self.scratch, env=environment, capture_output=True, text=True, timeout=15, check=False,
+        )
+        diagnostic = result.stdout + result.stderr
+        self.assertEqual(result.returncode, code, diagnostic)
+        record = self.cases.loads_json(result.stdout)
+        self.assertIsInstance(record, dict, diagnostic)
+        if reason is not None:
+            self.assertIn(reason, diagnostic)
+        if entry is not None:
+            self.assertIn(entry, diagnostic)
+            self.assertNotIn("instructions_digest", record, diagnostic)
+        self.assertFalse(artifact_root.exists())
+        self.assertFalse((self.bin / "calls.jsonl").exists(), "The runner called the recording adapter")
+        self.assertEqual(set(self.scratch.rglob("*")), before, "Refusal created files or directories")
+
+    def test_approve_records_the_exact_configuration_and_scope(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        document["approval"] = "approval.json"
+        output_path = self.scratch / "fixture approvals" / "approved configuration.json"
+        output_path.parent.mkdir()
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        digest = self.approval_hash(document)
+        started = datetime.now(timezone.utc)
+
+        code, terminal = self.approve_in_terminal(
+            self.approval_arguments(output_path), environment, digest, digest[:12],
+        )
+        finished = datetime.now(timezone.utc)
+
+        self.assertEqual(code, 0, terminal)
+        self.assertIn(digest, terminal)
+        raw = output_path.read_bytes()
+        record = self.cases.loads_json(raw.decode("utf-8"))
+        self.assertEqual(raw, self.cases.canonical_json(record))
+        self.assertEqual(set(record), {
+            "schema_version", "approval_id", "experiment_id", "config_sha256",
+            "approved_by", "approved_at", "scope", "confirmation",
+        })
+        self.assertIs(type(record["schema_version"]), int)
+        self.assertEqual(record["schema_version"], 1)
+        approval_id = UUID(record["approval_id"])
+        self.assertEqual(approval_id.version, 4)
+        self.assertEqual(str(approval_id), record["approval_id"])
+        self.assertEqual(record["experiment_id"], document["experiment_id"])
+        self.assertEqual(record["config_sha256"], digest)
+        self.assertEqual(record["approved_by"], "Fixture Owner")
+        stamp = record["approved_at"]
+        self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+        self.assertLessEqual(started.isoformat(timespec="milliseconds").replace("+00:00", "Z"), stamp)
+        self.assertLessEqual(stamp, finished.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+        self.assertEqual(record["scope"], {"max_attempts": 8, "max_cost_usd": "8.50"})
+        self.assertIs(type(record["scope"]["max_attempts"]), int)
+        self.assertEqual(record["confirmation"], digest[:12])
+        self.assertFalse((self.scratch / document["approval"]).exists())
+        self.assertFalse((self.bin / "calls.jsonl").exists())
+
+    def test_approve_requires_the_exact_twelve_character_reply(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        digest = self.approval_hash(document)
+        output_path = self.scratch / "approval.json"
+        wrong_prefix = ("0" if digest[0] != "0" else "1") + digest[1:12]
+
+        for reply in (wrong_prefix, digest[:11], digest[:13]):
+            with self.subTest(reply=reply):
+                code, terminal = self.approve_in_terminal(self.approval_arguments(output_path), environment, digest, reply)
+                self.assertEqual(code, 4, terminal)
+                self.assertIn(digest, terminal)
+                self.assertFalse(output_path.exists())
+
+    def test_approve_requires_a_terminal_on_both_standard_streams(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        output_path = self.scratch / "approval.json"
+        argv = self.approval_invocation(self.approval_arguments(output_path))
+        reply = self.approval_hash(document)[:12] + "\n"
+
+        for terminal_input, terminal_output in ((False, True), (True, False), (False, False)):
+            with self.subTest(terminal_input=terminal_input, terminal_output=terminal_output):
+                master, slave = pty.openpty()
+                with os.fdopen(master, "wb", buffering=0) as terminal, os.fdopen(slave, "rb+", buffering=0) as child:
+                    if terminal_input:
+                        terminal.write(reply.encode("ascii"))
+                    result = subprocess.run(
+                        argv, cwd=self.scratch, env=environment, text=True, timeout=15, check=False,
+                        stdin=child if terminal_input else None, input=None if terminal_input else reply,
+                        stdout=child if terminal_output else subprocess.PIPE, stderr=subprocess.PIPE,
+                    )
+                self.assertEqual(result.returncode, 4, result.stderr)
+                self.assertFalse(output_path.exists())
+
+    def test_approve_cannot_write_into_the_expected_result_store(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        digest = self.approval_hash(document)
+        source = self.scratch / "evaluator"
+        scripts = source / "scripts"
+        scripts.mkdir(parents=True)
+        for script in (ROOT / "scripts").glob("golden*.py"):
+            shutil.copy2(script, scripts / script.name)
+        self.dispatcher = scripts / self.dispatcher.name
+        golden = source / "tests" / "golden"
+        golden.mkdir(parents=True)
+        (golden / "cases").symlink_to(CASES, target_is_directory=True)
+        shutil.copytree(ROOT / "tests" / "golden" / "adapters", golden / "adapters")
+        pair = Path("tests", "expected", "flat", "pipeline")
+        reviewed = source / pair
+        shutil.copytree(ROOT / pair, reviewed)
+        files = {path.name: path.read_bytes() for path in reviewed.iterdir()}
+
+        for name in ("review.json", "unexpected.json"):
+            with self.subTest(name=name):
+                code, terminal = self.approve_in_terminal(
+                    self.approval_arguments(reviewed / name), environment, digest, digest[:12],
+                )
+                self.assertNotEqual(code, 0, terminal)
+                self.assertIn("expected-result store", terminal)
+                self.assertEqual({path.name: path.read_bytes() for path in reviewed.iterdir()}, files)
+
+    def test_run_rejects_edited_limits_after_terminal_approval(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        document["approval"] = "approval.json"
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        digest = self.approval_hash(document)
+        approval = self.scratch / document["approval"]
+        code, terminal = self.approve_in_terminal(self.approval_arguments(approval), environment, digest, digest[:12])
+        self.assertEqual(code, 0, terminal)
+
+        for limit, replacement in (("max_attempts", 9), ("max_cost_usd", "8.51")):
+            with self.subTest(limit=limit):
+                edited = {**document, "limits": {**document["limits"], limit: replacement}}
+                self.manifest_path.write_bytes(self.cases.canonical_json(edited))
+                self.assert_run_refused(environment, 4, reason="approval-mismatch")
+
+    def test_run_refuses_missing_unrunnable_and_disabled_manifests(self) -> None:
+        environment = self.approval_environment()
+        ready = self.manifest()
+        ready["approval"] = "approval.json"
+        disabled = {**ready, "execution_enabled": False}
+        approval = self.scratch / ready["approval"]
+        unset = {**ready, "limits": {**ready["limits"], "max_attempts": None}}
+
+        for state, document in (("missing", None), ("unrunnable", unset), ("disabled", disabled)):
+            with self.subTest(state=state):
+                if document is not None:
+                    self.manifest_path.write_bytes(self.cases.canonical_json(document))
+                    approval.write_bytes(self.cases.canonical_json(self.approval_record(document)))
+                self.assert_run_refused(environment, 4, manifest=document is not None)
+
+    def test_run_refuses_missing_unreadable_and_invalid_approval_records(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        with self.subTest(approval="null"):
+            self.assert_run_refused(environment, 4)
+
+        document["approval"] = "approval.json"
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        approval = self.scratch / document["approval"]
+        record = self.approval_record(document)
+        valid = self.cases.canonical_json(record)
+        malformed_scope = self.cases.canonical_json({**record, "scope": {"max_attempts": True, "max_cost_usd": "8.50"}})
+        for state, content in (
+            ("missing", None), ("unreadable", valid), ("malformed", b"{"),
+            ("duplicate key", b'{"schema_version":1,' + valid[1:]), ("invalid scope", malformed_scope),
+        ):
+            with self.subTest(approval=state):
+                unreadable = None
+                if content is not None:
+                    approval.write_bytes(content)
+                    if state == "unreadable":
+                        approval.chmod(0)
+                        unreadable = approval
+                try:
+                    self.assert_run_refused(environment, 4, unreadable=unreadable)
+                finally:
+                    approval.unlink(missing_ok=True)
+
+    def test_run_rejects_an_invalid_manifest_before_authorizing(self) -> None:
+        environment = self.approval_environment()
+        self.manifest_path.write_bytes(b'{"schema_version":1,"schema_version":1}')
+
+        self.assert_run_refused(environment, 2, reason="invalid-manifest")
+
+    def test_invalid_owner_policy_fails_manifest_inspection_and_run_before_authorization(self) -> None:
+        environment = self.approval_environment()
+        document = self.manifest()
+        policy = Path(environment["XDG_CONFIG_HOME"]) / "orchestrail" / "effort-policy.json"
+        policy.parent.mkdir(parents=True)
+        entry = self.INSTRUCTION_PATHS[3]
+
+        for state, content in (
+            ("directory", None), ("unreadable", b'{"effort":"high"}'), ("malformed", b"{"),
+            ("duplicate key", b'{"effort":"low","effort":"high"}'),
+        ):
+            with self.subTest(policy=state):
+                unreadable = None
+                if content is None:
+                    policy.mkdir()
+                else:
+                    policy.write_bytes(content)
+                    if state == "unreadable":
+                        policy.chmod(0)
+                        unreadable = policy
+                try:
+                    output, stderr = self.validate(document, 2, current=True, environment=environment, refuse_read=unreadable)
+                    diagnostic = self.cases.canonical_json(output).decode("utf-8") + stderr
+                    self.assertIn("policy-file-invalid", diagnostic)
+                    self.assertIn(entry, diagnostic)
+                    self.assertNotIn("instructions_digest", output)
+                    self.assertFalse((self.bin / "calls.jsonl").exists())
+                    self.assert_run_refused(environment, 2, reason="policy-file-invalid", unreadable=unreadable, entry=entry)
+                finally:
+                    if content is None:
+                        policy.rmdir()
+                    else:
+                        policy.unlink()
+
+    def test_run_wrapper_refuses_a_missing_manifest(self) -> None:
+        environment = self.approval_environment()
+        wrapper = ROOT / "tests" / "run-golden.sh"
+        bash = shutil.which("bash")
+        result = subprocess.run(
+            [bash, str(wrapper), "flat", "spec-run"],
+            cwd=self.scratch, env=environment, capture_output=True, text=True, timeout=15, check=False,
+        )
+
+        self.assertEqual(result.returncode, 4, result.stdout + result.stderr)
+        self.assertFalse((self.bin / "calls.jsonl").exists())
+
+    def test_run_wrapper_forwards_arguments_and_preserves_the_evaluator_exit_code(self) -> None:
+        environment = self.approval_environment()
+        wrapper = ROOT / "tests" / "run-golden.sh"
+        self.assertTrue(wrapper.is_file(), f"Missing wrapper: {wrapper.name}")
+        source = self.scratch / "checkout with spaces"
+        scripts = source / "scripts"
+        scripts.mkdir(parents=True)
+        wrapper_copy = source / "tests" / wrapper.name
+        wrapper_copy.parent.mkdir()
+        shutil.copy2(wrapper, wrapper_copy)
+        (scripts / "golden-eval.py").write_text(dedent("""\
+            import json
+            import os
+            import sys
+
+            print(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "isolated": sys.flags.isolated}))
+            raise SystemExit(8)
+        """), encoding="utf-8")
+        options = ["--manifest", str(self.scratch / "fixture manifest.json"), "--dry-run"]
+        bash = shutil.which("bash")
+
+        syntax = subprocess.run(
+            [bash, "-n", str(wrapper_copy)], cwd=self.scratch, env=environment,
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        result = subprocess.run(
+            [bash, str(wrapper_copy), "flat", "spec-run", *options],
+            cwd=self.scratch, env=environment, capture_output=True, text=True, timeout=15, check=False,
+        )
+
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
+        self.assertEqual(self.cases.loads_json(result.stdout), {
+            "argv": ["run", "--case", "flat", "--workflow", "spec-run", *options],
+            "cwd": str(source),
+            "isolated": 1,
+        })
 
 
 def main() -> int:
