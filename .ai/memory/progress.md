@@ -306,3 +306,7 @@ Verified private initialization, unchanged reopening, exact approved input snaps
 ## 2026-12-01 — Verified approved adapter attempt execution
 
 Verified the approved argv, workspace, child environment, reservation, capture, usage, and results with disposable recording adapters across all five catalog pairs. Live checks used the preflight-probed Python. Invalid output kept raw evidence and a finished incomplete attempt. All 189 offline tests and 739 contract checks passed, with two optional contract skips.
+
+## 2026-12-01 — Verified defensive launch isolation
+
+Verified protected reads, reachable controls, matching weaker approvals, and prefixed launch, hidden, and replay commands with disposable loopback fixtures. All five catalog pairs preserved evaluator-only file boundaries. The 198 offline cases and 739 contract checks passed, with two optional contract skips.

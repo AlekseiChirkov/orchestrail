@@ -20,7 +20,7 @@
 | T-04 | composite | Runner execution | (children: T-04a, T-04b, T-04c, T-04d) | T-02, T-03 | in-progress |  |  |
 | T-04a | leaf | Experiment directory and ledger | lock → creation and copies → opening rules → fsynced ledger → wiring into run → guard re-pin | T-03c, T-03b | reviewed |  |  |
 | T-04b | leaf | Attempt launch through the adapter | scripted double → workspace and homes → child environment → reserve and launch → result and model check → usage and record → capture to finished → exit aggregation → guard re-pin | T-04a, T-03c, T-02e, T-01b | reviewed |  |  |
-| T-04c | leaf | Isolation probes and evaluator-only material | probe script → targets and control → mechanisms → weaker designs and exit 5 → hidden checks under prefix → hashing double → guard re-pin | T-04b, T-04a, T-02c | in-progress |  |  |
+| T-04c | leaf | Isolation probes and evaluator-only material | probe script → targets and control → mechanisms → weaker designs and exit 5 → hidden checks under prefix → hashing double → guard re-pin | T-04b, T-04a, T-02c | reviewed |  |  |
 | T-04d | leaf | Variant switches | switch validation → overlay digest preflight → application at launch → changed-paths baseline → guard re-pin | T-04b, T-03a, T-03c | not-started |  |  |
 | T-05 | composite | Recorded evidence, limits, cancellation and resume | (children: T-05a, T-05b, T-05c, T-05d) | T-04 | not-started |  |  |
 | T-05a | leaf | Recorded imports and usage attachment | import validation → comparability → import record and capture → attach-usage → guard re-pin | T-04a, T-04b, T-03a, T-01a | not-started |  |  |
