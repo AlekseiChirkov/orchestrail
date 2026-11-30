@@ -531,7 +531,7 @@ T-04a | Experiment directory and ledger | atomic-tests: green | atomic-execution
   base_branch: feat/golden-launch-preflight
   base_commit: 223fdc403a6f13a26ba38b52032c70ce3e7d22dc
   commits: d7474f4e912c2daf1ca3e58f538984facfd92b61 test(golden-runs): cover experiment locking and durable ledger records, ddd4671528d54fe2fed0f85f0d79bd5ad3946ac3 feat(golden-runs): initialize locked experiments and durable ledgers, 41de50f50e19817ce04116c09dcd1e8743314b31 test(golden-runs): cover private lock reopening and large retention dates, bffb61275ee1c961f98543922ab756dab4d9e393 fix(golden-runs): publish private locks and preserve large retention dates
-  pr: none
+  pr: #181 draft
 
 T-04b | Attempt launch through the adapter | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Launch attempts through adapter
