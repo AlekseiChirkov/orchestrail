@@ -269,7 +269,7 @@ T-01b | Deterministic reference builder and reference histories | atomic-tests: 
   base_branch: feat/golden-case-catalog
   base_commit: df16ef143314b756a93f2d6cd48e2df21563d0dc
   commits: 4292d13a1910b57aa00325dda037e008733246a5 test(golden-runs): cover deterministic reference builds, cd39c7a866956bc31e75d2e08faa4e5f5de4f26d feat(golden-runs): build deterministic reference histories, 8b5bca89234dfc49c8ce9fc279cb9cde2b400dcd test(golden-runs): cover millisecond reference timestamps, fd86515bd88301693abbce8a372df80caaa6e1cb fix(golden-runs): accept canonical reference timestamps, 81215344ffcfd3cc85b5b8d796b23b3b64f4a6e2 test(golden-runs): cover reference artifacts and output safety, 89601830ee1bd8ac724701e38127807891a24392 fix(golden-runs): preserve case files and workflow records
-  pr: none
+  pr: #172 draft
 
 [composite] T-02 | Offline semantic check and golden comparison | rollup: not-started | integration-validation: not-started
   children: T-02a, T-02b, T-02c, T-02d, T-02e
