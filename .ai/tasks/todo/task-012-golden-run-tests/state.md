@@ -448,7 +448,7 @@ T-03a | Manifest validation, hashing and instructions digest | atomic-tests: gre
   base_branch: feat/golden-expectation-review
   base_commit: 145978315433fee8bdd9875b443c68890a93f177
   commits: 289f3fe1aaeceb7dc84913d17c5de000c8df6cef test(golden-runs): cover manifest validation and provenance hashes, e6ac8e7ec1cb35eb6caee8ec47940dbba3b42353 feat(golden-runs): validate manifests and hash declared inputs, 9af0a2e67ea10ca253f3f5ea4cd5ac0581fb9dfd test(golden-runs): require usable isolation and Unicode diagnostics, c89b8c35a45e959253da868650ad22f89d00b1bd fix(golden-runs): gate isolation commands and preserve diagnostics
-  pr: none
+  pr: #178 draft
 
 T-03b | Interactive approval and run authorization | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Gate runs on interactive approval
