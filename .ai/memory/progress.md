@@ -282,3 +282,7 @@ the original and server commit ancestry, verified in a local recovery pack.
 ## 2026-11-30 — Resume golden-run delivery
 
 Adopted the independently reviewed specification and its Discovery checkpoint from `39ff84f`. Reconciled the plan with the integrated workflow names and reserved ADR-0031 for the stage-module design.
+
+## 2026-11-30 — Verified the golden-run offline evaluator
+
+Accepted reviewed expectations for all five synthetic references. Repeated offline checks produced identical canonical facts and projections with zero adapter calls. The suite passed all 111 tests with pytest, and the full contract validator passed 739 checks with two optional hygiene skips. The manifest and runner work remain open.
