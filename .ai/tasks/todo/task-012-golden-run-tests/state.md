@@ -334,7 +334,7 @@ T-02b | Semantic projection normalization | atomic-tests: green | atomic-executi
   base_branch: feat/golden-run-capture
   base_commit: 17d720789d19000e82ed4e484e1ace8284fdedcd
   commits: 3d31b4cc063199cbd6ffe4f5957c362aef4e619c test(golden-runs): cover semantic projection normalization, 252b24011c1f5f791b51a90968357522d9b92ebf feat(golden-runs): normalize semantic projections, 221c75a56aa60d9b552f6d6bee73005222400dd5 test(golden-runs): cover workspace aliases and projection values, 8f8fe86ca31ee13296ea18f281a3b4908b24833c fix(golden-runs): canonicalize workspace aliases and values, 45e0498556ac2e76b74242fe55d40c72c500c6a3 test(golden-runs): preserve recorded step and symlink names, a278b9293b01acbebb54627749b867fe8564cb3b fix(golden-runs): preserve projection input spelling
-  pr: none
+  pr: #174 draft
 
 T-02c | Hidden checks and missed defects | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Run hidden checks offline
