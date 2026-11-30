@@ -2153,7 +2153,6 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertIs(record.get("workflow_claimed_success"), True)
         self.hidden_results(out)
 
-    @requires_pytest
     def test_check_fails_closed_when_hidden_tests_lack_valid_defect_mapping(self):
         case = self.copy_case_for_hidden_check("quick")
         workspace, log, _ = self.build(case, "pipeline")
@@ -2166,7 +2165,7 @@ class GoldenReferenceTests(unittest.TestCase):
 
         record = self.machine_output(result, result.returncode)
         self.assertEqual(record.get("steps", {}).get("evaluate", {}).get("status"), "error")
-        self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 8 if pytest is not None else 3, result.stdout + result.stderr)
         self.assertIn("defects.json", result.stderr)
         self.assertFalse(record.get("missed_defects"))
 
@@ -2274,7 +2273,6 @@ class GoldenReferenceTests(unittest.TestCase):
                     self.assertEqual(record["missed_defects"], [])
                 self.assertEqual(len(processes), 2)
 
-    @requires_pytest
     def test_capture_omits_attempt_metadata_for_hidden_commands_that_never_launch(self):
         case = self.copy_case_for_hidden_check("quick")
         workspace, _, _ = self.build(case, "pipeline")
@@ -2282,7 +2280,10 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertRegex(state, r"(?m)^tests: test_\w+")
         (task / "state.md").write_text(re.sub(r"(?m)^tests: .+$", "tests:", state, count=1), encoding="utf-8")
 
-        for condition in ("no-replay-nodes", "no-pytest", "invalid-defect-map"):
+        conditions = ("no-pytest", "invalid-defect-map")
+        if pytest is not None:
+            conditions = ("no-replay-nodes", *conditions)
+        for condition in conditions:
             with self.subTest(condition=condition):
                 if condition == "invalid-defect-map":
                     mapping = case / "hidden" / "defects.json"
@@ -2291,8 +2292,9 @@ class GoldenReferenceTests(unittest.TestCase):
                     mapping.write_bytes(self.tools.canonical_json(document))
                 out = self.temporary / condition
 
+                without_pytest = pytest is None or condition == "no-pytest"
                 result, processes = self.run_audited_hidden_check(
-                    case, "pipeline", workspace, out, without_pytest=condition == "no-pytest",
+                    case, "pipeline", workspace, out, without_pytest=without_pytest,
                 )
 
                 capture = out / "capture"
@@ -2302,7 +2304,7 @@ class GoldenReferenceTests(unittest.TestCase):
                     self.assertEqual(len(processes), 1)
                     unlaunched = ("seed_replay",)
                 else:
-                    self.machine_output(result, 3 if condition == "no-pytest" else 8)
+                    self.machine_output(result, 3 if without_pytest else 8)
                     self.assertEqual(processes, [])
                     unlaunched = ("hidden_tests", "seed_replay")
                 for name in unlaunched:
