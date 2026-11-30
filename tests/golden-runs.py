@@ -6334,6 +6334,67 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual([path.name for path in (directory / "attempts").iterdir()], [keys[chosen]])
 
 
+    @requires_pytest
+    def test_live_attempt_uses_preflight_python_for_open_hidden_and_replay_tests(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"reference": str(reference), "result": {
+            "model_report": "test-model-1",
+        }})
+        wrapper = self.bin / "python3"
+        witness = self.scratch / "pytest-interpreter-calls"
+        original = wrapper.read_text(encoding="utf-8")
+        shebang, invocation = original.split("\n", 1)
+        wrapper.write_text(f"{shebang}\nprintf '%s\\n' python >> {shlex.quote(str(witness))}\n{invocation}",
+                           encoding="utf-8")
+        argv = self.live_argv()
+
+        result = subprocess.run([*argv[:2], "-S", *argv[2:]], cwd=self.scratch, env=self.environment,
+                                capture_output=True, text=True, timeout=60, check=False)
+
+        self.assertEqual(len(self.live_calls()), 1, result.stdout + result.stderr)
+        self.assert_live_code(result, 0)
+        self.assertNotIn("pytest is unavailable", result.stderr)
+        self.assertEqual(witness.read_text(encoding="utf-8").splitlines(), ["python"] * 4)
+        _, attempt = self.live_attempt(directory)
+        self.assertEqual(attempt["outcome"], "independently-accepted")
+        self.assertEqual(attempt["execution_source"], "live")
+        self.assertEqual({stage: step["status"] for stage, step in attempt["steps"].items()}, dict.fromkeys(
+            ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare"), "passed",
+        ))
+
+
+    @requires_pytest
+    def test_live_attempt_records_unencodable_adapter_result_as_incomplete(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"reference": str(reference), "result": {
+            "model_report": "test-model-1", "unused": "fixture-scalar-placeholder",
+        }})
+        script = self.bin / "attempt-fixture.json"
+        script.write_bytes(script.read_bytes().replace(b'"fixture-scalar-placeholder"', rb'"\ud800"'))
+
+        result = self.run_live()
+
+        self.assertEqual(len(self.live_calls()), 1, result.stdout + result.stderr)
+        unit, = self.experiment_json(directory, "plan.json")["units"]
+        capture = directory / "attempts" / unit["attempt_key"] / "capture" / "adapter"
+        self.assertIn(rb"\ud800", (capture / "stdout.txt").read_bytes())
+        self.assert_live_code(result, 8)
+        parsed = capture / "result.json"
+        if parsed.exists():
+            self.assertIsNone(self.cases.read_json(parsed))
+        _, attempt = self.live_attempt(directory)
+        self.assertEqual(attempt["outcome"], "technically-incomplete")
+        self.assertEqual(attempt["outcome_reason"], "adapter-result-unavailable")
+        self.assertEqual(attempt["steps"]["launch"]["status"], "error")
+        events = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([event["event"] for event in events], ["reserved", "launched", "finished"])
+        self.assertEqual({event["attempt_key"] for event in events}, {attempt["attempt_key"]})
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
