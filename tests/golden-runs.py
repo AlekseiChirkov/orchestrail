@@ -5809,6 +5809,40 @@ class GoldenManifestTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertRegex(result.stdout + result.stderr, r"expected[- ]result store|tests/expected")
 
+    def test_run_creates_private_lock_and_reopens_after_restrictive_umask(self) -> None:
+        document, _ = self.experiment_inputs()
+        directory = self.experiment_path(document)
+        first = subprocess.run(
+            self.approval_invocation([
+                "run", "--manifest", str(self.manifest_path), "--artifact-root", str(self.artifacts),
+            ]),
+            cwd=self.scratch, env=self.environment, capture_output=True, text=True, timeout=15, check=False,
+            umask=0o777,
+        )
+        self.assert_experiment_opened(first, directory)
+        mode = stat.S_IMODE((directory / ".lock").stat().st_mode)
+        with self.subTest(check="lock mode"):
+            self.assertEqual(mode, 0o600)
+
+        before = self.experiment_snapshot(directory) if mode == 0o600 else None
+        with self.subTest(check="reopen"):
+            self.assert_experiment_opened(self.preflight_run(), directory)
+            self.assertIsNotNone(before)
+            self.assertEqual(self.experiment_snapshot(directory), before)
+
+    def test_run_publishes_expanded_retention_date_for_large_day_count(self) -> None:
+        document, _ = self.experiment_inputs()
+        document["data"]["retention_days"] = 146097 * 25
+        self.write_preflight_approval(document)
+        directory = self.experiment_path(document)
+
+        self.assert_experiment_opened(self.preflight_run(), directory)
+
+        record = self.experiment_json(directory, "experiment.json")
+        started = datetime.fromisoformat(record["started_at"])
+        self.assertEqual(started.utcoffset(), timedelta(0))
+        self.assertEqual(record["retain_until"], f"+{started.year + 10000:06d}-{started.month:02d}-{started.day:02d}")
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
