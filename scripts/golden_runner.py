@@ -701,9 +701,14 @@ def _snapshot_overlay(
         sources = switch_overlay_files(path, cases, f"variant {variant_id} overlay", protected_roots)
         for name in sorted(sources, key=os.fsencode):
             relative = os.fsencode(name)
-            with _open_overlay_file(sources[name]) as stream:
+            source = sources[name]
+            with _open_overlay_file(source.path) as stream:
+                opened = os.fstat(stream.fileno())
+                if not source.matches(opened):
+                    raise PreflightError(OVERLAY_PROTECTED_SOURCE,
+                                         f"overlay source changed during verification: {source.path}")
                 contents = stream.read()
-                mode = _file_mode(bool(os.fstat(stream.fileno()).st_mode & 0o111))
+                mode = _file_mode(bool(opened.st_mode & 0o111))
             content_hash = hashlib.sha256(contents).digest()
             tree.update(content_hash.hex().encode("ascii") + b"  " + relative + b"\n")
             overlay.append(OverlayFile(relative, contents, mode, content_hash))

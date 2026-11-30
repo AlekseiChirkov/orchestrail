@@ -672,11 +672,79 @@ def configured_artifact_root(document: dict[str, JsonValue], parent: Path, sourc
     return source / DEFAULT_ARTIFACT_PATH if configured is None else parent / configured
 
 
+def _inode_identity(metadata: os.stat_result) -> tuple[int, int]:
+    return metadata.st_dev, metadata.st_ino
+
+
+@dataclass(frozen=True)
+class OverlaySource:
+    path: Path
+    metadata: os.stat_result
+
+    def matches(self, opened: os.stat_result) -> bool:
+        return (
+            _inode_identity(opened) == _inode_identity(self.metadata)
+            and opened.st_nlink == self.metadata.st_nlink
+            and opened.st_ctime_ns == self.metadata.st_ctime_ns
+        )
+
+
+def _find_protected_overlay_link(
+    path: Path | str, candidates: Mapping[tuple[int, int], Path], *, directory: int | None = None,
+) -> tuple[int, int] | None:
+    try:
+        metadata = os.stat(path, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        if directory is None:
+            return None
+        raise
+    identity = _inode_identity(metadata)
+    if stat.S_ISREG(metadata.st_mode):
+        return identity if identity in candidates else None
+    if not stat.S_ISDIR(metadata.st_mode):
+        if directory is None:
+            raise OSError(f"cannot verify protected source type: {path}")
+        return None
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    child = os.open(path, flags, dir_fd=directory)
+    try:
+        if _inode_identity(os.fstat(child)) != identity:
+            raise OSError(f"protected directory changed during verification: {path}")
+        with os.scandir(child) as entries:
+            for entry in entries:
+                match = _find_protected_overlay_link(entry.name, candidates, directory=child)
+                if match is not None:
+                    return match
+    finally:
+        os.close(child)
+    return None
+
+
+def _check_overlay_hard_links(
+    sources: Iterable[OverlaySource], protected: set[Path], location: str,
+) -> None:
+    linked = {_inode_identity(source.metadata): source.path for source in sources if source.metadata.st_nlink > 1}
+    if not linked:
+        return
+    for root in sorted(protected):
+        if any(parent in protected for parent in root.parents):
+            continue
+        try:
+            match = _find_protected_overlay_link(root, linked)
+        except (OSError, RecursionError) as error:
+            raise ManifestError(location, f"cannot verify hard links against protected source {root}: {error}",
+                                reason=OVERLAY_PROTECTED_SOURCE) from error
+        if match is not None:
+            raise ManifestError(location, f"overlay file is hard-linked to evaluator-only material: {linked[match]}",
+                                reason=OVERLAY_PROTECTED_SOURCE)
+
+
 def switch_overlay_files(
     path: Path, cases: Iterable[Path], location: str, protected_roots: Iterable[Path],
-) -> dict[str, Path]:
+) -> dict[str, OverlaySource]:
     """Resolve overlay files before rejecting overlap with protected sources or the seed."""
-    protected = tuple(root.resolve() for root in protected_roots)
+    protected = {root.resolve() for root in protected_roots}
 
     def check_source(candidate: Path) -> None:
         resolved = candidate.resolve()
@@ -696,7 +764,9 @@ def switch_overlay_files(
             ):
                 raise ManifestError(location, f"{name!r} conflicts with the seed of case {case.name!r}",
                                     reason="overlay-conflict")
-    return files
+    sources = {name: OverlaySource(source, source.lstat()) for name, source in files.items()}
+    _check_overlay_hard_links(sources.values(), protected, location)
+    return sources
 
 
 def _check_variant_switches(
