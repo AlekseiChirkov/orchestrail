@@ -386,5 +386,15 @@ class GoldenCaseTests(unittest.TestCase):
         self.assertRegex(result.stderr, r"test_seed_open_tests_pass_before_any_workflow_edits.* \.\.\. skipped")
 
 
+def main() -> int:
+    result = unittest.main(exit=False).result
+    if pytest is None:
+        from golden_cases import PYTEST_PROVISIONING
+
+        print(f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}", file=sys.stderr)
+        return 3
+    return int(not result.wasSuccessful())
+
+
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(main())
