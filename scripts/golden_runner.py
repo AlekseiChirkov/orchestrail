@@ -5,13 +5,15 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import stat
 import subprocess
 from collections.abc import Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
 
 from golden_cases import (
-    _LOG_ENV_NAMES, EnvironmentUnavailable, JsonValue, WorkspaceLocationError, load_case, run_command,
+    _LOG_ENV_NAMES, _git_environment, EnvironmentUnavailable, JsonValue, WorkspaceLocationError, load_case,
 )
 from golden_manifest import (
     _open_file, _resolved_instruction, XDG_PREFIX, ManifestError, ManifestValidation, claude_declaration,
@@ -27,25 +29,104 @@ class PreflightError(Exception):
         self.reason = reason
 
 
-def _check_source_tree(source: Path) -> None:
+def _read_source_git(source: Path, *arguments: str) -> bytes:
+    environment = _git_environment()
+    environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
     try:
-        prefix = run_command(["git", "rev-parse", "--show-prefix"], cwd=source)
-        if prefix.returncode or prefix.stdout != "\n":
-            raise PreflightError("source-revision", "source_revision requires the root of a Git checkout")
-        # Git status may otherwise refresh the index or invoke a configured filesystem monitor.
-        status = run_command([
-            "git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=true",
-            "-c", "core.filemode=true", "-c", "status.submoduleSummary=false", "status",
-            "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none",
-        ], cwd=source)
+        result = subprocess.run(
+            ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
+             "-c", "protocol.allow=never", *arguments],
+            cwd=source, env=environment, capture_output=True, check=False,
+        )
     except FileNotFoundError as error:
         raise EnvironmentUnavailable("Git is required to check the tracked source tree") from error
     except OSError as error:
         raise PreflightError("source-tree", f"cannot check the tracked source tree: {error}") from error
-    if status.returncode:
-        raise PreflightError("source-tree", f"cannot check the tracked source tree: {status.stderr.strip()}")
-    if status.stdout:
-        raise PreflightError("source-dirty", "the tracked source tree is dirty")
+    if result.returncode:
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        raise PreflightError("source-tree", f"cannot check the tracked source tree: {detail}")
+    return result.stdout
+
+
+def _source_entries(data: bytes, *, index: bool = False) -> dict[bytes, tuple[bytes, bytes]]:
+    entries = {}
+    for record in data.split(b"\0"):
+        if not record:
+            continue
+        metadata, field_separator, name = record.partition(b"\t")
+        fields = metadata.split()
+        if not field_separator or len(fields) != 3 or name in entries:
+            raise PreflightError("source-tree", "Git did not return valid tracked source entries")
+        mode, second, third = fields
+        if index and third != b"0":
+            raise PreflightError("source-dirty", "the tracked source tree is dirty: the index has unmerged entries")
+        entries[name] = mode, second if index else third
+    return entries
+
+
+def _blob_header(size: int) -> bytes:
+    return f"blob {size}\0".encode("ascii")
+
+
+def _tracked_blob(source_fd: int, name: bytes, mode: bytes) -> bytes:
+    parts = name.split(b"/")
+    if any(part in {b"", b".", b"..", b".git"} for part in parts):
+        raise ValueError("invalid tracked path")
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        directory = source_fd
+        for part in parts[:-1]:
+            directory = os.open(part, directory_flags, dir_fd=directory)
+            stack.callback(os.close, directory)
+        leaf = parts[-1]
+        if mode == b"120000":
+            target = os.readlink(leaf, dir_fd=directory)
+            return hashlib.sha1(_blob_header(len(target)) + target).hexdigest().encode("ascii")
+        if mode not in (b"100644", b"100755"):
+            raise ValueError(f"cannot verify tracked mode {mode.decode('ascii', errors='replace')}")
+
+        metadata = os.stat(leaf, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("expected a regular file")
+        descriptor = os.open(leaf, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+        with os.fdopen(descriptor, "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or bool(before.st_mode & stat.S_IXUSR) != (mode == b"100755"):
+                raise ValueError("tracked file mode changed")
+            digest = hashlib.sha1(_blob_header(before.st_size))
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+            after = os.fstat(stream.fileno())
+            if before.st_ctime_ns != after.st_ctime_ns:
+                raise ValueError("tracked file changed during verification")
+    return digest.hexdigest().encode("ascii")
+
+
+def _check_source_tree(source: Path, revision: str) -> None:
+    if _read_source_git(source, "rev-parse", "--show-prefix") != b"\n":
+        raise PreflightError("source-revision", "source_revision requires the root of a Git checkout")
+    tree = _source_entries(_read_source_git(source, "ls-tree", "-r", "-z", "--full-tree", revision))
+    index = _source_entries(_read_source_git(source, "ls-files", "--stage", "-z"), index=True)
+    if index != tree:
+        raise PreflightError("source-dirty", "the tracked source tree is dirty: the index differs from the checkout HEAD")
+
+    # Compare the physical bytes directly so local filters and index stat flags have no effect.
+    try:
+        root = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as error:
+        raise PreflightError("source-tree", f"cannot read the tracked source tree: {error}") from error
+    try:
+        for name, (mode, object_id) in tree.items():
+            try:
+                actual = _tracked_blob(root, name, mode)
+            except (OSError, ValueError) as error:
+                raise PreflightError(
+                    "source-dirty", f"the tracked source tree is dirty or unreadable at {os.fsdecode(name)!r}: {error}",
+                ) from error
+            if actual != object_id:
+                raise PreflightError("source-dirty", f"the tracked source tree is dirty at {os.fsdecode(name)!r}")
+    finally:
+        os.close(root)
 
 
 def _check_pins(
@@ -56,7 +137,7 @@ def _check_pins(
     revision = source_revision(source)
     if revision != pins["source_revision"]:
         raise PreflightError("source-revision", "sources.source_revision differs from the checkout HEAD")
-    _check_source_tree(source)
+    _check_source_tree(source, revision)
 
     digests = current_case_digests(validation)
     for task in cast(list[dict[str, JsonValue]], document["tasks"]):
