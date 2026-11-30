@@ -5163,9 +5163,18 @@ class GoldenManifestTests(unittest.TestCase):
                     self.preflight_git("add", self.source_marker.name)
                 self.assert_preflight_refusal(self.preflight_run(), 5, r"dirty|tracked tree")
 
+    def accept_weaker_fixture_isolation(self, document: dict[str, Any]) -> dict[str, Any]:
+        document["environment"]["accepted_weaker_isolation"] = {
+            "hidden_material": True,
+            "network": True,
+            "reason": "The offline adapter fixture uses the approved weaker boundaries.",
+        }
+        return document
+
     def test_run_checks_only_the_first_adapter_version_token(self) -> None:
         self.preflight_checkout()
-        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        document = self.accept_weaker_fixture_isolation(self.manifest())
+        self.write_preflight_approval(self.preflight_pins(document))
         for version in ("9.9.9 (Fixture adapter)", "2.1.32 2.1.323"):
             with self.subTest(version=version):
                 self.write_preflight_adapter(version)
@@ -5252,13 +5261,15 @@ class GoldenManifestTests(unittest.TestCase):
 
     def test_run_reports_missing_adapter_executable(self) -> None:
         self.preflight_checkout()
-        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        document = self.accept_weaker_fixture_isolation(self.manifest())
+        self.write_preflight_approval(self.preflight_pins(document))
         (self.bin / "claude").unlink()
         self.assert_preflight_refusal(self.preflight_run(), 3, r"claude")
 
     def test_run_reports_missing_pytest_on_the_child_path(self) -> None:
         self.preflight_checkout()
-        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        document = self.accept_weaker_fixture_isolation(self.manifest())
+        self.write_preflight_approval(self.preflight_pins(document))
         self.write_preflight_python(site_packages=False)
         self.assert_preflight_refusal(self.preflight_run(), 3, r"pytest")
 
@@ -5883,7 +5894,7 @@ class GoldenManifestTests(unittest.TestCase):
         variant.update(permission_mode="dontAsk", allowed_tools=["Read", "Edit"], disallowed_tools=[])
         for role in variant["roles"].values():
             role["model"] = "test-model-1"
-        return document
+        return self.accept_weaker_fixture_isolation(document)
 
     def authorize_live(self, document: dict[str, Any]) -> Path:
         document.update(self.preflight_pins(document))
