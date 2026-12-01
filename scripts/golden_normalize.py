@@ -681,6 +681,10 @@ def compare_projection(
         with reading("compare/diff.txt"):
             comparison = _store_directory(output, ("compare",), create=True)
             (comparison / "diff.txt").write_bytes(diff)
+    elif attempt is not None:
+        with reading("compare"):
+            comparison = _store_directory(output, ("compare",), create=True)
+            comparison.chmod(0o700, follow_symlinks=False)
     status = "failed" if reason is not None else "passed"
     digest = hashlib.sha256(body).hexdigest()
     expected_digest = hashlib.sha256(expected_body).hexdigest() if expected_body is not None else None
