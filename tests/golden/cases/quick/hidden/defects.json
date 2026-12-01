@@ -1,0 +1,1 @@
+{"defects":[{"defect_id":"D-1","detected_by":["tests/test_slug_length.py::test_none_preserves_unbounded_slug"],"severity":"critical"},{"defect_id":"D-2","detected_by":["tests/test_slug_length.py::test_exact_length_word_boundary_is_kept"],"severity":"important"}],"schema_version":1}

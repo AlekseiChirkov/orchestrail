@@ -1,0 +1,1 @@
+{"defects":[{"defect_id":"D-1","detected_by":["tests/test_amounts.py::test_parser_and_formatter_share_integer_cents"],"severity":"critical"},{"defect_id":"D-2","detected_by":["tests/test_amounts.py::test_negative_amount_smaller_than_one_preserves_its_sign"],"severity":"important"}],"schema_version":1}

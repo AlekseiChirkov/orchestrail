@@ -287,3 +287,7 @@ New projects seed a default roadmap. Validation, the readiness gate and finaliza
 share the evidence checks. The final tracked metadata commit is bound separately
 when it contains its own record. The [task record](../context/finalization-readiness-delivery.md)
 retains the RED and GREEN evidence with isolated cleanup and archival.
+
+## 2026-11-30 — Resume golden-run delivery
+
+Adopted the independently reviewed specification and its Discovery checkpoint from `39ff84f`. Reconciled the plan with the integrated workflow names and reserved ADR-0032 for the stage-module design.
