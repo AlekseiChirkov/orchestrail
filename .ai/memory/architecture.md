@@ -161,6 +161,8 @@ Comparison attempts publish a private blinded queue before the finished receipt.
 
 Observed reports read the approved plan, finished attempt evidence, append-only evaluations and usage receipts under the experiment lock. Private experiment metadata binds the approved hidden-tree identity independently of the original case path. The reporter shares the acceptance-cost calculation, supplies the observed bound for exact decimal amounts, and retains the default bound for existing callers. Reports publish canonical JSON and Markdown together under distinct UTC directory names.
 
+Holdout evidence stays sealed until the owner requests disclosure. A private family journal serializes disclosures and identifies tasks reused under another approved configuration. Observed reports exclude contaminated holdout units, project safe isolation status, reject inconsistent record evidence, and retain prior artifacts after expiry. Legacy experiments keep their own ledger when its location conflicts with a family journal.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.

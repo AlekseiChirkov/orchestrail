@@ -359,3 +359,7 @@ The blinded review queue passed all 273 offline tests and 739 contract checks. I
 ## 2026-12-01 — Verified observed experiment reports
 
 Verified canonical reports, exact cost and usage coverage, blinding maps, retry aggregation, and seeded acceptance intervals. Verified the experiment case identity after the original relative catalog moved. Exact wide amounts and current default cost consumers passed, with 282 offline tests and 739 contract checks. Two optional hygiene checks were skipped.
+
+## 2026-12-01 — Verified report safeguards
+
+Verified explicit holdout disclosure, cross-configuration contamination, private report fields, exact retention and recorded timing, and evidence refusal before publication. Legacy ledger collisions preserve existing artifacts. All 291 offline tests and 739 contract checks passed with two optional hygiene checks skipped.
