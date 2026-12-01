@@ -9892,6 +9892,520 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(len(self.live_calls()), 2)
 
 
+    def make_report_fixture(
+        self, document: dict[str, Any], attempts: list[tuple[str, int, dict[str, Any]]], *,
+        refused: str | None = None,
+    ) -> Path:
+        document.update(approval="report-approval.json")
+        self.write_preflight_approval(document)
+        self.artifacts = self.scratch / "artifacts"
+        approval = self.scratch / document["approval"]
+        directory = self.seed_experiment(document, approval)
+        config = self.approval_hash(document)
+        units = {}
+        for task in document["tasks"]:
+            for variant in document["variants"]:
+                self.assertEqual(variant["availability"], "recorded")
+                variant_id = variant["variant_id"]
+                for repetition in range(1, document["order"]["repetitions"] + 1):
+                    unit_id = f"{task['task_id']}.{variant_id}.r{repetition}"
+                    units[unit_id] = {
+                        **{field: task[field] for field in ("task_id", "case", "workflow", "split", "case_digest")},
+                        "unit_id": unit_id, "variant_id": variant_id, "repetition": repetition,
+                        "attempt_key": self.evaluation_key(config, unit_id, 1), "attempt_no": 1,
+                        "source": "recorded", "argv": None, "source_revision": document["sources"]["source_revision"],
+                    }
+        plan = {"config_sha256": config, "units": list(units.values())}
+        (directory / "plan.json").write_bytes(self.cases.canonical_json(plan))
+        metadata = self.experiment_json(directory, "experiment.json")
+        start = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
+        retain = start.date() + timedelta(days=document["data"]["retention_days"])
+        isolation = {"hidden_material": "enforced", "network": "enforced", "reason": None}
+        (directory / "experiment.json").write_bytes(self.cases.canonical_json({
+            **metadata, "started_at": "2026-10-01T12:00:00.000Z", "retain_until": retain.isoformat(),
+            "isolation": isolation,
+        }))
+        labels = self.experiment_json(directory, "blinding.json")
+        events = []
+        for position, (unit_id, number, changes) in enumerate(attempts, start=1):
+            unit = units[unit_id]
+            key = self.evaluation_key(config, unit_id, number)
+            ended = start + timedelta(seconds=position * 10)
+            elapsed = changes.get("elapsed_ms", 1000)
+            started = ended - timedelta(milliseconds=elapsed)
+            facts = changes.get("facts")
+            record = {
+                **{field: unit[field] for field in ("unit_id", "task_id", "case", "workflow", "split", "variant_id",
+                                                   "repetition")},
+                "attempt_key": key, "attempt_no": number, "experiment_id": document["experiment_id"],
+                "blinded_label": labels[unit["variant_id"]], "execution_source": "recorded", "seed_context": "verified",
+                "requested": {"model": "claude-test-model", "effort": "high"},
+                "actual": {"model": "claude-test-model"},
+                "adapter": {"name": "recorded", "cli_version": None, "declaration_sha256": None},
+                "isolation": isolation,
+                "started_at": started.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "ended_at": ended.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "elapsed_ms": elapsed, "exit_code": 0,
+                "steps": {step: {"status": "passed", "reason": None} for step in
+                          ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")},
+                "assertions": {"SA-01": "passed"}, "hidden": {"HC-3": "passed"},
+                "workflow_claimed_success": True, "missed_defects": [], "outcome": "independently-accepted",
+                "outcome_reason": None, "usage": self.report_usage(),
+                "golden": {"status": "passed", "expected_sha256": "a" * 64, "projection_sha256": "a" * 64},
+                **{field: value for field, value in changes.items() if field != "facts"},
+            }
+            attempt = directory / "attempts" / key
+            attempt.mkdir(mode=0o700, parents=True)
+            (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+            if facts is not None:
+                (attempt / "facts.json").write_bytes(self.cases.canonical_json(facts))
+            reserve = self.ledger_event(len(events) + 1, "reserved", unit_id=unit_id, attempt_key=key,
+                                        details={"source": "recorded"})
+            finish = self.ledger_event(len(events) + 2, "finished", unit_id=unit_id, attempt_key=key,
+                                       details={"outcome": record["outcome"], "reason": record["outcome_reason"]})
+            events.extend(({**reserve, "ts": record["started_at"]}, {**finish, "ts": record["ended_at"]}))
+        if refused is not None:
+            events.append(self.ledger_event(len(events) + 1, "refused", unit_id=refused,
+                                            details={"outcome": "stopped-by-policy", "reason": "attempt-limit"}))
+        (directory / "ledger.jsonl").write_bytes(self.ledger_lines(*events))
+        return directory
+
+    @staticmethod
+    def report_usage(cost: str | None = None, calls: int | None = None, **tokens: int) -> dict[str, Any]:
+        counts = dict.fromkeys(("input", "cached_input", "cache_write", "output"))
+        return {
+            "cost_usd": cost, "cost_source": "adapter-reported" if cost is not None else "absent",
+            "coverage": "complete" if cost is not None else "unknown", "calls": calls,
+            "tokens": {**counts, **tokens},
+        }
+
+    def report_artifacts(self, directory: Path) -> tuple[bytes, dict[str, Any], str]:
+        root = directory / "reports"
+        before = set(root.glob("*/report.json"))
+        # The report reads the persisted experiment even when its original source checkout is elsewhere.
+        with patch.object(self, "dispatcher", ROOT / "scripts" / "golden-eval.py"):
+            self.recorded_result(self.recorded_command("report", "--experiment", str(directory)), 0)
+        created = set(root.glob("*/report.json")) - before
+        self.assertEqual(len(created), 1, created)
+        path, = created
+        self.assertRegex(path.parent.name, r"^[0-9]{8}T[0-9]{6}Z$")
+        report = self.experiment_json(path.parent, "report.json")
+        markdown = path.with_name("report.md").read_text(encoding="utf-8")
+        self.assertTrue(markdown.strip())
+        return path.read_bytes(), report, markdown
+
+    @staticmethod
+    def report_variants(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        return {variant["variant_id"]: variant for variant in report["variants"]}
+
+    @requires_pytest
+    def test_report_measures_recorded_variant_after_approved_mixed_plan(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.accept_weaker_fixture_isolation(self.preflight_comparison())
+        external = self.scratch / "external-cases"
+        task = document["tasks"][-1]
+        task.update(workflow="spec-run", cases_root=external.name, provenance="owner-selected",
+                    anonymization_record="Reviewed the synthetic case for disclosure.")
+        case = external / task["case"]
+        shutil.copytree(CASES / task["case"], case, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        hidden_test, = (case / "hidden" / "tests").glob("test_*.py")
+        hidden_test.write_bytes(hidden_test.read_bytes() + b"\n# External case fixture.\n")
+        contract = self.cases.tree_digest(case / "hidden")
+        self.assertNotEqual(contract, self.cases.tree_digest(CASES / task["case"] / "hidden"))
+        directory = self.authorize_live(document)
+        reference = self.live_reference()
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"model_report": "test-model-1"}})
+        recorded = next(variant for variant in document["variants"] if variant["variant_id"] == "C1")
+        unit_id = "sample-flat.C1.r1"
+        plan = self.preflight_dry_plan()
+        pins = [(task["task_id"], task["case_digest"], document["sources"]["source_revision"])
+                for task in document["tasks"]]
+        for variant in ("A1", "B1", "C1", "F1"):
+            self.assertEqual([(unit["task_id"], unit["case_digest"], unit["source_revision"])
+                              for unit in plan["units"] if unit["variant_id"] == variant], pins)
+        self.assertTrue(all(unit["source"] == "recorded" for unit in plan["units"] if unit["variant_id"] == "C1"))
+        self.assertNotIn("D1", {unit["variant_id"] for unit in plan["units"]})
+
+        wrong_model = self.recorded_metadata(recorded, models_by_role=dict.fromkeys(self.ROLES, "fixture-other-model"))
+        self.recorded_result(self.import_reference(reference, wrong_model, unit_id), 2, "model-mismatch")
+        mismatched = self.scratch / "incomparable-reference"
+        workspace = mismatched / "workspace"
+        shutil.copytree(CASES / "flat" / "project", workspace)
+        (mismatched / "run-log").mkdir()
+        (workspace / "seed-only.txt").write_text("A different tracked seed file.\n", encoding="utf-8")
+        self.queue_workspace_git(workspace, "init", "-b", "main")
+        self.queue_workspace_git(workspace, "add", "--all")
+        self.queue_workspace_git(workspace, "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid",
+                                 "-c", "core.hooksPath=" + os.devnull, "commit", "-m", "Record a different seed")
+        metadata = self.recorded_metadata(recorded)
+        self.recorded_result(self.import_reference(mismatched, metadata, unit_id), 2, "incomparable")
+        self.assertFalse(directory.exists())
+        self.recorded_result(self.import_reference(reference, metadata, unit_id), 0)
+        _, attempt = self.live_attempt(directory, unit_id)
+        self.assertEqual(attempt["execution_source"], "recorded")
+        self.assertEqual([(event["event"], event["unit_id"], event["attempt_key"])
+                          for event in self.live_lines(directory / "ledger.jsonl")],
+                         [(event, unit_id, attempt["attempt_key"]) for event in ("reserved", "finished")])
+        self.assertEqual(self.live_calls(), [])
+        external.rename(self.scratch / "moved-external-cases")
+        self.assertFalse(external.exists())
+
+        _, report, _ = self.report_artifacts(directory)
+
+        metadata = self.experiment_json(directory, "experiment.json")
+        self.assertEqual(metadata["acceptance_contracts"][task["task_id"]], contract)
+        variants = self.report_variants(report)
+        self.assertEqual({key: (value["availability"], value["measured"]) for key, value in variants.items()}, {
+            "A1": ("executable", False), "B1": ("executable", False), "C1": ("recorded", True),
+            "D1": ("unavailable", False), "E1": ("manual", False), "F1": ("executable", False),
+        })
+        self.assertEqual(variants["C1"]["splits"]["tuning"]["accepted"], {"count": 1, "denominator": 2})
+        self.assertEqual(variants["D1"]["splits"]["tuning"]["accepted"], {"count": 0, "denominator": 0})
+
+    def test_report_counts_independent_outcomes_with_unknown_workload_usage(self) -> None:
+        from golden_evaluation import read_unit_outcome
+
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        document["order"]["repetitions"] = 4
+        prefix = "sample-flat.A1"
+        directory = self.make_report_fixture(document, [
+            (f"{prefix}.r1", 1, {"outcome": "rejected-by-criteria", "hidden": {"HC-3": "failed"},
+                                "missed_defects": [{"defect_id": "failed-behavior", "severity": "critical",
+                                                    "source": "hidden"}], "elapsed_ms": 101}),
+            (f"{prefix}.r2", 1, {"outcome": "cancelled", "elapsed_ms": 200}),
+            (f"{prefix}.r3", 1, {"outcome": "technically-incomplete", "outcome_reason": "orphaned", "elapsed_ms": 303}),
+            (f"{prefix}.r4", 1, {"elapsed_ms": 847}),
+        ])
+        outcomes = ("rejected-by-criteria", "cancelled", "technically-incomplete", "independently-accepted")
+        for repetition, outcome in enumerate(outcomes, start=1):
+            self.assertEqual(read_unit_outcome(directory, f"{prefix}.r{repetition}")[0], outcome)
+        _, attempt = self.live_attempt(directory, f"{prefix}.r1")
+        self.assertTrue(attempt["workflow_claimed_success"])
+        self.assertEqual(attempt["hidden"]["HC-3"], "failed")
+        _, attempt = self.live_attempt(directory, f"{prefix}.r4")
+        self.assertIsNone(attempt["usage"]["cost_usd"])
+        self.assertEqual(attempt["usage"]["cost_source"], "absent")
+
+        _, report, markdown = self.report_artifacts(directory)
+
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["kind"], "observed")
+        self.assertEqual(report["experiment_id"], document["experiment_id"])
+        self.assertEqual(report["config_sha256"], self.approval_hash(document))
+        self.assertEqual(report["cost_basis"], "api-equivalent-usd")
+        for field in ("retain_until", "holdout_revealed", "blinding", "isolation", "weaker_designs",
+                      "comparisons", "contamination", "disputes_open", "exclusions", "diagnostics"):
+            self.assertIn(field, report)
+        variant = self.report_variants(report)["A1"]
+        self.assertEqual((variant["strategy"], variant["availability"], variant["measured"]), ("A", "recorded", True))
+        self.assertEqual(set(variant["splits"]), {"tuning", "holdout"})
+        metrics = variant["splits"]["tuning"]
+        self.assertEqual(set(metrics), {"planned", "started", "completed", "pending", "unit_outcomes", "accepted",
+                                        "censored", "first_attempt_success", "missed_defects", "calls", "tokens",
+                                        "attempts_per_unit", "fix_tasks", "elapsed_ms", "worker_time_ms", "cost",
+                                        "acceptance_interval"})
+        self.assertEqual([metrics[field] for field in ("planned", "started", "completed", "pending")], [4, 4, 4, 0])
+        self.assertEqual({key: value for key, value in metrics["unit_outcomes"].items() if value},
+                         dict.fromkeys(outcomes, 1))
+        self.assertEqual(metrics["accepted"], {"count": 1, "denominator": 4})
+        self.assertEqual(metrics["first_attempt_success"], {"count": 1, "denominator": 4})
+        self.assertEqual(metrics["missed_defects"], {"critical": 1, "important": 0, "optional": 0})
+        self.assertEqual(metrics["calls"], {"sum": None, "known_attempts": 0})
+        self.assertEqual(metrics["tokens"], {"input": None, "cached_input": None, "cache_write": None, "output": None,
+                                            "known_attempts": 0})
+        self.assertEqual(metrics["attempts_per_unit"], {"max": 1, "mean": "1"})
+        self.assertEqual(metrics["fix_tasks"], {"sum": None})
+        self.assertEqual(metrics["elapsed_ms"], {"sum": 1451, "median": "251.5", "p90": "847", "n": 4,
+                                               "small_sample": True})
+        self.assertIsNone(metrics["worker_time_ms"])
+        self.assertIn("not-observed", str(report["diagnostics"]))
+        self.assertIsNone(metrics["acceptance_interval"])
+        self.assertIn("no-analysis", str(report["diagnostics"]))
+        cost = metrics["cost"]
+        self.assertEqual((cost["opportunity_count"], cost["accepted_count"], cost["coverage"]), (4, 1, "incomplete"))
+        for field in ("observed_workload_cost", "combined_cost", "cost_per_accepted"):
+            self.assertIsNone(cost[field])
+        for value in ("observed", "251.5", "1451", "rejected-by-criteria", "incomplete"):
+            self.assertIn(value, markdown.casefold())
+
+    @requires_pytest
+    def test_report_maps_labels_kept_private_from_blinded_reviewers(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.switch_comparison(self.live_manifest())
+        identifiers = ("Aprivate-base", "Aprivate-alt")
+        models = ("fixture-private-control-2026", "fixture-private-candidate-2026")
+        for variant, identifier, model in zip(document["variants"], identifiers, models, strict=True):
+            variant["variant_id"] = identifier
+            variant["roles"] = {role: {**value, "model": model} for role, value in variant["roles"].items()}
+        document["baseline_variant"] = identifiers[0]
+        directory = self.authorize_live(document)
+        baseline = self.live_reference()
+        candidate = self.scratch / "candidate-reference"
+        shutil.copytree(baseline, candidate)
+        references = (baseline, candidate)
+        units = tuple(f"sample-flat.{identifier}.r1" for identifier in identifiers)
+        evidence = [self.add_blinding_fixture(reference, model, variant, unit)
+                    for reference, model, variant, unit in zip(references, models, identifiers, units, strict=True)]
+        self.set_live_script(directory, by_model={
+            model: {"reference": str(reference), "result": {"model_report": model}}
+            for model, reference in zip(models, references, strict=True)
+        })
+        self.assert_live_code(self.run_live(), 1)
+        labels = {}
+        for unit, model, (plan, state) in zip(units, models, evidence, strict=True):
+            attempt, record = self.live_attempt(directory, unit)
+            entry = self.assert_blinded_queue(directory, record, secrets=(*identifiers, *models, *units),
+                                              contents={"workspace", "facts.json", "assertions.json", "hidden"})
+            self.assert_blinded_review_evidence(entry, attempt, plan, state, model)
+            labels[record["blinded_label"]] = record["variant_id"]
+        self.assertEqual(set(labels.values()), set(identifiers))
+
+        _, report, markdown = self.report_artifacts(directory)
+
+        self.assertEqual(report["blinding"], labels)
+        for label, identifier in labels.items():
+            self.assertIn(label, markdown)
+            self.assertIn(identifier, markdown)
+
+    def test_report_counts_all_retry_costs_for_one_reviewed_acceptance(self) -> None:
+        from golden_evaluation import read_unit_outcome
+
+        document = self.manifest(comparison=True)
+        document["variants"][0]["availability"] = "recorded"
+        document["limits"]["max_attempts_per_unit"] = 2
+        unit = "sample-flat.A1.r1"
+        directory = self.make_report_fixture(document, [
+            (unit, 1, {"outcome": "technically-incomplete", "outcome_reason": "orphaned",
+                       "usage": self.report_usage("0.4", 2, input=5, cached_input=1, cache_write=0, output=3)}),
+            (unit, 2, {"outcome": "rejected-by-criteria", "assertions": {"SA-01": "failed"},
+                       "usage": self.report_usage("0.6", 4, input=11, cached_input=0, cache_write=2, output=7)}),
+        ])
+        key = self.evaluation_key(self.approval_hash(document), unit, 2)
+        evaluated = self.evaluate_attempt_command(directory, key, "--verdict", "accepted")
+        self.recorded_result(evaluated, 0)
+        resolved = self.evaluate_attempt_command(directory, key, "--resolve-dispute", "accepted",
+                                                 evaluator=document["evaluation"]["dispute_resolver"])
+        self.recorded_result(resolved, 0)
+        self.assertEqual(read_unit_outcome(directory, unit), ("independently-accepted", None))
+
+        _, report, _ = self.report_artifacts(directory)
+
+        metrics = self.report_variants(report)["A1"]["splits"]["tuning"]
+        self.assertEqual(metrics["accepted"], {"count": 1, "denominator": 1})
+        self.assertEqual(metrics["first_attempt_success"], {"count": 0, "denominator": 1})
+        self.assertEqual(metrics["attempts_per_unit"], {"max": 2, "mean": "2"})
+        self.assertEqual(metrics["calls"], {"sum": 6, "known_attempts": 2})
+        self.assertEqual(metrics["tokens"], {"input": 16, "cached_input": 1, "cache_write": 2, "output": 10,
+                                            "known_attempts": 2})
+        self.assertEqual(metrics["cost"], {
+            "opportunity_count": 1, "accepted_count": 1, "observed_workload_cost": "1",
+            "experimental_evaluation_cost": "0", "combined_cost": "1", "combined_coverage": "complete",
+            "cost_per_accepted": "1", "coverage": "complete", "ratio_quality": "complete", "diagnostics": [],
+        })
+
+    def test_report_separates_experimental_usage_from_unaccepted_workload(self) -> None:
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        document["limits"]["max_attempts_per_unit"] = 2
+        unit = "sample-flat.A1.r1"
+        directory = self.make_report_fixture(document, [
+            (unit, 1, {"outcome": "technically-incomplete", "outcome_reason": "orphaned",
+                       "usage": self.report_usage("0.45")}),
+            (unit, 2, {"outcome": "rejected-by-criteria", "assertions": {"SA-01": "failed"}}),
+        ])
+        key = self.evaluation_key(self.approval_hash(document), unit, 2)
+        attempt = directory / "attempts" / key
+        before = self.experiment_json(attempt, "attempt.json")["usage"]
+        self.assertEqual((before["cost_usd"], before["cost_source"]), (None, "absent"))
+        usage = self.scratch / "experimental-usage.json"
+        usage.write_bytes(self.cases.canonical_json({
+            "category": "experimental_evaluation", "cost_usd": "0.25", "coverage": "complete", "tokens": None,
+            "source": "Fixture evaluation invoice", "source_sha256": "b" * 64,
+        }))
+        self.recorded_result(self.recorded_command("attach-usage", "--experiment", str(directory), "--attempt", key,
+                                                   "--usage", str(usage)), 0)
+        attached = self.experiment_json(attempt, "attempt.json")["usage"]
+        self.assertEqual((attached["category"], attached["cost_source"]), ("experimental_evaluation", "attached"))
+
+        _, report, _ = self.report_artifacts(directory)
+
+        metrics = self.report_variants(report)["A1"]["splits"]["tuning"]
+        self.assertEqual(metrics["accepted"], {"count": 0, "denominator": 1})
+        self.assertEqual(metrics["cost"], {
+            "opportunity_count": 1, "accepted_count": 0, "observed_workload_cost": "0.45",
+            "experimental_evaluation_cost": "0.25", "combined_cost": "0.7", "combined_coverage": "complete",
+            "cost_per_accepted": None, "coverage": "complete", "ratio_quality": "unavailable",
+            "diagnostics": ["accepted_denominator_zero"],
+        })
+
+    def test_report_counts_only_terminal_uncensored_units_in_completed_denominator(self) -> None:
+        from golden_evaluation import read_unit_outcome
+
+        document = self.manifest(comparison=True)
+        document["variants"][0]["availability"] = "recorded"
+        document["analysis"]["denominator"] = "completed-with-censoring"
+        document["quality"]["followup_window_days"] = 2
+        document["order"]["repetitions"] = 7
+        prefix = "sample-flat.A1"
+        outcomes = ("independently-accepted", "cancelled", "technically-incomplete",
+                    "independently-accepted", "independently-accepted")
+        directory = self.make_report_fixture(document, [
+            (f"{prefix}.r{number}", 1, {"outcome": outcome, "elapsed_ms": 101 * number,
+                                        "facts": {"fix_tasks": number}})
+            for number, outcome in enumerate(outcomes, start=1)
+        ], refused=f"{prefix}.r6")
+        config = self.approval_hash(document)
+        self.recorded_result(self.evaluate_attempt_command(directory, self.evaluation_key(config, f"{prefix}.r4", 1),
+                                                           "--exclude", "unusable-seed"), 0)
+        self.recorded_result(self.evaluate_attempt_command(directory, self.evaluation_key(config, f"{prefix}.r5", 1),
+                                                           "--late-defect", "late-important", "--severity", "important"), 0)
+        self.assertEqual(read_unit_outcome(directory, f"{prefix}.r4"), ("excluded", None))
+        self.assertEqual(read_unit_outcome(directory, f"{prefix}.r5"), ("rejected-by-criteria", "late-defect"))
+        self.assertEqual(read_unit_outcome(directory, f"{prefix}.r6"), ("stopped-by-policy", "attempt-limit"))
+        self.assertEqual(read_unit_outcome(directory, f"{prefix}.r7"), ("pending", None))
+
+        _, report, _ = self.report_artifacts(directory)
+
+        metrics = self.report_variants(report)["A1"]["splits"]["tuning"]
+        self.assertEqual(metrics["planned"], 7)
+        self.assertEqual(metrics["started"], 5)
+        self.assertEqual(metrics["pending"], 1)
+        self.assertEqual(metrics["accepted"], {"count": 1, "denominator": 3})
+        self.assertEqual(metrics["first_attempt_success"], {"count": 1, "denominator": 5})
+        self.assertEqual(metrics["censored"]["count"], 3)
+        self.assertEqual(sorted(metrics["censored"]["units"]), [f"{prefix}.r{number}" for number in (2, 3, 4)])
+        self.assertEqual({key: value for key, value in metrics["unit_outcomes"].items() if value}, {
+            "independently-accepted": 1, "cancelled": 1, "technically-incomplete": 1, "excluded": 1,
+            "rejected-by-criteria": 1, "stopped-by-policy": 1,
+        })
+        self.assertEqual(metrics["missed_defects"], {"critical": 0, "important": 1, "optional": 0})
+        self.assertEqual(metrics["fix_tasks"], {"sum": 15})
+        self.assertEqual(metrics["elapsed_ms"], {"sum": 1515, "median": "303", "p90": "505", "n": 5,
+                                               "small_sample": False})
+        self.assertEqual(metrics["cost"]["accepted_count"], 1)
+
+    def test_report_repeats_exact_seeded_task_cluster_interval(self) -> None:
+        document = self.manifest(comparison=True)
+        document["variants"][0]["availability"] = "recorded"
+        document["order"]["repetitions"] = 3
+        document["tasks"] = [self.task(case, "pipeline") for case in ("composite", "flat", "quick")]
+        document["analysis"].update(seed=43, confidence="0.8", resamples=11)
+        directory = self.make_report_fixture(document, [
+            ("sample-composite.A1.r1", 1, {}),
+            ("sample-flat.A1.r1", 1, {"outcome": "rejected-by-criteria", "assertions": {"SA-01": "failed"}}),
+            *[(f"sample-quick.A1.r{number}", 1, {}) for number in (1, 2, 3)],
+        ])
+
+        first_bytes, first, first_markdown = self.report_artifacts(directory)
+        second_bytes, second, second_markdown = self.report_artifacts(directory)
+
+        first_time, second_time = first["generated_at"], second["generated_at"]
+        self.assertNotEqual(first_time, second_time)
+        self.assertIn(first_time.encode(), first_bytes)
+        self.assertIn(second_time.encode(), second_bytes)
+        self.assertEqual(first_bytes.replace(first_time.encode(), b"<time>"),
+                         second_bytes.replace(second_time.encode(), b"<time>"))
+        self.assertEqual(first_markdown.replace(first_time, "<time>"), second_markdown.replace(second_time, "<time>"))
+        metrics = self.report_variants(first)["A1"]["splits"]["tuning"]
+        self.assertEqual(metrics["accepted"], {"count": 4, "denominator": 9})
+        self.assertEqual(metrics["first_attempt_success"], {"count": 4, "denominator": 5})
+        # The three task means are 1/3, 0 and 1. The selected order statistics are the second and tenth draws.
+        self.assertEqual(metrics["acceptance_interval"], {"lower": "2/9", "upper": "2/3", "confidence": "0.8"})
+        for bound in ("2/9", "2/3", "0.8"):
+            self.assertIn(bound, first_markdown)
+
+    def attach_report_amount(
+        self, directory: Path, unit_id: str, number: int, amount: str, *, category: str = "workload",
+    ) -> None:
+        config = self.experiment_json(directory, "plan.json")["config_sha256"]
+        key = self.evaluation_key(config, unit_id, number)
+        usage = self.scratch / "precise-usage.json"
+        usage.write_bytes(self.cases.canonical_json({
+            "category": category, "cost_usd": amount, "coverage": "complete", "tokens": None,
+            "source": "Fixture evaluation invoice", "source_sha256": "b" * 64,
+        }))
+        self.recorded_result(self.recorded_command("attach-usage", "--experiment", str(directory), "--attempt", key,
+                                                   "--usage", str(usage)), 0)
+        recorded = self.experiment_json(directory / "attempts" / key, "attempt.json")["usage"]
+        self.assertEqual((recorded["cost_usd"], recorded["cost_source"], recorded["category"]),
+                         (amount, "attached", category))
+
+    def test_report_preserves_attached_cost_above_default_reducer_limit(self) -> None:
+        from usage_telemetry_outcomes import summarize_outcomes
+
+        timestamp = "2026-10-01T12:00:00.000Z"
+        identity = {"task_revision": "example-task", "input_revision": "example-input",
+                    "acceptance_contract": "example-contract", "strategy": "A1", "repetition": 1}
+        label = {"opportunity": identity, "acceptance_contract": identity["acceptance_contract"],
+                 "revision": 1, "status": "accepted", "observed_at": timestamp}
+
+        def summarize(amount: str) -> dict[str, Any]:
+            attempt = {"attempt_id": "example-attempt", "opportunity": identity, "observed_at": timestamp,
+                       "category": "workload", "cost": amount, "complete": True}
+            return summarize_outcomes([attempt], [label], as_of=timestamp, verify_acceptance=lambda value: value == label)
+
+        self.assertEqual(summarize("0.4"), {
+            "opportunity_count": 1, "accepted_count": 1, "observed_workload_cost": "0.4",
+            "experimental_evaluation_cost": "0", "combined_cost": None, "combined_coverage": None,
+            "cost_per_accepted": "0.4", "coverage": "complete", "ratio_quality": "complete", "diagnostics": [],
+        })
+        boundary = "0." + "0" * 253 + "1"
+        precise = "0." + "0" * 254 + "1"
+        self.assertEqual(summarize(boundary)["cost_per_accepted"], boundary)
+        with self.assertRaisesRegex(ValueError, "invalid decimal amount"):
+            summarize(precise)
+
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        unit = "sample-flat.A1.r1"
+        directory = self.make_report_fixture(document, [(unit, 1, {})])
+        self.attach_report_amount(directory, unit, 1, precise)
+
+        _, report, markdown = self.report_artifacts(directory)
+
+        cost = self.report_variants(report)["A1"]["splits"]["tuning"]["cost"]
+        self.assertEqual(cost, {
+            "opportunity_count": 1, "accepted_count": 1, "observed_workload_cost": precise,
+            "experimental_evaluation_cost": "0", "combined_cost": precise, "combined_coverage": "complete",
+            "cost_per_accepted": precise, "coverage": "complete", "ratio_quality": "complete", "diagnostics": [],
+        })
+        self.assertIn(precise, markdown)
+
+    def test_report_combines_wide_and_fractional_costs_without_rounding(self) -> None:
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        document["order"]["repetitions"] = 3
+        document["limits"]["max_attempts_per_unit"] = 2
+        whole_unit, fractional_unit, evaluation_unit = (f"sample-flat.A1.r{number}" for number in (1, 2, 3))
+        directory = self.make_report_fixture(document, [
+            (whole_unit, 1, {}),
+            (fractional_unit, 1, {}),
+            (evaluation_unit, 1, {"outcome": "technically-incomplete", "outcome_reason": "orphaned",
+                                  "usage": self.report_usage("0")}),
+            (evaluation_unit, 2, {}),
+        ])
+        whole = "9" * 4301
+        fractional_digits = "0" * 254 + "1"
+        self.attach_report_amount(directory, whole_unit, 1, whole)
+        self.attach_report_amount(directory, fractional_unit, 1, "0." + fractional_digits)
+        self.attach_report_amount(directory, evaluation_unit, 2, "1", category="experimental_evaluation")
+
+        _, report, markdown = self.report_artifacts(directory)
+
+        workload = whole + "." + fractional_digits
+        combined = "1" + "0" * len(whole) + "." + fractional_digits
+        ratio = whole + fractional_digits + "/3" + "0" * len(fractional_digits)
+        cost = self.report_variants(report)["A1"]["splits"]["tuning"]["cost"]
+        self.assertEqual(cost, {
+            "opportunity_count": 3, "accepted_count": 3, "observed_workload_cost": workload,
+            "experimental_evaluation_cost": "1", "combined_cost": combined, "combined_coverage": "complete",
+            "cost_per_accepted": ratio, "coverage": "complete", "ratio_quality": "complete", "diagnostics": [],
+        })
+        for exact in (workload, combined, ratio):
+            self.assertIn(exact, markdown)
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:

@@ -355,3 +355,7 @@ Verified all ordered outcome rules, immutable evaluation revisions, permission t
 ## 2026-12-01 — Verified the blinded queue and independent evaluation
 
 The blinded review queue passed all 273 offline tests and 739 contract checks. Independent comparison and evaluation verified six-field redaction, immutable queue and review evidence, resolver authorization, consistent unit outcomes, and ordered dispute events. Two optional hygiene checks were skipped.
+
+## 2026-12-01 — Verified observed experiment reports
+
+Verified canonical reports, exact cost and usage coverage, blinding maps, retry aggregation, and seeded acceptance intervals. Verified the experiment case identity after the original relative catalog moved. Exact wide amounts and current default cost consumers passed, with 282 offline tests and 739 contract checks. Two optional hygiene checks were skipped.

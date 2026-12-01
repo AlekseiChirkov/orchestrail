@@ -1765,6 +1765,7 @@
   "paths": [
     "scripts/model-catalog.py",
     "scripts/model_selection.py",
+    "scripts/usage_telemetry_outcomes.py",
     "tests/git-rails.sh",
     "tests/hook-install.sh",
     "tests/hook-shell-quality.sh",
@@ -2307,6 +2308,24 @@
           "field": "observations",
           "kind": "runtime_bounds",
           "path": "tests/usage-status-parts-cli.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "5a8bb1f2a40da1f370c24afe2696f89ec4c321beb727f53ce6fe41b78cf2ae4b",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "field": "source_references",
+          "path": "scripts/usage_telemetry_outcomes.py"
         }
       ],
       "name": "test_usage_warning_acceptance"
@@ -2585,6 +2604,24 @@
           "field": "observations",
           "kind": "runtime_bounds",
           "path": "tests/usage-observation-bundle-schema.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "5a8bb1f2a40da1f370c24afe2696f89ec4c321beb727f53ce6fe41b78cf2ae4b",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "field": "source_references",
+          "path": "scripts/usage_telemetry_outcomes.py"
         }
       ],
       "name": "test_usage_report_acceptance"
@@ -3251,6 +3288,24 @@
           "field": "observations",
           "kind": "runtime_bounds",
           "path": "tests/usage-usage-publication.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "5a8bb1f2a40da1f370c24afe2696f89ec4c321beb727f53ce6fe41b78cf2ae4b",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "field": "source_references",
+          "path": "scripts/usage_telemetry_outcomes.py"
         }
       ],
       "name": "test_usage_publication_acceptance"
@@ -3553,6 +3608,24 @@
           "field": "observations",
           "kind": "runtime_bounds",
           "path": "tests/usage-observation-bundle-schema.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "5a8bb1f2a40da1f370c24afe2696f89ec4c321beb727f53ce6fe41b78cf2ae4b",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "field": "source_references",
+          "path": "scripts/usage_telemetry_outcomes.py"
         }
       ],
       "name": "test_usage_projection_acceptance"
@@ -3984,6 +4057,24 @@
           "field": "observations",
           "kind": "ports",
           "path": "tests/usage-bounded-source-reads.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "5a8bb1f2a40da1f370c24afe2696f89ec4c321beb727f53ce6fe41b78cf2ae4b",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "field": "source_references",
+          "path": "scripts/usage_telemetry_outcomes.py"
         }
       ],
       "name": "test_usage_source_normalization_acceptance"

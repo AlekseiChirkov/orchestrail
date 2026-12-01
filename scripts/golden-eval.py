@@ -93,6 +93,8 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     actions.add_argument("--resolve-dispute", choices=("accepted", "rejected"))
     actions.add_argument("--exclude")
     evaluation.add_argument("--severity")
+    report = commands.add_parser("report", help="Report observed experiment metrics")
+    report.add_argument("--experiment", required=True, type=Path)
     return parser.parse_args(argv)
 
 
@@ -235,6 +237,17 @@ def _evaluate(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
         return EXPERIMENT_BUSY, {"schema_version": 1, "reason": "busy"}
 
 
+def _report(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_report import write_report
+    from golden_runner import ExperimentBusy
+
+    try:
+        return SUCCESS, write_report(args.experiment, source=SOURCE)
+    except ExperimentBusy as error:
+        print(error, file=sys.stderr)
+        return EXPERIMENT_BUSY, {"schema_version": 1, "reason": "busy"}
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 11):
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "python-unavailable", "Python 3.11 or newer is required")
@@ -260,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
             code, result = _validate_manifest(args)
         elif args.command == "evaluate":
             code, result = _evaluate(args)
+        elif args.command == "report":
+            code, result = _report(args)
         elif args.command in ("approve", "run", "import-recorded", "attach-usage"):
             from golden_manifest import AuthorizationError
 
@@ -292,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
             "check": "check-incomplete", "accept-expected": "acceptance-incomplete",
             "build-reference": "reference-incomplete", "approve": "approval-incomplete", "run": "run-incomplete",
             "import-recorded": "import-incomplete", "attach-usage": "attachment-incomplete",
-            "evaluate": "evaluation-incomplete",
+            "evaluate": "evaluation-incomplete", "report": "report-incomplete",
         }[args.command]
         return _diagnostic(INCOMPLETE, reason, str(error))
 

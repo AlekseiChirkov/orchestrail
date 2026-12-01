@@ -343,6 +343,27 @@ def _experiment_is_initialized(directory: int, authorization: RunAuthorization) 
     return True
 
 
+def case_acceptance_contract(case: Path, approved_digest: JsonValue) -> str:
+    """Read the hidden tree identity while bracketing it with approved case checks."""
+    if tree_digest(case) != approved_digest:
+        raise ValueError("case_digest differs from the approved case")
+    contract = tree_digest(case / "hidden")
+    if tree_digest(case) != approved_digest:
+        raise ValueError("case_digest changed while reading the acceptance contract")
+    return contract
+
+
+def _acceptance_contracts(validation: ManifestValidation) -> dict[str, JsonValue]:
+    contracts: dict[str, JsonValue] = {}
+    for task in cast(list[dict[str, JsonValue]], validation.document["tasks"]):
+        task_id = cast(str, task["task_id"])
+        try:
+            contracts[task_id] = case_acceptance_contract(validation.case_roots[task_id], task["case_digest"])
+        except (OSError, ValueError, RuntimeError) as error:
+            raise PreflightError("case-digest", f"cannot bind the acceptance contract for task {task_id!r}: {error}") from error
+    return contracts
+
+
 def _initialize_experiment(
     directory: int, authorization: RunAuthorization, plan: dict[str, JsonValue],
 ) -> None:
@@ -357,6 +378,7 @@ def _initialize_experiment(
         "approval_sha256": hashlib.sha256(inputs["approval.json"]).hexdigest(),
         "config_sha256": config, "started_at": _utc_timestamp(started),
         "retain_until": _retention_date(started.date(), retention_days),
+        "acceptance_contracts": _acceptance_contracts(authorization.manifest),
     }
     labels = {
         cast(str, variant["variant_id"]): "V-" + _sha256(f"{config}:{variant['variant_id']}")[:8]

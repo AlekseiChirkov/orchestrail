@@ -159,6 +159,8 @@ Independent evaluations use append-only numbered revisions beginning at two. The
 
 Comparison attempts publish a private blinded queue before the finished receipt. The queue contains six identifying fields limited to the attempt key, blinded label, task, case, workflow and split. The copied workspace omits Git metadata, redacts model-selection material, and keeps evidence separate from the raw attempt. Recorded imports and recovered attempts use the same publisher.
 
+Observed reports read the approved plan, finished attempt evidence, append-only evaluations and usage receipts under the experiment lock. Private experiment metadata binds the approved hidden-tree identity independently of the original case path. The reporter shares the acceptance-cost calculation, supplies the observed bound for exact decimal amounts, and retains the default bound for existing callers. Reports publish canonical JSON and Markdown together under distinct UTC directory names.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
