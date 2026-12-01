@@ -717,14 +717,19 @@ T-05c | Cancellation and attempt timeout | atomic-tests: green | atomic-executio
   commits: 491b0b6b0b0b116f861116b9693c445598749b78 test(golden-runs): cover process group cancellation and timeouts, bacc9fcd8fd254e9437feebbc95254d6b2a50880 feat(golden-runs): cancel adapter groups and enforce attempt timeouts, a072708a9c7810c522e3700f4b4ce4481c325394 test(golden-runs): cover capture cancellation and delayed deadline observation, c97c5369d7ca85b942a968830260680f0d3da081 fix(golden-runs): keep adapter group ownership through capture
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/188
 
-T-05d | Resume without automatic restart | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Started test-first integration for locked resume and orphan recovery.
-  target_files: scripts/golden_runner.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-05d | Resume without automatic restart | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Froze twelve experiment resume and orphan recovery failures before implementation.
+  target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #188 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 242 methods and SHA-256 e7550265a7ef153a0e780fb92c808f41dcfeac054766b4cd288c9761124a690f.
+         tdd: integration — locked synthetic experiment directories, disposable approved adapter, real Git pins, and a deliberately interrupted owned fixture process.
+         tdd: red digest — Authorize and lock before preflight → test_resume_requires_authorization_then_takes_the_shared_lock_before_preflight; require exact approved copies and explicit resume policy → test_resume_rejects_whitespace_changes_to_either_approved_input_copy and test_resume_requires_the_approved_stop_setting; journal before preflight and use the actual named directory → test_resume_journals_the_opening_before_rerunning_dirty_source_preflight and test_resume_uses_the_named_directory_after_an_import_and_an_ordinary_run.
+         tdd: red digest — Recover orphan and retry only incomplete at count gates → test_resume_recovers_an_orphan_and_only_retries_incomplete_units_on_request and test_resume_retries_respect_unit_and_experiment_reservation_limits; preserve cancelled, model-halted, refused and critical outcomes → test_resume_leaves_a_cancelled_unit_finished_and_runs_a_pending_unit, test_resume_does_not_relaunch_model_halted_or_previously_refused_units and test_resume_preserves_a_critical_halt_from_an_orphans_published_evidence; capture only delegate-owned surviving evidence → test_resume_captures_the_workspace_left_by_an_interrupted_runner and test_resume_does_not_capture_or_remove_a_replacement_workspace.
+         All twelve additions reproduced the missing resume feature, incorrect held-lock precedence, or missing resume journal entry, with 14 expected assertion or subtest failures and no errors. Four applicable host methods reproduced the gate failures and eight needing pytest skipped, with expected setup diagnostic and exit 3. The 242 prior methods are byte-identical. RED log SHA-256 9a95546e2bb7a60ac70e9c32efc11216a575865fa8c8f005f7cd097008d3cdd8. Frozen 254-method suite SHA-256 2a4c3331383e419dd019caf84f8d0222b8d0c5c9ea587fbac35cf1867d3e60f3.
   branch: feat/golden-run-resume
   base_branch: feat/golden-attempt-cancellation
   base_commit: d2b891e9e18a20d1bacdf2252e98cb0e1aa96798
+  commits: 55ac04bb8a309a6bc19807e084bef31dea1c13cf test(golden-runs): cover experiment resume and orphan recovery
 
 [composite] T-06 | Independent evaluation | rollup: not-started | integration-validation: not-started
   children: T-06a, T-06b
