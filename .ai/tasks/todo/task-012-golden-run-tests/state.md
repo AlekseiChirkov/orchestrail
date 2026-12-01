@@ -908,11 +908,14 @@ T-08b | Safe manifest template and paid boundary | atomic-tests: green | atomic-
   commits: 0cdc21535e3263b84085abf66bc4b5e38bcdbf6a docs(golden-runs): start disabled manifest verification, 0950a2e253f9d85e17ca8eff73286c00a6686c46 test(golden-runs): cover disabled manifests and offline boundaries, 0c2b66a77d50f3010e4ff4b80c57d6fc9ee5b1ef docs(golden-runs): record failing disabled manifest tests, aa67bd604a51f6ff9474e74b24af1cf495161d00 feat(golden-runs): ship a disabled manifest template, dae117c549a1f742cdf6ef64cf3a04393ca0a55d docs(golden-runs): record disabled manifest verification, 51e23fb5da54b898d00e260971b62a8957039bdb docs(golden-runs): record independent offline boundary review
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/196
 
-T-08c | Operating manual | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Start manual verification from the reviewed offline boundary
+T-08c | Operating manual | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Three manual tests failed only on the missing guide and index rows
   target_files: docs/GOLDEN-RUNS.md, docs/README.md, scripts/README.md, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: Draft #196 is the reviewed predecessor. The model resolver found no eligible explicit override; the authorized session-default identity remains unknown. The incoming 314-method suite SHA-256 is 351a84966334b6ac494c5cdd2d76aeb87ed43d246d534b49da81e946aeca8562. The manual will describe verified command syntax and the recorded isolation, timing and statistical boundaries.
+         tdd: smoke and integration — manual sections and repository index entries, actual parser examples, and combined promotion matrix via the frozen report scenarios.
+         tdd: red digest — Deliver the documented promotion decisions and exact manual indexes → test_promotion_verdicts_and_operating_manual_are_delivered_together; Provide exact offline provisioning and clean terminology → test_operating_manual_documents_pytest_provisioning_without_planning_ids; Document parser-valid commands and options → test_operating_manual_examples_use_valid_command_syntax
+         Both interpreters passed the four unchanged nested promotion methods, without skips, then observed exactly three missing-manual and two missing-index failures across three new methods. Installed exit 1, host exit 3 with the expected provisioning diagnostic. Installed RED `f0ace7a7b1a9cb3608ab2acc92523e3615c1e34dc0283fe7544e6d414b88f77d`, host RED `15f633bc3185f09b0c056a4a0975d53e7def22c80974412b08d6d9bff48afab1`; receipt `66cce8ca70f6c6df49c0cce94dfa20d5110767022424dea3beff56d6cd427a87`. The frozen 317-method suite `c3fe6b8b5c189f3439875a8f057129c66d3338e22fb59f406b59764e3196230d` preserves all prior 314 methods and source bytes.
   branch: docs/golden-run-manual
   base_branch: feat/golden-safe-manifest-template
   base_commit: f02373e50dc5472e605d66b382da723cb1cccf0d
