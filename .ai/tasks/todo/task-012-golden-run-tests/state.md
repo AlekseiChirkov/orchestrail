@@ -868,10 +868,11 @@ T-07c | Promotion verdict | atomic-tests: green | atomic-execution: complete | a
   commits: efd58756d0a4c56a00abde6159a59153f710796c docs(golden-runs): start promotion verification, e5fdf580a0dd8e4884bd240d59a71183e084b6cb test(golden-runs): cover advisory promotion verdicts, 8c5ae9c4cdc0da8d308649dd9d998445f68c1432 docs(golden-runs): record failing promotion tests, abb9d53449ef25a934c95a4c16731e5a42fbae2f feat(golden-runs): report advisory promotion verdicts, 3a7a65c3739b11efa8ae322abd11a4be6c36632a test(golden-runs): cover full precision in analysis settings, 4e7fef2de389566536ba67ff9c34fd8f18c9dca8 docs(golden-runs): record analysis precision regression, 97ded0e126ba189e2966ba3c73aa682d3b32e7b5 fix(golden-runs): preserve full precision in analysis settings, 1900a6b0351ab2dd4737eeb2ecb131f2cf9cd8e3 docs(golden-runs): record promotion verdict verification, bc4feec01e934ef4ff39a5cbb9160452c75be7c9 docs(golden-runs): record independent promotion review, 6137bf02a5ed44f41d4c7f60452085548cb713e1 docs(golden-runs): complete combined report verification
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/194
 
-[composite] T-08 | Calculator, safe template and documentation | rollup: in-progress | integration-validation: in-progress
+[composite] T-08 | Calculator, safe template and documentation | rollup: done | integration-validation: complete
   children: T-08a, T-08b, T-08c
   blocker: none
   notes: Type 2 — 3 independently testable components with 3 criteria clusters (plan.md → ## Decomposition Decisions)
+         Independent composite passed at d7e2289f0b5f6d0a7e8b86451bcdc662d2630e15. All 317 installed tests passed, including five namespace checks. Host exited 3 with 198 applicable passes, 119 expected skips and one diagnostic. Official 739/0/2 passed. Actual template validates as valid and non-runnable; shipped calculator returns 7 and 5, break-even 0.6, and hypothetical output. All 20 examples parse and seven promotion scenarios passed. Review confirmed all 45 sealed inputs match the exact product commit. Receipt 7272f8a0ae50418d3da3cb5470acda00daeb0f14d39583d3199c1af87ad75a72. No composite findings.
 
 T-08a | Scenario calculator | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Independent calculator review passed all criteria and exact source checks

@@ -383,3 +383,7 @@ The shipped manifest validates with all owner choices unset and cannot run. Inde
 ## 2026-12-01 — Verified the operating manual
 
 Verified 15 sections, both index rows, 20 parser-valid examples spanning the 11 commands, and the expected promotion cases. All 317 installed tests and 739 contract checks passed with two optional hygiene skips.
+
+## 2026-12-01 — Verified calculator, template and operating manual together
+
+The shipped template validates as disabled, the calculator returns exact worked-example results, and all 20 documented commands and the promotion matrix match the parser and evaluator. The combined installed, host and contract receipts passed on the reviewed product.
