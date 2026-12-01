@@ -152,7 +152,9 @@ Follow `.ai/principles/coding.md → Changing a contract`. Additionally:
 4. `bash scripts/log-step.sh active` lists runs never closed with `run-end`.
 
 ### Initialize a consumer project
-1. `cd <project>`; `bash <orchestrail>/scripts/setup-new-project.sh`.
+1. `cd <project>`; `bash <orchestrail>/scripts/setup-new-project.sh`. New project guidance
+   points to the seeded `.ai/roadmap.md`. Finalization accepts an existing `docs/ROADMAP.md`
+   or `.ai/memory/roadmap.md` as the project's roadmap inventory path.
 2. Fill `.ai/context/runbook.md → ## Commands` (`test:` is required — `/atomic-execution-tests` stops
    without it), `CLAUDE.md → ## Standards`, `AGENTS.md → ## Project Context` and `## Commands`.
 3. For an existing codebase run `/onboard-legacy-project` once.
