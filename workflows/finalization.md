@@ -101,8 +101,11 @@ or asks for approval; continue and mention the unavailable telemetry once. Read 
    Show original refs/tips, pack digests, restoration commands, scope, protection/worktrees,
    exact planned argv and operation `operations` checkpoints. Never treat a receipt alone
    as authorization; canonical policy is `contract-git-flow → ## Finalization Git ownership`.
-   Before any semantic knowledge edit, supply `knowledge_inventory` with typed existing
-   current Markdown record paths discovered in bootstrap. Preparation snapshots their
+   Reuse the pre-review evidence file when available, preserving any `delivery_heads`
+   entries, and add independent integration verification with actual commands and
+   source bindings. Before any semantic knowledge edit, supply `knowledge_inventory`
+   with typed existing current Markdown record paths discovered in bootstrap. The roadmap
+   paths are `.ai/roadmap.md`, `.ai/memory/roadmap.md`, and `docs/ROADMAP.md`. Preparation snapshots their
    exact original bytes. Record all checkout/refresh postconditions before semantic edits
    so the helper captures a clean unchanged-index baseline. Tasks, specs other than the
    scope index, historical ADR bodies, snapshots, recovery, product/config/executable

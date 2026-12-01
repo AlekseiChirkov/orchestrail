@@ -38,7 +38,8 @@ repositories and creates declared skill links.
 - `scripts/report-legacy-artifacts.sh` reports retired paths for owner review.
 
 ### Consumer projects
-- Seeded by `scripts/setup-new-project.sh`: `CLAUDE.md`, `AGENTS.md`, `.ai/` (from
+- Seeded by `scripts/setup-new-project.sh`: `CLAUDE.md`, `AGENTS.md`, `.ai/` including
+  `.ai/roadmap.md` (from
   `templates/.ai/`, never overwrites), `.gitignore` entries (`.ai/`, `.claude/skills/`,
   `.env`, `*.pyc`, `__pycache__/`, and the state tool's `.state-tool.lock` and
   `.state.md.*.tmp`); the script skips the `.ai/` entry where `git ls-files .ai` lists a tracked file.
