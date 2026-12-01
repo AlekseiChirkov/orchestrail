@@ -75,6 +75,10 @@ class ExperimentBusy(Exception):
     """The experiment lock is held by another process."""
 
 
+class LedgerWriteError(OSError):
+    """The experiment ledger could not be durably written."""
+
+
 def _experiment_destination(experiment: Path, source: Path) -> Path:
     expected = source.resolve() / "tests" / "expected"
     try:
@@ -247,25 +251,28 @@ def append_ledger(
     details: dict[str, JsonValue],
 ) -> None:
     """Append and sync one event while the caller holds the experiment lock."""
-    with os.fdopen(_ledger_descriptor(experiment, os.O_RDWR | os.O_APPEND), "r+b") as stream:
-        if os.fstat(stream.fileno()).st_nlink != 1:
-            raise OSError("experiment ledger must have a single hard link")
-        events, valid_bytes, terminated = _read_ledger(stream)
-        seq = len(events) + 1
-        record: dict[str, JsonValue] = {
-            "seq": seq, "ts": _utc_timestamp(datetime.now(timezone.utc)), "event": event,
-            "unit_id": unit_id, "attempt_key": attempt_key, "details": details,
-        }
-        if not _valid_ledger_event(record, seq):
-            raise CaseInputError("invalid-ledger", f"invalid ledger event at sequence {seq}")
-        line = canonical_json(record) + b"\n"
-        if stream.seek(0, os.SEEK_END) != valid_bytes:
-            stream.truncate(valid_bytes)
-        if not terminated:
-            line = b"\n" + line
-        stream.write(line)
-        stream.flush()
-        os.fsync(stream.fileno())
+    try:
+        with os.fdopen(_ledger_descriptor(experiment, os.O_RDWR | os.O_APPEND), "r+b") as stream:
+            if os.fstat(stream.fileno()).st_nlink != 1:
+                raise OSError("experiment ledger must have a single hard link")
+            events, valid_bytes, terminated = _read_ledger(stream)
+            seq = len(events) + 1
+            record: dict[str, JsonValue] = {
+                "seq": seq, "ts": _utc_timestamp(datetime.now(timezone.utc)), "event": event,
+                "unit_id": unit_id, "attempt_key": attempt_key, "details": details,
+            }
+            if not _valid_ledger_event(record, seq):
+                raise CaseInputError("invalid-ledger", f"invalid ledger event at sequence {seq}")
+            line = canonical_json(record) + b"\n"
+            if stream.seek(0, os.SEEK_END) != valid_bytes:
+                stream.truncate(valid_bytes)
+            if not terminated:
+                line = b"\n" + line
+            stream.write(line)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError as error:
+        raise LedgerWriteError(str(error)) from error
 
 
 def _experiment_file(directory: int, name: str) -> bytes | None:
@@ -388,7 +395,12 @@ def _initialize_experiment(
     for name, contents in files.items():
         stored = _experiment_file(directory, name)
         if stored is None:
-            _publish_experiment_file(directory, name, contents)
+            try:
+                _publish_experiment_file(directory, name, contents)
+            except OSError as error:
+                if name == LEDGER_NAME:
+                    raise LedgerWriteError(str(error)) from error
+                raise
         elif stored != contents:
             raise OSError(f"cannot initialize experiment with conflicting data in {name}")
     os.fsync(directory)
