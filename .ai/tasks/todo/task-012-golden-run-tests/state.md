@@ -908,11 +908,14 @@ T-08b | Safe manifest template and paid boundary | atomic-tests: green | atomic-
   commits: 0cdc21535e3263b84085abf66bc4b5e38bcdbf6a docs(golden-runs): start disabled manifest verification, 0950a2e253f9d85e17ca8eff73286c00a6686c46 test(golden-runs): cover disabled manifests and offline boundaries, 0c2b66a77d50f3010e4ff4b80c57d6fc9ee5b1ef docs(golden-runs): record failing disabled manifest tests, aa67bd604a51f6ff9474e74b24af1cf495161d00 feat(golden-runs): ship a disabled manifest template, dae117c549a1f742cdf6ef64cf3a04393ca0a55d docs(golden-runs): record disabled manifest verification, 51e23fb5da54b898d00e260971b62a8957039bdb docs(golden-runs): record independent offline boundary review
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/196
 
-T-08c | Operating manual | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Write golden runs manual
+T-08c | Operating manual | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Start manual verification from the reviewed offline boundary
   target_files: docs/GOLDEN-RUNS.md, docs/README.md, scripts/README.md, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #196 is the reviewed predecessor. The model resolver found no eligible explicit override; the authorized session-default identity remains unknown. The incoming 314-method suite SHA-256 is 351a84966334b6ac494c5cdd2d76aeb87ed43d246d534b49da81e946aeca8562. The manual will describe verified command syntax and the recorded isolation, timing and statistical boundaries.
+  branch: docs/golden-run-manual
+  base_branch: feat/golden-safe-manifest-template
+  base_commit: f02373e50dc5472e605d66b382da723cb1cccf0d
 
 ## Improvement Proposals (T-01a)
 
