@@ -868,16 +868,20 @@ T-07c | Promotion verdict | atomic-tests: green | atomic-execution: complete | a
   commits: efd58756d0a4c56a00abde6159a59153f710796c docs(golden-runs): start promotion verification, e5fdf580a0dd8e4884bd240d59a71183e084b6cb test(golden-runs): cover advisory promotion verdicts, 8c5ae9c4cdc0da8d308649dd9d998445f68c1432 docs(golden-runs): record failing promotion tests, abb9d53449ef25a934c95a4c16731e5a42fbae2f feat(golden-runs): report advisory promotion verdicts, 3a7a65c3739b11efa8ae322abd11a4be6c36632a test(golden-runs): cover full precision in analysis settings, 4e7fef2de389566536ba67ff9c34fd8f18c9dca8 docs(golden-runs): record analysis precision regression, 97ded0e126ba189e2966ba3c73aa682d3b32e7b5 fix(golden-runs): preserve full precision in analysis settings, 1900a6b0351ab2dd4737eeb2ecb131f2cf9cd8e3 docs(golden-runs): record promotion verdict verification, bc4feec01e934ef4ff39a5cbb9160452c75be7c9 docs(golden-runs): record independent promotion review, 6137bf02a5ed44f41d4c7f60452085548cb713e1 docs(golden-runs): complete combined report verification
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/194
 
-[composite] T-08 | Calculator, safe template and documentation | rollup: not-started | integration-validation: not-started
+[composite] T-08 | Calculator, safe template and documentation | rollup: in-progress | integration-validation: not-started
   children: T-08a, T-08b, T-08c
   blocker: none
   notes: Type 2 — 3 independently testable components with 3 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-08a | Scenario calculator | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Implement scenario calculator
+T-08a | Scenario calculator | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Start scenario calculator from the reviewed report stack
   target_files: scripts/golden_calculator.py, scripts/golden-eval.py, tests/golden/calculator-example.json, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #194 is the reviewed predecessor. The model resolver found no eligible explicit override; the authorized session-default identity remains unknown. The incoming 300-method suite SHA-256 is 58a6d1615b995be473ffef9d2dfb23c289213458a4d37b32e244bcb02962f4f8.
+         Autonomous calculator decision, independently reviewed: required point results use the low endpoints of ranged parameters. A range with an undefined cost per accepted result reports a null ratio range. One-dimensional break-even holds other ranged parameters at their low endpoints and validates both actual domain ends. A singleton range counts toward the declared limit and preserves the underlying affine slope. Successful output retains the canonical empty diagnostics list. The operating manual will describe these conventions.
+  branch: feat/golden-scenario-calculator
+  base_branch: feat/golden-promotion-verdict
+  base_commit: 374070d49e4e5421e3e04e943a42d46a0106be91
 
 T-08b | Safe manifest template and paid boundary | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Ship safe template, prove boundary
