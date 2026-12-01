@@ -3,11 +3,14 @@
 
 from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
+import time
 
 
 BIN = Path(__file__).resolve().parent
@@ -72,6 +75,25 @@ def replay(reference: Path, script: dict) -> None:
         path.write_text("Additional accepted evidence.\n", encoding="utf-8")
 
 
+def record_signals(script: dict) -> None:
+    name = script.get("signal_file")
+    ignore_sigterm = script.get("ignore_sigterm", False)
+    if name is None and not ignore_sigterm:
+        return
+    if name is not None and (Path(name).name != name or name in ("", ".", "..")):
+        raise ValueError("signal_file must name a file in the fixture workspace")
+
+    def received(signum: int, _frame: object) -> None:
+        if name is not None:
+            with Path(name).open("a", encoding="utf-8") as stream:
+                print(signal.Signals(signum).name, file=stream)
+        if signum != signal.SIGTERM or not ignore_sigterm:
+            sys.exit(128 + signum)
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, received)
+
+
 def main() -> int:
     settings = json.loads((BIN / "attempt-fixture.json").read_text(encoding="utf-8"))
     argv = sys.argv[1:]
@@ -81,6 +103,12 @@ def main() -> int:
         print(settings.get("version", "2.1.323"))
         return 0
 
+    model = argv[argv.index("--model") + 1]
+    script = settings.get("by_model", {}).get(model, settings.get("script", {}))
+    delay = script.get("sleep_seconds", 0)
+    if type(delay) not in (int, float) or delay < 0 or not math.isfinite(delay):
+        raise ValueError("sleep_seconds must be finite and nonnegative")
+    record_signals(script)
     with (BIN / "calls.jsonl").open("a", encoding="utf-8") as stream:
         print(json.dumps(observe(settings, argv), sort_keys=True), file=stream)
     if "rendezvous" in settings:
@@ -89,10 +117,10 @@ def main() -> int:
         with release.open("rb") as stream:
             stream.read(1)
 
-    model = argv[argv.index("--model") + 1]
-    script = settings.get("by_model", {}).get(model, settings.get("script", {}))
     if "reference" in script:
         replay(Path(script["reference"]), script)
+    if delay:
+        time.sleep(delay)
     if "result" in script:
         print(json.dumps(script["result"]))
     return script.get("exit_code", 0)
