@@ -865,7 +865,8 @@ T-07c | Promotion verdict | atomic-tests: green | atomic-execution: complete | a
   branch: feat/golden-promotion-verdict
   base_branch: feat/golden-report-safeguards
   base_commit: edd10f1b8bca8b1c823e15d1d83ea8f3793c1425
-  commits: e5fdf580a0dd8e4884bd240d59a71183e084b6cb test(golden-runs): cover advisory promotion verdicts, abb9d53449ef25a934c95a4c16731e5a42fbae2f feat(golden-runs): report advisory promotion verdicts, 3a7a65c3739b11efa8ae322abd11a4be6c36632a test(golden-runs): cover full precision in analysis settings
+  commits: efd58756d0a4c56a00abde6159a59153f710796c docs(golden-runs): start promotion verification, e5fdf580a0dd8e4884bd240d59a71183e084b6cb test(golden-runs): cover advisory promotion verdicts, 8c5ae9c4cdc0da8d308649dd9d998445f68c1432 docs(golden-runs): record failing promotion tests, abb9d53449ef25a934c95a4c16731e5a42fbae2f feat(golden-runs): report advisory promotion verdicts, 3a7a65c3739b11efa8ae322abd11a4be6c36632a test(golden-runs): cover full precision in analysis settings, 4e7fef2de389566536ba67ff9c34fd8f18c9dca8 docs(golden-runs): record analysis precision regression, 97ded0e126ba189e2966ba3c73aa682d3b32e7b5 fix(golden-runs): preserve full precision in analysis settings, 1900a6b0351ab2dd4737eeb2ecb131f2cf9cd8e3 docs(golden-runs): record promotion verdict verification, bc4feec01e934ef4ff39a5cbb9160452c75be7c9 docs(golden-runs): record independent promotion review, 6137bf02a5ed44f41d4c7f60452085548cb713e1 docs(golden-runs): complete combined report verification
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/194
 
 [composite] T-08 | Calculator, safe template and documentation | rollup: not-started | integration-validation: not-started
   children: T-08a, T-08b, T-08c
