@@ -766,6 +766,7 @@ T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic
   base_branch: feat/golden-run-resume
   base_commit: c4705af004c964e3ebb1215ba60b279c198ad5d5
   commits: b7163f5fb1fc65fa4391f7c6f183c4063b81e1f9 test(golden-runs): cover evaluation outcomes and immutable revisions, fca86af3ecfd0d47b083f06e6f411ec91fde01a0 feat(golden-runs): record independent evaluations and derive outcomes, 71a23b8a2890f15aceb785a381fe3661a8283ff0 test(golden-runs): cover malformed attempt evidence and resolution precedence, 79a10be7ff913f499c33c963f5b2f2fae0c52c3a fix(golden-runs): validate attempt evidence and preserve resolver precedence, d736f2f35834dadb067e7933d8a545e84b25ef98 test(golden-runs): reject inconsistent quality and policy evidence, 77f1870c71e9a05716d64d810abf53125963277b fix(golden-runs): bind policy decisions to valid quality evidence
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/190
 
 T-06b | Blinded evaluation queue | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Write blinded evaluation queue
