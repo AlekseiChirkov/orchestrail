@@ -29,7 +29,7 @@ from golden_evaluation import (
 )
 from golden_manifest import (
     DIGEST_PATTERN, EFFORT_VALUES, SOURCE, VARIANT_ID_PATTERN, ManifestError, Schema,
-    _Nullable, _choice, _fields, _integer, _matches, _nonempty, _text, _timestamp as _record_timestamp,
+    _Nullable, _choice, _decimal, _fields, _integer, _matches, _nonempty, _text, _timestamp as _record_timestamp,
 )
 from usage_telemetry_outcomes import DEFAULT_MAX_COST_LENGTH, _ratio_text, summarize_outcomes
 
@@ -518,8 +518,16 @@ def _resampled_totals(means: list[Fraction], seed: int, draws: int) -> tuple[lis
     return sorted(values), count * scale
 
 
+def _analysis_fraction(value: JsonValue, path: str, *, allow_zero: bool = False) -> Fraction:
+    try:
+        _decimal(fraction=True, allow_zero=allow_zero)(value, path)
+    except ManifestError as error:
+        raise ValueError(f"{error.path}: {error.message}") from error
+    return Fraction(Decimal(cast(str, value)))
+
+
 def _adjusted_alpha(manifest: Document, analysis: Document) -> Fraction:
-    alpha = 1 - Fraction(cast(str, analysis["confidence"]))
+    alpha = 1 - _analysis_fraction(analysis["confidence"], "$.analysis.confidence")
     if analysis["multiplicity"] == "bonferroni":
         candidates = sum(variant["availability"] in ("executable", "recorded")
                          and variant["variant_id"] != manifest["baseline_variant"]
@@ -820,9 +828,10 @@ def _promotion_comparisons(report: ReportInput, *, revealed: bool, contamination
             candidates = [cast(str, analysis["selected_candidate"])]
         split = cast(str, analysis["decision_split"])
         quality = cast(Document, report.manifest["quality"])
+        delta = _analysis_fraction(quality["delta"], "$.quality.delta", allow_zero=True)
+        cost_limit = _analysis_fraction(analysis["r_max"], "$.analysis.r_max")
         plan = PromotionPlan(split, _adjusted_alpha(report.manifest, analysis), cast(int, analysis["seed"]),
-                             cast(int, analysis["resamples"]), Fraction(cast(str, quality["delta"])),
-                             Fraction(cast(str, analysis["r_max"])))
+                             cast(int, analysis["resamples"]), delta, cost_limit)
         sealed = split == "holdout" and not revealed
         if not sealed:
             decision_tasks = _decision_tasks(units, analysis, contamination)
