@@ -797,14 +797,19 @@ T-06b | Blinded evaluation queue | atomic-tests: green | atomic-execution: compl
   blocker: none
   notes: Type 2 — 3 independently testable components with 3 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-07a | Report metrics and cost per accepted result | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Started test-first verification of observed experiment metrics on the reviewed blinded queue.
-  target_files: scripts/golden_report.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-07a | Report metrics and cost per accepted result | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Froze seven tests proving the report command and acceptance metrics are missing.
+  target_files: scripts/golden_report.py, scripts/golden-eval.py, scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: Draft #191 is the reviewed predecessor. Independent evaluation and current-main alignment passed. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming 273-method suite SHA-256 is be4631e62baf57e301f12204e170f5ad564f6b9ebd80a09dbe608d1277eae546.
+         tdd: integration and contract — real report CLI for disposable live and recorded attempts with exact aggregate checks over bounded synthetic records and immutable user evaluations.
+         tdd: red digest — Plan and import mixed availability with durable relative case identity → test_report_measures_recorded_variant_after_approved_mixed_plan; count semantic outcomes with unknown usage and no analysis → test_report_counts_independent_outcomes_with_unknown_workload_usage; map private blinded labels → test_report_maps_labels_kept_private_from_blinded_reviewers; sum retry costs and separate experimental evaluation → test_report_counts_all_retry_costs_for_one_reviewed_acceptance and test_report_separates_experimental_usage_from_unaccepted_workload; preserve censoring and exact seeded intervals → test_report_counts_only_terminal_uncensored_units_in_completed_denominator and test_report_repeats_exact_seeded_task_cluster_interval.
+         All seven installed tests reached the real CLI and failed on the missing report command. Five host tests reached the same failure and two required pytest, with expected exit 3 and one diagnostic. Prior 273 method bytes are unchanged. Frozen 280-method suite SHA-256 ac38ae061ffadf5d34ca843828ae4a0ef93cd6f10a3c815a44afe67571a95b5c. Installed RED log SHA-256 68147601b87841e1adc540f9da52ed12d09cd87e698ca17654cc674f52915c01. Host RED log SHA-256 937a4fa540335bb7145c878d2cd30e7fc893add8311382b404603cfd1fb76207.
+         Independent analysis found that copied manifest bytes cannot resolve a case root that was relative to the original file. The report requires the hidden-tree digest for each opportunity, so shared experiment initialization will bind this digest in existing private metadata for live and recorded evidence. Verified default and absolute paths cover older experiments when evidence is available. Canonical plans, approvals and acceptance identity semantics are preserved. Unknown contributors remain null when the shared cost helper has no meaningful observed subtotal. The helper remains read-only.
   branch: feat/golden-experiment-report
   base_branch: feat/golden-blinded-review-queue
   base_commit: b71c930313a93069ce021196bae94f1c218008bb
+  commits: 4808b0240d6f3d1a262abb299733d98bd8a39cfe test(golden-runs): cover observed experiment reports
 
 T-07b | Holdout, contamination, privacy and retention | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Seal holdout, protect report content
