@@ -42,25 +42,32 @@ the load order, umbrella precedence, conditional sources, and reporting.
 3. For each Invariant: verify it holds. Record pass/fail with reason.
 4. For each Acceptance Criterion: verify it is met. Record pass/fail with reason.
 5. For each Off-limits constraint: verify it is not violated. Record pass/fail with reason.
-6. Upsert one `## Contract Check` section in `state.md`; do not duplicate on rerun:
+6. Upsert one `## Contract Check` section in `state.md`; do not duplicate on rerun.
+   Use `contract-format: exact`. Copy each normative bullet's complete text into the first
+   cell of its corresponding table and escape literal pipes as `\|`. Write exactly one
+   row per requirement, with `PASS: <observed evidence>` or `FAIL: <observed reason>`.
+   For a legacy contract, preserve its original record and put the same requirements
+   into one single-line `- ` bullet each, without changing scope, wording, or decisions.
+   Keep historical findings and the evidence from earlier runs.
 
 ```
 ## Contract Check
+contract-format: exact
 
 ### Invariants
 | Invariant | Status |
 |-----------|--------|
-| <name> | PASS / FAIL: <reason> |
+| <complete requirement text> | PASS / FAIL: <reason> |
 
 ### Acceptance Criteria
 | Criterion | Status |
 |-----------|--------|
-| <name> | PASS / FAIL: <reason> |
+| <complete requirement text> | PASS / FAIL: <reason> |
 
 ### Off-limits
 | Constraint | Status |
 |------------|--------|
-| <name> | PASS / FAIL: <reason> |
+| <complete requirement text> | PASS / FAIL: <reason> |
 ```
 
 7. **Critical-failure stop gate.** If at least one Invariant or Off-limits entry has status `FAIL` — **stop immediately** before yielding back to the orchestrator or `/validation-review`:
