@@ -10315,6 +10315,96 @@ class GoldenManifestTests(unittest.TestCase):
         for bound in ("2/9", "2/3", "0.8"):
             self.assertIn(bound, first_markdown)
 
+    def attach_report_amount(
+        self, directory: Path, unit_id: str, number: int, amount: str, *, category: str = "workload",
+    ) -> None:
+        config = self.experiment_json(directory, "plan.json")["config_sha256"]
+        key = self.evaluation_key(config, unit_id, number)
+        usage = self.scratch / "precise-usage.json"
+        usage.write_bytes(self.cases.canonical_json({
+            "category": category, "cost_usd": amount, "coverage": "complete", "tokens": None,
+            "source": "Fixture evaluation invoice", "source_sha256": "b" * 64,
+        }))
+        self.recorded_result(self.recorded_command("attach-usage", "--experiment", str(directory), "--attempt", key,
+                                                   "--usage", str(usage)), 0)
+        recorded = self.experiment_json(directory / "attempts" / key, "attempt.json")["usage"]
+        self.assertEqual((recorded["cost_usd"], recorded["cost_source"], recorded["category"]),
+                         (amount, "attached", category))
+
+    def test_report_preserves_attached_cost_above_default_reducer_limit(self) -> None:
+        from usage_telemetry_outcomes import summarize_outcomes
+
+        timestamp = "2026-10-01T12:00:00.000Z"
+        identity = {"task_revision": "example-task", "input_revision": "example-input",
+                    "acceptance_contract": "example-contract", "strategy": "A1", "repetition": 1}
+        label = {"opportunity": identity, "acceptance_contract": identity["acceptance_contract"],
+                 "revision": 1, "status": "accepted", "observed_at": timestamp}
+
+        def summarize(amount: str) -> dict[str, Any]:
+            attempt = {"attempt_id": "example-attempt", "opportunity": identity, "observed_at": timestamp,
+                       "category": "workload", "cost": amount, "complete": True}
+            return summarize_outcomes([attempt], [label], as_of=timestamp, verify_acceptance=lambda value: value == label)
+
+        self.assertEqual(summarize("0.4"), {
+            "opportunity_count": 1, "accepted_count": 1, "observed_workload_cost": "0.4",
+            "experimental_evaluation_cost": "0", "combined_cost": None, "combined_coverage": None,
+            "cost_per_accepted": "0.4", "coverage": "complete", "ratio_quality": "complete", "diagnostics": [],
+        })
+        boundary = "0." + "0" * 253 + "1"
+        precise = "0." + "0" * 254 + "1"
+        self.assertEqual(summarize(boundary)["cost_per_accepted"], boundary)
+        with self.assertRaisesRegex(ValueError, "invalid decimal amount"):
+            summarize(precise)
+
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        unit = "sample-flat.A1.r1"
+        directory = self.make_report_fixture(document, [(unit, 1, {})])
+        self.attach_report_amount(directory, unit, 1, precise)
+
+        _, report, markdown = self.report_artifacts(directory)
+
+        cost = self.report_variants(report)["A1"]["splits"]["tuning"]["cost"]
+        self.assertEqual(cost, {
+            "opportunity_count": 1, "accepted_count": 1, "observed_workload_cost": precise,
+            "experimental_evaluation_cost": "0", "combined_cost": precise, "combined_coverage": "complete",
+            "cost_per_accepted": precise, "coverage": "complete", "ratio_quality": "complete", "diagnostics": [],
+        })
+        self.assertIn(precise, markdown)
+
+    def test_report_combines_wide_and_fractional_costs_without_rounding(self) -> None:
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        document["order"]["repetitions"] = 3
+        document["limits"]["max_attempts_per_unit"] = 2
+        whole_unit, fractional_unit, evaluation_unit = (f"sample-flat.A1.r{number}" for number in (1, 2, 3))
+        directory = self.make_report_fixture(document, [
+            (whole_unit, 1, {}),
+            (fractional_unit, 1, {}),
+            (evaluation_unit, 1, {"outcome": "technically-incomplete", "outcome_reason": "orphaned",
+                                  "usage": self.report_usage("0")}),
+            (evaluation_unit, 2, {}),
+        ])
+        whole = "9" * 4301
+        fractional_digits = "0" * 254 + "1"
+        self.attach_report_amount(directory, whole_unit, 1, whole)
+        self.attach_report_amount(directory, fractional_unit, 1, "0." + fractional_digits)
+        self.attach_report_amount(directory, evaluation_unit, 2, "1", category="experimental_evaluation")
+
+        _, report, markdown = self.report_artifacts(directory)
+
+        workload = whole + "." + fractional_digits
+        combined = "1" + "0" * len(whole) + "." + fractional_digits
+        ratio = whole + fractional_digits + "/3" + "0" * len(fractional_digits)
+        cost = self.report_variants(report)["A1"]["splits"]["tuning"]["cost"]
+        self.assertEqual(cost, {
+            "opportunity_count": 3, "accepted_count": 3, "observed_workload_cost": workload,
+            "experimental_evaluation_cost": "1", "combined_cost": combined, "combined_coverage": "complete",
+            "cost_per_accepted": ratio, "coverage": "complete", "ratio_quality": "complete", "diagnostics": [],
+        })
+        for exact in (workload, combined, ratio):
+            self.assertIn(exact, markdown)
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
