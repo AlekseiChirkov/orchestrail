@@ -156,6 +156,8 @@ Resume acquires the same exclusive lock on the named experiment, verifies the by
 
 Independent evaluations use append-only numbered revisions beginning at two. The evaluator replays those revisions over original finished evidence, keeps a separate audit for disputes, and publishes the currently derived attempt outcome and ledger receipts under the experiment lock. The unit outcome comes from its latest finished attempt or initial policy refusal. Resume applies validated defect evidence and may recover an interrupted publication from immutable revisions.
 
+Comparison attempts publish a private blinded queue before the finished receipt. The queue contains six identifying fields limited to the attempt key, blinded label, task, case, workflow and split. The copied workspace omits Git metadata, redacts model-selection material, and keeps evidence separate from the raw attempt. Recorded imports and recovered attempts use the same publisher.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.

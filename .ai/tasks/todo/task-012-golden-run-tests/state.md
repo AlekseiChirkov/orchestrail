@@ -740,7 +740,7 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
   commits: 55ac04bb8a309a6bc19807e084bef31dea1c13cf test(golden-runs): cover experiment resume and orphan recovery, 8f7345376837c7af801becc6d6a41128395af8d2 feat(golden-runs): resume experiments without automatic retries, 313e9ae1bbf47fa0e4ccf39dadbac0d1d935ce99 test(golden-runs): cover resume location bounds and partial capture, c1dd0fc8184acd610d2085151de0f22b9638758d test(golden-runs): preserve private modes in interrupted replay, 45fc8696473d92e3c5b882528608dcfa3531964f fix(golden-runs): preserve resume boundaries and recover partial captures
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/189
 
-[composite] T-06 | Independent evaluation | rollup: in-progress | integration-validation: not-started
+[composite] T-06 | Independent evaluation | rollup: in-progress | integration-validation: in-progress
   children: T-06a, T-06b
   blocker: none
   notes: Type 2 — 2 independently testable components with 2 criteria clusters (plan.md → ## Decomposition Decisions)
@@ -768,8 +768,8 @@ T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic
   commits: b7163f5fb1fc65fa4391f7c6f183c4063b81e1f9 test(golden-runs): cover evaluation outcomes and immutable revisions, fca86af3ecfd0d47b083f06e6f411ec91fde01a0 feat(golden-runs): record independent evaluations and derive outcomes, 71a23b8a2890f15aceb785a381fe3661a8283ff0 test(golden-runs): cover malformed attempt evidence and resolution precedence, 79a10be7ff913f499c33c963f5b2f2fae0c52c3a fix(golden-runs): validate attempt evidence and preserve resolver precedence, d736f2f35834dadb067e7933d8a545e84b25ef98 test(golden-runs): reject inconsistent quality and policy evidence, 77f1870c71e9a05716d64d810abf53125963277b fix(golden-runs): bind policy decisions to valid quality evidence
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/190
 
-T-06b | Blinded evaluation queue | atomic-tests: green | atomic-execution: complete | atomic-validation: in-progress
-  last_action: Verified the sealed queue implementation and all offline and contract checks. Independent atomic validation is in progress.
+T-06b | Blinded evaluation queue | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent validation verified blinded live, recorded and recovered review entries and all guard checks.
   target_files: scripts/golden_evaluation.py, scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: Draft #190 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 268 methods and SHA-256 36d09a6e4251229855b0bff93dc8287d63fd079aac2acfb1c7a0a4441ce5f618.
@@ -781,6 +781,8 @@ T-06b | Blinded evaluation queue | atomic-tests: green | atomic-execution: compl
          The queue is published atomically before the finished event for live, recorded and recovered comparison attempts. It contains a private six-field entry and redacted analysis evidence and workspace. Model table rows and task state aliases are redacted without changing the captured attempt or its source evidence.
          Exact product 2e2c29c2e0df2459719f7ede9ee43a3ca87b3c33 passed all 273 installed tests and all 159 applicable host tests, with 114 pytest-dependent skips, expected host exit 3 and one provisioning diagnostic. The official validator passed 739 checks with two optional hygiene skips. All 134 source-guard companions and 23 inventory checks passed. Bash syntax and instruction lint passed. ShellCheck was unavailable.
          The sealed 28-source manifest SHA-256 is 7d018da0c24ac16983100a5dbfd714bf51607d39dc7d39a16be6af5055cec316. Official output SHA-256 e388535ba3f4375af153bf65b94e4e47cf6395ec0b189f78520aba0d9093ab37. Installed result SHA-256 e69d713a56718a2ce2225365610a57dbc3764579439996c44e0c6d426b09e397. Host result SHA-256 7f5fa8941a8a12a32976c4e1e45a4d256e0f0a827088f7702679788a9fa78ea8.
+         Independent validation passed all criteria. The private queue preserves six canonical fields, removes the recorded model and unit identities, and leaves the archived source and raw result intact. Five focused CLI tests passed, SHA-256 ed3aa38d554482fe4cd77ad690e19188e4534337e73352a67525fe174db1ad59. Independent queue publication and immutable review evidence SHA-256 08cec1d6c16a921e077352dd5c0e5216196140116ee53c909a329779554fb4a2 and 22f03a0c0c4998c9379f251ddf97fe9d885ec24a0a35d9c2b4f0d78a8ec66797.
+         Optional: Recognize uncommon raw HTML block boundaries and mixed tab indentation to preserve more adjacent prose. The specified redaction patterns and aliases pass. No critical or important changes were proposed.
   branch: feat/golden-blinded-review-queue
   base_branch: feat/golden-evaluation-records
   base_commit: f045c217a7d874cdd18389680e394974cecf0eee
