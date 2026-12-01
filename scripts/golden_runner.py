@@ -50,6 +50,7 @@ LEDGER_EVENTS = frozenset({
 })
 LEDGER_FIELDS = {"seq", "ts", "event", "unit_id", "attempt_key", "details"}
 ATTEMPT_KEY = re.compile(r"a-[0-9a-f]{16}")
+CRITICAL_MISSED_DEFECT = "critical-missed-defect"
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 _TOKEN_COUNTS = ("input", "cached_input", "cache_write", "output")
 _USAGE_ATTACHMENT_FIELDS = {"category", "source", "source_sha256"}
@@ -772,6 +773,7 @@ class PreparedRun:
     command_prefix: tuple[str, ...]
     isolation: dict[str, AttemptIsolation]
     switches: dict[str, ApprovedSwitches]
+    approved_plan: dict[str, JsonValue] | None = None
 
 
 def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str | None) -> dict[str, JsonValue]:
@@ -853,7 +855,8 @@ def prepare_run(
             checked["isolation"] = {"hidden_material": "unprobed", "network": "unprobed"}
         dependencies, executable, test_python = _check_dependencies(declaration, os.environ)
         yield PreparedRun(validation, source, experiment.resolve(), directory, selected, {**checked, **dependencies},
-                          declaration, digest, executable, test_python, prefix, isolation, switches)
+                          declaration, digest, executable, test_python, prefix, isolation, switches,
+                          approved_plan=plan)
 
 
 @dataclass(frozen=True)
@@ -1295,7 +1298,7 @@ def _variant_halt_reason(record: dict[str, JsonValue]) -> str | None:
     if not isinstance(defects, list) or any(not isinstance(defect, dict) for defect in defects):
         raise CaseInputError("invalid-attempt", "an attempt must record missed defects as a list of objects")
     if any(defect.get("severity") == "critical" for defect in cast(list[dict[str, JsonValue]], defects)):
-        return "critical-missed-defect"
+        return CRITICAL_MISSED_DEFECT
     if record.get("outcome_reason") == "model-mismatch":
         return "model-mismatch"
     return None
@@ -1347,6 +1350,7 @@ class LaunchHistory:
     known_spend: Fraction = Fraction()
     unknown_costs: int = 0
     halted: dict[str, str] = field(default_factory=dict)
+    critical_refusals: set[str] = field(default_factory=set)
 
     def reserve(self, key: str, unit_id: str, cost: Fraction | None) -> None:
         self.reservations.add(key)
@@ -1383,7 +1387,10 @@ def _known_cost(usage: JsonValue) -> Fraction | None:
 
 
 def _launch_history(directory: int, events: list[dict[str, JsonValue]]) -> LaunchHistory:
-    history = LaunchHistory()
+    history = LaunchHistory(critical_refusals={
+        cast(str, event["unit_id"]) for event in events if event["event"] == "refused"
+        and cast(dict[str, JsonValue], event["details"]).get("reason") == CRITICAL_MISSED_DEFECT
+    })
     attachments = {event["attempt_key"]: event["details"] for event in events if event["event"] == "usage-attached"}
     finished = {event["attempt_key"] for event in events if event["event"] == "finished"}
     for event in events:
@@ -1484,6 +1491,26 @@ class LaunchLimits:
         return None
 
 
+def _refuse_launch(directory: int, unit: dict[str, JsonValue], reason: str, history: LaunchHistory) -> None:
+    _attempt_event(directory, unit, "refused", {"outcome": "stopped-by-policy", "reason": reason})
+    if reason == CRITICAL_MISSED_DEFECT:
+        history.critical_refusals.add(cast(str, unit["unit_id"]))
+
+
+def _refuse_excluded_critical_units(
+    directory: int, units: list[dict[str, JsonValue]], history: LaunchHistory,
+) -> bool:
+    refused = False
+    for unit in units:
+        unit_id, variant_id = cast(str, unit["unit_id"]), cast(str, unit["variant_id"])
+        if (history.halted.get(variant_id) != CRITICAL_MISSED_DEFECT or history.unit_attempts[unit_id]
+                or unit_id in history.critical_refusals):
+            continue
+        _refuse_launch(directory, unit, CRITICAL_MISSED_DEFECT, history)
+        refused = True
+    return refused
+
+
 def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
     """Execute the locked plan in order and aggregate the outcomes of this invocation."""
     assert run.directory is not None
@@ -1494,24 +1521,32 @@ def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
     history = _launch_history(run.directory, events)
     past_elapsed, started = _run_intervals(run.directory, events)
     limits = LaunchLimits.approved(run.validation.document)
-    highest, launched = 0, False
+    selected_ids = {unit["unit_id"] for unit in units}
+    approved = run.approved_plan if run.approved_plan is not None else run.plan
+    excluded = [unit for unit in cast(list[dict[str, JsonValue]], approved["units"])
+                if unit["source"] == "live" and unit["unit_id"] not in selected_ids]
+    highest = 6 if _refuse_excluded_critical_units(run.directory, excluded, history) else 0
+    launched = False
     for unit in units:
         key = cast(str, unit["attempt_key"])
-        if key in history.reservations:
-            continue
         unit_id, variant_id = cast(str, unit["unit_id"]), cast(str, unit["variant_id"])
+        if key in history.reservations or unit_id in history.critical_refusals:
+            continue
         elapsed = past_elapsed + _elapsed_microseconds(started, datetime.now(timezone.utc))
         reason = history.halted.get(variant_id) or limits.refusal(
             history, unit_id, elapsed, run.declaration["per_attempt_cost_cap"],
         )
         if reason is not None:
-            _attempt_event(run.directory, unit, "refused", {"outcome": "stopped-by-policy", "reason": reason})
+            _refuse_launch(run.directory, unit, reason, history)
             highest = max(highest, 6)
             continue
         finished = _execute_attempt(run, unit, update=update)
         history.reserve(key, unit_id, finished.cost)
         if finished.halt_reason is not None:
             history.halted[variant_id] = finished.halt_reason
+            if (finished.halt_reason == CRITICAL_MISSED_DEFECT
+                    and _refuse_excluded_critical_units(run.directory, excluded, history)):
+                highest = max(highest, 6)
         highest = max(highest, finished.code)
         launched |= finished.launched
     return highest, launched
