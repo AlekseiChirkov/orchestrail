@@ -24,7 +24,7 @@
 | T-04d | leaf | Variant switches | switch validation → overlay digest preflight → application at launch → changed-paths baseline → guard re-pin | T-04b, T-03a, T-03c | reviewed |  |  |
 | T-04e | leaf | Attempt comparison layout | freeze accepted replay → publish private comparison directory → preserve mismatch diff → guard re-pin | T-04d, T-04b, T-02e | reviewed |  |  |
 | T-05 | composite | Recorded evidence, limits, cancellation and resume | (children: T-05a, T-05b, T-05c, T-05d) | T-04 | in-progress |  |  |
-| T-05a | leaf | Recorded imports and usage attachment | import validation → comparability → import record and capture → attach-usage → guard re-pin | T-04a, T-04b, T-03a, T-01a | in-progress |  |  |
+| T-05a | leaf | Recorded imports and usage attachment | import validation → comparability → import record and capture → attach-usage → guard re-pin | T-04a, T-04b, T-03a, T-01a | done |  |  |
 | T-05b | leaf | Launch limits and variant halts | count limits → total wall limit → spend bound and reasons → refusal recording → critical halt → guard re-pin | T-04b, T-02c, T-05a | not-started |  |  |
 | T-05c | leaf | Cancellation and attempt timeout | signalling double → signal handling → per-attempt timeout → guard re-pin | T-04b, T-05b | not-started |  |  |
 | T-05d | leaf | Resume without automatic restart | resume opening → orphan recovery → schedule continuation and retries → guard re-pin | T-04a, T-04b, T-05a, T-05b, T-05c | not-started |  |  |
