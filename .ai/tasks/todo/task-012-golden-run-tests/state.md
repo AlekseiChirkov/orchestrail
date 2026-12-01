@@ -15,8 +15,8 @@ flow: full
   integrated `main` at `0128f5f`. Apply the canonical name map under specification A-34
   when leaf descriptions cite their historical names: `phase-pipeline` is `pipeline`;
   `pe-execute` is `execution-execute`. The originally reviewed descriptions and model
-  recommendation evidence are retained. The design decision uses ADR-0031 because main
-  allocated ADR-0030 to an intervening decision.
+  recommendation evidence are retained. The stage-module decision was renumbered to ADR-0032 after main
+  allocated the intervening decision numbers.
 - Spec 011 is a declared prerequisite and its naming stage is not integrated (phase 1 awaits
   owner integration; phase 2 is in progress in another workspace) → Discovery proceeds; the
   delivery ships the names that exist at its base revision and follows spec A-34 for later
@@ -153,7 +153,7 @@ with exit 8, extending DM-10 row 4; a compare `failed` (`golden-mismatch`,
 `missing-expected`) still never changes the outcome. The DM-10 sentence is to be amended
 through `/spec-sync` after delivery.
 
-adr: [ADR-0031](../../../adr/0031-task-012-golden-run-stage-modules.md) | status: Provisional — promoted by `/pv-finalize` after validation.
+adr: [ADR-0032](../../../adr/0032-task-012-golden-run-stage-modules.md) | status: Provisional — promoted by `/pv-finalize` after validation.
 
 ### Scope
 #### In
