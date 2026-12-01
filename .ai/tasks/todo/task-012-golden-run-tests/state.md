@@ -823,10 +823,13 @@ T-07a | Report metrics and cost per accepted result | atomic-tests: green | atom
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/192
 
 T-07b | Holdout, contamination, privacy and retention | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Seal holdout, protect report content
+  last_action: Started test-first verification of holdout reveal, contamination, private report boundaries and stored record validation.
   target_files: scripts/golden_report.py, scripts/golden-eval.py, the test double under tests/golden/, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #192 is the reviewed predecessor. The ordinary observed report, exact shared costs and inventory checks passed. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming 282-method suite SHA-256 is f82cf0b60fbfd725636f272180bee4d82602a2fd19d37bc27693c826fe52a5e0.
+  branch: feat/golden-report-safeguards
+  base_branch: feat/golden-experiment-report
+  base_commit: 2791f476c0f671482e505b16c17488c0ec63154a
 
 T-07c | Promotion verdict | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Compute promotion verdict

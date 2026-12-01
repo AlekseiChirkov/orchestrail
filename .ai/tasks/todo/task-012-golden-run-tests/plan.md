@@ -33,7 +33,7 @@
 | T-06b | leaf | Blinded evaluation queue | queue writer → redactions → hooks in run and import → guard re-pin | T-04b, T-05a, T-04a | reviewed |  |  |
 | T-07 | composite | Reports and promotion | (children: T-07a, T-07b, T-07c) | T-06, T-05, T-03 | in-progress |  |  |
 | T-07a | leaf | Report metrics and cost per accepted result | report loading → METRICS → spec 006 mapping → report fields and blinding map → bootstrap interval → report.md → guard re-pin | T-06a, T-06b, T-05a, T-03c | reviewed |  |  |
-| T-07b | leaf | Holdout, contamination, privacy and retention | holdout sealing and reveal → contamination → privacy → retention → record validation and negative-catalog completion → guard re-pin | T-07a | not-started |  |  |
+| T-07b | leaf | Holdout, contamination, privacy and retention | holdout sealing and reveal → contamination → privacy → retention → record validation and negative-catalog completion → guard re-pin | T-07a | in-progress |  |  |
 | T-07c | leaf | Promotion verdict | decision tasks, D and R → bootstrap and alpha → verdict rules and comparisons → guard re-pin | T-07a, T-07b, T-03a | not-started |  |  |
 | T-08 | composite | Calculator, safe template and documentation | (children: T-08a, T-08b, T-08c) | T-07, T-03 | not-started |  |  |
 | T-08a | leaf | Scenario calculator | input validation → fixed evaluation → range corners → break-even → calculate and example → guard re-pin | T-01b, T-01a | not-started |  |  |
