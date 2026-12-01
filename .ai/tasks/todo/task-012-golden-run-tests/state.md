@@ -622,11 +622,17 @@ T-04d | Variant switches | atomic-tests: green | atomic-execution: complete | at
   commits: 4178a9a39eaea63bafc94dcf67a0be6e1059a6b3 test(golden-runs): cover variant switches and verified overlay baselines, 8312c657d2734a0931c91f8b59ac6c4bf7e6b98f feat(golden-runs): apply approved switches and verified overlays, 14370f8affc6f66c08832bde949da7c61431a02c test(golden-runs): keep protected evaluator material out of overlays, 5b5af4af6351fd0245ac1176e4b0cf7b5f3d1f9a fix(golden-runs): keep protected material outside variant overlays, 56eeb711e587df101a11c2351aa50878b0548e87 test(golden-runs): cover protected overlay hard links, ab9e705de9048547934e84a6205d9cb63ed3decc fix(golden-runs): reject protected inode aliases in overlays
   pr: #184 draft
 
-T-04e | Attempt comparison layout | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — approved integration repair
+T-04e | Attempt comparison layout | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Created the comparison layout repair branch from the reviewed switch stack tip
   target_files:
   blocker: none
   notes: Autonomous integration review approved one important comparison artifact defect. See Integration Issues (T-04).
+         Draft #184 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The repair has one accepted-run comparison artifact criterion and will preserve the existing mismatch and offline paths.
+  branch: fix/golden-attempt-comparison-layout
+  base_branch: feat/golden-variant-switches
+  base_commit: 8787dc2e61ad95849fb1afe6e34e0f50d67564c6
+  commits: none
+  pr: none
 
 [composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: not-started | integration-validation: not-started
   children: T-05a, T-05b, T-05c, T-05d
