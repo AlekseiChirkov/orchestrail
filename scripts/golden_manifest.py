@@ -923,27 +923,32 @@ def instructions_digest(declaration: dict[str, JsonValue], environment: Mapping[
     return digest.hexdigest()
 
 
-def current_sources(
-    validation: ManifestValidation, *, source: Path = SOURCE, environment: Mapping[str, str] | None = None,
-) -> dict[str, JsonValue]:
-    """Compute current input identities without comparing the manifest's pinned values."""
-    declaration = validation.adapters.get("claude")
-    if declaration is None:
-        try:
-            declaration = load_adapter(source / ADAPTER_CATALOG_PATH / "claude.json")
-        except FileNotFoundError as error:
-            raise ManifestError("$.variants", "Claude adapter declaration is unavailable", reason="adapter-missing") from error
-    digest = instructions_digest(declaration, environment)
+def claude_declaration(validation: ManifestValidation, source: Path) -> dict[str, JsonValue]:
+    """Return the declaration used for the experiment's instruction digest."""
+    if declaration := validation.adapters.get("claude"):
+        return declaration
+    try:
+        return load_adapter(source / ADAPTER_CATALOG_PATH / "claude.json")
+    except FileNotFoundError as error:
+        raise ManifestError("$.variants", "Claude adapter declaration is unavailable", reason="adapter-missing") from error
+
+
+def source_revision(source: Path) -> str:
+    """Read the checkout's Git revision."""
     try:
         head = run_command(["git", "rev-parse", "--verify", "HEAD"], cwd=source)
     except FileNotFoundError as error:
-        raise EnvironmentUnavailable("Git is required to print the current source revision") from error
+        raise EnvironmentUnavailable("Git is required to read the current source revision") from error
     except OSError as error:
         raise ManifestError("$.sources.source_revision", f"cannot read the source revision: {error}") from error
     revision = head.stdout.strip()
     if head.returncode or not re.fullmatch(REVISION_PATTERN, revision):
         raise ManifestError("$.sources.source_revision", "source HEAD is not a 40-digit Git revision")
+    return revision
 
+
+def current_case_digests(validation: ManifestValidation) -> dict[str, JsonValue]:
+    """Hash each case at its validated catalog location."""
     digests: dict[str, JsonValue] = {}
     tasks = cast(list[dict[str, JsonValue]], validation.document["tasks"])
     for index, task in enumerate(tasks):
@@ -953,4 +958,16 @@ def current_sources(
                 digests[task_id] = case_digest(root)
             except (OSError, ValueError, RuntimeError) as error:
                 raise ManifestError(f"$.tasks[{index}].case_digest", f"cannot hash the case: {error}") from error
-    return {"source_revision": revision, "instructions_digest": digest, "case_digests": digests}
+    return digests
+
+
+def current_sources(
+    validation: ManifestValidation, *, source: Path = SOURCE, environment: Mapping[str, str] | None = None,
+) -> dict[str, JsonValue]:
+    """Compute current input identities without comparing the manifest's pinned values."""
+    digest = instructions_digest(claude_declaration(validation, source), environment)
+    return {
+        "source_revision": source_revision(source),
+        "instructions_digest": digest,
+        "case_digests": current_case_digests(validation),
+    }

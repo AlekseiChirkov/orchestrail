@@ -4984,6 +4984,433 @@ class GoldenManifestTests(unittest.TestCase):
             )
 
 
+    def preflight_checkout(self) -> None:
+        self.checkout = self.scratch / "source"
+        scripts = self.checkout / "scripts"
+        scripts.mkdir(parents=True)
+        for script in (ROOT / "scripts").glob("golden*.py"):
+            shutil.copy2(script, scripts / script.name)
+        catalog = self.checkout / "tests" / "golden"
+        shutil.copytree(CASES, catalog / "cases", ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        shutil.copytree(ROOT / "tests" / "golden" / "adapters", catalog / "adapters")
+        self.dispatcher = scripts / "golden-eval.py"
+        self.source_marker = self.checkout / "source.txt"
+        self.source_marker.write_text("Committed source content\n", encoding="utf-8")
+        self.temporary = self.scratch / "tmp"
+        self.temporary.mkdir()
+        self.artifacts = self.scratch / "artifacts"
+        self.environment.update(TMPDIR=str(self.temporary), XDG_CONFIG_HOME=str(self.scratch / "config"))
+
+        self.preflight_git("init", "--initial-branch=main")
+        self.preflight_git("add", "--force", "--all")
+        self.preflight_git(
+            "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid",
+            "-c", "core.hooksPath=" + os.devnull, "commit", "-m", "Commit fixture source",
+        )
+        self.assertEqual(self.preflight_git("status", "--porcelain"), "")
+
+        self.write_preflight_python()
+        shutil.copy2(ROOT / "tests" / "golden" / "doubles" / "claude", self.bin / "adapter-recorder")
+        self.write_preflight_adapter("2.1.323 (Fixture adapter)")
+
+    def preflight_git(self, *arguments: str) -> str:
+        with patch.dict(os.environ, self.environment, clear=True):
+            result = self.cases.run_command(["git", *arguments], cwd=self.checkout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def write_preflight_python(self, *, site_packages: bool = True) -> None:
+        # Preserve the interpreter's absolute venv path after looking up python3 on the child PATH.
+        invocation = [sys.executable, "-I", "-B"]
+        if not site_packages:
+            invocation.append("-S")
+        interpreter = self.bin / "python3"
+        interpreter.write_text(f'#!/bin/sh\nexec {shlex.join(invocation)} "$@"\n', encoding="utf-8")
+        interpreter.chmod(0o700)
+
+    def write_preflight_adapter(self, version: str) -> None:
+        executable = self.bin / "claude"
+        recorder = shlex.quote(str(self.bin / "adapter-recorder"))
+        executable.write_text(dedent(f"""\
+            #!/bin/sh
+            if [ "$#" -eq 1 ] && [ "$1" = --version ]; then
+                printf '%s\\n' {shlex.quote(version)}
+                exit 0
+            fi
+            exec {recorder} "$@"
+        """), encoding="utf-8")
+        executable.chmod(0o700)
+
+    def preflight_pins(
+        self, document: dict[str, Any], *, environment: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        # Keep the checkout's bytecode cache cold until the run under test.
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(self.dispatcher), "validate-manifest", "--print-current",
+             "--manifest", str(self.manifest_path)],
+            cwd=self.scratch, env=self.environment if environment is None else environment,
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        current = self.cases.loads_json(result.stdout)
+        self.assertTrue(current["runnable"], current)
+        sources = {name: current[name] for name in ("source_revision", "instructions_digest")}
+        tasks = [
+            {**task, "case_digest": current["case_digests"][task["task_id"]]}
+            for task in document["tasks"]
+        ]
+        return {**document, "sources": sources, "tasks": tasks, "approval": "fixture-approval.json"}
+
+    def write_preflight_approval(self, document: dict[str, Any]) -> None:
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        record = self.approval_record(document)
+        record["scope"] = {key: document["limits"][key] for key in ("max_attempts", "max_cost_usd")}
+        (self.scratch / document["approval"]).write_bytes(self.cases.canonical_json(record))
+
+    def preflight_run(
+        self, *, dry_run: bool = False, environment: dict[str, str] | None = None,
+        artifact_root: Path | None = None, unreadable: Path | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        arguments = [
+            "run", "--manifest", str(self.manifest_path),
+            "--artifact-root", str(self.artifacts if artifact_root is None else artifact_root),
+        ]
+        if dry_run:
+            arguments.append("--dry-run")
+        return subprocess.run(
+            self.approval_invocation(arguments, unreadable=unreadable),
+            cwd=self.scratch, env=self.environment if environment is None else environment,
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+
+    def assert_preflight_refusal(
+        self, result: subprocess.CompletedProcess[str], code: int, diagnostic: str,
+    ) -> None:
+        ledger = self.bin / "calls.jsonl"
+        self.assertFalse(ledger.exists() and ledger.stat().st_size, "The runner launched the offline adapter")
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertRegex(result.stdout + result.stderr, diagnostic)
+        self.assertIsInstance(self.cases.loads_json(result.stdout), dict)
+
+    def preflight_files(self) -> dict[Path, tuple[int, int, str | bytes | None]]:
+        files = {}
+        for path in (self.scratch, *self.scratch.rglob("*")):
+            metadata = path.lstat()
+            content = None
+            if path.is_symlink():
+                content = os.readlink(path)
+            elif path.is_file():
+                content = path.read_bytes()
+            files[path.relative_to(self.scratch)] = (metadata.st_mode, metadata.st_mtime_ns, content)
+        return files
+
+    def preflight_dry_plan(self) -> dict[str, Any]:
+        before = self.preflight_files()
+        result = self.preflight_run(dry_run=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        after = self.preflight_files()
+        changed = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+        self.assertEqual(changed, [], "Dry-run changed the scratch filesystem")
+        self.assertFalse(self.artifacts.exists())
+        self.assertFalse((self.bin / "calls.jsonl").exists())
+        report = self.cases.loads_json(result.stdout)
+        self.assertIsInstance(report, dict)
+        self.assertTrue(report["preflight"], report)
+        return report["plan"]
+
+    def preflight_comparison(self) -> dict[str, Any]:
+        document = self.manifest(comparison=True)
+        document["variants"] = [
+            self.variant(strategy, availability)
+            for strategy, availability in (
+                ("A", "executable"), ("F", "executable"), ("C", "recorded"),
+                ("D", "unavailable"), ("E", "manual"), ("B", "executable"),
+            )
+        ]
+        document["tasks"].insert(0, self.task("quick", "pipeline"))
+        return document
+
+    def test_run_rejects_stale_source_case_and_instructions_pins(self) -> None:
+        self.preflight_checkout()
+        document = self.manifest()
+        document["tasks"].append(self.task("quick", "pipeline"))
+        pinned = self.preflight_pins(document)
+        self.assertEqual(pinned["sources"]["source_revision"], self.preflight_git("rev-parse", "HEAD").strip())
+        stale_case = {**pinned["tasks"][1], "case_digest": "0" * 64}
+        cases = [
+            (r"source[-_ ]revision", {"sources": {**pinned["sources"], "source_revision": "0" * 40}}),
+            (r"case[-_ ]digest", {"tasks": [pinned["tasks"][0], stale_case]}),
+            (r"instructions[-_ ]digest", {"sources": {**pinned["sources"], "instructions_digest": "0" * 64}}),
+        ]
+        for diagnostic, changes in cases:
+            with self.subTest(pin=diagnostic):
+                self.write_preflight_approval({**pinned, **changes})
+                self.assert_preflight_refusal(self.preflight_run(), 5, diagnostic)
+
+    def test_run_rejects_a_dirty_tracked_source_tree(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        self.source_marker.write_text("Changed tracked source content\n", encoding="utf-8")
+
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                if staged:
+                    self.preflight_git("add", self.source_marker.name)
+                self.assert_preflight_refusal(self.preflight_run(), 5, r"dirty|tracked tree")
+
+    def test_run_checks_only_the_first_adapter_version_token(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        for version in ("9.9.9 (Fixture adapter)", "2.1.32 2.1.323"):
+            with self.subTest(version=version):
+                self.write_preflight_adapter(version)
+                self.assert_preflight_refusal(self.preflight_run(), 5, r"(?i)\b(?:version|verified_cli_version)\b")
+
+    def test_run_rejects_reserved_workspace_locations(self) -> None:
+        self.preflight_checkout()
+        document = self.manifest()
+        case_root = self.scratch / "external-cases"
+        shutil.copytree(CASES / "flat", case_root / "flat", ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        document["tasks"][0]["cases_root"] = str(case_root)
+        self.write_preflight_approval(self.preflight_pins(document))
+        registry = Path(self.environment["XDG_CONFIG_HOME"]) / "orchestrail" / "projects"
+        registry.parent.mkdir(parents=True)
+
+        with self.subTest(location="registry"):
+            registry.write_text(str(self.temporary) + "\n", encoding="utf-8")
+            self.assert_preflight_refusal(self.preflight_run(), 5, "workspace-location")
+        self.assertEqual(registry.read_text(encoding="utf-8"), str(self.temporary) + "\n")
+        registry.unlink()
+
+        with self.subTest(location="artifact root"):
+            result = self.preflight_run(artifact_root=self.temporary.parent)
+            self.assert_preflight_refusal(result, 5, "workspace-location")
+
+        for parent in (self.checkout, case_root):
+            with self.subTest(location=parent.name):
+                temporary = parent / "scratch-temporary"
+                temporary.mkdir()
+                result = self.preflight_run(environment={**self.environment, "TMPDIR": str(temporary)})
+                self.assert_preflight_refusal(result, 5, "workspace-location")
+
+    def test_run_rejects_an_unreadable_workspace_registry(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        registry = self.home / ".config" / "orchestrail" / "projects"
+        registry.parent.mkdir(parents=True)
+        registry.write_text(str(self.scratch / "unrelated-project") + "\n", encoding="utf-8")
+        registry.chmod(0)
+        try:
+            result = self.preflight_run(
+                environment={**self.environment, "XDG_CONFIG_HOME": ""}, unreadable=registry,
+            )
+            self.assert_preflight_refusal(result, 5, "workspace-location")
+        finally:
+            registry.chmod(0o600)
+
+    def test_run_binds_policy_bytes_to_preflight_and_approval(self) -> None:
+        self.preflight_checkout()
+        document = self.manifest()
+        policy = Path(self.environment["XDG_CONFIG_HOME"]) / "orchestrail" / "repair-policy.json"
+        alternate_config = self.scratch / "other-config"
+        alternate_policy = alternate_config / "orchestrail" / policy.name
+        for path in (policy, alternate_policy):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'{"repairs":1}')
+        approved = self.preflight_pins(document)
+        alternate = self.preflight_pins(
+            document, environment={**self.environment, "XDG_CONFIG_HOME": str(alternate_config)},
+        )
+        self.assertEqual(approved["sources"]["instructions_digest"], alternate["sources"]["instructions_digest"])
+        self.assertEqual(self.approval_hash(approved), self.approval_hash(alternate))
+        self.write_preflight_approval(approved)
+
+        policy.write_bytes(b'{"repairs":2}')
+        stale = self.preflight_run()
+        updated = self.preflight_pins(approved)
+        self.assertNotEqual(updated["sources"]["instructions_digest"], approved["sources"]["instructions_digest"])
+        self.assertNotEqual(self.approval_hash(updated), self.approval_hash(approved))
+        self.manifest_path.write_bytes(self.cases.canonical_json(updated))
+        self.assert_preflight_refusal(self.preflight_run(), 4, "approval-mismatch")
+        self.assert_preflight_refusal(stale, 5, r"instructions[-_ ]digest")
+
+    def test_run_rejects_an_alias_or_empty_model(self) -> None:
+        self.preflight_checkout()
+        for model in ("sonnet", ""):
+            with self.subTest(model=model):
+                document = self.manifest()
+                for role in document["variants"][0]["roles"].values():
+                    role["model"] = model
+                self.write_preflight_approval(self.preflight_pins(document))
+                self.assert_preflight_refusal(self.preflight_run(), 5, r"model")
+
+    def test_run_reports_missing_adapter_executable(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        (self.bin / "claude").unlink()
+        self.assert_preflight_refusal(self.preflight_run(), 3, r"claude")
+
+    def test_run_reports_missing_pytest_on_the_child_path(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        self.write_preflight_python(site_packages=False)
+        self.assert_preflight_refusal(self.preflight_run(), 3, r"pytest")
+
+    @requires_pytest
+    def test_dry_run_plans_fixed_comparison_without_writing(self) -> None:
+        self.preflight_checkout()
+        document = self.preflight_pins(self.preflight_comparison())
+        self.write_preflight_approval(document)
+        (self.checkout / "untracked.txt").write_text("Untracked source content\n", encoding="utf-8")
+        plan = self.preflight_dry_plan()
+
+        self.assertEqual(plan["config_sha256"], self.approval_hash(document))
+        self.assertEqual(
+            [(unit["task_id"], unit["variant_id"], unit["repetition"]) for unit in plan["units"]],
+            [(task["task_id"], variant, 1) for task in document["tasks"] for variant in ("A1", "F1", "C1", "B1")],
+        )
+        pins = {task["task_id"]: task["case_digest"] for task in document["tasks"]}
+        for unit in plan["units"]:
+            self.assertEqual(unit["case_digest"], pins[unit["task_id"]])
+            self.assertEqual(unit["source_revision"], document["sources"]["source_revision"])
+            if unit["variant_id"] == "C1":
+                self.assertEqual(unit["source"], "recorded")
+
+    @requires_pytest
+    def test_dry_run_expands_adapter_arguments(self) -> None:
+        self.preflight_checkout()
+        document = self.manifest()
+        task = document["tasks"][0]
+        task["workflow"] = "spec-run"
+        variant = document["variants"][0]
+        variant["permission_mode"] = "dontAsk"
+        document["limits"]["max_cost_usd_per_attempt"] = "0.5"
+        prompt = self.cases.read_json(CASES / task["case"] / "case.json")["workflows"][task["workflow"]]["prompt"]
+
+        for effort, allowed, disallowed, effort_argv, tool_argv in (
+            ("high", ["Read", "Edit"], [], ["--effort", "high"], ["--allowedTools", "Read,Edit"]),
+            ("session-default", [], ["WebSearch", "Bash"], [], ["--disallowedTools", "WebSearch,Bash"]),
+        ):
+            with self.subTest(effort=effort):
+                variant.update(allowed_tools=allowed, disallowed_tools=disallowed)
+                for role in variant["roles"].values():
+                    role.update(model="test-model-1", effort=effort)
+                self.write_preflight_approval(self.preflight_pins(document))
+
+                plan = self.preflight_dry_plan()
+                self.assertEqual(len(plan["units"]), 1)
+                self.assertEqual(plan["units"][0]["argv"], [
+                    "-p", prompt, "--model", "test-model-1", *effort_argv,
+                    "--output-format", "json", "--max-budget-usd", "0.5",
+                    "--permission-mode", "dontAsk", *tool_argv, "--no-session-persistence",
+                ])
+
+    @requires_pytest
+    def test_dry_run_repeats_seeded_order_and_derives_attempt_keys(self) -> None:
+        self.preflight_checkout()
+        document = self.preflight_comparison()
+        document["order"] = {"repetitions": 2, "method": "seeded-hash", "seed": 23}
+        document["limits"]["max_attempts"] = 16
+        document = self.preflight_pins(document)
+        self.write_preflight_approval(document)
+
+        first = self.preflight_dry_plan()
+        self.assertEqual(first, self.preflight_dry_plan())
+        digest = self.approval_hash(document)
+        identities = [
+            (task["task_id"], variant, repetition)
+            for task in document["tasks"]
+            for variant in ("A1", "B1", "C1", "F1")
+            for repetition in (1, 2)
+        ]
+        expected_order = sorted(
+            identities,
+            key=lambda unit: hashlib.sha256(f"23:{unit[0]}:{unit[1]}:{unit[2]}".encode("ascii")).hexdigest(),
+        )
+        self.assertEqual(first["config_sha256"], digest)
+        self.assertEqual(
+            [(unit["task_id"], unit["variant_id"], unit["repetition"]) for unit in first["units"]],
+            expected_order,
+        )
+        for unit, (task, variant, repetition) in zip(first["units"], expected_order, strict=True):
+            unit_id = f"{task}.{variant}.r{repetition}"
+            self.assertEqual(unit["unit_id"], unit_id)
+            attempt_hash = hashlib.sha256(f"{digest}:{unit_id}:1".encode("ascii")).hexdigest()
+            self.assertEqual(unit["attempt_key"], "a-" + attempt_hash[:16])
+
+
+    def source_index_snapshot(self) -> tuple[bytes, int, int, int, int]:
+        index = self.checkout / ".git" / "index"
+        metadata = index.stat()
+        return index.read_bytes(), metadata.st_mode, metadata.st_ino, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+    def assert_clean_source_preflight(self, result: subprocess.CompletedProcess[str]) -> None:
+        if pytest is None:
+            self.assert_preflight_refusal(result, 3, r"\bpytest\b")
+            return
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.cases.loads_json(result.stdout)["preflight"]["tracked_tree"], "clean")
+
+    def test_run_rejects_changes_hidden_by_source_index_flags(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        original = self.source_marker.read_bytes()
+        for flag, clear_flag, indicator in (
+            ("--assume-unchanged", "--no-assume-unchanged", "h"),
+            ("--skip-worktree", "--no-skip-worktree", "S"),
+        ):
+            with self.subTest(index_flag=flag):
+                path = self.source_marker.name
+                self.preflight_git("update-index", flag, "--", path)
+                try:
+                    self.assertEqual(self.preflight_git("ls-files", "-v", "--", path), f"{indicator} {path}\n")
+                    index_before = self.source_index_snapshot()
+                    clean_before = self.preflight_files()
+                    self.assert_clean_source_preflight(self.preflight_run(dry_run=True))
+                    self.assertEqual(self.source_index_snapshot(), index_before)
+                    self.assertEqual(self.preflight_files(), clean_before)
+
+                    self.source_marker.write_bytes(b"Changed content hidden by an index flag\n")
+                    dirty_before = self.preflight_files()
+                    result = self.preflight_run(dry_run=True)
+                    self.assertEqual(self.source_index_snapshot(), index_before)
+                    self.assertEqual(self.preflight_files(), dirty_before)
+                    self.assert_preflight_refusal(result, 5, r"dirty|tracked tree")
+                finally:
+                    self.source_marker.write_bytes(original)
+                    self.preflight_git("update-index", clear_flag, "--", path)
+
+    def test_dry_run_does_not_start_a_configured_git_clean_filter(self) -> None:
+        self.preflight_checkout()
+        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        witness = self.scratch / "filter-started"
+        filter_script = self.scratch / "clean-filter.py"
+        filter_script.write_text(dedent(f"""\
+            import sys
+            from pathlib import Path
+
+            Path({str(witness)!r}).write_text("Git started the fixture filter\\n", encoding="utf-8")
+            sys.stdout.buffer.write(sys.stdin.buffer.read())
+        """), encoding="utf-8")
+        self.preflight_git(
+            "config", "--local", "filter.fixture.clean",
+            shlex.join([sys.executable, "-I", "-B", str(filter_script)]),
+        )
+        attributes = self.checkout / ".git" / "info" / "attributes"
+        attributes.write_text(f"{self.source_marker.name} filter=fixture\n", encoding="utf-8")
+        metadata = self.source_marker.stat()
+        os.utime(self.source_marker, ns=(metadata.st_atime_ns, metadata.st_mtime_ns - 2_000_000_000))
+
+        index_before = self.source_index_snapshot()
+        before = self.preflight_files()
+        result = self.preflight_run(dry_run=True)
+        self.assert_clean_source_preflight(result)
+        self.assertEqual(self.source_index_snapshot(), index_before)
+        self.assertFalse(witness.exists(), "Dry-run started the configured Git clean filter")
+        self.assertEqual(self.preflight_files(), before)
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:

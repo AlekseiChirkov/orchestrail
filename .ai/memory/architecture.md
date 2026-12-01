@@ -135,6 +135,8 @@ The offline checker compares canonical projections against reviewed expectations
 
 Approval binds the canonical configuration hash and approved limits to the exact terminal confirmation. The run gate validates owner policies and the approval record before handing authorization to the next stage. Approval publication protects the declared policy inputs and reports the record actually installed.
 
+`scripts/golden_runner.py` verifies the pinned Git tree, index and tracked bytes, case and instruction digests, exact model IDs, workspace location, adapter CLI version, and pytest availability. Dry-run returns the preflight results and deterministic unit plan with attempt keys and adapter arguments while preserving the filesystem and launch ledger.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.

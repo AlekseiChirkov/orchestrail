@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
-"""Record a mistaken offline adapter invocation in a ledger beside this executable."""
+"""Answer metadata probes and record mistaken offline adapter launches."""
 
 import json
 import os
 import sys
 from pathlib import Path
 
+
+if sys.argv[1:] == ["--version"]:
+    version_file = Path(__file__).with_name("cli-version.txt")
+    try:
+        version = version_file.read_text(encoding="utf-8").rstrip("\n")
+    except FileNotFoundError:
+        version = "2.1.323"
+    print(version)
+    raise SystemExit(0)
 
 ledger = Path(__file__).with_name("calls.jsonl")
 with ledger.open("a", encoding="utf-8") as stream:

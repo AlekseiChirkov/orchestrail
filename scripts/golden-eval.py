@@ -297,17 +297,32 @@ def _run(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_manifest import authorize_run
 
     validation = authorize_run(args.manifest, source=SOURCE)
-    print("The manifest is authorized. The experiment runner is unavailable.", file=sys.stderr)
-    return ENVIRONMENT_UNAVAILABLE, {
+    from golden_runner import PreflightError, preflight_plan
+
+    try:
+        planned = preflight_plan(
+            validation, source=SOURCE, manifest=args.manifest, artifact_root=args.artifact_root,
+            case=args.case, workflow=args.workflow,
+        )
+    except PreflightError as error:
+        print(error, file=sys.stderr)
+        return PREFLIGHT_FAILED, {"schema_version": 1, "reason": error.reason}
+    result: dict[str, JsonValue] = {
         "schema_version": 1, "experiment_id": validation.document["experiment_id"],
-        "authorized": True, "launched": False, "reason": "runner-unavailable",
+        "authorized": True, "launched": False,
     }
+    if args.dry_run:
+        return SUCCESS, {**result, **planned}
+
+    print("The manifest is authorized. The experiment runner is unavailable.", file=sys.stderr)
+    return ENVIRONMENT_UNAVAILABLE, {**result, "reason": "runner-unavailable"}
 
 
 def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 11):
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "python-unavailable", "Python 3.11 or newer is required")
 
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(SOURCE / "scripts"))
     from golden_cases import (
         CASE_CATALOG_PATH, CaseInputError, EnvironmentUnavailable, WorkspaceLocationError,
