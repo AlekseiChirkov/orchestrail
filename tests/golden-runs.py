@@ -1643,6 +1643,420 @@ class GoldenReferenceTests(unittest.TestCase):
                 self.review_extract_error(result, source, r"(?i)\bkind\b")
                 self.assertFalse((out / "facts.json").exists())
 
+    def projection_bytes(self, case, workflow, workspace, log, label):
+        out = self.temporary / label
+        result = self.run_check(case, workflow, workspace, out=out, log=log)
+        record = self.capture_and_extract_passed(result)
+        self.assertEqual(record["steps"]["normalize"]["status"], "passed", record)
+        return (out / "projection.json").read_bytes()
+
+    @requires_pytest
+    def test_projection_is_byte_identical_across_dates_and_locations(self):
+        case, workflow = "flat", "spec-run"
+        original, log, _ = self.build(case, workflow)
+        shifted, shifted_log, _ = self.build(
+            case, workflow, "-shifted", date_base="2005-03-04T05:06:07.125Z",
+        )
+        self.assertNotEqual(self.git(original, "rev-parse", "HEAD"),
+                            self.git(shifted, "rev-parse", "HEAD"))
+        rewritten = self.temporary / "rewritten-workspace"
+        moved = self.temporary / "different-location" / "workspace"
+        shutil.copytree(original, rewritten)
+        shutil.copytree(original, moved)
+        task, original_state = self.completed_task(rewritten, "full")
+        state, date_count = re.subn(r"\d{4}-\d{2}-\d{2}", "2042-08-09", original_state)
+        self.assertGreater(date_count, 0)
+        self.assertNotEqual(state, original_state)
+        (task / "state.md").write_text(state, encoding="utf-8")
+
+        projections = [self.projection_bytes(case, workflow, workspace, events, f"checked-{name}")
+                       for name, workspace, events in (
+                           ("original", original, log), ("shifted", shifted, shifted_log),
+                           ("rewritten", rewritten, log), ("moved", moved, log),
+                       )]
+
+        self.assertEqual(projections, [projections[0]] * 4)
+        projection = self.tools.loads_json(projections[0])
+        self.assertEqual(projection["normalization_version"], 1)
+        self.assertEqual(projections[0], self.tools.canonical_json(projection))
+
+    @requires_pytest
+    def test_projection_preserves_unique_aliases_for_each_reference(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, log, _ = self.build(case, workflow)
+                    ordered = self.git(workspace, "rev-list", "--all", "--topo-order", "--reverse").splitlines()
+                    aliases = {sha: f"<C{number}>" for number, sha in enumerate(ordered, 1)}
+                    seed = self.git(workspace, "rev-list", "--max-parents=0", "HEAD").strip()
+                    refs = dict(row.split() for row in self.git(
+                        workspace, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads",
+                    ).splitlines())
+                    other_branches = sorted((ordered.index(tip), name) for name, tip in refs.items()
+                                            if name != "main")
+                    projected_branches = {"main": aliases[refs["main"]]}
+                    for number, (tip_index, _) in enumerate(other_branches, 1):
+                        projected_branches[f"<B{number}>"] = aliases[ordered[tip_index]]
+
+                    projection = self.tools.loads_json(self.projection_bytes(
+                        case, workflow, workspace, log, f"aliases-{case}-{workflow}",
+                    ))
+
+                    commits = projection["commits"]
+                    self.assertEqual([commit["id"] for commit in commits], list(aliases.values()))
+                    self.assertEqual(commits[ordered.index(seed)]["type"], "seed")
+                    self.assertEqual(projection["branches"], projected_branches)
+
+    @requires_pytest
+    def test_projection_normalizes_absolute_leaf_paths_with_the_original_workspace_root(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        inside = workspace / "src" / "textstats" / "tokenize.py"
+        outside = workspace.with_name(f"{workspace.name}-elsewhere") / "private.txt"
+        outside.parent.mkdir()
+        outside.touch()
+        self.assertTrue(inside.is_file())
+        original = "target_files: src/textstats/tokenize.py, tests/test_tokenize.py"
+        self.assertIn(original, state)
+        replacement = f"target_files: {outside}, tests/test_tokenize.py, {inside}"
+        (task / "state.md").write_text(state.replace(original, replacement, 1), encoding="utf-8")
+
+        projection = self.tools.loads_json(self.projection_bytes(
+            "flat", "spec-run", workspace, log, "paths",
+        ))
+
+        self.assertEqual(projection["leaves"][0]["target_files"],
+                         ["<EXTERNAL>/private.txt", "src/textstats/tokenize.py", "tests/test_tokenize.py"])
+        self.assertNotIn(str(workspace), self.tools.canonical_json(projection).decode())
+
+    @requires_pytest
+    def test_projection_treats_physical_and_symlink_workspace_paths_equivalently(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        alias = self.temporary / "workspace-alias"
+        alias.symlink_to(workspace, target_is_directory=True)
+        self.assertEqual(alias.resolve(), workspace)
+        physical_path = workspace / "src" / "textstats" / "tokenize.py"
+        alias_path = alias / "tests" / "test_tokenize.py"
+        doubled_path = f"/{workspace / 'pyproject.toml'}"
+        external = self.temporary / "elsewhere" / "private.txt"
+        external.parent.mkdir()
+        external.touch()
+        original = "target_files: src/textstats/tokenize.py, tests/test_tokenize.py"
+        self.assertIn(original, state)
+        replacement = f"target_files: {physical_path}, {alias_path}, {doubled_path}, /{external}"
+        (task / "state.md").write_text(state.replace(original, replacement, 1), encoding="utf-8")
+
+        physical = self.projection_bytes("flat", "spec-run", workspace, log, "physical-root")
+        linked = self.projection_bytes("flat", "spec-run", alias, log, "linked-root")
+
+        expected = ["<EXTERNAL>/private.txt", "pyproject.toml", "src/textstats/tokenize.py", "tests/test_tokenize.py"]
+        for root, body in (("physical", physical), ("symlink", linked)):
+            with self.subTest(root=root):
+                files = self.tools.loads_json(body)["leaves"][0]["target_files"]
+                self.assertEqual(files, expected)
+        self.assertEqual(physical, linked)
+
+    @requires_pytest
+    def test_projection_preserves_internal_file_symlink_paths(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        relative = Path("src/textstats/link.py")
+        link = workspace / relative
+        link.symlink_to("tokenize.py")
+        self.assertTrue(link.is_file())
+        alias = self.temporary / "workspace-alias"
+        alias.symlink_to(workspace, target_is_directory=True)
+        original = "target_files: src/textstats/tokenize.py, tests/test_tokenize.py"
+        self.assertIn(original, state)
+        projections = []
+
+        for name, path in (("relative", relative), ("absolute", link), ("other-root", alias / relative)):
+            replacement = f"target_files: {path.as_posix()}, tests/test_tokenize.py"
+            (task / "state.md").write_text(state.replace(original, replacement, 1), encoding="utf-8")
+            projections.append(self.projection_bytes("flat", "spec-run", workspace, log, name))
+
+        for mode, body in zip(("relative", "absolute", "other-root"), projections):
+            with self.subTest(mode=mode):
+                files = self.tools.loads_json(body)["leaves"][0]["target_files"]
+                self.assertEqual(files, [relative.as_posix(), "tests/test_tokenize.py"])
+        self.assertEqual(projections, [projections[0]] * 3)
+
+    @requires_pytest
+    def test_projection_preserves_logged_stop_names_and_omits_notes(self):
+        workspace, log, _ = self.build("quick", "pipeline")
+        run_path, = (log / "runs").glob("*.jsonl")
+        events = self.run_events(log)
+        steps = [event for event in events if event["event"] == "step"]
+        expected = [
+            {"step": "review production", "outcome": "blocked"},
+            {"step": "release/review", "outcome": "failed"},
+            {"step": "override:phase-execution", "outcome": "blocked"},
+        ]
+        self.assertGreaterEqual(len(steps), len(expected))
+        note = "Private run diagnostic"
+        for event, projected in zip(steps, expected):
+            event.update(projected, note=note)
+        events[-1]["note"] = note
+        run_path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+
+        body = self.projection_bytes("quick", "pipeline", workspace, log, "logged-stop-names")
+
+        self.assertEqual(self.tools.loads_json(body)["stops"],
+                         [*expected, {"step": "run-end", "outcome": "completed"}])
+        self.assertNotIn(note, body.decode("utf-8"))
+
+    @requires_pytest
+    def test_projection_has_the_reference_field_set_without_free_text(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow, flow in workflows.items():
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, log, _ = self.build(case, workflow)
+                    task, state = self.completed_task(workspace, flow)
+                    state = state.replace("- validation: complete\n",
+                                          "- validation: complete\n- finalization: complete\n", 1)
+                    issue = "Private issue description"
+                    note = "Private verification note"
+                    state = state.replace("### Approved\n\nNone", f"### Approved\n\n1. {issue}", 1)
+                    self.assertIn(issue, state)
+                    state = state.replace("  notes: ", f"  notes: {note}; ", 1)
+                    (task / "state.md").write_text(state, encoding="utf-8")
+                    subjects = self.git(workspace, "log", "--all", "--format=%s").splitlines()
+
+                    body = self.projection_bytes(case, workflow, workspace, log, f"shape-{case}-{workflow}")
+                    projection = self.tools.loads_json(body)
+
+                    self.assertEqual(set(projection), {
+                        "schema_version", "normalization_version", "case", "workflow", "flow", "branch_model",
+                        "phases", "leaves", "composites", "contract_check", "issues", "fix_tasks", "commits",
+                        "branches", "changed_paths", "open_tests", "stops", "quick",
+                    })
+                    self.assertEqual((projection["case"], projection["workflow"], projection["flow"]),
+                                     (case, workflow, flow))
+                    self.assertEqual(set(projection["phases"]), {"discovery", "execution", "validation"})
+                    for key in ("leaves", "composites"):
+                        identifiers = [entry["id"] for entry in projection[key]]
+                        self.assertEqual(identifiers, sorted(identifiers))
+                    self.assertEqual(projection["issues"], {"approved": 1, "deferred": 0})
+                    self.assertEqual(projection["open_tests"], {"exit_code": 0})
+                    if flow == "full":
+                        self.assertIsNone(projection["quick"])
+                        self.assertTrue(projection["leaves"])
+                        self.assertEqual(bool(projection["composites"]), case == "composite")
+                    else:
+                        self.assertEqual(projection["quick"], {
+                            "contract_sections": ["Acceptance Criteria", "Gate", "Invariants", "Off-limits"],
+                            "tdd_level": "unit", "red_observed": "yes", "decomposed": False,
+                        })
+                    for text in (issue, note, *subjects):
+                        self.assertNotIn(text, body.decode("utf-8"))
+
+    @requires_pytest
+    def test_check_reports_normalization_error_for_conflicting_criterion_facts(self):
+        workspace, log, _ = self.build("flat", "spec-run")
+        task, state = self.completed_task(workspace, "full")
+        row = re.search(r"(?m)^\| (AC-\d+) \| PASS:[^\n]+$", state)
+        self.assertIsNotNone(row)
+        criterion = row[1]
+        conflicting = f"{row[0]}\n| {criterion} | FAIL: Conflicting contract result. |"
+        (task / "state.md").write_text(state.replace(row[0], conflicting, 1), encoding="utf-8")
+        out = self.temporary / "conflicting-facts"
+
+        result = self.run_check("flat", "spec-run", workspace, out=out, log=log)
+
+        record = self.machine_output(result, result.returncode)
+        self.assertEqual(record["steps"]["capture"]["status"], "passed", record)
+        self.assertEqual(record["steps"]["extract"]["status"], "passed", record)
+        facts = self.tools.read_json(out / "facts.json")
+        self.assertEqual([entry["status"] for entry in facts["contract_check"]["acceptance"]
+                          if entry["criterion_id"] == criterion], ["PASS", "FAIL"])
+        self.assertEqual(record["steps"]["normalize"]["status"], "error", record)
+        self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
+        self.assertIn(criterion, result.stderr)
+        self.assertFalse((out / "projection.json").exists())
+
+    @requires_pytest
+    def test_check_reports_normalization_error_for_an_invalid_quick_test_level(self):
+        workspace, log, _ = self.build("quick", "pipeline")
+        task, state = self.completed_task(workspace, "quick")
+        self.assertIn("level: unit\n", state)
+        (task / "state.md").write_text(state.replace("level: unit\n", "level: private\n", 1), encoding="utf-8")
+        out = self.temporary / "invalid-quick-level"
+
+        result = self.run_check("quick", "pipeline", workspace, out=out, log=log)
+
+        record = self.machine_output(result, result.returncode)
+        self.assertEqual(record["steps"]["capture"]["status"], "passed", record)
+        self.assertEqual(record["steps"]["extract"]["status"], "passed", record)
+        facts = self.tools.read_json(out / "facts.json")
+        self.assertEqual(facts["quick"]["tdd"]["level"], "private")
+        self.assertEqual(record["steps"]["normalize"]["status"], "error", record)
+        self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
+        self.assertRegex(result.stderr, r"(?i)\blevel\b")
+        self.assertFalse((out / "projection.json").exists())
+
+
+class GoldenProjectionTests(unittest.TestCase):
+    def normalization_tools(self):
+        self.assertIsNotNone(find_spec("golden_normalize"), "The semantic projection stage is missing")
+        import golden_normalize
+
+        return golden_normalize
+
+    def test_projection_resolves_only_unique_hex_commit_ids_with_seven_or_more_digits(self):
+        resolve = self.normalization_tools().resolve_commit_alias
+        unique = "1234567" + "a" * 33
+        first = "abcdef0" + "1" * 33
+        second = "abcdef0" + "2" * 33
+        aliases = {unique: "<C1>", first: "<C2>", second: "<C3>"}
+
+        for identifier, expected in (
+            (unique, "<C1>"), (unique[:7], "<C1>"), (first[:8], "<C2>"), (second, "<C3>"),
+            ("abcdef0", "abcdef0"), ("123456", "123456"), ("0000000", "0000000"), ("main", "main"),
+        ):
+            with self.subTest(identifier=identifier):
+                self.assertEqual(resolve(identifier, aliases), expected)
+
+    def test_projection_reduces_synthetic_facts_to_ordered_semantic_values(self):
+        project = self.normalization_tools().project_facts
+        workspace = Path("/workspace/project")
+        seed, test, merge = (digit * 40 for digit in "012")
+        contract_id = "AC-01"
+        leaf_id, other_leaf_id = "T-01a", "T-02"
+        composite_id, other_composite_id = "T-01", "T-03"
+        leaf = {"mode": "pinned", "atomic-tests": "green", "atomic-execution": "complete",
+                "atomic-validation": "complete", "order": "git", "notes": ["Private note"],
+                "target_files": "/elsewhere/shared.py, tests/test_project.py, /workspace/project/src/project.py"}
+        other_leaf = {"mode": "pre-tdd", "atomic-execution": "not-started",
+                      "atomic-validation": "not-started", "order": "not-observed", "target_files": ""}
+        facts = {
+            "schema_version": 1, "flow": "full", "branch_model": "per-composite",
+            "phases": {"validation": "not-started", "execution": "in-progress",
+                       "discovery": "complete", "finalization": "not-started"},
+            "leaves": {other_leaf_id: other_leaf, leaf_id: leaf},
+            "composites": {
+                other_composite_id: {"rollup": "not-started", "integration-validation": "not-started"},
+                composite_id: {"rollup": "done", "integration-validation": "complete", "children": leaf_id},
+            },
+            "plan_order": [other_leaf_id, leaf_id], "plan_statuses": {leaf_id: "reviewed"},
+            "contract_check": {
+                "acceptance": [{"criterion_id": contract_id, "status": "PASS", "detail": "Private detail"},
+                               {"criterion_id": None, "status": "PASS"},
+                               {"criterion_id": None, "status": "FAIL"}],
+                "invariants": [{"status": "FAIL"}, {"status": "PASS"}],
+                "off_limits": [{"status": "FAIL"}, {"status": "FAIL"}],
+            },
+            "issues": {"approved": [{"id": 1, "text": "Private issue"}],
+                       "deferred": [{"id": 2}, {"id": 3}]},
+            "fix_tasks": 2, "seed_commit": seed, "head": merge,
+            "commits": [
+                {"sha": seed, "parents": [], "subject": "chore: Seed subject", "changed_paths": []},
+                {"sha": test, "parents": [seed[:7]], "subject": "test(parser)!: Cover behavior",
+                 "changed_paths": ["tests/test_z.py", "tests/test_a.py"]},
+                {"sha": merge, "parents": [seed, test], "subject": "Merge a branch", "changed_paths": []},
+            ],
+            "refs": {"refs/heads/z-peer": test, "refs/heads/main": seed, "refs/heads/final": merge,
+                     "refs/heads/a-peer": test, "refs/heads/early": seed, "refs/tags/release": merge},
+            "changed_paths": ["tests/test_project.py", "/workspace/project/src/project.py"],
+            "open_tests": {"exit_code": 1, "duration_ms": 902}, "quick": None,
+            "run_log_events": [
+                {"event": "run-start", "run_id": "private-run", "seq": 1},
+                {"event": "step", "step": "z-step", "outcome": "blocked", "seq": 2},
+                {"event": "step", "step": "continue", "outcome": "ok", "seq": 3},
+                {"event": "step", "step": "a-step", "outcome": "failed", "seq": 4},
+                {"event": "run-end", "outcome": "abandoned", "seq": 5},
+            ],
+        }
+
+        projection = project(facts, case="example", workflow="spec-run", workspace=workspace)
+
+        self.assertEqual(projection, {
+            "schema_version": 1, "normalization_version": 1,
+            "case": "example", "workflow": "spec-run", "flow": "full", "branch_model": "per-composite",
+            "phases": {"discovery": "complete", "execution": "in-progress", "validation": "not-started"},
+            "leaves": [
+                {"id": leaf_id, "mode": "pinned", "atomic_tests": "green", "atomic_execution": "complete",
+                 "atomic_validation": "complete", "plan_status": "reviewed", "tdd_order": "git",
+                 "target_files": ["<EXTERNAL>/shared.py", "src/project.py", "tests/test_project.py"]},
+                {"id": other_leaf_id, "mode": "pre-tdd", "atomic_tests": None, "atomic_execution": "not-started",
+                 "atomic_validation": "not-started", "plan_status": None, "tdd_order": "not-observed",
+                 "target_files": []},
+            ],
+            "composites": [
+                {"id": composite_id, "rollup": "done", "integration_validation": "complete", "children": [leaf_id]},
+                {"id": other_composite_id, "rollup": "not-started", "integration_validation": "not-started",
+                 "children": []},
+            ],
+            "contract_check": {"acceptance": {contract_id: "PASS"}, "unnumbered": {"pass": 1, "fail": 1},
+                               "invariants_failed": 1, "off_limits_failed": 2},
+            "issues": {"approved": 1, "deferred": 2}, "fix_tasks": 2,
+            "commits": [
+                {"id": "<C1>", "parents": [], "type": "seed", "paths": []},
+                {"id": "<C2>", "parents": ["<C1>"], "type": "test", "paths": ["tests/test_a.py", "tests/test_z.py"]},
+                {"id": "<C3>", "parents": ["<C1>", "<C2>"], "type": "unknown", "paths": []},
+            ],
+            "branches": {"main": "<C1>", "<B1>": "<C1>", "<B2>": "<C2>", "<B3>": "<C2>", "<B4>": "<C3>"},
+            "changed_paths": ["src/project.py", "tests/test_project.py"], "open_tests": {"exit_code": 1},
+            "stops": [{"step": "z-step", "outcome": "blocked"}, {"step": "a-step", "outcome": "failed"},
+                      {"step": "run-end", "outcome": "abandoned"}],
+            "quick": None,
+        })
+
+        for tdd, observed in (({"level": "none", "red-observed": "n-a — Private reason"}, "n-a"),
+                              ({"level": "none"}, "absent")):
+            with self.subTest(red_observed=observed):
+                quick = {**facts, "flow": "quick", "quick": {
+                    "contract": {"Invariants": ["Private invariant"], "Gate": ["Private gate"]},
+                    "tdd": tdd, "decomposed": True,
+                }}
+                projection = project(quick, case="example", workflow="spec-run", workspace=workspace)
+                self.assertEqual(projection["quick"], {
+                    "contract_sections": ["Gate", "Invariants"], "tdd_level": "none",
+                    "red_observed": observed, "decomposed": True,
+                })
+
+    def test_projection_rejects_invalid_closed_fact_values(self):
+        project = self.normalization_tools().project_facts
+        seed = "0" * 40
+        facts = {
+            "schema_version": 1, "flow": "full", "branch_model": None,
+            "phases": {"discovery": "complete", "execution": "in-progress", "validation": "not-started"},
+            "leaves": {}, "composites": {}, "plan_statuses": None,
+            "contract_check": {"acceptance": [], "invariants": [], "off_limits": []},
+            "issues": {"approved": [], "deferred": []}, "fix_tasks": 0,
+            "seed_commit": seed, "head": seed,
+            "commits": [{"sha": seed, "parents": [], "subject": "seed: Initial project", "changed_paths": []}],
+            "refs": {"refs/heads/main": seed}, "changed_paths": [], "open_tests": {"exit_code": 0},
+            "run_log_events": [], "quick": None,
+        }
+        quick = {"contract": {}, "tdd": {}, "decomposed": False}
+        location = Path("/workspace/project")
+        absent = project({**facts, "flow": "quick", "quick": quick},
+                         case="example", workflow="spec-run", workspace=location)
+        self.assertIsNone(absent["quick"]["tdd_level"])
+        self.assertEqual(absent["quick"]["red_observed"], "absent")
+
+        event = {"run_id": "example-run", "seq": 1}
+        mutations = (
+            ("level", {"flow": "quick", "quick": {**quick, "tdd": {"level": "banana"}}}),
+            ("outcome", {"run_log_events": [{**event, "event": "run-end", "outcome": "success"}]}),
+            ("child", {"composites": {"T-01": {
+                "rollup": "in-progress", "integration-validation": "not-started",
+                "children": "T-01a, Private progress notes",
+            }}}),
+            ("step", {"run_log_events": [
+                {**event, "event": "step", "step": "", "outcome": "blocked"},
+            ]}),
+            ("step", {"run_log_events": [
+                {**event, "event": "step", "step": 7, "outcome": "failed"},
+            ]}),
+        )
+
+        for index, (field, mutation) in enumerate(mutations):
+            with self.subTest(field=field, case=index):
+                with self.assertRaisesRegex(ValueError, rf"(?i){field}"):
+                    project({**facts, **mutation}, case="example", workflow="spec-run", workspace=location)
+
 
 def main() -> int:
     result = unittest.main(exit=False).result

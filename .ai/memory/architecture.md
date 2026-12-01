@@ -125,7 +125,7 @@ The golden-run framework uses a single Python dispatcher with stage modules, can
 
 The offline case catalog lives in `scripts/golden_cases.py`. It validates strict JSON case and defect records and computes canonical tree, seed, and case digests. `tests/golden-runs.py` runs the standalone fixture and dependency checks. `scripts/golden-eval.py build-reference` creates a deterministic Git workspace, committed helper home, and run-log store using the five catalog histories. The builder stages its output in a temporary directory and refuses to replace a case or the catalog.
 
-The offline check copies the workspace and its local Git and run-log evidence. It runs open tests in an isolated copy with a private home. `scripts/golden_capture.py` owns capture and command evidence. `scripts/golden_semantics.py` writes deterministic versioned facts for later stages.
+The offline check copies the workspace and its local Git and run-log evidence. It runs open tests in an isolated copy with a private home. `scripts/golden_capture.py` owns capture and command evidence. `scripts/golden_semantics.py` writes deterministic versioned facts for later stages. `scripts/golden_normalize.py` reduces those facts to a versioned, canonical projection with workspace-relative paths, stable Git aliases, and machine-readable validation evidence.
 
 ### Executable acceptance checks
 
