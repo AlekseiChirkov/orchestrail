@@ -8918,6 +8918,8 @@ class GoldenManifestTests(unittest.TestCase):
         self.recorded_result(self.recorded_command(
             "build-reference", "--case", "composite", "--workflow", "spec-run", "--out", str(reference),
         ), 0)
+        (reference / "workspace").chmod(0o700)
+        (reference / "run-log").chmod(0o700)
         parser = reference / "workspace" / "src" / "money" / "parse.py"
         source = parser.read_text(encoding="utf-8")
         correct = "    return -cents if sign else cents"
