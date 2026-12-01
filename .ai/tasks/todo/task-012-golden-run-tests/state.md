@@ -642,16 +642,19 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   commits: 301191553e6f53cdfd3d5b58f55200e901c4c839 test(golden-runs): require a private comparison directory on matching attempts, 498c255520394466e0c973beb1ef850f23b316f5 fix(golden-runs): publish comparison directories for matching attempts
   pr: #185 draft
 
-[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: not-started | integration-validation: not-started
+[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: in-progress | integration-validation: not-started
   children: T-05a, T-05b, T-05c, T-05d
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-05a | Recorded imports and usage attachment | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Import recorded results and usage
+T-05a | Recorded imports and usage attachment | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Started test-first integration for recorded imports and usage attachment.
   target_files: scripts/golden_runner.py, scripts/golden_capture.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #185 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 210 methods and SHA-256 9b535a68cd6da77a2e2b9b1034c3ef9cc388d3ff964d4ec56e7650e0d32bbf19.
+  branch: feat/golden-recorded-import
+  base_branch: fix/golden-attempt-comparison-layout
+  base_commit: 9815d9287717dfe14a445f13d8a2aad24adf1434
 
 T-05b | Launch limits and variant halts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Enforce launch limits and halts
