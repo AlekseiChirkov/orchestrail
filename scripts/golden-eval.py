@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Build offline golden-run references."""
+"""Build and inspect offline golden-run references."""
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from golden_cases import JsonValue
 
 SUCCESS = 0
 CHECK_FAILED = 1
@@ -40,6 +45,13 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     build.add_argument("--workflow", required=True)
     build.add_argument("--out", required=True, type=Path)
     build.add_argument("--date-base")
+    check = commands.add_parser("check", help="Inspect a finished offline workspace")
+    check.add_argument("--case", required=True, help="Catalog case name or path to a case directory")
+    check.add_argument("--workflow", required=True)
+    check.add_argument("--workspace", required=True, type=Path)
+    check.add_argument("--run-log", type=Path)
+    check.add_argument("--out", type=Path)
+    check.add_argument("--update", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -47,6 +59,51 @@ def _diagnostic(code: int, reason: str, message: str) -> int:
     print(message, file=sys.stderr)
     print(json.dumps({"reason": reason, "schema_version": 1}, sort_keys=True, separators=(",", ":")))
     return code
+
+
+def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_capture import SourceError, capture_workspace, evaluator_git_paths, output_directory
+    from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, PYTEST_PROVISIONING, load_case
+    from golden_semantics import extract_facts
+
+    case = load_case(case_root)
+    workflows = cast(dict[str, dict[str, JsonValue]], case["workflows"])
+    if args.workflow not in workflows:
+        raise CaseInputError("unknown-workflow", f"case {case_root.name} has no workflow {args.workflow!r}")
+    workflow = workflows[args.workflow]
+
+    stages = ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")
+    steps: dict[str, JsonValue] = {stage: {"status": "not-run", "reason": None} for stage in stages}
+    record: dict[str, JsonValue] = {"schema_version": 1, "case": case_root.name, "workflow": args.workflow,
+                                   "out": str(args.out) if args.out is not None else None, "steps": steps}
+    inputs = [SOURCE / CASE_CATALOG_PATH, SOURCE / "tests" / "expected",
+              *evaluator_git_paths(SOURCE), case_root, args.workspace]
+    if args.run_log is not None:
+        inputs.append(args.run_log)
+    stage = "capture"
+    pytest_available = True
+    try:
+        out = output_directory(args.out, inputs)
+        record["out"] = str(out)
+        try:
+            importlib.import_module("pytest")
+        except ImportError:
+            pytest_available = False
+            print(f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}", file=sys.stderr)
+
+        capture_workspace(out / "capture", args.workspace, args.run_log, case_root,
+                          cast(list[str], case["test_command"]), pytest_available=pytest_available)
+        steps[stage] = {"status": "passed", "reason": None}
+        stage = "extract"
+        extract_facts(out, case_root, cast(list[str], case["test_globs"]),
+                      workflow_entry=cast(str, workflow["entry"]), commits=cast(bool, workflow["commits"]),
+                      expect_flow=cast(str, workflow["expect_flow"]))
+        steps[stage] = {"status": "passed", "reason": None}
+    except SourceError as error:
+        steps[stage] = {"status": "error", "source": error.source, "reason": error.reason}
+        print(error, file=sys.stderr)
+        return (INCOMPLETE if pytest_available else ENVIRONMENT_UNAVAILABLE), record
+    return (SUCCESS if pytest_available else ENVIRONMENT_UNAVAILABLE), record
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -72,7 +129,10 @@ def main(argv: list[str] | None = None) -> int:
             case = SOURCE / CASE_CATALOG_PATH / case
         if not (case / "case.json").is_file():
             raise CaseInputError("unknown-case", f"unknown case {args.case!r}")
-        result = build_reference(SOURCE, case, args.workflow, args.out, args.date_base)
+        if args.command == "check":
+            code, result = _check(case, args)
+        else:
+            code, result = SUCCESS, build_reference(SOURCE, case, args.workflow, args.out, args.date_base)
     except CaseInputError as error:
         return _diagnostic(INVALID_INPUT, error.reason, str(error))
     except WorkspaceLocationError as error:
@@ -82,10 +142,11 @@ def main(argv: list[str] | None = None) -> int:
     except EnvironmentUnavailable as error:
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "environment-unavailable", str(error))
     except OSError as error:
-        return _diagnostic(INCOMPLETE, "reference-incomplete", str(error))
+        reason = "check-incomplete" if args.command == "check" else "reference-incomplete"
+        return _diagnostic(INCOMPLETE, reason, str(error))
 
     print(canonical_json(result).decode("utf-8"))
-    return SUCCESS
+    return code
 
 
 if __name__ == "__main__":
