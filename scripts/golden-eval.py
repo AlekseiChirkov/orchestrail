@@ -296,19 +296,22 @@ def _approve(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
 def _run(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_manifest import authorize_run
 
-    validation = authorize_run(args.manifest, source=SOURCE)
-    from golden_runner import PreflightError, preflight_plan
+    authorization = authorize_run(args.manifest, source=SOURCE)
+    from golden_runner import ExperimentBusy, PreflightError, prepare_run
 
     try:
-        planned = preflight_plan(
-            validation, source=SOURCE, manifest=args.manifest, artifact_root=args.artifact_root,
-            case=args.case, workflow=args.workflow,
+        planned = prepare_run(
+            authorization, source=SOURCE, manifest=args.manifest, artifact_root=args.artifact_root,
+            case=args.case, workflow=args.workflow, write_experiment=not args.dry_run and args.resume is None,
         )
+    except ExperimentBusy as error:
+        print(error, file=sys.stderr)
+        return EXPERIMENT_BUSY, {"schema_version": 1, "reason": "busy"}
     except PreflightError as error:
         print(error, file=sys.stderr)
         return PREFLIGHT_FAILED, {"schema_version": 1, "reason": error.reason}
     result: dict[str, JsonValue] = {
-        "schema_version": 1, "experiment_id": validation.document["experiment_id"],
+        "schema_version": 1, "experiment_id": authorization.manifest.document["experiment_id"],
         "authorized": True, "launched": False,
     }
     if args.dry_run:

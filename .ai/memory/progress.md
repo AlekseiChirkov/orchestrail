@@ -307,3 +307,7 @@ Verified that terminal confirmation binds the configuration hash and approved li
 ## 2026-11-30 — Verified the manifest, approval and dry-run preflight gate
 
 Validated a pinned flat/spec-run manifest, approved it in a terminal, and confirmed that dry-run prints the unit plan with unchanged files and an empty model launch ledger. Combined faults exited in the required 2, 4, and 5 order. All 160 offline tests and 739 contract checks passed, with two optional contract skips. Experiment execution remains pending.
+
+## 2026-12-01 — Verified experiment storage and the durable ledger
+
+Verified private initialization, unchanged reopening, exact approved input snapshots, and contention without file changes. Abrupt failures during publication and a truncated ledger tail preserved recoverable data. All 175 offline tests and 739 contract checks passed, with two optional contract skips. Attempt execution remains pending.

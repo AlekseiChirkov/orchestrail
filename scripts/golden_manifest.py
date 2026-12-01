@@ -117,18 +117,23 @@ def _open_file(path: Path) -> BinaryIO:
         raise
 
 
-def _read_object(path: Path) -> dict[str, JsonValue]:
+def _read_object_bytes(path: Path) -> tuple[dict[str, JsonValue], bytes]:
     try:
         with _open_file(path) as stream:
-            text = stream.read().decode("utf-8")
+            contents = stream.read()
         decoded = json.loads(
-            text, object_pairs_hook=_JsonPairs, parse_float=_InvalidNumber, parse_constant=_InvalidNumber,
+            contents.decode("utf-8"), object_pairs_hook=_JsonPairs,
+            parse_float=_InvalidNumber, parse_constant=_InvalidNumber,
         )
-        return _as_object(_decode_value(decoded, "$"), "$")
+        return _as_object(_decode_value(decoded, "$"), "$"), contents
     except (FileNotFoundError, ManifestError):
         raise
     except (OSError, ValueError, RecursionError) as error:
         raise ManifestError("$", f"cannot read strict JSON from {path}: {error}") from error
+
+
+def _read_object(path: Path) -> dict[str, JsonValue]:
+    return _read_object_bytes(path)[0]
 
 
 def _as_object(value: JsonValue, path: str) -> dict[str, JsonValue]:
@@ -573,10 +578,17 @@ class ManifestValidation:
     missing: tuple[str, ...]
     case_roots: dict[str, Path]
     adapters: dict[str, dict[str, JsonValue]]
+    original_bytes: bytes
 
     @property
     def runnable(self) -> bool:
         return self.document["execution_enabled"] is True and not self.missing
+
+
+@dataclass(frozen=True)
+class RunAuthorization:
+    manifest: ManifestValidation
+    approval_bytes: bytes
 
 
 def _cases_root(task: dict[str, JsonValue], parent: Path, source: Path, path: str) -> Path:
@@ -629,7 +641,7 @@ def _case_reference(
 def validate_manifest(path: Path, *, source: Path = SOURCE) -> ManifestValidation:
     """Validate a manifest and report unset values or unavailable document references."""
     try:
-        document = _read_object(path)
+        document, contents = _read_object_bytes(path)
     except FileNotFoundError as error:
         raise ManifestError("$", f"manifest does not exist: {path}") from error
 
@@ -671,7 +683,7 @@ def validate_manifest(path: Path, *, source: Path = SOURCE) -> ManifestValidatio
             missing.add(location)
         except ManifestError as error:
             raise ManifestError(location, f"{name} declaration at {error.path}: {error.message}") from error
-    return ManifestValidation(document, tuple(sorted(missing)), case_roots, adapters)
+    return ManifestValidation(document, tuple(sorted(missing)), case_roots, adapters, contents)
 
 
 def load_manifest(path: Path, *, source: Path = SOURCE) -> dict[str, JsonValue]:
@@ -798,13 +810,13 @@ def approve_manifest(
         raise AuthorizationError("approval-refused", "approval was interrupted") from error
 
 
-def _validate_approval(manifest: Path, document: dict[str, JsonValue]) -> None:
+def _validate_approval(manifest: Path, document: dict[str, JsonValue]) -> bytes:
     reference = cast(str | None, document["approval"])
     if reference is None:
         raise AuthorizationError("approval-missing", "the manifest does not reference an approval record")
     path = manifest.absolute().parent / reference
     try:
-        record = _read_object(path)
+        record, contents = _read_object_bytes(path)
         _fields(record, _APPROVAL_FIELDS, "$", set())
     except FileNotFoundError as error:
         raise AuthorizationError("approval-missing", f"approval record does not exist: {path}") from error
@@ -819,9 +831,10 @@ def _validate_approval(manifest: Path, document: dict[str, JsonValue]) -> None:
         or record["scope"] != _approval_scope(document)
     ):
         raise AuthorizationError("approval-invalid", "the approval confirmation, experiment ID, or scope does not match")
+    return contents
 
 
-def authorize_run(path: Path | None, *, source: Path = SOURCE) -> ManifestValidation:
+def authorize_run(path: Path | None, *, source: Path = SOURCE) -> RunAuthorization:
     """Validate the invocation's inputs and require approval before any run work."""
     if path is None:
         raise AuthorizationError("manifest-required", "run requires --manifest")
@@ -832,8 +845,7 @@ def authorize_run(path: Path | None, *, source: Path = SOURCE) -> ManifestValida
         raise AuthorizationError("execution-disabled", "execution is disabled in this manifest")
     if not validation.runnable:
         raise AuthorizationError("manifest-not-runnable", f"manifest is missing: {', '.join(validation.missing)}")
-    _validate_approval(path, validation.document)
-    return validation
+    return RunAuthorization(validation, _validate_approval(path, validation.document))
 
 
 def _instruction_file_digest(path: Path) -> str:

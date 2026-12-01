@@ -502,16 +502,36 @@ T-03c | Preflight and dry-run plan | atomic-tests: green | atomic-execution: com
   commits: 16bf356d5cce5fa4fc3fc083ab4eb84329f41224 test(golden-runs): cover preflight and deterministic run planning, 35cbd06b23fa3b02ab5661e12a16251a47431c06 feat(golden-runs): preflight approved runs and plan units, f4e0753174dae284b78478d10a19575fd63f1623 test(golden-runs): require exact read-only source verification, f383121637ed76a656959c6b5d3fc4642f122bf9 fix(golden-runs): verify tracked source without Git filters
   pr: #180 draft
 
-[composite] T-04 | Runner execution | rollup: not-started | integration-validation: not-started
+[composite] T-04 | Runner execution | rollup: in-progress | integration-validation: not-started
   children: T-04a, T-04b, T-04c, T-04d
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-04a | Experiment directory and ledger | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Lock experiment directory and ledger
-  target_files: scripts/golden_runner.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-04a | Experiment directory and ledger | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Reviewed. The sealed experiment directory and durable ledger passed every acceptance criterion.
+  target_files: scripts/golden_runner.py, scripts/golden_manifest.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
-  notes:
+  notes: Draft #180 is the reviewed predecessor. The model resolver confirmed no explicit override and unknown session-default identity. The experiment directory and durable ledger will be verified with disposable authorized manifests only and no model launches.
+         tdd: integration and unit — thirteen focused methods covering exact lock order, private durable artifacts, reopening, append recovery and no-effects boundaries; guard verification follows implementation.
+         tdd: red digest — Lock after authorization and before preflight → test_run_lock_follows_authorization_and_precedes_preflight; Private initialization, byte copies and root resolution → test_run_initializes_private_experiment_copies_and_identities, test_run_uses_configured_and_default_artifact_roots; Reopening and authorization identity → test_run_reopens_identical_experiment_without_rewriting_files, test_run_rejects_manifest_or_approval_with_different_stored_bytes, test_run_rejects_experiment_with_a_launched_event_without_resume, test_run_reopens_experiment_with_only_import_and_evaluation_events, test_existing_experiment_open_leaves_missing_paths_absent; Durability and I/O refusal → test_ledger_append_syncs_consecutive_complete_events, test_ledger_recovers_complete_events_and_appends_after_truncated_tail, test_ledger_append_reports_sync_failure, test_run_reports_exit_eight_when_ledger_cannot_be_written; Protect expected artifacts → test_run_cannot_write_artifacts_into_expected_result_store.
+         Each interpreter ran thirteen methods and observed nineteen expected assertion failures, with zero errors and skips. Both lock precedence subcases reproduced the missing lock. All 160 inherited methods and twelve older fixtures were byte-identical. Frozen suite SHA-256 8f6f36e8463603a5e43a7ad7d86730dcafc1297a91eb0c6567e8838fc834fd60.
+         tdd: test amended — test_run_rejects_stale_source_case_and_instructions_pins — the inherited fixture used one experiment identity for three independent manifest snapshots. Each subcase now uses its own identity. All three pin failures and diagnostic assertions are unchanged.
+         tdd: test amended — test_run_rejects_an_alias_or_empty_model — the inherited fixture used one experiment identity for two independent manifests. Separate identities exercise both model-refusal diagnostics after the first manifest becomes durable. Assertions are unchanged.
+         The exact authorized input bytes are captured by the manifest reader before acquiring the experiment lock and by the approval validator. The production implementation opens or initializes the experiment before checking pinned inputs, models, locations and dependencies. A disposable stale-pin run initialized the exact copies before exit 5. A subsequent valid raw-byte change for the same identity exited 4 before preflight and changed no artifact.
+         Thirteen focused checks pass in both interpreter environments. The adjacent manifest suite passes 62 checks with pytest and 59 applicable checks with three expected skips under system Python. Recording-fixture checks, source guard and companions, the inventory oracle, Bash syntax and instruction lint passed. Frozen source and test evidence digest d43f32aa251cc779eab866e293c9d56c37ac44e59a5bfc7467765e2b95e6aa33.
+         Independent scratch review reproduced two gaps in the initial implementation under ordinary non-root ownership. A restrictive process umask left the newly created lock at mode 000, so an authorized retry failed with exit 8. A valid large retention period overflowed the platform date range after opening the directory. Both have been accepted for additive test-first repair without changing the frozen acceptance tests.
+         tdd: red digest — Create a 0600 lock and reopen without changing artifacts despite a restrictive process umask → test_run_creates_private_lock_and_reopens_after_restrictive_umask. Publish an exact retention date for a large valid day count → test_run_publishes_expanded_retention_date_for_large_day_count.
+         Both interpreters reported the three intended assertion failures, with no errors or skips. All 173 previously present methods are unchanged. Frozen suite SHA-256 1d16888ac2de710188fb59c332ed86277ae88daff5887343ead3e213c679c10b.
+         The repair publishes a pre-locked, mode 0600 inode after serializing first initialization inside the experiment directory. An existing lock is acquired directly. The calendar conversion preserves the exact positive retention period with an expanded year beyond 9999. All 175 test methods match the repair RED commit exactly.
+         Sealed verification of bffb61275ee1c961f98543922ab756dab4d9e393 passed 175 offline tests with pytest. System Python passed 128 applicable tests and skipped 47 pytest-dependent cases. It returned exit 3 with a successful test summary and one provisioning diagnostic. The full contract validator passed 739 with two optional skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
+         Source seal SHA-256 00da10412cfd9f11de7c613c8851edc9e5c90934d5b2d87bbaff48899bb8ce44. Contract output SHA-256 d5d17b7b77c0ab73dde1dc8f6e29a39faa0a11a1d99274099427885ca98a9d6d. Full runbook receipts match the validated head and unchanged file seal.
+         Independent validation confirmed the authorization and busy precedence, private exact input snapshots, stable reopening, durable event order, append after a truncated write, and fail-closed I/O. A second dispatcher process returned exit 9 while the first held the lock. Experiment bytes and metadata remained unchanged. First publication and reopen passed under restrictive umask with a writable experiment in a read-only artifact parent.
+         A run reopened before launch can select live units outside the first invocation's persisted plan. The next launch integration owns reconciling the authorized experiment schedule with invocation-only filters before executing any unit. Later resume work owns the explicit resume path's lock and byte-copy checks. T-04 integration validation awaits its three remaining children.
+  branch: feat/golden-experiment-ledger
+  base_branch: feat/golden-launch-preflight
+  base_commit: 223fdc403a6f13a26ba38b52032c70ce3e7d22dc
+  commits: d7474f4e912c2daf1ca3e58f538984facfd92b61 test(golden-runs): cover experiment locking and durable ledger records, ddd4671528d54fe2fed0f85f0d79bd5ad3946ac3 feat(golden-runs): initialize locked experiments and durable ledgers, 41de50f50e19817ce04116c09dcd1e8743314b31 test(golden-runs): cover private lock reopening and large retention dates, bffb61275ee1c961f98543922ab756dab4d9e393 fix(golden-runs): publish private locks and preserve large retention dates
+  pr: #181 draft
 
 T-04b | Attempt launch through the adapter | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Launch attempts through adapter
@@ -630,6 +650,17 @@ None
 
 ### Do Later
 - Pending. If the evaluator adds support for dynamically generated tests, compare actual collected hidden test identifiers against the declared defect mapping during the evaluator's hidden-check stage.
+
+### Optional
+None
+
+## Improvement Proposals (T-04a)
+
+### Do Now
+None
+
+### Do Later
+- Assigned to the next launch integration. Reconcile the persisted plan with a differently filtered authorized reopen before a run can execute any unit omitted from the stored schedule.
 
 ### Optional
 None
