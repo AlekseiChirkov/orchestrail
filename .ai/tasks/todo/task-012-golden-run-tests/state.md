@@ -717,11 +717,14 @@ T-05c | Cancellation and attempt timeout | atomic-tests: green | atomic-executio
   commits: 491b0b6b0b0b116f861116b9693c445598749b78 test(golden-runs): cover process group cancellation and timeouts, bacc9fcd8fd254e9437feebbc95254d6b2a50880 feat(golden-runs): cancel adapter groups and enforce attempt timeouts, a072708a9c7810c522e3700f4b4ce4481c325394 test(golden-runs): cover capture cancellation and delayed deadline observation, c97c5369d7ca85b942a968830260680f0d3da081 fix(golden-runs): keep adapter group ownership through capture
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/188
 
-T-05d | Resume without automatic restart | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Resume without automatic restart
+T-05d | Resume without automatic restart | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Started test-first integration for locked resume and orphan recovery.
   target_files: scripts/golden_runner.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #188 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 242 methods and SHA-256 e7550265a7ef153a0e780fb92c808f41dcfeac054766b4cd288c9761124a690f.
+  branch: feat/golden-run-resume
+  base_branch: feat/golden-attempt-cancellation
+  base_commit: d2b891e9e18a20d1bacdf2252e98cb0e1aa96798
 
 [composite] T-06 | Independent evaluation | rollup: not-started | integration-validation: not-started
   children: T-06a, T-06b
