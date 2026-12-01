@@ -141,6 +141,8 @@ Authorized runs open the experiment under a nonblocking exclusive lock before pr
 
 The locked runner keeps the full approved schedule on disk and applies invocation filters to the current execution. It reserves each attempt before launch, builds the deterministic seed and helper home, starts the approved adapter in a separate process group, and records raw output and named environment variables. The live path shares the offline evaluation stages and uses the Python interpreter verified by preflight. It publishes an attempt record before syncing the finished event.
 
+Before invoking the adapter, the runner probes protected reads and verified connection controls through the approved command prefix. It preserves each dimension independently and records any explicitly approved weaker boundary. Preflight stages the pinned probe script and private paths, and a synced reservation precedes initialization of the actual attempt. The adapter and the evaluator's hidden and replay commands use that prefix.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.

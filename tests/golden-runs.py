@@ -14,6 +14,7 @@ import re
 import select
 import shlex
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -5162,9 +5163,18 @@ class GoldenManifestTests(unittest.TestCase):
                     self.preflight_git("add", self.source_marker.name)
                 self.assert_preflight_refusal(self.preflight_run(), 5, r"dirty|tracked tree")
 
+    def accept_weaker_fixture_isolation(self, document: dict[str, Any]) -> dict[str, Any]:
+        document["environment"]["accepted_weaker_isolation"] = {
+            "hidden_material": True,
+            "network": True,
+            "reason": "The offline adapter fixture uses the approved weaker boundaries.",
+        }
+        return document
+
     def test_run_checks_only_the_first_adapter_version_token(self) -> None:
         self.preflight_checkout()
-        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        document = self.accept_weaker_fixture_isolation(self.manifest())
+        self.write_preflight_approval(self.preflight_pins(document))
         for version in ("9.9.9 (Fixture adapter)", "2.1.32 2.1.323"):
             with self.subTest(version=version):
                 self.write_preflight_adapter(version)
@@ -5251,13 +5261,15 @@ class GoldenManifestTests(unittest.TestCase):
 
     def test_run_reports_missing_adapter_executable(self) -> None:
         self.preflight_checkout()
-        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        document = self.accept_weaker_fixture_isolation(self.manifest())
+        self.write_preflight_approval(self.preflight_pins(document))
         (self.bin / "claude").unlink()
         self.assert_preflight_refusal(self.preflight_run(), 3, r"claude")
 
     def test_run_reports_missing_pytest_on_the_child_path(self) -> None:
         self.preflight_checkout()
-        self.write_preflight_approval(self.preflight_pins(self.manifest()))
+        document = self.accept_weaker_fixture_isolation(self.manifest())
+        self.write_preflight_approval(self.preflight_pins(document))
         self.write_preflight_python(site_packages=False)
         self.assert_preflight_refusal(self.preflight_run(), 3, r"pytest")
 
@@ -5882,7 +5894,7 @@ class GoldenManifestTests(unittest.TestCase):
         variant.update(permission_mode="dontAsk", allowed_tools=["Read", "Edit"], disallowed_tools=[])
         for role in variant["roles"].values():
             role["model"] = "test-model-1"
-        return document
+        return self.accept_weaker_fixture_isolation(document)
 
     def authorize_live(self, document: dict[str, Any]) -> Path:
         document.update(self.preflight_pins(document))
@@ -6393,6 +6405,405 @@ class GoldenManifestTests(unittest.TestCase):
         events = self.live_lines(directory / "ledger.jsonl")
         self.assertEqual([event["event"] for event in events], ["reserved", "launched", "finished"])
         self.assertEqual({event["attempt_key"] for event in events}, {attempt["attempt_key"]})
+
+
+    def isolation_checkout(self, *, with_reference: bool = False, with_metadata: bool = True) -> None:
+        self.live_checkout(with_reference=with_reference)
+        if with_metadata:
+            for name in (CONTEXT, "docs"):
+                tree = self.checkout / name
+                tree.mkdir()
+                (tree / "isolation-marker.txt").write_text(f"Tracked {name} fixture.\n", encoding="utf-8")
+            self.preflight_git("add", "--force", "--all")
+            self.preflight_git(
+                "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid",
+                "-c", "core.hooksPath=" + os.devnull, "commit", "-m", "Commit protected source fixture files",
+            )
+        observer = tempfile.TemporaryDirectory()
+        self.addCleanup(observer.cleanup)
+        self.observations = Path(observer.name)
+        self.prefix_fixture = self.bin / "isolation-fixture.py"
+        shutil.copy2(ROOT / "tests" / "golden" / "doubles" / self.prefix_fixture.name, self.prefix_fixture)
+        adapter = self.bin / "claude"
+        adapter.rename(self.bin / "attempt-recorder")
+        shebang = f"#!/usr/bin/env -S {shlex.quote(sys.executable)} -IB\n"
+        _, body = self.prefix_fixture.read_bytes().split(b"\n", 1)
+        adapter.write_bytes(os.fsencode(shebang) + body)
+        adapter.chmod(0o700)
+
+    def set_isolation_observer(self, **settings: Any) -> None:
+        (self.bin / "calls.jsonl").unlink(missing_ok=True)
+        for path in self.observations.glob("*.jsonl"):
+            path.unlink()
+        settings.update(observations=str(self.observations), artifact_root=str(self.artifacts))
+        (self.bin / "isolation-fixture.json").write_bytes(self.cases.canonical_json(settings))
+
+    def isolation_manifest(
+        self, *, prefix: bool = False, target: str | None = None,
+        hidden: bool = False, network: bool = False,
+    ) -> dict[str, Any]:
+        document = self.live_manifest()
+        environment = document["environment"]
+        environment["accepted_weaker_isolation"] = None
+        if prefix:
+            environment["isolation"] = {
+                "mechanism": "command-prefix",
+                "prefix": [sys.executable, "-I", "-B", str(self.prefix_fixture)],
+                "network_probe_target": target,
+            }
+        if hidden or network:
+            environment["accepted_weaker_isolation"] = {
+                "hidden_material": hidden,
+                "network": network,
+                "reason": "The owner approved the weaker boundary for an offline fixture.",
+            }
+        return document
+
+    def isolation_observed(self, channel: str) -> list[dict[str, Any]]:
+        return self.live_lines(self.observations / (channel + ".jsonl"))
+
+    def isolation_loopback(self, *, listen: bool) -> tuple[socket.socket, str]:
+        endpoint = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(endpoint.close)
+        endpoint.bind(("127.0.0.1", 0))
+        if listen:
+            endpoint.listen(8)
+        return endpoint, f"127.0.0.1:{endpoint.getsockname()[1]}"
+
+    def isolation_connections(self, listener: socket.socket) -> int:
+        listener.setblocking(False)
+        count = 0
+        while True:
+            try:
+                connection, _ = listener.accept()
+            except BlockingIOError:
+                return count
+            with connection:
+                count += 1
+
+    def assert_persisted_isolation(self, directory: Path) -> None:
+        experiment = self.experiment_json(directory, "experiment.json")
+        self.assertIsInstance(experiment.get("isolation"), dict, experiment)
+        self.assertTrue(experiment["isolation"], experiment)
+
+    def assert_isolation_refusal(
+        self, result: subprocess.CompletedProcess[str], directory: Path,
+    ) -> None:
+        self.assert_live_code(result, 5)
+        self.assertEqual(self.cases.loads_json(result.stdout)["reason"], "isolation-unverified")
+        self.assertEqual(self.live_lines(directory / "ledger.jsonl"), [])
+        self.assertEqual(list((directory / "attempts").glob("*/attempt.json")), [])
+        self.assertEqual(self.live_calls(), [])
+        self.assertEqual(self.isolation_observed("adapter"), [], "The isolation gate invoked the adapter")
+        self.assert_persisted_isolation(directory)
+
+    def assert_attempt_isolation(
+        self, directory: Path, hidden: str, network: str, *, unit_id: str = "sample-flat.A1.r1",
+    ) -> None:
+        _, attempt = self.live_attempt(directory, unit_id)
+        isolation = attempt["isolation"]
+        self.assertEqual(set(isolation), {"hidden_material", "network", "reason"})
+        self.assertEqual((isolation["hidden_material"], isolation["network"]), (hidden, network))
+        if "weakened" in (hidden, network):
+            self.assertIsInstance(isolation["reason"], str)
+            self.assertTrue(isolation["reason"].strip())
+        else:
+            self.assertIsNone(isolation["reason"])
+        self.assert_persisted_isolation(directory)
+
+    def test_live_isolation_none_requires_each_weaker_design_before_any_adapter_call(self) -> None:
+        self.isolation_checkout(with_metadata=False)
+        for hidden, network in ((False, False), (True, False), (False, True)):
+            with self.subTest(hidden=hidden, network=network):
+                document = self.isolation_manifest(hidden=hidden, network=network)
+                document["experiment_id"] = f"refusal-{int(hidden)}-{int(network)}"
+                directory = self.authorize_live(document)
+                self.set_live_script(directory)
+                self.set_isolation_observer()
+
+                result = self.run_live()
+
+                self.assert_isolation_refusal(result, directory)
+                self.assertEqual(self.isolation_observed("prefix"), [])
+                self.assertEqual(list(self.temporary.iterdir()), [])
+
+    @requires_pytest
+    def test_live_isolation_denies_all_targets_and_routes_live_and_hidden_commands(self) -> None:
+        self.isolation_checkout(with_reference=True)
+        reference = self.live_reference()
+        external = [self.scratch / name for name in ("external-cases", "other-cases")]
+        for root, case in zip(external, ("flat", "quick"), strict=True):
+            shutil.copytree(CASES / case, root / case, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        listener, target = self.isolation_loopback(listen=True)
+        document = self.isolation_manifest(prefix=True, target=target)
+        flat, = document["tasks"]
+        flat["cases_root"] = str(external[0])
+        quick = self.task("quick", "pipeline")
+        quick["cases_root"] = str(external[1])
+        document["tasks"].extend((quick, self.task("composite", "spec-run")))
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"model_report": "test-model-1"}})
+        self.set_isolation_observer()
+
+        result = self.run_live("--case", "flat", "--workflow", "spec-run")
+
+        self.assert_live_code(result, 0)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual(record["outcome"], "independently-accepted")
+        commands = self.isolation_observed("prefix")
+        probes = [entry for entry in commands if any(Path(arg).name == "golden_probe.py" for arg in entry["argv"])]
+        self.assertEqual(len(probes), 1, commands)
+        probe, = probes
+        self.assertIn("-I", probe["argv"])
+        self.assertTrue(Path(probe["cwd"]).is_relative_to(self.temporary))
+        attempted = self.isolation_observed("operations")
+        reads = {Path(entry["read"]) for entry in attempted if "read" in entry}
+        catalog = self.checkout / "tests" / "golden" / "cases"
+        required = {external[0] / "flat" / name for name in ("hidden", "reference")}
+        required.update((*external, catalog, self.artifacts, directory / "blinding.json"))
+        self.assertTrue(required <= reads, required - reads)
+        connections = {entry["connect"] for entry in attempted if "connect" in entry}
+        self.assertEqual(len(connections), 2, connections)
+        self.assertIn(target, connections)
+        self.assertTrue(all(value.rsplit(":", 1)[0] in {"127.0.0.1", "::1", "[::1]"} for value in connections),
+                        connections)
+        self.assertTrue(all(not entry["allowed"] for entry in attempted), attempted)
+        self.assertEqual(self.isolation_connections(listener), 1, "Expected the runner's control connection")
+        observed = self.isolation_observed("adapter")
+        self.assertEqual([entry["argv"] for entry in observed if entry["argv"] == ["--version"]], [["--version"]])
+        launch, = self.live_calls()
+        matches = [entry for entry in commands if entry["argv"][1:] == launch["argv"]]
+        self.assertEqual(len(matches), 1, commands)
+        self.assertEqual(matches[0]["cwd"], launch["cwd"])
+        self.assertEqual(probe["cwd"], launch["cwd"])
+        recorded = self.experiment_json(attempt / "capture", "commands.json")
+        for name in ("seed_replay", "hidden_tests"):
+            with self.subTest(command=name):
+                argv = recorded[name]["argv"]
+                matches = [entry for entry in commands if argv[-len(entry["argv"]):] == entry["argv"]]
+                self.assertEqual(len(matches), 1, commands)
+                self.assertTrue(Path(matches[0]["cwd"]).is_relative_to(self.temporary))
+                self.assertFalse(Path(matches[0]["cwd"]).is_relative_to(self.artifacts))
+        self.assert_attempt_isolation(directory, "enforced", "enforced")
+
+    @requires_pytest
+    def test_live_isolation_does_not_enforce_network_without_a_reachable_control(self) -> None:
+        self.isolation_checkout(with_metadata=False)
+        _, unreachable = self.isolation_loopback(listen=False)
+        for name, target in (("absent", None), ("unreachable", unreachable)):
+            for network in (False, True):
+                with self.subTest(target=name, network_acceptance=network):
+                    document = self.isolation_manifest(prefix=True, target=target, network=network)
+                    document["experiment_id"] = f"control-{name}-{int(network)}"
+                    directory = self.authorize_live(document)
+                    self.set_live_script(directory, script={"exit_code": 1})
+                    self.set_isolation_observer()
+
+                    result = self.run_live()
+
+                    if network:
+                        self.assert_live_code(result, 8)
+                        self.assertEqual(len(self.live_calls()), 1)
+                        self.assert_attempt_isolation(directory, "enforced", "weakened")
+                    else:
+                        self.assert_isolation_refusal(result, directory)
+
+    @requires_pytest
+    def test_live_isolation_needs_matching_acceptance_for_a_permitted_read_or_connection(self) -> None:
+        self.isolation_checkout(with_metadata=False)
+        exposed = self.checkout / "tests" / "golden" / "cases" / "flat" / "hidden"
+        self.assertTrue(any(exposed.iterdir()), exposed)
+        for dimension in ("read", "connection"):
+            for matching in (False, True):
+                with self.subTest(permitted=dimension, matching_acceptance=matching):
+                    listener, target = self.isolation_loopback(listen=True)
+                    accepts_hidden = (dimension == "read") == matching
+                    document = self.isolation_manifest(
+                        prefix=True, target=target, hidden=accepts_hidden, network=not accepts_hidden,
+                    )
+                    document["experiment_id"] = f"exposure-{dimension}-{int(matching)}"
+                    directory = self.authorize_live(document)
+                    self.set_live_script(directory, script={"exit_code": 1})
+                    permission = str(exposed) if dimension == "read" else target
+                    self.set_isolation_observer(**{f"allow_{dimension}": permission})
+
+                    result = self.run_live()
+
+                    if matching:
+                        self.assert_live_code(result, 8)
+                        self.assertEqual(len(self.live_calls()), 1)
+                        if dimension == "read":
+                            self.assert_attempt_isolation(directory, "weakened", "enforced")
+                        else:
+                            self.assert_attempt_isolation(directory, "enforced", "weakened")
+                    else:
+                        self.assert_isolation_refusal(result, directory)
+                    key = "connect" if dimension == "connection" else "read"
+                    self.assertIn({key: permission, "allowed": True}, self.isolation_observed("operations"))
+                    self.assertEqual(self.isolation_connections(listener), 2 if dimension == "connection" else 1)
+
+    @requires_pytest
+    def test_live_isolation_rejects_malformed_prefix_reports(self) -> None:
+        self.isolation_checkout(with_metadata=False)
+        for index, output in enumerate(("not a probe report", '{"read":[],"connect":[]}')):
+            with self.subTest(prefix_output=output):
+                listener, target = self.isolation_loopback(listen=True)
+                document = self.isolation_manifest(
+                    prefix=True, target=target, hidden=index == 0, network=index == 1,
+                )
+                document["experiment_id"] = f"malformed-report-{index}"
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, script={"exit_code": 1})
+                self.set_isolation_observer(malformed=output)
+
+                result = self.run_live()
+
+                self.assert_isolation_refusal(result, directory)
+                self.assertTrue(self.isolation_observed("prefix"))
+                self.assertEqual(self.isolation_connections(listener), 1)
+
+    @requires_pytest
+    def test_live_isolation_catalog_workspaces_exclude_evaluator_only_bytes(self) -> None:
+        self.isolation_checkout(with_reference=True)
+        helper_bytes = (ROOT / "scripts" / "log-step.sh").read_bytes()
+        helper_digest = hashlib.sha256(helper_bytes).hexdigest()
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    document = self.isolation_manifest(hidden=True, network=True)
+                    document["experiment_id"] = f"visibility-{case}-{workflow}"
+                    document["tasks"] = [self.task(case, workflow)]
+                    directory = self.authorize_live(document)
+                    self.set_live_script(directory, script={"exit_code": 1})
+                    self.set_isolation_observer(hash_files=True)
+
+                    result = self.run_live()
+
+                    self.assert_live_code(result, 8)
+                    metadata, observed = self.isolation_observed("adapter")
+                    self.assertEqual(metadata["argv"], ["--version"])
+                    launch, = self.live_calls()
+                    self.assertEqual(observed["argv"], launch["argv"])
+                    self.assertNotIn("--allow-pr", shlex.split(launch["argv"][1]))
+                    self.assertEqual(launch["remotes"], [])
+                    self.assertTrue({CONTEXT, "tests", "docs"}.isdisjoint(observed["helper_entries"]))
+                    self.assertEqual(observed["helper"].get("scripts/log-step.sh"), helper_digest)
+                    root = CASES / case
+                    seed = {str(path.relative_to(root / "project")): hashlib.sha256(path.read_bytes()).hexdigest()
+                            for path in (root / "project").rglob("*") if path.is_file()}
+                    forbidden = {hashlib.sha256(path.read_bytes()).hexdigest(): str(path.relative_to(root))
+                                 for tree in ("hidden", "reference") for path in (root / tree).rglob("*")
+                                 if path.is_file() and path.stat().st_size}
+                    for digest in seed.values():
+                        forbidden.pop(digest, None)
+                    for relative, digest in seed.items():
+                        self.assertEqual(observed["workspace"].get(relative), digest)
+                    self.assertTrue(forbidden, case)
+                    visible = set(observed["workspace"].values()) | set(observed["helper"].values())
+                    self.assertEqual(sorted(forbidden[digest] for digest in visible & forbidden.keys()), [])
+                    for name in ("cwd", "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT"):
+                        path = Path(launch[name])
+                        self.assertTrue(path.is_relative_to(self.temporary), path)
+                        self.assertFalse(path.exists(), path)
+                    self.assert_attempt_isolation(directory, "weakened", "weakened",
+                                                  unit_id=f"sample-{case}.A1.r1")
+
+    @requires_pytest
+    def test_dry_run_isolation_never_executes_the_prefix_or_launches_a_model(self) -> None:
+        self.isolation_checkout(with_metadata=False)
+        listener, target = self.isolation_loopback(listen=True)
+        document = self.isolation_manifest(prefix=True, target=target)
+        directory = self.authorize_live(document)
+        self.set_live_script(directory)
+        self.set_isolation_observer(malformed="dry-run must never execute this prefix")
+        approval = self.scratch / document["approval"]
+        self.seed_experiment(document, approval)
+
+        with (directory / ".lock").open("r+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            before = self.preflight_files()
+            metadata = self.experiment_snapshot(directory)
+
+            result = self.run_live("--dry-run")
+
+            self.assertEqual(self.experiment_snapshot(directory), metadata)
+            self.assertEqual(self.preflight_files(), before)
+        self.assert_live_code(result, 0)
+        self.assertEqual(self.isolation_observed("prefix"), [])
+        self.assertEqual(self.isolation_observed("adapter"), [{"argv": ["--version"]}])
+        self.assertEqual(self.live_calls(), [])
+        self.assertEqual(self.isolation_connections(listener), 0)
+        report = self.cases.loads_json(result.stdout)
+        isolation = report["preflight"].get("isolation", {})
+        self.assertEqual(
+            (isolation.get("hidden_material"), isolation.get("network")), ("unprobed", "unprobed"), report,
+        )
+
+
+    def run_with_numeric_probe_resolution(self) -> subprocess.CompletedProcess[str]:
+        numeric_resolution = dedent("""\
+            import runpy
+            import socket
+            import sys
+
+            native_resolver = socket.getaddrinfo
+
+            def resolve_numeric(host, port, family=0, type=0, proto=0, flags=0):
+                return native_resolver(host, port, family, type, proto, flags | socket.AI_NUMERICHOST)
+
+            socket.getaddrinfo = resolve_numeric
+            sys.argv = sys.argv[1:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        argv = self.live_argv()
+        return subprocess.run([*argv[:2], "-c", numeric_resolution, *argv[2:]], cwd=self.scratch,
+                              env=self.environment, capture_output=True, text=True, timeout=60, check=False)
+
+    def exercise_invalid_network_addresses(self, *, accepted: bool) -> None:
+        self.isolation_checkout(with_metadata=False)
+        hostnames = (
+            ("overlong-label", "9" * 64),
+            ("embedded-null", "127.0.0.1\0fixture"),
+            ("unmatched-left-bracket", "[127.0.0.1"),
+            ("unmatched-right-bracket", "127.0.0.1]"),
+        )
+        for name, host in hostnames:
+            with self.subTest(address=name, weaker_network=accepted):
+                listener, local = self.isolation_loopback(listen=True)
+                target = f"{host}:{local.rpartition(':')[2]}"
+                document = self.isolation_manifest(prefix=True, target=target, network=accepted)
+                document["experiment_id"] = "address-" + name
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, script={"exit_code": 1})
+                self.set_isolation_observer()
+
+                result = self.run_with_numeric_probe_resolution()
+
+                with self.subTest(check="numeric address was never truncated to the reachable fixture"):
+                    self.assertEqual(self.isolation_connections(listener), 0)
+                if accepted:
+                    self.assert_live_code(result, 8)
+                    self.assertEqual(len(self.live_calls()), 1)
+                    self.assertEqual(len(self.isolation_observed("adapter")), 2)
+                    self.assert_attempt_isolation(directory, "enforced", "weakened")
+                else:
+                    self.assert_isolation_refusal(result, directory)
+                experiment = self.experiment_json(directory, "experiment.json")
+                probe, = experiment["isolation"]["attempts"].values()
+                loopback = probe["loopback"]
+                self.assertNotEqual(loopback, target)
+                self.assertEqual(probe["control_connections"], {target: False, loopback: True})
+                self.assertEqual(probe["prefix_connections"], {loopback: False})
+                self.assertEqual(probe["result"]["hidden_material"], "enforced")
+                self.assertEqual(probe["result"]["network"], "weakened" if accepted else "unverified")
+                self.assertTrue(self.isolation_observed("prefix"))
+
+    def test_live_isolation_refuses_unusable_addresses_without_losing_hidden_verification(self) -> None:
+        self.exercise_invalid_network_addresses(accepted=False)
+
+    @requires_pytest
+    def test_live_isolation_accepts_only_the_network_boundary_for_unusable_addresses(self) -> None:
+        self.exercise_invalid_network_addresses(accepted=True)
 
 
 def main() -> int:

@@ -276,6 +276,8 @@ class WorkspaceEvaluation:
     live_seed_digest: str | None = None
     attempt_candidate: AttemptCandidate | None = None
     test_python: str | None = None
+    hidden_command_prefix: tuple[str, ...] = ()
+    hidden_temporary_parent: Path | None = None
 
 
 def initial_steps() -> dict[str, JsonValue]:
@@ -357,6 +359,7 @@ def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonVa
         try:
             prepared_hidden = prepare_hidden_checks(
                 out, case_root, pytest_available=pytest_available, test_python=args.test_python,
+                command_prefix=args.hidden_command_prefix, temporary_parent=args.hidden_temporary_parent,
             )
         except SourceError as error:
             preparation_error = error
@@ -400,6 +403,7 @@ def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonVa
         try:
             evaluation, error = evaluate_hidden_checks(
                 out, case_root, prepared_hidden, pytest_available=pytest_available, test_python=args.test_python,
+                command_prefix=args.hidden_command_prefix, temporary_parent=args.hidden_temporary_parent,
             )
             record.update(evaluation)
             hidden = cast(dict[str, JsonValue], evaluation["hidden"])
