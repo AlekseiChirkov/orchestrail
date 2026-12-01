@@ -7852,6 +7852,62 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(len(list((directory / "attempts").iterdir())), 3)
         self.assertEqual(self.live_calls(), [])
 
+    @requires_pytest
+    def test_recorded_import_refuses_changed_case_before_reserving(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.recorded_manifest()
+        document["order"]["repetitions"] = 2
+        directory = self.authorize_live(document)
+        self.set_live_script(directory)
+        metadata = self.recorded_metadata(document["variants"][0])
+        input_before = self.experiment_snapshot(reference)
+        metadata_before = metadata.read_bytes()
+        first_unit, pending_unit = "sample-flat.A1.r1", "sample-flat.A1.r2"
+
+        first = self.recorded_result(self.import_reference(reference, metadata, first_unit), 0)
+        self.assertEqual(first["outcome"], "independently-accepted")
+        first_attempt, _ = self.live_attempt(directory, first_unit)
+        first_evidence = self.experiment_snapshot(first_attempt)
+        artifacts_before = self.experiment_snapshot(self.artifacts)
+        first_events = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([(event["event"], event["unit_id"]) for event in first_events],
+                         [("reserved", first_unit), ("finished", first_unit)])
+
+        case = self.checkout / "tests" / "golden" / "cases" / "flat"
+        hidden_test = case / "hidden" / "tests" / "test_word_statistics.py"
+        original = hidden_test.read_bytes()
+        case_digest, seed_digest = self.cases.case_digest(case), self.cases.seed_digest(case)
+        expected_words = b'[("pear", 2), ("apple", 1), ("plum", 1)]'
+        self.assertIn(expected_words, original)
+        hidden_test.write_bytes(original.replace(expected_words, b"[]", 1))
+        self.assertNotEqual(self.cases.case_digest(case), case_digest)
+        self.assertEqual(self.cases.seed_digest(case), seed_digest)
+
+        refused = self.import_reference(reference, metadata, pending_unit)
+
+        self.recorded_result(refused, 5, "case-digest")
+        self.assertEqual(self.experiment_snapshot(self.artifacts), artifacts_before)
+        self.assertEqual(self.experiment_snapshot(reference), input_before)
+        self.assertEqual(metadata.read_bytes(), metadata_before)
+        self.assertEqual(self.live_calls(), [])
+
+        hidden_test.write_bytes(original)
+        self.assertEqual(self.cases.case_digest(case), case_digest)
+        resumed = self.recorded_result(self.import_reference(reference, metadata, pending_unit), 0)
+        self.assertEqual(resumed["outcome"], "independently-accepted")
+        _, pending_attempt = self.live_attempt(directory, pending_unit)
+        self.assertEqual(pending_attempt["attempt_no"], 1)
+        self.assertEqual(self.experiment_snapshot(first_attempt), first_evidence)
+        events = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual(events[:len(first_events)], first_events)
+        self.assertEqual([(event["event"], event["unit_id"], event["attempt_key"])
+                          for event in events[len(first_events):]],
+                         [(event, pending_unit, pending_attempt["attempt_key"]) for event in ("reserved", "finished")])
+        self.assertEqual(self.experiment_snapshot(reference), input_before)
+        self.assertEqual(metadata.read_bytes(), metadata_before)
+        self.assertEqual(self.live_calls(), [])
+
     def test_recorded_import_refuses_unapproved_mixed_and_invalid_role_models(self) -> None:
         self.preflight_checkout()
         document = self.preflight_pins(self.manifest(comparison=True))
