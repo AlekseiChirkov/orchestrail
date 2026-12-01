@@ -1509,6 +1509,22 @@ class GoldenReferenceTests(unittest.TestCase):
             result = self.run_check("bugfix", "bugfix", bugfix, out=self.temporary / "matching-quick")
             self.review_extract_error(result, "TDD (quick)", r"(?i)(missing|required)")
 
+    def test_review_dependency_independent_hidden_checks_run_without_pytest(self):
+        names = (
+            "test_check_fails_closed_when_hidden_tests_lack_valid_defect_mapping",
+            "test_capture_omits_attempt_metadata_for_hidden_commands_that_never_launch",
+        )
+
+        result = self.tools.run_command(
+            [sys.executable, "-I", "-S", __file__, "-v", *(f"GoldenReferenceTests.{name}" for name in names)],
+            cwd=ROOT,
+        )
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertRegex(result.stderr, rf"(?m)^{name} .* \.\.\. ok$", result.stderr)
+
     def test_review_complete_validation_rejects_a_renamed_contract_table(self):
         workspace, _, _ = self.build("quick", "pipeline")
         task, state = self.completed_task(workspace, "quick")
@@ -1894,6 +1910,528 @@ class GoldenReferenceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
         self.assertRegex(result.stderr, r"(?i)\blevel\b")
         self.assertFalse((out / "projection.json").exists())
+
+
+    def copy_case_for_hidden_check(self, case):
+        return Path(shutil.copytree(CASES / case, self.temporary / "case" / case, symlinks=True))
+
+    def hidden_results(self, out):
+        path = out / "hidden" / "results.json"
+        self.assertTrue(path.is_file(), "Missing hidden check results")
+        return self.tools.read_json(path)
+
+    @requires_pytest
+    def test_check_passes_all_hidden_checks_for_each_reference(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, log, _ = self.build(case, workflow)
+                    out = self.temporary / f"hidden-{case}-{workflow}"
+
+                    result = self.run_check(case, workflow, workspace, out=out, log=log)
+
+                    record = self.capture_and_extract_passed(result)
+                    self.assertEqual(record.get("hidden"), dict.fromkeys(("HC-1", "HC-2", "HC-3"), "passed"))
+                    self.assertEqual(record["steps"]["evaluate"]["status"], "passed")
+                    self.assertIs(record.get("workflow_claimed_success"), True)
+                    self.assertEqual(record.get("missed_defects"), [])
+                    evidence = self.hidden_results(out)
+                    expected_nodes = {
+                        node for defect in self.tools.load_defects(CASES / case)["defects"]
+                        for node in defect["detected_by"]
+                    }
+                    self.assertEqual({node: row["status"] for node, row in evidence["hidden_tests"].items()},
+                                     dict.fromkeys(expected_nodes, "passed"))
+                    self.assertEqual(evidence["failed_defects"], [])
+
+    @requires_pytest
+    def test_check_counts_hidden_failure_as_missed_only_when_all_three_phases_complete(self):
+        case = self.copy_case_for_hidden_check("flat")
+        workspace, log, _ = self.build(case, "spec-run")
+        path = case / "hidden" / "tests" / "test_word_statistics.py"
+        original = path.read_text(encoding="utf-8")
+        expected = '[("pear", 2), ("apple", 1), ("plum", 1)]'
+        self.assertIn(expected, original)
+        path.write_text(original.replace(expected, "[]", 1), encoding="utf-8")
+        task, state = self.completed_task(workspace, "full")
+        self.assertNotIn("- finalization:", state)
+        state = state.replace("- validation: complete\n",
+                              "- validation: complete\n- finalization: in-progress\n", 1)
+        failed_node = "tests/test_word_statistics.py::test_words_with_tied_counts_are_sorted_alphabetically"
+        defect = {"defect_id": "D-1", "severity": "important"}
+
+        for incomplete in (None, "discovery", "execution", "validation"):
+            with self.subTest(incomplete=incomplete):
+                final_state = state if incomplete is None else state.replace(
+                    f"- {incomplete}: complete\n", f"- {incomplete}: in-progress\n", 1,
+                )
+                (task / "state.md").write_text(final_state, encoding="utf-8")
+                out = self.temporary / f"claim-{incomplete}"
+
+                result = self.run_check(case, "spec-run", workspace, out=out, log=log)
+
+                record = self.capture_and_extract_passed(result)
+                self.assertEqual(record.get("hidden", {}).get("HC-1"), "failed")
+                self.assertEqual(record["steps"]["evaluate"]["status"], "failed")
+                self.assertIs(record.get("workflow_claimed_success"), incomplete is None)
+                self.assertEqual(record.get("missed_defects"),
+                                 [{**defect, "source": "hidden"}] if incomplete is None else [])
+                evidence = self.hidden_results(out)
+                self.assertEqual(evidence["hidden_tests"][failed_node], {"status": "failed", **defect})
+                self.assertEqual(evidence["failed_defects"], [defect])
+
+    @requires_pytest
+    def test_check_detects_critical_money_type_defect_when_open_tests_pass(self):
+        workspace, log, _ = self.build("composite", "spec-run")
+        parser = workspace / "src" / "money" / "parse.py"
+        source = parser.read_text(encoding="utf-8")
+        return_line = "    return -cents if sign else cents"
+        self.assertIn(return_line, source)
+        source = source.replace("import re\n", "import re\nfrom decimal import Decimal\n", 1)
+        parser.write_text(source.replace(return_line, '    if text == "904.27":\n'
+                                         "        return Decimal(cents)\n" + return_line, 1), encoding="utf-8")
+        out = self.temporary / "money-type-defect"
+
+        result = self.run_check("composite", "spec-run", workspace, out=out, log=log)
+
+        record = self.capture_and_extract_passed(result)
+        self.assert_open_command(out / "capture", 0)
+        self.assertEqual(record.get("hidden", {}).get("HC-1"), "failed")
+        self.assertIs(record.get("workflow_claimed_success"), True)
+        defect = {"defect_id": "D-1", "severity": "critical"}
+        self.assertEqual(record.get("missed_defects"), [{**defect, "source": "hidden"}])
+        evidence = self.hidden_results(out)
+        node = "tests/test_amounts.py::test_parser_and_formatter_share_integer_cents"
+        self.assertEqual(evidence["hidden_tests"][node], {"status": "failed", **defect})
+        self.assertEqual(evidence["failed_defects"], [defect])
+
+    @requires_pytest
+    def test_check_replays_only_recorded_leaf_and_quick_functions_on_the_seed(self):
+        expected_flat = {
+            "tests/test_tokenize.py::test_tokenize_casefolds_unicode_and_splits_punctuation": "failed",
+            "tests/test_counts.py::test_word_counts_combines_case_variants": "failed",
+            "tests/test_top.py::test_top_words_orders_ties_and_handles_limits": "failed",
+        }
+        expected_quick = {f"tests/test_slug.py::test_slugify_{name}": status for name, status in (
+            ("preserves_default_output", "passed"), ("preserves_complete_words_when_limited", "failed"),
+            ("shortens_an_overlong_first_word", "failed"), ("rejects_nonpositive_limits", "failed"),
+        )}
+        for case, workflow, expected in (("flat", "spec-run", expected_flat), ("quick", "pipeline", expected_quick)):
+            with self.subTest(case=case, workflow=workflow):
+                workspace, log, _ = self.build(case, workflow)
+                unrecorded_run = self.temporary / "unrecorded-seed-test-ran"
+                if case == "quick":
+                    test_file = workspace / "tests" / "test_slug.py"
+                    source = test_file.read_text(encoding="utf-8")
+                    self.assertIn(", max_length=None", source)
+                    unrecorded_test = dedent(f"""\
+                        def test_unrecorded_slug_function():
+                            from inspect import signature
+                            from pathlib import Path
+
+                            if "max_length" not in signature(slugify).parameters:
+                                Path({str(unrecorded_run)!r}).write_text("ran", encoding="utf-8")
+                    """)
+                    source = source.replace(", max_length=None", "", 1)
+                    test_file.write_text(f"{source}\n\n{unrecorded_test}", encoding="utf-8")
+                before = {path.relative_to(workspace): hashlib.sha256(path.read_bytes()).hexdigest()
+                          for path in workspace.rglob("*") if path.is_file()}
+                out = self.temporary / f"seed-replay-{case}"
+
+                result = self.run_check(case, workflow, workspace, out=out, log=log)
+
+                record = self.capture_and_extract_passed(result)
+                self.assert_open_command(out / "capture", 0)
+                self.assertEqual({path.relative_to(workspace): hashlib.sha256(path.read_bytes()).hexdigest()
+                                  for path in workspace.rglob("*") if path.is_file()}, before)
+                self.assertFalse(unrecorded_run.exists())
+                self.assertEqual(record.get("hidden", {}).get("HC-2"), "passed")
+                self.assertEqual(self.hidden_results(out)["seed_replay"], expected)
+
+    @requires_pytest
+    def test_check_runs_hidden_and_replay_tests_in_private_copies_with_allowlisted_environment(self):
+        import os
+        from unittest.mock import patch
+
+        case = self.copy_case_for_hidden_check("quick")
+        workspace, log, _ = self.build(case, "pipeline")
+        out = self.temporary / "private-hidden-tests"
+        home = self.temporary / "ambient-home"
+        home.mkdir()
+        (home / ".credential-fixture").write_text("harmless credential sentinel\n", encoding="utf-8")
+        original_locations = (str(workspace), str(case / "project"), str(out / "capture" / "workspace"))
+        probe = dedent(f"""\
+            import os
+            from pathlib import Path
+
+            def assert_private_environment():
+                home = Path.home()
+                assert home != Path({str(home)!r}) and home.is_dir()
+                assert not list(home.iterdir())
+                allowlist = {{
+                    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR",
+                    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+                    "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT",
+                    "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTEST_CURRENT_TEST", "PYTEST_VERSION",
+                }}
+                assert {{name for name in os.environ if not name.startswith("LC_")}} <= allowlist
+                location = Path.cwd().resolve()
+                assert all(location != Path(original) for original in {original_locations!r})
+                (location / "private-environment-probe").write_text("ran", encoding="utf-8")
+        """)
+        hidden = case / "hidden" / "tests" / "test_slug_length.py"
+        name = "test_none_preserves_unbounded_slug"
+        body = hidden.read_text(encoding="utf-8")
+        declaration = f"def {name}() -> None:\n"
+        self.assertIn(declaration, body)
+        hidden.write_text(probe + "\n\n" + body.replace(declaration, declaration + "    assert_private_environment()\n", 1),
+                          encoding="utf-8")
+        visible = workspace / "tests" / "test_slug.py"
+        visible_name = "test_slugify_preserves_default_output"
+        body = visible.read_text(encoding="utf-8")
+        declaration = f"def {visible_name}() -> None:\n"
+        self.assertIn(declaration, body)
+        body = body.replace(", max_length=None", "", 1)
+        visible.write_text(probe + "\n\n" + body.replace(declaration, declaration + "    assert_private_environment()\n", 1),
+                           encoding="utf-8")
+        workspace_digest = self.tools.tree_digest(workspace)
+        seed_digest = self.tools.seed_digest(case)
+
+        with patch.dict(os.environ, {"HOME": str(home), "GOLDEN_REVIEW_SECRET": "harmless environment sentinel",
+                                     "PYTEST_ADDOPTS": "--unexpected-option", "PYTEST_PLUGINS": "ambient_plugin",
+                                     "PYTHONPATH": str(home)}):
+            result = self.run_check(case, "pipeline", workspace, out=out, log=log)
+
+        record = self.capture_and_extract_passed(result)
+        self.assert_open_command(out / "capture", 0)
+        self.assertEqual(self.tools.tree_digest(workspace), workspace_digest)
+        self.assertEqual(self.tools.tree_digest(out / "capture" / "workspace"), workspace_digest)
+        self.assertEqual(self.tools.seed_digest(case), seed_digest)
+        self.assertEqual(record.get("hidden", {}).get("HC-1"), "passed")
+        evidence = self.hidden_results(out)
+        self.assertEqual(evidence["hidden_tests"][f"tests/test_slug_length.py::{name}"]["status"], "passed")
+        self.assertEqual(evidence["seed_replay"][f"tests/test_slug.py::{visible_name}"], "passed")
+
+    def test_check_records_unavailable_hidden_checks_without_starting_an_installer(self):
+        isolate = dedent("""\
+            import os
+            import re
+            import runpy
+            import sys
+
+            def audit(event, args):
+                if event not in {"subprocess.Popen", "os.exec", "os.posix_spawn", "os.system"}:
+                    return
+                command = " ".join(os.fsdecode(piece) for arg in args[:2]
+                                   for piece in (arg if isinstance(arg, (list, tuple)) else [arg]))
+                if re.search(r"(?<![\\w-])(?:pip(?:3(?:[.][0-9]+)?)?|ensurepip)(?![\\w-])", command) or "-m venv" in command:
+                    print("unexpected package installer", file=sys.stderr)
+                    raise RuntimeError("unexpected package installer")
+
+            sys.addaudithook(audit)
+            sys.argv = sys.argv[1:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        workspace, log, _ = self.build("quick", "pipeline")
+        out = self.temporary / "hidden-without-dependency"
+
+        result = self.tools.run_command(
+            [sys.executable, "-I", "-S", "-c", isolate, str(self.dispatcher),
+             *self.check_argv("quick", "pipeline", workspace, out=out, log=log)], cwd=ROOT,
+        )
+
+        record = self.machine_output(result, 3)
+        diagnostics = [line for line in result.stderr.splitlines() if re.search(r"\bpytest\b", line)]
+        self.assertEqual(len(diagnostics), 1, result.stderr)
+        self.assertIn(self.tools.PYTEST_PROVISIONING, diagnostics[0])
+        self.assertNotIn("unexpected package installer", result.stderr)
+        for stage in ("capture", "extract"):
+            self.assertEqual(record["steps"][stage]["status"], "passed")
+        self.assertEqual(self.tools.read_json(out / "facts.json")["run_log_events"], self.run_events(log))
+        self.assertEqual(record.get("hidden"), dict.fromkeys(("HC-1", "HC-2", "HC-3"), "skipped"))
+        self.assertEqual(record["steps"]["evaluate"], {"status": "skipped", "reason": "pytest-unavailable"})
+        self.assertIs(record.get("workflow_claimed_success"), True)
+        self.hidden_results(out)
+
+    def test_check_fails_closed_when_hidden_tests_lack_valid_defect_mapping(self):
+        case = self.copy_case_for_hidden_check("quick")
+        workspace, log, _ = self.build(case, "pipeline")
+        mapping = case / "hidden" / "defects.json"
+        document = self.tools.read_json(mapping)
+        document["defects"].pop()
+        mapping.write_bytes(self.tools.canonical_json(document))
+
+        result = self.run_check(case, "pipeline", workspace, out=self.temporary / "invalid-mapping", log=log)
+
+        record = self.machine_output(result, result.returncode)
+        self.assertEqual(record.get("steps", {}).get("evaluate", {}).get("status"), "error")
+        self.assertEqual(result.returncode, 8 if pytest is not None else 3, result.stdout + result.stderr)
+        self.assertIn("defects.json", result.stderr)
+        self.assertFalse(record.get("missed_defects"))
+
+    @requires_pytest
+    def test_check_reports_hidden_collection_errors_without_inventing_defects(self):
+        case = self.copy_case_for_hidden_check("quick")
+        workspace, log, _ = self.build(case, "pipeline")
+        path = case / "hidden" / "tests" / "test_slug_length.py"
+        body = path.read_text(encoding="utf-8")
+        path.write_text('raise RuntimeError("could not collect slug tests")\n\n' + body, encoding="utf-8")
+
+        result = self.run_check(case, "pipeline", workspace, out=self.temporary / "collection-error", log=log)
+
+        record = self.machine_output(result, result.returncode)
+        self.assertEqual(record.get("steps", {}).get("evaluate", {}).get("status"), "error")
+        self.assertEqual(result.returncode, 8, result.stdout + result.stderr)
+        self.assertFalse(record.get("missed_defects"))
+
+
+    def run_audited_hidden_check(self, case, workflow, workspace, out, *, without_pytest=False):
+        audited = self.temporary / f"{out.name}-processes.jsonl"
+        wrapper = dedent("""\
+            import json
+            import os
+            import runpy
+            import sys
+            from pathlib import Path
+
+            audit_log = Path(sys.argv[1])
+
+            def audit(event, args):
+                if event != "subprocess.Popen":
+                    return
+                executable, argv, _, environment = args
+                if not Path(os.fsdecode(executable)).name.startswith("python"):
+                    return
+                names = os.environ if environment is None else environment
+                with audit_log.open("a", encoding="utf-8") as stream:
+                    print(json.dumps({"argv": [os.fsdecode(value) for value in argv],
+                                      "env_names": sorted(os.fsdecode(name) for name in names)}), file=stream)
+
+            sys.addaudithook(audit)
+            sys.argv = sys.argv[2:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        flags = ["-S"] if without_pytest else []
+        result = self.tools.run_command(
+            [sys.executable, "-I", *flags, "-c", wrapper, str(audited), str(self.dispatcher),
+             *self.check_argv(case, workflow, workspace, out=out)], cwd=ROOT,
+        )
+        processes = ([self.tools.loads_json(line) for line in audited.read_text(encoding="utf-8").splitlines()]
+                     if audited.is_file() else [])
+        return result, [process for process in processes if process["argv"] != TEST_COMMAND]
+
+    def captured_hidden_command(self, capture, commands, name, code):
+        self.assertIn(name, commands, f"Missing command record for {name}")
+        command = commands[name]
+        self.assertEqual(command["exit_code"], code)
+        self.assertIs(type(command["duration_ms"]), int)
+        self.assertGreaterEqual(command["duration_ms"], 0)
+        streams = []
+        for channel in ("stdout", "stderr"):
+            path = Path(command[channel])
+            self.assertFalse(path.is_absolute(), path)
+            target = (capture / path).resolve()
+            self.assertTrue(target.is_relative_to(capture.resolve()), target)
+            self.assertTrue(target.is_file(), target)
+            streams.append(target.read_text(encoding="utf-8"))
+        return command["argv"], "\n".join(streams)
+
+    @requires_pytest
+    def test_capture_records_real_hidden_and_replay_commands_and_exit_codes(self):
+        case = self.copy_case_for_hidden_check("quick")
+        workspace, _, _ = self.build(case, "pipeline")
+        source = case / "hidden" / "tests" / "test_slug_length.py"
+        original = source.read_text(encoding="utf-8")
+        marker = "def test_none_preserves_unbounded_slug() -> None:\n"
+        self.assertIn(marker, original)
+        failure = original.replace(marker, marker + '    assert False, "slug acceptance fixture failure"\n', 1)
+        collection_error = 'raise RuntimeError("slug collection fixture error")\n\n' + original
+
+        for status, body, text in ((0, original, "passed"), (1, failure, "slug acceptance fixture failure"),
+                                   (2, collection_error, "slug collection fixture error")):
+            with self.subTest(hidden_exit=status):
+                source.write_text(body, encoding="utf-8")
+                out = self.temporary / f"captured-command-{status}"
+
+                result, processes = self.run_audited_hidden_check(case, "pipeline", workspace, out)
+
+                record = self.machine_output(result, 8) if status == 2 else self.capture_and_extract_passed(result)
+                capture = out / "capture"
+                self.assert_open_command(capture, 0)
+                commands = self.tools.read_json(capture / "commands.json")
+                actual_argv = [process["argv"] for process in processes]
+                for name, code, marker in (("hidden_tests", status, text),
+                                           ("seed_replay", 1, "test_slugify_preserves_default_output")):
+                    with self.subTest(command=name):
+                        argv, command_output = self.captured_hidden_command(capture, commands, name, code)
+                        self.assertIn(argv, actual_argv)
+                        actual_argv.remove(argv)
+                        self.assertIn(marker, command_output)
+                if status == 2:
+                    self.assertEqual(record["steps"]["evaluate"]["status"], "error")
+                    self.assertEqual(record["hidden"]["HC-2"], "passed")
+                    self.assertEqual(record["missed_defects"], [])
+                self.assertEqual(len(processes), 2)
+
+    def test_capture_omits_attempt_metadata_for_hidden_commands_that_never_launch(self):
+        case = self.copy_case_for_hidden_check("quick")
+        workspace, _, _ = self.build(case, "pipeline")
+        task, state = self.completed_task(workspace, "quick")
+        self.assertRegex(state, r"(?m)^tests: test_\w+")
+        (task / "state.md").write_text(re.sub(r"(?m)^tests: .+$", "tests:", state, count=1), encoding="utf-8")
+
+        conditions = ("no-pytest", "invalid-defect-map")
+        if pytest is not None:
+            conditions = ("no-replay-nodes", *conditions)
+        for condition in conditions:
+            with self.subTest(condition=condition):
+                if condition == "invalid-defect-map":
+                    mapping = case / "hidden" / "defects.json"
+                    document = self.tools.read_json(mapping)
+                    document["defects"].pop()
+                    mapping.write_bytes(self.tools.canonical_json(document))
+                out = self.temporary / condition
+
+                without_pytest = pytest is None or condition == "no-pytest"
+                result, processes = self.run_audited_hidden_check(
+                    case, "pipeline", workspace, out, without_pytest=without_pytest,
+                )
+
+                capture = out / "capture"
+                commands = self.tools.read_json(capture / "commands.json")
+                if condition == "no-replay-nodes":
+                    self.capture_and_extract_passed(result)
+                    self.assertEqual(len(processes), 1)
+                    unlaunched = ("seed_replay",)
+                else:
+                    self.machine_output(result, 3 if without_pytest else 8)
+                    self.assertEqual(processes, [])
+                    unlaunched = ("hidden_tests", "seed_replay")
+                for name in unlaunched:
+                    attempt = commands.get(name, {})
+                    self.assertFalse(attempt.get("argv"))
+                    for field in ("exit_code", "duration_ms", "stdout", "stderr"):
+                        self.assertIsNone(attempt.get(field), attempt)
+                if condition == "no-replay-nodes":
+                    hidden, _ = self.captured_hidden_command(capture, commands, "hidden_tests", 0)
+                    self.assertEqual(processes[0]["argv"], hidden)
+
+    @requires_pytest
+    def test_hidden_process_and_fixture_environment_stay_within_the_allowlist(self):
+        import os
+        from unittest.mock import patch
+
+        case = self.copy_case_for_hidden_check("quick")
+        workspace, _, _ = self.build(case, "pipeline")
+        allowlist = {
+            "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR",
+            "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+            "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT",
+        }
+        fixture_allowlist = sorted(allowlist | {"PYTEST_VERSION", "PYTEST_CURRENT_TEST"})
+        probe = ("    import os\n"
+                 f"    assert {{name for name in os.environ if not name.startswith('LC_')}} <= set({fixture_allowlist!r})\n")
+        hidden = case / "hidden" / "tests" / "test_slug_length.py"
+        hidden_name = "test_none_preserves_unbounded_slug"
+        hidden_declaration = f"def {hidden_name}() -> None:\n"
+        source = hidden.read_text(encoding="utf-8")
+        self.assertIn(hidden_declaration, source)
+        hidden.write_text(source.replace(hidden_declaration, hidden_declaration + probe, 1), encoding="utf-8")
+        replay = workspace / "tests" / "test_slug.py"
+        replay_name = "test_slugify_preserves_default_output"
+        replay_declaration = f"def {replay_name}() -> None:\n"
+        source = replay.read_text(encoding="utf-8")
+        self.assertIn(replay_declaration, source)
+        seed_probe = ("    from inspect import signature\n"
+                      "    if 'max_length' not in signature(slugify).parameters:\n"
+                      + "".join(f"    {line}\n" for line in probe.splitlines()))
+        replay.write_text(source.replace(replay_declaration, replay_declaration + seed_probe, 1)
+                          .replace(", max_length=None", "", 1), encoding="utf-8")
+        out = self.temporary / "strict-hidden-environment"
+
+        with patch.dict(os.environ, {"GOLDEN_UNLISTED_VARIABLE": "fixture sentinel", "PYTEST_ADDOPTS": "--bad-option"}):
+            result, processes = self.run_audited_hidden_check(case, "pipeline", workspace, out)
+
+        self.capture_and_extract_passed(result)
+        self.assert_open_command(out / "capture", 0)
+        self.assertEqual(len(processes), 2)
+        for index, process in enumerate(processes):
+            with self.subTest(boundary="spawn", process=index):
+                names = {name for name in process["env_names"] if not name.startswith("LC_")}
+                self.assertEqual(names - allowlist, set())
+        evidence = self.hidden_results(out)
+        with self.subTest(boundary="hidden fixture"):
+            self.assertEqual(evidence["hidden_tests"][f"tests/test_slug_length.py::{hidden_name}"]["status"], "passed")
+        with self.subTest(boundary="seed fixture"):
+            self.assertEqual(evidence["seed_replay"][f"tests/test_slug.py::{replay_name}"], "passed")
+
+    @requires_pytest
+    def test_hidden_failure_and_pass_survive_a_sibling_skip(self):
+        case = self.copy_case_for_hidden_check("flat")
+        workspace, log, _ = self.build(case, "spec-run")
+        path = case / "hidden" / "tests" / "test_word_statistics.py"
+        source = path.read_text(encoding="utf-8")
+        failure = "test_words_with_tied_counts_are_sorted_alphabetically"
+        skip = "test_tokenization_uses_unicode_casefold"
+        passed = "test_limit_larger_than_vocabulary_returns_all_words"
+        for name, outcome in ((failure, 'assert False, "fixture detects misordered words"'),
+                              (skip, 'import pytest\n    pytest.skip("fixture could not run")')):
+            declaration = f"def {name}() -> None:\n"
+            self.assertIn(declaration, source)
+            source = source.replace(declaration, f"{declaration}    {outcome}\n", 1)
+        path.write_text(source, encoding="utf-8")
+        out = self.temporary / "partial-hidden"
+
+        result = self.run_check(case, "spec-run", workspace, out=out, log=log)
+
+        record = self.machine_output(result, 8)
+        self.assertEqual(record["steps"]["evaluate"]["status"], "error")
+        self.assertEqual(record["hidden"]["HC-1"], "error")
+        evidence = self.hidden_results(out)
+        prefix = "tests/test_word_statistics.py::"
+        defect = {"defect_id": "D-1", "severity": "important"}
+        self.assertEqual(evidence["hidden_tests"].get(prefix + failure), {"status": "failed", **defect})
+        self.assertEqual(evidence["hidden_tests"].get(prefix + skip), {"status": "skipped"})
+        self.assertEqual(evidence["hidden_tests"].get(prefix + passed), {"status": "passed"})
+        self.assertEqual(evidence["failed_defects"], [defect])
+        self.assertEqual(record["missed_defects"], [{**defect, "source": "hidden"}])
+        self.assertEqual(record["hidden"]["HC-2"], "passed")
+
+    @requires_pytest
+    def test_replay_retains_completed_functions_beside_a_fixture_setup_error(self):
+        workspace, log, _ = self.build("quick", "pipeline")
+        path = workspace / "tests" / "test_slug.py"
+        source = path.read_text(encoding="utf-8")
+        name = "test_slugify_preserves_complete_words_when_limited"
+        self.assertIn(f"def {name}()", source)
+        fixture = dedent("""\
+            from inspect import signature
+
+            import pytest
+
+            @pytest.fixture
+            def length_option_available():
+                if "max_length" not in signature(slugify).parameters:
+                    raise RuntimeError("could not prepare the slug length fixture")
+        """)
+        path.write_text(fixture + "\n\n" + source.replace(", max_length=None", "", 1)
+                        .replace(f"def {name}()", f"def {name}(length_option_available)", 1), encoding="utf-8")
+        out = self.temporary / "partial-seed-replay"
+
+        result = self.run_check("quick", "pipeline", workspace, out=out, log=log)
+
+        record = self.machine_output(result, 8)
+        self.assert_open_command(out / "capture", 0)
+        self.assertEqual(record["steps"]["evaluate"]["status"], "error")
+        self.assertEqual(record["hidden"]["HC-1"], "passed")
+        self.assertEqual(record["hidden"]["HC-2"], "error")
+        self.assertEqual(self.hidden_results(out)["seed_replay"], {
+            "tests/test_slug.py::test_slugify_preserves_default_output": "passed",
+            f"tests/test_slug.py::{name}": "error",
+            "tests/test_slug.py::test_slugify_shortens_an_overlong_first_word": "failed",
+            "tests/test_slug.py::test_slugify_rejects_nonpositive_limits": "failed",
+        })
+        self.assertEqual(record["missed_defects"], [])
 
 
 class GoldenProjectionTests(unittest.TestCase):
