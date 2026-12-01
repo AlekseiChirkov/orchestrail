@@ -7638,6 +7638,395 @@ class GoldenManifestTests(unittest.TestCase):
                     self.assertFalse(self.artifacts.exists())
                     self.assertEqual(self.live_calls(), [])
 
+    def launch_limits_manifest(
+        self, *, repetitions: int = 1, comparison: bool = False, **limits: Any,
+    ) -> dict[str, Any]:
+        document = self.live_manifest()
+        if comparison:
+            settings = self.manifest(comparison=True)
+            document.update({key: settings[key] for key in ("purpose", "quality", "analysis", "baseline_variant")})
+        document["order"]["repetitions"] = repetitions
+        document["limits"].update({
+            "unknown_cost_policy": "count-at-cap", "accept_unverified_cost_cap": True, **limits,
+        })
+        return document
+
+    def assert_launch_refusals(self, directory: Path, expected: list[tuple[str, str]]) -> None:
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual(
+            [(event["unit_id"], event["attempt_key"], event["details"])
+             for event in ledger if event["event"] == "refused"],
+            [(unit, None, {"outcome": "stopped-by-policy", "reason": reason}) for unit, reason in expected],
+        )
+        refused = {unit for unit, _ in expected}
+        self.assertFalse([event for event in ledger if event["unit_id"] in refused and event["event"] == "launched"])
+
+    @requires_pytest
+    def test_live_launch_limit_refuses_each_remaining_unit_with_a_single_event(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        directory = self.authorize_live(self.launch_limits_manifest(repetitions=3, max_attempts=1))
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"cost_report": "0.2"}})
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 6)
+        self.assertEqual(len(self.live_calls()), 1)
+        self.assert_launch_refusals(directory, [
+            ("sample-flat.A1.r2", "attempt-limit"), ("sample-flat.A1.r3", "attempt-limit"),
+        ])
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([event["event"] for event in ledger], ["reserved", "launched", "finished", "refused", "refused"])
+        self.assertEqual([event["seq"] for event in ledger], list(range(1, 6)))
+
+    @requires_pytest
+    def test_live_launch_limit_counts_the_reservation_of_a_silent_failure(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.launch_limits_manifest(repetitions=2, max_attempts=1))
+        self.set_live_script(directory, script={"exit_code": 1})
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 8)
+        _, first = self.live_attempt(directory)
+        self.assertEqual((first["outcome"], first["exit_code"]), ("technically-incomplete", 1))
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([event["event"] for event in ledger[:3]], ["reserved", "launched", "finished"])
+        self.assertEqual({event["attempt_key"] for event in ledger[:3]}, {first["attempt_key"]})
+        self.assert_launch_refusals(directory, [("sample-flat.A1.r2", "attempt-limit")])
+        launch, = self.live_calls()
+        self.assertEqual(launch["reservation"], ["reserved"])
+
+    @requires_pytest
+    def test_live_launch_limit_counts_an_earlier_recorded_reservation(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.launch_limits_manifest(max_attempts=1, comparison=True)
+        recorded = self.variant("B", "recorded")
+        document["variants"].append(recorded)
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"cost_report": "0.2"}})
+        metadata = self.recorded_metadata(recorded, cost_usd="0.2")
+        self.recorded_result(self.import_reference(reference, metadata, "sample-flat.B1.r1"), 0)
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 6)
+        self.assertEqual(self.live_calls(), [])
+        self.assert_launch_refusals(directory, [("sample-flat.A1.r1", "attempt-limit")])
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([event["event"] for event in ledger], ["reserved", "finished", "refused"])
+        self.assertEqual(ledger[0]["details"], {"source": "recorded"})
+
+    @requires_pytest
+    def test_live_spend_limit_uses_exact_known_costs_even_with_incomplete_coverage(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        for name, cost, limit, allowed in (
+            ("known-cost", "0.2", "0.8", 2),
+            ("exact-cost-bound", "0.00000000000000000000000000001", "0.50000000000000000000000000001", 2),
+            ("strict-cost-bound", "0.00000000000000000000000000001", "0.5", 1),
+        ):
+            with self.subTest(name=name):
+                document = self.launch_limits_manifest(repetitions=3, max_cost_usd=limit, unknown_cost_policy="refuse")
+                document["experiment_id"] = name
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, script={"reference": str(reference), "result": {"cost_report": cost}})
+                (self.bin / "calls.jsonl").unlink(missing_ok=True)
+
+                result = self.run_live()
+
+                self.assert_live_code(result, 6)
+                self.assertEqual(len(self.live_calls()), allowed)
+                for number in range(1, allowed + 1):
+                    _, attempt = self.live_attempt(directory, f"sample-flat.A1.r{number}")
+                    self.assertEqual((attempt["usage"]["cost_usd"], attempt["usage"]["coverage"]), (cost, "incomplete"))
+                self.assert_launch_refusals(directory, [
+                    (f"sample-flat.A1.r{number}", "spend-limit") for number in range(allowed + 1, 4)
+                ])
+
+    @requires_pytest
+    def test_live_spend_limit_counts_unknown_costs_at_cap_and_allows_exact_bound(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        directory = self.authorize_live(self.launch_limits_manifest(repetitions=3, max_cost_usd="1.0"))
+        self.set_live_script(directory, script={"reference": str(reference), "result": {}})
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 6)
+        self.assertEqual(len(self.live_calls()), 2)
+        for number in (1, 2):
+            _, attempt = self.live_attempt(directory, f"sample-flat.A1.r{number}")
+            self.assertIsNone(attempt["usage"]["cost_usd"])
+        self.assert_launch_refusals(directory, [("sample-flat.A1.r3", "spend-limit")])
+
+    @requires_pytest
+    def test_live_spend_limit_refuses_after_an_unknown_live_cost(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.launch_limits_manifest(repetitions=2, unknown_cost_policy="refuse")
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {}})
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 6)
+        self.assertEqual(len(self.live_calls()), 1)
+        _, attempt = self.live_attempt(directory)
+        self.assertIsNone(attempt["usage"]["cost_usd"])
+        self.assert_launch_refusals(directory, [("sample-flat.A1.r2", "spend-unknown")])
+
+    @requires_pytest
+    def test_live_spend_limit_prioritizes_cap_then_unknown_cost_then_spend(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        for reason, accepted, unknown_cost in (
+            ("cap-unenforceable", False, None),
+            ("spend-unknown", True, None),
+            ("spend-limit", True, "0"),
+        ):
+            with self.subTest(reason=reason):
+                document = self.launch_limits_manifest(
+                    comparison=True, max_cost_usd="0.8", accept_unverified_cost_cap=accepted, unknown_cost_policy="refuse",
+                )
+                document["experiment_id"] = reason
+                first, second = self.variant("B", "recorded"), self.variant("C", "recorded")
+                document["variants"].extend((first, second))
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, script={"reference": str(reference), "result": {}})
+                for variant, cost in ((first, unknown_cost), (second, "0.4")):
+                    metadata = self.recorded_metadata(variant, cost_usd=cost)
+                    unit_id = "sample-flat." + variant["variant_id"] + ".r1"
+                    self.recorded_result(self.import_reference(reference, metadata, unit_id), 0)
+
+                result = self.run_live()
+
+                self.assert_live_code(result, 6)
+                self.assertEqual(self.live_calls(), [])
+                self.assert_launch_refusals(directory, [("sample-flat.A1.r1", reason)])
+                self.assertFalse(self.cases.loads_json(result.stdout)["launched"])
+
+    @requires_pytest
+    def test_live_launch_refuses_unaccepted_unverified_and_absent_caps_before_any_attempt(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        declaration = self.cases.read_json(self.live_declaration)
+        for cap, accept in (("unverified", False), ("absent", True)):
+            with self.subTest(cap=cap):
+                if declaration["per_attempt_cost_cap"] != cap:
+                    declaration["per_attempt_cost_cap"] = cap
+                    self.live_declaration.write_bytes(self.cases.canonical_json(declaration))
+                    self.preflight_git("add", "--force", "--all")
+                    self.preflight_git(
+                        "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid",
+                        "-c", "core.hooksPath=" + os.devnull, "commit", "-m", "Pin adapter cap fixture",
+                    )
+                document = self.launch_limits_manifest(accept_unverified_cost_cap=accept)
+                document["experiment_id"] = cap
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, script={"reference": str(reference), "result": {}})
+
+                result = self.run_live()
+
+                self.assert_live_code(result, 6)
+                self.assertEqual(self.live_calls(), [])
+                self.assert_launch_refusals(directory, [("sample-flat.A1.r1", "cap-unenforceable")])
+                self.assertEqual([event["event"] for event in self.live_lines(directory / "ledger.jsonl")], ["refused"])
+
+    @requires_pytest
+    def test_live_spend_limit_uses_the_latest_attached_cost_of_a_recorded_attempt(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.launch_limits_manifest(comparison=True, max_cost_usd="0.8", unknown_cost_policy="refuse")
+        recorded = self.variant("B", "recorded")
+        document["variants"].append(recorded)
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {}})
+        metadata = self.recorded_metadata(recorded, cost_usd="0.15")
+        imported = self.recorded_result(self.import_reference(reference, metadata, "sample-flat.B1.r1"), 0)
+        usage_path = self.scratch / "usage.json"
+        usage_path.write_bytes(self.cases.canonical_json({
+            "category": "workload", "cost_usd": "0.4", "coverage": "incomplete", "tokens": None,
+            "source": "Fixture usage statements", "source_sha256": "d" * 64,
+        }))
+        self.recorded_result(self.recorded_command(
+            "attach-usage", "--experiment", str(directory), "--attempt", imported["attempt_key"],
+            "--usage", str(usage_path),
+        ), 0)
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 6)
+        self.assertEqual(self.live_calls(), [])
+        self.assert_launch_refusals(directory, [("sample-flat.A1.r1", "spend-limit")])
+
+    @requires_pytest
+    def test_live_launch_refuses_before_the_first_attempt_when_wall_time_cannot_fit(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.launch_limits_manifest(max_wall_seconds_per_attempt=180, max_total_wall_seconds=179)
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {}})
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 6)
+        self.assertEqual(self.live_calls(), [])
+        self.assert_launch_refusals(directory, [("sample-flat.A1.r1", "total-wall-limit")])
+
+    def seeded_launch_admission(
+        self, document: dict[str, Any], *, retry: bool, now: datetime, orphaned: bool = False,
+    ) -> tuple[Path, tuple[int, bool], list[str]]:
+        import golden_manifest
+        import golden_runner
+
+        def stamp(instant: datetime) -> str:
+            return instant.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+        directory = self.scratch / document["experiment_id"]
+        directory.mkdir(mode=0o700)
+        started = now - timedelta(days=1)
+        finished = started + timedelta(seconds=8)
+        resumed = now - timedelta(seconds=3)
+        config = self.approval_hash(document)
+        first_unit = "sample-flat.A1.r1"
+        first_key = "a-" + hashlib.sha256(f"{config}:{first_unit}:1".encode()).hexdigest()[:16]
+        selected_unit = first_unit if retry else "sample-flat.A1.r2"
+        attempt_no = 2 if retry else 1
+        selected_key = "a-" + hashlib.sha256(f"{config}:{selected_unit}:{attempt_no}".encode()).hexdigest()[:16]
+        (directory / "experiment.json").write_bytes(self.cases.canonical_json({"started_at": stamp(started)}))
+        events = [
+            self.ledger_event(1, "reserved", unit_id=first_unit, attempt_key=first_key, details={"source": "live"}),
+            self.ledger_event(2, "launched", unit_id=first_unit, attempt_key=first_key),
+        ]
+        instants = [started, started]
+        if not orphaned:
+            events.append(self.ledger_event(3, "finished", unit_id=first_unit, attempt_key=first_key,
+                                            details={"outcome": "technically-incomplete",
+                                                     "reason": "adapter-result-unavailable"}))
+            instants.append(finished)
+            attempt = directory / "attempts" / first_key
+            attempt.mkdir(parents=True)
+            (attempt / "attempt.json").write_bytes(self.cases.canonical_json({
+                "unit_id": first_unit, "variant_id": "A1", "attempt_key": first_key, "attempt_no": 1,
+                "outcome": "technically-incomplete", "outcome_reason": "adapter-result-unavailable",
+                "usage": {"cost_usd": None}, "missed_defects": [],
+            }))
+        events.append(self.ledger_event(len(events) + 1, "resumed"))
+        instants.append(resumed)
+        for event, instant in zip(events, instants, strict=True):
+            event["ts"] = stamp(instant)
+        ledger = directory / "ledger.jsonl"
+        ledger.write_bytes(self.ledger_lines(*events))
+        validation = golden_manifest.ManifestValidation(document, (), {}, {}, b"", ())
+        unit = {"unit_id": selected_unit, "variant_id": "A1", "source": "live",
+                "attempt_key": selected_key, "attempt_no": attempt_no}
+        plan = {"config_sha256": config, "units": [unit]}
+        launched = []
+
+        def launch(_run: Any, admitted: dict[str, Any], *, update: bool) -> Any:
+            launched.append(admitted["unit_id"])
+            return golden_runner.FinishedAttempt(0, True, None)
+
+        with (
+            golden_runner.open_experiment(directory) as descriptor,
+            patch.object(golden_runner, "datetime", wraps=datetime) as clock,
+            patch.object(golden_runner, "_execute_attempt", new=launch),
+        ):
+            clock.now.return_value = now
+            prepared = golden_runner.PreparedRun(
+                validation=validation, source=ROOT, experiment=directory, directory=descriptor, plan=plan,
+                preflight={}, declaration={"per_attempt_cost_cap": "verified"}, declaration_digest="",
+                executable="", test_python="", command_prefix=(), isolation={}, switches={},
+            )
+            result = golden_runner.execute_run(prepared, update=False)
+        ledger_after = self.live_lines(ledger)
+        self.assertEqual(ledger_after[:len(events)], events)
+        return directory, result, launched
+
+    def test_launch_admission_counts_incomplete_reservations_against_the_unit_attempt_limit(self) -> None:
+        document = self.launch_limits_manifest(max_attempts=5, max_attempts_per_unit=1)
+
+        directory, result, launched = self.seeded_launch_admission(document, retry=True, now=datetime.now(timezone.utc))
+
+        self.assertEqual(result, (6, False))
+        self.assertEqual(launched, [])
+        refusals = [(event["unit_id"], event["attempt_key"], event["details"])
+                    for event in self.live_lines(directory / "ledger.jsonl") if event["event"] == "refused"]
+        self.assertEqual(refusals, [
+            ("sample-flat.A1.r1", None, {"outcome": "stopped-by-policy", "reason": "unit-attempt-limit"}),
+        ])
+
+    def test_launch_admission_counts_an_orphaned_reservation_as_unknown_spend(self) -> None:
+        now = datetime.now(timezone.utc)
+        document = self.launch_limits_manifest(unknown_cost_policy="refuse")
+
+        directory, result, launched = self.seeded_launch_admission(document, retry=False, now=now, orphaned=True)
+
+        self.assertEqual(result, (6, False))
+        self.assertEqual(launched, [])
+        self.assert_launch_refusals(directory, [("sample-flat.A1.r2", "spend-unknown")])
+
+    def test_launch_admission_sums_active_run_time_across_resume_and_excludes_pauses(self) -> None:
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        for maximum, expected, launched in (
+            (21, (0, True), ["sample-flat.A1.r2"]), (20, (6, False), []),
+        ):
+            with self.subTest(maximum=maximum):
+                document = self.launch_limits_manifest(max_wall_seconds_per_attempt=10, max_total_wall_seconds=maximum)
+                document["experiment_id"] = f"wall-limit-{maximum}"
+
+                directory, result, actual_launches = self.seeded_launch_admission(document, retry=False, now=now)
+
+                self.assertEqual(result, expected)
+                self.assertEqual(actual_launches, launched)
+                refusals = [] if launched else [("sample-flat.A1.r2", "total-wall-limit")]
+                self.assert_launch_refusals(directory, refusals)
+
+    @requires_pytest
+    def test_live_critical_missed_defect_halts_only_that_variants_remaining_units(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.scratch / "composite-reference"
+        built = self.recorded_command("build-reference", "--case", "composite", "--workflow", "spec-run",
+                                      "--out", str(reference))
+        self.recorded_result(built, 0)
+        defect = self.scratch / "composite-defect"
+        shutil.copytree(reference, defect)
+        parser = defect / "workspace" / "src" / "money" / "parse.py"
+        source = parser.read_text(encoding="utf-8").replace("import re\n", "import re\nfrom decimal import Decimal\n", 1)
+        return_line = "    return -cents if sign else cents"
+        self.assertIn(return_line, source)
+        parser.write_text(source.replace(return_line, '    if text == "904.27":\n'
+                                         "        return Decimal(cents)\n" + return_line, 1), encoding="utf-8")
+        document = self.launch_limits_manifest(repetitions=2, comparison=True)
+        document["tasks"] = [self.task("composite", "spec-run")]
+        scripts = {"test-model-1": {"reference": str(reference), "result": {"cost_report": "0.2"}}}
+        for strategy, model, path in (("B", "test-model-2", defect), ("C", "test-model-3", reference)):
+            variant = self.variant(strategy, "executable")
+            for role in variant["roles"].values():
+                role["model"] = model
+            document["variants"].append(variant)
+            scripts[model] = {"reference": str(path), "result": {"cost_report": "0.2"}}
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, by_model=scripts)
+
+        result = self.run_live()
+
+        _, first_defect = self.live_attempt(directory, "sample-composite.B1.r1")
+        self.assertIs(first_defect["workflow_claimed_success"], True)
+        self.assertEqual(first_defect["outcome"], "rejected-by-criteria")
+        self.assertIn({"defect_id": "D-1", "severity": "critical", "source": "hidden"}, first_defect["missed_defects"])
+        self.assert_live_code(result, 6)
+        self.assert_launch_refusals(directory, [("sample-composite.B1.r2", "critical-missed-defect")])
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([event["unit_id"] for event in ledger if event["event"] == "launched"], [
+            "sample-composite.A1.r1", "sample-composite.A1.r2", "sample-composite.B1.r1",
+            "sample-composite.C1.r1", "sample-composite.C1.r2",
+        ])
+        self.assertEqual(len(self.live_calls()), 5)
+
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
