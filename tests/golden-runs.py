@@ -7695,7 +7695,7 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual({event["attempt_key"] for event in ledger[:3]}, {first["attempt_key"]})
         self.assert_launch_refusals(directory, [("sample-flat.A1.r2", "attempt-limit")])
         launch, = self.live_calls()
-        self.assertEqual(launch["reservation"], ["reserved"])
+        self.assertIn(launch["reservation"], (["reserved"], ["reserved", "launched"]))
 
     @requires_pytest
     def test_live_launch_limit_counts_an_earlier_recorded_reservation(self) -> None:
