@@ -769,17 +769,19 @@ T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/190
 
 T-06b | Blinded evaluation queue | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Froze missing queue publication for live comparison, recorded import and orphan recovery.
+  last_action: Froze the supported Markdown and safe workspace alias redaction failures before repair.
   target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #190 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 268 methods and SHA-256 36d09a6e4251229855b0bff93dc8287d63fd079aac2acfb1c7a0a4441ce5f618.
          tdd: integration — real live and recorded CLI paths with disposable offline evidence and one recovered attempt.
          tdd: red digest — Publish blinded review input for every live comparison arm → test_live_comparison_publishes_blinded_review_copies_for_both_finished_attempts; preserve recorded source evidence while publishing a redacted queue → test_recorded_import_publishes_a_blinded_queue_without_changing_source_evidence; publish one recovered attempt queue → test_resume_publishes_recovered_workspace_in_the_blinded_queue_once.
          All three installed selectors failed independently only on missing blinded queue publication. Host Python skipped the three pytest-dependent scenarios and printed one expected provisioning diagnostic. The prior 268 method bytes are unchanged. RED log SHA-256 15d3a2858c9cc96d689e892c649a583258f60eb15cfe456ffec2e6372b42c9f4. Frozen 271-method suite SHA-256 dc3f6fa9a7e11ffba1b956a9c471ea860367400426ad2462a6d7c06599846b83.
+         Initial exact candidate 63f98e3 passed 271 installed tests, 159 applicable host tests with 112 skips and expected exit 3, and adjacent and guard checks. Independent queue publication reproduced model disclosure in valid short Markdown table rows and through safe aliases to the task plan and state. It also confirmed queue immutability across evaluation, an unchanged source snapshot and private publication before the finish event. Independent log SHA-256 99f07c42ea499c320e1ec8908c7afe7b5f12a101943d7621e46a685f8de7c284.
+         tdd: red digest — Recognize model tables without masking neighboring Markdown blocks → test_blinded_queue_redacts_short_model_rows_without_crossing_markdown_block_boundaries; redact safe aliases of the plan and state and the files they reference → test_blinded_queue_redacts_safe_plan_and_state_aliases_with_their_targets. Independent exact RED run reproduced twelve intended failing assertions or subtests. The 271 preceding methods are unchanged. RED SHA-256 9a7305e1243bea4eddc833d6aeaf609a8a267335452124ec5f0edc50ef489b0a. Frozen 273-method suite SHA-256 be4631e62baf57e301f12204e170f5ad564f6b9ebd80a09dbe608d1277eae546.
   branch: feat/golden-blinded-review-queue
   base_branch: feat/golden-evaluation-records
   base_commit: f045c217a7d874cdd18389680e394974cecf0eee
-  commits: 27a7c77cd7a70661a417dbad131d13db39cfbc9a test(golden-runs): cover blinded review queue publication
+  commits: 27a7c77cd7a70661a417dbad131d13db39cfbc9a test(golden-runs): cover blinded review queue publication, 63f98e3a5529ab7c92e4c52a056101d329927cba feat(golden-runs): publish blinded evaluation queue entries, a858b75966d22b880d2ffb880e9837a4d6181f8a test(golden-runs): cover model table boundaries and workspace aliases
 
 [composite] T-07 | Reports and promotion | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b, T-07c
