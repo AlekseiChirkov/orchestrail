@@ -8314,6 +8314,195 @@ class GoldenManifestTests(unittest.TestCase):
         )
 
 
+    def install_first_live_adapter(self, body: str) -> None:
+        executable = self.bin / "claude"
+        delegate = executable.with_name("normal-attempt")
+        executable.rename(delegate)
+        scaffold = dedent(f"""\
+            from pathlib import Path
+            import runpy
+            import sys
+
+            if sys.argv[1:] == ["--version"]:
+                runpy.run_path({str(delegate)!r}, run_name="__main__")
+            try:
+                Path({str(self.scratch / 'first-adapter-used')!r}).touch(exist_ok=False)
+            except FileExistsError:
+                runpy.run_path({str(delegate)!r}, run_name="__main__")
+        """)
+        shebang = f"#!/usr/bin/env -S {shlex.quote(sys.executable)} -IB\n"
+        executable.write_text(shebang + scaffold + dedent(body), encoding="utf-8")
+        executable.chmod(0o700)
+
+    def hooked_live_argv(self, body: str) -> list[str]:
+        scaffold = dedent("""\
+            from pathlib import Path
+            import runpy
+            import sys
+
+            sys.dont_write_bytecode = True
+            sys.argv = sys.argv[1:]
+            sys.path.insert(0, str(Path(sys.argv[0]).parent))
+            import golden_runner
+        """)
+        python, isolated, *arguments = self.live_argv()
+        command = scaffold + dedent(body) + '\nrunpy.run_path(sys.argv[0], run_name="__main__")\n'
+        return [python, isolated, "-c", command, *arguments]
+
+    @requires_pytest
+    def test_live_cancellation_at_capture_terminates_a_child_after_its_leader_exits_naturally(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.launch_limits_manifest(repetitions=2))
+        self.set_live_script(directory, script={"exit_code": 1})
+        alive, release = (self.scratch / name for name in ("remaining-child", "release-child"))
+        for path in (alive, release):
+            os.mkfifo(path, 0o600)
+        self.install_first_live_adapter(f"""\
+            import os
+            import select
+            import signal
+
+            read_end, write_end = os.pipe()
+            if os.fork():
+                os.close(write_end)
+                ready = select.select([read_end], [], [], 10)[0] and os.read(read_end, 1) == b"1"
+                sys.exit(0 if ready else 1)
+
+            os.close(read_end)
+            alive = os.open({str(alive)!r}, os.O_WRONLY)
+            release = os.open({str(release)!r}, os.O_RDONLY | os.O_NONBLOCK)
+
+            def record_term(signum, frame):
+                Path("child-signal.txt").write_text(signal.Signals(signum).name, encoding="utf-8")
+
+            signal.signal(signal.SIGTERM, record_term)
+            os.write(alive, b"C")
+            os.write(write_end, b"1")
+            os.close(write_end)
+            # Bound the child's lifetime even if a broken runner never signals it.
+            select.select([release], [], [], 25)
+            os._exit(0)
+        """)
+        argv = self.hooked_live_argv("""\
+            import signal
+
+            capture = golden_runner._capture_attempt
+
+            def cancel_at_capture(*args, **kwargs):
+                signal.raise_signal(signal.SIGTERM)
+                return capture(*args, **kwargs)
+
+            golden_runner._capture_attempt = cancel_at_capture
+        """)
+        child_ready = os.open(alive, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, child_ready)
+        control = os.open(release, os.O_RDWR | os.O_NONBLOCK)
+
+        with os.fdopen(control, "wb") as release_child, subprocess.Popen(
+            argv, cwd=self.scratch, env=self.environment,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as runner:
+            stopped = None
+            try:
+                stdout, stderr = runner.communicate(timeout=35)
+                self.assertTrue(select.select([child_ready], [], [], 5)[0], "The synthetic child never entered")
+                self.assertEqual(os.read(child_ready, 1), b"C")
+                stopped = bool(select.select([child_ready], [], [], 1)[0]) and os.read(child_ready, 1) == b""
+            finally:
+                release_child.close()
+                if runner.poll() is None:
+                    runner.kill()
+                runner.communicate(timeout=10)
+                if stopped is False:
+                    self.assertTrue(select.select([child_ready], [], [], 5)[0], "The synthetic child failed to exit")
+                    self.assertEqual(os.read(child_ready, 1), b"")
+
+        self.assert_live_code(subprocess.CompletedProcess(argv, runner.returncode, stdout, stderr), 7)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual((record["outcome"], record["exit_code"], record["steps"]["capture"]["status"]),
+                         ("cancelled", 0, "passed"))
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([(event["unit_id"], event["event"]) for event in ledger],
+                         [("sample-flat.A1.r1", event) for event in ("reserved", "launched", "finished")])
+        self.assertEqual(ledger[-1]["details"]["outcome"], "cancelled")
+        evidence = attempt / "capture" / "workspace" / "child-signal.txt"
+        self.assertEqual((stopped, evidence.is_file()), (True, True),
+                         "Cancellation must terminate the waiting child and capture its SIGTERM evidence")
+        self.assertEqual(evidence.read_text(encoding="utf-8"), "SIGTERM")
+
+    @requires_pytest
+    def test_live_attempt_observed_exited_after_the_wall_limit_is_timed_out(self) -> None:
+        self.live_checkout(with_reference=True)
+        wall_limit = 3
+        directory = self.authorize_live(self.launch_limits_manifest(repetitions=2, max_wall_seconds_per_attempt=wall_limit))
+        self.set_live_script(directory, script={"reference": str(self.live_reference()), "result": {}})
+        entered = self.scratch / "late-exit-pid"
+        release = self.scratch / "allow-late-exit"
+        os.mkfifo(release, 0o600)
+        self.install_first_live_adapter(f"""\
+            import os
+            import select
+
+            release = os.open({str(release)!r}, os.O_RDONLY | os.O_NONBLOCK)
+            entered = Path({str(entered)!r})
+            pending = entered.with_suffix(".pending")
+            pending.write_text(str(os.getpid()), encoding="utf-8")
+            pending.replace(entered)
+            allowed = select.select([release], [], [], 20)[0] and os.read(release, 1) == b"1"
+            sys.exit(0 if allowed else 1)
+        """)
+        argv = self.hooked_live_argv(f"""\
+            import os
+            import select
+            import time
+
+            append = golden_runner.append_ledger
+
+            def append_then_observe_late_exit(*args, **kwargs):
+                append(*args, **kwargs)
+                if kwargs["event"] != "launched" or kwargs["unit_id"] != "sample-flat.A1.r1":
+                    return
+                entered = Path({str(entered)!r})
+                release = os.open({str(release)!r}, os.O_RDWR | os.O_NONBLOCK)
+                with os.fdopen(release, "wb", buffering=0) as control:
+                    limit = time.monotonic() + 12
+                    while not entered.is_file() and time.monotonic() < limit:
+                        select.select([], [], [], 0.02)
+                    pid = int(entered.read_text(encoding="utf-8"))
+                    # This gate opens after the authorized wall interval, even if it began at launch.
+                    release_at = time.monotonic() + {wall_limit + 1}
+                    while (remaining := release_at - time.monotonic()) > 0:
+                        select.select([], [], [], remaining)
+                    control.write(b"1")
+                    limit = time.monotonic() + 8
+                    while time.monotonic() < limit:
+                        status = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                        if status is not None:
+                            assert (status.si_code, status.si_status) == (os.CLD_EXITED, 0), status
+                            return
+                        select.select([], [], [], 0.02)
+                    raise AssertionError("The synthetic adapter did not exit after its gate was opened")
+
+            golden_runner.append_ledger = append_then_observe_late_exit
+        """)
+
+        result = subprocess.run(argv, cwd=self.scratch, env=self.environment,
+                                capture_output=True, text=True, timeout=35, check=False)
+
+        _, next_attempt = self.live_attempt(directory, "sample-flat.A1.r2")
+        self.assertEqual(next_attempt["outcome"], "independently-accepted")
+        _, first = self.live_attempt(directory)
+        self.assertEqual(first["exit_code"], 0)
+        self.assertEqual((result.returncode, first["outcome"], first["outcome_reason"]),
+                         (6, "stopped-by-policy", "timeout"), result.stdout + result.stderr)
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([(event["unit_id"], event["event"]) for event in ledger], [
+            (f"sample-flat.A1.r{repetition}", event) for repetition in (1, 2)
+            for event in ("reserved", "launched", "finished")
+        ])
+        self.assertEqual(ledger[2]["details"], {"outcome": "stopped-by-policy", "reason": "timeout"})
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
