@@ -53,13 +53,15 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
 2. Confirm final evidence covers the changed surface after the last fix. If not, rerun
    `/validation-contract` and `/validation-review`; preserve issue decisions and resolution history. A new
    finding returns to its decision/fix cycle. Do not recreate completed fix directories.
-   Preserve a `## Final Verification` record with the date, independent verifier, actual
-   command/results, source revisions, changed-surface coverage and reuse/runtime limits.
-   No exact prose success phrase is required. Retain the underlying command receipts so
-   separately invoked Finalization can supply a dated successful verification attestation
-   bound to the final task-state SHA-256 and exact integration source tips. That receipt
-   uses the finalization helper's documented schema and needs no existing journal. Hash
-   the final persisted state after step 5; do not embed a self-referential hash in that state.
+   Record `## Final Verification` with one `verification-record: <single-line JSON object>`
+   field outside fences. It contains `observed_at` (ISO 8601 with time zone), `provenance`
+   (independent verifier), `coverage` (changed surface and runtime/reuse limits),
+   `source_tips` (repository name to full tested SHA, using `.` for one project repository)
+   and `commands` (array of actual `argv`, integer `exit_code`, `stdout` and `stderr`).
+   Verify committed sources after all product/fix commits and preserve earlier failed
+   attempts separately. Record the SHA actually tested even when a later documentation
+   commit publishes this receipt. Post-merge Finalization still needs its own dated
+   verification attestation bound to the persisted state hash and exact integration tips.
 
 2.5. **Mark spec as complete — prepare metadata only.** Read `spec_path:` and determine
    whether the entire spec is delivered, including all phases and required scope. Pending
@@ -209,7 +211,12 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    Append one completion entry to `.ai/memory/progress.md` with delivered changes,
    verification, and outstanding scope; deduplicate on a no-op rerun.
    Run `/compress-state --auto` on parent state; preserve every protected field. After
-   required writes succeed, set `validation: complete` as the final state transition.
+   required writes succeed, run the shared format check while Validation is in progress:
+   `python3 -B "$ORCHESTRAIL_HOME/scripts/finalization_evidence.py" "<task-directory>/state.md" --before-completion`.
+   Fix any reported path or field before setting `validation: complete` as the final state
+   transition. Run `bash "$ORCHESTRAIL_HOME/scripts/validate-task.sh" "<task-directory>" --phase validation`
+   before returning a successful Validation result. If the check fails, restore
+   `validation: in-progress` and retain the evidence so the recorded issue can be fixed.
    Report validation evidence, fix count, outstanding scope, spec reconciliation, and each
    ADR path/index update or the reason no ADR was needed.
    For `active_phase: N` with a later phase listed in `## Spec Phases`, display the next
