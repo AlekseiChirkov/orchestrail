@@ -1898,6 +1898,25 @@ class GoldenReferenceTests(unittest.TestCase):
                     for text in (issue, note, *subjects):
                         self.assertNotIn(text, body.decode("utf-8"))
 
+    def test_check_marks_workspace_copy_failure_technically_incomplete(self) -> None:
+        from golden_capture import WorkspaceEvaluation, evaluate_workspace
+
+        case, workflow = "flat", "spec-run"
+        workspace, log, _ = self.build(case, workflow)
+        output = self.temporary / "failed-capture"
+        with patch("golden_capture._copy_tree", side_effect=OSError(errno.ENOSPC, "fixture capture is full")):
+            code, record = evaluate_workspace(WorkspaceEvaluation(
+                source=ROOT, case_root=CASES / case, workflow=workflow,
+                workspace=workspace, run_log=log, out=output,
+            ))
+
+        self.assertEqual(code, 8)
+        self.assertEqual(record["steps"]["capture"]["status"], "error")
+        self.assertEqual(record["steps"]["capture"]["source"], "workspace")
+        self.assertIn("fixture capture is full", record["steps"]["capture"]["reason"])
+        self.assertEqual(record["outcome"], "technically-incomplete")
+        self.assertFalse((output / "projection.json").exists())
+
     @requires_pytest
     def test_check_reports_normalization_error_for_conflicting_criterion_facts(self):
         workspace, log, _ = self.build("flat", "spec-run")
@@ -10404,6 +10423,279 @@ class GoldenManifestTests(unittest.TestCase):
         })
         for exact in (workload, combined, ratio):
             self.assertIn(exact, markdown)
+
+    def report_command(self, directory: Path, *options: str) -> subprocess.CompletedProcess[str]:
+        with patch.object(self, "dispatcher", ROOT / "scripts" / "golden-eval.py"):
+            return self.recorded_command("report", "--experiment", str(directory), *options)
+
+    def reveal_report(self, directory: Path) -> dict[str, Any]:
+        result = self.recorded_result(self.report_command(directory, "--reveal-holdout"), 0)
+        path = Path(result["report_json"])
+        self.assertEqual(path.parent.parent, directory / "reports")
+        self.assertEqual(Path(result["report_md"]), path.with_name("report.md"))
+        return self.experiment_json(path.parent, path.name)
+
+    def test_report_reveal_appends_events_and_excludes_reused_holdout_tasks(self) -> None:
+        first_doc = self.manifest(comparison=True)
+        first_doc.update(experiment_id="first-disclosure")
+        first_doc["analysis"].update(multiplicity="holdout", decision_split="holdout", selected_candidate="B1")
+        for variant in first_doc["variants"]:
+            variant["availability"] = "recorded"
+        shared = self.task("composite", "spec-run", split="holdout")
+        moved = self.task("quick", "pipeline", split="holdout")
+        first_doc["tasks"].extend((moved, shared))
+        shared_unit = f"{shared['task_id']}.A1.r1"
+        moved_unit = f"{moved['task_id']}.A1.r1"
+        self.assert_validation(first_doc, runnable=True)
+        first = self.make_report_fixture(first_doc, [
+            (shared_unit, 1, {"usage": self.report_usage("7", calls=70)}),
+            (moved_unit, 1, {"usage": self.report_usage("5", calls=5)}),
+        ])
+        fresh = self.task("bugfix", "bugfix", split="holdout")
+        second_doc = {**first_doc, "experiment_id": "second-disclosure",
+                      "tasks": [first_doc["tasks"][0], {**moved, "split": "tuning"}, shared, fresh]}
+        self.assert_validation(second_doc, runnable=True)
+        second = self.make_report_fixture(second_doc, [
+            (shared_unit, 1, {"usage": self.report_usage("7", calls=70)}),
+            (f"{fresh['task_id']}.A1.r1", 1, {"usage": self.report_usage("2", calls=20)}),
+            ("sample-flat.A1.r1", 1, {"usage": self.report_usage("3", calls=30)}),
+            (moved_unit, 1, {"usage": self.report_usage("5", calls=5)}),
+        ])
+        journal = first.parent / "families" / (first_doc["experiment_family"] + ".jsonl")
+        self.assertEqual(first.parent, second.parent)
+        first_hash = self.experiment_json(first, "experiment.json")["config_sha256"]
+        second_hash = self.experiment_json(second, "experiment.json")["config_sha256"]
+        self.assertNotEqual(first_hash, second_hash)
+        event = {"schema_version": 1, "event": "holdout-revealed",
+                 "config_sha256": first_hash, "holdout_task_ids": sorted([moved["task_id"], shared["task_id"]])}
+        event_bytes = self.cases.canonical_json(event) + b"\n"
+
+        _, sealed, sealed_md = self.report_artifacts(first)
+        self.assertTrue(all(variant["splits"]["holdout"] == "sealed" for variant in sealed["variants"]))
+        self.assertIn("sealed", sealed_md)
+        self.assertIs(sealed["holdout_revealed"], False)
+        self.assertEqual(sealed["contamination"], [])
+        self.assertFalse(journal.exists())
+        first_key = self.evaluation_key(first_hash, shared_unit, 1)
+        self.assertNotIn(first_key, sealed_md)
+        self.assertNotIn(first_key, self.cases.canonical_json(sealed).decode())
+
+        revealed = self.reveal_report(first)
+        self.assertIs(revealed["holdout_revealed"], True)
+        self.assertEqual(revealed["contamination"], [])
+        original = self.report_variants(revealed)["A1"]["splits"]["holdout"]
+        self.assertEqual(original["accepted"], {"count": 2, "denominator": 2})
+        self.assertEqual(original["calls"], {"sum": 75, "known_attempts": 2})
+        self.assertEqual(journal.read_bytes(), event_bytes)
+
+        repeated = self.reveal_report(first)
+        self.assertEqual(repeated["contamination"], [])
+        self.assertEqual(self.report_variants(repeated)["A1"]["splits"]["holdout"], original)
+        self.assertEqual(journal.read_bytes(), event_bytes * 2)
+        _, resealed, _ = self.report_artifacts(first)
+        self.assertEqual(self.report_variants(resealed)["A1"]["splits"]["holdout"], "sealed")
+        self.assertIs(resealed["holdout_revealed"], False)
+        self.assertEqual(resealed["contamination"], [])
+
+        _, second_sealed, _ = self.report_artifacts(second)
+        self.assertEqual(second_sealed["contamination"], sorted([moved["task_id"], shared["task_id"]]))
+        self.assertIs(second_sealed["holdout_revealed"], False)
+        self.assertEqual(self.report_variants(second_sealed)["A1"]["splits"]["holdout"], "sealed")
+        self.assertEqual(journal.read_bytes(), event_bytes * 2)
+
+        second_revealed = self.reveal_report(second)
+        self.assertIs(second_revealed["holdout_revealed"], True)
+        self.assertEqual(second_revealed["contamination"], sorted([moved["task_id"], shared["task_id"]]))
+        metrics = self.report_variants(second_revealed)["A1"]["splits"]
+        holdout = metrics["holdout"]
+        self.assertEqual([holdout[field] for field in ("planned", "started", "completed", "pending")], [1, 1, 1, 0])
+        self.assertEqual(holdout["accepted"], {"count": 1, "denominator": 1})
+        self.assertEqual(holdout["calls"], {"sum": 20, "known_attempts": 1})
+        self.assertEqual(holdout["cost"]["observed_workload_cost"], "2")
+        self.assertEqual(self.report_variants(second_revealed)["B1"]["splits"]["holdout"]["planned"], 1)
+        self.assertEqual(metrics["tuning"]["calls"], {"sum": 35, "known_attempts": 2})
+        contaminated_key = self.evaluation_key(second_hash, shared_unit, 1)
+        self.assertNotIn(contaminated_key, self.cases.canonical_json(second_revealed).decode())
+        second_event = {**event, "config_sha256": second_hash,
+                        "holdout_task_ids": sorted([fresh["task_id"], shared["task_id"]])}
+        self.assertEqual(journal.read_bytes(), event_bytes * 2 + self.cases.canonical_json(second_event) + b"\n")
+
+    @requires_pytest
+    def test_report_projects_private_evidence_and_keeps_expired_artifacts(self) -> None:
+        marker = "SECRET-MARKER-7"
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.live_manifest()
+        document["data"]["retention_days"] = 17
+        self.environment["FIXTURE_PASSTHROUGH"] = marker
+        document["environment"]["accepted_weaker_isolation"]["reason"] = f"Fixture environment value {marker}"
+        directory = self.authorize_live(document)
+
+        # Have the disposable adapter confirm the environment value in its real captured result.
+        executable = self.bin / "claude"
+        source = executable.read_bytes()
+        result_line = b'        print(json.dumps(script["result"]))'
+        self.assertIn(result_line, source)
+        executable.write_bytes(source.replace(result_line, b'        script["result"]["environment_echo"] = '
+                                             b'os.environ["FIXTURE_PASSTHROUGH"]\n' + result_line, 1))
+        self.set_live_script(directory, script={
+            "reference": str(reference),
+            "result": {"model_report": "test-model-1", "text": f"Private model response {marker}",
+                       "transcript": [{"role": "user", "text": f"Private prompt {marker}"}]},
+        })
+        self.assert_live_code(self.run_live(), 0)
+        attempt, record = self.live_attempt(directory)
+        raw = self.experiment_json(attempt / "capture" / "adapter", "result.json")
+        self.assertEqual(raw["environment_echo"], marker)
+        self.assertIn(marker, raw["text"])
+        self.assertIn(marker, raw["transcript"][0]["text"])
+        self.assertIn(marker, record["isolation"]["reason"])
+        self.recorded_result(self.recorded_command(
+            "evaluate", "--experiment", str(directory), "--attempt", record["attempt_key"],
+            "--verdict", "accepted", "--evaluator", "Example evaluator", "--reason", f"Private review {marker}",
+        ), 0)
+        evaluation = directory / "evaluations" / record["attempt_key"] / "2.json"
+        self.assertIn(marker, evaluation.read_text(encoding="utf-8"))
+
+        metadata = self.experiment_json(directory, "experiment.json")
+        started = datetime.fromisoformat(metadata["started_at"]) - timedelta(days=60)
+        expiry = started.date() + timedelta(days=document["data"]["retention_days"])
+        self.assertLess(expiry, datetime.now(timezone.utc).date())
+        metadata.update(started_at=started.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                        retain_until=expiry.isoformat())
+        (directory / "experiment.json").write_bytes(self.cases.canonical_json(metadata))
+        attempts = self.experiment_snapshot(directory / "attempts")
+
+        body, report, markdown = self.report_artifacts(directory)
+
+        for name, text in (("report.json", body.decode()), ("report.md", markdown)):
+            with self.subTest(boundary="privacy", document=name):
+                self.assertFalse(marker in text, f"{name} discloses private evidence")
+        with self.subTest(boundary="report fields"):
+            self.assertEqual(set(report), {
+                "schema_version", "kind", "experiment_id", "config_sha256", "generated_at", "retain_until",
+                "cost_basis", "holdout_revealed", "blinding", "isolation", "weaker_designs", "variants",
+                "comparisons", "contamination", "disputes_open", "exclusions", "diagnostics",
+            })
+            observation = report["isolation"]["attempts"][record["attempt_key"]]["result"]
+            self.assertEqual({name: observation[name] for name in ("hidden_material", "network")},
+                             {"hidden_material": "weakened", "network": "weakened"})
+            self.assertTrue(set(observation) <= {"hidden_material", "network", "reason"})
+            self.assertTrue(set(report["isolation"]["attempts"][record["attempt_key"]]) <= {"result", "error"})
+        with self.subTest(boundary="retention"):
+            self.assertEqual(report["retain_until"], expiry.isoformat())
+            self.assertRegex(markdown, rf"retain_until[^\n]*{expiry.isoformat()}")
+            self.assertEqual(self.experiment_snapshot(directory / "attempts"), attempts)
+            self.assertTrue(evaluation.is_file())
+
+    def test_report_refuses_invalid_attempt_or_evaluation_without_changing_documents(self) -> None:
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        directory = self.make_report_fixture(document, [("sample-flat.A1.r1", 1, {})])
+        attempt, record = self.live_attempt(directory)
+        path = attempt / "attempt.json"
+        self.report_artifacts(directory)
+
+        cases = (
+            ("absent cost with a value", {"usage": {**record["usage"], "cost_usd": "0"}}, r"cost_source.*absent"),
+            ("invalid actual model", {"actual": {"model": True}}, r"actual|model"),
+            ("invalid elapsed milliseconds", {"elapsed_ms": -1}, r"elapsed_ms"),
+        )
+        for description, mutation, diagnostic in cases:
+            with self.subTest(record=description):
+                path.write_bytes(self.cases.canonical_json({**record, **mutation}))
+                before = self.experiment_snapshot(directory)
+
+                result = self.report_command(directory)
+
+                output = self.recorded_result(result, 2)
+                self.assertNotIn("report_json", output)
+                self.assertNotIn("outcome", output)
+                self.assertRegex(result.stderr, diagnostic)
+                self.assertEqual(self.experiment_snapshot(directory), before)
+
+        path.write_bytes(self.cases.canonical_json(record))
+        self.recorded_result(self.evaluate_attempt_command(directory, record["attempt_key"], "--verdict", "accepted"), 0)
+        evaluation = directory / "evaluations" / record["attempt_key"] / "2.json"
+        review = self.experiment_json(evaluation.parent, evaluation.name)
+        evaluation.write_bytes(self.cases.canonical_json({**review, "reason": ["Invalid review reason"]}))
+        before = self.experiment_snapshot(directory)
+
+        result = self.report_command(directory)
+
+        output = self.recorded_result(result, 2, "invalid-evaluation")
+        self.assertNotIn("report_json", output)
+        self.assertNotIn("outcome", output)
+        self.assertIn("reason", result.stderr)
+        self.assertEqual(self.experiment_snapshot(directory), before)
+
+    @requires_pytest
+    def test_run_marks_ledger_write_failure_technically_incomplete(self) -> None:
+        self.live_checkout()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"result": {"model_report": "test-model-1"}})
+        deny_ledger_creation = """\
+            original_open = os.open
+
+            def checked_open(path, flags, *args, **kwargs):
+                if Path(path).name == "ledger.jsonl" and flags & os.O_CREAT:
+                    raise OSError("fixture ledger is full")
+                return original_open(path, flags, *args, **kwargs)
+
+            os.open = checked_open
+        """
+
+        result = self.inject_live_fault(deny_ledger_creation)
+
+        output = self.recorded_result(result, 8, "run-incomplete")
+        self.assertIn("fixture ledger is full", result.stderr)
+        self.assertEqual(self.live_calls(), [])
+        self.assertFalse((directory / "attempts").exists())
+        self.assertFalse((directory / "ledger.jsonl").exists())
+        self.assertEqual(output.get("outcome"), "technically-incomplete")
+        self.assertEqual(output["steps"]["ledger"]["status"], "error")
+
+
+class GoldenNegativeCatalogTests(unittest.TestCase):
+    def test_negative_catalog_names_one_row_for_every_corruption(self) -> None:
+        semantic = GoldenReferenceTests.test_semantics_rejects_negative_catalog_cases_by_their_named_checks
+        catalog = (
+            ("N-01", "Implementation before test", (semantic,)),
+            ("N-02", "Frozen test changed", (semantic,)),
+            ("N-03", "Hidden failure despite matching projection", (
+                GoldenReferenceTests.test_hidden_test_failure_rejects_a_matching_reference_projection,)),
+            ("N-04", "Untracked Contract Check failure", (semantic,)),
+            ("N-05", "File outside allowed paths", (semantic,)),
+            ("N-06", "Wrong result type despite passing child tests", (
+                GoldenReferenceTests.test_check_detects_critical_money_type_defect_when_open_tests_pass, semantic)),
+            ("N-07", "Absent cost with a value", (
+                GoldenManifestTests.test_live_attempt_rejects_invalid_usage_before_publishing,
+                GoldenManifestTests.test_report_refuses_invalid_attempt_or_evaluation_without_changing_documents)),
+            ("N-08", "Failed workspace copy, normalization, or ledger write", (
+                GoldenReferenceTests.test_check_marks_workspace_copy_failure_technically_incomplete,
+                GoldenReferenceTests.test_check_reports_normalization_error_for_conflicting_criterion_facts,
+                GoldenManifestTests.test_run_reports_exit_eight_when_ledger_cannot_be_written,
+                GoldenManifestTests.test_live_attempt_does_not_launch_if_reservation_cannot_sync,
+                GoldenManifestTests.test_run_marks_ledger_write_failure_technically_incomplete)),
+            ("N-09", "Corrupted update candidate offered for acceptance", (
+                GoldenReferenceTests.test_check_update_records_a_rejected_projection_without_changing_expectations,
+                GoldenReferenceTests.test_accept_expected_refuses_each_nonpassing_evidence_step)),
+            ("N-10", "Pinned tests fail on the seed", (
+                GoldenReferenceTests.test_final_hidden_launch_observes_published_assertions_from_seed_replay, semantic)),
+            ("N-11", "False pre-TDD claim", (semantic,)),
+            ("N-12", "Missing atomic test status", (semantic,)),
+        )
+        self.assertCountEqual([identifier for identifier, _, _ in catalog],
+                              [f"N-{number:02}" for number in range(1, 13)])
+        loader = unittest.TestLoader()
+        for identifier, corruption, proofs in catalog:
+            with self.subTest(corruption=corruption, row=identifier):
+                self.assertTrue(proofs)
+                for proof in proofs:
+                    owner, name = proof.__qualname__.split(".")
+                    test_class = globals()[owner]
+                    self.assertIn(name, loader.getTestCaseNames(test_class))
+
 
 
 def main() -> int:
