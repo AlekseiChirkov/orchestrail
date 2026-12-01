@@ -845,7 +845,8 @@ T-07b | Holdout, contamination, privacy and retention | atomic-tests: green | at
   branch: feat/golden-report-safeguards
   base_branch: feat/golden-experiment-report
   base_commit: 2791f476c0f671482e505b16c17488c0ec63154a
-  commits: 28998acd0e1064fac2b2b62b7b5d4996ce01be95 test(golden-runs): cover private reports and holdout reveal, cd353ac22db15b897bbbdf7f46a7989e58e24366 feat(golden-runs): protect private reports and holdout evidence, 6ea751e8f01c40acaf15a9312a0220603b4d3cd3 test(golden-runs): cover conflicting report evidence and paths, 06960e57ad13b205f35a2ea3e7e8119625087a3c fix(golden-runs): reject inconsistent report evidence and protect journals
+  commits: 007c773355f7ee9e0176c282dde66d4b20af8623 docs(golden-runs): start report safeguard verification, 28998acd0e1064fac2b2b62b7b5d4996ce01be95 test(golden-runs): cover private reports and holdout reveal, f14d87adc379b6bb0a372902f88e67ea9ff14ecb docs(golden-runs): record failing safeguard tests, cd353ac22db15b897bbbdf7f46a7989e58e24366 feat(golden-runs): protect private reports and holdout evidence, 6ea751e8f01c40acaf15a9312a0220603b4d3cd3 test(golden-runs): cover conflicting report evidence and paths, 7d4b1918e1ac41e56d1083867abc5f2bd633c7cb docs(golden-runs): record report evidence corrections, 06960e57ad13b205f35a2ea3e7e8119625087a3c fix(golden-runs): reject inconsistent report evidence and protect journals, 8d298bcb60ad176fc74690bad34a6ac733ef743b docs(golden-runs): record report safeguard verification, 72f1debb4f1e506cc70ecf98e2258236594e8a23 docs(golden-runs): record independent safeguard review
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/193
 
 T-07c | Promotion verdict | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Compute promotion verdict
