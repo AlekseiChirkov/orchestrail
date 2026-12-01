@@ -150,6 +150,8 @@ Recorded imports use the shared approved plan and lock and count each reservatio
 
 The runner verifies the entire persisted plan before admitting an attempt, including units outside the current filter. Admission counts recorded and live reservations and compares known and capped unknown spend without rounding. The active wall bound uses the experiment start and sums completed live intervals across explicit resumes. A critical missed defect records a policy refusal for every untouched unit of its variant in the approved plan while other variants continue.
 
+The live adapter wait checks the monotonic deadline before accepting process completion. Cancellation and timeout signal the owned adapter group with TERM, then with KILL after the approved grace interval. The runner keeps the leader waitable through capture so group identity remains owned. Cancellation stops new reservations and keeps the finished record and capture. Timeout contributes a policy outcome and the scheduler applies its normal admission rules to subsequent units.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
