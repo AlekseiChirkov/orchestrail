@@ -11653,6 +11653,111 @@ class GoldenCalculatorTests(unittest.TestCase):
         self.assertEqual(first.stdout, second.stdout)
 
 
+class GoldenOperatingManualTests(unittest.TestCase):
+    MANUAL = ROOT / "docs" / "GOLDEN-RUNS.md"
+
+    def manual(self) -> str:
+        self.assertTrue(self.MANUAL.is_file(), "The golden-run operating manual is missing")
+        return self.MANUAL.read_text(encoding="utf-8")
+
+    def test_promotion_verdicts_and_operating_manual_are_delivered_together(self) -> None:
+        from io import StringIO
+
+        verdict_methods = (
+            "test_report_promotion_requires_strict_quality_and_cost_bounds",
+            "test_report_promotion_hard_stops_precede_sealing_and_missing_evidence",
+            "test_report_promotion_requires_sufficient_valid_paired_evidence",
+            "test_report_promotion_only_compares_selected_candidate_on_uncontaminated_holdout",
+        )
+        verdict_suite = unittest.TestSuite(GoldenManifestTests(name) for name in verdict_methods)
+        verdict_log = StringIO()
+        verdict_result = unittest.TextTestRunner(stream=verdict_log, buffer=True).run(verdict_suite)
+        self.assertEqual(verdict_result.testsRun, len(verdict_methods), verdict_log.getvalue())
+        self.assertEqual(verdict_result.skipped, [], verdict_log.getvalue())
+        self.assertTrue(verdict_result.wasSuccessful(), verdict_log.getvalue())
+
+        with self.subTest(document="operating manual"):
+            headings = re.findall(r"^#{2,6}[ \t]+(.+)$", self.manual(), re.MULTILINE)
+            required = {
+                "Purpose and outcome kinds",
+                "Offline suite and pytest provisioning",
+                "Case catalog",
+                "Writing and validating a manifest",
+                "Approval",
+                "Release regression runs",
+                "Comparison experiments and the promotion rule",
+                "Isolation limits and weaker designs",
+                "Cancellation and resume",
+                "Human evaluation and disputes",
+                "Reviewing candidates and accepting expectations",
+                "Reports and their limits",
+                "Calculator",
+                "Data retention and export",
+                "Rollback",
+            }
+            self.assertEqual(required - set(headings), set())
+
+        for index, row in (
+            ("docs/README.md", r"^\s*- .+\(GOLDEN-RUNS\.md\)"),
+            ("scripts/README.md", r"^\|\s*`golden-eval\.py`\s*\|.*\(\.\./docs/GOLDEN-RUNS\.md\)"),
+        ):
+            with self.subTest(index=index):
+                matches = [
+                    line for line in (ROOT / index).read_text(encoding="utf-8").splitlines()
+                    if self.MANUAL.name in line
+                ]
+                self.assertEqual(len(matches), 1, f"{index} must link the operating manual once")
+                self.assertRegex(matches[0], row)
+
+    def test_operating_manual_documents_pytest_provisioning_without_planning_ids(self) -> None:
+        from golden_cases import PYTEST_PROVISIONING
+
+        manual = self.manual()
+        self.assertIn(f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}", manual)
+        self.assertIn("python3 -I tests/golden-runs.py", manual)
+        for outcome in ("deterministic regression", "golden run", "strategy evaluation"):
+            with self.subTest(outcome=outcome):
+                self.assertIn(outcome, manual.lower())
+        self.assertNotRegex(
+            manual,
+            r"(?i)\.ai/|\b(?:T|REQ|AC|ADR)-\d+\b|"
+            r"\b(?:task|spec(?:ification)?)[ -]+\d+\b|\b\d{3}-[a-z]+(?:-[a-z]+)*\.md\b",
+        )
+
+    def test_operating_manual_examples_use_valid_command_syntax(self) -> None:
+        import runpy
+
+        manual = self.manual()
+        parse = runpy.run_path(str(ROOT / "scripts" / "golden-eval.py"))["_arguments"]
+        shell_blocks = re.findall(r"^```(?:sh|bash|shell)[ \t]*\n(.*?)^```[ \t]*$", manual, re.MULTILINE | re.DOTALL)
+        prefix = "python3 -I scripts/golden-eval.py "
+        examples = [
+            line.strip().removeprefix(prefix)
+            for block in shell_blocks
+            for line in block.replace("\\\n", " ").splitlines()
+            if line.strip().startswith(prefix)
+        ]
+        self.assertEqual(len(examples), manual.count(prefix), "Put full invocations in shell code blocks")
+        commands = set()
+        options = set()
+        for example in examples:
+            with self.subTest(example=example):
+                arguments = shlex.split(example)
+                try:
+                    parsed = parse(arguments)
+                except (ValueError, SystemExit) as error:
+                    self.fail(f"The command parser rejected {example!r}: {error}")
+                commands.add(parsed.command)
+                options.update(argument.partition("=")[0] for argument in arguments if argument.startswith("--"))
+
+        self.assertEqual(commands, {
+            "build-reference", "check", "accept-expected", "validate-manifest", "approve",
+            "run", "import-recorded", "attach-usage", "evaluate", "report", "calculate",
+        })
+        documented_options = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*", manual))
+        self.assertEqual(documented_options - options, set(), "Every named option needs a valid invocation example")
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
