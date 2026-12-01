@@ -7241,7 +7241,8 @@ class GoldenManifestTests(unittest.TestCase):
             "models_by_role": {name: variant["roles"][name]["model"] for name in self.ROLES},
             "effort_by_role": {name: variant["roles"][name]["effort"] for name in self.ROLES},
             "harness": "codex", "cost_usd": None, "calls": None, "tokens": None,
-            "started_at": started.isoformat(), "ended_at": (started + timedelta(seconds=2)).isoformat(),
+            "started_at": started.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "ended_at": (started + timedelta(seconds=2)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         }
         path.write_bytes(self.cases.canonical_json({**metadata, **overrides}))
         return path
