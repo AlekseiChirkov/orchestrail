@@ -891,11 +891,14 @@ T-08a | Scenario calculator | atomic-tests: green | atomic-execution: complete |
   commits: 5670f4cac5ac80474be7a90ee7ff933cc37ab88e docs(golden-runs): start scenario calculator verification, f61bd1f02b2c71887cdfb9e117c98424331ad8e7 test(golden-runs): cover exact scenario calculations, 68b3f4bb56d9036cafbf7d24cca421a6ab626d86 docs(golden-runs): record failing scenario calculator tests, d237f190a3ca570052bc1b72fd96bf1eca6b6f23 feat(golden-runs): calculate exact hypothetical strategy costs, 48c90d73f5a849935d228b078ac966ab77a366f5 docs(golden-runs): record scenario calculator verification, a06b8cb026270f061c82e1d3f30fc4aa3171ab84 docs(golden-runs): record independent calculator review
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/195
 
-T-08b | Safe manifest template and paid boundary | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Start safe manifest verification from the reviewed calculator
+T-08b | Safe manifest template and paid boundary | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Two safety tests failed only on the absent template; namespace behavior characterized
   target_files: tests/golden/manifest-template.json, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: Draft #195 is the reviewed predecessor. The model resolver found no eligible explicit override; the authorized session-default identity remains unknown. The incoming 311-method suite SHA-256 is c35164061378142765a7310907245ccfc8ef403402a64bfa904c1ee1a359a1f2. The fixture and offline namespace check will use synthetic local inputs only.
+         tdd: integration and smoke — real public CLI with bounded local fixtures, strict template shape and adapter invocation ledger.
+         tdd: red digest — Unapproved runs and offline operations leave the adapter ledger empty → test_unapproved_run_and_offline_commands_never_invoke_the_adapter; Shipped template leaves live settings unset → test_shipped_manifest_template_leaves_live_settings_unset
+         Both interpreters observed two assertions solely on the absent template. The other paid-boundary branches executed, including exact disabled/missing approval cases, offline check, successful report and calculation. The namespace integration case is a separate characterization of existing reference checks and host support. Managed default namespace probe skipped with unshare unavailable. Host lacked pytest and returned expected exit 3 after running applicable checks. Installed RED `b2e5c032d64ae7e4792429fc9347c53911fe9257e9e9b42bf43aae49aac49ab9`, host RED `7ce71343cab84c3d174beb90baed69992d7b2185b8d48b640f902977d9c6a5af`. Frozen 314-method suite `351a84966334b6ac494c5cdd2d76aeb87ed43d246d534b49da81e946aeca8562`; all 311 prior methods and previous source bytes preserved.
   branch: feat/golden-safe-manifest-template
   base_branch: feat/golden-scenario-calculator
   base_commit: 08f131244bea50f9b03ef4ea1cfc72d01c60267e
