@@ -186,8 +186,8 @@ T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-val
   branch: <branch name — orchestrated mode only>
   base_branch: <branch this one was cut from — orchestrated mode only>
   base_commit: <sha of the branch point — orchestrated mode only>
-  commits: <sha <type>: <summary>, ... — orchestrated mode only; the commit scope is a feature or module name, never a subtask identifier (see `contract-git-flow`)>
-  pr: <#N draft | #N ready | none — orchestrated mode only>
+  commits: <ordered, comma-separated full SHAs — orchestrated mode only>
+  pr: <canonical GitHub pull request URL or none — orchestrated mode only>
 ```
 
 The five git fields are written only when the task runs under `/spec-run` (see the

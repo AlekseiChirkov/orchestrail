@@ -26,6 +26,8 @@ This applies ONLY to generated code and project files; chat language is user-spe
 
 ## Project Context
 
+Use `.ai/roadmap.md` for planned project outcomes.
+
 # TODO: Fill in after running scripts/setup-new-project.sh
 # What this project does: <1-2 sentences>
 # Primary stack: <e.g. Python 3.12, FastAPI, PostgreSQL, GCP Cloud Run, Terraform>
