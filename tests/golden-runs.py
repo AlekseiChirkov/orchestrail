@@ -10432,6 +10432,340 @@ class GoldenManifestTests(unittest.TestCase):
         for exact in (workload, combined, ratio):
             self.assertIn(exact, markdown)
 
+    def promotion_manifest(self, name: str) -> dict[str, Any]:
+        document = self.manifest(comparison=True)
+        document["experiment_id"] = name
+        document["variants"][0]["availability"] = "recorded"
+        document["tasks"] = [self.task("flat", "pipeline"), self.task("composite", "spec-run")]
+        document["limits"]["max_attempts"] = 64
+        document["quality"]["delta"] = "0.1"
+        document["analysis"].update(seed=1, resamples=8, r_max="0.8")
+        return document
+
+    def promotion_attempt(
+        self, unit_id: str, cost: str | None, *, number: int = 1, **evidence: Any,
+    ) -> tuple[str, int, dict[str, Any]]:
+        return unit_id, number, {"usage": self.report_usage(cost), **evidence}
+
+    def promotion_candidate(self, report: dict[str, Any], candidate: str = "B1") -> dict[str, Any]:
+        self.assertIn("comparisons", report)
+        candidates = {item["candidate"]: item for item in report["comparisons"]}
+        self.assertIn(candidate, candidates, report["comparisons"])
+        return candidates[candidate]
+
+    def test_report_promotion_has_canonical_shape_and_preserves_the_comparison_manifest(self) -> None:
+        document = self.promotion_manifest("promotion-observed")
+        roles = document["variants"][1]["roles"]
+        validator = roles.pop("validator")
+        self.assert_invalid(document, "$.variants[1].roles.validator", "B1")
+        roles["validator"] = validator
+        roles["planner"] = validator
+        self.assert_invalid(document, "$.variants[1].roles.planner", "B1")
+        del roles["planner"]
+        self.assert_validation(document, runnable=True)
+
+        directory = self.make_report_fixture(document, [
+            self.promotion_attempt(f"{task['task_id']}.{variant}.r1", cost)
+            for task in document["tasks"]
+            for variant, cost in (("A1", "1"), ("B1", "0.2"))
+        ])
+        paths = [self.manifest_path, *(directory / name for name in (
+            "manifest.json", "approval.json", "experiment.json", "plan.json", "ledger.jsonl",
+        ))]
+        pinned = {path: path.read_bytes() for path in paths}
+        home = self.experiment_snapshot(self.home)
+
+        report_bytes, report, markdown = self.report_artifacts(directory)
+
+        self.assertEqual(report_bytes, self.cases.canonical_json(report))
+        self.assertEqual((report["kind"], report["experiment_id"]), ("observed", document["experiment_id"]))
+        self.assertEqual({path: path.read_bytes() for path in paths}, pinned)
+        self.assertEqual(self.experiment_snapshot(self.home), home)
+        for variant in self.experiment_json(directory, "manifest.json")["variants"]:
+            self.assertEqual(variant["adapter"], "claude")
+            self.assertEqual(variant["roles"], {
+                key: {"model": "claude-test-model", "effort": "high"} for key in self.ROLES
+            })
+        comparison = self.promotion_candidate(report)
+        self.assertEqual(len(report["comparisons"]), 1)
+        self.assertEqual(set(comparison), {
+            "candidate", "baseline", "decision_split", "quality_diff", "cost_ratio",
+            "confidence_adjusted", "hard_constraints", "verdict", "reasons",
+        })
+        self.assertEqual((comparison["candidate"], comparison["baseline"], comparison["decision_split"],
+                          comparison["verdict"], comparison["confidence_adjusted"]),
+                         ("B1", "A1", "tuning", "promote", "0.95"))
+        self.assertEqual(comparison["quality_diff"], dict.fromkeys(("estimate", "lower", "upper"), "0"))
+        self.assertEqual(comparison["cost_ratio"], dict.fromkeys(("estimate", "lower", "upper"), "0.2"))
+        self.assertTrue(comparison["hard_constraints"])
+        self.assertTrue(all(passed is True for passed in comparison["hard_constraints"].values()))
+        self.assertIsInstance(comparison["reasons"], list)
+        self.assertIn('"promote"', markdown)
+
+    def test_report_promotion_requires_strict_quality_and_cost_bounds(self) -> None:
+        cases = (
+            ("strictly-inside", "0.6", "0.6", "promote"),
+            ("equal-quality", "0.5", "0.6", "do-not-promote"),
+            ("equal-cost", "0.6", "0.5", "do-not-promote"),
+        )
+        rejection = {"outcome": "rejected-by-criteria", "assertions": {"SA-01": "failed"}}
+        for name, delta, maximum, verdict in cases:
+            with self.subTest(name=name):
+                document = self.promotion_manifest(name)
+                document["quality"]["delta"] = delta
+                document["analysis"]["r_max"] = maximum
+                document["order"]["repetitions"] = 2
+                attempts = []
+                for task in document["tasks"]:
+                    unit = task["task_id"]
+                    attempts.extend((
+                        self.promotion_attempt(f"{unit}.A1.r1", "1"),
+                        self.promotion_attempt(f"{unit}.A1.r2", "1"),
+                        self.promotion_attempt(f"{unit}.B1.r1", "0.25"),
+                        self.promotion_attempt(f"{unit}.B1.r2", "0.25", **rejection),
+                    ))
+
+                _, report, _ = self.report_artifacts(self.make_report_fixture(document, attempts))
+
+                comparison = self.promotion_candidate(report)
+                self.assertEqual(comparison["quality_diff"], dict.fromkeys(("estimate", "lower", "upper"), "-0.5"))
+                self.assertEqual(comparison["cost_ratio"], dict.fromkeys(("estimate", "lower", "upper"), "0.5"))
+                self.assertEqual(comparison["verdict"], verdict)
+
+    def test_report_promotion_hard_stops_precede_sealing_and_missing_evidence(self) -> None:
+        failures = {
+            "critical-defect": {
+                "hidden": {"HC-3": "failed"},
+                "missed_defects": [{"defect_id": "private-critical-defect", "severity": "critical", "source": "hidden"}],
+            },
+            "failed-test-first": {"assertions": {"SA-05": "failed"}},
+        }
+        for name, signals in failures.items():
+            with self.subTest(name=name):
+                document = self.promotion_manifest(name)
+                document["tasks"][1]["split"] = "holdout"
+                document["analysis"].update(multiplicity="holdout", decision_split="holdout", selected_candidate="B1")
+                document["limits"]["max_attempts_per_unit"] = 2
+                unit = "sample-composite.B1.r1"
+                directory = self.make_report_fixture(document, [
+                    self.promotion_attempt("sample-composite.A1.r1", "1"),
+                    self.promotion_attempt(unit, None, outcome="rejected-by-criteria", **signals),
+                    self.promotion_attempt(unit, "0.2", number=2),
+                ])
+                key = self.evaluation_key(self.approval_hash(document), unit, 1)
+
+                raw, report, markdown = self.report_artifacts(directory)
+
+                self.assertIs(report["holdout_revealed"], False)
+                self.assertNotIn(key.encode(), raw)
+                self.assertNotIn(key, markdown)
+                self.assertNotIn(b"private-critical-defect", raw)
+                self.assertNotIn("private-critical-defect", markdown)
+                comparison = self.promotion_candidate(report)
+                self.assertEqual(comparison["verdict"], "do-not-promote")
+                self.assertIsNone(comparison["quality_diff"])
+                self.assertIsNone(comparison["cost_ratio"])
+                self.assertIn(False, comparison["hard_constraints"].values())
+                self.assertTrue(comparison["reasons"])
+                self.assertTrue(all(isinstance(reason, str) for reason in comparison["reasons"]))
+
+    def test_report_promotion_requires_sufficient_valid_paired_evidence(self) -> None:
+        rejection = {"outcome": "rejected-by-criteria", "assertions": {"SA-01": "failed"}}
+        cancelled = {"outcome": "cancelled"}
+        cases = (
+            "sparse", "no-accepted-units", "undefined-resample", "no-completed-denominator",
+            "incomplete-cost", "unknown-actual-model", "open-dispute", "zero-baseline-cost",
+        )
+        for name in cases:
+            with self.subTest(name=name):
+                document = self.promotion_manifest(name)
+                document["order"]["repetitions"] = 2
+                if name == "sparse":
+                    document["tasks"] = document["tasks"][:1]
+                if name == "no-completed-denominator":
+                    document["analysis"]["denominator"] = "completed-with-censoring"
+                attempts = []
+                for task in document["tasks"]:
+                    task_id = task["task_id"]
+                    baseline_cost = "0" if name == "zero-baseline-cost" else "1"
+                    changes = {}
+                    if name == "no-accepted-units":
+                        changes = rejection
+                    elif task_id == "sample-composite" and name == "undefined-resample":
+                        changes = rejection
+                    elif task_id == "sample-composite" and name == "no-completed-denominator":
+                        changes = cancelled
+                    for repetition in (1, 2):
+                        attempts.append(self.promotion_attempt(f"{task_id}.A1.r{repetition}", baseline_cost))
+                        attempts.append(self.promotion_attempt(f"{task_id}.B1.r{repetition}", "0.2", **changes))
+                if name == "incomplete-cost":
+                    attempts[0][2]["usage"]["coverage"] = "incomplete"
+                elif name == "unknown-actual-model":
+                    attempts[0][2]["actual"] = {"model": None}
+                directory = self.make_report_fixture(document, attempts)
+                if name == "open-dispute":
+                    key = self.evaluation_key(self.approval_hash(document), "sample-flat.A1.r1", 1)
+                    self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "rejected"), 0)
+
+                _, report, _ = self.report_artifacts(directory)
+
+                if name == "open-dispute":
+                    self.assertEqual(report["disputes_open"], [key])
+                comparison = self.promotion_candidate(report)
+                self.assertEqual(comparison["verdict"], "insufficient-data")
+                self.assertTrue(comparison["reasons"])
+                if name in ("no-accepted-units", "undefined-resample", "incomplete-cost", "zero-baseline-cost"):
+                    self.assertIsNone(comparison["cost_ratio"])
+
+    def test_report_promotion_treats_missing_comparison_analysis_as_insufficient(self) -> None:
+        regression = self.manifest()
+        regression["variants"][0]["availability"] = "recorded"
+        _, regression_report, _ = self.report_artifacts(self.make_report_fixture(
+            regression, [self.promotion_attempt("sample-flat.A1.r1", "1")],
+        ))
+        self.assertEqual(regression_report["comparisons"], [])
+        self.assertIn("no-analysis", regression_report["diagnostics"])
+
+        archived = self.promotion_manifest("archived-comparison")
+        archived["analysis"] = None
+        self.assert_invalid(archived, "$.analysis")
+        directory = self.make_report_fixture(archived, [
+            self.promotion_attempt(f"{task['task_id']}.{variant}.r1", cost)
+            for task in archived["tasks"]
+            for variant, cost in (("A1", "1"), ("B1", "0.2"))
+        ])
+
+        _, report, _ = self.report_artifacts(directory)
+
+        comparison = self.promotion_candidate(report)
+        self.assertEqual(comparison["verdict"], "insufficient-data")
+        for field in ("decision_split", "quality_diff", "cost_ratio", "confidence_adjusted"):
+            self.assertIsNone(comparison[field])
+        self.assertIn("no-analysis", report["diagnostics"])
+
+    def test_report_promotion_uses_exact_seeded_bonferroni_order_statistics(self) -> None:
+        document = self.promotion_manifest("promotion-bootstrap")
+        document["tasks"] = [self.task("composite", "spec-run"), self.task("flat", "pipeline"),
+                             self.task("quick", "pipeline")]
+        document["variants"].append(self.variant("C", "recorded"))
+        document["order"]["repetitions"] = 3
+        document["quality"]["delta"] = "0.5"
+        document["analysis"].update(seed=0, resamples=23, confidence="0.6")
+        cluster_totals = (
+            ((1, "4"), (3, "1")),
+            ((3, "8"), (1, "1")),
+            ((2, "6"), (3, "2")),
+        )
+        attempts = []
+        rejection = {"outcome": "rejected-by-criteria", "assertions": {"SA-01": "failed"}}
+        for task, totals in zip(document["tasks"], cluster_totals, strict=True):
+            for variant, (accepted, cost) in zip(("A1", "B1"), totals, strict=True):
+                for repetition in (1, 2, 3):
+                    attempts.append(self.promotion_attempt(
+                        f"{task['task_id']}.{variant}.r{repetition}", cost if repetition == 1 else "0",
+                        **(rejection if repetition > accepted else {}),
+                    ))
+        directory = self.make_report_fixture(document, attempts)
+
+        _, first, _ = self.report_artifacts(directory)
+        _, second, _ = self.report_artifacts(directory)
+
+        self.assertEqual(first["comparisons"], second["comparisons"])
+        comparison = self.promotion_candidate(first)
+        self.assertEqual({item["candidate"] for item in first["comparisons"]}, {"B1", "C1"})
+        self.assertEqual(comparison["confidence_adjusted"], "0.8")
+        # Independent sorted draws give these exact bounds at indices floor(23/10) = 2
+        # and ceil(207/10) - 1 = 20. Without correction the indices would be 4 and 18.
+        self.assertEqual(comparison["quality_diff"], {"estimate": "1/9", "lower": "-1/3", "upper": "5/9"})
+        self.assertEqual(comparison["cost_ratio"], {"estimate": "4/21", "lower": "8/63", "upper": "16/55"})
+        self.assertEqual(comparison["verdict"], "promote")
+        unmeasured_candidate = self.promotion_candidate(first, "C1")
+        self.assertEqual(unmeasured_candidate["verdict"], "insufficient-data")
+        self.assertEqual(unmeasured_candidate["confidence_adjusted"], "0.8")
+
+    def test_report_promotion_only_compares_selected_candidate_on_uncontaminated_holdout(self) -> None:
+        first = self.promotion_manifest("promotion-first-disclosure")
+        shared = self.task("quick", "pipeline", split="holdout")
+        first["tasks"].append(shared)
+        self.reveal_report(self.make_report_fixture(first, []))
+
+        document = self.promotion_manifest("promotion-clean-holdout")
+        document["variants"].append(self.variant("C", "recorded"))
+        document["analysis"].update(multiplicity="holdout", decision_split="holdout",
+                                    selected_candidate="B1", confidence="0.9")
+        good_holdout = [self.task("composite", "spec-run", split="holdout"), self.task("bugfix", "bugfix", split="holdout")]
+        document["tasks"] = [document["tasks"][0], shared, *good_holdout]
+        directory = self.make_report_fixture(document, [
+            self.promotion_attempt("sample-flat.A1.r1", "1"),
+            self.promotion_attempt("sample-flat.B1.r1", "9"),
+            self.promotion_attempt("sample-quick.A1.r1", "1"),
+            self.promotion_attempt("sample-quick.B1.r1", None, actual={"model": None}),
+            *(self.promotion_attempt(f"{task['task_id']}.{variant}.r1", cost)
+              for task in good_holdout for variant, cost in (("A1", "1"), ("B1", "0.25"))),
+        ])
+
+        _, sealed, _ = self.report_artifacts(directory)
+        revealed = self.reveal_report(directory)
+
+        self.assertEqual(revealed["contamination"], [shared["task_id"]])
+        self.assertEqual([item["candidate"] for item in sealed["comparisons"]], ["B1"])
+        sealed_candidate = self.promotion_candidate(sealed)
+        self.assertEqual(sealed_candidate["verdict"], "insufficient-data")
+        self.assertIsNone(sealed_candidate["quality_diff"])
+        self.assertIsNone(sealed_candidate["cost_ratio"])
+        self.assertEqual([item["candidate"] for item in revealed["comparisons"]], ["B1"])
+        candidate = self.promotion_candidate(revealed)
+        self.assertEqual((candidate["decision_split"], candidate["confidence_adjusted"],
+                          candidate["verdict"]), ("holdout", "0.9", "promote"))
+        self.assertEqual(candidate["quality_diff"], dict.fromkeys(("estimate", "lower", "upper"), "0"))
+        self.assertEqual(candidate["cost_ratio"], dict.fromkeys(("estimate", "lower", "upper"), "0.25"))
+
+    def test_report_promotion_uses_pre_registered_denominators_and_all_started_costs(self) -> None:
+        denominators = (("planned", "-0.2"), ("completed-with-censoring", "0.6"))
+        for denominator, difference in denominators:
+            with self.subTest(denominator=denominator):
+                document = self.promotion_manifest(f"promotion-{denominator}")
+                document["limits"]["max_attempts_per_unit"] = 2
+                document["order"]["repetitions"] = 5
+                document["analysis"]["denominator"] = denominator
+                document["quality"]["delta"] = "0.3"
+                attempts = []
+                for task in document["tasks"]:
+                    unit = task["task_id"]
+                    attempts.extend(self.promotion_attempt(f"{unit}.A1.r{repetition}", "1") for repetition in (1, 2))
+                    attempts.extend(
+                        self.promotion_attempt(f"{unit}.A1.r{repetition}", "1", outcome="rejected-by-criteria",
+                                               assertions={"SA-01": "failed"})
+                        for repetition in (3, 4, 5)
+                    )
+                    attempts.extend((
+                        self.promotion_attempt(f"{unit}.B1.r1", "0.2", outcome="technically-incomplete",
+                                               outcome_reason="orphaned"),
+                        self.promotion_attempt(f"{unit}.B1.r1", "0.1", number=2),
+                        self.promotion_attempt(f"{unit}.B1.r2", "0.2", outcome="cancelled"),
+                        self.promotion_attempt(f"{unit}.B1.r3", "0.1", outcome="technically-incomplete",
+                                               outcome_reason="orphaned"),
+                        self.promotion_attempt(f"{unit}.B1.r4", None),
+                    ))
+                directory = self.make_report_fixture(document, attempts)
+                config = self.approval_hash(document)
+                for task in document["tasks"]:
+                    excluded = f"{task['task_id']}.B1.r4"
+                    self.attach_report_amount(directory, excluded, 1, "0.4", category="experimental_evaluation")
+                    key = self.evaluation_key(config, excluded, 1)
+                    self.recorded_result(self.evaluate_attempt_command(directory, key, "--exclude", "unusable-seed"), 0)
+
+                _, report, _ = self.report_artifacts(directory)
+
+                metrics = self.report_variants(report)["B1"]["splits"]["tuning"]
+                self.assertEqual(metrics["pending"], 2)
+                self.assertEqual(metrics["cost"]["observed_workload_cost"], "1.2")
+                self.assertEqual(metrics["cost"]["experimental_evaluation_cost"], "0.8")
+                candidate = self.promotion_candidate(report)
+                self.assertEqual(candidate["verdict"], "promote")
+                self.assertEqual(candidate["quality_diff"], dict.fromkeys(("estimate", "lower", "upper"), difference))
+                self.assertEqual(candidate["cost_ratio"], dict.fromkeys(("estimate", "lower", "upper"), "0.4"))
+
     def report_command(self, directory: Path, *options: str) -> subprocess.CompletedProcess[str]:
         with patch.object(self, "dispatcher", ROOT / "scripts" / "golden-eval.py"):
             return self.recorded_command("report", "--experiment", str(directory), *options)
