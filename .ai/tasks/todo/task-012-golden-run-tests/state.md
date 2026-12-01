@@ -640,7 +640,7 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   base_branch: feat/golden-variant-switches
   base_commit: 8787dc2e61ad95849fb1afe6e34e0f50d67564c6
   commits: 301191553e6f53cdfd3d5b58f55200e901c4c839 test(golden-runs): require a private comparison directory on matching attempts, 498c255520394466e0c973beb1ef850f23b316f5 fix(golden-runs): publish comparison directories for matching attempts
-  pr: none
+  pr: #185 draft
 
 [composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: not-started | integration-validation: not-started
   children: T-05a, T-05b, T-05c, T-05d
