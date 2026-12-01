@@ -669,11 +669,14 @@ T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-exe
   commits: 9ae0a71db29dcde6be03fb06f4ea3ef9c2e62c71 test(golden-runs): cover recorded imports and usage evidence, 1ce72d46c3f0b601ff447f4c2ee8d30793df1989 test(golden-runs): use canonical recorded timestamps, a42afb4827ac9e6cd48b9e91d5cb3f7efdc134fd feat(golden-runs): import recorded results and attach usage evidence, 79fa432f489de41abb179f1bb8a82033a4f477d0 test(golden-runs): cover grafted recorded seed history, 9e514994df583d4639b71691f0b43ebb5feed6d1 fix(golden-runs): reject grafted seed history during capture
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/186
 
-T-05b | Launch limits and variant halts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Enforce launch limits and halts
+T-05b | Launch limits and variant halts | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Started test-first integration for launch limits and variant halts.
   target_files: scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #186 is the reviewed predecessor. The model resolver found no eligible explicit override for the launch admission row. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 219 methods and SHA-256 895f554a13609d7506c6e5b946f9f4a99855a1e01e940eed597192de2620e5be.
+  branch: feat/golden-launch-limits
+  base_branch: feat/golden-recorded-import
+  base_commit: eae073c59da29863043d127dce2133f8a842caa2
 
 T-05c | Cancellation and attempt timeout | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Handle signals and timeouts
