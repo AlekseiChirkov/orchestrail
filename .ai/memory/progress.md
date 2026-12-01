@@ -335,3 +335,7 @@ Approved recorded imports share the durable mixed plan, preserve original eviden
 ## 2026-12-01 — Verified launch limits and variant halts
 
 Verified counted reservations, exact cost bounds and precedence, and active wall intervals. Critical missed defects immediately stop the affected variant throughout the approved plan, including filtered units. Existing runs and imports reject a missing or changed stored unit before additional events or adapter launches. All 235 offline tests and 739 contract checks passed, with two optional contract skips.
+
+## 2026-12-01 — Verified process group cancellation and attempt deadlines
+
+Disposable adapter groups demonstrated SIGINT and SIGTERM cancellation, TERM and KILL ordering, descendant termination after leader exit, capture retention, and timeout with subsequent scheduling. Exact tests covered a natural exit observed past the deadline and cancellation at the capture boundary. All 242 offline tests and 739 contract checks passed, with two optional contract skips.

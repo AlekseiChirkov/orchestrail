@@ -21,6 +21,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from threading import Lock
+from types import FrameType
 from typing import BinaryIO, cast
 from uuid import uuid4
 
@@ -54,6 +56,8 @@ CRITICAL_MISSED_DEFECT = "critical-missed-defect"
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 _TOKEN_COUNTS = ("input", "cached_input", "cache_write", "output")
 _USAGE_ATTACHMENT_FIELDS = {"category", "source", "source_sha256"}
+_NANOSECONDS_PER_SECOND = 1_000_000_000
+_ADAPTER_POLL_NS = 50_000_000
 
 
 class PreflightError(Exception):
@@ -758,6 +762,36 @@ def _prepare_switches(
     return prepared
 
 
+@dataclass
+class RunCancellation:
+    is_requested: bool = False
+    _capture_group: AdapterGroup | None = None
+
+    def request(self, _signum: int, _frame: FrameType | None) -> None:
+        self.is_requested = True
+        if (group := self._capture_group) is not None:
+            group.terminate()
+
+    @contextmanager
+    def track_capture_group(self, group: AdapterGroup) -> Iterator[None]:
+        self._capture_group = group
+        try:
+            if self.is_requested:
+                group.terminate()
+            yield
+        finally:
+            self._capture_group = None
+
+
+@contextmanager
+def _handle_run_signals(cancellation: RunCancellation) -> Iterator[None]:
+    with ExitStack() as restore:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous = signal.signal(signum, cancellation.request)
+            restore.callback(signal.signal, signum, previous)
+        yield
+
+
 @dataclass(frozen=True)
 class PreparedRun:
     validation: ManifestValidation
@@ -774,6 +808,7 @@ class PreparedRun:
     isolation: dict[str, AttemptIsolation]
     switches: dict[str, ApprovedSwitches]
     approved_plan: dict[str, JsonValue] | None = None
+    cancellation: RunCancellation = field(default_factory=RunCancellation)
 
 
 def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str | None) -> dict[str, JsonValue]:
@@ -880,6 +915,7 @@ class AdapterResult:
     cost: str | None
     calls: int | None
     problem: str | None
+    timed_out: bool = False
 
 
 def _private_directory(path: Path, *, exist_ok: bool = False) -> None:
@@ -1060,40 +1096,104 @@ def _check_isolation(
     return prefix, results
 
 
+def _signal_adapter_group(process: subprocess.Popen[bytes], signum: signal.Signals) -> None:
+    try:
+        # Confirm the leader can still be waited on before using its PID as a group ID.
+        _adapter_exit_code(process)
+        os.killpg(process.pid, signum)
+    except (ChildProcessError, ProcessLookupError):
+        pass
+
+
+class AdapterGroup:
+    def __init__(self, process: subprocess.Popen[bytes], grace_seconds: int) -> None:
+        self.process = process
+        self.grace_seconds = grace_seconds
+        self._termination_started = Lock()
+
+    def terminate(self) -> None:
+        # Claim termination once, including when another signal interrupts the grace period.
+        if not self._termination_started.acquire(blocking=False):
+            return
+        _signal_adapter_group(self.process, signal.SIGTERM)
+        deadline = time.monotonic_ns() + self.grace_seconds * _NANOSECONDS_PER_SECOND
+        while (remaining := deadline - time.monotonic_ns()) > 0:
+            time.sleep(min(remaining, _NANOSECONDS_PER_SECOND) / _NANOSECONDS_PER_SECOND)
+        _signal_adapter_group(self.process, signal.SIGKILL)
+
+
+def _adapter_exit_code(process: subprocess.Popen[bytes], *, block: bool = False) -> int | None:
+    # The waitable leader pins this process group ID throughout capture.
+    flags = os.WEXITED | os.WNOWAIT
+    if not block:
+        flags |= os.WNOHANG
+    status = os.waitid(os.P_PID, process.pid, flags)
+    if status is None:
+        return None
+    return status.si_status if status.si_code == os.CLD_EXITED else -status.si_status
+
+
+def _wait_for_adapter(
+    group: AdapterGroup, run: PreparedRun, deadline: int,
+) -> tuple[int, bool]:
+    while not run.cancellation.is_requested and (remaining := deadline - time.monotonic_ns()) > 0:
+        exit_code = _adapter_exit_code(group.process)
+        if exit_code is not None:
+            if not run.cancellation.is_requested and time.monotonic_ns() < deadline:
+                return exit_code, False
+            break
+        time.sleep(min(remaining, _ADAPTER_POLL_NS) / _NANOSECONDS_PER_SECOND)
+    timed_out = not run.cancellation.is_requested
+    group.terminate()
+    exit_code = _adapter_exit_code(group.process, block=True)
+    assert exit_code is not None
+    return exit_code, timed_out
+
+
+def _observe_adapter(
+    run: PreparedRun, unit: dict[str, JsonValue], group: AdapterGroup, deadline: int,
+) -> tuple[int, bool]:
+    try:
+        _attempt_event(cast(int, run.directory), unit, "launched", {"source": "live"})
+        return _wait_for_adapter(group, run, deadline)
+    except (OSError, ValueError):
+        _signal_adapter_group(group.process, signal.SIGKILL)
+        raise
+
+
+@contextmanager
 def _adapter_process(
     run: PreparedRun, unit: dict[str, JsonValue], attempt: AttemptWorkspace, evidence: Path,
-    switches: Mapping[str, str],
-) -> AdapterResult:
+    switches: Mapping[str, str], *, deadline: int,
+) -> Iterator[AdapterResult]:
     argv = cast(list[str], unit["argv"])
     environment = _launch_environment(run.declaration, attempt, switches)
     stdout_path = evidence / "stdout.txt"
     stderr_path = evidence / "stderr.txt"
-    with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
-        for stream in (stdout, stderr):
-            os.fchmod(stream.fileno(), 0o600)
-        try:
-            process = subprocess.Popen([*run.command_prefix, run.executable, *argv], cwd=attempt.workspace,
-                                       env=environment, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
-                                       start_new_session=True)
-        except (OSError, ValueError) as error:
-            print(f"cannot start the adapter: {error}", file=sys.stderr)
-            exit_code = None
-        else:
-            with process:
+    exit_code = None
+    with ExitStack() as lifecycle:
+        with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
+            for stream in (stdout, stderr):
+                os.fchmod(stream.fileno(), 0o600)
+            timed_out = time.monotonic_ns() >= deadline
+            if not timed_out and not run.cancellation.is_requested:
                 try:
-                    _attempt_event(cast(int, run.directory), unit, "launched", {"source": "live"})
-                except (OSError, ValueError):
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    raise
-                exit_code = process.wait()
-    invocation: dict[str, JsonValue] = {"argv": argv, "exit_code": exit_code, "env_names": sorted(environment)}
-    (evidence / "invocation.json").write_bytes(canonical_json(invocation))
-    result, encoded = _adapter_result(exit_code, stdout_path, run.declaration)
-    (evidence / "result.json").write_bytes(encoded if encoded is not None else canonical_json(None))
-    return result
+                    process = subprocess.Popen([*run.command_prefix, run.executable, *argv], cwd=attempt.workspace,
+                                               env=environment, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+                                               start_new_session=True)
+                except (OSError, ValueError) as error:
+                    print(f"cannot start the adapter: {error}", file=sys.stderr)
+                else:
+                    lifecycle.enter_context(process)
+                    limits = cast(dict[str, JsonValue], run.validation.document["limits"])
+                    group = AdapterGroup(process, cast(int, limits["termination_grace_seconds"]))
+                    exit_code, timed_out = _observe_adapter(run, unit, group, deadline)
+                    lifecycle.enter_context(run.cancellation.track_capture_group(group))
+        invocation: dict[str, JsonValue] = {"argv": argv, "exit_code": exit_code, "env_names": sorted(environment)}
+        (evidence / "invocation.json").write_bytes(canonical_json(invocation))
+        result, encoded = _adapter_result(exit_code, stdout_path, run.declaration)
+        (evidence / "result.json").write_bytes(encoded if encoded is not None else canonical_json(None))
+        yield replace(result, timed_out=timed_out)
 
 
 def _nonnegative_decimal(value: JsonValue) -> bool:
@@ -1168,7 +1268,13 @@ def _attempt_usage(result: AdapterResult) -> dict[str, JsonValue]:
     }
 
 
-def _attempt_outcome(record: dict[str, JsonValue], result: AdapterResult) -> tuple[str, JsonValue]:
+def _attempt_outcome(
+    record: dict[str, JsonValue], result: AdapterResult, *, cancelled: bool,
+) -> tuple[str, JsonValue]:
+    if cancelled:
+        return "cancelled", None
+    if result.timed_out:
+        return "stopped-by-policy", "timeout"
     requested = cast(dict[str, JsonValue], record["requested"])
     if result.model is not None and result.model != requested["model"]:
         return "stopped-by-policy", "model-mismatch"
@@ -1256,13 +1362,18 @@ def _attempt_code(record: dict[str, JsonValue]) -> int:
     return 0
 
 
-def _finish_attempt(output: Path, record: dict[str, JsonValue], result: AdapterResult, start: float) -> None:
+def _finish_attempt(
+    output: Path, record: dict[str, JsonValue], result: AdapterResult, start: int, *, cancelled: bool,
+) -> None:
     steps = cast(dict[str, JsonValue], record["steps"])
-    steps["launch"] = {"status": "passed" if result.problem is None else "error", "reason": result.problem}
-    outcome, reason = _attempt_outcome(record, result)
+    outcome, reason = _attempt_outcome(record, result, cancelled=cancelled)
+    if not cancelled and not result.timed_out:
+        steps["launch"] = {"status": "passed" if result.problem is None else "error", "reason": result.problem}
+    elif result.exit_code is not None:
+        steps["launch"] = {"status": "passed", "reason": None}
     record.update(outcome=outcome, outcome_reason=reason, actual={"model": result.model}, usage=_attempt_usage(result),
                   exit_code=result.exit_code, ended_at=_utc_timestamp(datetime.now(timezone.utc)),
-                  elapsed_ms=int((time.monotonic() - start) * 1000))
+                  elapsed_ms=(time.monotonic_ns() - start) // 1_000_000)
     try:
         write_attempt_record(output, record)
     except ValueError as error:
@@ -1301,7 +1412,9 @@ def _variant_halt_reason(record: dict[str, JsonValue]) -> str | None:
 def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bool) -> FinishedAttempt:
     assert run.directory is not None
     _attempt_event(run.directory, unit, "reserved", {"source": "live"})
-    started = time.monotonic()
+    started = time.monotonic_ns()
+    limits = cast(dict[str, JsonValue], run.validation.document["limits"])
+    deadline = started + cast(int, limits["max_wall_seconds_per_attempt"]) * _NANOSECONDS_PER_SECOND
     key = cast(str, unit["attempt_key"])
     prepared = run.isolation[key]
     switches = run.switches[cast(str, unit["variant_id"])]
@@ -1329,9 +1442,11 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
             result = AdapterResult(None, None, None, None, "workspace-setup-failed")
         else:
             record["seed_context"] = "verified"
-            result = _adapter_process(run, unit, attempt, output / "capture" / "adapter", switches.environment)
-            _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
-        _finish_attempt(output, record, result, started)
+            with _adapter_process(
+                run, unit, attempt, output / "capture" / "adapter", switches.environment, deadline=deadline,
+            ) as result:
+                _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
+        _finish_attempt(output, record, result, started, cancelled=run.cancellation.is_requested)
         _attempt_event(run.directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
     return FinishedAttempt(_attempt_code(record), result.exit_code is not None,
                            _variant_halt_reason(record), _known_cost(record["usage"]))
@@ -1492,21 +1607,31 @@ def _refuse_launch(directory: int, unit: dict[str, JsonValue], reason: str, hist
 
 
 def _refuse_excluded_critical_units(
-    directory: int, units: list[dict[str, JsonValue]], history: LaunchHistory,
+    run: PreparedRun, units: list[dict[str, JsonValue]], history: LaunchHistory,
 ) -> bool:
+    assert run.directory is not None
     refused = False
     for unit in units:
+        if run.cancellation.is_requested:
+            break
         unit_id, variant_id = cast(str, unit["unit_id"]), cast(str, unit["variant_id"])
         if (history.halted.get(variant_id) != CRITICAL_MISSED_DEFECT or history.unit_attempts[unit_id]
                 or unit_id in history.critical_refusals):
             continue
-        _refuse_launch(directory, unit, CRITICAL_MISSED_DEFECT, history)
+        _refuse_launch(run.directory, unit, CRITICAL_MISSED_DEFECT, history)
         refused = True
     return refused
 
 
 def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
     """Execute the locked plan in order and aggregate the outcomes of this invocation."""
+    cancellation = RunCancellation()
+    with _handle_run_signals(cancellation):
+        highest, launched = _execute_schedule(replace(run, cancellation=cancellation), update=update)
+    return max(highest, 7) if cancellation.is_requested else highest, launched
+
+
+def _execute_schedule(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
     assert run.directory is not None
     units = [unit for unit in cast(list[dict[str, JsonValue]], run.plan["units"]) if unit["source"] == "live"]
     if not units:
@@ -1519,9 +1644,11 @@ def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
     approved = run.approved_plan if run.approved_plan is not None else run.plan
     excluded = [unit for unit in cast(list[dict[str, JsonValue]], approved["units"])
                 if unit["source"] == "live" and unit["unit_id"] not in selected_ids]
-    highest = 6 if _refuse_excluded_critical_units(run.directory, excluded, history) else 0
+    highest = 6 if _refuse_excluded_critical_units(run, excluded, history) else 0
     launched = False
     for unit in units:
+        if run.cancellation.is_requested:
+            break
         key = cast(str, unit["attempt_key"])
         unit_id, variant_id = cast(str, unit["unit_id"]), cast(str, unit["variant_id"])
         if key in history.reservations or unit_id in history.critical_refusals:
@@ -1530,19 +1657,23 @@ def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
         reason = history.halted.get(variant_id) or limits.refusal(
             history, unit_id, elapsed, run.declaration["per_attempt_cost_cap"],
         )
+        if run.cancellation.is_requested:
+            break
         if reason is not None:
             _refuse_launch(run.directory, unit, reason, history)
             highest = max(highest, 6)
             continue
         finished = _execute_attempt(run, unit, update=update)
+        highest = max(highest, finished.code)
+        launched |= finished.launched
+        if run.cancellation.is_requested:
+            break
         history.reserve(key, unit_id, finished.cost)
         if finished.halt_reason is not None:
             history.halted[variant_id] = finished.halt_reason
             if (finished.halt_reason == CRITICAL_MISSED_DEFECT
-                    and _refuse_excluded_critical_units(run.directory, excluded, history)):
+                    and _refuse_excluded_critical_units(run, excluded, history)):
                 highest = max(highest, 6)
-        highest = max(highest, finished.code)
-        launched |= finished.launched
     return highest, launched
 
 
