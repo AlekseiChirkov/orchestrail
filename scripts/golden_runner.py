@@ -13,10 +13,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import BinaryIO, cast
 from uuid import uuid4
@@ -46,6 +49,8 @@ LEDGER_EVENTS = frozenset({
     "dispute-opened", "dispute-resolved", "exclusion-recorded", "usage-attached",
 })
 LEDGER_FIELDS = {"seq", "ts", "event", "unit_id", "attempt_key", "details"}
+ATTEMPT_KEY = re.compile(r"a-[0-9a-f]{16}")
+CRITICAL_MISSED_DEFECT = "critical-missed-defect"
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 _TOKEN_COUNTS = ("input", "cached_input", "cache_write", "output")
 _USAGE_ATTACHMENT_FIELDS = {"category", "source", "source_sha256"}
@@ -768,6 +773,7 @@ class PreparedRun:
     command_prefix: tuple[str, ...]
     isolation: dict[str, AttemptIsolation]
     switches: dict[str, ApprovedSwitches]
+    approved_plan: dict[str, JsonValue] | None = None
 
 
 def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str | None) -> dict[str, JsonValue]:
@@ -776,20 +782,14 @@ def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str
             (case is None or case == unit["case"]) and (workflow is None or workflow == unit["workflow"])]}
 
 
-def _verify_planned_launches(directory: int, plan: dict[str, JsonValue]) -> None:
-    units = [unit for unit in cast(list[dict[str, JsonValue]], plan["units"]) if unit["source"] == "live"]
-    if not units:
-        return
-    contents = _experiment_file(directory, "plan.json")
-    assert contents is not None  # The initialized experiment has already been checked.
-    stored = _read_experiment_object(contents, "plan.json")
-    stored_units = stored.get("units")
-    if stored.get("config_sha256") != plan["config_sha256"] or not isinstance(stored_units, list):
+def _verify_stored_plan(directory: int, plan: dict[str, JsonValue]) -> None:
+    stored = _read_experiment_object(_required_experiment_file(directory, "plan.json"), "plan.json")
+    try:
+        stored_bytes = canonical_json(stored)
+    except (UnicodeError, RecursionError) as error:
+        raise CaseInputError("invalid-experiment", f"the stored plan cannot be canonicalized: {error}") from error
+    if stored_bytes != canonical_json(plan):
         raise CaseInputError("invalid-experiment", "the stored plan does not match the approved configuration")
-    known = {unit["unit_id"]: unit for unit in stored_units
-             if isinstance(unit, dict) and isinstance(unit.get("unit_id"), str)}
-    if len(known) != len(stored_units) or any(known.get(unit["unit_id"]) != unit for unit in units):
-        raise CaseInputError("invalid-experiment", "a selected live unit is missing or changed in the stored plan")
 
 
 def _pinned_declaration_digest(declaration: dict[str, JsonValue], source: Path, revision: str) -> str:
@@ -838,7 +838,7 @@ def prepare_run(
         digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
         switches = _prepare_switches(manifest, validation, variants, artifact_root)
         if directory is not None and initialized:
-            _verify_planned_launches(directory, selected)
+            _verify_stored_plan(directory, plan)
         prefix: tuple[str, ...] = ()
         isolation: dict[str, AttemptIsolation] = {}
         if directory is not None:
@@ -849,7 +849,8 @@ def prepare_run(
             checked["isolation"] = {"hidden_material": "unprobed", "network": "unprobed"}
         dependencies, executable, test_python = _check_dependencies(declaration, os.environ)
         yield PreparedRun(validation, source, experiment.resolve(), directory, selected, {**checked, **dependencies},
-                          declaration, digest, executable, test_python, prefix, isolation, switches)
+                          declaration, digest, executable, test_python, prefix, isolation, switches,
+                          approved_plan=plan)
 
 
 @dataclass(frozen=True)
@@ -1282,7 +1283,19 @@ def _new_attempt_output(directory: int, experiment: Path, key: str) -> Path:
 class FinishedAttempt:
     code: int
     launched: bool
-    reason: JsonValue
+    halt_reason: str | None
+    cost: Fraction | None = None
+
+
+def _variant_halt_reason(record: dict[str, JsonValue]) -> str | None:
+    defects = record.get("missed_defects", [])
+    if not isinstance(defects, list) or any(not isinstance(defect, dict) for defect in defects):
+        raise CaseInputError("invalid-attempt", "an attempt must record missed defects as a list of objects")
+    if any(defect.get("severity") == "critical" for defect in cast(list[dict[str, JsonValue]], defects)):
+        return CRITICAL_MISSED_DEFECT
+    if record.get("outcome_reason") == "model-mismatch":
+        return "model-mismatch"
+    return None
 
 
 def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bool) -> FinishedAttempt:
@@ -1320,24 +1333,214 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
             _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
         _finish_attempt(output, record, result, started)
         _attempt_event(run.directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
-    return FinishedAttempt(_attempt_code(record), result.exit_code is not None, record["outcome_reason"])
+    return FinishedAttempt(_attempt_code(record), result.exit_code is not None,
+                           _variant_halt_reason(record), _known_cost(record["usage"]))
+
+
+@dataclass
+class LaunchHistory:
+    reservations: set[str] = field(default_factory=set)
+    unit_attempts: Counter[str] = field(default_factory=Counter)
+    known_spend: Fraction = Fraction()
+    unknown_costs: int = 0
+    halted: dict[str, str] = field(default_factory=dict)
+    critical_refusals: set[str] = field(default_factory=set)
+
+    def reserve(self, key: str, unit_id: str, cost: Fraction | None) -> None:
+        self.reservations.add(key)
+        self.unit_attempts[unit_id] += 1
+        if cost is None:
+            self.unknown_costs += 1
+        else:
+            self.known_spend += cost
+
+
+def _stored_attempt(directory: int, key: str, unit_id: str) -> dict[str, JsonValue] | None:
+    try:
+        with _open_attempt(directory, key) as attempt:
+            contents = _experiment_file(attempt, "attempt.json")
+    except CaseInputError as error:
+        if error.reason != "attempt-missing":
+            raise
+        return None
+    if contents is None:
+        return None
+    record = _read_experiment_object(contents, "attempt.json")
+    if record.get("attempt_key") != key or record.get("unit_id") != unit_id:
+        raise CaseInputError("invalid-attempt", f"attempt identity does not match its reservation: {key}")
+    return record
+
+
+def _known_cost(usage: JsonValue) -> Fraction | None:
+    value = usage.get("cost_usd") if isinstance(usage, dict) else None
+    if value is None:
+        return None
+    if not _nonnegative_decimal(value):
+        raise CaseInputError("invalid-attempt", "an attempt cost must be a nonnegative decimal string")
+    return Fraction(Decimal(cast(str, value)))
+
+
+def _launch_history(directory: int, events: list[dict[str, JsonValue]]) -> LaunchHistory:
+    history = LaunchHistory(critical_refusals={
+        cast(str, event["unit_id"]) for event in events if event["event"] == "refused"
+        and cast(dict[str, JsonValue], event["details"]).get("reason") == CRITICAL_MISSED_DEFECT
+    })
+    attachments = {event["attempt_key"]: event["details"] for event in events if event["event"] == "usage-attached"}
+    finished = {event["attempt_key"] for event in events if event["event"] == "finished"}
+    for event in events:
+        if event["event"] != "reserved":
+            continue
+        key, unit_id = event["attempt_key"], event["unit_id"]
+        if not isinstance(key, str) or not ATTEMPT_KEY.fullmatch(key) or not isinstance(unit_id, str):
+            raise CaseInputError("invalid-ledger", "a reservation must name a valid attempt key and unit")
+        if key in history.reservations:
+            raise CaseInputError("invalid-ledger", f"an attempt key was reserved more than once: {key}")
+        record = _stored_attempt(directory, key, unit_id)
+        cost = _known_cost(record.get("usage")) if record is not None else None
+        attached = _known_cost(attachments.get(key))
+        # The attachment receipt is synced before publication. An interrupted update
+        # can raise the bound immediately; a lower value takes effect once published.
+        if attached is not None and (cost is None or attached > cost):
+            cost = attached
+        history.reserve(key, unit_id, cost)
+        if record is not None and key in finished and (reason := _variant_halt_reason(record)) is not None:
+            variant_id = record.get("variant_id")
+            if not isinstance(variant_id, str):
+                raise CaseInputError("invalid-attempt", f"attempt does not identify its variant: {key}")
+            history.halted.setdefault(variant_id, reason)
+    return history
+
+
+def _run_timestamp(value: JsonValue) -> datetime:
+    if not isinstance(value, str) or not TIMESTAMP.fullmatch(value):
+        raise CaseInputError("invalid-experiment", "expected a UTC run timestamp with milliseconds")
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as error:
+        raise CaseInputError("invalid-experiment", "invalid UTC run timestamp") from error
+
+
+def _elapsed_microseconds(start: datetime, end: datetime) -> int:
+    return max(0, (end - start) // timedelta(microseconds=1))
+
+
+def _run_intervals(directory: int, events: list[dict[str, JsonValue]]) -> tuple[int, datetime]:
+    """Return the elapsed microseconds in prior runs and the current run's start."""
+    record = _read_experiment_object(_required_experiment_file(directory, "experiment.json"), "experiment.json")
+    started = last_activity = _run_timestamp(record.get("started_at"))
+    recorded = {event["attempt_key"] for event in events if event["event"] == "reserved"
+                and cast(dict[str, JsonValue], event["details"]).get("source") == "recorded"}
+    elapsed = 0
+    for event in events:
+        if event["event"] == "resumed":
+            # The last live event marks the prior interval's end. Import and usage
+            # events can arrive while no live run is active.
+            elapsed += _elapsed_microseconds(started, last_activity)
+            started = last_activity = _run_timestamp(event["ts"])
+        elif event["event"] in ("reserved", "launched", "finished", "refused") and event["attempt_key"] not in recorded:
+            last_activity = max(last_activity, _run_timestamp(event["ts"]))
+    return elapsed, started
+
+
+@dataclass(frozen=True)
+class LaunchLimits:
+    attempt_count: int
+    unit_attempt_count: int
+    available_microseconds: int
+    cost_cap: Fraction
+    maximum_cost: Fraction
+    unverified_cap_accepted: bool
+    unknown_costs_counted_at_cap: bool
+
+    @classmethod
+    def approved(cls, document: dict[str, JsonValue]) -> LaunchLimits:
+        limits = cast(dict[str, JsonValue], document["limits"])
+        attempt_seconds = cast(int, limits["max_wall_seconds_per_attempt"])
+        total_seconds = cast(int, limits["max_total_wall_seconds"])
+        return cls(
+            attempt_count=cast(int, limits["max_attempts"]),
+            unit_attempt_count=cast(int, limits["max_attempts_per_unit"]),
+            available_microseconds=(total_seconds - attempt_seconds) * 1_000_000,
+            cost_cap=Fraction(Decimal(cast(str, limits["max_cost_usd_per_attempt"]))),
+            maximum_cost=Fraction(Decimal(cast(str, limits["max_cost_usd"]))),
+            unverified_cap_accepted=limits["accept_unverified_cost_cap"] is True,
+            unknown_costs_counted_at_cap=limits["unknown_cost_policy"] == "count-at-cap",
+        )
+
+    def refusal(
+        self, history: LaunchHistory, unit_id: str, elapsed_microseconds: int, cap_enforcement: JsonValue,
+    ) -> str | None:
+        if len(history.reservations) >= self.attempt_count:
+            return "attempt-limit"
+        if history.unit_attempts[unit_id] >= self.unit_attempt_count:
+            return "unit-attempt-limit"
+        if elapsed_microseconds > self.available_microseconds:
+            return "total-wall-limit"
+        if cap_enforcement == "absent" or (cap_enforcement == "unverified" and not self.unverified_cap_accepted):
+            return "cap-unenforceable"
+        if history.unknown_costs and not self.unknown_costs_counted_at_cap:
+            return "spend-unknown"
+        if history.known_spend + (history.unknown_costs + 1) * self.cost_cap > self.maximum_cost:
+            return "spend-limit"
+        return None
+
+
+def _refuse_launch(directory: int, unit: dict[str, JsonValue], reason: str, history: LaunchHistory) -> None:
+    _attempt_event(directory, unit, "refused", {"outcome": "stopped-by-policy", "reason": reason})
+    if reason == CRITICAL_MISSED_DEFECT:
+        history.critical_refusals.add(cast(str, unit["unit_id"]))
+
+
+def _refuse_excluded_critical_units(
+    directory: int, units: list[dict[str, JsonValue]], history: LaunchHistory,
+) -> bool:
+    refused = False
+    for unit in units:
+        unit_id, variant_id = cast(str, unit["unit_id"]), cast(str, unit["variant_id"])
+        if (history.halted.get(variant_id) != CRITICAL_MISSED_DEFECT or history.unit_attempts[unit_id]
+                or unit_id in history.critical_refusals):
+            continue
+        _refuse_launch(directory, unit, CRITICAL_MISSED_DEFECT, history)
+        refused = True
+    return refused
 
 
 def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
     """Execute the locked plan in order and aggregate the outcomes of this invocation."""
     assert run.directory is not None
-    reservations = {event["attempt_key"] for event in read_ledger(run.directory) if event["event"] == "reserved"}
-    halted: set[JsonValue] = set()
-    highest, launched = 0, False
-    for unit in cast(list[dict[str, JsonValue]], run.plan["units"]):
-        if unit["source"] != "live" or unit["attempt_key"] in reservations:
+    units = [unit for unit in cast(list[dict[str, JsonValue]], run.plan["units"]) if unit["source"] == "live"]
+    if not units:
+        return 0, False
+    events = read_ledger(run.directory)
+    history = _launch_history(run.directory, events)
+    past_elapsed, started = _run_intervals(run.directory, events)
+    limits = LaunchLimits.approved(run.validation.document)
+    selected_ids = {unit["unit_id"] for unit in units}
+    approved = run.approved_plan if run.approved_plan is not None else run.plan
+    excluded = [unit for unit in cast(list[dict[str, JsonValue]], approved["units"])
+                if unit["source"] == "live" and unit["unit_id"] not in selected_ids]
+    highest = 6 if _refuse_excluded_critical_units(run.directory, excluded, history) else 0
+    launched = False
+    for unit in units:
+        key = cast(str, unit["attempt_key"])
+        unit_id, variant_id = cast(str, unit["unit_id"]), cast(str, unit["variant_id"])
+        if key in history.reservations or unit_id in history.critical_refusals:
             continue
-        if unit["variant_id"] in halted:
-            _attempt_event(run.directory, unit, "refused", {"outcome": "stopped-by-policy", "reason": "model-mismatch"})
+        elapsed = past_elapsed + _elapsed_microseconds(started, datetime.now(timezone.utc))
+        reason = history.halted.get(variant_id) or limits.refusal(
+            history, unit_id, elapsed, run.declaration["per_attempt_cost_cap"],
+        )
+        if reason is not None:
+            _refuse_launch(run.directory, unit, reason, history)
+            highest = max(highest, 6)
             continue
         finished = _execute_attempt(run, unit, update=update)
-        if finished.reason == "model-mismatch":
-            halted.add(unit["variant_id"])
+        history.reserve(key, unit_id, finished.cost)
+        if finished.halt_reason is not None:
+            history.halted[variant_id] = finished.halt_reason
+            if (finished.halt_reason == CRITICAL_MISSED_DEFECT
+                    and _refuse_excluded_critical_units(run.directory, excluded, history)):
+                highest = max(highest, 6)
         highest = max(highest, finished.code)
         launched |= finished.launched
     return highest, launched
@@ -1502,8 +1705,8 @@ def import_recorded(
     with open_experiment(experiment, create=True, source=source) as directory:
         if not _experiment_is_initialized(directory, authorization):
             _initialize_experiment(directory, authorization, plan)
-        elif _read_experiment_object(_required_experiment_file(directory, "plan.json"), "plan.json") != plan:
-            raise CaseInputError("invalid-experiment", "the stored plan does not match the approved configuration")
+        else:
+            _verify_stored_plan(directory, plan)
         attempt, refusal = _next_recorded_attempt(directory, unit, document)
         if attempt is None:
             return 6, {"schema_version": 1, "unit_id": request.unit_id, "reason": refusal}
@@ -1586,7 +1789,7 @@ def _attached_record(
 
 def attach_usage(experiment: Path, key: str, path: Path, *, source: Path = SOURCE) -> dict[str, JsonValue]:
     """Journal an attachment and publish its usage on the selected attempt."""
-    if not re.fullmatch(r"a-[0-9a-f]{16}", key):
+    if not ATTEMPT_KEY.fullmatch(key):
         raise CaseInputError("invalid-attempt-key", "--attempt must be an attempt key from the experiment plan")
     with open_experiment(experiment, source=source) as directory, _open_attempt(directory, key) as attempt:
         document = _stored_experiment_manifest(directory)

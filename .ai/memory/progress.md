@@ -331,3 +331,7 @@ All five approved catalog replays and both switched arms passed on disposable re
 ## 2026-12-01 — Verified recorded imports and usage evidence
 
 Approved recorded imports share the durable mixed plan, preserve original evidence, and reach the same comparison outcome as the offline check. Mismatched models, incomparable or grafted seed history, and unsupported parallel cases fail before reservation. Usage attachment preserves provenance and its retry recovers an interrupted publication. All 219 offline tests and 739 contract checks passed, with two optional contract skips.
+
+## 2026-12-01 — Verified launch limits and variant halts
+
+Verified counted reservations, exact cost bounds and precedence, and active wall intervals. Critical missed defects immediately stop the affected variant throughout the approved plan, including filtered units. Existing runs and imports reject a missing or changed stored unit before additional events or adapter launches. All 235 offline tests and 739 contract checks passed, with two optional contract skips.
