@@ -330,3 +330,7 @@ Verified counted reservations, exact cost bounds and precedence, and active wall
 ## 2026-12-01 — Verified process group cancellation and attempt deadlines
 
 Disposable adapter groups demonstrated SIGINT and SIGTERM cancellation, TERM and KILL ordering, descendant termination after leader exit, capture retention, and timeout with subsequent scheduling. Exact tests covered a natural exit observed past the deadline and cancellation at the capture boundary. All 242 offline tests and 739 contract checks passed, with two optional contract skips.
+
+## 2026-12-01 — Verified explicit resume and orphan recovery
+
+Resume checks the actual directory, approval, full plan, private workspace locations and current preflight. Recovery is idempotent, preserves original inputs and prior result evidence, and repairs an incomplete capture. Explicit retry honors prior outcomes and attempt limits. All 256 offline cases and 739 contract checks passed, with two optional contract skips. Combined runner validation is in progress.

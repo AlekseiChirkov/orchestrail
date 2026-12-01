@@ -642,7 +642,7 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   commits: 301191553e6f53cdfd3d5b58f55200e901c4c839 test(golden-runs): require a private comparison directory on matching attempts, 498c255520394466e0c973beb1ef850f23b316f5 fix(golden-runs): publish comparison directories for matching attempts
   pr: #185 draft
 
-[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: in-progress | integration-validation: not-started
+[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: in-progress | integration-validation: in-progress
   children: T-05a, T-05b, T-05c, T-05d
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
@@ -717,8 +717,8 @@ T-05c | Cancellation and attempt timeout | atomic-tests: green | atomic-executio
   commits: 491b0b6b0b0b116f861116b9693c445598749b78 test(golden-runs): cover process group cancellation and timeouts, bacc9fcd8fd254e9437feebbc95254d6b2a50880 feat(golden-runs): cancel adapter groups and enforce attempt timeouts, a072708a9c7810c522e3700f4b4ce4481c325394 test(golden-runs): cover capture cancellation and delayed deadline observation, c97c5369d7ca85b942a968830260680f0d3da081 fix(golden-runs): keep adapter group ownership through capture
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/188
 
-T-05d | Resume without automatic restart | atomic-tests: green | atomic-execution: complete | atomic-validation: in-progress
-  last_action: Exact resume and orphan recovery checks passed. Independent validation is open.
+T-05d | Resume without automatic restart | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent review passed resume authorization, orphan recovery and explicit retry checks.
   target_files: scripts/golden-eval.py, scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: Draft #188 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 242 methods and SHA-256 e7550265a7ef153a0e780fb92c808f41dcfeac054766b4cd288c9761124a690f.
@@ -732,6 +732,7 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
          Resume locks the existing named directory, compares exact approved inputs and the entire plan, checks the resume policy and records a resumed event before testing current pins. It recovers unfinished reservations once, repairs incomplete captures from owned private paths with the original inputs retained, and preserves prior model, usage and critical evidence. An explicit retry selects only incomplete units with new attempt numbers and normal admission. Earlier completed or policy-refused units retain their outcomes.
          On exact product 45fc8696473d92e3c5b882528608dcfa3531964f all 256 installed tests passed. System Python passed 149 applicable and skipped 107 with expected exit 3 and one provisioning diagnostic. The official validator passed 739 checks with two optional skips. Source guard, companions, inventory oracle, Bash syntax and instruction lint passed. ShellCheck was unavailable.
          Exact 27-file source seal verified before and after, SHA-256 c99a33a3be52e4387a399eb96b4002a102899094db3fab190d8630982d9b365d. The official contract output SHA-256 is b512dbbc3dc5779f13ebd66ec5aa9ebce9d2b1783946e205d1d2ef846047136d.
+         Independent exact test of repaired protected locations and partial capture passed. Proof SHA-256 edc2793a8a2137e8f2bfb69d2624fa3effb6a024a92e26d92617f0d48ccbc99c. Additional replay verified prior published usage and model halts, no unintended launch, invalid keys, preserved ledger prefix, incomplete final line, and idempotent resumed recovery. Replay SHA-256 beaa45adc18f4260d40d4fbe1d9b0a76c048f7bb27304a7e64209ee4ee845864. The batch step proposed no further changes.
   branch: feat/golden-run-resume
   base_branch: feat/golden-attempt-cancellation
   base_commit: d2b891e9e18a20d1bacdf2252e98cb0e1aa96798
