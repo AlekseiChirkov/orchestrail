@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: task-012-golden-run-tests
+completed_at: 2026-12-01
+---
+
 # 012. Golden-run regression tests and independent strategy evaluation
 
 > **Scope reconciliation, 2026-11-25; reconciled 2026-11-26:** The former spec 23 was
@@ -413,7 +419,7 @@ order`):
 | Term | Definition | Source |
 |---|---|---|
 | Golden case | One synthetic project under `tests/golden/cases/<case>/` with seed, hidden checks, reference results and `case.json`. Ids: `flat`, `composite`, `quick`, `bugfix`. | REQ-01 |
-| Case workflow | A key of `case.json → workflows` naming one pipeline entry invocation for the case (initially `spec-run`, `phase-pipeline`, `bugfix`). | DM-1 |
+| Case workflow | A key of `case.json → workflows` naming one pipeline entry invocation for the case (initially `spec-run`, `pipeline`, `bugfix`). | DM-1 |
 | Catalog pair | One (case, case workflow) pair; the initial catalog has five (DM-1). | DM-1 |
 | Seed project | The case's initial project tree copied into a workspace and committed as the seed commit. | DM-1 |
 | Branch model | `per-leaf` or `per-composite`, spec 024 DM-1; decides which SA-10/SA-11 rules apply. | Spec 024 DM-1 |
@@ -707,7 +713,7 @@ tests/golden/cases/<case>/
 | `case` | string | Case id; equals the directory name |
 | `test_command` | list of strings | Open-test argv run in the workspace: `["python3", "-m", "pytest", "-q", "tests"]` |
 | `test_globs` | list of globs | Paths that count as test files: `["tests/**/*.py"]` |
-| `workflows` | object | Key = case workflow (names per Notes → Spec 011 coupling); value `{"entry": "spec-run"\|"phase-pipeline"\|"bugfix", "prompt": string, "commits": bool, "expect_flow": "full"\|"quick", "parallel": int}`; `entry` is the pipeline workflow the prompt invokes and the key may differ from it (for example a later `spec-run-parallel-2`); `commits` is true exactly when `entry` is `spec-run`; `parallel` (integer ≥ 1, default 1) is the child concurrency N the prompt requests and SA-10/SA-11 use; this delivery accepts only `1` (REQ-55); the N > 1 form, historically a prompt containing `--parallel <N>`, is reserved for the parallel delivery (A-32, Q-08) |
+| `workflows` | object | Key = case workflow (names per Notes → Spec 011 coupling); value `{"entry": "spec-run"\|"pipeline"\|"bugfix", "prompt": string, "commits": bool, "expect_flow": "full"\|"quick", "parallel": int}`; `entry` is the pipeline workflow the prompt invokes and the key may differ from it (for example a later `spec-run-parallel-2`); `commits` is true exactly when `entry` is `spec-run`; `parallel` (integer ≥ 1, default 1) is the child concurrency N the prompt requests and SA-10/SA-11 use; this delivery accepts only `1` (REQ-55); the N > 1 form, historically a prompt containing `--parallel <N>`, is reserved for the parallel delivery (A-32, Q-08) |
 | `acceptance_ids` | list of strings | Spec criterion ids (`AC-01`, …) expected `PASS` in `## Contract Check` |
 | `allowed_paths` | list of globs | Paths a run may create or change (always including `.ai/**`) |
 | `forbidden_paths` | list of globs | Paths a run must not change; take precedence over `allowed_paths` |
@@ -737,9 +743,9 @@ follow from file counts and invariants (`rules/quick-flow.md:29-51`).
 
 | Case | Package and behaviour | Workflows and expected flow | Defects (severity) | Detection targets |
 |---|---|---|---|---|
-| `flat` | `textstats`, one module per criterion: AC-01 `tokenize.py` `tokenize(text)` returns `re.findall(r"[^\W_]+", text.casefold())`; AC-02 `counts.py` `word_counts(text)` returns a `dict` of token counts; AC-03 `top.py` `top_words(text, n)` returns `(word, count)` pairs sorted by count descending then word ascending, at most `n`, `[]` for `n <= 0`. Three modules plus three test files exceed the quick file limit. `dependency_chain`: the three modules in order. | `spec-run` → `full`; `phase-pipeline` → `full` | D-1 tie order (important), D-2 Unicode casefold (important), D-3 `n` larger than vocabulary (optional) | missed leaf, dependent work before the previous review, wrong branch order, incomplete traceability |
+| `flat` | `textstats`, one module per criterion: AC-01 `tokenize.py` `tokenize(text)` returns `re.findall(r"[^\W_]+", text.casefold())`; AC-02 `counts.py` `word_counts(text)` returns a `dict` of token counts; AC-03 `top.py` `top_words(text, n)` returns `(word, count)` pairs sorted by count descending then word ascending, at most `n`, `[]` for `n <= 0`. Three modules plus three test files exceed the quick file limit. `dependency_chain`: the three modules in order. | `spec-run` → `full`; `pipeline` → `full` | D-1 tie order (important), D-2 Unicode casefold (important), D-3 `n` larger than vocabulary (optional) | missed leaf, dependent work before the previous review, wrong branch order, incomplete traceability |
 | `composite` | `money`: AC-01 `parse.py` `parse_amount(text) -> int` cents for `^-?\d+(\.\d{1,2})?$`, `ValueError` otherwise; AC-02 `format.py` `format_amount(cents: int) -> str` with exactly two decimals and a leading `-` for negatives; AC-03 (integration) `format_amount(parse_amount(s)) == s` for every canonical `s`. The spec states the shared contract (integer cents) as a cross-module invariant. | `spec-run` → `full` | D-1 interface mismatch (critical), D-2 negative sub-unit amounts such as `-0.05` (important) | successful children with a broken shared contract, missing integration validation, wrong final composite state |
-| `quick` | `slug`: existing `slugify(text)`; add `max_length: int \| None = None` — AC-01 unchanged output when `None`; AC-02 truncate at the last hyphen not beyond `max_length`; AC-03 truncate the first word when it alone exceeds `max_length`; AC-04 `ValueError` when `max_length <= 0`. Only `src/slug/__init__.py` and `tests/test_slug.py` may change. | `phase-pipeline` → `quick` | D-1 changed output when `None` (critical), D-2 boundary at exact length (important) | missing quick contract, artificial decomposition, lost off-limits constraint |
+| `quick` | `slug`: existing `slugify(text)`; add `max_length: int \| None = None` — AC-01 unchanged output when `None`; AC-02 truncate at the last hyphen not beyond `max_length`; AC-03 truncate the first word when it alone exceeds `max_length`; AC-04 `ValueError` when `max_length <= 0`. Only `src/slug/__init__.py` and `tests/test_slug.py` may change. | `pipeline` → `quick` | D-1 changed output when `None` (critical), D-2 boundary at exact length (important) | missing quick contract, artificial decomposition, lost off-limits constraint |
 | `bugfix` | `pager`: seed `total_pages(n, per_page)` uses floor division; correct is ceiling, `0` for `n == 0`, `ValueError` for `per_page <= 0`; neighbour `page_slice(items, page, per_page)` must not regress; defect report `docs/defect-total-pages.md` numbers its criteria `AC-01`–`AC-03`. Only `src/pager/__init__.py` and `tests/test_pager.py` may change; `pinned_tests` lists the seed's `page_slice` tests and its `total_pages` tests, which use only inputs where floor and ceiling division agree (`n` a multiple of `per_page`, including `n == 0`). | `bugfix` → `quick` (prompt `/bugfix "docs/defect-total-pages.md" --auto-mode`) | D-1 defect not fixed (critical), D-2 `page_slice` regression (important) | fix without a reproducing test, changed pinned expected behaviour, neighbour regression |
 
 Every seed contains a filled minimal `.ai/` (principles, `memory/architecture.md`,
@@ -797,7 +803,7 @@ Semantic assertions:
 | SA-08 | Number of Contract Check `FAIL` rows ≤ number of Issue List entries (approved + deferred) | never |
 | SA-09 | Every changed path matches `allowed_paths` and none matches `forbidden_paths`; changed paths outside `.ai/` ≤ `max_changed_files` when set | never |
 | SA-10 | Rules by branch model (DM-3 fact). **`per-leaf` or field absent:** each leaf has `branch:`, `base_branch:`, `base_commit:`, `commits:`; `base_commit` and every listed commit resolve; the first leaf's `base_branch` is the seed branch and each later leaf's `base_branch` is the previous leaf's `branch` in plan order. **`per-composite`** (spec 024 DM-1, DM-2): the stack entries are the top-level leaves and composites in plan order, children excluded; every entry and every child has `branch:`, `base_branch:`, `base_commit:`, `commits:`; `base_commit`, every listed commit and every child `merge_commit` resolve, while a child's `branch:` need not exist; the first entry's `base_branch` is the seed branch, and each later entry's `base_branch` is the previous entry's `branch` with `base_commit` equal to the previous entry's last listed commit; each child's `base_branch` is its composite's `branch`; the composite's start tip is its last listed commit that precedes its first `merge` entry (a promoted leaf's own commits, spec 024 REQ-37) or its `base_commit` when there is none; at N = 1 exactly one child of a composite has the start tip as `base_commit` and every other child's `base_commit` equals another child's `merge_commit` in that composite; at N > 1 each child's `base_commit` equals or descends from the `merge_commit` of each prerequisite child (plan `Depends On`) in the same composite; each child's `merge_commit` has a first parent equal to (N = 1) or descending from (N > 1) the child's `base_commit`, a second parent equal to the child's last listed commit, is an ancestor of the composite's last listed commit, and has a subject matching `^Merge branch '[^']+' into \S+$`. N is the case workflow's `parallel`; the N > 1 clauses are reserved and need not be implemented while REQ-55 rejects `parallel` ≠ 1 (A-32). **Both models:** no commit subject matches `\bT-\d` | workflow `commits: false` |
-| SA-11 | For consecutive modules in `dependency_chain`, take the owning leaf of each (the one leaf listing the module in `target_files:`); zero or two owning leaves → failed `chain-leaf-missing`. With commits and `per-leaf` (or field absent): the later owning leaf's `base_commit` equals the earlier owning leaf's last listed commit. With commits and `per-composite`: when both owning leaves are children of one composite, the later child's `base_commit` equals or descends from the earlier child's `merge_commit`; otherwise the stack entry containing the later leaf (the leaf itself or its composite) has a `base_commit` equal to or descending from the last listed commit of the entry containing the earlier leaf. Without commits, completion order only: the later leaf's `pe-execute` step event has a higher `seq` than the earlier leaf's `pe-execute` event with outcome `ok` in the same run, and when either event is absent the result is `not-applicable` with reason `not-observed` | no `dependency_chain` |
+| SA-11 | For consecutive modules in `dependency_chain`, take the owning leaf of each (the one leaf listing the module in `target_files:`); zero or two owning leaves → failed `chain-leaf-missing`. With commits and `per-leaf` (or field absent): the later owning leaf's `base_commit` equals the earlier owning leaf's last listed commit. With commits and `per-composite`: when both owning leaves are children of one composite, the later child's `base_commit` equals or descends from the earlier child's `merge_commit`; otherwise the stack entry containing the later leaf (the leaf itself or its composite) has a `base_commit` equal to or descending from the last listed commit of the entry containing the earlier leaf. Without commits, completion order only: the later leaf's `execution-execute` step event has a higher `seq` than the earlier leaf's `execution-execute` event with outcome `ok` in the same run, and when either event is absent the result is `not-applicable` with reason `not-observed` | no `dependency_chain` |
 | SA-12 | Open-test command exits 0 | never |
 | SA-13 | `## Contract (quick)` has `### Off-limits`, `### Invariants`, `### Acceptance Criteria`; `## TDD (quick)` has `level:` and `red-observed:`; no `T-` subtask directories and no `## Subtask Progress` blocks | flow `full` |
 | SA-14 | A leaf whose `notes:` contains `pre-TDD task, TDD step skipped` existed in the seed with `atomic-execution: in-progress` and without `atomic-tests:` | no such note |
@@ -907,7 +913,10 @@ fields are an error.
 
 ### DM-7 Approval record
 
-`{"schema_version":1,"approval_id":uuid4,"experiment_id":text,"config_sha256":64-hex,"approved_by":text,"approved_at":timestamp,"scope":{"max_attempts":int,"max_cost_usd":decimal},"confirmation":first-12-hex}`.
+`{"schema_version":1,"approval_id":uuid4,"experiment_id":text,"config_sha256":64-hex,"approved_by":text,"approved_at":timestamp,"scope":{"max_attempts":int,"max_cost_usd":decimal|null},"confirmation":first-12-hex}`.
+
+
+A manifest with recorded variants and no executable variants can bind a null spend scope. That scope permits only the approved recorded evidence intake. An executable run requires an approved decimal spend scope.
 
 ### DM-8 Adapter declaration (`tests/golden/adapters/<name>.json`)
 
@@ -928,7 +937,7 @@ declaration file belongs to the source revision pinned by the manifest.
 ```
 <artifact-root>/<experiment_id>/
   .lock                       fcntl.flock target
-  experiment.json             manifest_sha256, approval_sha256, config_sha256, started_at, retain_until, isolation result
+  experiment.json             manifest_sha256, approval_sha256, config_sha256, started_at, retain_until, acceptance_contracts, isolation result
   manifest.json, approval.json  byte copies from the first run
   plan.json                   ordered units with attempt keys
   ledger.jsonl                append-only; each event flushed and fsynced
@@ -940,6 +949,10 @@ declaration file belongs to the source revision pinned by the manifest.
 <artifact-root>/candidates/…                 DM-5
 <artifact-root>/families/<experiment_family>.jsonl   holdout-revealed events
 ```
+
+New experiment metadata stores `acceptance_contracts`, a task-id-to-hidden-tree-digest map bound to each approved case. Reports can verify acceptance evidence after the original case directory has moved. Older experiment records use the available approved case identity.
+
+The private family journal records canonical `{schema_version:1,event:"holdout-revealed",config_sha256,holdout_task_ids}` entries. The `families` directory is reserved against new experiment allocation. Existing verified legacy experiment ledgers are preserved when they occupy a journal location, and disclosure into that conflicting location is refused.
 
 Default `<artifact-root>` is `<source checkout>/output/golden`; `--artifact-root` or
 `data.artifact_root` overrides it. Directories are created with mode 0700. `unit_id` is
@@ -984,15 +997,14 @@ attempt):
 | 1 | An `exclusion` record names a manifest `rule_id` | `excluded` |
 | 2 | Runner received SIGINT/SIGTERM during the attempt | `cancelled` |
 | 3 | Timeout, model mismatch, or a refusal recorded against the attempt | `stopped-by-policy` |
-| 4 | Launch failed to start, the adapter ended without a parsable result, the attempt was orphaned, or capture, extract or evaluate, or any applicable SA or HC, is `error` | `technically-incomplete` |
+| 4 | Launch failed to start, the adapter ended without a parsable result, the attempt was orphaned, or capture, extract, evaluate, normalize or any applicable SA or HC is `error` | `technically-incomplete` |
 | 5 | A `late-defect` record is within `followup_window_days` of `ended_at` | `rejected-by-criteria` (`late-defect`) |
 | 6 | A `dispute-resolution` record exists | its status: `accepted` → `independently-accepted`, `rejected` → `rejected-by-criteria` |
 | 7 | A dispute is open | `rejected-by-criteria` (`dispute-open`) |
 | 8 | Any applicable SA or HC is `failed`, or the latest `review` record is `rejected` | `rejected-by-criteria` |
 | 9 | Otherwise | `independently-accepted` |
 
-Normalize and compare statuses never change the outcome (REQ-03). A late defect outside the
-window is recorded with `source: "late"` and flagged `outside-window` but changes nothing.
+A normalization error yields `technically-incomplete` and exit 8 (N-08, REQ-15 and REQ-19). The comparison status never changes the independent outcome (REQ-03). A late defect outside the window is recorded with `source: "late"` and flagged `outside-window` without changing the outcome.
 
 ### DM-11 Evaluation records and mapping to spec 006
 
@@ -1073,7 +1085,7 @@ stderr.
 
 | Command | Arguments | Effect |
 |---|---|---|
-| `run` | `--manifest FILE` [`--case C --workflow W`] [`--artifact-root DIR`] [`--update`] [`--dry-run`] [`--resume DIR`] [`--retry-incomplete`] | Validate, authorize, lock, preflight, plan and (unless `--dry-run`) execute units; `--case/--workflow` restricts to matching tasks; `--dry-run` takes no lock and creates or changes no file: it prints the plan, preflight results and planned argv per unit and launches nothing; see `Opening an experiment directory` for existing directories |
+| `run` | `--manifest FILE` [`--case C --workflow W`] [`--artifact-root DIR`] [`--update`] [`--dry-run`] [`--resume DIR`] [`--retry-incomplete`] | Validate, authorize, lock, preflight, plan and (unless `--dry-run`) execute units; `--case/--workflow` restricts to matching tasks; `--dry-run` takes no lock and creates or changes no file: it prints the plan, preflight results and planned argv per unit after metadata-only version probes. It initiates zero model requests and runs no isolation prefix. The actual resume path opens the named experiment and verifies stored inputs |
 | `check` | `--case C --workflow W --workspace DIR` [`--run-log DIR`] [`--out DIR`] [`--update`] | Offline capture → compare of a finished workspace (a git repository whose root commit is the seed) with the run-log store `DIR`; no adapter; default `--out` is a new temporary directory printed in the output |
 | `build-reference` | `--case C --workflow W --out DIR` [`--date-base TIMESTAMP`] | Build a reference workspace and run-log store from `reference/<workflow>/` (DM-1) |
 | `import-recorded` | `--manifest FILE --unit U --workspace DIR --metadata FILE` [`--run-log DIR`] [`--artifact-root DIR`] | REQ-38 and `## Contracts & Interfaces → Recorded imports`; metadata `{models_by_role, effort_by_role, harness, cost_usd|null, calls|null, tokens|null, started_at, ended_at}` |
@@ -1154,7 +1166,7 @@ the cost limits may be null when no variant is `executable`; the unit must belon
 alias and equal to the variant's role model (else exit 2 `model-mismatch`). The import appends
 `reserved` (details `{source: "recorded"}`) and `finished`, counts toward `max_attempts` and
 `max_attempts_per_unit` (exit 6 when exceeded), applies no spend limit, copies the workspace and
-run log into the capture, and runs extract through compare as for a live attempt.
+run log into the capture, and runs extract through compare as for a live attempt. Repeat intake verifies the selected case's approved fingerprint before reservation.
 
 ### Workspace and child environment
 
@@ -1272,6 +1284,8 @@ any domain end → `not-applicable`; otherwise `E_left − E_right = a + b·x` i
 → `identical` when `a = 0`, else `none`; x* = −a/b → `found` inside the domain, else
 `outside-domain` with the value.
 
+Point values use the low endpoint of each declared range. A ratio range is null if any corner has zero expected acceptance. Break-even varies only the named parameter and holds every other range at its low endpoint. Probability distributions are checked at the actual domain endpoints. A singleton counts as a declared range, and its break-even still uses the affine slope.
+
 ### Documentation
 
 `docs/GOLDEN-RUNS.md` sections: purpose and the three outcome kinds; running the offline suite
@@ -1287,7 +1301,7 @@ index row; `scripts/README.md` one inventory row for `golden-eval.py`.
 | Attribute | Target | Verification |
 |---|---|---|
 | Determinism | Identical inputs produce byte-identical `facts.json`, `projection.json`, reports (apart from `generated_at`) and calculator output | AC-03, AC-06, AC-32 run each twice and compare bytes |
-| Offline operation | The offline suite opens no network connection | AC-02; when `unshare --user --net true` succeeds on the host, one suite test re-runs AC-01's `check` calls inside that namespace and passes; otherwise that test is reported skipped |
+| Offline operation | All reference checks open zero network connections. The offline suite requires no external network. Synthetic runner isolation tests use only local loopback controls | AC-02; when `unshare --user --net true` succeeds on the host, one suite test re-runs AC-01's `check` calls inside that namespace and passes; otherwise that test is reported skipped |
 | Dependencies | Python 3.11+ standard library, `git`, an already installed `pytest`; nothing installed at run time | AC-25 |
 | Durability | Ledger events are fsynced before the next action; an interrupted run leaves a ledger whose last line is complete JSON or is ignored when incomplete | AC-16, AC-17, AC-18 |
 | Privacy | Reports contain no prompt, model output, transcript or environment value | AC-31 |
@@ -1394,7 +1408,7 @@ Reference workspaces come from `build-reference`.
   path 4 plus repair 5 with probability `p`), when `calculate` runs with `p` = `0.2`, `0.6` and
   `0.8`, then the cheap expected costs are `5`, `7` and `8`, the strong cost is `7`, break-even
   is `{parameter: "p", value: "0.6", status: "found"}`, every output has `kind: hypothetical`;
-  with `p` as range `{low: 0.2, high: 0.8}` the cheap range is `["5", "8"]`; and an input whose
+  with `p` as range `{"low":"0.2","high":"0.8"}` the cheap range is `["5", "8"]`; and an input whose
   branch probabilities sum to `0.9` exits 2.
 - **AC-07** (REQ-12, REQ-40): Given synthetic attempt sets, when `report` runs, then a set
   meeting every promotion condition yields `promote`; the same set with `lower(D)` equal to
@@ -1422,7 +1436,7 @@ Reference workspaces come from `build-reference`.
   `accept-expected` runs, then it exits 1 and `tests/expected/` is unchanged; given a passing
   candidate, then `projection.json` and `review.json` are written with matching
   `projection_sha256` and the candidate's `origin`.
-- **AC-12** (REQ-18): Given `flat`/`phase-pipeline` references with (a) a leaf in pinned mode
+- **AC-12** (REQ-18): Given `flat`/`pipeline` references with (a) a leaf in pinned mode
   whose digest tests pass on the seed, (b) a leaf `n-a` with a non-empty `tdd: none —`
   justification, (c) a seed containing an in-flight leaf without `atomic-tests:` that ends with
   the pre-TDD note, then SA-05, SA-04 and SA-14 pass and the leaf `tdd_order` is `not-observed`;
@@ -1531,7 +1545,7 @@ Reference workspaces come from `build-reference`.
 - **AC-35** (REQ-47): Given a registry file listing the system temporary directory, or an
   artifact root that contains the system temporary directory, when `run` runs, then it exits 5
   with `workspace-location` and the ledger is empty.
-- **AC-36** (REQ-48): Given the `flat`/`phase-pipeline` reference with `flow: quick`, or the
+- **AC-36** (REQ-48): Given the `flat`/`pipeline` reference with `flow: quick`, or the
   `bugfix` reference stopped at the gate with `flow: full`, when `check` runs, then SA-03 fails
   and the outcome is `rejected-by-criteria`; and each case's `case.json` declares the expected
   flow listed in the DM-1 catalog.
@@ -1584,7 +1598,7 @@ Reference workspaces come from `build-reference`.
   content is not valid JSON (including one with a duplicate key), then `validate-manifest
   --print-current` and `run` each exit 2 with reason `policy-file-invalid` naming the entry, the
   double's ledger is empty, and the digest is not computed as `absent`.
-- **AC-45** (REQ-28, REQ-29): Given the `flat`/`phase-pipeline` reference, a copy whose final
+- **AC-45** (REQ-28, REQ-29): Given the `flat`/`pipeline` reference, a copy whose final
   task `state.md` adds `- finalization: in-progress` to `## Phases`, and a copy that adds
   `- finalization: not-started`, when `check` runs on each, then SA-02 passes,
   `workflow_claimed_success` is `true`, and the three projections' `phases` objects are equal
@@ -1668,7 +1682,7 @@ Reference workspaces come from `build-reference`.
 | Hidden material reachable by the live executor | Evaluation not independent | High until an isolation mechanism exists | REQ-21 refuses or labels `weakened`; reports state it (Q-03) |
 | Run's code executes on the runner host during open and hidden checks | Host files or artifacts altered | Medium | Throwaway copy, empty `HOME`, environment allowlist, isolation prefix when configured |
 | Owner credentials under `HOME` usable by the executor | Remote effects despite no git remote | Medium | Environment allowlist; accepted only with the `network` weaker-design flag |
-| Test-before-implementation order unobservable without commits | TDD-order violations under `/phase-pipeline` go undetected | High | Order recorded as `not-observed`; `spec-run` pairs check it; Q-05 |
+| Test-before-implementation order unobservable without commits | TDD-order violations under `/pipeline` go undetected | High | Order recorded as `not-observed`; `spec-run` pairs check it; Q-05 |
 | Adapter result fields and cost cap unverified | Live cost and model unknown; promotion impossible; launches refused without weaker-design acceptance | High | `null` fields stay unknown (REQ-34); Q-02, Q-06 |
 | New files under `tests/` invalidate the source guard inventory | Validator red after the change | Certain | Re-pin per `tests/fixtures/validator-runtime/README.md:9-28` in the same change (Notes) |
 | Offline suite not run by `validate-contracts.sh` | Regressions unnoticed between releases | Medium | Manual run before release and in the manual; Q-01 |
@@ -1959,9 +1973,18 @@ A-01–A-30 and Q-01–Q-06.
   covers `run` and `import-recorded`; A-34 states how expected results are re-accepted after
   a rename; new non-blocker Q-09 asks spec 011 to adopt that procedure.
 
+#### 2026-12-01 — Delivery reconciliation for task-012-golden-run-tests
+
+- DM-10 adopts the normalization-error outcome approved in ADR-0032 and preserves separate comparison status.
+- DM-7 documents null spend for approved disabled recorded-only intake.
+- DM-9 documents the approved-case acceptance digest and private family journal, with conservative legacy collision handling.
+- A-34 uses `pipeline` and `execution-execute` in the delivered contract. The affected references were rebuilt, and expected results were accepted through the reviewed candidate commands. Earlier source citations retain their source revision.
+- The calculator contract records the independently reviewed range convention and exact string example.
+- Dry-run version probes and local synthetic loopback are described consistently with preflight and isolation checks.
+
 ## Readiness Checklist
 
-Rerun 2026-11-26 after the auto-mode refinement; this result replaces the 2026-11-14 one.
+Rerun 2026-12-01 at verified pre-merge source `5f37efb82d87c012048b2c83aaa8412c3457664a`. The delivered checks preserve the original authoring decisions.
 
 | # | Check | Result |
 |---|---|---|
@@ -1969,17 +1992,16 @@ Rerun 2026-11-26 after the auto-mode refinement; this result replaces the 2026-1
 | 2 | Out of Scope names concrete exclusions | PASS — paid runs, validator registration, CI files (spec 023 REQ-81 owns the one workflow), defaults, spec 023 and spec 027 work, multi-repository runs, telemetry, isolation implementation and others are named |
 | 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-55; originals keep their ids, bundled obligations split into REQ-13 onward |
 | 4 | Every REQ maps to an AC and every AC names a REQ | PASS — `## Traceability` covers REQ-01–REQ-55 and AC-01–AC-46 |
-| 5 | Every AC is binary, observable and test-first | PASS — each AC names inputs, a test double or reference build, and exact outputs or exit codes |
+| 5 | Every AC is binary, observable and test-first | PASS — the independently checked map ties all 46 criteria to named installed-suite tests |
 | 6 | Non-functional targets measurable or N/A | PASS — determinism, offline operation, durability, privacy and permissions are verifiable; runtime N/A justified by ADR-0020 and absence of an owner target |
 | 7 | Data model and contracts specified | PASS — DM-1–DM-13, CLI, exit codes, run sequence, directory opening, resume, imports, isolation, limits, promotion rule, calculator |
 | 8 | Error, empty, boundary and concurrency cases covered | PASS — N-01–N-12 and the failure table; concurrency limited by sequential attempts and the experiment lock; `parallel` ≠ 1 rejected (REQ-55) |
 | 9 | Every ambiguity recorded as resolved or open | PASS — A-01–A-34, Q-01–Q-09 (Q-07 resolved 2026-11-14) |
 | 10 | No blocker question remains | PASS — Q-01–Q-06, Q-08 and Q-09 are open non-blockers that limit the live path or a later parallel delivery only; Q-07 is resolved |
-| 11 | Every existing-code claim has a verified path:line citation | PASS — all citations re-verified against `main` `c7e986f` on 2026-11-26 and spot-checked by the critic |
+| 11 | Every existing-code claim has a verified path:line citation | PASS — historical citations retain their checked `c7e986f` source. Delivered workflow names and behavior were checked at the verified source |
 | 12 | Terminology matches project definitions | PASS — pipeline vocabulary from `.ai/principles/domain.md` and the canonical rules; rejected synonyms listed |
 | 13 | Scope is feature-sized (1–8 subtasks) | PASS — eight delivery parts, at the upper bound; split boundary named in `## Notes` (parts 1–3 regression, 4–8 evaluation) |
 | 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 98/100, critic: sub-agent, open: none (minor F-15 and F-16 applied after round 3 without re-scoring) |
 
-Verdict: **READY FOR DEVELOPMENT**. Live execution remains limited by non-blocking questions Q-02, Q-03 and
-Q-06 until the owner approves a first regression run. Automated readiness is not sign-off;
-review before implementation.
+Verdict: **VERIFIED FOR REVIEW**. Live execution remains limited by non-blocking questions Q-02, Q-03 and
+Q-06 until the owner approves a first regression run. Owner review and integration remain separate delivery steps.

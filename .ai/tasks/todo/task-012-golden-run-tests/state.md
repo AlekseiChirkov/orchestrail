@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: in-progress
+- validation: complete
 
 ## Task Analysis
 → archived to state-archive.md
@@ -967,7 +967,7 @@ T-05e-fix-recorded-case-pinning | Preserve approved case identity on repeat reco
   branch: fix/golden-recorded-case-pinning
   base_branch: docs/golden-run-manual
   base_commit: 1d9db1059ff2192b6bd6daa5e4926ded2f9422d3
-  commits: 4e531fe7f46b3457bd66d5e65ed1bd8a1e17629c docs(golden-runs): record approved case identity repair, 49468b34ff1129b24dd8c25a73abcc4979f4252c test(golden-runs): reject changed cases on repeat recorded imports, aebf66cc3f60a731289c608e8a91f30675723a66 docs(golden-runs): record failing case identity regression, 6a8bacfbcbe177034fb116b3d0c0f224e9b852ec fix(golden-runs): verify case identity on repeat recorded imports, ba70fc41304f3495271b3ec67e71911d28fc7ee0 docs(golden-runs): record recorded case repair verification, 246a62b3cda41f05975f9d31fc11cd58c9e9e597 docs(golden-runs): record independent case identity review, 64a5e030cc9b467ecfef6ebb060b4d8a15c6af62 docs(golden-runs): complete recorded evidence integration review
+  commits: 4e531fe7f46b3457bd66d5e65ed1bd8a1e17629c docs(golden-runs): record approved case identity repair, 49468b34ff1129b24dd8c25a73abcc4979f4252c test(golden-runs): reject changed cases on repeat recorded imports, aebf66cc3f60a731289c608e8a91f30675723a66 docs(golden-runs): record failing case identity regression, 6a8bacfbcbe177034fb116b3d0c0f224e9b852ec fix(golden-runs): verify case identity on repeat recorded imports, ba70fc41304f3495271b3ec67e71911d28fc7ee0 docs(golden-runs): record recorded case repair verification, 246a62b3cda41f05975f9d31fc11cd58c9e9e597 docs(golden-runs): record independent case identity review, 64a5e030cc9b467ecfef6ebb060b4d8a15c6af62 docs(golden-runs): complete recorded evidence integration review, 5f37efb82d87c012048b2c83aaa8412c3457664a docs(golden-runs): accept the verified delivery architecture
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/198
 
 ## Improvement Proposals (T-01a)
@@ -1063,15 +1063,15 @@ contract-format: exact
 | No adapter is invoked outside `golden-eval.py run` with an approved runnable manifest. | PASS: Exact safe-template verification and installed suite proved four authorisation refusals and successful offline commands with zero adapter invocations. Executable integration used approved synthetic manifests and local test doubles. |
 | Every JSON document is written canonically (sorted keys, UTF-8, strict parsing). | PASS: Strict JSON validation, exact canonical fixtures, experiment evidence, reports and calculator serialization passed the installed suite and independently replayed CLI checks. |
 | Expected results change only through `check --update` and `accept-expected`. | PASS: All five checked-in references match reviewed expectations. Candidate-only update and evidence-gated acceptance were independently exercised with checksums, and the versioned reviews have accepted projection digests. |
-| Each leaf leaves `bash scripts/validate-contracts.sh` and the source-guard suites passing. | PASS: All 27 delivery leaves have exact contract and source guard receipts in Subtask Progress. Latest product 3c96625 passed 739 contract checks, 42 guard companions and 23 inventory checks. |
+| Each leaf leaves `bash scripts/validate-contracts.sh` and the source-guard suites passing. | PASS: All 28 delivery leaves have exact contract and source guard receipts in Subtask Progress. Latest product 5f37efb82d87c012048b2c83aaa8412c3457664a passed 739 contract checks, 42 guard companions and 23 inventory checks. |
 | The suite never needs network access, credentials or a model. | PASS: The local offline suite used no external network, credentials or real provider. All five offline references passed in a real isolated network namespace. The synthetic isolation probes were local-only loopback. |
 
 ### Acceptance Criteria
 | Criterion | Status |
 | --- | --- |
-| `python3 -I tests/golden-runs.py` with `pytest` importable passes every test, and every specification criterion AC-01–AC-46 has at least one named test in it. | PASS: Exact product 3c96625 passed all 317 installed tests. The independent named-method audit confirmed AC-01 through AC-46, including the safe manifest, calculator and manual tests. |
-| Without `pytest`, the suite runs every check that does not need it, prints one diagnostic naming `pytest` and the provisioning command, and exits 3. | PASS: Host ran 198 applicable checks, skipped 119 pytest-dependent cases, printed one exact provisioning diagnostic and exited 3. Paired receipt 65551186085e4544ffac3ed145065f9a7cf5c36a97613e76dd9a85457783ba60. |
-| `check` on each of the five catalog pairs exits 0 against the committed expected results. | PASS: Independent CLI checks accepted flat/spec-run, flat/pipeline, composite/spec-run, quick/pipeline and bugfix/bugfix against approved expected results. |
+| `python3 -I tests/golden-runs.py` with `pytest` importable passes every test, and every specification criterion AC-01–AC-46 has at least one named test in it. | PASS: Exact product 5f37efb82d87c012048b2c83aaa8412c3457664a passed all 318 installed tests. The independent named-method audit confirmed AC-01 through AC-46, including the safe manifest, calculator and manual tests. |
+| Without `pytest`, the suite runs every check that does not need it, prints one diagnostic naming `pytest` and the provisioning command, and exits 3. | PASS: The exact host run completed 198 applicable checks, skipped 120 pytest-dependent tests, printed one exact provisioning diagnostic and exited 3. See the final verification receipt. |
+| `check` on each of the five catalog pairs exits 0 against the committed expected results. | PASS: Independent exact CLI checks accepted flat/spec-run, flat/pipeline, composite/spec-run, quick/pipeline and bugfix/bugfix against approved expected results. All five also passed in a real local network namespace. |
 | `validate-manifest` on `tests/golden/manifest-template.json` reports `valid: true, runnable: false`, and `run` with it exits 4 with an empty double ledger. | PASS: Independent template check returned valid true and runnable false. The exact test suite and independent sentinel confirmed exit 4 and zero adapter invocations. |
 | `bash scripts/validate-contracts.sh` passes at the stack tip with no change to its own file. | PASS: Exact contract validation exited 0 with 739 passed and two optional hygiene skips. The validator source matches the reconciled integration base 371f5f52. |
 
@@ -1082,7 +1082,7 @@ contract-format: exact
 | Any real `claude` invocation or paid run; installing anything at run time. | PASS: Verification used only preinstalled tools and local recorded or scripted evidence. Frozen tests and independent replays made zero external provider calls. |
 | Planning identifiers (subtask ids, spec numbers, `.ai/` paths, REQ/AC ids) in product code, comments, test names or documentation. | PASS: Product content uses English and domain names. Instruction lint and independent manual checks passed without internal planning identifiers in the new manual, branch names or pull request text. |
 | Writing under `tests/expected/` except through `accept-expected`. | PASS: Tracked expected artifacts were produced by the reference, candidate and acceptance commands. The candidate-only mutation proof preserved the expected tree before actual review acceptance. |
-| Deleting, skipping or weakening tests frozen by an earlier leaf. | PASS: Independent Git history audit found no removed frozen methods. The observed test amendments retain their recorded reasons and failing-before/passing-after proof. The manual preserves all previous 314 methods byte-for-byte. |
+| Deleting, skipping or weakening tests frozen by an earlier leaf. | PASS: Exact first-parent audit saw 318 tests across 75 test-file commits, no removed methods and no unmatched amendments. The repeat-import repair preserved all previously frozen 317 methods. |
 
 ## Code Review
 
@@ -1094,7 +1094,7 @@ contract-format: exact
    acceptance contract. Exact witness 4434bedad4ec3d59ef0c7aa20d5fa1106fc32e106394f69c6730297f153d0121.
 
 ### Summary
-One important finding, resolved. No critical findings. Review covered the approved experiment
+One important finding, resolved. No critical findings. Final independent validation rechecked the complete changed surface after the repair and found no new issues. Initial contract verification is preserved in the reviewed manual branch at 1d9db1059ff2192b6bd6daa5e4926ded2f9422d3. Review covered the approved experiment
 boundary, result and ledger integrity, offline dependencies, frozen tests, and command
 documentation. Combined dry-run is a manifest preview as specified by the exclusion
 from experiment-directory opening.
@@ -1117,3 +1117,79 @@ Created: T-05e-fix-recorded-case-pinning
 | Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | #1 Verify the recorded case fingerprint | important | fail, four required paths | pass, approved identity remains the same | fail, repeat CLI admission now checks case identity | pass, existing result and ledger shapes | dedicated | T-05e-fix-recorded-case-pinning |
+
+## Specification Traceability
+
+Each listed method ran in the installed exact-source suite.
+
+| Criterion | Observed test methods |
+| --- | --- |
+| AC-01 | `test_reference_checks_match_reviewed_expectations_without_an_adapter` |
+| AC-02 | `test_run_refuses_missing_unrunnable_and_disabled_manifests`, `test_run_refuses_missing_unreadable_and_invalid_approval_records`, `test_unapproved_run_and_offline_commands_never_invoke_the_adapter`, `test_reference_checks_pass_in_an_unshared_network_namespace` |
+| AC-03 | `test_projection_is_byte_identical_across_dates_and_locations`, `test_projection_preserves_unique_aliases_for_each_reference`, `test_projection_normalizes_absolute_leaf_paths_with_the_original_workspace_root`, `test_check_update_records_a_rejected_projection_without_changing_expectations`, `test_check_missing_expectation_fails_only_comparison_and_writes_diff` |
+| AC-04 | `test_dry_run_plans_fixed_comparison_without_writing`, `test_report_measures_recorded_variant_after_approved_mixed_plan`, `test_recorded_import_refuses_unapproved_mixed_and_invalid_role_models`, `test_recorded_seed_comparison_reads_the_root_commit_outside_internal_context` |
+| AC-05 | `test_report_counts_independent_outcomes_with_unknown_workload_usage` |
+| AC-06 | `test_shipped_example_reports_exact_fixed_costs_and_break_even`, `test_range_reports_corner_extrema_and_low_endpoint_as_point`, `test_invalid_probability_sums_and_values_name_the_strategy` |
+| AC-07 | `test_report_promotion_has_canonical_shape_and_preserves_the_comparison_manifest`, `test_report_promotion_requires_strict_quality_and_cost_bounds`, `test_report_promotion_hard_stops_precede_sealing_and_missing_evidence`, `test_report_promotion_requires_sufficient_valid_paired_evidence`, `test_promotion_verdicts_and_operating_manual_are_delivered_together`, `test_operating_manual_documents_pytest_provisioning_without_planning_ids`, `test_operating_manual_examples_use_valid_command_syntax` |
+| AC-08 | `test_live_attempt_launches_exact_argv_with_private_seed_and_allowlisted_environment` |
+| AC-09 | `test_live_attempt_rejects_model_alias_and_halts_only_the_mismatched_variant` |
+| AC-10 | `test_check_reports_invalid_and_ambiguous_task_sources`, `test_semantics_evaluates_independent_sources_after_extraction_errors` |
+| AC-11 | `test_accept_expected_refuses_each_nonpassing_evidence_step`, `test_accept_expected_writes_the_review_and_projection` |
+| AC-12 | `test_semantics_applies_pinned_exempt_and_legacy_tdd_rules`, `test_check_extracts_only_digest_test_names_across_notes_entries` |
+| AC-13 | `test_negative_catalog_names_one_row_for_every_corruption` |
+| AC-14 | `test_live_isolation_catalog_workspaces_exclude_evaluator_only_bytes`, `test_live_isolation_none_requires_each_weaker_design_before_any_adapter_call`, `test_live_isolation_denies_all_targets_and_routes_live_and_hidden_commands` |
+| AC-15 | `test_approve_records_the_exact_configuration_and_scope`, `test_approve_requires_the_exact_twelve_character_reply`, `test_approve_requires_a_terminal_on_both_standard_streams`, `test_run_rejects_edited_limits_after_terminal_approval` |
+| AC-16 | `test_live_attempt_reserves_before_launch_and_never_retries_silent_failure`, `test_live_spend_limit_refuses_after_an_unknown_live_cost`, `test_live_spend_limit_counts_unknown_costs_at_cap_and_allows_exact_bound`, `test_live_launch_refuses_unaccepted_unverified_and_absent_caps_before_any_attempt` |
+| AC-17 | `test_live_sigterm_kills_the_ignoring_adapter_group_and_stops_scheduling`, `test_live_attempt_timeout_terminates_the_group_and_continues_to_the_next_unit` |
+| AC-18 | `test_resume_recovers_an_orphan_and_only_retries_incomplete_units_on_request`, `test_resume_rejects_whitespace_changes_to_either_approved_input_copy`, `test_recorded_import_matches_check_and_initial_run_uses_the_same_mixed_plan` |
+| AC-19 | `test_live_critical_missed_defect_halts_only_that_variants_remaining_units` |
+| AC-20 | `test_attempt_outcome_uses_the_first_applicable_rule`, `test_semantics_outcome_prioritizes_evidence_errors_and_ignores_compare_failures` |
+| AC-21 | `test_live_comparison_publishes_blinded_review_copies_for_both_finished_attempts`, `test_report_maps_labels_kept_private_from_blinded_reviewers` |
+| AC-22 | `test_evaluation_rejected_review_opens_dispute_until_named_resolver_accepts` |
+| AC-23 | `test_report_reveal_appends_events_and_excludes_reused_holdout_tasks` |
+| AC-24 | `test_report_counts_all_retry_costs_for_one_reviewed_acceptance`, `test_report_separates_experimental_usage_from_unaccepted_workload`, `test_report_counts_independent_outcomes_with_unknown_workload_usage` |
+| AC-25 | `test_suite_runs_other_checks_and_exits_three_without_pytest` |
+| AC-26 | `test_live_attempt_launches_exact_argv_with_private_seed_and_allowlisted_environment`, `test_catalog_matches_case_and_workflow_contracts` |
+| AC-27 | `test_shipped_manifest_template_leaves_live_settings_unset` |
+| AC-28 | `test_recorded_import_matches_check_and_initial_run_uses_the_same_mixed_plan` |
+| AC-29 | `test_run_rejects_stale_source_case_and_instructions_pins`, `test_run_rejects_a_dirty_tracked_source_tree`, `test_run_checks_only_the_first_adapter_version_token` |
+| AC-30 | `test_live_attempt_holds_the_experiment_lock_while_the_adapter_is_running` |
+| AC-31 | `test_report_projects_private_evidence_and_keeps_expired_artifacts` |
+| AC-32 | `test_report_repeats_exact_seeded_task_cluster_interval` |
+| AC-33 | `test_manifest_rejects_malformed_and_strict_json_with_exact_paths`, `test_manifest_requires_selected_candidate_and_decision_split_for_holdout` |
+| AC-34 | `test_live_launch_limit_refuses_each_remaining_unit_with_a_single_event`, `test_resume_retries_respect_unit_and_experiment_reservation_limits`, `test_live_launch_refuses_before_the_first_attempt_when_wall_time_cannot_fit` |
+| AC-35 | `test_run_rejects_reserved_workspace_locations` |
+| AC-36 | `test_semantics_rejects_recorded_flow_when_it_differs_from_the_catalog`, `test_catalog_matches_case_and_workflow_contracts` |
+| AC-37 | `test_hostile_git_config_and_date_base_preserve_reference_trees` |
+| AC-38 | `test_manifest_rejects_published_holdout_and_accepts_tuning` |
+| AC-39 | `test_semantics_accepts_both_branch_models_and_checks_composite_merge_parents` |
+| AC-40 | `test_live_variant_switches_change_only_the_candidate_launch`, `test_variant_switches_reject_forbidden_workflow_prompt_options`, `test_variant_switches_reject_invalid_and_reserved_environment_names`, `test_variant_overlay_rejects_seed_path_conflicts_before_approval` |
+| AC-41 | `test_manifest_enforces_exact_named_role_keys_and_uniform_executable_roles`, `test_report_promotion_has_canonical_shape_and_preserves_the_comparison_manifest` |
+| AC-42 | `test_print_current_uses_literal_absence_home_and_xdg_precedence` |
+| AC-43 | `test_run_binds_policy_bytes_to_preflight_and_approval`, `test_policy_bytes_change_both_digests_but_absolute_roots_do_not` |
+| AC-44 | `test_invalid_owner_policy_fails_manifest_inspection_and_run_before_authorization`, `test_print_current_rejects_present_invalid_owner_policy_instead_of_absence` |
+| AC-45 | `test_semantics_claimed_success_uses_only_discovery_execution_and_validation` |
+| AC-46 | `test_unsupported_parallel_values_are_refused_by_every_case_command_before_writes` |
+
+## Deferred
+
+(none)
+
+## Spec Sync
+sync: complete
+synced_at: 2026-12-01T20:23:41+06:00
+deltas: 6 (implemented-differently: 6, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/012-golden-run-tests.md
+
+Six source-backed reconciliations preserve all requirement and acceptance identifiers. The delivery change log records the approved evidence and retained behaviors.
+
+## Final Verification
+
+verification-record: {"observed_at":"2026-12-01T20:23:41+06:00","provenance":"Independent direct and source-guard verification in clean detached checkouts. Exact paired and official runs bound independently to the same sealed source.","coverage":"All 46 named specification criteria, five offline reference pairs, 318 installed tests including real local network namespace checks, 198 applicable host tests and 120 expected dependency skips with nested exit 3, 739 official checks and two optional private hygiene skips, 42 required source-guard companions and 23 inventory tests. Synthetic local adapter and recorded-only fixtures. No external provider or package installation.","source_tips":{".":"5f37efb82d87c012048b2c83aaa8412c3457664a"},"commands":[{"argv":["/usr/bin/python3","-B","/tmp/orchestrail-golden-independent-plan.BWsdmq/run-verification.py","/tmp/orchestrail-golden-delivery","5f37efb82d87c012048b2c83aaa8412c3457664a","/tmp/orchestrail-golden-formal-independent.WPj3Cf/lanes","--base","371f5f52e782699f112c5a000ec7090e576614ed","--jobs","direct,guard"],"exit_code":0,"stdout":"PASS direct {}\nPASS guard {}\nEvidence /tmp/orchestrail-golden-formal-independent.WPj3Cf/lanes/verification.json\n","stderr":""},{"argv":["/usr/bin/python3","-I","-B","/tmp/orchestrail-golden-independent-plan.BWsdmq/run-verification.py","/tmp/orchestrail-golden-delivery","5f37efb82d87c012048b2c83aaa8412c3457664a","/tmp/orchestrail-golden-whole-final-paired","--jobs","installed,host"],"exit_code":0,"stdout":"PASS host {\"passed\": 198, \"skip_evidence\": [\"test_reference_checks_pass_in_an_unshared_network_namespace (__main__.GoldenManifestTests.test_reference_checks_pass_in_an_unshared_network_namespace) ... skipped 'optional dependency unavailable'\"], \"skipped\": 120, \"total\": 318}\nPASS installed {\"passed\": 318, \"skip_evidence\": [], \"skipped\": 0, \"total\": 318}\nEvidence /tmp/orchestrail-golden-whole-final-paired/verification.json\n","stderr":""},{"argv":["/usr/bin/bash","/tmp/orchestrail-golden-run-sealed-contracts.sh","fix/golden-recorded-case-pinning","5f37efb82d87c012048b2c83aaa8412c3457664a","docs/golden-run-manual","1d9db1059ff2192b6bd6daa5e4926ded2f9422d3","/tmp/orchestrail-golden-whole-final-contracts","/tmp/orchestrail-golden-recorded-case-pinning-final-seal.sha256"],"exit_code":0,"stdout":"\nOK\n[PASS] test_validator_runtime_warning\n[PASS] test_validator_runtime_characterization\n[PASS] test_validator_runtime_oracle\n\n=== Contract Validation ===\n  Passed: 739\n  Failed: 0\n  Skipped: 2\n\nAll required contracts valid.\n","stderr":""}]}
+
+- direct: `e6d2c3622264c95b2d6ad4df062c34801837b4edcfcbfaf1b2bbd6abb26e275d`
+- direct_detail: `4adbd17233baafcb331845dd4f098d69cdcd5439e504f93798bbb982ee39313b`
+- paired: `bc752c1da420ef40381945601253b9e8ef53e19017f484150a43d9e7b81130ef`
+- validator_log: `74026c1d8c23d897ed5dd5065402aefe31296625b546dcaa872556a8b119bf46`
+- validator_receipt: `91bc3a52edf9d8f55d57256910b344cf1e34993cb54062ffb0748d901147789a`
+- source_seal: `075cfdccaae9fc571b01af0fedffa09df15ffd49b8b007178e094e63cb8b469f`

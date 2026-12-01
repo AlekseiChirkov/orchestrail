@@ -119,9 +119,9 @@ preserves repository-owned knowledge tracking. Each manifest lives at
 `<config>/orchestrail/deploy/<harness>.json` and records ownership by digest. The deployment
 lock and recovery journal protect planning and application across all adapters.
 
-### Planned golden-run framework
+### Golden-run framework
 
-The golden-run framework uses a single Python dispatcher with stage modules, canonical JSON artifacts, a standalone offline suite, synthetic case fixtures, and reviewed expected results. The design is provisional in ADR-0032.
+The golden-run framework uses a single Python dispatcher with stage modules, canonical JSON artifacts, a standalone offline suite, synthetic case fixtures, and reviewed expected results. ADR-0032 records the accepted architecture.
 
 The offline case catalog lives in `scripts/golden_cases.py`. It validates strict JSON case and defect records and computes canonical tree, seed, and case digests. `tests/golden-runs.py` runs the standalone fixture and dependency checks. `scripts/golden-eval.py build-reference` creates a deterministic Git workspace, committed helper home, and run-log store using the five catalog histories. The builder stages its output in a temporary directory and refuses to replace a case or the catalog.
 
@@ -147,7 +147,7 @@ Variant switches are validated before execution and applied to the approved prom
 
 A matching experiment attempt publishes an empty private comparison directory. A mismatched or missing expectation writes its unified diff to that directory. The standalone offline check preserves its existing output layout.
 
-Recorded imports use the shared approved plan and lock and count each reservation. They capture the supplied workspace and run log without changing either input or invoking the adapter. The capture verifies the committed seed outside the task context and rejects grafted history. The attempt records the supplied roles and timing in its captured metadata and labels seed context as unverified. Usage attachment journals its evidence before replacing the attempt record. A repeated request can recover an interrupted update without duplicating the latest receipt.
+Recorded imports use the shared approved plan and lock and count each reservation. They capture the supplied workspace and run log without changing either input or invoking the adapter. The capture verifies the committed seed outside the task context and rejects grafted history. Repeated imports verify the selected case against its approved identity before reservation. The attempt records the supplied roles and timing in its captured metadata and labels seed context as unverified. Usage attachment journals its evidence before replacing the attempt record. A repeated request can recover an interrupted update without duplicating the latest receipt.
 
 The runner verifies the entire persisted plan before admitting an attempt, including units outside the current filter. Admission counts recorded and live reservations and compares known and capped unknown spend without rounding. The active wall bound uses the experiment start and sums completed live intervals across explicit resumes. A critical missed defect records a policy refusal for every untouched unit of its variant in the approved plan while other variants continue.
 

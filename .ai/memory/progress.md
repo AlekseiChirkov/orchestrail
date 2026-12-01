@@ -391,3 +391,7 @@ The shipped template validates as disabled, the calculator returns exact worked-
 ## 2026-12-01 — Verified recorded case identity on repeat intake
 
 Repeated recorded imports verify the approved case before reservation. Independent checks proved refusal without modifying prior evidence, successful restoration, and unchanged seed comparability, cancellation, limits and resume. All 318 installed tests and 739 contract checks passed with two optional hygiene skips.
+
+## 2026-12-01 — Completed Golden Runs validation and specification reconciliation
+
+All 28 leaves and eight composite validations passed. The exact source `5f37efb82d87c012048b2c83aaa8412c3457664a` passed 318 installed offline tests, all five network namespace reference checks, 739 official contracts with two optional hygiene skips, and independent source guard and runtime checks. The repaired recorded-case boundary and reconciled approval, report, calculator and operating contracts are in the review stack.
