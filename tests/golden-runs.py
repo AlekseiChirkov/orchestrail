@@ -9424,6 +9424,89 @@ class GoldenManifestTests(unittest.TestCase):
             self.assertEqual(current[field], record[field])
 
 
+    def test_evaluation_rejects_invalid_policy_evidence_and_unit_binding(self) -> None:
+        hidden_defect = {"defect_id": "recorded-defect", "severity": "critical", "source": "hidden"}
+        malformed = (
+            ("missing-defect-id", {"missed_defects": [{"severity": "critical", "source": "hidden"}]}),
+            ("boolean-defect-severity", {"missed_defects": [{**hidden_defect, "severity": True}]}),
+            ("unknown-defect-severity", {"missed_defects": [{**hidden_defect, "severity": "urgent"}]}),
+            ("extra-defect-field", {"missed_defects": [{**hidden_defect, "outside-window": True}]}),
+            ("non-boolean-claim", {"workflow_claimed_success": "true"}),
+            ("failed-workflow-claim", {"workflow_claimed_success": False, "missed_defects": [hidden_defect]}),
+            ("wrong-variant", {"variant_id": "B1"}),
+            ("unknown-assertion", {"assertions": {"SA-16": "passed"}}),
+            ("unknown-hidden-check", {"hidden": {"HC-4": "passed"}}),
+        )
+        for name, changes in malformed:
+            with self.subTest(evidence=name):
+                directory, attempt, record = self.evaluation_experiment(name=name, rejected=True)
+                if "missed_defects" in changes:
+                    record["hidden"] = {"HC-1": "failed", "HC-3": "failed"}
+                record.update(changes)
+                (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+                snapshot = self.experiment_snapshot(directory)
+
+                result = self.evaluate_attempt_command(directory, record["attempt_key"], "--verdict", "rejected")
+
+                self.recorded_result(result, 2, "invalid-attempt")
+                self.assertEqual(self.experiment_snapshot(directory), snapshot)
+                self.assertFalse((directory / "evaluations").exists())
+
+    @requires_pytest
+    def test_evaluation_resume_refuses_tampered_critical_defects_without_launch_or_policy_refusal(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.launch_limits_manifest(repetitions=2)
+        directory = self.authorize_live(document)
+        settings = {"reference": str(self.live_reference()), "result": {"cost_report": "0.2"}}
+        self.set_live_script(directory, script=settings)
+        boundary_signal = self.hooked_live_argv("""\
+            import signal
+
+            append = golden_runner.append_ledger
+
+            def pause_after_finish(*args, **kwargs):
+                append(*args, **kwargs)
+                if kwargs["event"] == "finished":
+                    signal.raise_signal(signal.SIGTERM)
+
+            golden_runner.append_ledger = pause_after_finish
+        """)
+        self.recorded_result(subprocess.run(
+            boundary_signal, cwd=self.scratch, env=self.environment, capture_output=True, text=True,
+            timeout=60, check=False,
+        ), 7)
+        attempt, before = self.live_attempt(directory)
+        self.assertIs(before["workflow_claimed_success"], True)
+        self.assertEqual(before["missed_defects"], [])
+        self.assertEqual(len(self.live_calls()), 1)
+        malformed = (
+            ("missing-hidden-defect-id", {"severity": "critical", "source": "hidden"}),
+            ("fabricated-hidden-defect", {"defect_id": "fabricated", "severity": "critical", "source": "hidden"}),
+            ("fabricated-late-defect", {"defect_id": "fabricated", "severity": "critical", "source": "late"}),
+        )
+        for name, defect in malformed:
+            with self.subTest(evidence=name):
+                resumed = self.scratch / name
+                shutil.copytree(directory, resumed)
+                path = resumed / attempt.relative_to(directory) / "attempt.json"
+                tampered = self.cases.canonical_json({**before, "missed_defects": [defect]})
+                path.write_bytes(tampered)
+                self.set_live_script(resumed, script=settings)
+                ledger = resumed / "ledger.jsonl"
+                prefix = self.live_lines(ledger)
+                calls = self.live_calls()
+
+                result = self.run_live("--resume", str(resumed))
+
+                self.recorded_result(result, 2, "invalid-attempt")
+                events = self.live_lines(ledger)
+                self.assertEqual(events[:len(prefix)], prefix)
+                self.assertTrue(all(event["event"] == "resumed" for event in events[len(prefix):]))
+                self.assertEqual(self.live_calls(), calls)
+                self.assertFalse((resumed / "evaluations").exists())
+                self.assertEqual(path.read_bytes(), tampered)
+
+
     @requires_pytest
     def test_evaluation_outside_window_critical_defect_does_not_halt_variant_on_resume(self) -> None:
         self.live_checkout(with_reference=True)
