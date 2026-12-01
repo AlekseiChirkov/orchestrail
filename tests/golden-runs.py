@@ -9215,6 +9215,35 @@ class GoldenManifestTests(unittest.TestCase):
             self.assertEqual((row["attempt_key"], row["unit_id"]), (key, before["unit_id"]))
         self.assertEqual((directory / "plan.json").read_bytes(), plan)
 
+    def test_evaluation_existing_resolution_precedes_a_reopened_dispute_until_superseded(self) -> None:
+        directory, attempt, record = self.evaluation_experiment()
+        key = record["attempt_key"]
+        ledger = directory / "ledger.jsonl"
+        revisions = directory / "evaluations" / key
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "rejected"), 0)
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, key, "--resolve-dispute", "accepted", evaluator="Example resolver",
+        ), 0)
+        accepted_resolution = (revisions / "3.json").read_bytes()
+
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "rejected"), 0)
+
+        self.assertEqual([event["event"] for event in self.live_lines(ledger)][-2:],
+                         ["evaluation-recorded", "dispute-opened"])
+        self.assertEqual(self.experiment_json(revisions, "4.json")["kind"], "review")
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["outcome"], "independently-accepted")
+
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, key, "--resolve-dispute", "rejected", evaluator="Example resolver",
+        ), 0)
+
+        latest = self.experiment_json(revisions, "5.json")
+        self.assertEqual((latest["revision"], latest["kind"], latest["status"]), (5, "dispute-resolution", "rejected"))
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["outcome"], "rejected-by-criteria")
+        self.assertEqual(self.live_lines(ledger)[-1]["event"], "dispute-resolved")
+        self.assertEqual((revisions / "3.json").read_bytes(), accepted_resolution)
+
+
     def test_evaluation_unit_outcome_uses_the_latest_finished_attempt_or_initial_refusal(self) -> None:
         directory, first_attempt, first = self.evaluation_experiment()
         plan = self.experiment_json(directory, "plan.json")
@@ -9356,6 +9385,44 @@ class GoldenManifestTests(unittest.TestCase):
         absent = self.scratch / "absent" / "experiment"
         self.recorded_result(self.evaluate_attempt_command(absent, key, "--verdict", "accepted"), 2)
         self.assertFalse(absent.parent.exists())
+
+    def test_evaluation_rejects_malformed_attempt_evidence_before_writes(self) -> None:
+        malformed = (
+            ("boolean-assertion", "assertions", "SA-01", True),
+            ("unsupported-hidden-status", "hidden", "HC-1", "unknown"),
+            ("unsupported-capture-status", "steps", "capture", {"status": "not-applicable", "reason": None}),
+            ("unsupported-compare-status", "steps", "compare", {"status": "unknown", "reason": None}),
+            ("non-null-absent-cost", "usage", "cost_usd", "0"),
+        )
+        for name, field, member, value in malformed:
+            with self.subTest(evidence=name):
+                directory, attempt, record = self.evaluation_experiment(name=name)
+                record[field][member] = value
+                (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+                snapshot = self.experiment_snapshot(directory)
+
+                result = self.evaluate_attempt_command(directory, record["attempt_key"], "--verdict", "accepted")
+
+                self.recorded_result(result, 2, "invalid-attempt")
+                self.assertEqual(self.experiment_snapshot(directory), snapshot)
+                self.assertFalse((directory / "evaluations").exists())
+
+        directory, attempt, record = self.evaluation_experiment(name="valid-quality-evidence")
+        record["assertions"] = {
+            "SA-01": "passed", "SA-02": "failed", "SA-03": "not-applicable", "SA-04": "error", "SA-05": "skipped",
+        }
+        record["hidden"] = {"HC-1": "failed", "HC-2": "not-run", "HC-3": "skipped"}
+        record["steps"]["assert"] = {"status": "error", "reason": "invalid-evidence", "source": "assertions.json"}
+        record["steps"]["compare"] = {"status": "not-run", "reason": None}
+        (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+
+        result = self.evaluate_attempt_command(directory, record["attempt_key"], "--verdict", "rejected")
+
+        self.recorded_result(result, 0)
+        current = self.experiment_json(attempt, "attempt.json")
+        for field in ("assertions", "hidden", "steps", "usage"):
+            self.assertEqual(current[field], record[field])
+
 
     @requires_pytest
     def test_evaluation_outside_window_critical_defect_does_not_halt_variant_on_resume(self) -> None:
