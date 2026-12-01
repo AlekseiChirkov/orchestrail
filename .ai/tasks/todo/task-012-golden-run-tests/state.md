@@ -873,12 +873,15 @@ T-07c | Promotion verdict | atomic-tests: green | atomic-execution: complete | a
   blocker: none
   notes: Type 2 — 3 independently testable components with 3 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-08a | Scenario calculator | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Start scenario calculator from the reviewed report stack
+T-08a | Scenario calculator | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: All 11 frozen calculator tests failed on the missing command
   target_files: scripts/golden_calculator.py, scripts/golden-eval.py, tests/golden/calculator-example.json, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: Draft #194 is the reviewed predecessor. The model resolver found no eligible explicit override; the authorized session-default identity remains unknown. The incoming 300-method suite SHA-256 is 58a6d1615b995be473ffef9d2dfb23c289213458a4d37b32e244bcb02962f4f8.
          Autonomous calculator decision, independently reviewed: required point results use the low endpoints of ranged parameters. A range with an undefined cost per accepted result reports a null ratio range. One-dimensional break-even holds other ranged parameters at their low endpoints and validates both actual domain ends. A singleton range counts toward the declared limit and preserves the underlying affine slope. Successful output retains the canonical empty diagnostics list. The operating manual will describe these conventions.
+         tdd: contract and unit — public calculator CLI with synthetic exact-decimal scenarios and the shipped example.
+         tdd: red digest — Fixed example and break-even → test_shipped_example_reports_exact_fixed_costs_and_break_even; ranges and conditional baseline → test_range_reports_corner_extrema_and_low_endpoint_as_point and test_multiple_ranges_keep_other_rates_at_lows_for_break_even; exact ratios → test_exact_cost_and_acceptance_report_reduced_ratios_or_null; break-even statuses → test_break_even_solves_a_cost_parameter_with_an_exact_fraction, test_break_even_distinguishes_singleton_crossings_and_constant_differences and test_break_even_checks_acceptance_at_both_actual_domain_ends; validation → test_invalid_probability_sums_and_values_name_the_strategy, test_sixteen_ranges_include_singletons_and_seventeen_are_invalid and test_mixed_parameter_roles_and_invalid_input_shapes_are_rejected; determinism → test_repeated_calculations_produce_identical_output_bytes.
+         Frozen 311-method suite SHA-256 `c35164061378142765a7310907245ccfc8ef403402a64bfa904c1ee1a359a1f2`, all 300 earlier methods byte-identical. Both interpreters reproduced 22 intended assertions on the missing calculate command; installed and host direct unittest exited 1, host normal script exited 3 after the expected diagnostic. Installed RED `8762bc3569cb58900572515e226c09988060185b361f58c1a314730bde0db506`, host RED `c5db2e97b1e45466e8ec933bc09901c2a3df487761abbe29941d5dfa7ffe04f1`, host unittest `4c80d0b830d825f3baa9f54d93a8daa8d512bc64aeb39e8097776450f36090b3`.
   branch: feat/golden-scenario-calculator
   base_branch: feat/golden-promotion-verdict
   base_commit: 374070d49e4e5421e3e04e943a42d46a0106be91
