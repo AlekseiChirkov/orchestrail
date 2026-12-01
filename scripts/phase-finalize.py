@@ -8,6 +8,7 @@ Recovery verification initializes/writes only disposable isolated temporary Git 
 
 CLI (one JSON object on stdout, exit 0 success / 1 blocked / 2 usage):
   phase-finalize.py inspect TARGET --root ROOT [--evidence JSON] [--relocation-evidence FILE] [--dry-run]
+  pre-review TARGET --root ROOT [--evidence JSON]
   inspect ARCHIVED_TASK --root ROOT --completed-phase-history [--dry-run]
   phase-finalize.py prepare|attempt|record|knowledge|archive|finish TARGET --root ROOT
       [--evidence JSON] --authorize --expected-revision absent|SHA256 [--dry-run]
@@ -17,6 +18,14 @@ Explicit safe checkout plans may include literal pull --ff-only on the recorded
 existing origin/integration upstream. No PR or history merge is permitted.
 The caller's ordinary workflow invocation authorizes --authorize only for this task.
 Dry-run always performs inspection only: no project/Git/telemetry writes or locks.
+pre-review checks canonical Validation, the declared knowledge inventory, ordered
+delivery commits and live open PR identity/head before promotion. It returns no
+finalization actions and does not prove integration.
+Optional evidence.delivery_heads is a bounded array of {repository,branch,head_sha}.
+Repository is the recorded name ('.' for a single root repository). An entry binds
+one final metadata-only commit immediately after the recorded branch history when
+that commit contains its own state. Keep it outside the delivered commits. Prepare
+binds these entries to the journal; later input cannot revise them.
 Read-only ls-remote obtains current remote refs; stale remote-tracking refs are not
 merge/lease proof. Missing local objects block; no automatic fetch occurs.
 
@@ -79,7 +88,7 @@ Optional evidence.knowledge_inventory is an array of {path,kind}, project-root-r
 existing Markdown current records, bounded to 128. kind is current-record (architecture,
 current state/project_state, domain, runbook/environment/integrations or specs/README),
 progress (memory/progress.md), adr-index (adr/index.md), guidance (README/CLAUDE/AGENTS.md),
-roadmap (.ai/roadmap.md or .ai/memory/roadmap.md), or delivery-notes
+roadmap (.ai/roadmap.md, .ai/memory/roadmap.md or docs/ROADMAP.md), or delivery-notes
 (.ai/context/<scope>-delivery.md with one safe filename component),
 under ROOT or a recorded repository. Prepare requires the existing clean tracked baseline
 and preserves immutable original bytes in knowledge snapshots. After all checkout/refresh
@@ -230,10 +239,11 @@ reviewed plan/leaf/fix/composite progress and final verification. Recorded prior
 validation remains labeled prior evidence; finish additionally requires source-bound
 verification with honest fresh/reuse provenance. Future undiscovered spec phases
 keep the whole spec active even when all existing tasks have validated.
-Canonical ## Final Verification may contain ordinary dated narrative, with strict external
-successful verification commands, task/raw-state hash, source tips, date and coverage proof.
-Legacy Execution Report final PASS markers remain supported. No undocumented prose phrase
-is required for the canonical writer; a section/status alone is insufficient evidence.
+Canonical ## Final Verification contains verification-record (observed_at, provenance,
+coverage, source_tips and successful commands with argv, exit_code, stdout and stderr).
+Finalization still requires independent integration-bound verification with the exact
+task/raw-state hash, integration source tips, date and coverage. Legacy dated narrative
+with that external receipt, and legacy Execution Report final PASS markers, remain readable.
 
 Test fault seams FINALIZATION_TEST_FAULT=before-journal-replace|after-journal-replace|
 after-task-rename|after-spec-rename|after-pointer-update|after-moving-links|after-index-update
@@ -254,7 +264,7 @@ sys.dont_write_bytecode = True
 from finalization_attempts import observe_operations, record_attempt, receipt_is_newer
 from finalization_archive import (apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
                                   pointer_plans, resolve, snapshot, spec_eligible)
-from finalization_evidence import assess, commit, evidence_file, git, remote_refs
+from finalization_evidence import assess, commit, evidence_file, git, pre_review, remote_refs
 from finalization_history import inspect_completed_phase
 from finalization_recovery import check_verified, prepare_recovery, recovery_plan
 from finalization_knowledge import (capture as capture_knowledge, capture_indexes, changes as knowledge_changes,
@@ -565,6 +575,11 @@ def execute(args: argparse.Namespace) -> dict:
         require(args.command == 'inspect' or not matches_alias(root, selected),
                 'relocation-inspect-only', 'An adoption selector cannot enable mutation of an archived relocation')
     task, spec, path, prior = resolve(root, selected)
+    if args.command == 'pre-review':
+        require(not args.authorize and args.expected_revision is None and prior is None
+                and task.parent == root / '.ai/tasks/todo',
+                'pre-review-invalid', 'pre-review requires an active task and grants no finalization authorization')
+        return pre_review(root, task, spec, evidence)
     if prior is None and task.parent == root / '.ai/tasks/completed':
         require(isinstance(adoption, dict) and adoption.get('task_path') == str(task)
                 and adoption.get('original_task_path') == str(root / '.ai/tasks/todo' / task.name)
@@ -659,7 +674,7 @@ def execute(args: argparse.Namespace) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('inspect', 'prepare', 'attempt', 'record', 'knowledge', 'archive', 'finish'))
+    parser.add_argument('command', choices=('inspect', 'pre-review', 'prepare', 'attempt', 'record', 'knowledge', 'archive', 'finish'))
     parser.add_argument('target')
     parser.add_argument('--root', required=True)
     parser.add_argument('--evidence')

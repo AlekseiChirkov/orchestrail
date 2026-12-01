@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -10,8 +11,8 @@ import subprocess
 import tempfile
 from typing import Literal, overload
 
-from finalization_support import Refusal, dated, digest, field, manifest, normalized_state, now, read_json, require, safe_path, section, text, visible_lines
-from finalization_knowledge import owns as owns_knowledge
+from finalization_support import Refusal, dated, digest, field, manifest, normalized_state, now, pairs_unique, read_json, reject_constant, require, safe_path, section, text, visible_lines
+from finalization_knowledge import index_observations, owns as owns_knowledge, validate_inventory
 from finalization_attempts import receipt_is_newer
 
 SHA = re.compile(r'^[0-9a-f]{40}(?:[0-9a-f]{24})?$')
@@ -48,7 +49,7 @@ def process(arguments: list[str], cwd: Path, *, binary: bool = False) -> subproc
 def git(repo: Path, *arguments: str, codes: tuple[int, ...] = (0,)) -> str:
     """This allowlist cannot perform Git mutations, including through aliases."""
     require(bool(arguments) and arguments[0] in {'rev-parse', 'show-ref', 'merge-base', 'status', 'worktree',
-            'symbolic-ref', 'config', 'ls-remote', 'remote', 'check-ref-format', 'ls-tree', 'ls-files'}, 'internal-read-policy', 'Git mutation rejected')
+            'symbolic-ref', 'rev-list', 'config', 'ls-remote', 'remote', 'check-ref-format', 'ls-tree', 'ls-files'}, 'internal-read-policy', 'Git mutation rejected')
     if arguments[0] == 'worktree':
         require(arguments[1:] == ('list', '--porcelain'), 'internal-read-policy', 'Only worktree listing is permitted')
     if arguments[0] == 'config':
@@ -152,8 +153,18 @@ def same_review_subject(expected: str, reviewed: str) -> bool:
             and not set(zip(left, left[1:])).isdisjoint(zip(right, right[1:])))
 
 
-def contract_coverage(contract: str, check: str, heading: str) -> None:
-    expected = [contract_key(item, heading) for item in normative(section(contract, '### ' + heading))]
+def contract_coverage(contract: str, check: str, heading: str, *, strict: bool = False) -> None:
+    definition = section(contract, '### ' + heading)
+    def key(value: str) -> str:
+        return value.replace(r'\|', '|') if strict else contract_key(value, heading)
+
+    if strict:
+        entries = [re.fullmatch(r'- (\S.*)', line) for line in definition.splitlines() if line.strip()]
+        require(entries and all(entries), 'validation-evidence-missing',
+                f'{heading} must contain one plain bullet per requirement')
+        expected = [key(entry.group(1).rstrip()) for entry in entries]
+    else:
+        expected = [key(item) for item in normative(definition)]
     actual = section(check, '### ' + heading)
     require(expected and actual, 'validation-evidence-missing', f'Missing normative or verified {heading}')
     require(len(set(expected)) == len(expected), 'state-ambiguous', f'Duplicate normative {heading} key')
@@ -161,6 +172,11 @@ def contract_coverage(contract: str, check: str, heading: str) -> None:
     for line in actual.splitlines():
         if line.strip().startswith('|'):
             rows.append([cell.strip() for cell in re.split(r'(?<!\\)\|', line.strip().removeprefix('|').removesuffix('|'))])
+    if strict:
+        column = {'Invariants': 'Invariant', 'Acceptance Criteria': 'Criterion', 'Off-limits': 'Constraint'}[heading]
+        require(len(rows) >= 2 and rows[0] == [column, 'Status'] and len(rows[1]) == 2
+                and all(re.fullmatch(r':?-+:?', cell) for cell in rows[1]),
+                'validation-evidence-missing', f'{heading} needs a {column} / Status check table')
     table: dict[str, tuple[str, str]] = {}
     for index, cells in enumerate(rows):
         if all(re.fullmatch(r':?-+:?', cell) for cell in cells):
@@ -169,15 +185,23 @@ def contract_coverage(contract: str, check: str, heading: str) -> None:
                 and len(rows) > 1 and len(rows[1]) == len(cells)
                 and all(re.fullmatch(r':?-+:?', cell) for cell in rows[1])):
             continue
-        require(len(cells) in {2, 3}, 'validation-evidence-missing', f'Malformed {heading} review row')
-        key = contract_key(cells[0], heading)
-        require(key and key not in table, 'state-ambiguous', f'Duplicate or empty {heading} review key: {key}')
+        require(len(cells) in ({2} if strict else {2, 3}), 'validation-evidence-missing', f'Malformed {heading} review row')
+        label = key(cells[0])
+        require(label and label not in table, 'state-ambiguous', f'Duplicate or empty {heading} review key: {label}')
         status = cells[1]
         evidence = cells[2] if len(cells) == 3 else re.sub(r'^PASS\s*[:—–-]?\s*', '', status)
-        table[key] = (status, evidence)
+        table[label] = (status, evidence)
     require(table, 'validation-evidence-missing', f'No verified {heading} table rows')
     require(not any(status.startswith('FAIL') for status, _ in table.values()),
             'contract-failed', f'Failed {heading} remain incomplete')
+    if strict:
+        missing, extra = set(expected) - table.keys(), table.keys() - set(expected)
+        require(not missing and not extra, 'contract-coverage-incomplete',
+                f'{heading} rows differ from the recorded requirements: missing {sorted(missing)}, unexpected {sorted(extra)}')
+        for label, (status, evidence) in table.items():
+            require(re.fullmatch(r'PASS(?:\s*:\s*\S.*)?', status) and evidence,
+                    'contract-coverage-incomplete', f'{heading} needs PASS with evidence for {label}')
+        return
     covered: set[str] = set()
     exact = set(expected).intersection(table)
     for key in expected:
@@ -218,10 +242,13 @@ def reviewed_fix_plan_ids(created: list[str], indexed: dict[str, dict], statuses
     return plan_ids
 
 
-def validation(state: str, task: Path) -> dict:
+def validation_details(state: str, task: Path, *, canonical: bool,
+                       before_completion: bool) -> dict:
     phases = section(state, '## Phases')
     for phase in ('execution', 'validation'):
-        require(re.search(r'^- ' + phase + r': complete\s*$', phases, re.M), 'validation-incomplete', f'{phase} is not complete')
+        expected = 'in-progress' if before_completion and phase == 'validation' else 'complete'
+        require(re.search(r'^- ' + phase + r': ' + expected + r'\s*$', phases, re.M),
+                'validation-incomplete', f'{phase} must be {expected}')
     flow = field(state, 'flow', top=True) or 'full'
     require(flow in {'full', 'quick'}, 'flow-invalid', f'Unknown flow {flow}')
     items = blocks(state)
@@ -241,8 +268,11 @@ def validation(state: str, task: Path) -> dict:
     review = section(state, '## Code Review')
     issues = section(state, '## Issue List')
     require(check and review and issues, 'validation-evidence-missing', 'Contract Check, Code Review and Issue List are required')
+    contract_format = field(check.split('### ', 1)[0], 'contract-format')
+    require(contract_format in {None, 'exact'} and (not canonical or contract_format == 'exact'),
+            'validation-evidence-missing', '## Contract Check requires contract-format: exact')
     for heading in ('Invariants', 'Acceptance Criteria', 'Off-limits'):
-        contract_coverage(contract, check, heading)
+        contract_coverage(contract, check, heading, strict=contract_format == 'exact')
     require(not re.search(r'Critical Failures Decision:\s*pause', check), 'contract-failed', 'Critical gate remains paused')
     findings = section(review, '### Findings')
     summary = section(review, '### Summary')
@@ -292,9 +322,52 @@ def validation(state: str, task: Path) -> dict:
                 'approved-fix-unresolved', 'Quick approved inline fixes require independent resolution evidence')
     report = section(state, '## Execution Report')
     legacy = bool(re.search(r'Final verification:\s*PASS\b', report))
-    require(legacy or section(state, '## Final Verification'), 'validation-evidence-missing', 'Final verification after the last change is not recorded')
+    final_verification = section(state, '## Final Verification')
+    require(legacy or final_verification, 'validation-evidence-missing', 'Final verification after the last change is not recorded')
+    verification = recorded_verification(final_verification, required=canonical or contract_format == 'exact')
     return {'flow': flow, 'source': 'recorded task contract/review/TDD evidence; no tests rerun',
-            'fresh_tests': False, 'requires_final_receipt': not legacy}
+            'fresh_tests': False, 'requires_final_receipt': bool(verification) or not legacy,
+            'recorded_verification': verification}
+
+
+def validation(state: str, task: Path, *, canonical: bool = False,
+               before_completion: bool = False) -> dict:
+    try:
+        return validation_details(state, task, canonical=canonical, before_completion=before_completion)
+    except Refusal as error:
+        raise Refusal(error.check, f'{task / "state.md"}: {error.reason}') from error
+
+
+def successful_commands(commands: object) -> bool:
+    return isinstance(commands, list) and bool(commands) and all(
+        isinstance(command, dict) and isinstance(command.get('argv'), list) and command['argv']
+        and all(isinstance(word, str) for word in command['argv'])
+        and type(command.get('exit_code')) is int and command['exit_code'] == 0
+        and isinstance(command.get('stdout'), str) and isinstance(command.get('stderr'), str)
+        for command in commands
+    )
+
+
+def recorded_verification(section_text: str, *, required: bool) -> dict | None:
+    record = field(section_text, 'verification-record')
+    if record is None and not required:
+        return None
+    check = 'validation-evidence-missing'
+    require(record, check, '## Final Verification is missing verification-record')
+    try:
+        row = json.loads(record, object_pairs_hook=pairs_unique, parse_constant=reject_constant)
+    except ValueError as error:
+        raise Refusal(check, f'Invalid verification-record JSON: {error}') from error
+    require(isinstance(row, dict), check, 'verification-record must be a JSON object')
+    tips = row.get('source_tips')
+    require(isinstance(tips, dict) and tips and all(isinstance(sha, str) and SHA.fullmatch(sha) for sha in tips.values()),
+            check, 'verification-record.source_tips must map repository names to full SHAs')
+    require(dated(row.get('observed_at')), check, 'verification-record.observed_at requires a timestamp with time zone')
+    for name in ('provenance', 'coverage'):
+        require(isinstance(row.get(name), str) and row[name].strip(), check, f'verification-record.{name} is missing')
+    require(successful_commands(row.get('commands')), check,
+            'verification-record.commands needs actual argv, exit_code (0), stdout and stderr')
+    return row
 
 
 def final_receipt(row: dict, root: Path, task: Path, repositories: list[dict], journal: dict | None) -> bool:
@@ -312,10 +385,7 @@ def final_receipt(row: dict, root: Path, task: Path, repositories: list[dict], j
             and isinstance(row.get('coverage'), str) and row['coverage'].strip()
             and isinstance(commands, list) and commands):
         return False
-    if not all(isinstance(command, dict) and isinstance(command.get('argv'), list) and command['argv']
-               and all(isinstance(word, str) for word in command['argv']) and type(command.get('exit_code')) is int
-               and command['exit_code'] == 0 and isinstance(command.get('stdout'), str) and isinstance(command.get('stderr'), str)
-               for command in commands):
+    if not successful_commands(commands):
         return False
     reuse = row.get('reuse')
     if reuse is not None:
@@ -648,7 +718,7 @@ def remote_refs(repo: Path) -> tuple[dict[str, str], str | None]:
     return refs, default
 
 
-def repository_specs(root: Path, state: str, items: list[dict], evidence: dict) -> list[dict]:
+def repository_specs(root: Path, state: str, items: list[dict]) -> list[dict]:
     recorded = section(state, '## Repositories')
     if recorded:
         pairs: list[tuple[str, str]] = []
@@ -672,6 +742,21 @@ def repository_specs(root: Path, state: str, items: list[dict], evidence: dict) 
     return [{'name': '.', 'path': str(root), 'base_branch': base}]
 
 
+def delivery_commits(value: object, label: str) -> list[str]:
+    """Read SHA arrays, comma-separated SHA lists and legacy SHA-with-summary entries."""
+    if isinstance(value, list):
+        commits = value
+    elif isinstance(value, str):
+        entries = re.split(r',\s*(?=[0-9a-f]{40}(?:[0-9a-f]{24})?(?:[\s,]|$))', value)
+        commits = [entry.split(maxsplit=1)[0] for entry in entries if entry.strip()]
+    else:
+        commits = []
+    require(commits and all(isinstance(sha, str) and SHA.fullmatch(sha) for sha in commits)
+            and len(set(commits)) == len(commits), 'original-sha-invalid',
+            f'{label}.commits must list unique full SHAs in delivery order')
+    return list(commits)
+
+
 def grouped_items(repo: Path, items: list[dict]) -> list[dict]:
     groups: dict[str, list[dict]] = {}
     for item in items:
@@ -681,23 +766,36 @@ def grouped_items(repo: Path, items: list[dict]) -> list[dict]:
     for branch, members in groups.items():
         records: list[dict] = []
         for member in members:
-            base = field(member['body'], 'base_commit')
-            commits = re.findall(r'(?:^|,)\s*([0-9a-f]+)(?=\s|$)', field(member['body'], 'commits') or '')
-            require(base and SHA.fullmatch(base) and commits and all(SHA.fullmatch(sha) for sha in commits), 'original-sha-invalid', 'Original base and commits must be full SHAs')
-            require(commit(repo, base) == base and all(commit(repo, sha) == sha for sha in commits), 'original-sha-unavailable', 'Original commit object is unavailable')
-            require(all(ancestor(repo, base, sha) for sha in commits) and all(ancestor(repo, a, b) for a, b in zip(commits, commits[1:])), 'original-ancestry-invalid', 'Member original range is inconsistent')
-            records.append({'leaf': member['id'], 'base_commit': base, 'original_commits': commits, 'original_tip': commits[-1], 'pr': field(member['body'], 'pr')})
-        tips = list(dict.fromkeys(record['original_tip'] for record in records))
-        maximal = [tip for tip in tips if all(ancestor(repo, other, tip) for other in tips)]
-        require(len(maximal) == 1, 'original-ancestry-invalid', 'Shared branch has no unique maximal recorded tip')
-        all_commits = list(dict.fromkeys(sha for record in records for sha in record['original_commits']))
-        require(all(ancestor(repo, a, b) or ancestor(repo, b, a) for a in all_commits for b in all_commits), 'original-ancestry-invalid', 'Shared member histories diverge')
-        ordered = sorted(all_commits, key=lambda tip: sum(ancestor(repo, other, tip) for other in all_commits))
+            body = member['body']
+            label = f'{repo}:{branch}:{member["id"]}'
+            base = field(body, 'base_commit')
+            commits = delivery_commits(member.get('commits', field(body, 'commits')), label)
+            require(base and SHA.fullmatch(base), 'original-sha-invalid', f'{label}.base_commit must be a full SHA')
+            require(commit(repo, base) == base and all(commit(repo, sha) == sha for sha in commits),
+                    'original-sha-unavailable', f'{label}.base_commit or commits object is unavailable')
+            require(all(base != sha and ancestor(repo, base, sha) for sha in commits)
+                    and all(ancestor(repo, a, b) for a, b in zip(commits, commits[1:])),
+                    'original-ancestry-invalid', f'{label}.commits history is inconsistent')
+            records.append({'leaf': member['id'], 'base_commit': base, 'base_branch': field(body, 'base_branch'),
+                            'original_commits': commits, 'original_tip': commits[-1], 'pr': field(body, 'pr')})
         bases = list(dict.fromkeys(record['base_commit'] for record in records))
         oldest = [base for base in bases if all(ancestor(repo, base, other) for other in bases)]
         require(len(oldest) == 1, 'original-ancestry-invalid', 'Shared branch bases do not form one history')
-        body = '  branch: ' + branch + '\n  base_commit: ' + oldest[0] + '\n  commits: ' + ', '.join(ordered)
-        result.append({'id': members[0]['id'], 'body': body, 'members': records})
+        if len(records) == 1:
+            ordered = records[0]['original_commits'].copy()
+        else:
+            tips = {record['original_tip'] for record in records}
+            maximal = [tip for tip in tips if all(ancestor(repo, other, tip) for other in tips)]
+            require(len(maximal) == 1, 'original-ancestry-invalid', 'Shared branch has no unique maximal recorded tip')
+            included = {sha for record in records for sha in record['original_commits']}
+            history = git(repo, 'rev-list', '--reverse', '--topo-order', '--ancestry-path',
+                          oldest[0] + '..' + maximal[0]).splitlines()
+            ordered = [sha for sha in history if sha in included]
+            require(len(included) == len(ordered)
+                    and all(ancestor(repo, a, b) for a, b in zip(ordered, ordered[1:])),
+                    'original-ancestry-invalid', 'Shared member histories diverge')
+        result.append({'leaf': members[0]['id'], 'branch': branch, 'base_commit': oldest[0],
+                       'original_commits': ordered, 'original_tip': ordered[-1], 'members': records})
     return result
 
 
@@ -766,12 +864,9 @@ def owned_metadata_change(root: Path, repo: Path, relative: str, journal: dict |
     return owns_knowledge(root, path, journal)
 
 
-def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | None = None) -> dict:
-    state = text(task / 'state.md')
-    manifest(task)
-    validation_info = validation(state, task)
+def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str) -> tuple[list[dict], dict]:
     items = blocks(state)
-    if validation_info['flow'] == 'quick':
+    if flow == 'quick':
         delivery = section(state, '## Delivery')
         if delivery:
             items = [{'id': 'delivery', 'composite': False, 'body': delivery, 'header': ''}]
@@ -783,9 +878,11 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
             for row in rows:
                 require(isinstance(row, dict) and row.get('task_path') == str(task), 'branch-evidence-missing', 'Delivery receipt belongs to another task')
                 require(dated(row.get('observed_at')) and row.get('provenance'), 'branch-evidence-missing', 'Delivery ownership receipt needs dated provenance')
+                body = '\n'.join(f'  {key}: {value}' for key, value in row.items()
+                                 if key in {'repo', 'branch', 'base_branch', 'base_commit', 'pr'})
                 items.append({'id': row.get('id', 'delivery'), 'composite': False, 'header': '',
-                              'body': '\n'.join('  ' + key + ': ' + str(value) for key, value in row.items() if key in {'repo', 'branch', 'base_branch', 'base_commit', 'commits', 'pr'})})
-    specs = repository_specs(root, state, items, evidence)
+                              'body': body, 'commits': row.get('commits')})
+    specs = repository_specs(root, state, items)
     assigned: dict[str, list[dict]] = {item['name']: [] for item in specs}
     for item in items:
         if item['composite']:
@@ -793,6 +890,157 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
         name = field(item['body'], 'repo') or ('.' if len(specs) == 1 and specs[0]['name'] == '.' else None)
         require(name in assigned, 'repository-set-invalid', f'Leaf {item["id"]} is not assigned to the recorded repository set')
         assigned[name].append(item)
+    return specs, assigned
+
+
+def delivery_heads(evidence: dict, specs: list[dict]) -> dict[tuple[str, str], str]:
+    rows = evidence.get('delivery_heads', [])
+    require(isinstance(rows, list) and len(rows) <= 128, 'delivery-head-invalid',
+            'delivery_heads must be a bounded array')
+    result = {}
+    for row in rows:
+        require(isinstance(row, dict) and set(row) == {'repository', 'branch', 'head_sha'}
+                and all(isinstance(value, str) for value in row.values())
+                and row['repository'] in {spec['name'] for spec in specs} and SHA.fullmatch(row['head_sha']),
+                'delivery-head-invalid', f'Invalid delivery_heads entry: {row!r}')
+        key = (row['repository'], row['branch'])
+        require(key not in result, 'delivery-head-invalid', f'Duplicate delivery_heads entry: {key}')
+        result[key] = row['head_sha']
+    return result
+
+
+def metadata_only(repo: Path, before: str, after: str, paths: set[str]) -> bool:
+    if before == after:
+        return True
+    if not commit(repo, before) or not ancestor(repo, before, after):
+        return False
+    trees = [git(repo, 'ls-tree', '-rz', '--full-tree', sha).split('\0') for sha in (before, after)]
+    def product_entries(entries: list[str]) -> list[str]:
+        return [entry for entry in entries if not (
+            entry.startswith('100644 blob ') and entry.partition('\t')[2] in paths)]
+    return product_entries(trees[0]) == product_entries(trees[1])
+
+
+def metadata_scope(root: Path, task: Path, spec: Path, repo: Path, inventory: list[dict]) -> set[str]:
+    paths = [task / name for name in ('state.md', 'state-archive.md', 'plan.md', 'description.md')]
+    paths += [spec, *(root / row['path'] for row in inventory)]
+    return {path.relative_to(repo).as_posix() for path in paths if path.is_relative_to(repo)}
+
+
+def branch_candidates(root: Path, task: Path, spec: Path, entry: dict, items: list[dict],
+                      protected: list[str], heads: dict, inventory: list[dict]) -> list[dict]:
+    repo = Path(entry['path'])
+    require(items, 'branch-evidence-missing', f'{repo}: no original branch evidence')
+    candidates = grouped_items(repo, items)
+    for candidate in candidates:
+        branch = candidate['branch']
+        require(not any(fnmatch.fnmatchcase(branch, pattern) for pattern in protected),
+                'branch-protected', f'{repo}:{branch} is protected')
+        label = f'{entry["name"]}:{branch}'
+        recorded = candidate['original_tip']
+        head = heads.pop((entry['name'], branch), None)
+        if head is not None:
+            require(commit(repo, head) == head and commit(repo, head + '^') == recorded
+                    and not commit(repo, head + '^2')
+                    and metadata_only(repo, recorded, head, metadata_scope(root, task, spec, repo, inventory)),
+                    'delivery-head-invalid', f'delivery_heads[{label}].head_sha must be one task metadata commit following commits ({recorded})')
+            candidate['original_commits'].append(head)
+            candidate['original_tip'] = head
+        candidate['local_ref'] = ref = 'refs/heads/' + branch
+        local_tip = commit(repo, ref)
+        require(local_tip is None or local_tip == candidate['original_tip'], 'branch-tip-changed',
+                f'{repo}:{ref} tip {local_tip} differs from recorded commits/delivery_heads {candidate["original_tip"]}')
+    return candidates
+
+
+def check_verification_sources(record: dict, root: Path, task: Path, spec: Path,
+                               repositories: list[dict], inventory: list[dict]) -> None:
+    tips = record['source_tips']
+    require(set(tips) == {repo['name'] for repo in repositories}, 'validation-evidence-missing',
+            f'{task / "state.md"}: verification-record.source_tips must cover exactly the recorded repositories')
+    for entry in repositories:
+        repo = Path(entry['path'])
+        verified = tips[entry['name']]
+        expected = entry['candidates'][-1]['original_tip']
+        require(commit(repo, verified) == verified
+                and metadata_only(repo, verified, expected, metadata_scope(root, task, spec, repo, inventory)),
+                'validation-evidence-missing',
+                f'{task / "state.md"}: verification-record.source_tips[{entry["name"]}] {verified} does not verify delivery head {expected}')
+
+
+def check_pr_head(candidate: dict, receipt: dict) -> None:
+    require(receipt['head_ref'] == candidate['branch'], 'pr-head-mismatch',
+            f'{candidate["pr"]}: headRefName {receipt["head_ref"]} differs from branch {candidate["branch"]}')
+    require(receipt['head_sha'] == candidate['original_tip'], 'pr-head-mismatch',
+            f'{candidate["pr"]}: headRefOid {receipt["head_sha"]} differs from recorded commits/delivery_heads {candidate["original_tip"]}')
+
+
+def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
+    state = text(task / 'state.md')
+    manifest(task)
+    validation_info = validation(state, task, canonical=True)
+    specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'])
+    inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
+    heads = delivery_heads(evidence, specs)
+    index_observations({'knowledge_files': inventory, 'repositories': specs}, git)
+    repositories = []
+    for entry in specs:
+        repo = Path(entry['path'])
+        require(repo.is_dir() and git(repo, 'rev-parse', '--show-toplevel') == str(repo),
+                'repository-set-invalid', f'Recorded repository is unavailable at {repo}')
+        base = valid_branch(repo, entry['base_branch'])
+        refs, remote_default = remote_refs(repo)
+        configured = git(repo, 'config', '--get-all', 'orchestrail.protectedBranch', codes=(0, 1)).splitlines()
+        protected = ['main', 'master', 'release/*', base, *configured, *([remote_default] if remote_default else [])]
+        candidates = branch_candidates(root, task, spec, entry, assigned[entry['name']], protected, heads, inventory)
+        for candidate in candidates:
+            branch = candidate['branch']
+            label = f'{task / "state.md"}:{branch}'
+            members = candidate['members']
+            references = {member['pr'] for member in members if member['pr'] and member['pr'] != 'none'}
+            require(len(references) == 1 and PR_URL.fullmatch(next(iter(references))),
+                    'pr-authority-unverified', f'{label} pr: use one canonical GitHub pull request URL per branch')
+            candidate['pr'] = next(iter(references))
+            expected_base = next(member['base_branch'] for member in members if member['base_commit'] == candidate['base_commit'])
+            valid_branch(repo, expected_base)
+            try:
+                receipt = pr_evidence(root, repo, candidate, {'branch': expected_base}, evidence, proof_required=False)
+            except Refusal as error:
+                raise Refusal(error.check, f'{label} pr: {error.reason}') from error
+            check_pr_head(candidate, receipt)
+            require(receipt['state'] == 'OPEN' and receipt['base_ref'] == expected_base, 'pr-state-mismatch',
+                    f'{candidate["pr"]}: state/baseRefName must be OPEN/{expected_base}')
+            ref = candidate['local_ref']
+            require(refs.get(ref) == candidate['original_tip'], 'remote-tip-changed',
+                    f'{repo}:{ref} remote tip differs from recorded commits/delivery_heads {candidate["original_tip"]}')
+            expected_commits = git(repo, 'rev-list', '--reverse', '--first-parent',
+                                   candidate['base_commit'] + '..' + candidate['original_tip']).splitlines()
+            require(candidate['original_commits'] == expected_commits, 'original-ancestry-invalid',
+                    f'{label} commits: recorded SHAs do not cover the branch range from base_commit to headRefOid')
+            candidate['pr_receipt'] = receipt
+        repositories.append({**entry, 'candidates': candidates})
+    require(not heads, 'delivery-head-invalid', f'delivery_heads contains unrecorded branches: {sorted(heads)}')
+    record = validation_info['recorded_verification']
+    check_verification_sources(record, root, task, spec, repositories, inventory)
+    return {'schema_version': 1, 'command': 'pre-review', 'status': 'ready', 'complete': False,
+            'resolution': {'task_path': str(task), 'spec_path': str(spec)}, 'repositories': repositories,
+            'knowledge_inventory': inventory, 'checked_source_tips': record['source_tips']}
+
+
+def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | None = None) -> dict:
+    state = text(task / 'state.md')
+    manifest(task)
+    validation_info = validation(state, task)
+    specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'])
+    inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
+    if journal:
+        bound = journal.get('delivery_heads', [])
+        require(evidence.get('delivery_heads', bound) == bound, 'delivery-head-invalid',
+                'delivery_heads differs from the original journal binding')
+        evidence = {**evidence, 'delivery_heads': bound}
+    heads = delivery_heads(evidence, specs)
+    original_task, original_spec = (Path(journal['task_original']), Path(journal['spec_original'])) if journal else (task, spec)
+    metadata_inventory = journal.get('knowledge_files', []) if journal else inventory
     repositories: list[dict] = []
     actions: list[dict] = []
     rebindings: list[dict] = []
@@ -854,26 +1102,12 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
             elif line.startswith('branch refs/heads/'):
                 locations.setdefault(line[len('branch refs/heads/'):], []).append(location)
         target = {'branch': base, 'ref': integration_ref, 'tip': integration_tip}
-        candidates: list[dict] = []
-        require(assigned[entry['name']], 'branch-evidence-missing', 'Recorded repository has no original branch evidence')
-        for item in grouped_items(repo, assigned[entry['name']]):
-            body = item['body']
-            branch = valid_branch(repo, field(body, 'branch'))
-            require(not any(fnmatch.fnmatchcase(branch, pattern) for pattern in protected), 'branch-protected', f'{branch} is protected')
-            original_base = field(body, 'base_commit')
-            commits_text = field(body, 'commits') or ''
-            original_commits = re.findall(r'(?:^|,)\s*([0-9a-f]+)(?=\s|$)', commits_text)
-            require(original_base and SHA.fullmatch(original_base) and original_commits and all(SHA.fullmatch(sha) for sha in original_commits),
-                    'original-sha-invalid', 'Original base and commits must be recorded as full SHAs')
-            original_tip = original_commits[-1]
-            require(commit(repo, original_base) == original_base and all(commit(repo, sha) == sha for sha in original_commits),
-                    'original-sha-unavailable', 'Original recorded commit objects are unavailable; absent refs prove nothing')
-            require(all(ancestor(repo, original_base, sha) for sha in original_commits)
-                    and all(ancestor(repo, earlier, later) for earlier, later in zip(original_commits, original_commits[1:])),
-                    'original-ancestry-invalid', 'Recorded original commits do not form the original branch history')
-            ref = 'refs/heads/' + branch
-            local_tip = commit(repo, ref)
-            require(local_tip is None or local_tip == original_tip, 'branch-tip-changed', f'{ref} moved from original tip {original_tip}')
+        candidates = branch_candidates(root, original_task, original_spec, entry,
+                                       assigned[entry['name']], protected, heads, metadata_inventory)
+        for candidate in candidates:
+            branch = candidate['branch']
+            ref = candidate['local_ref']
+            original_tip = candidate['original_tip']
             require(not any(Path(path) != repo for path in locations.get(branch, [])), 'branch-in-worktree', f'{branch} is checked out in another worktree')
             remote_tip = refs.get(ref)
             previous: dict | None = None
@@ -882,16 +1116,20 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                            for candidate in repository['candidates'] if candidate['branch'] == branch]
                 require(len(matches) == 1, 'protected-content-changed', 'Original branch set changed')
                 previous = matches[0]
+                require(previous['original_tip'] == original_tip, 'protected-content-changed',
+                        f'{ref} original tip differs from the journal binding')
             expected_remote = previous['expected_remote_tip'] if previous else remote_tip
             require(remote_tip is None or remote_tip == expected_remote, 'remote-tip-changed', f'Current remote {ref} differs from recorded expected tip')
             require(expected_remote is None or expected_remote == original_tip, 'remote-tip-changed', f'Remote {ref} has unrelated work')
-            candidate = {'leaf': item['id'], 'branch': branch, 'local_ref': ref, 'original_tip': original_tip,
-                         'expected_tip': original_tip, 'base_commit': original_base, 'original_commits': original_commits,
-                         'remote': 'origin' if remote_configured else None, 'remote_ref': ref,
-                         'expected_remote_tip': expected_remote, 'pr': next((member['pr'] for member in reversed(item['members']) if member['pr']), None), 'pr_receipt': None, 'members': item['members'],
-                         'recovery_command': ['git', '-C', str(repo), 'branch', branch, original_tip]}
+            recorded_prs = [member['pr'] for member in candidate['members'] if member['pr']]
+            selected_pr = next((pr for pr in reversed(recorded_prs) if pr.casefold() != 'none'),
+                               recorded_prs[-1] if recorded_prs else None)
+            candidate.update(expected_tip=original_tip, remote='origin' if remote_configured else None,
+                             remote_ref=ref, expected_remote_tip=expected_remote,
+                             pr=selected_pr,
+                             pr_receipt=None, recovery_command=['git', '-C', str(repo), 'branch', branch, original_tip])
             actual_receipts = []
-            for member in item['members']:
+            for member in candidate['members']:
                 if member['pr']:
                     member_candidate = {**candidate, 'pr': member['pr'], 'original_tip': member['original_tip']}
                     actual = pr_evidence(root, repo, member_candidate, target, evidence, proof_required=False, renamed=renamed)
@@ -899,7 +1137,10 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                         actual_receipts.append(actual)
             candidate['pr_receipts'] = actual_receipts
             candidate['pr_receipt'] = actual_receipts[-1] if actual_receipts else None
-            integrated = all(ancestor(repo, sha, integration_tip) for sha in original_commits)
+            if actual_receipts and validation_info['recorded_verification']:
+                for actual in actual_receipts:
+                    check_pr_head({**candidate, 'pr': actual['url']}, actual)
+            integrated = all(ancestor(repo, sha, integration_tip) for sha in candidate['original_commits'])
             if integrated:
                 candidate['integration_method'] = 'ancestry'
             else:
@@ -907,7 +1148,6 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                 require(receipt is not None, 'integration-unverified', f'Original commits from {branch} are not integrated')
                 candidate['pr_receipt'] = receipt
                 candidate['integration_method'] = 'pr'
-            candidates.append(candidate)
         require(not dirty or (current == base and not refresh and all(owned_metadata_change(root, repo, name, journal) for name in dirty)), 'worktree-dirty', f'Unrelated tracked edits or unsafe checkout edits in {repo}')
         if current != base or refresh:
             collisions = checkout_collisions(repo, integration_tip)
@@ -940,6 +1180,14 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                                   for receipt in candidate['pr_receipts'] if 'hosting_identity' in receipt), None),
                              'protected': protected, 'current_branch': current, 'remote_evidence': 'live ls-remote' if remote_configured else 'origin not configured',
                              'candidates': candidates})
+    require(not heads, 'delivery-head-invalid', f'delivery_heads contains unrecorded branches: {sorted(heads)}')
+    record = validation_info.pop('recorded_verification')
+    if record:
+        # A restack can supersede pre-review SHAs; post-merge commands bind the
+        # verified integration generation independently of those historic observations.
+        require(set(record['source_tips']) == {repo['name'] for repo in repositories},
+                'validation-evidence-missing',
+                f'{task / "state.md"}: verification-record.source_tips must cover exactly the recorded repositories')
     # Reach every integration checkout first, then retain local recovery refs until
     # their matching remote cleanup has been attempted. Stable order preserves each
     # repository's checkout-before-refresh dependency and its candidate order.
@@ -951,9 +1199,25 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                 'validation-evidence-missing', 'Canonical Final Verification requires dated task/state/source-bound successful command receipts and coverage')
         validation_info['source'] = 'recorded contract/review/TDD and independent source-bound final verification receipt; no tests rerun'
     result = {'repositories': repositories, 'actions': actions, 'validation_evidence': validation_info,
+              'delivery_heads': evidence.get('delivery_heads', []),
             'outcomes': {'validation': 'complete', 'integration': 'complete', 'checkout': 'complete' if not any(a['kind'] in {'checkout', 'refresh'} for a in actions) else 'incomplete',
                          'cleanup': 'incomplete' if any(a['kind'].endswith('delete') for a in actions) else 'complete', 'knowledge': 'unverified', 'archival': 'incomplete',
                          'audit': 'unverified', 'deployment': 'unverified'}}
     if rebindings:
         result['remote_rebindings'] = rebindings
     return result
+
+
+if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Check recorded task Validation evidence without Git or network access.')
+    parser.add_argument('state', type=Path)
+    parser.add_argument('--before-completion', action='store_true')
+    parser.add_argument('--canonical', action='store_true')
+    args = parser.parse_args()
+    try:
+        validation(text(args.state), args.state.parent, canonical=args.canonical or args.before_completion,
+                   before_completion=args.before_completion)
+    except Refusal as error:
+        parser.exit(1, f'{error.check}: {error.reason}\n')
