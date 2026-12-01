@@ -695,14 +695,19 @@ T-05b | Launch limits and variant halts | atomic-tests: green | atomic-execution
   commits: eb6c520a0c6b4e1339d3754d34de8864934a59fd test(golden-runs): enforce launch admission and variant halts, 21ded338e32c0f9db68bb8089d14d868e1d7a559 test(golden-runs): set explicit cost assumptions in shared fixtures, 8c397eb1d01e1fa1421d4f1ae08d3ba02f39e632 test(golden-runs): allow either valid adapter ledger snapshot, beca95621eaa92140360d175d1fcfa843124c3ee feat(golden-runs): enforce launch limits and variant halts, de8f36534aa0e698318873dfd1e0ea3dbeaa978e test(golden-runs): require critical halts across filtered plans, 451fa00a208037281bbbb3a1cb16ab8cc6551fa6 fix(golden-runs): persist critical halts across the approved plan, 85f2697cec77edf49402ed924e0d5cf236e83b30 test(golden-runs): reject changed units outside a run filter, 4712f86c903f784c4d1e72e52b3f76171e6a0fa3 fix(golden-runs): verify the entire stored plan before admission
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/187
 
-T-05c | Cancellation and attempt timeout | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Started test-first integration for process group cancellation and attempt timeout.
-  target_files: scripts/golden_runner.py, the test double under tests/golden/, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-05c | Cancellation and attempt timeout | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Froze five independent process group and timeout behavior failures before implementation.
+  target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #187 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 235 methods and SHA-256 58ee292a63a1238b326c3dbfefcf7d113ca34a9c89b93734d62cd18c80873c54.
+         tdd: integration — disposable owned runner and adapter processes with explicit readiness, deterministic signal evidence, and private cleanup.
+         tdd: red digest — Cancel a running group on SIGTERM or SIGINT and keep capture → test_live_sigterm_kills_the_ignoring_adapter_group_and_stops_scheduling and test_live_sigint_captures_and_finishes_the_cancelled_attempt; terminate a surviving child when its leader exits → test_live_cancellation_kills_a_child_after_the_adapter_leader_exits; stop a timed-out group and continue → test_live_attempt_timeout_terminates_the_group_and_continues_to_the_next_unit; stop at the scheduling boundary → test_live_signal_between_attempts_stops_before_the_next_reservation.
+         All five tests failed for missing cancellation or timeout behavior, including genuine SIGTERM and SIGINT process exits and an incorrect technical-incomplete code instead of the timeout policy result. Four preceding controls passed. The expanded integration fixture cleans up only its owned synthetic processes. The prior 235 methods are unchanged. Frozen 240-method suite SHA-256 5829b4828866b0ecede885efd578b916b1c96238674ed2f5f8dabe246b1a090e.
+         The interrupted attempt contributes exit 7. The overall invocation retains the specification's highest-outcome aggregation when an earlier attempt already contributed a higher code.
   branch: feat/golden-attempt-cancellation
   base_branch: feat/golden-launch-limits
   base_commit: bc528057eefecc20a77d070fff7518d049274728
+  commits: 491b0b6b0b0b116f861116b9693c445598749b78 test(golden-runs): cover process group cancellation and timeouts
 
 T-05d | Resume without automatic restart | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Resume without automatic restart
