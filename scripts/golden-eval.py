@@ -168,13 +168,11 @@ def _run(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     try:
         with prepare_run(
             authorization, source=SOURCE, manifest=args.manifest, artifact_root=args.artifact_root,
-            case=args.case, workflow=args.workflow, write_experiment=not args.dry_run and args.resume is None,
+            case=args.case, workflow=args.workflow, write_experiment=not args.dry_run,
+            resume=args.resume, retry_incomplete=args.retry_incomplete,
         ) as planned:
             if args.dry_run:
                 return SUCCESS, {**result, "preflight": planned.preflight, "plan": planned.plan}
-            if args.resume is not None:
-                print("Experiment resume is unavailable.", file=sys.stderr)
-                return ENVIRONMENT_UNAVAILABLE, {**result, "reason": "runner-unavailable"}
             code, launched = execute_run(planned, update=args.update)
             return code, {**result, "launched": launched}
     except ExperimentBusy as error:
