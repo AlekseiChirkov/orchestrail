@@ -90,6 +90,10 @@ Fix directory names may resolve to unique short IDs in the plan and progress log
 review must still be complete. When a PR record includes both a number and a GitHub URL,
 both must identify the same PR in the configured repository before the authority read.
 
+Use the bundled helper's `pre-review TARGET --root ROOT --evidence EVIDENCE_JSON`
+before promotion. It checks format, inventory and live delivery heads without
+authorizing cleanup or requiring a merge.
+
 ### Internal command sequence
 
 ```text
