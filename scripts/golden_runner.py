@@ -369,14 +369,18 @@ def case_acceptance_contract(case: Path, approved_digest: JsonValue) -> str:
     return contract
 
 
+def _approved_case_contract(case: Path, approved_digest: JsonValue, task_id: str) -> str:
+    try:
+        return case_acceptance_contract(case, approved_digest)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise PreflightError("case-digest", f"cannot bind the acceptance contract for task {task_id!r}: {error}") from error
+
+
 def _acceptance_contracts(validation: ManifestValidation) -> dict[str, JsonValue]:
     contracts: dict[str, JsonValue] = {}
     for task in cast(list[dict[str, JsonValue]], validation.document["tasks"]):
         task_id = cast(str, task["task_id"])
-        try:
-            contracts[task_id] = case_acceptance_contract(validation.case_roots[task_id], task["case_digest"])
-        except (OSError, ValueError, RuntimeError) as error:
-            raise PreflightError("case-digest", f"cannot bind the acceptance contract for task {task_id!r}: {error}") from error
+        contracts[task_id] = _approved_case_contract(validation.case_roots[task_id], task["case_digest"], task_id)
     return contracts
 
 
@@ -2242,7 +2246,8 @@ def import_recorded(
     artifacts = request.artifact_root
     if artifacts is None:
         artifacts = configured_artifact_root(document, request.manifest.absolute().parent, source)
-    case_root = validation.case_roots[cast(str, unit["task_id"])]
+    task_id = cast(str, unit["task_id"])
+    case_root = validation.case_roots[task_id]
     evaluation = WorkspaceEvaluation(source, case_root, cast(str, unit["workflow"]), request.workspace,
                                      request.run_log, out=None, recorded=True)
     experiment = artifacts / cast(str, document["experiment_id"])
@@ -2258,6 +2263,7 @@ def import_recorded(
             _initialize_experiment(directory, authorization, plan)
         else:
             _verify_stored_plan(directory, plan)
+            _approved_case_contract(case_root, unit["case_digest"], task_id)
         attempt, refusal = _next_recorded_attempt(directory, unit, document)
         if attempt is None:
             return 6, {"schema_version": 1, "unit_id": request.unit_id, "reason": refusal}

@@ -6,7 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | phase: validation | status: in-progress | note: All initial leaves and composites passed independent review. Whole-task Validation is checking the approved recorded-case identity repair and delivery evidence.
 
 
 
@@ -31,6 +30,7 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | completed | note: implementation and independent validation complete in the 28-PR review stack. Exact offline, runner, reporting, calculator and operator evidence is recorded. Owner integration is pending.
 - [Finalization readiness](../context/finalization-readiness-delivery.md) | completed | note: canonical Validation evidence, exact roadmap inventory, ordered Git history and live PR head checks before review; merged-delivery cleanup and archival verified in disposable repositories.
 - [Names, finalization and integrated verification](../specs/completed/011-model-only-harnesses-and-rule-naming.md#phase-2--names-finalization-and-integrated-verification) | completed | note: Implementation and validation complete, including verified read-only earlier-phase journal inspection and exact archival locator maintenance. Integrated in main at 2ba93324043ae5210d22354a095f07f65ee0de3c on 2026-11-30 through PRs #160–#166 and #169. Fresh isolated staging at the merged tip passed; the read-only first-phase journal was independently verified.
 - [Harness infrastructure and inventory](../specs/completed/011-model-only-harnesses-and-rule-naming.md#phase-1--harness-infrastructure-and-inventory) | completed | note: All 19 PRs merged on 2026-11-25 and Phase 1 integrated at `c7e986fbd79b01868efb8adc54dd1ba6ff379204`. Verified recovery and local and remote branch cleanup. Fresh isolated staging passed 725 contract checks with two optional skips. Phase 2 was active at that checkpoint.

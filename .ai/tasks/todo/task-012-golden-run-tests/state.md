@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: in-progress
+- validation: complete
 
 ## Task Analysis
 → archived to state-archive.md
@@ -153,12 +153,11 @@ with exit 8, extending DM-10 row 4; a compare `failed` (`golden-mismatch`,
 `missing-expected`) still never changes the outcome. The DM-10 sentence is to be amended
 through `/spec-sync` after delivery.
 
-adr: [ADR-0032](../../../adr/0032-task-012-golden-run-stage-modules.md) | status: Provisional — promoted by `/pv-finalize` after validation.
+adr: [ADR-0032](../../../adr/0032-task-012-golden-run-stage-modules.md) | status: Accepted — implementation and independent verification complete.
 
 ### Scope
 #### In
-- REQ-01–REQ-55 and AC-01–AC-46 of the specification, delivered as the 26 leaves of
-  `plan.md` in eight composites.
+- REQ-01–REQ-55 and AC-01–AC-46 of the specification, delivered in eight composites with 28 reviewed leaves, including two evidence-backed repairs.
 - Offline `tests/golden-runs.py`, the test double, the five reference histories and the
   five reviewed expected results with `origin: synthetic-reference`.
 - `docs/GOLDEN-RUNS.md` and index rows; source-guard re-pins.
@@ -409,6 +408,8 @@ T-02e | Golden comparison, candidates and reviewed expectations | atomic-tests: 
          All 111 final offline tests passed with pytest. Without pytest, 67 tests passed, 44 dependency-bound tests were gated, one provisioning diagnostic was emitted, and exit 3 was observed. All five reviewed expectations remained unchanged through both modes. Bash syntax, instruction lint, source guard companions, and inventory oracle passed.
          The isolated exact contract validator on 69851b810e7e8feb5e86d003a8abdfc12b51396d ran 2026-11-30 14:06:05–14:21:27 UTC and exited 0 with 739 passed, 0 failed, and 2 optional skips. The branch revision, validator, source, tests, and reviewed expectation bytes matched before and after. Log SHA-256 870e534de01574b4b097cedd7e0fdc04bdbab22a844fbe6144e3e098dbe2fa2b.
          Independent validation returned DONE for 69851b810e7e8feb5e86d003a8abdfc12b51396d; no batch proposals.
+         tdd: red digest — Observed failures for methods introduced at ed8e28d7f53cf39acfbcbc1122a0c2cf7cef5a91 → test_shipped_expectations_pair_synthetic_review_with_canonical_projections
+         tdd: red digest — Observed failures for methods introduced at 6c80beb375633a21714c002303644321206e34d5 → test_accept_expected_refuses_digest_valid_malformed_projection_records
   branch: feat/golden-expectation-review
   base_branch: feat/golden-semantic-assertions
   base_commit: 194a327b7358a2943dac69da8baeddf3906336bf
@@ -439,6 +440,8 @@ T-03a | Manifest validation, hashing and instructions digest | atomic-tests: gre
          All 133 offline tests passed with pytest. Without it, 89 passed and 44 dependency-bound tests were gated, one provisioning diagnostic printed, and exit 3 was observed. The accepted expectations and adapter and double files stayed byte-identical. Bash syntax, instruction lint, source guard companions and inventory oracle passed.
          The isolated exact contract validator ran 2026-11-30 15:02:04–15:18:43 UTC on c89b8c35a45e959253da868650ad22f89d00b1bd. Exit 0, 739 passed, zero failures, and two optional skips. The revision, validator, sources, suite and all reviewed fixture bytes matched before and after. Log SHA-256 e6c81058f8904c6ab3fbb7fc0c235ae807d05f1fc79f34b6b5ed2e831d18c1ac.
          Independent validation returned DONE for c89b8c35a45e959253da868650ad22f89d00b1bd with zero batch proposals. Approval and preflight remain the pending children of the same composite. Runner fixtures should opt in to weaker isolation or unverified cost caps explicitly where their scenarios require it.
+         tdd: red digest — Observed failures for methods introduced at 289f3fe1aaeceb7dc84913d17c5de000c8df6cef → test_policy_bytes_change_both_digests_but_absolute_roots_do_not, test_print_current_hashes_instruction_files_and_visible_skill_tree_in_declared_order, test_print_current_rejects_present_invalid_owner_policy_instead_of_absence, test_print_current_uses_literal_absence_home_and_xdg_precedence
+         tdd: red digest — Observed failures for methods introduced at 9af0a2e67ea10ca253f3f5ea4cd5ac0581fb9dfd → test_manifest_reports_malformed_case_workflow_text_as_json, test_manifest_reports_missing_path_with_non_utf8_filename_as_json
   branch: feat/golden-experiment-manifest
   base_branch: feat/golden-expectation-review
   base_commit: 145978315433fee8bdd9875b443c68890a93f177
@@ -467,6 +470,8 @@ T-03b | Interactive approval and run authorization | atomic-tests: green | atomi
          The exact final revision passed all 146 offline tests with pytest. Without it, 102 passed, 44 dependency-bound tests were gated, one provisioning diagnostic printed, and the process exited 3. Both test summaries explicitly reported OK. Bash syntax, instruction lint, guard companions and inventory oracle also passed.
          The isolated exact contract validator ran 2026-11-30 16:08:05–16:23:25 UTC on 62058d830f18a08ba81c932b5e5be06d5a46fea7. Exit 0, 739 passed, zero failures, and two optional skips. The revision, validator, product, suite, and all pinned fixture bytes matched before and after. Log SHA-256 3eaffdd9c754924f3aa53df52e61fc5d82624c40eabe33d9431ff3f2d48632ef.
          Independent validation returned DONE for 62058d830f18a08ba81c932b5e5be06d5a46fea7 with zero batch proposals. Preflight remains the final pending child.
+         tdd: red digest — Observed failures for methods introduced at c110dc087a454385203b19f7c12a9e19fbdad290 → test_run_wrapper_forwards_arguments_and_preserves_the_evaluator_exit_code, test_run_wrapper_refuses_a_missing_manifest
+         tdd: red digest — Observed failures for methods introduced at 20cfe134f8f693f641588dec4e5b193dbd946939 → test_approval_output_preserves_declared_owner_policy_files
   branch: feat/golden-run-approval
   base_branch: feat/golden-experiment-manifest
   base_commit: e866ef507b4b2524c25ba2381d6615affd819ef4
@@ -490,6 +495,8 @@ T-03c | Preflight and dry-run plan | atomic-tests: green | atomic-execution: com
          All 160 final offline tests passed with pytest. Without it, 113 passed and 47 dependency-bound tests were gated, with one provisioning diagnostic and exit 3. Both summaries reported OK. Bash syntax, instruction lint, source guard companions, and inventory oracle passed.
          The exact isolated validator ran 2026-11-30 16:56:19–17:06:44 UTC on f383121637ed76a656959c6b5d3fc4642f122bf9. Exit 0, 739 passed, zero failures, two optional skips. The revision, validator, product, suite and approved fixture bytes matched before and after. Log SHA-256 1a451293d40e426af170bc1d02880b7cf3eeff465d8e3cee23f8f018f60c2a30.
          Independent validation returned DONE for f383121637ed76a656959c6b5d3fc4642f122bf9 with zero batch proposals. Exact Git pinning, locations, policy and approval binding, alias and dependency checks, and deterministic unit and argument identity were verified. Both dry-run repair regressions passed.
+         tdd: red digest — Observed failures for methods introduced at 16bf356d5cce5fa4fc3fc083ab4eb84329f41224 → test_run_reports_missing_adapter_executable, test_run_reports_missing_pytest_on_the_child_path
+         tdd: red digest — Observed failures for methods introduced at f4e0753174dae284b78478d10a19575fd63f1623 → test_dry_run_does_not_start_a_configured_git_clean_filter
   branch: feat/golden-launch-preflight
   base_branch: feat/golden-run-approval
   base_commit: 28c804ce1a2cc8836729c6210df2bebdc7c07e9d
@@ -523,6 +530,7 @@ T-04a | Experiment directory and ledger | atomic-tests: green | atomic-execution
          Source seal SHA-256 00da10412cfd9f11de7c613c8851edc9e5c90934d5b2d87bbaff48899bb8ce44. Contract output SHA-256 d5d17b7b77c0ab73dde1dc8f6e29a39faa0a11a1d99274099427885ca98a9d6d. Full runbook receipts match the validated head and unchanged file seal.
          Independent validation confirmed the authorization and busy precedence, private exact input snapshots, stable reopening, durable event order, append after a truncated write, and fail-closed I/O. A second dispatcher process returned exit 9 while the first held the lock. Experiment bytes and metadata remained unchanged. First publication and reopen passed under restrictive umask with a writable experiment in a read-only artifact parent.
          A run reopened before launch can select live units outside the first invocation's persisted plan. The next launch integration owns reconciling the authorized experiment schedule with invocation-only filters before executing any unit. Later resume work owns the explicit resume path's lock and byte-copy checks. T-04 integration validation awaits its three remaining children.
+         tdd: red digest — Observed failures for methods introduced at d7474f4e912c2daf1ca3e58f538984facfd92b61 → test_run_cannot_write_artifacts_into_expected_result_store
   branch: feat/golden-experiment-ledger
   base_branch: feat/golden-launch-preflight
   base_commit: 223fdc403a6f13a26ba38b52032c70ce3e7d22dc
@@ -552,6 +560,8 @@ T-04b | Attempt launch through the adapter | atomic-tests: green | atomic-execut
          Full 25-file source seal SHA-256 34056aa25ec658d097dff9be299277af0149d02d1fe27affb824fa10be1d3737. Full validator output SHA-256 26bf6213eda4769710d348177c440fe64dd96133e432f4ff041c0c07abe171d6. Exact receipts confirmed the tested head and tracked file hashes remained stable.
          Independent validation exercised all five catalog pairs through reference builds and authorized offline recording attempts. Each fresh Git workspace and its capture had no remotes, temporary directories were removed, and source bytes and Git metadata stayed unchanged. A contender received busy during the first attempt's finished-event sync. The complete approved plan and filtered reopen passed, and a reserved key was never relaunched.
          The official review confirmed exact child argv and environment, mismatch halt, incomplete usage and output boundaries, test-first artifacts, attempt-origin candidates, and the preflight Python across all execution checks. The batch step found no improvements. T-04 still awaits integration of the isolation and switch children.
+         tdd: red digest — Observed failures for methods introduced at e7bf13490bdc3387df0a68a432432c8ab33c888d → test_live_plan_persists_all_units_before_launch_and_reopens_for_a_different_selector
+         tdd: red digest — Observed failures for methods introduced at cb1089455b248e8b2d331468779184f6c1be3803 → test_live_attempt_records_unencodable_adapter_result_as_incomplete
   branch: feat/golden-attempt-runner
   base_branch: feat/golden-experiment-ledger
   base_commit: 08d18c4e748e1c46818b65d84b13c55100e33b75
@@ -581,6 +591,8 @@ T-04c | Isolation probes and evaluator-only material | atomic-tests: green | ato
          Exact 17809ef208ed06ad4c4365b8dfbac2d83b1ee01c passed all 198 pytest-enabled methods using isolated localhost fixtures and 132 applicable system Python methods. The system run skipped 66 pytest-dependent cases and returned expected exit 3 with one provisioning diagnostic. All 739 required contract checks passed with two optional skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
          Full 27-file source seal SHA-256 8ed8c2e2823f81dda7bf9516792646d467b49631b2abaa702f8f775e2169a7e6. Full validator output SHA-256 987a2cf9e635b2586cf5ef8733420df2e4aa008e18dc2f39b96721f0d466579e. The source and test bytes and exact branch head remained stable across the run.
          Independent review reproduced both dimensions and strict malformed-report rejection, verified evaluator-only visibility across all five catalog pairs, and confirmed that a disallowed second unit produces zero adapter invocations and reservations. A two-unit proof verified the same probed and launched paths, pinned helper bytes, reservation before workspace initialization, and immediate per-attempt cleanup. The batch step reported no improvements. T-04 integration awaits the switch child.
+         tdd: red digest — Observed failures for methods introduced at 9c76dbc57b0d8d8dc7dd4656614b66d70dd676fc → test_dry_run_isolation_never_executes_the_prefix_or_launches_a_model
+         tdd: red digest — Observed failures for methods introduced at 1260a3a23feee9853597c57584eeec90c6a54a2f → test_live_isolation_accepts_only_the_network_boundary_for_unusable_addresses
   branch: feat/golden-isolation-verification
   base_branch: feat/golden-attempt-runner
   base_commit: e22212a509ae488bcd93c09893e3493b72a640f3
@@ -611,6 +623,9 @@ T-04d | Variant switches | atomic-tests: green | atomic-execution: complete | at
          Exact ab9e705de9048547934e84a6205d9cb63ed3decc passed all 209 golden methods with pytest. System Python passed 137 and skipped 72 dependency-bound methods with exit 3 and one provisioning diagnostic. The isolated required contract validator passed 739 checks with two optional skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
          Full 27-file source seal SHA-256 f2dd823465a79a8ac9c6737dd565108ad5c3886a2a1e72910906628d1045aee4. Validator output SHA-256 7a0a0f55adc20de2a4229ed9a0fe78828aba868edf79d4aa77fcf76cac8e63f9. The exact branch and sealed sources were verified before and after the full run.
          Independent validation verified precise per-variant argv and environment, the immutable overlay snapshot and final changed-path comparison, pre-overlay seed provenance, and protected lexical paths, resolved symlinks, and hard-link aliases. All guarded evidence and 209 test methods matched the sealed commit. The batch step proposed no improvements.
+         tdd: red digest — Observed failures for methods introduced at 4178a9a39eaea63bafc94dcf67a0be6e1059a6b3 → test_dry_run_variant_switches_plan_exact_argv_without_writing
+         tdd: red digest — Observed failures for methods introduced at 14370f8affc6f66c08832bde949da7c61431a02c → test_live_variant_overlay_refuses_the_cli_selected_artifact_source
+         tdd: red digest — Observed failures for methods introduced at 56eeb711e587df101a11c2351aa50878b0548e87 → test_live_variant_overlay_rejects_hard_links_to_cli_selected_artifacts
   branch: feat/golden-variant-switches
   base_branch: feat/golden-isolation-verification
   base_commit: 3ed3223b49fa95da48c43abefde5463ca0401df8
@@ -637,10 +652,13 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/185
 
 [composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: done | integration-validation: complete
-  children: T-05a, T-05b, T-05c, T-05d
+  children: T-05a, T-05b, T-05c, T-05d, T-05e-fix-recorded-case-pinning
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
          Integration validation passed — an approved recorded import and first live attempt exhausted the count limit. The scheduler recorded the remaining refusal, resumed without a launch, and refused changed manifest bytes. Consecutive events and a unique finish match every planned unit. Actual SIGTERM cancellation retained capture and exit 7 across mixed policy results. Resume launched only the pending healthy unit and a repeat launched none. Exact checked product 45fc8696473d92e3c5b882528608dcfa3531964f. Independent evidence SHA-256 1f3a7ceb519b6b9eaa56d36f523f609b4f259261c8af4940834324ae6bcd9983.
+         Validation fix T-05e-fix-recorded-case-pinning opened for T-05a. Integration was reset.
+
+         Reopened integration passed on exact repaired product 6a8bacfbcbe177034fb116b3d0c0f224e9b852ec. The recorded import, max-attempts refusal and ordinary or changed-input resume returned 0/6/0/4 with no forbidden launch. SIGTERM retained capture and highest exit 7, and later resume launched only the remaining eligible unit. Repeat admission refused changed case bytes without new evidence and accepted the pending unit after restoration. Exact independent receipt 9674f65d9a17ceecdc37bfe55347bb71b8458d2c4a731b9b34cc3d9b27d64fd2 and 45-path reviewed checkpoint binding 2e055dc5195dc27ff5732ec2713127ac9ad57ccf8583359ce069496f0362dce4. Original integration receipt retained. No new findings.
 
 T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Independent validation passed for recorded imports, committed seed provenance, and usage attachment.
@@ -658,6 +676,7 @@ T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-exe
          The capture gate also rejects legacy Git graft metadata. All 219 tests passed with installed pytest on 9e514994df583d4639b71691f0b43ebb5feed6d1. System Python passed 142 applicable tests with 77 skips and expected exit 3, with one provisioning message. The full validator passed 739 checks with two optional skips. Source guard, 42 companion checks, inventory oracle, Bash syntax and instruction lint passed. ShellCheck was unavailable.
          Exact before and after seal of 27 sources, tests and reviewed expectation paths SHA-256 4555419d6d4dfe25573b7e86ba7200ce719186e6760c18a34e51d7b0906f1e36. Official contract output SHA-256 2c94693dde7fd6004c9e32699e7e1b384e359c44c36676ba50464cf5f821497c.
          Independent exact replay passed genuine-seed and graft refusals, read-only workspace capture, and interruption-safe attachment retry. Prepared evidence SHA-256 d1f13c2ecb113933fd381e8045750a5118245d27038095ef8d60d2672201c00e. All six acceptance criteria passed. The batch step deferred only the DM-7 clarification to specification synchronization.
+         tdd: red digest — Observed failures for methods introduced at 9ae0a71db29dcde6be03fb06f4ea3ef9c2e62c71 → test_recorded_import_counts_reservations_without_applying_spend_limits, test_unsupported_parallel_values_are_refused_by_every_case_command_before_writes
   branch: feat/golden-recorded-import
   base_branch: fix/golden-attempt-comparison-layout
   base_commit: 9815d9287717dfe14a445f13d8a2aad24adf1434
@@ -684,6 +703,7 @@ T-05b | Launch limits and variant halts | atomic-tests: green | atomic-execution
          On exact product 4712f86c903f784c4d1e72e52b3f76171e6a0fa3 all 235 pytest methods passed and system Python passed 145 applicable with 90 expected skips and exit 3, with one provisioning line. The official validator passed 739 checks with two optional skips. Guard companions, inventory oracle, Bash syntax and instruction lint passed. ShellCheck was unavailable.
          The exact 27-file source seal was verified before and after execution, SHA-256 c4db030ec4ad5b33af2cd13da2cff41a9180de1428933ebfea2cd7d655bc118e. Official contract output SHA-256 5d3e0b34b93117606871bfce4d6f0c5fb58c044bd70343f7e08ae61307f100f4.
          Independent exact CLI checks proved both corrupt plan refusals, filtered and unfiltered critical halts, and latest attached cost coverage. The focused log SHA-256 is 159f22260c7572de0ddf00bb6f56de35dba1e9334fad1f191ab955c4ee24f4f5. Independent ledger checks covered orphan cost, interrupted usage publication, invalid records and exact wall interval boundaries. All acceptance criteria passed. Batch deferred only the initial and resumed wall clock clarification to the manual.
+         tdd: red digest — Observed failures for methods introduced at eb6c520a0c6b4e1339d3754d34de8864934a59fd → test_launch_admission_counts_an_orphaned_reservation_as_unknown_spend, test_launch_admission_counts_incomplete_reservations_against_the_unit_attempt_limit, test_launch_admission_sums_active_run_time_across_resume_and_excludes_pauses, test_live_critical_missed_defect_halts_only_that_variants_remaining_units, test_live_launch_limit_counts_an_earlier_recorded_reservation, test_live_launch_limit_counts_the_reservation_of_a_silent_failure, test_live_launch_limit_refuses_each_remaining_unit_with_a_single_event, test_live_launch_refuses_before_the_first_attempt_when_wall_time_cannot_fit, test_live_launch_refuses_unaccepted_unverified_and_absent_caps_before_any_attempt, test_live_spend_limit_counts_unknown_costs_at_cap_and_allows_exact_bound, test_live_spend_limit_prioritizes_cap_then_unknown_cost_then_spend, test_live_spend_limit_refuses_after_an_unknown_live_cost, test_live_spend_limit_uses_exact_known_costs_even_with_incomplete_coverage, test_live_spend_limit_uses_the_latest_attached_cost_of_a_recorded_attempt
   branch: feat/golden-launch-limits
   base_branch: feat/golden-recorded-import
   base_commit: eae073c59da29863043d127dce2133f8a842caa2
@@ -706,6 +726,7 @@ T-05c | Cancellation and attempt timeout | atomic-tests: green | atomic-executio
          On exact product c97c5369d7ca85b942a968830260680f0d3da081 all 242 pytest methods passed. System Python passed 145 applicable tests and skipped 97, with expected exit 3 and one provisioning line. The official validator passed 739 checks with two optional skips. Source guard, 42 companion checks, inventory oracle, Bash syntax and instruction lint passed. ShellCheck was unavailable.
          The exact 27-file source seal was verified before and after execution, SHA-256 e359afbf54315824479abe798e8c6381bcff82625008d44e4eb0779643bb199e. Official validator output SHA-256 99d109c771244da7d33c63c1d4c167a958be28e6a95fb78371a681b39b0d0a34.
          Independent exact process probes confirmed group termination at the capture boundary and timeout at delayed exit observation. Repaired receipt SHA-256 0ce61dce9a5958b430faa68987dbac2d1b9961c6d2a4db097559d89a3ba25faa. All acceptance criteria passed. The batch step proposed an optional manual clarification on the adapter wait boundary, retained capture group ownership, and the time represented by the immutable snapshot.
+         tdd: red digest — Observed failures for methods introduced at 491b0b6b0b0b116f861116b9693c445598749b78 → test_live_sigint_captures_and_finishes_the_cancelled_attempt, test_live_signal_between_attempts_stops_before_the_next_reservation
   branch: feat/golden-attempt-cancellation
   base_branch: feat/golden-launch-limits
   base_commit: bc528057eefecc20a77d070fff7518d049274728
@@ -728,6 +749,7 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
          On exact product 45fc8696473d92e3c5b882528608dcfa3531964f all 256 installed tests passed. System Python passed 149 applicable and skipped 107 with expected exit 3 and one provisioning diagnostic. The official validator passed 739 checks with two optional skips. Source guard, companions, inventory oracle, Bash syntax and instruction lint passed. ShellCheck was unavailable.
          Exact 27-file source seal verified before and after, SHA-256 c99a33a3be52e4387a399eb96b4002a102899094db3fab190d8630982d9b365d. The official contract output SHA-256 is b512dbbc3dc5779f13ebd66ec5aa9ebce9d2b1783946e205d1d2ef846047136d.
          Independent exact test of repaired protected locations and partial capture passed. Proof SHA-256 edc2793a8a2137e8f2bfb69d2624fa3effb6a024a92e26d92617f0d48ccbc99c. Additional replay verified prior published usage and model halts, no unintended launch, invalid keys, preserved ledger prefix, incomplete final line, and idempotent resumed recovery. Replay SHA-256 beaa45adc18f4260d40d4fbe1d9b0a76c048f7bb27304a7e64209ee4ee845864. The batch step proposed no further changes.
+         tdd: red digest — Observed failures for methods introduced at 55ac04bb8a309a6bc19807e084bef31dea1c13cf → test_resume_captures_the_workspace_left_by_an_interrupted_runner, test_resume_does_not_capture_or_remove_a_replacement_workspace, test_resume_does_not_relaunch_model_halted_or_previously_refused_units, test_resume_journals_the_opening_before_rerunning_dirty_source_preflight, test_resume_leaves_a_cancelled_unit_finished_and_runs_a_pending_unit, test_resume_preserves_a_critical_halt_from_an_orphans_published_evidence, test_resume_rejects_whitespace_changes_to_either_approved_input_copy, test_resume_requires_the_approved_stop_setting, test_resume_retries_respect_unit_and_experiment_reservation_limits, test_resume_uses_the_named_directory_after_an_import_and_an_ordinary_run
   branch: feat/golden-run-resume
   base_branch: feat/golden-attempt-cancellation
   base_commit: d2b891e9e18a20d1bacdf2252e98cb0e1aa96798
@@ -757,6 +779,9 @@ T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic
          On exact product 77f1870c71e9a05716d64d810abf53125963277b all 268 pytest tests passed. System Python passed 159 applicable tests and skipped 109 with expected exit 3 and one provisioning diagnostic. The official validator passed 739 checks with two optional skips. The source guard and 156 companion and inventory checks passed, as did Bash syntax and instruction lint. ShellCheck was unavailable.
          The exact 28-file source seal was verified before and after execution, SHA-256 54b985ba68f3f94cb0804a274f03655867adda3a38883d2194cc24dba7fad8a6. Official validator output SHA-256 44e84a0196aff52f029c34c695a0ac9d4470cf8472d559c6ddbf35da24cab7ef.
          Independent exact replay rejected malformed evidence before writing or applying a policy halt. It retained the named resolver decision across a reopened audit, preserved immutable receipts after an interrupted write, and reproduced both genuine hidden and authorized late critical halts. Positive proof SHA-256 b9d48ca48782b0041cd2e0d00d9b69ad69b12d42b4d84f5da66471ff71e6c874. All acceptance criteria passed. The batch step proposed no changes.
+         tdd: red digest — Observed failures for methods introduced at b7163f5fb1fc65fa4391f7c6f183c4063b81e1f9 → test_evaluation_accepted_review_of_automated_rejection_opens_one_dispute, test_evaluation_accepts_only_manifest_exclusions_and_keeps_earlier_reviews, test_evaluation_defects_change_outcome_only_through_the_inclusive_followup_window, test_evaluation_outside_window_critical_defect_does_not_halt_variant_on_resume, test_evaluation_refuses_invalid_or_unfinished_attempts_and_shares_the_experiment_lock, test_evaluation_rejected_review_opens_dispute_until_named_resolver_accepts, test_evaluation_unit_outcome_uses_the_latest_finished_attempt_or_initial_refusal
+         tdd: red digest — Observed failures for methods introduced at 71a23b8a2890f15aceb785a381fe3661a8283ff0 → test_evaluation_existing_resolution_precedes_a_reopened_dispute_until_superseded
+         tdd: red digest — Observed failures for methods introduced at d736f2f35834dadb067e7933d8a545e84b25ef98 → test_evaluation_resume_refuses_tampered_critical_defects_without_launch_or_policy_refusal
   branch: feat/golden-evaluation-records
   base_branch: feat/golden-run-resume
   base_commit: c4705af004c964e3ebb1215ba60b279c198ad5d5
@@ -780,10 +805,12 @@ T-06b | Blinded evaluation queue | atomic-tests: green | atomic-execution: compl
          Optional: Recognize uncommon raw HTML block boundaries and mixed tab indentation to preserve more adjacent prose. The specified redaction patterns and aliases pass. No critical or important changes were proposed.
          After main independently advanced to 371f5f52e782699f112c5a000ec7090e576614ed, regular base-to-feature merge commits preserved all historical branch points and reviewed commits. An independent audit checked all 21 branch parents, unchanged golden source, tests and expectations, matching upstream inputs, and accurate guard dependencies and knowledge links. Each branch passed the source guard. The golden design record is ADR-0032.
          Exact aligned product 693fa1504ebfcd9c06add87ba5bd5a6cb5815eb7 repeated all 273 installed tests and 159 applicable host tests, plus 114 skips, expected exit 3 and one provisioning diagnostic. The 35-source seal SHA-256 is c231218735eca02c1499b2754791d65982a945641fa2293b8f10c28947a28976. Installed output SHA-256 263cec92cf13d2867ffcbe2250350c9027b51c16f70634f1398c6e86a7bcf6d8. Host output SHA-256 0ca030c0c27a75874f53115db90519b5df8e33464f9e3a15865cccb33732b3c5.
+         tdd: red digest — Observed failures for methods introduced at 27a7c77cd7a70661a417dbad131d13db39cfbc9a → test_resume_publishes_recovered_workspace_in_the_blinded_queue_once
+         tdd: red digest — Observed failures for methods introduced at a858b75966d22b880d2ffb880e9837a4d6181f8a → test_blinded_queue_redacts_safe_plan_and_state_aliases_with_their_targets
   branch: feat/golden-blinded-review-queue
   base_branch: feat/golden-evaluation-records
   base_commit: f045c217a7d874cdd18389680e394974cecf0eee
-  commits: c70fd4fcd9b1f92363d88eadfe9620dbaf93823e docs(golden-runs): record the starting point for the blinded queue, 27a7c77cd7a70661a417dbad131d13db39cfbc9a test(golden-runs): cover blinded review queue publication, f07a156732f3c09879e92e39f158bcddcd11b3c4 docs(golden-runs): record failing blinded queue coverage, 63f98e3a5529ab7c92e4c52a056101d329927cba feat(golden-runs): publish blinded evaluation queue entries, a858b75966d22b880d2ffb880e9837a4d6181f8a test(golden-runs): cover model table boundaries and workspace aliases, 5ff40e908f7318cfb5ec0c621ee3c8921990b65e docs(golden-runs): record blinded workspace review findings, 2e2c29c2e0df2459719f7ede9ee43a3ca87b3c33 fix(golden-runs): redact valid model tables and workspace aliases, 6f4033a5a04d3de79eb4970756cd61f4bcec0fc2 docs(golden-runs): record blinded queue verification, 1807297422e810974d7489dc1018e0bc93620b2c docs(golden-runs): record independent queue review, 4c31e8c595c010b031dee9b885fc35ced3370d84 docs(golden-runs): close independent evaluation verification, 693fa1504ebfcd9c06add87ba5bd5a6cb5815eb7 chore(golden-runs): reconcile the current base, 201e12d83753c3d0a41fe6829380d2696aec9993 docs(golden-runs): record reconciled delivery evidence
+  commits: c70fd4fcd9b1f92363d88eadfe9620dbaf93823e docs(golden-runs): record the starting point for the blinded queue, 27a7c77cd7a70661a417dbad131d13db39cfbc9a test(golden-runs): cover blinded review queue publication, f07a156732f3c09879e92e39f158bcddcd11b3c4 docs(golden-runs): record failing blinded queue coverage, 63f98e3a5529ab7c92e4c52a056101d329927cba feat(golden-runs): publish blinded evaluation queue entries, a858b75966d22b880d2ffb880e9837a4d6181f8a test(golden-runs): cover model table boundaries and workspace aliases, 5ff40e908f7318cfb5ec0c621ee3c8921990b65e docs(golden-runs): record blinded workspace review findings, 2e2c29c2e0df2459719f7ede9ee43a3ca87b3c33 fix(golden-runs): redact valid model tables and workspace aliases, 6f4033a5a04d3de79eb4970756cd61f4bcec0fc2 docs(golden-runs): record blinded queue verification, 1807297422e810974d7489dc1018e0bc93620b2c docs(golden-runs): record independent queue review, 4c31e8c595c010b031dee9b885fc35ced3370d84 docs(golden-runs): close independent evaluation verification, 693fa1504ebfcd9c06add87ba5bd5a6cb5815eb7 chore(golden-runs): reconcile the current base, 201e12d83753c3d0a41fe6829380d2696aec9993 docs(golden-runs): record reconciled delivery evidence, b71c930313a93069ce021196bae94f1c218008bb docs(golden-runs): record the blinded queue pull request
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/191
 
 [composite] T-07 | Reports and promotion | rollup: done | integration-validation: complete
@@ -811,10 +838,12 @@ T-07a | Report metrics and cost per accepted result | atomic-tests: green | atom
          On exact product fe4f6b02d89d099e67f8608ad09e26b13d0cf979, all 282 installed tests passed. System Python passed all 166 applicable tests and skipped 116 pytest-dependent tests, with expected exit 3 and one provisioning diagnostic. The official validator passed 739 required checks with zero failures and two optional hygiene skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
          The exact 39-source seal is 5048300d68c6206b99e24b36cb383af31ab6409ec41be244b67d42770f808f6a. Installed result SHA-256 c515fc45b67fe66ca875f9cd4ef439abbee6536c77b9c853fd02b15c8f7787d7. Host result SHA-256 3d937fb27b424a0c6e026672bb7af3aa1414b7666db34e21d268dff9c8fc9a42. Official log SHA-256 40a294d09b21eec90685d9ca15e67f6c07bc9d4c8e768c4a6b83eaea038f9642.
          Independent validation verified the mixed approved plan and recorded import, independent outcomes, private queue mapping, retry and evaluation cost accounting, exact seeded intervals, and byte-stable repeated reports. It also checked original and precision RED integrity, verified report permissions and atomic publication, and confirmed the inventory amendment against the measured registry. Precision proof SHA-256 895c14d4f8367da3bfb97344df56f47c3b7d4b673231e6aecffb40baba53c724. Independent inventory proof SHA-256 8aa1203160a58d9c67ffe0ae1099b6a738c7ef77818da9ac5ceb94cfce47d0f0. The batch review proposed no changes.
+         tdd: red digest — Observed failures for methods introduced at 4808b0240d6f3d1a262abb299733d98bd8a39cfe → test_report_counts_all_retry_costs_for_one_reviewed_acceptance, test_report_counts_only_terminal_uncensored_units_in_completed_denominator, test_report_repeats_exact_seeded_task_cluster_interval, test_report_separates_experimental_usage_from_unaccepted_workload
+         tdd: red digest — Observed failures for methods introduced at 437e61cbdfb0906f195dd2d2865730bd183b1a43 → test_report_combines_wide_and_fractional_costs_without_rounding
   branch: feat/golden-experiment-report
   base_branch: feat/golden-blinded-review-queue
   base_commit: b71c930313a93069ce021196bae94f1c218008bb
-  commits: 8b62f9c53642bb76c59dfed62bac0dcfa9bdec69 docs(golden-runs): start report metrics verification, 4808b0240d6f3d1a262abb299733d98bd8a39cfe test(golden-runs): cover observed experiment reports, f56c9a9a9c788ab1bc65002686de55667767d6ef docs(golden-runs): record failing report tests, 97fe8d3bab6030e7e9b34d6fe6dc4389e3e08cd2 feat(golden-runs): report observed experiment outcomes and cost, a903bf64437e8086b4e76c6b8f9b3eaa4e3ed0a0 docs(golden-runs): record exact reporting input repair, 437e61cbdfb0906f195dd2d2865730bd183b1a43 test(golden-runs): cover full precision in reported costs, 7c99632aa05cc42722cac5963ea9d3768cfbdd0b docs(golden-runs): record precision regression evidence, b91f53e695c68e2f430a7231122841db203d21d6 fix(golden-runs): preserve full precision in reported costs, fe4f6b02d89d099e67f8608ad09e26b13d0cf979 test(golden-runs): pin updated outcome resource references, a9e5d7485d0d600efbc8eb07d56ca844416e9dc5 docs(golden-runs): record observed report verification, a870d7a00b04ed73b5dd198d3a8494242783a963 docs(golden-runs): record independent report review
+  commits: 8b62f9c53642bb76c59dfed62bac0dcfa9bdec69 docs(golden-runs): start report metrics verification, 4808b0240d6f3d1a262abb299733d98bd8a39cfe test(golden-runs): cover observed experiment reports, f56c9a9a9c788ab1bc65002686de55667767d6ef docs(golden-runs): record failing report tests, 97fe8d3bab6030e7e9b34d6fe6dc4389e3e08cd2 feat(golden-runs): report observed experiment outcomes and cost, a903bf64437e8086b4e76c6b8f9b3eaa4e3ed0a0 docs(golden-runs): record exact reporting input repair, 437e61cbdfb0906f195dd2d2865730bd183b1a43 test(golden-runs): cover full precision in reported costs, 7c99632aa05cc42722cac5963ea9d3768cfbdd0b docs(golden-runs): record precision regression evidence, b91f53e695c68e2f430a7231122841db203d21d6 fix(golden-runs): preserve full precision in reported costs, fe4f6b02d89d099e67f8608ad09e26b13d0cf979 test(golden-runs): pin updated outcome resource references, a9e5d7485d0d600efbc8eb07d56ca844416e9dc5 docs(golden-runs): record observed report verification, a870d7a00b04ed73b5dd198d3a8494242783a963 docs(golden-runs): record independent report review, 2791f476c0f671482e505b16c17488c0ec63154a docs(golden-runs): record the report pull request
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/192
 
 T-07b | Holdout, contamination, privacy and retention | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -837,10 +866,12 @@ T-07b | Holdout, contamination, privacy and retention | atomic-tests: green | at
          Exact product 06960e57ad13b205f35a2ea3e7e8119625087a3c passed all 291 installed tests and 173 applicable host tests, with 118 expected skips, one provisioning diagnostic and expected exit 3. All 13 linked negative-catalog tests, 48 adjacent checks, 42 guard companions and 23 inventory tests passed. Official validation passed 739 checks, zero failed, two optional hygiene skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
          The 39-source seal SHA-256 is fe4559631e0c048849dd20ebda503734e801c86270af3b8e794b8695388c9881. Installed output SHA-256 300157c1b0f96a4c053ff02f2d3b2676f2b31954aa183752249db874f567a9ef, host output SHA-256 8d9dee6585dd6a476f3114637329344c24af1f5bc2eb556dd2fb65607a85d2f8, official output SHA-256 733437493839c3cc625fc3fe2416b1f3fc19dcb3ad6be4a53c88150d90a1e0a3.
          Independent review verified the twelve-row negative catalog and each named proof, concurrent and repeated reveal journal behavior, strict record refusals, safe legacy path conflicts, marker isolation, retention and immutable evidence. The exact record and boundary proof SHA-256 values are d3c97279c848065d1271c61a343222b96b8d4de72cdb64771dc351ff2a22758f and 880af8c75af86abd4257b2af751917a184d1e9bfb8348d950993f99e057a6879. The batch review proposed no changes.
+         tdd: red digest — Observed failures for methods introduced at 28998acd0e1064fac2b2b62b7b5d4996ce01be95 → test_run_marks_ledger_write_failure_technically_incomplete
+         tdd: red digest — Observed failures for methods introduced at 6ea751e8f01c40acaf15a9312a0220603b4d3cd3 → test_experiment_creation_preserves_family_journal_namespace
   branch: feat/golden-report-safeguards
   base_branch: feat/golden-experiment-report
   base_commit: 2791f476c0f671482e505b16c17488c0ec63154a
-  commits: 007c773355f7ee9e0176c282dde66d4b20af8623 docs(golden-runs): start report safeguard verification, 28998acd0e1064fac2b2b62b7b5d4996ce01be95 test(golden-runs): cover private reports and holdout reveal, f14d87adc379b6bb0a372902f88e67ea9ff14ecb docs(golden-runs): record failing safeguard tests, cd353ac22db15b897bbbdf7f46a7989e58e24366 feat(golden-runs): protect private reports and holdout evidence, 6ea751e8f01c40acaf15a9312a0220603b4d3cd3 test(golden-runs): cover conflicting report evidence and paths, 7d4b1918e1ac41e56d1083867abc5f2bd633c7cb docs(golden-runs): record report evidence corrections, 06960e57ad13b205f35a2ea3e7e8119625087a3c fix(golden-runs): reject inconsistent report evidence and protect journals, 8d298bcb60ad176fc74690bad34a6ac733ef743b docs(golden-runs): record report safeguard verification, 72f1debb4f1e506cc70ecf98e2258236594e8a23 docs(golden-runs): record independent safeguard review
+  commits: 007c773355f7ee9e0176c282dde66d4b20af8623 docs(golden-runs): start report safeguard verification, 28998acd0e1064fac2b2b62b7b5d4996ce01be95 test(golden-runs): cover private reports and holdout reveal, f14d87adc379b6bb0a372902f88e67ea9ff14ecb docs(golden-runs): record failing safeguard tests, cd353ac22db15b897bbbdf7f46a7989e58e24366 feat(golden-runs): protect private reports and holdout evidence, 6ea751e8f01c40acaf15a9312a0220603b4d3cd3 test(golden-runs): cover conflicting report evidence and paths, 7d4b1918e1ac41e56d1083867abc5f2bd633c7cb docs(golden-runs): record report evidence corrections, 06960e57ad13b205f35a2ea3e7e8119625087a3c fix(golden-runs): reject inconsistent report evidence and protect journals, 8d298bcb60ad176fc74690bad34a6ac733ef743b docs(golden-runs): record report safeguard verification, 72f1debb4f1e506cc70ecf98e2258236594e8a23 docs(golden-runs): record independent safeguard review, edd10f1b8bca8b1c823e15d1d83ea8f3793c1425 docs(golden-runs): record the safeguards pull request
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/193
 
 T-07c | Promotion verdict | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -856,10 +887,11 @@ T-07c | Promotion verdict | atomic-tests: green | atomic-execution: complete | a
          tdd: red digest — Preserve exact accepted width for delta, the cost bound and confidence → test_report_promotion_preserves_high_precision_analysis_decimals. The manifest accepted each parameter and the report failed separately on the conversion with both interpreters. All 299 previous methods remain byte-identical. Frozen 300-method suite SHA-256 58a6d1615b995be473ffef9d2dfb23c289213458a4d37b32e244bcb02962f4f8; installed RED SHA-256 7b2f1e639070427b4a720b56d9a4d11c62c899d844711a057b1226910bdad767; host RED SHA-256 b319daeff2241beaf103bd6aad1c3e466e14201ec87cd58157ab5086cb0e497c.
          Exact product `97ded0e126ba189e2966ba3c73aa682d3b32e7b5`: 300 installed tests and 182 applicable host tests passed; 118 host skips and the expected missing-pytest diagnostic. Frozen suite `58a6d1615b995be473ffef9d2dfb23c289213458a4d37b32e244bcb02962f4f8`; 39-path source seal `e603eb4937bde7f5536f8ef4faaf4b566f93ee9c7be52c98bd23380bfeecb3a0`. Installed `c0acfe3d7465683cf6e68923b8d988423bc7034169fbc7905f4f15c5f6cf1fc2`, host `f18e8e6f3ef43210a86919735010f913c7bf9691c3b5ecb76d7343b6b0de0855`, official contracts 739 passed, 0 failed, 2 skipped, log `35a9fad32bb2ec3aaf000b25096245eed11f386a673069f00ae538669b8e2d22`, receipt `cfd621a1b6a0c539dec6089b7d4f6f905eb0c01a25c160fe009e29a816559d66`.
          Independent verdict DONE, no findings or proposals. AC-41, REQ-12, REQ-53 and DM-12 passed, including strict precedence, shared bootstrap samples, multiplicity, started-cost coverage, holdout privacy and advisory-only output. Nine independent focused tests passed. Exact precision proof `eb30c0998d3e016ab6c43707f0492de554b752af92c13c4da7210bcd4206fd66`, paired bounds `728c144358b782c7b8c125069ffcf899b1552fb7af77873a46c7fb31bc10e05d`, contaminated hard-gate and holdout `1809d147457891ad1494d271252d17a6e857e4e657dfe49f7b91aaa3e050278b`, ordered rule matrix `eed6f94691035f0828bb90caa50050d31db8fbee575c48d05e4fda0b547f1293`.
+         tdd: red digest — Observed failures for methods introduced at e5fdf580a0dd8e4884bd240d59a71183e084b6cb → test_report_promotion_only_compares_selected_candidate_on_uncontaminated_holdout, test_report_promotion_requires_sufficient_valid_paired_evidence, test_report_promotion_treats_missing_comparison_analysis_as_insufficient, test_report_promotion_uses_exact_seeded_bonferroni_order_statistics, test_report_promotion_uses_pre_registered_denominators_and_all_started_costs
   branch: feat/golden-promotion-verdict
   base_branch: feat/golden-report-safeguards
   base_commit: edd10f1b8bca8b1c823e15d1d83ea8f3793c1425
-  commits: efd58756d0a4c56a00abde6159a59153f710796c docs(golden-runs): start promotion verification, e5fdf580a0dd8e4884bd240d59a71183e084b6cb test(golden-runs): cover advisory promotion verdicts, 8c5ae9c4cdc0da8d308649dd9d998445f68c1432 docs(golden-runs): record failing promotion tests, abb9d53449ef25a934c95a4c16731e5a42fbae2f feat(golden-runs): report advisory promotion verdicts, 3a7a65c3739b11efa8ae322abd11a4be6c36632a test(golden-runs): cover full precision in analysis settings, 4e7fef2de389566536ba67ff9c34fd8f18c9dca8 docs(golden-runs): record analysis precision regression, 97ded0e126ba189e2966ba3c73aa682d3b32e7b5 fix(golden-runs): preserve full precision in analysis settings, 1900a6b0351ab2dd4737eeb2ecb131f2cf9cd8e3 docs(golden-runs): record promotion verdict verification, bc4feec01e934ef4ff39a5cbb9160452c75be7c9 docs(golden-runs): record independent promotion review, 6137bf02a5ed44f41d4c7f60452085548cb713e1 docs(golden-runs): complete combined report verification
+  commits: efd58756d0a4c56a00abde6159a59153f710796c docs(golden-runs): start promotion verification, e5fdf580a0dd8e4884bd240d59a71183e084b6cb test(golden-runs): cover advisory promotion verdicts, 8c5ae9c4cdc0da8d308649dd9d998445f68c1432 docs(golden-runs): record failing promotion tests, abb9d53449ef25a934c95a4c16731e5a42fbae2f feat(golden-runs): report advisory promotion verdicts, 3a7a65c3739b11efa8ae322abd11a4be6c36632a test(golden-runs): cover full precision in analysis settings, 4e7fef2de389566536ba67ff9c34fd8f18c9dca8 docs(golden-runs): record analysis precision regression, 97ded0e126ba189e2966ba3c73aa682d3b32e7b5 fix(golden-runs): preserve full precision in analysis settings, 1900a6b0351ab2dd4737eeb2ecb131f2cf9cd8e3 docs(golden-runs): record promotion verdict verification, bc4feec01e934ef4ff39a5cbb9160452c75be7c9 docs(golden-runs): record independent promotion review, 6137bf02a5ed44f41d4c7f60452085548cb713e1 docs(golden-runs): complete combined report verification, 374070d49e4e5421e3e04e943a42d46a0106be91 docs(golden-runs): record promotion review link
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/194
 
 [composite] T-08 | Calculator, safe template and documentation | rollup: done | integration-validation: complete
@@ -883,7 +915,7 @@ T-08a | Scenario calculator | atomic-tests: green | atomic-execution: complete |
   branch: feat/golden-scenario-calculator
   base_branch: feat/golden-promotion-verdict
   base_commit: 374070d49e4e5421e3e04e943a42d46a0106be91
-  commits: 5670f4cac5ac80474be7a90ee7ff933cc37ab88e docs(golden-runs): start scenario calculator verification, f61bd1f02b2c71887cdfb9e117c98424331ad8e7 test(golden-runs): cover exact scenario calculations, 68b3f4bb56d9036cafbf7d24cca421a6ab626d86 docs(golden-runs): record failing scenario calculator tests, d237f190a3ca570052bc1b72fd96bf1eca6b6f23 feat(golden-runs): calculate exact hypothetical strategy costs, 48c90d73f5a849935d228b078ac966ab77a366f5 docs(golden-runs): record scenario calculator verification, a06b8cb026270f061c82e1d3f30fc4aa3171ab84 docs(golden-runs): record independent calculator review
+  commits: 5670f4cac5ac80474be7a90ee7ff933cc37ab88e docs(golden-runs): start scenario calculator verification, f61bd1f02b2c71887cdfb9e117c98424331ad8e7 test(golden-runs): cover exact scenario calculations, 68b3f4bb56d9036cafbf7d24cca421a6ab626d86 docs(golden-runs): record failing scenario calculator tests, d237f190a3ca570052bc1b72fd96bf1eca6b6f23 feat(golden-runs): calculate exact hypothetical strategy costs, 48c90d73f5a849935d228b078ac966ab77a366f5 docs(golden-runs): record scenario calculator verification, a06b8cb026270f061c82e1d3f30fc4aa3171ab84 docs(golden-runs): record independent calculator review, 08f131244bea50f9b03ef4ea1cfc72d01c60267e docs(golden-runs): record scenario calculator review link
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/195
 
 T-08b | Safe manifest template and paid boundary | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -900,7 +932,7 @@ T-08b | Safe manifest template and paid boundary | atomic-tests: green | atomic-
   branch: feat/golden-safe-manifest-template
   base_branch: feat/golden-scenario-calculator
   base_commit: 08f131244bea50f9b03ef4ea1cfc72d01c60267e
-  commits: 0cdc21535e3263b84085abf66bc4b5e38bcdbf6a docs(golden-runs): start disabled manifest verification, 0950a2e253f9d85e17ca8eff73286c00a6686c46 test(golden-runs): cover disabled manifests and offline boundaries, 0c2b66a77d50f3010e4ff4b80c57d6fc9ee5b1ef docs(golden-runs): record failing disabled manifest tests, aa67bd604a51f6ff9474e74b24af1cf495161d00 feat(golden-runs): ship a disabled manifest template, dae117c549a1f742cdf6ef64cf3a04393ca0a55d docs(golden-runs): record disabled manifest verification, 51e23fb5da54b898d00e260971b62a8957039bdb docs(golden-runs): record independent offline boundary review
+  commits: 0cdc21535e3263b84085abf66bc4b5e38bcdbf6a docs(golden-runs): start disabled manifest verification, 0950a2e253f9d85e17ca8eff73286c00a6686c46 test(golden-runs): cover disabled manifests and offline boundaries, 0c2b66a77d50f3010e4ff4b80c57d6fc9ee5b1ef docs(golden-runs): record failing disabled manifest tests, aa67bd604a51f6ff9474e74b24af1cf495161d00 feat(golden-runs): ship a disabled manifest template, dae117c549a1f742cdf6ef64cf3a04393ca0a55d docs(golden-runs): record disabled manifest verification, 51e23fb5da54b898d00e260971b62a8957039bdb docs(golden-runs): record independent offline boundary review, f02373e50dc5472e605d66b382da723cb1cccf0d docs(golden-runs): record disabled manifest review link
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/196
 
 T-08c | Operating manual | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -917,8 +949,26 @@ T-08c | Operating manual | atomic-tests: green | atomic-execution: complete | at
   branch: docs/golden-run-manual
   base_branch: feat/golden-safe-manifest-template
   base_commit: f02373e50dc5472e605d66b382da723cb1cccf0d
-  commits: e2cf1fce5c69b32a4962e46585440d14ef0e469d docs(golden-runs): start operating manual verification, a06c5fd1f79ab55910a815e8f968eba9ce8b7e37 test(golden-runs): verify operating manual and command examples, 31af4aa8b6ed2d945ee91699a0bec9395cca14d2 docs(golden-runs): record failing operating manual tests, 3c96625bdfa51c6326552d999a12209820a7dbec docs(golden-runs): publish the operating manual, 9400545ae38530a787d98c8f5d70596c14536631 docs(golden-runs): record operating manual verification, d7e2289f0b5f6d0a7e8b86451bcdc662d2630e15 docs(golden-runs): record independent manual review, 2c79d9bf32a2307300ab0104a492a38dbd7eb6e4 docs(golden-runs): complete combined operator verification
+  commits: e2cf1fce5c69b32a4962e46585440d14ef0e469d docs(golden-runs): start operating manual verification, a06c5fd1f79ab55910a815e8f968eba9ce8b7e37 test(golden-runs): verify operating manual and command examples, 31af4aa8b6ed2d945ee91699a0bec9395cca14d2 docs(golden-runs): record failing operating manual tests, 3c96625bdfa51c6326552d999a12209820a7dbec docs(golden-runs): publish the operating manual, 9400545ae38530a787d98c8f5d70596c14536631 docs(golden-runs): record operating manual verification, d7e2289f0b5f6d0a7e8b86451bcdc662d2630e15 docs(golden-runs): record independent manual review, 2c79d9bf32a2307300ab0104a492a38dbd7eb6e4 docs(golden-runs): complete combined operator verification, 1d9db1059ff2192b6bd6daa5e4926ded2f9422d3 docs(golden-runs): close execution and record contract verification
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/197
+
+T-05e-fix-recorded-case-pinning | Preserve approved case identity on repeat recorded imports | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent review passed case identity, refusal ordering and exact evidence preservation
+  target_files: scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
+  blocker: none
+  notes: Dedicated validation repair for finding 1. Independent old-product witness 4434bedad4ec3d59ef0c7aa20d5fa1106fc32e106394f69c6730297f153d0121.
+         Draft #197 is the reviewed predecessor. Dedicated validation repair begins after the initial execution stack. The model resolver found no eligible explicit override. The authorized session-default identity remains unknown. The incoming 317-method suite SHA-256 is c3fe6b8b5c189f3439875a8f057129c66d3338e22fb59f406b59764e3196230d.
+         tdd: integration — public CLI approved synthetic recorded experiment with fixed seed, altered hidden corpus, archived byte checks and exact case restoration.
+         tdd: red digest — Refuse a changed approved case on repeat recorded intake before admission → test_recorded_import_refuses_changed_case_before_reserving
+         Installed RED reproduced actual exit 1 with a second attempt for the unchanged matching seed, instead of exit 5 case-digest and no writes. Existing incompatible seed test passed. Host skipped the new pytest-dependent case and exited 3 with one provisioning diagnostic. Frozen 318-method suite SHA-256 `e5441dd81131dbe8298e78a5799ac26e5abb65c54f7a37922453b63a43710507`, all 317 earlier methods and bytes preserved. Installed RED `4388f81228bd76151928ebb31801e774aee8aec29cea288a2eefd67ce3d53d5d`, host RED `69d041d54a37465c8f98e770ccb7a0cd525f9b44140789f488ba3daa6173a69c`, byte preservation `42ea77645b3937851caa6534b9b084b76b301923ce451bc8f7cefc568cf49b1c`.
+         Exact product `6a8bacfbcbe177034fb116b3d0c0f224e9b852ec`; 45-path seal `075cfdccaae9fc571b01af0fedffa09df15ffd49b8b007178e094e63cb8b469f`. All 318 installed tests passed without skips, including all five reference pairs in real local network namespaces. Host passed 198, skipped 120 expected pytest-dependent tests, exited 3 and printed one provisioning diagnostic. Paired receipt `262702205f97211cce65a298760bde05474de98f485e12a9a81159c6db2b73a1`; installed `62a63ff54653759f9d2aa52d1d6918b5f54a3f125ecc193af5e80d2f345b9271`, host `cc16c901f4b70407e5ede715bf60d67447d474f608dcbd0b7ad843234a63ef0c`. Official validator exited 0, 739 passed, zero failed and two optional hygiene skips; log `879e822bc950e4304da6cca9d15f99d08c65e7adfedd16dac78b0314417c80d0`, receipt `9e6d9c16252ac9dcb5b3a334fdd0f01987abd973f78cfbe7450c0909a829d7e1`.
+         All 377 guard classifications and 318 frozen test methods retained. Refreshed 173 inventory entries and 23 runner dependencies; inventory `ff668875d8c02b9d8cb308a86989749cca72df8c94c45f680853fb2a5253d11c`, guard manifest `0b8f20a7334ec6b7a33c06ef0a5588e97a952a0ee743a50436dc9719ddb144dc`. Source guard, 42 required companion checks, 91 additional scoped guard checks and 23 inventory checks passed. Exact independent whole direct and guard proof `76d57825f898ed036cf29405b1d149c6acdc87d92ee004893e2f1910b355a79b`.
+         Independent verdict DONE, no findings or proposals. Exact public CLI verified hidden and reference-only case drift, seed refusal precedence under a held lock, busy refusal, and exit 5 case-digest after release. Existing experiment and inputs remained byte- and identity-identical on refusal. Restoring the approved case admitted the pending unit, yielding 2/2 accepted with consecutive reservations and finishes, preserved lock, manifest, approval, plan and pin. No adapter invocations. Focused receipt `a25ba3517b4795245c1b3e3882888413d4935f233f7dd9f6ed7b76894b2f67cb`; history audit `a46264aa829760b4d1827a235dbddb64fe78a1981067439f2ebb3b36c2ec03bc`; reviewed scope `d9388ce4577598a84fcbc2338198d8b9de321c0941ad461c7db6e8f1e87b33fb`. Exact paired and contract receipts verified.
+  branch: fix/golden-recorded-case-pinning
+  base_branch: docs/golden-run-manual
+  base_commit: 1d9db1059ff2192b6bd6daa5e4926ded2f9422d3
+  commits: 4e531fe7f46b3457bd66d5e65ed1bd8a1e17629c docs(golden-runs): record approved case identity repair, 49468b34ff1129b24dd8c25a73abcc4979f4252c test(golden-runs): reject changed cases on repeat recorded imports, aebf66cc3f60a731289c608e8a91f30675723a66 docs(golden-runs): record failing case identity regression, 6a8bacfbcbe177034fb116b3d0c0f224e9b852ec fix(golden-runs): verify case identity on repeat recorded imports, ba70fc41304f3495271b3ec67e71911d28fc7ee0 docs(golden-runs): record recorded case repair verification, 246a62b3cda41f05975f9d31fc11cd58c9e9e597 docs(golden-runs): record independent case identity review, 64a5e030cc9b467ecfef6ebb060b4d8a15c6af62 docs(golden-runs): complete recorded evidence integration review, 5f37efb82d87c012048b2c83aaa8412c3457664a docs(golden-runs): accept the verified delivery architecture
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/198
 
 ## Improvement Proposals (T-01a)
 
@@ -999,6 +1049,8 @@ None
 - T-08b: reviewed — exact test, independent review and draft evidence in Subtask Progress
 - T-08c: reviewed — exact test, independent review and draft evidence in Subtask Progress
 
+- T-05e-fix-recorded-case-pinning: reviewed — the validation repair passed independent atomic and reopened composite checks.
+
 All 27 delivery leaves and eight composites passed execution and review. Optional proposals remain recorded for post-delivery review.
 
 ## Contract Check
@@ -1011,15 +1063,15 @@ contract-format: exact
 | No adapter is invoked outside `golden-eval.py run` with an approved runnable manifest. | PASS: Exact safe-template verification and installed suite proved four authorisation refusals and successful offline commands with zero adapter invocations. Executable integration used approved synthetic manifests and local test doubles. |
 | Every JSON document is written canonically (sorted keys, UTF-8, strict parsing). | PASS: Strict JSON validation, exact canonical fixtures, experiment evidence, reports and calculator serialization passed the installed suite and independently replayed CLI checks. |
 | Expected results change only through `check --update` and `accept-expected`. | PASS: All five checked-in references match reviewed expectations. Candidate-only update and evidence-gated acceptance were independently exercised with checksums, and the versioned reviews have accepted projection digests. |
-| Each leaf leaves `bash scripts/validate-contracts.sh` and the source-guard suites passing. | PASS: All 27 delivery leaves have exact contract and source guard receipts in Subtask Progress. Latest product 3c96625 passed 739 contract checks, 42 guard companions and 23 inventory checks. |
+| Each leaf leaves `bash scripts/validate-contracts.sh` and the source-guard suites passing. | PASS: All 28 delivery leaves have exact contract and source guard receipts in Subtask Progress. Latest product 5f37efb82d87c012048b2c83aaa8412c3457664a passed 739 contract checks, 42 guard companions and 23 inventory checks. |
 | The suite never needs network access, credentials or a model. | PASS: The local offline suite used no external network, credentials or real provider. All five offline references passed in a real isolated network namespace. The synthetic isolation probes were local-only loopback. |
 
 ### Acceptance Criteria
 | Criterion | Status |
 | --- | --- |
-| `python3 -I tests/golden-runs.py` with `pytest` importable passes every test, and every specification criterion AC-01–AC-46 has at least one named test in it. | PASS: Exact product 3c96625 passed all 317 installed tests. The independent named-method audit confirmed AC-01 through AC-46, including the safe manifest, calculator and manual tests. |
-| Without `pytest`, the suite runs every check that does not need it, prints one diagnostic naming `pytest` and the provisioning command, and exits 3. | PASS: Host ran 198 applicable checks, skipped 119 pytest-dependent cases, printed one exact provisioning diagnostic and exited 3. Paired receipt 65551186085e4544ffac3ed145065f9a7cf5c36a97613e76dd9a85457783ba60. |
-| `check` on each of the five catalog pairs exits 0 against the committed expected results. | PASS: Independent CLI checks accepted flat/spec-run, flat/pipeline, composite/spec-run, quick/pipeline and bugfix/bugfix against approved expected results. |
+| `python3 -I tests/golden-runs.py` with `pytest` importable passes every test, and every specification criterion AC-01–AC-46 has at least one named test in it. | PASS: Exact product 5f37efb82d87c012048b2c83aaa8412c3457664a passed all 318 installed tests. The independent named-method audit confirmed AC-01 through AC-46, including the safe manifest, calculator and manual tests. |
+| Without `pytest`, the suite runs every check that does not need it, prints one diagnostic naming `pytest` and the provisioning command, and exits 3. | PASS: The exact host run completed 198 applicable checks, skipped 120 pytest-dependent tests, printed one exact provisioning diagnostic and exited 3. See the final verification receipt. |
+| `check` on each of the five catalog pairs exits 0 against the committed expected results. | PASS: Independent exact CLI checks accepted flat/spec-run, flat/pipeline, composite/spec-run, quick/pipeline and bugfix/bugfix against approved expected results. All five also passed in a real local network namespace. |
 | `validate-manifest` on `tests/golden/manifest-template.json` reports `valid: true, runnable: false`, and `run` with it exits 4 with an empty double ledger. | PASS: Independent template check returned valid true and runnable false. The exact test suite and independent sentinel confirmed exit 4 and zero adapter invocations. |
 | `bash scripts/validate-contracts.sh` passes at the stack tip with no change to its own file. | PASS: Exact contract validation exited 0 with 739 passed and two optional hygiene skips. The validator source matches the reconciled integration base 371f5f52. |
 
@@ -1030,4 +1082,114 @@ contract-format: exact
 | Any real `claude` invocation or paid run; installing anything at run time. | PASS: Verification used only preinstalled tools and local recorded or scripted evidence. Frozen tests and independent replays made zero external provider calls. |
 | Planning identifiers (subtask ids, spec numbers, `.ai/` paths, REQ/AC ids) in product code, comments, test names or documentation. | PASS: Product content uses English and domain names. Instruction lint and independent manual checks passed without internal planning identifiers in the new manual, branch names or pull request text. |
 | Writing under `tests/expected/` except through `accept-expected`. | PASS: Tracked expected artifacts were produced by the reference, candidate and acceptance commands. The candidate-only mutation proof preserved the expected tree before actual review acceptance. |
-| Deleting, skipping or weakening tests frozen by an earlier leaf. | PASS: Independent Git history audit found no removed frozen methods. The observed test amendments retain their recorded reasons and failing-before/passing-after proof. The manual preserves all previous 314 methods byte-for-byte. |
+| Deleting, skipping or weakening tests frozen by an earlier leaf. | PASS: Exact first-parent audit saw 318 tests across 75 test-file commits, no removed methods and no unmatched amendments. The repeat-import repair preserved all previously frozen 317 methods. |
+
+## Code Review
+
+### Findings
+1. Preserve approved case identity on repeat recorded imports (important). The first recorded import checked the approved case bytes.
+   Later imports only checked the stored plan. Independent CLI verification changed
+   a hidden assertion after a successful import while retaining the approved seed.
+   A second attempt published and the report combined both under the earlier
+   acceptance contract. Exact witness 4434bedad4ec3d59ef0c7aa20d5fa1106fc32e106394f69c6730297f153d0121.
+
+### Summary
+One important finding, resolved. No critical findings. Final independent validation rechecked the complete changed surface after the repair and found no new issues. Initial contract verification is preserved in the reviewed manual branch at 1d9db1059ff2192b6bd6daa5e4926ded2f9422d3. Review covered the approved experiment
+boundary, result and ledger integrity, offline dependencies, frozen tests, and command
+documentation. Combined dry-run is a manifest preview as specified by the exclusion
+from experiment-directory opening.
+
+## Issue List
+
+### Approved
+1. Preserve approved case identity on repeat recorded imports (important) — approved and resolved by the reviewed case-pinning repair. Existing integration cases and the new integrity condition passed independently.
+
+### Deferred
+None
+
+## Fix-Tasks
+fixes-created: complete
+fixes-count: 1
+Created: T-05e-fix-recorded-case-pinning
+
+### Fix Classification
+
+| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| #1 Verify the recorded case fingerprint | important | fail, four required paths | pass, approved identity remains the same | fail, repeat CLI admission now checks case identity | pass, existing result and ledger shapes | dedicated | T-05e-fix-recorded-case-pinning |
+
+## Specification Traceability
+
+Each listed method ran in the installed exact-source suite.
+
+| Criterion | Observed test methods |
+| --- | --- |
+| AC-01 | `test_reference_checks_match_reviewed_expectations_without_an_adapter` |
+| AC-02 | `test_run_refuses_missing_unrunnable_and_disabled_manifests`, `test_run_refuses_missing_unreadable_and_invalid_approval_records`, `test_unapproved_run_and_offline_commands_never_invoke_the_adapter`, `test_reference_checks_pass_in_an_unshared_network_namespace` |
+| AC-03 | `test_projection_is_byte_identical_across_dates_and_locations`, `test_projection_preserves_unique_aliases_for_each_reference`, `test_projection_normalizes_absolute_leaf_paths_with_the_original_workspace_root`, `test_check_update_records_a_rejected_projection_without_changing_expectations`, `test_check_missing_expectation_fails_only_comparison_and_writes_diff` |
+| AC-04 | `test_dry_run_plans_fixed_comparison_without_writing`, `test_report_measures_recorded_variant_after_approved_mixed_plan`, `test_recorded_import_refuses_unapproved_mixed_and_invalid_role_models`, `test_recorded_seed_comparison_reads_the_root_commit_outside_internal_context` |
+| AC-05 | `test_report_counts_independent_outcomes_with_unknown_workload_usage` |
+| AC-06 | `test_shipped_example_reports_exact_fixed_costs_and_break_even`, `test_range_reports_corner_extrema_and_low_endpoint_as_point`, `test_invalid_probability_sums_and_values_name_the_strategy` |
+| AC-07 | `test_report_promotion_has_canonical_shape_and_preserves_the_comparison_manifest`, `test_report_promotion_requires_strict_quality_and_cost_bounds`, `test_report_promotion_hard_stops_precede_sealing_and_missing_evidence`, `test_report_promotion_requires_sufficient_valid_paired_evidence`, `test_promotion_verdicts_and_operating_manual_are_delivered_together`, `test_operating_manual_documents_pytest_provisioning_without_planning_ids`, `test_operating_manual_examples_use_valid_command_syntax` |
+| AC-08 | `test_live_attempt_launches_exact_argv_with_private_seed_and_allowlisted_environment` |
+| AC-09 | `test_live_attempt_rejects_model_alias_and_halts_only_the_mismatched_variant` |
+| AC-10 | `test_check_reports_invalid_and_ambiguous_task_sources`, `test_semantics_evaluates_independent_sources_after_extraction_errors` |
+| AC-11 | `test_accept_expected_refuses_each_nonpassing_evidence_step`, `test_accept_expected_writes_the_review_and_projection` |
+| AC-12 | `test_semantics_applies_pinned_exempt_and_legacy_tdd_rules`, `test_check_extracts_only_digest_test_names_across_notes_entries` |
+| AC-13 | `test_negative_catalog_names_one_row_for_every_corruption` |
+| AC-14 | `test_live_isolation_catalog_workspaces_exclude_evaluator_only_bytes`, `test_live_isolation_none_requires_each_weaker_design_before_any_adapter_call`, `test_live_isolation_denies_all_targets_and_routes_live_and_hidden_commands` |
+| AC-15 | `test_approve_records_the_exact_configuration_and_scope`, `test_approve_requires_the_exact_twelve_character_reply`, `test_approve_requires_a_terminal_on_both_standard_streams`, `test_run_rejects_edited_limits_after_terminal_approval` |
+| AC-16 | `test_live_attempt_reserves_before_launch_and_never_retries_silent_failure`, `test_live_spend_limit_refuses_after_an_unknown_live_cost`, `test_live_spend_limit_counts_unknown_costs_at_cap_and_allows_exact_bound`, `test_live_launch_refuses_unaccepted_unverified_and_absent_caps_before_any_attempt` |
+| AC-17 | `test_live_sigterm_kills_the_ignoring_adapter_group_and_stops_scheduling`, `test_live_attempt_timeout_terminates_the_group_and_continues_to_the_next_unit` |
+| AC-18 | `test_resume_recovers_an_orphan_and_only_retries_incomplete_units_on_request`, `test_resume_rejects_whitespace_changes_to_either_approved_input_copy`, `test_recorded_import_matches_check_and_initial_run_uses_the_same_mixed_plan` |
+| AC-19 | `test_live_critical_missed_defect_halts_only_that_variants_remaining_units` |
+| AC-20 | `test_attempt_outcome_uses_the_first_applicable_rule`, `test_semantics_outcome_prioritizes_evidence_errors_and_ignores_compare_failures` |
+| AC-21 | `test_live_comparison_publishes_blinded_review_copies_for_both_finished_attempts`, `test_report_maps_labels_kept_private_from_blinded_reviewers` |
+| AC-22 | `test_evaluation_rejected_review_opens_dispute_until_named_resolver_accepts` |
+| AC-23 | `test_report_reveal_appends_events_and_excludes_reused_holdout_tasks` |
+| AC-24 | `test_report_counts_all_retry_costs_for_one_reviewed_acceptance`, `test_report_separates_experimental_usage_from_unaccepted_workload`, `test_report_counts_independent_outcomes_with_unknown_workload_usage` |
+| AC-25 | `test_suite_runs_other_checks_and_exits_three_without_pytest` |
+| AC-26 | `test_live_attempt_launches_exact_argv_with_private_seed_and_allowlisted_environment`, `test_catalog_matches_case_and_workflow_contracts` |
+| AC-27 | `test_shipped_manifest_template_leaves_live_settings_unset` |
+| AC-28 | `test_recorded_import_matches_check_and_initial_run_uses_the_same_mixed_plan` |
+| AC-29 | `test_run_rejects_stale_source_case_and_instructions_pins`, `test_run_rejects_a_dirty_tracked_source_tree`, `test_run_checks_only_the_first_adapter_version_token` |
+| AC-30 | `test_live_attempt_holds_the_experiment_lock_while_the_adapter_is_running` |
+| AC-31 | `test_report_projects_private_evidence_and_keeps_expired_artifacts` |
+| AC-32 | `test_report_repeats_exact_seeded_task_cluster_interval` |
+| AC-33 | `test_manifest_rejects_malformed_and_strict_json_with_exact_paths`, `test_manifest_requires_selected_candidate_and_decision_split_for_holdout` |
+| AC-34 | `test_live_launch_limit_refuses_each_remaining_unit_with_a_single_event`, `test_resume_retries_respect_unit_and_experiment_reservation_limits`, `test_live_launch_refuses_before_the_first_attempt_when_wall_time_cannot_fit` |
+| AC-35 | `test_run_rejects_reserved_workspace_locations` |
+| AC-36 | `test_semantics_rejects_recorded_flow_when_it_differs_from_the_catalog`, `test_catalog_matches_case_and_workflow_contracts` |
+| AC-37 | `test_hostile_git_config_and_date_base_preserve_reference_trees` |
+| AC-38 | `test_manifest_rejects_published_holdout_and_accepts_tuning` |
+| AC-39 | `test_semantics_accepts_both_branch_models_and_checks_composite_merge_parents` |
+| AC-40 | `test_live_variant_switches_change_only_the_candidate_launch`, `test_variant_switches_reject_forbidden_workflow_prompt_options`, `test_variant_switches_reject_invalid_and_reserved_environment_names`, `test_variant_overlay_rejects_seed_path_conflicts_before_approval` |
+| AC-41 | `test_manifest_enforces_exact_named_role_keys_and_uniform_executable_roles`, `test_report_promotion_has_canonical_shape_and_preserves_the_comparison_manifest` |
+| AC-42 | `test_print_current_uses_literal_absence_home_and_xdg_precedence` |
+| AC-43 | `test_run_binds_policy_bytes_to_preflight_and_approval`, `test_policy_bytes_change_both_digests_but_absolute_roots_do_not` |
+| AC-44 | `test_invalid_owner_policy_fails_manifest_inspection_and_run_before_authorization`, `test_print_current_rejects_present_invalid_owner_policy_instead_of_absence` |
+| AC-45 | `test_semantics_claimed_success_uses_only_discovery_execution_and_validation` |
+| AC-46 | `test_unsupported_parallel_values_are_refused_by_every_case_command_before_writes` |
+
+## Deferred
+
+(none)
+
+## Spec Sync
+sync: complete
+synced_at: 2026-12-01T20:23:41+06:00
+deltas: 6 (implemented-differently: 6, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/012-golden-run-tests.md
+
+Six source-backed reconciliations preserve all requirement and acceptance identifiers. The delivery change log records the approved evidence and retained behaviors.
+
+## Final Verification
+
+verification-record: {"observed_at":"2026-12-01T20:23:41+06:00","provenance":"Independent direct and source-guard verification in clean detached checkouts. Exact paired and official runs bound independently to the same sealed source.","coverage":"All 46 named specification criteria, five offline reference pairs, 318 installed tests including real local network namespace checks, 198 applicable host tests and 120 expected dependency skips with nested exit 3, 739 official checks and two optional private hygiene skips, 42 required source-guard companions and 23 inventory tests. Synthetic local adapter and recorded-only fixtures. No external provider or package installation.","source_tips":{".":"5f37efb82d87c012048b2c83aaa8412c3457664a"},"commands":[{"argv":["/usr/bin/python3","-B","/tmp/orchestrail-golden-independent-plan.BWsdmq/run-verification.py","/tmp/orchestrail-golden-delivery","5f37efb82d87c012048b2c83aaa8412c3457664a","/tmp/orchestrail-golden-formal-independent.WPj3Cf/lanes","--base","371f5f52e782699f112c5a000ec7090e576614ed","--jobs","direct,guard"],"exit_code":0,"stdout":"PASS direct {}\nPASS guard {}\nEvidence /tmp/orchestrail-golden-formal-independent.WPj3Cf/lanes/verification.json\n","stderr":""},{"argv":["/usr/bin/python3","-I","-B","/tmp/orchestrail-golden-independent-plan.BWsdmq/run-verification.py","/tmp/orchestrail-golden-delivery","5f37efb82d87c012048b2c83aaa8412c3457664a","/tmp/orchestrail-golden-whole-final-paired","--jobs","installed,host"],"exit_code":0,"stdout":"PASS host {\"passed\": 198, \"skip_evidence\": [\"test_reference_checks_pass_in_an_unshared_network_namespace (__main__.GoldenManifestTests.test_reference_checks_pass_in_an_unshared_network_namespace) ... skipped 'optional dependency unavailable'\"], \"skipped\": 120, \"total\": 318}\nPASS installed {\"passed\": 318, \"skip_evidence\": [], \"skipped\": 0, \"total\": 318}\nEvidence /tmp/orchestrail-golden-whole-final-paired/verification.json\n","stderr":""},{"argv":["/usr/bin/bash","/tmp/orchestrail-golden-run-sealed-contracts.sh","fix/golden-recorded-case-pinning","5f37efb82d87c012048b2c83aaa8412c3457664a","docs/golden-run-manual","1d9db1059ff2192b6bd6daa5e4926ded2f9422d3","/tmp/orchestrail-golden-whole-final-contracts","/tmp/orchestrail-golden-recorded-case-pinning-final-seal.sha256"],"exit_code":0,"stdout":"\nOK\n[PASS] test_validator_runtime_warning\n[PASS] test_validator_runtime_characterization\n[PASS] test_validator_runtime_oracle\n\n=== Contract Validation ===\n  Passed: 739\n  Failed: 0\n  Skipped: 2\n\nAll required contracts valid.\n","stderr":""}]}
+
+- direct: `e6d2c3622264c95b2d6ad4df062c34801837b4edcfcbfaf1b2bbd6abb26e275d`
+- direct_detail: `4adbd17233baafcb331845dd4f098d69cdcd5439e504f93798bbb982ee39313b`
+- paired: `bc752c1da420ef40381945601253b9e8ef53e19017f484150a43d9e7b81130ef`
+- validator_log: `74026c1d8c23d897ed5dd5065402aefe31296625b546dcaa872556a8b119bf46`
+- validator_receipt: `91bc3a52edf9d8f55d57256910b344cf1e34993cb54062ffb0748d901147789a`
+- source_seal: `075cfdccaae9fc571b01af0fedffa09df15ffd49b8b007178e094e63cb8b469f`

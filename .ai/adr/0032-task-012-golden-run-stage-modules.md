@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -11,7 +11,7 @@ Provisional
 ## Related Task
 
 - Task: [task-012-golden-run-tests](../tasks/todo/task-012-golden-run-tests/state.md)
-- Related pull request: not yet known
+- Related pull request: [Delivery tip](https://github.com/AlekseiChirkov/orchestrail/pull/198)
 - Related files: `scripts/golden-eval.py`, `scripts/golden_*.py`, `tests/golden-runs.py`,
   `tests/golden/`, `tests/expected/`, `tests/fixtures/validator-runtime/source_guard.py`,
   `tests/fixtures/validator-runtime/source_guard_exceptions.json`
@@ -30,8 +30,7 @@ owner-authorized evaluation runner, built from the Python standard library, `git
 already installed `pytest` (spec 012 REQ-01, A-03, A-04). The contract validator's
 inventory is frozen (ADR-0019 Decision 3), and the source guard binds reviewed exceptions to
 a digest of every `.py` and `.sh` file under `tests/`
-(`tests/fixtures/validator-runtime/source_guard.py:809-816`). Delivery is planned as 26
-leaves executed as one sequential stack.
+(`tests/fixtures/validator-runtime/source_guard.py:809-816`). Discovery planned 26 sequential leaves. Two verified repairs expanded the delivered stack to 28 leaves in eight composites.
 
 ## Decisions
 
@@ -39,7 +38,7 @@ leaves executed as one sequential stack.
 
 **What was decided:**
 `scripts/golden-eval.py` is a thin argument dispatcher. Each stage is one standard-library
-module under `scripts/` (`golden_cases`, `golden_capture`, `golden_semantics`,
+module under `scripts/` (`golden_cases`, `golden_capture`, `golden_hidden`, `golden_semantics`,
 `golden_normalize`, `golden_manifest`, `golden_runner`, `golden_probe`,
 `golden_evaluation`, `golden_report`, `golden_calculator`). Stages exchange canonical JSON
 documents on disk (facts, assertions, projection, attempt records, ledger events) rather
@@ -58,8 +57,7 @@ serialization path, diverges from paths fixed by acceptance criteria); a single 
 (several thousand lines edited by every subtask, stage tests need the whole program).
 
 **Consequences:**
-Ten modules plus a shared dispatcher and shared suite; every subtask edits the dispatcher
-only to add its own subcommand. JSON shapes are kept consistent by one canonical-JSON helper
+Stage modules share one dispatcher and one offline suite. Each subtask that adds a subcommand registers it in the dispatcher. JSON shapes are kept consistent by one canonical-JSON helper
 and strict loaders introduced first.
 
 **Related files:**
@@ -132,10 +130,10 @@ through `check --update` and `accept-expected`.
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Independent verification covered the dispatcher, all five catalog pairs, canonical documents, the guarded recorded and synthetic runner, evaluated reports, and the calculator. The product's standalone suite, guard and inventory checks, and official contract validator passed. Normalization failure yielded a technically incomplete outcome and exit 8. Comparison failure remained an independent step. The reopened runner composite also verified exact case identity and unchanged evidence across a refused repeat import. Task state records pinned source and test receipts.
 
 ## References
 
 - Task: `.ai/tasks/todo/task-012-golden-run-tests/`
-- Pull request: not yet known
+- Pull request: [Delivery tip](https://github.com/AlekseiChirkov/orchestrail/pull/198)
 - Related documents: `.ai/specs/012-golden-run-tests.md`; ADR-0019; ADR-0020
