@@ -1,4 +1,4 @@
-# ADR-0031: Decisions for Task 012 — Golden-run regression tests and strategy evaluation
+# ADR-0032: Decisions for Task 012 — Golden-run regression tests and strategy evaluation
 
 ## Status
 
