@@ -3646,6 +3646,89 @@ class GoldenSemanticOutcomeTests(unittest.TestCase):
                     self.assertEqual((assertion["status"], assertion["reason"]), expected)
 
 
+class GoldenEvaluationOutcomeTests(unittest.TestCase):
+    def test_attempt_outcome_uses_the_first_applicable_rule(self) -> None:
+        self.assertIsNotNone(find_spec("golden_evaluation"), "The independent attempt outcome engine is missing")
+        from golden_evaluation import attempt_outcome
+
+        ended_at = "2026-10-01T12:00:00.000Z"
+        steps = {step: {"status": "passed", "reason": None} for step in
+                 ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")}
+        evidence = {
+            "steps": steps, "assertions": {"SA-01": "passed"}, "hidden": {"HC-1": "passed"},
+            "ended_at": ended_at,
+        }
+
+        def revision(number: int, kind: str, status: str | None, **fields: Any) -> dict[str, Any]:
+            return {
+                "schema_version": 1, "attempt_key": "a-0123456789abcdef", "revision": number,
+                "kind": kind, "status": status, "evaluator": "Example evaluator",
+                "defect_id": None, "severity": None, "rule_id": None, "reason": "Reviewed evidence.",
+                "recorded_at": "2026-10-02T12:00:00.000Z", **fields,
+            }
+
+        rejected_review = revision(2, "review", "rejected")
+        late_defect = revision(4, "late-defect", "defect", defect_id="review-defect", severity="important")
+        accepted_resolution = revision(3, "dispute-resolution", "accepted", evaluator="Example resolver")
+        rejected_resolution = revision(3, "dispute-resolution", "rejected", evaluator="Example resolver")
+        exclusion = revision(5, "exclusion", None, rule_id="unusable-seed")
+        unknown_exclusion = revision(2, "exclusion", None, rule_id="absent")
+        capture_error = {"steps": {**steps, "capture": {"status": "error", "reason": "capture-incomplete"}},
+                         "assertions": {"SA-01": "failed"}}
+        accepted = ("independently-accepted", None)
+        cancelled = ("cancelled", None)
+        timeout = ("stopped-by-policy", "timeout")
+        late_records = [rejected_review, accepted_resolution, late_defect]
+
+        cases = (
+            ("exclusion before cancellation", cancelled, capture_error, [*late_records, exclusion], "excluded"),
+            ("cancellation before evidence errors", cancelled, capture_error, late_records, "cancelled"),
+            ("timeout before evidence errors", timeout, capture_error, late_records, "stopped-by-policy"),
+            ("model mismatch before late defect", ("stopped-by-policy", "model-mismatch"), {}, late_records,
+             "stopped-by-policy"),
+            ("attempt refusal before late defect", ("stopped-by-policy", "attempt-limit"), {}, late_records,
+             "stopped-by-policy"),
+            ("capture error before failed assertion and late defect", accepted, capture_error, late_records,
+             "technically-incomplete"),
+            ("assertion error before hidden failure", accepted,
+             {"assertions": {"SA-01": "error"}, "hidden": {"HC-1": "failed"}}, [], "technically-incomplete"),
+            ("hidden error before late defect", accepted, {"hidden": {"HC-1": "error"}}, late_records,
+             "technically-incomplete"),
+            ("normalization exception", accepted,
+             {"steps": {**steps, "normalize": {"status": "error", "reason": "normalization-error"}}},
+             late_records, "technically-incomplete"),
+            ("orphaned finish before late defect", ("technically-incomplete", "orphaned"), {}, late_records,
+             "technically-incomplete"),
+            ("launch unavailable before late defect", ("technically-incomplete", "adapter-result-unavailable"), {},
+             late_records, "technically-incomplete"),
+            ("late defect before resolver acceptance", accepted, {}, late_records, "rejected-by-criteria"),
+            ("resolver acceptance before failed assertion", ("rejected-by-criteria", None),
+             {"assertions": {"SA-01": "failed"}},
+             [revision(2, "review", "accepted"), accepted_resolution], "independently-accepted"),
+            ("resolver rejection", accepted, {}, [rejected_review, rejected_resolution], "rejected-by-criteria"),
+            ("open dispute", accepted, {}, [rejected_review], "rejected-by-criteria"),
+            ("failed assertion", ("rejected-by-criteria", None), {"assertions": {"SA-01": "failed"}},
+             [rejected_review], "rejected-by-criteria"),
+            ("invalid exclusion does not override acceptance", accepted, {}, [unknown_exclusion],
+             "independently-accepted"),
+            ("compare failure leaves acceptance unchanged", accepted,
+             {"steps": {**steps, "compare": {"status": "failed", "reason": "golden-mismatch"}}}, [],
+             "independently-accepted"),
+        )
+        for name, automated, changes, records, expected in cases:
+            with self.subTest(rule=name):
+                outcome, reason = attempt_outcome(
+                    {**evidence, **changes}, automated, records,
+                    exclusion_rules={"unusable-seed"}, followup_window_days=2,
+                )
+
+                self.assertEqual(outcome, expected)
+                if name == "late defect before resolver acceptance":
+                    self.assertEqual(reason, "late-defect")
+                if name == "open dispute":
+                    self.assertEqual(reason, "dispute-open")
+
+
 class GoldenProjectionTests(unittest.TestCase):
     def normalization_tools(self):
         self.assertIsNotNone(find_spec("golden_normalize"), "The semantic projection stage is missing")
@@ -8983,6 +9066,487 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual([(row["attempt_key"], row["details"]) for row in finishes], [
             (prior["attempt_key"], {"outcome": "technically-incomplete", "reason": "orphaned"}),
         ])
+
+    def evaluation_experiment(
+        self, *, name: str = "evaluation", ended_at: str = "2026-10-01T12:00:00.000Z",
+        followup_window_days: int = 2, finished: bool = True, rejected: bool = False,
+    ) -> tuple[Path, Path, dict[str, Any]]:
+        document = self.manifest(comparison=True)
+        document.update(experiment_id=name, approval="evaluation-approval.json")
+        document["quality"]["followup_window_days"] = followup_window_days
+        document["variants"][0] = self.variant("A", "recorded")
+        document["order"]["repetitions"] = 2
+        document["limits"]["max_attempts_per_unit"] = 2
+        approval = self.scratch / "evaluation-approval.json"
+        approval.write_bytes(self.cases.canonical_json(self.approval_record(document)))
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        self.artifacts = self.scratch / "artifacts"
+
+        config = self.approval_hash(document)
+        task = document["tasks"][0]
+        units = []
+        for variant in document["variants"]:
+            for repetition in range(1, 3):
+                variant_id = variant["variant_id"]
+                unit_id = f"{task['task_id']}.{variant_id}.r{repetition}"
+                units.append({
+                    "unit_id": unit_id, "attempt_key": self.evaluation_key(config, unit_id, 1), "attempt_no": 1,
+                    **{field: task[field] for field in ("task_id", "case", "workflow", "split", "case_digest")},
+                    "variant_id": variant_id, "repetition": repetition, "source": "recorded", "argv": None,
+                    "source_revision": document["sources"]["source_revision"],
+                })
+        unit = units[0]
+        unit_id, attempt_key = unit["unit_id"], unit["attempt_key"]
+        outcome = "rejected-by-criteria" if rejected else "independently-accepted"
+        started_at = (datetime.fromisoformat(ended_at) - timedelta(seconds=1)).isoformat(timespec="milliseconds")
+        started_at = started_at.replace("+00:00", "Z")
+        reserved = self.ledger_event(1, "reserved", unit_id=unit_id, attempt_key=attempt_key,
+                                     details={"source": "recorded"})
+        reserved["ts"] = started_at
+        finish = self.ledger_event(2, "finished", unit_id=unit_id, attempt_key=attempt_key,
+                                   details={"outcome": outcome, "reason": None})
+        finish["ts"] = ended_at
+        events = (reserved, finish) if finished else (reserved,)
+        directory = self.seed_experiment(document, approval, events=events)
+        (directory / "plan.json").write_bytes(self.cases.canonical_json({"config_sha256": config, "units": units}))
+        metadata = self.experiment_json(directory, "experiment.json")
+        retain_until = datetime.fromisoformat(started_at).date() + timedelta(days=document["data"]["retention_days"])
+        (directory / "experiment.json").write_bytes(self.cases.canonical_json({
+            **metadata, "started_at": started_at, "retain_until": retain_until.isoformat(),
+        }))
+        attempt = directory / "attempts" / attempt_key
+        attempt.mkdir(mode=0o700, parents=True)
+        record = {
+            **{field: unit[field] for field in ("unit_id", "task_id", "case", "workflow", "split", "variant_id",
+                                               "repetition", "attempt_key", "attempt_no")},
+            "experiment_id": name, "blinded_label": self.experiment_json(directory, "blinding.json")["A1"],
+            "execution_source": "recorded", "seed_context": "verified",
+            "requested": {"model": "claude-test-model", "effort": "high"}, "actual": {"model": "claude-test-model"},
+            "adapter": {"name": "recorded", "cli_version": None, "declaration_sha256": None},
+            "isolation": {"hidden_material": "enforced", "network": "enforced", "reason": None},
+            "started_at": started_at, "ended_at": ended_at, "elapsed_ms": 1000, "exit_code": 0,
+            "steps": {step: {"status": "passed", "reason": None} for step in
+                      ("launch", "capture", "extract", "assert", "evaluate", "normalize", "compare")},
+            "assertions": {"SA-01": "failed" if rejected else "passed"}, "hidden": {"HC-1": "passed"},
+            "workflow_claimed_success": True, "missed_defects": [], "outcome": outcome, "outcome_reason": None,
+            "usage": {"cost_usd": None, "cost_source": "absent", "coverage": "unknown", "calls": None,
+                      "tokens": dict.fromkeys(("input", "cached_input", "cache_write", "output"))},
+            "golden": {"status": "passed", "expected_sha256": "a" * 64, "projection_sha256": "a" * 64},
+        }
+        (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+        return directory, attempt, record
+
+    @staticmethod
+    def evaluation_key(config: str, unit: str, number: int) -> str:
+        return "a-" + hashlib.sha256(f"{config}:{unit}:{number}".encode()).hexdigest()[:16]
+
+    def evaluate_attempt_command(
+        self, directory: Path, key: str, *action: str, evaluator: str = "Example evaluator",
+        at: str = "2026-10-02T12:00:00.000Z",
+    ) -> subprocess.CompletedProcess[str]:
+        fixed_clock = dedent("""\
+            import datetime
+            import runpy
+            import sys
+
+            instant, dispatcher, *arguments = sys.argv[1:]
+
+            class FixedClock(datetime.datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    value = cls.fromisoformat(instant)
+                    return value.astimezone(tz) if tz is not None else value.replace(tzinfo=None)
+
+            datetime.datetime = FixedClock
+            sys.argv = [dispatcher, *arguments]
+            runpy.run_path(dispatcher, run_name="__main__")
+        """)
+        argv = [
+            sys.executable, "-I", "-c", fixed_clock, at, str(self.dispatcher), "evaluate",
+            "--experiment", str(directory), "--attempt", key, "--evaluator", evaluator,
+            "--reason", "Reviewed the recorded evidence.", *action,
+        ]
+        return subprocess.run(argv, cwd=self.scratch, env=self.environment, capture_output=True, text=True,
+                              timeout=20, check=False)
+
+    def test_evaluation_rejected_review_opens_dispute_until_named_resolver_accepts(self) -> None:
+        directory, attempt, before = self.evaluation_experiment()
+        key = before["attempt_key"]
+        revisions = directory / "evaluations" / key
+        ledger = directory / "ledger.jsonl"
+        plan = (directory / "plan.json").read_bytes()
+        ledger_prefix = ledger.read_bytes()
+
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "rejected"), 0)
+
+        from golden_evaluation import read_unit_outcome
+
+        after = self.experiment_json(attempt, "attempt.json")
+        self.assertEqual(after, {**before, "outcome": "rejected-by-criteria", "outcome_reason": "dispute-open"})
+        self.assertEqual(read_unit_outcome(directory, before["unit_id"]), ("rejected-by-criteria", "dispute-open"))
+        self.assertEqual([row["event"] for row in self.live_lines(ledger)][2:], ["evaluation-recorded", "dispute-opened"])
+        expected = {
+            "schema_version": 1, "attempt_key": key, "revision": 2, "evaluator": "Example evaluator",
+            "kind": "review", "status": "rejected", "defect_id": None, "severity": None, "rule_id": None,
+            "reason": "Reviewed the recorded evidence.", "recorded_at": "2026-10-02T12:00:00.000Z",
+        }
+        self.assertEqual(self.experiment_json(revisions, "2.json"), expected)
+        revision_two = (revisions / "2.json").read_bytes()
+        disputed = self.experiment_snapshot(directory)
+
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--resolve-dispute", "accepted"), 2)
+        self.assertEqual(self.experiment_snapshot(directory), disputed)
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, key, "--resolve-dispute", "accepted", evaluator="Example resolver",
+            at="2026-10-02T12:01:00.000Z",
+        ), 0)
+        self.assertEqual(self.experiment_json(attempt, "attempt.json"), before)
+        self.assertEqual(read_unit_outcome(directory, before["unit_id"]), ("independently-accepted", None))
+        self.assertEqual(self.experiment_json(revisions, "3.json"), {
+            **expected, "revision": 3, "kind": "dispute-resolution", "status": "accepted",
+            "evaluator": "Example resolver", "recorded_at": "2026-10-02T12:01:00.000Z",
+        })
+        self.assertEqual((revisions / "2.json").read_bytes(), revision_two)
+        self.assertEqual({path.name for path in revisions.iterdir()}, {"2.json", "3.json"})
+        self.assertTrue(ledger.read_bytes().startswith(ledger_prefix))
+        self.assertEqual([row["event"] for row in self.live_lines(ledger)][2:],
+                         ["evaluation-recorded", "dispute-opened", "dispute-resolved"])
+        for row in self.live_lines(ledger)[2:]:
+            self.assertEqual((row["attempt_key"], row["unit_id"]), (key, before["unit_id"]))
+        self.assertEqual((directory / "plan.json").read_bytes(), plan)
+
+    def test_evaluation_existing_resolution_precedes_a_reopened_dispute_until_superseded(self) -> None:
+        directory, attempt, record = self.evaluation_experiment()
+        key = record["attempt_key"]
+        ledger = directory / "ledger.jsonl"
+        revisions = directory / "evaluations" / key
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "rejected"), 0)
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, key, "--resolve-dispute", "accepted", evaluator="Example resolver",
+        ), 0)
+        accepted_resolution = (revisions / "3.json").read_bytes()
+
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "rejected"), 0)
+
+        self.assertEqual([event["event"] for event in self.live_lines(ledger)][-2:],
+                         ["evaluation-recorded", "dispute-opened"])
+        self.assertEqual(self.experiment_json(revisions, "4.json")["kind"], "review")
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["outcome"], "independently-accepted")
+
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, key, "--resolve-dispute", "rejected", evaluator="Example resolver",
+        ), 0)
+
+        latest = self.experiment_json(revisions, "5.json")
+        self.assertEqual((latest["revision"], latest["kind"], latest["status"]), (5, "dispute-resolution", "rejected"))
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["outcome"], "rejected-by-criteria")
+        self.assertEqual(self.live_lines(ledger)[-1]["event"], "dispute-resolved")
+        self.assertEqual((revisions / "3.json").read_bytes(), accepted_resolution)
+
+
+    def test_evaluation_unit_outcome_uses_the_latest_finished_attempt_or_initial_refusal(self) -> None:
+        directory, first_attempt, first = self.evaluation_experiment()
+        plan = self.experiment_json(directory, "plan.json")
+        unit_id = first["unit_id"]
+        retry_key = self.evaluation_key(plan["config_sha256"], unit_id, 2)
+        retry = directory / "attempts" / retry_key
+        retry.mkdir(mode=0o700)
+        rejected = {
+            **first, "attempt_key": retry_key, "attempt_no": 2, "outcome": "rejected-by-criteria",
+            "assertions": {"SA-01": "failed"},
+            "started_at": "2026-10-01T12:00:10.000Z", "ended_at": "2026-10-01T12:00:11.000Z",
+        }
+        (retry / "attempt.json").write_bytes(self.cases.canonical_json(rejected))
+        pending_unit = plan["units"][1]["unit_id"]
+        refused_unit = plan["units"][2]["unit_id"]
+        reserved = self.ledger_event(3, "reserved", unit_id=unit_id, attempt_key=retry_key,
+                                     details={"source": "recorded"})
+        reserved["ts"] = rejected["started_at"]
+        finished = self.ledger_event(4, "finished", unit_id=unit_id, attempt_key=retry_key,
+                                     details={"outcome": "rejected-by-criteria", "reason": None})
+        finished["ts"] = rejected["ended_at"]
+        refused = self.ledger_event(5, "refused", unit_id=refused_unit,
+                                    details={"outcome": "stopped-by-policy", "reason": "attempt-limit"})
+        refused["ts"] = finished["ts"]
+        with (directory / "ledger.jsonl").open("ab") as ledger:
+            ledger.write(self.ledger_lines(reserved, finished, refused))
+
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, first["attempt_key"], "--exclude", "unusable-seed",
+        ), 0)
+
+        from golden_evaluation import read_unit_outcome
+
+        self.assertEqual(self.experiment_json(first_attempt, "attempt.json")["outcome"], "excluded")
+        self.assertEqual(self.experiment_json(retry, "attempt.json"), rejected)
+        self.assertEqual(read_unit_outcome(directory, unit_id), ("rejected-by-criteria", None))
+        self.assertEqual(read_unit_outcome(directory, refused_unit), ("stopped-by-policy", "attempt-limit"))
+        self.assertEqual(read_unit_outcome(directory, pending_unit), ("pending", None))
+
+    def test_evaluation_accepted_review_of_automated_rejection_opens_one_dispute(self) -> None:
+        directory, attempt, before = self.evaluation_experiment(rejected=True)
+        key = before["attempt_key"]
+        revisions = directory / "evaluations" / key
+
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "accepted"), 0)
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["outcome_reason"], "dispute-open")
+        first = (revisions / "2.json").read_bytes()
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "accepted"), 0)
+
+        self.assertEqual((revisions / "2.json").read_bytes(), first)
+        self.assertEqual(self.experiment_json(revisions, "3.json")["revision"], 3)
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["outcome"], "rejected-by-criteria")
+        events = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([row["event"] for row in events][2:],
+                         ["evaluation-recorded", "dispute-opened", "evaluation-recorded"])
+
+    def test_evaluation_accepts_only_manifest_exclusions_and_keeps_earlier_reviews(self) -> None:
+        directory, attempt, before = self.evaluation_experiment()
+        key = before["attempt_key"]
+        revisions = directory / "evaluations" / key
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "accepted"), 0)
+        snapshot = self.experiment_snapshot(directory)
+        review = (revisions / "2.json").read_bytes()
+
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--exclude", "not-in-manifest"), 2)
+        self.assertEqual(self.experiment_snapshot(directory), snapshot)
+        self.recorded_result(self.evaluate_attempt_command(directory, key, "--exclude", "unusable-seed"), 0)
+
+        exclusion = self.experiment_json(revisions, "3.json")
+        self.assertEqual((exclusion["revision"], exclusion["kind"], exclusion["status"], exclusion["rule_id"]),
+                         (3, "exclusion", None, "unusable-seed"))
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["outcome"], "excluded")
+        self.assertEqual((revisions / "2.json").read_bytes(), review)
+        self.assertEqual([row["event"] for row in self.live_lines(directory / "ledger.jsonl")][2:],
+                         ["evaluation-recorded", "exclusion-recorded"])
+
+    def test_evaluation_defects_change_outcome_only_through_the_inclusive_followup_window(self) -> None:
+        scenarios = (
+            ("inside-window", 2, "2026-10-02T12:00:00.000Z", True),
+            ("window-edge", 2, "2026-10-03T12:00:00.000Z", True),
+            ("outside-window", 2, "2026-10-03T12:00:00.001Z", False),
+            ("zero-window-edge", 0, "2026-10-01T12:00:00.000Z", True),
+            ("zero-window-outside", 0, "2026-10-01T12:00:00.001Z", False),
+        )
+        for name, days, instant, in_window in scenarios:
+            with self.subTest(window=name):
+                directory, attempt, before = self.evaluation_experiment(name=name, followup_window_days=days)
+                key = before["attempt_key"]
+
+                self.recorded_result(self.evaluate_attempt_command(
+                    directory, key, "--late-defect", "later-defect", "--severity", "critical", at=instant,
+                ), 0)
+
+                revision = self.experiment_json(directory / "evaluations" / key, "2.json")
+                self.assertEqual((revision["kind"], revision["status"], revision["defect_id"], revision["severity"],
+                                  revision["recorded_at"]), ("late-defect", "defect", "later-defect", "critical", instant))
+                after = self.experiment_json(attempt, "attempt.json")
+                event = self.live_lines(directory / "ledger.jsonl")[-1]
+                self.assertEqual(event["event"], "evaluation-recorded")
+                self.assertEqual(event["details"]["source"], "late")
+                if in_window:
+                    self.assertEqual((after["outcome"], after["outcome_reason"]), ("rejected-by-criteria", "late-defect"))
+                    self.assertEqual(after["missed_defects"], [
+                        {"defect_id": "later-defect", "severity": "critical", "source": "late"},
+                    ])
+                else:
+                    self.assertEqual(event["details"]["reason"], "outside-window")
+                    self.assertEqual(after, before)
+
+    def test_evaluation_refuses_invalid_or_unfinished_attempts_and_shares_the_experiment_lock(self) -> None:
+        directory, _, before = self.evaluation_experiment(finished=False)
+        key = before["attempt_key"]
+        snapshot = self.experiment_snapshot(directory)
+
+        with (directory / ".lock").open("r+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.recorded_result(self.evaluate_attempt_command(directory, key, "--verdict", "accepted"), 9, "busy")
+
+        invalid = (
+            (key, ("--verdict", "accepted")),
+            ("a-0000000000000000", ("--verdict", "accepted")),
+            ("../attempt", ("--verdict", "accepted")),
+            (key, ("--late-defect", "later-defect")),
+            (key, ("--late-defect", "later-defect", "--severity", "unknown")),
+            (key, ("--verdict", "accepted", "--exclude", "unusable-seed")),
+            (key, ("--verdict", "accepted", "--severity", "critical")),
+        )
+        for attempt_key, action in invalid:
+            with self.subTest(key=attempt_key, action=action):
+                self.recorded_result(self.evaluate_attempt_command(directory, attempt_key, *action), 2)
+                self.assertEqual(self.experiment_snapshot(directory), snapshot)
+
+        finished, _, evidence = self.evaluation_experiment(name="no-dispute")
+        snapshot = self.experiment_snapshot(finished)
+        self.recorded_result(self.evaluate_attempt_command(
+            finished, evidence["attempt_key"], "--resolve-dispute", "accepted", evaluator="Example resolver",
+        ), 2)
+        self.assertEqual(self.experiment_snapshot(finished), snapshot)
+        absent = self.scratch / "absent" / "experiment"
+        self.recorded_result(self.evaluate_attempt_command(absent, key, "--verdict", "accepted"), 2)
+        self.assertFalse(absent.parent.exists())
+
+    def test_evaluation_rejects_malformed_attempt_evidence_before_writes(self) -> None:
+        malformed = (
+            ("boolean-assertion", "assertions", "SA-01", True),
+            ("unsupported-hidden-status", "hidden", "HC-1", "unknown"),
+            ("unsupported-capture-status", "steps", "capture", {"status": "not-applicable", "reason": None}),
+            ("unsupported-compare-status", "steps", "compare", {"status": "unknown", "reason": None}),
+            ("non-null-absent-cost", "usage", "cost_usd", "0"),
+        )
+        for name, field, member, value in malformed:
+            with self.subTest(evidence=name):
+                directory, attempt, record = self.evaluation_experiment(name=name)
+                record[field][member] = value
+                (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+                snapshot = self.experiment_snapshot(directory)
+
+                result = self.evaluate_attempt_command(directory, record["attempt_key"], "--verdict", "accepted")
+
+                self.recorded_result(result, 2, "invalid-attempt")
+                self.assertEqual(self.experiment_snapshot(directory), snapshot)
+                self.assertFalse((directory / "evaluations").exists())
+
+        directory, attempt, record = self.evaluation_experiment(name="valid-quality-evidence")
+        record["assertions"] = {
+            "SA-01": "passed", "SA-02": "failed", "SA-03": "not-applicable", "SA-04": "error", "SA-05": "skipped",
+        }
+        record["hidden"] = {"HC-1": "failed", "HC-2": "not-run", "HC-3": "skipped"}
+        record["steps"]["assert"] = {"status": "error", "reason": "invalid-evidence", "source": "assertions.json"}
+        record["steps"]["compare"] = {"status": "not-run", "reason": None}
+        (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+
+        result = self.evaluate_attempt_command(directory, record["attempt_key"], "--verdict", "rejected")
+
+        self.recorded_result(result, 0)
+        current = self.experiment_json(attempt, "attempt.json")
+        for field in ("assertions", "hidden", "steps", "usage"):
+            self.assertEqual(current[field], record[field])
+
+
+    def test_evaluation_rejects_invalid_policy_evidence_and_unit_binding(self) -> None:
+        hidden_defect = {"defect_id": "recorded-defect", "severity": "critical", "source": "hidden"}
+        malformed = (
+            ("missing-defect-id", {"missed_defects": [{"severity": "critical", "source": "hidden"}]}),
+            ("boolean-defect-severity", {"missed_defects": [{**hidden_defect, "severity": True}]}),
+            ("unknown-defect-severity", {"missed_defects": [{**hidden_defect, "severity": "urgent"}]}),
+            ("extra-defect-field", {"missed_defects": [{**hidden_defect, "outside-window": True}]}),
+            ("non-boolean-claim", {"workflow_claimed_success": "true"}),
+            ("failed-workflow-claim", {"workflow_claimed_success": False, "missed_defects": [hidden_defect]}),
+            ("wrong-variant", {"variant_id": "B1"}),
+            ("unknown-assertion", {"assertions": {"SA-16": "passed"}}),
+            ("unknown-hidden-check", {"hidden": {"HC-4": "passed"}}),
+        )
+        for name, changes in malformed:
+            with self.subTest(evidence=name):
+                directory, attempt, record = self.evaluation_experiment(name=name, rejected=True)
+                if "missed_defects" in changes:
+                    record["hidden"] = {"HC-1": "failed", "HC-3": "failed"}
+                record.update(changes)
+                (attempt / "attempt.json").write_bytes(self.cases.canonical_json(record))
+                snapshot = self.experiment_snapshot(directory)
+
+                result = self.evaluate_attempt_command(directory, record["attempt_key"], "--verdict", "rejected")
+
+                self.recorded_result(result, 2, "invalid-attempt")
+                self.assertEqual(self.experiment_snapshot(directory), snapshot)
+                self.assertFalse((directory / "evaluations").exists())
+
+    @requires_pytest
+    def test_evaluation_resume_refuses_tampered_critical_defects_without_launch_or_policy_refusal(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.launch_limits_manifest(repetitions=2)
+        directory = self.authorize_live(document)
+        settings = {"reference": str(self.live_reference()), "result": {"cost_report": "0.2"}}
+        self.set_live_script(directory, script=settings)
+        boundary_signal = self.hooked_live_argv("""\
+            import signal
+
+            append = golden_runner.append_ledger
+
+            def pause_after_finish(*args, **kwargs):
+                append(*args, **kwargs)
+                if kwargs["event"] == "finished":
+                    signal.raise_signal(signal.SIGTERM)
+
+            golden_runner.append_ledger = pause_after_finish
+        """)
+        self.recorded_result(subprocess.run(
+            boundary_signal, cwd=self.scratch, env=self.environment, capture_output=True, text=True,
+            timeout=60, check=False,
+        ), 7)
+        attempt, before = self.live_attempt(directory)
+        self.assertIs(before["workflow_claimed_success"], True)
+        self.assertEqual(before["missed_defects"], [])
+        self.assertEqual(len(self.live_calls()), 1)
+        malformed = (
+            ("missing-hidden-defect-id", {"severity": "critical", "source": "hidden"}),
+            ("fabricated-hidden-defect", {"defect_id": "fabricated", "severity": "critical", "source": "hidden"}),
+            ("fabricated-late-defect", {"defect_id": "fabricated", "severity": "critical", "source": "late"}),
+        )
+        for name, defect in malformed:
+            with self.subTest(evidence=name):
+                resumed = self.scratch / name
+                shutil.copytree(directory, resumed)
+                path = resumed / attempt.relative_to(directory) / "attempt.json"
+                tampered = self.cases.canonical_json({**before, "missed_defects": [defect]})
+                path.write_bytes(tampered)
+                self.set_live_script(resumed, script=settings)
+                ledger = resumed / "ledger.jsonl"
+                prefix = self.live_lines(ledger)
+                calls = self.live_calls()
+
+                result = self.run_live("--resume", str(resumed))
+
+                self.recorded_result(result, 2, "invalid-attempt")
+                events = self.live_lines(ledger)
+                self.assertEqual(events[:len(prefix)], prefix)
+                self.assertTrue(all(event["event"] == "resumed" for event in events[len(prefix):]))
+                self.assertEqual(self.live_calls(), calls)
+                self.assertFalse((resumed / "evaluations").exists())
+                self.assertEqual(path.read_bytes(), tampered)
+
+
+    @requires_pytest
+    def test_evaluation_outside_window_critical_defect_does_not_halt_variant_on_resume(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.launch_limits_manifest(repetitions=2, comparison=True)
+        document["variants"].append(self.variant("B", "recorded"))
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"cost_report": "0.2"}})
+        boundary_signal = self.hooked_live_argv("""\
+            import signal
+
+            append = golden_runner.append_ledger
+
+            def append_then_signal(*args, **kwargs):
+                append(*args, **kwargs)
+                if kwargs["event"] == "finished":
+                    signal.raise_signal(signal.SIGTERM)
+
+            golden_runner.append_ledger = append_then_signal
+        """)
+        self.recorded_result(subprocess.run(
+            boundary_signal, cwd=self.scratch, env=self.environment, capture_output=True, text=True,
+            timeout=60, check=False,
+        ), 7)
+        attempt, before = self.live_attempt(directory)
+        instant = datetime.fromisoformat(before["ended_at"]) + timedelta(milliseconds=1)
+        instant = instant.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, before["attempt_key"], "--late-defect", "late-critical",
+            "--severity", "critical", at=instant,
+        ), 0)
+        self.assertEqual(self.experiment_json(attempt, "attempt.json"), before)
+        result = self.run_live("--resume", str(directory))
+
+        self.assert_live_code(result, 0)
+        self.assert_launch_refusals(directory, [])
+        _, resumed = self.live_attempt(directory, "sample-flat.A1.r2")
+        self.assertEqual(resumed["outcome"], "independently-accepted")
+        self.assertEqual(len(self.live_calls()), 2)
 
 
 def main() -> int:

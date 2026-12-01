@@ -82,6 +82,17 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     usage.add_argument("--experiment", required=True, type=Path)
     usage.add_argument("--attempt", required=True)
     usage.add_argument("--usage", required=True, type=Path)
+    evaluation = commands.add_parser("evaluate", help="Record an independent evaluation of a finished attempt")
+    evaluation.add_argument("--experiment", required=True, type=Path)
+    evaluation.add_argument("--attempt", required=True)
+    evaluation.add_argument("--evaluator", required=True)
+    evaluation.add_argument("--reason", required=True)
+    actions = evaluation.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--verdict", choices=("accepted", "rejected"))
+    actions.add_argument("--late-defect")
+    actions.add_argument("--resolve-dispute", choices=("accepted", "rejected"))
+    actions.add_argument("--exclude")
+    evaluation.add_argument("--severity")
     return parser.parse_args(argv)
 
 
@@ -201,6 +212,29 @@ def _recorded_operation(args: argparse.Namespace) -> tuple[int, dict[str, JsonVa
         return PREFLIGHT_FAILED, {"schema_version": 1, "reason": error.reason}
 
 
+def _evaluate(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_evaluation import record_evaluation
+    from golden_runner import ExperimentBusy
+
+    if (args.late_defect is None) != (args.severity is None):
+        raise ValueError("--late-defect and --severity must be supplied together")
+    if args.verdict is not None:
+        kind, status = "review", args.verdict
+    elif args.resolve_dispute is not None:
+        kind, status = "dispute-resolution", args.resolve_dispute
+    elif args.exclude is not None:
+        kind, status = "exclusion", None
+    else:
+        kind, status = "late-defect", "defect"
+    action = {"evaluator": args.evaluator, "kind": kind, "status": status, "defect_id": args.late_defect,
+              "severity": args.severity, "rule_id": args.exclude, "reason": args.reason}
+    try:
+        return SUCCESS, record_evaluation(args.experiment, args.attempt, action, source=SOURCE)
+    except ExperimentBusy as error:
+        print(error, file=sys.stderr)
+        return EXPERIMENT_BUSY, {"schema_version": 1, "reason": "busy"}
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 11):
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "python-unavailable", "Python 3.11 or newer is required")
@@ -224,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
             code, result = _accept(args)
         elif args.command == "validate-manifest":
             code, result = _validate_manifest(args)
+        elif args.command == "evaluate":
+            code, result = _evaluate(args)
         elif args.command in ("approve", "run", "import-recorded", "attach-usage"):
             from golden_manifest import AuthorizationError
 
@@ -256,6 +292,7 @@ def main(argv: list[str] | None = None) -> int:
             "check": "check-incomplete", "accept-expected": "acceptance-incomplete",
             "build-reference": "reference-incomplete", "approve": "approval-incomplete", "run": "run-incomplete",
             "import-recorded": "import-incomplete", "attach-usage": "attachment-incomplete",
+            "evaluate": "evaluation-incomplete",
         }[args.command]
         return _diagnostic(INCOMPLETE, reason, str(error))
 

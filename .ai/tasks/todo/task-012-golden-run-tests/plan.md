@@ -28,8 +28,8 @@
 | T-05b | leaf | Launch limits and variant halts | count limits → total wall limit → spend bound and reasons → refusal recording → critical halt → guard re-pin | T-04b, T-02c, T-05a | reviewed |  |  |
 | T-05c | leaf | Cancellation and attempt timeout | signalling double → signal handling → per-attempt timeout → guard re-pin | T-04b, T-05b | reviewed |  |  |
 | T-05d | leaf | Resume without automatic restart | resume opening → orphan recovery → schedule continuation and retries → guard re-pin | T-04a, T-04b, T-05a, T-05b, T-05c | reviewed |  |  |
-| T-06 | composite | Independent evaluation | (children: T-06a, T-06b) | T-05 | not-started |  |  |
-| T-06a | leaf | Evaluation records, disputes and outcomes | outcome table → evaluate records and events → disputes → late defects and exclusions → guard re-pin | T-05b, T-05c, T-05d, T-04a, T-02d | not-started |  |  |
+| T-06 | composite | Independent evaluation | (children: T-06a, T-06b) | T-05 | in-progress |  |  |
+| T-06a | leaf | Evaluation records, disputes and outcomes | outcome table → evaluate records and events → disputes → late defects and exclusions → guard re-pin | T-05b, T-05c, T-05d, T-04a, T-02d | reviewed |  |  |
 | T-06b | leaf | Blinded evaluation queue | queue writer → redactions → hooks in run and import → guard re-pin | T-04b, T-05a, T-04a | not-started |  |  |
 | T-07 | composite | Reports and promotion | (children: T-07a, T-07b, T-07c) | T-06, T-05, T-03 | not-started |  |  |
 | T-07a | leaf | Report metrics and cost per accepted result | report loading → METRICS → spec 006 mapping → report fields and blinding map → bootstrap interval → report.md → guard re-pin | T-06a, T-06b, T-05a, T-03c | not-started |  |  |
