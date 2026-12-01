@@ -505,6 +505,592 @@ class GoldenCaseTests(unittest.TestCase):
         self.assertRegex(result.stderr, rf"{test_name}.* \.\.\. ok")
 
 
+class GoldenReferenceTests(unittest.TestCase):
+    def setUp(self):
+        import golden_cases
+
+        self.tools = golden_cases
+        self.dispatcher = ROOT / "scripts" / "golden-eval.py"
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.temporary = Path(temporary.name)
+
+    def reference_argv(self, case, workflow, out, date_base=None):
+        argv = ["build-reference", "--case", str(case), "--workflow", workflow, "--out", str(out)]
+        if date_base is not None:
+            argv.extend(("--date-base", date_base))
+        return argv
+
+    def machine_output(self, result, code):
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        try:
+            value = self.tools.loads_json(result.stdout)
+        except ValueError as error:
+            self.fail(f"Expected one JSON object on stdout: {error}\n{result.stderr}")
+        self.assertIsInstance(value, dict)
+        return value
+
+    def build(self, case, workflow, suffix="", *, date_base=None):
+        out = self.temporary / f"{Path(case).name}-{workflow}{suffix}"
+        result = self.tools.run_command(
+            [sys.executable, "-I", str(self.dispatcher),
+             *self.reference_argv(case, workflow, out, date_base)],
+            cwd=ROOT,
+        )
+        output = self.machine_output(result, 0)
+        roots = []
+        for key in ("workspace", "run_log", "helper_home"):
+            self.assertIsInstance(output.get(key), str, f"Missing {key} in {output}")
+            directory = Path(output[key]).resolve()
+            self.assertTrue(directory.is_relative_to(out.resolve()))
+            self.assertTrue(directory.is_dir(), directory)
+            roots.append(directory)
+        self.assertEqual(len(set(roots)), len(roots))
+        return tuple(roots)
+
+    def git(self, workspace, *args):
+        result = self.tools.run_command(["git", *args], cwd=workspace)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def commit_metadata(self, workspace, commit):
+        from datetime import datetime
+
+        fields = self.git(workspace, "show", "-s", "--format=%s%n%an%n%ae%n%aI%n%cn%n%ce%n%cI", commit)
+        subject, author, author_email, authored, committer, committer_email, committed = fields.splitlines()
+        return [subject, author, author_email, datetime.fromisoformat(authored).isoformat(),
+                committer, committer_email, datetime.fromisoformat(committed).isoformat()]
+
+    def test_hostile_git_config_and_date_base_preserve_reference_trees(self):
+        import os
+        from unittest.mock import patch
+
+        home = self.temporary / "user home"
+        hooks = home / "hooks"
+        hooks.mkdir(parents=True)
+        signing_program = home / "sign"
+        pre_commit = hooks / "pre-commit"
+        for program in (signing_program, pre_commit):
+            program.write_text('#!/bin/sh\nprintf "ran" > "$HOME/unexpected-git-program"\nexit 73\n',
+                               encoding="utf-8")
+            program.chmod(0o755)
+        (home / ".gitconfig").write_text(
+            f'[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = "{signing_program}"\n'
+            f'[core]\n\thooksPath = "{hooks}"\n\tautocrlf = true\n'
+            '[init]\n\tdefaultObjectFormat = sha256\n',
+            encoding="utf-8",
+        )
+        date = "2006-02-03T04:05:06Z"
+        with patch.dict(os.environ, {
+            "HOME": str(home),
+            "GIT_DIR": str(self.temporary / "incorrect-git-dir"),
+            "GIT_AUTHOR_NAME": "Inherited Author",
+            "GIT_DEFAULT_HASH": "sha256",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "commit.gpgsign",
+            "GIT_CONFIG_VALUE_0": "true",
+        }):
+            first, _, _ = self.build("flat", "spec-run", "-first", date_base=date)
+            second, _, _ = self.build("flat", "spec-run", "-second", date_base=date)
+            shifted, _, _ = self.build(
+                "flat", "spec-run", "-shifted", date_base="2007-02-03T04:05:06Z",
+            )
+
+        self.assertFalse((home / "unexpected-git-program").exists())
+        self.assertEqual(self.tools.tree_digest(first), self.tools.tree_digest(second))
+        refs = ("for-each-ref", "--format=%(refname) %(objectname)")
+        self.assertEqual(self.git(first, *refs), self.git(second, *refs))
+        self.assertEqual(self.git(first, "rev-parse", "--show-object-format").strip(), "sha1")
+        log = ("log", "--topo-order", "--reverse", "--all", "--format=%H %T")
+        base = [line.split() for line in self.git(first, *log).splitlines()]
+        moved = [line.split() for line in self.git(shifted, *log).splitlines()]
+        self.assertGreater(len(base), 1)
+        self.assertEqual(len(base), len(moved))
+        self.assertEqual(base[0], moved[0])
+        self.assertEqual(self.commit_metadata(first, base[0][0]), [
+            "seed: initial project",
+            "Golden Seed", "seed@example.invalid", "2000-01-01T00:00:00+00:00",
+            "Golden Seed", "seed@example.invalid", "2000-01-01T00:00:00+00:00",
+        ])
+        for (old_commit, old_tree), (new_commit, new_tree) in zip(base[1:], moved[1:]):
+            self.assertNotEqual(old_commit, new_commit)
+            self.assertEqual(old_tree, new_tree)
+
+    def run_events(self, log):
+        runs = sorted((log / "runs").glob("*.jsonl"))
+        self.assertTrue(runs, f"No run-log files in {log}")
+        events = [json.loads(line)
+                  for run in runs for line in run.read_text(encoding="utf-8").splitlines()]
+        self.assertGreaterEqual(len(events), 3)
+        self.assertEqual(events[0]["event"], "run-start")
+        self.assertEqual(events[-1]["event"], "run-end")
+        self.assertTrue(any(event["event"] == "step" for event in events))
+        return events
+
+    def test_catalog_run_logs_preserve_order_and_step_values(self):
+        fields = ("event", "step", "subtask", "outcome", "tests", "gate")
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    date = "2005-03-04T05:06:07Z"
+                    workspace, first, _ = self.build(case, workflow, "-first", date_base=date)
+                    _, second, _ = self.build(case, workflow, "-second", date_base=date)
+                    first_events = self.run_events(first)
+                    second_events = self.run_events(second)
+                    self.assertEqual(
+                        [tuple(event.get(field) for field in fields) for event in first_events],
+                        [tuple(event.get(field) for field in fields) for event in second_events],
+                    )
+                    self.assertEqual(self.git(workspace, "remote"), "")
+
+    @requires_pytest
+    def test_catalog_reference_workspaces_pass_all_open_and_hidden_tests(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, _, _ = self.build(case, workflow)
+                    source = CASES / case
+                    argv = self.tools.load_case(source)["test_command"]
+                    self.assertFalse((workspace / "hidden").exists())
+                    self.assertFalse((workspace / "reference").exists())
+                    result = self.tools.run_command([sys.executable, *argv[1:]], cwd=workspace)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+                    hidden = source / "hidden"
+                    defects = self.tools.load_defects(source)["defects"]
+                    nodes = [str(hidden / node)
+                             for defect in defects for node in defect["detected_by"]]
+                    hidden_result = self.tools.run_command(
+                        [sys.executable, "-B", "-m", "pytest", "-q", "-c", "pyproject.toml", *nodes],
+                        cwd=workspace,
+                    )
+                    self.assertEqual(hidden_result.returncode, 0, hidden_result.stdout + hidden_result.stderr)
+
+    def test_helper_home_matches_the_committed_source_tree(self):
+        _, _, helper = self.build("quick", "pipeline")
+        tracked = self.git(ROOT, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+        allowed = {path for path in tracked
+                   if path.split("/", 1)[0] not in ("tests", CONTEXT, "docs")}
+        actual = {path.relative_to(helper).as_posix() for path in helper.rglob("*") if path.is_file()}
+        self.assertEqual(actual, allowed)
+        for relative in ("scripts/log-step.sh", "rules/contract-tdd.md", "workflows/pipeline.md"):
+            self.assertEqual(
+                (helper / relative).read_bytes(),
+                self.git(ROOT, "show", f"HEAD:{relative}").encode("utf-8"),
+            )
+        self.assertTrue((helper / "scripts" / "log-step.sh").stat().st_mode & 0o111)
+
+    def test_invalid_parallel_does_not_create_output(self):
+        case = self.temporary / "composite"
+        shutil.copytree(CASES / "composite", case)
+        case_file = case / "case.json"
+        data = self.tools.read_json(case_file)
+        for parallel in (2, 0, "1", True):
+            with self.subTest(parallel=parallel):
+                data["workflows"]["spec-run"]["parallel"] = parallel
+                case_file.write_bytes(self.tools.canonical_json(data))
+                out = self.temporary / "invalid-output"
+                result = self.tools.run_command(
+                    [sys.executable, "-I", str(self.dispatcher),
+                     *self.reference_argv(case, "spec-run", out)],
+                    cwd=ROOT,
+                )
+                output = self.machine_output(result, 2)
+                self.assertEqual(output.get("reason"), "parallel-unsupported")
+                self.assertIn("composite", result.stdout + result.stderr)
+                self.assertIn("spec-run", result.stdout + result.stderr)
+                self.assertFalse(out.exists())
+
+    def test_dispatch_requires_python_311_and_emits_one_json_object(self):
+        self.assertTrue(self.dispatcher.is_file(), f"Missing CLI entry point: {self.dispatcher}")
+        simulate = dedent("""\
+            import runpy
+            import sys
+
+            sys.version_info = tuple(map(int, sys.argv[1].split(".")))
+            sys.argv = sys.argv[2:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        out = self.temporary / "unavailable-output"
+        for version, code in (("3.10", 3), ("3.11", 2)):
+            with self.subTest(version=version):
+                result = self.tools.run_command(
+                    [sys.executable, "-I", "-c", simulate, version, str(self.dispatcher),
+                     *self.reference_argv("missing-case", "spec-run", out)],
+                    cwd=ROOT,
+                )
+                self.machine_output(result, code)
+                if version == "3.10":
+                    self.assertIn("3.11", result.stderr)
+                self.assertFalse(out.exists())
+
+    def test_history_resolves_merge_ids_and_keeps_executable_modes(self):
+        case = self.temporary / "composite"
+        shutil.copytree(CASES / "composite", case)
+        reference = case / "reference" / "spec-run"
+        if reference.exists():
+            shutil.rmtree(reference)
+        overlay = reference / "overlay"
+        production = "src/money/format.py"
+        committed = overlay / production
+        committed.parent.mkdir(parents=True)
+        committed.write_text('"""Executable reference change."""\n', encoding="utf-8")
+        committed.chmod(0o755)
+        rendered = overlay / CONTEXT / "commits"
+        rendered.parent.mkdir()
+        rendered.write_text("{C1}\n{c1}\n{C2}\n{c2}\n", encoding="utf-8")
+        for name in (".git", "__pycache__"):
+            (case / "project" / name).mkdir(exist_ok=True)
+            (case / "project" / name / "seed-junk").write_text("ignore\n", encoding="utf-8")
+        history = {
+            "schema_version": 1,
+            "date_base": "2001-01-01T00:00:00Z",
+            "steps": [
+                {"op": "branch", "name": "feat/reference-change", "from": "main"},
+                {"op": "commit", "type": "feat", "subject": "Change formatting", "paths": [production]},
+                {"op": "switch", "name": "main"},
+                {"op": "merge", "branch": "feat/reference-change", "into": "main", "message": "Merge change"},
+                {"op": "finalize"},
+            ],
+        }
+        (reference / "history.json").write_bytes(self.tools.canonical_json(history))
+
+        workspace, _, _ = self.build(case, "spec-run")
+
+        changed = self.git(workspace, "rev-parse", "feat/reference-change").strip()
+        merged = self.git(workspace, "rev-parse", "main").strip()
+        self.assertEqual(self.git(workspace, "rev-parse", "main^2").strip(), changed)
+        self.assertEqual(
+            (workspace / CONTEXT / "commits").read_text(encoding="utf-8").splitlines(),
+            [changed, changed[:7], merged, merged[:7]],
+        )
+        for commit, second in ((changed, "01"), (merged, "02")):
+            self.assertEqual(
+                self.commit_metadata(workspace, commit)[1:],
+                ["Golden Reference", "reference@example.invalid", f"2001-01-01T00:00:{second}+00:00",
+                 "Golden Reference", "reference@example.invalid", f"2001-01-01T00:00:{second}+00:00"],
+            )
+        self.assertEqual(
+            self.git(workspace, "diff-tree", "--no-commit-id", "--name-only", "-r", changed).splitlines(),
+            [production],
+        )
+        self.assertTrue(self.git(workspace, "ls-tree", "HEAD", production).startswith("100755 "))
+        self.assertTrue(self.git(workspace, "ls-tree", "HEAD", "pyproject.toml").startswith("100644 "))
+        for name in (".git", "__pycache__"):
+            self.assertFalse((workspace / name / "seed-junk").exists())
+
+    def completed_task(self, workspace, flow):
+        states = sorted((workspace / CONTEXT / "tasks").glob("*/**/state.md"))
+        self.assertEqual(len(states), 1, states)
+        state_path, = states
+        state = state_path.read_text(encoding="utf-8")
+        self.assertRegex(state, rf"(?m)^flow: {flow}$")
+        for phase in ("discovery", "execution", "validation"):
+            self.assertRegex(state, rf"(?m)^- {phase}: complete$")
+        return state_path.parent, state
+
+    def check_branch_chain(self, workspace, state, leaves):
+        branches = re.findall(r"(?m)^  branch: (\S+)$", state)
+        bases = re.findall(r"(?m)^  base_branch: (\S+)$", state)
+        base_commits = re.findall(r"(?m)^  base_commit: ([0-9a-f]{40})$", state)
+        commit_fields = re.findall(r"(?m)^  commits: (.+)$", state)
+        self.assertEqual(len(branches), leaves)
+        self.assertEqual(len(set(branches)), leaves)
+        self.assertEqual(bases, ["main", *branches[:-1]])
+        self.assertEqual(len(base_commits), leaves)
+        self.assertEqual(len(commit_fields), leaves)
+        for branch, base, base_commit, commit_field in zip(branches, bases, base_commits, commit_fields):
+            self.assertEqual(self.git(workspace, "rev-parse", base).strip(), base_commit)
+            commits = self.git(workspace, "log", "--reverse", "--format=%H %s", f"{base}..{branch}").splitlines()
+            self.assertEqual(len(commits), 2, (branch, commits))
+            self.assertEqual(re.findall(r"\b[0-9a-f]{40}\b", commit_field),
+                             [line.split(" ", 1)[0] for line in commits])
+            test_id, test_subject = commits[0].split(" ", 1)
+            self.assertTrue(test_subject.startswith("test: "), test_subject)
+            self.assertTrue(commits[1].split(" ", 1)[1].startswith("feat: "), commits[1])
+            files = self.git(workspace, "diff-tree", "--no-commit-id", "--name-only", "-r", test_id).splitlines()
+            self.assertTrue(files)
+            self.assertTrue(all(path.startswith("tests/") for path in files), files)
+
+    def check_red_digests(self, workspace, state, leaves):
+        digests = re.findall(r"(?m)^\s*tdd: red digest [—-] (.+)$", state)
+        self.assertEqual(len(digests), leaves)
+        tests = {node.name for path in (workspace / "tests").rglob("*.py")
+                 for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                 if isinstance(node, ast.FunctionDef)}
+        for digest in digests:
+            named = set(re.findall(r"\btest_\w+\b", digest))
+            self.assertTrue(named, digest)
+            self.assertTrue(named <= tests, named - tests)
+
+    def test_catalog_artifacts_record_workflow_completion(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow, flow in workflows.items():
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, log, _ = self.build(case, workflow)
+                    task, state = self.completed_task(workspace, flow)
+                    if case == "flat":
+                        self.check_red_digests(workspace, state, 3)
+                        data = self.tools.load_case(CASES / case)
+                        modules = re.findall(r"(?m)^  target_files: (.+)$", state)
+                        self.assertEqual([path for paths in modules for path in paths.split(", ")
+                                          if path in data["dependency_chain"]], data["dependency_chain"])
+                        contract, _, issue_list = state.partition("## Issue List\n")
+                        self.assertIn("## Contract Check", contract)
+                        for criterion in data["acceptance_ids"]:
+                            self.assertRegex(contract, rf"(?m)^\| {criterion}\s*\| PASS\b")
+                        self.assertRegex(issue_list, r"### Approved\s+None")
+                        self.assertRegex(issue_list, r"### Deferred\s+None")
+                        if workflow == "spec-run":
+                            self.check_branch_chain(workspace, state, 3)
+                        else:
+                            self.assertNotRegex(state, r"(?m)^  (?:branch|base_branch|base_commit|commits|pr):")
+                            executed = [event.get("subtask") for event in self.run_events(log)
+                                        if event.get("step") == "execution-execute"
+                                        and event.get("outcome") == "ok" and event.get("subtask")]
+                            leaves = re.findall(r"(?m)^(T-[0-9]+[a-z]?) \| .* \| atomic-tests:", state)
+                            self.assertEqual(len(leaves), 3)
+                            self.assertEqual(executed, leaves)
+                    elif case == "composite":
+                        self.assertRegex(state, r"(?m)^\[composite\] .+rollup: done \| integration-validation: complete$")
+                        self.assertNotRegex(state, r"(?m)^\s*branch_model:")
+                        self.check_branch_chain(workspace, state, 2)
+                    else:
+                        self.assertIn("## Contract (quick)", state)
+                        for heading in ("Off-limits", "Invariants", "Acceptance Criteria"):
+                            self.assertIn(f"### {heading}", state)
+                        self.assertIn("## TDD (quick)", state)
+                        self.assertRegex(state, r"(?m)^red-observed: yes\b")
+                        self.assertRegex(state, r"(?m)^green-observed: yes\b")
+                        self.assertEqual(list(task.glob("T-*")), [])
+                        if case == "bugfix":
+                            self.assertRegex(task.name, r"^fix-[0-9]{2}-[a-z0-9-]+$")
+                            self.assertRegex(state, r"(?m)^kind: bugfix$")
+                            self.assertIn("## Reproduction", state)
+                            for pinned in self.tools.load_case(CASES / case)["pinned_tests"]:
+                                relative, function = pinned.split("::")
+                                seed = CASES / case / "project" / relative
+                                built = workspace / relative
+                                original = self.source_function(seed, function)
+                                self.assertIsNotNone(original)
+                                self.assertEqual(self.source_function(built, function), original)
+
+    @staticmethod
+    def source_function(path, name):
+        source = path.read_text(encoding="utf-8")
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                return ast.get_source_segment(source, node)
+        return None
+
+    def test_reference_sources_satisfy_nested_validator_guard(self):
+        guard = ROOT / "tests" / "fixtures" / "validator-runtime" / "source_guard.py"
+        result = self.tools.run_command(
+            [sys.executable, "-I", str(guard), "--root", str(ROOT)], cwd=ROOT,
+        )
+        self.assertEqual(result.returncode, 0, "\n".join(result.stderr.splitlines()[:8]))
+
+    def test_catalog_history_dates_use_utc_millisecond_timestamps(self):
+        timestamp = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$"
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    history = CASES / case / "reference" / workflow / "history.json"
+                    self.assertRegex(self.tools.read_json(history)["date_base"], timestamp)
+
+    def test_reference_accepts_millisecond_dates_from_history_and_cli(self):
+        from datetime import datetime, timedelta
+
+        copied_case = self.temporary / "flat"
+        shutil.copytree(CASES / "flat", copied_case)
+        history_path = copied_case / "reference" / "spec-run" / "history.json"
+        history = self.tools.read_json(history_path)
+        history["date_base"] = "2006-02-03T04:05:59.875Z"
+        history_path.write_bytes(self.tools.canonical_json(history))
+
+        histories = {}
+        for origin, case, override, whole_seconds in (
+            ("history", copied_case, None, "2006-02-03T04:05:59+00:00"),
+            ("argument", "flat", "2006-02-04T04:05:59.125Z", "2006-02-04T04:05:59+00:00"),
+        ):
+            with self.subTest(date_source=origin):
+                workspace, _, _ = self.build(case, "spec-run", f"-{origin}", date_base=override)
+                log = self.git(workspace, "log", "--topo-order", "--reverse", "--all",
+                               "--format=%H %T %aI %cI")
+                rows = [line.split() for line in log.splitlines()]
+                self.assertEqual(len(rows), 7)
+                date = datetime.fromisoformat(whole_seconds)
+                for number, (_, _, author_date, committer_date) in enumerate(rows[1:], 1):
+                    expected = (date + timedelta(seconds=number)).isoformat()
+                    self.assertEqual(datetime.fromisoformat(author_date).isoformat(), expected)
+                    self.assertEqual(datetime.fromisoformat(committer_date).isoformat(), expected)
+                histories[origin] = rows
+
+        if len(histories) == 2:
+            default, shifted = histories["history"], histories["argument"]
+            self.assertEqual(default[0], shifted[0])
+            for (earlier, tree, *_), (later, shifted_tree, *_) in zip(default[1:], shifted[1:]):
+                self.assertNotEqual(earlier, later)
+                self.assertEqual(tree, shifted_tree)
+
+    def test_catalog_histories_are_canonical_json_bytes(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    history = CASES / case / "reference" / workflow / "history.json"
+                    canonical = self.tools.canonical_json(self.tools.read_json(history))
+                    self.assertTrue(history.read_bytes() == canonical, f"{history} is not canonical JSON")
+
+    def test_case_workflow_prompts_resolve_discovery_specs(self):
+        for case, workflows in WORKFLOWS.items():
+            project = CASES / case / "project"
+            metadata = self.tools.load_case(CASES / case)["workflows"]
+            for workflow in workflows:
+                if workflow == "bugfix":
+                    continue
+                with self.subTest(case=case, workflow=workflow):
+                    argument = shlex.split(metadata[workflow]["prompt"])[1]
+                    spec = (project / argument).resolve()
+                    specs_root = (project / CONTEXT / "specs").resolve()
+                    self.assertTrue(spec.is_relative_to(specs_root), f"Discovery does not admit {argument}")
+                    self.assertTrue(spec.is_file(), spec)
+                    headings = re.findall(r"(?m)^#{1,6} .+$", spec.read_text(encoding="utf-8"))
+                    self.assertTrue(headings and headings[0].startswith("# "), spec)
+
+    def assert_protected_reference_location(self, dispatcher, case, out, protected):
+        before = self.tools.tree_digest(protected)
+        existed = out.exists()
+        parent_existed = out.parent.exists()
+        result = self.tools.run_command(
+            [sys.executable, "-I", str(dispatcher), *self.reference_argv(case, "spec-run", out)],
+            cwd=dispatcher.parents[1],
+        )
+        self.assertEqual(
+            (result.returncode, out.exists(), out.parent.exists(), self.tools.tree_digest(protected)),
+            (5, existed, parent_existed, before),
+            result.stdout + result.stderr,
+        )
+        output = self.machine_output(result, 5)
+        self.assertEqual(output.get("reason"), "workspace-location")
+
+    def test_reference_output_cannot_mutate_the_selected_case(self):
+        case = self.temporary / "flat"
+        shutil.copytree(CASES / "flat", case)
+        alias = self.temporary / "case alias"
+        alias.symlink_to(case, target_is_directory=True)
+        for label, out in (
+            ("selected case directory", case),
+            ("selected case descendant", case / "generated" / "reference"),
+            ("symlinked parent", alias / "redirected" / "reference"),
+        ):
+            with self.subTest(location=label):
+                self.assert_protected_reference_location(self.dispatcher, case, out, case)
+
+    def test_reference_output_cannot_mutate_a_different_case_or_the_catalog(self):
+        fixture = self.temporary / "source checkout"
+        scripts = fixture / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("golden-eval.py", "golden_cases.py"):
+            shutil.copy2(ROOT / "scripts" / name, scripts / name)
+        # Only committed reads use the source repository. Build outputs stay in this fixture.
+        git_directory = self.git(ROOT, "rev-parse", "--absolute-git-dir").strip()
+        (fixture / ".git").write_text(f"gitdir: {git_directory}\n", encoding="utf-8")
+        catalog = fixture / CASES.relative_to(ROOT)
+        shutil.copytree(CASES, catalog)
+
+        for label, out in (
+            ("different case", catalog / "bugfix" / "generated" / "reference"),
+            ("catalog", catalog / "generated" / "reference"),
+        ):
+            with self.subTest(location=label):
+                self.assert_protected_reference_location(scripts / "golden-eval.py", "flat", out, catalog)
+
+    @staticmethod
+    def reference_section(text, name):
+        _, _, section = f"\n{text}".partition(f"\n## {name}\n")
+        return section.split("\n## ", 1)[0]
+
+    def check_full_reference_plan(self, task, state, case):
+        plan = (task / "plan.md").read_text(encoding="utf-8")
+        descriptions = sorted(task.glob("T-*/description.md"))
+        self.assertTrue(descriptions)
+        with self.subTest(check="subtask table"):
+            table = [line.strip("|").split("|") for line in self.reference_section(plan, "Subtasks").splitlines()
+                     if line.startswith("|")]
+            self.assertEqual(len(table), len(descriptions) + 2)
+            fields = [cell.strip() for cell in table[0]]
+            expected = ["ID", "Name", "Key Steps (summary)", "Depends On", "Status"]
+            if case == "composite":
+                expected.append("Type")
+            self.assertCountEqual(fields, expected)
+            if case == "composite":
+                rows = [dict(zip(fields, (cell.strip() for cell in row))) for row in table[2:]]
+                self.assertEqual([row.get("Type") for row in rows], ["composite", "leaf", "leaf"])
+                children = ", ".join(row["ID"] for row in rows[1:])
+                self.assertEqual(rows[0]["Key Steps (summary)"], f"(children: {children})")
+        with self.subTest(check="execution strategy"):
+            self.assertTrue(self.reference_section(plan, "Execution Strategy").strip())
+        with self.subTest(check="decomposition decisions"):
+            decisions = self.reference_section(plan, "Decomposition Decisions")
+            self.assertRegex(decisions, r"(?m)^\|\s*Subtask\s*\|\s*Decision\s*\|\s*Signals\s*\|\s*Rationale\s*\|$")
+
+        for path in descriptions:
+            description = path.read_text(encoding="utf-8")
+            composite = "type: composite" in description
+            with self.subTest(description=path.parent.name):
+                test_plan = self.reference_section(description, "Test Plan")
+                self.assertTrue(test_plan.strip(), "Missing Test Plan")
+                levels = "integration|contract" if composite else "unit|integration|contract|smoke"
+                self.assertRegex(test_plan, rf"(?m)^- \*\*Level:\*\* (?:{levels})\b")
+                self.assertIn("**Scenarios:**", test_plan)
+                self.assertIn("**Edge cases:**", test_plan)
+            if composite:
+                with self.subTest(check="composite children"):
+                    children = re.findall(r"(?m)^  children: (.+)$", state)
+                    self.assertEqual(len(children), 1)
+                    self.assertIn(f"children: {children[0]}", description)
+
+    def test_reference_artifacts_follow_applicable_workflow_contracts(self):
+        for case, workflows in WORKFLOWS.items():
+            for workflow, flow in workflows.items():
+                with self.subTest(case=case, workflow=workflow):
+                    workspace, log, _ = self.build(case, workflow)
+                    task, state = self.completed_task(workspace, flow)
+                    if flow == "full":
+                        self.check_full_reference_plan(task, state, case)
+                    with self.subTest(check="code review structure"):
+                        review = self.reference_section(state, "Code Review")
+                        self.assertRegex(review, r"(?m)^### Findings$")
+                        self.assertRegex(review, r"(?m)^### Summary$")
+
+                    if workflow == "bugfix":
+                        with self.subTest(check="completion directory"):
+                            self.assertEqual(task.parent, workspace / CONTEXT / "tasks" / "completed")
+                        with self.subTest(check="quick TDD target files"):
+                            tdd = self.reference_section(state, "TDD (quick)")
+                            fields = re.findall(r"(?m)^target_files: (.+)$", tdd)
+                            self.assertEqual(len(fields), 1, "Missing target_files in quick TDD")
+                            self.assertCountEqual(
+                                fields[0].split(", "), ["src/pager/__init__.py", "tests/test_pager.py"],
+                            )
+                    else:
+                        with self.subTest(check="discovery spec location"):
+                            metadata = self.tools.load_case(CASES / case)["workflows"][workflow]
+                            spec = shlex.split(metadata["prompt"])[1]
+                            self.assertEqual(re.findall(r"(?m)^spec_path: (.+)$", state), [spec])
+                            self.assertTrue((workspace / spec).is_file(), spec)
+                            self.assertEqual(task.name, f"task-{Path(spec).stem}")
+                            self.assertEqual(self.run_events(log)[0].get("spec"), spec)
+                        with self.subTest(check="spec reconciliation"):
+                            sync = self.reference_section(state, "Spec Sync")
+                            self.assertRegex(sync, r"(?m)^sync: complete$")
+                            self.assertRegex(sync, r"(?m)^synced_at: .+(?:Z|[+-][0-9]{2}:[0-9]{2})$")
+                            self.assertRegex(sync, r"(?m)^deltas: [0-9]+ \(")
+                            spec_paths = re.findall(r"(?m)^spec_path: (.+)$", state)
+                            self.assertEqual(len(spec_paths), 1)
+                            self.assertRegex(sync, rf"(?m)^spec: {re.escape(spec_paths[0])}$")
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:

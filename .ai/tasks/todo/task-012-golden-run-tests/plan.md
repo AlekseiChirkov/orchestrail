@@ -4,9 +4,9 @@
 
 | ID | Type | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|------|---------------------|------------|--------| --- | --- |
-| T-01 | composite | Golden case catalog and reference builds | (children: T-01a, T-01b) | — | in-progress |  |  |
+| T-01 | composite | Golden case catalog and reference builds | (children: T-01a, T-01b) | — | reviewed |  |  |
 | T-01a | leaf | Golden case fixtures and catalog loader | suite harness with pytest gate → strict loader and digests → four cases → hidden tests and defects → guard re-pin | — | reviewed |  |  |
-| T-01b | leaf | Deterministic reference builder and reference histories | CLI entry → deterministic git and helper home → history steps → build-reference → five reference histories → guard re-pin | T-01a | not-started |  |  |
+| T-01b | leaf | Deterministic reference builder and reference histories | CLI entry → deterministic git and helper home → history steps → build-reference → five reference histories → guard re-pin | T-01a | reviewed |  |  |
 | T-02 | composite | Offline semantic check and golden comparison | (children: T-02a, T-02b, T-02c, T-02d, T-02e) | T-01 | not-started |  |  |
 | T-02a | leaf | Capture and fact extraction | check skeleton → capture → open tests → task, notes, validation, git and log facts → facts.json → guard re-pin | T-01b | not-started |  |  |
 | T-02b | leaf | Semantic projection normalization | DM-4 fields → NR-1 paths → NR-2 commit aliases → NR-3 branch aliases → NR-4 and canonical output → guard re-pin | T-02a | not-started |  |  |

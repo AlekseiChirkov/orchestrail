@@ -1,4 +1,4 @@
-"""Read golden case fixtures and compute their reproducible digests."""
+"""Read golden case fixtures and build reproducible reference workspaces."""
 
 from __future__ import annotations
 
@@ -8,16 +8,20 @@ import json
 import os
 import re
 import shlex
+import shutil
 import stat
 import subprocess
+import tempfile
 from collections import Counter
 from collections.abc import Iterator, Sequence
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NoReturn, TypeAlias, cast
 
 JsonValue: TypeAlias = "None | bool | int | str | list[JsonValue] | dict[str, JsonValue]"
 
 CONTEXT_DIRECTORY = ".ai"
+CASE_CATALOG_PATH = Path("tests") / "golden" / "cases"
 IGNORED_DIRECTORIES = {".git", "__pycache__"}
 OPEN_TEST_COMMAND = ["python3", "-m", "pytest", "-q", "tests"]
 OPEN_TEST_GLOBS = ["tests/**/*.py"]
@@ -31,6 +35,47 @@ _CASE_FIELDS = {
 _WORKFLOW_FIELDS = {"entry", "prompt", "commits", "expect_flow"}
 _WORKFLOW_ENTRIES = {"spec-run", "pipeline", "bugfix"}
 _DEFECT_SEVERITIES = {"critical", "important", "optional"}
+_GIT_CONFIG = (
+    "-c", "commit.gpgsign=false",
+    "-c", f"core.hooksPath={os.devnull}",
+    "-c", "core.autocrlf=false",
+    "-c", "core.filemode=true",
+    "-c", f"core.excludesFile={os.devnull}",
+    "-c", f"core.attributesFile={os.devnull}",
+)
+_SEED_IDENTITY = ("Golden Seed", "seed@example.invalid")
+_REFERENCE_IDENTITY = ("Golden Reference", "reference@example.invalid")
+_SEED_DATE = datetime(2000, 1, 1, tzinfo=timezone.utc)
+_HISTORY_FIELDS = {
+    "branch": {"name", "from"},
+    "switch": {"name"},
+    "commit": {"type", "subject", "paths"},
+    "merge": {"branch", "into", "message"},
+    "log": {"event", "args"},
+    "finalize": set(),
+}
+_COMMIT_PLACEHOLDER = re.compile(rb"\{([Cc])([1-9][0-9]*)\}")
+_HELPER_EXCLUSIONS = {"tests", CONTEXT_DIRECTORY, "docs"}
+_LOG_ENV_NAMES = {
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR",
+    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+}
+
+
+class CaseInputError(ValueError):
+    """An invalid golden input with a stable machine-readable reason."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class EnvironmentUnavailable(OSError):
+    """A required local executable is unavailable."""
+
+
+class WorkspaceLocationError(ValueError):
+    """An output path overlaps evaluator-only case files."""
 
 
 def _object_pairs(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
@@ -155,7 +200,7 @@ def _validate_workflow(case: str, name: str, workflow: JsonValue) -> None:
         raise ValueError(f"{label}: expected an object")
     parallel = workflow.get("parallel", 1)
     if type(parallel) is not int or parallel != 1:
-        raise ValueError(f"parallel-unsupported: {label} declares {parallel!r}")
+        raise CaseInputError("parallel-unsupported", f"parallel-unsupported: {label} declares {parallel!r}")
     if set(workflow) - {"parallel"} != _WORKFLOW_FIELDS:
         raise ValueError(f"{label}: invalid fields")
 
@@ -354,10 +399,287 @@ def load_defects(case_root: Path) -> dict[str, JsonValue]:
 
 def run_command(argv: Sequence[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
     """Run an offline check with an explicit working directory and captured output."""
-    env = None
-    if argv and argv[0] == "git":
-        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    env = _git_environment() if argv and argv[0] == "git" else None
     return subprocess.run(
         argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", check=False,
     )
+
+
+def _git_environment() -> dict[str, str]:
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
+
+
+def _git(
+    cwd: Path, *args: str, identity: tuple[str, str] | None = None, date: datetime | None = None,
+) -> bytes:
+    env = _git_environment()
+    if identity is not None and date is not None:
+        name, email = identity
+        # Git stores commit timestamps at whole-second precision.
+        stamp = date.isoformat(timespec="seconds")
+        env.update(
+            GIT_AUTHOR_NAME=name, GIT_AUTHOR_EMAIL=email, GIT_AUTHOR_DATE=stamp,
+            GIT_COMMITTER_NAME=name, GIT_COMMITTER_EMAIL=email, GIT_COMMITTER_DATE=stamp,
+        )
+    try:
+        result = subprocess.run(
+            ["git", "--literal-pathspecs", *_GIT_CONFIG, *args],
+            cwd=cwd, env=env, capture_output=True, check=False,
+        )
+    except FileNotFoundError as error:
+        raise EnvironmentUnavailable("Git is required to build a reference") from error
+    if result.returncode:
+        raise OSError(f"git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
+
+
+def _file_mode(executable: bool) -> int:
+    return 0o755 if executable else 0o644
+
+
+def _write_file(target: Path, data: bytes, mode: int) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    target.chmod(mode)
+
+
+def _project_files(root: Path) -> dict[str, Path]:
+    files = {}
+    for relative, source in _tree_files(root, root):
+        name = os.fsdecode(relative)
+        if not _relative_path(name) or any(part.casefold() == ".git" for part in name.split("/")):
+            raise ValueError(f"unsafe file path: {name!r}")
+        files[name] = source
+    return files
+
+
+def _copy_project_file(workspace: Path, name: str, source: Path, data: bytes) -> None:
+    _write_file(workspace / name, data, _file_mode(bool(source.stat().st_mode & 0o111)))
+
+
+def create_seed_workspace(case_root: Path, workspace: Path) -> None:
+    """Copy the seed and initialize its fixed, local Git history."""
+    files = _project_files((case_root / "project").resolve(strict=True))
+    workspace.mkdir()
+    for name, source in sorted(files.items()):
+        _copy_project_file(workspace, name, source, source.read_bytes())
+    _git(workspace, "init", "-b", "main", "--object-format=sha1", "--template=")
+    _git(workspace, "add", "-A")
+    _git(workspace, "commit", "-m", "seed: initial project", identity=_SEED_IDENTITY, date=_SEED_DATE)
+
+
+def copy_helper_home(source: Path, revision: str, destination: Path) -> None:
+    """Copy helper files and their Git modes from one committed source revision."""
+    destination.mkdir()
+    tree = _git(source, "ls-tree", "-r", "-z", revision)
+    for record in tree.split(b"\0"):
+        if not record:
+            continue
+        metadata, name = record.split(b"\t", 1)
+        mode, kind, _ = metadata.split()
+        relative = os.fsdecode(name)
+        if relative.split("/", 1)[0] in _HELPER_EXCLUSIONS:
+            continue
+        if kind != b"blob" or not _relative_path(relative):
+            raise ValueError(f"unsupported helper-home entry: {relative!r}")
+        content = _git(source, "show", f"{revision}:{relative}")
+        _write_file(destination / relative, content, _file_mode(mode == b"100755"))
+
+
+def _date_base(value: str) -> datetime:
+    timestamp = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                 r"(?:\.[0-9]{3})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
+    if not re.fullmatch(timestamp, value):
+        raise ValueError(f"invalid date base: {value!r}; expected a timestamp with a UTC offset")
+    return datetime.fromisoformat(value).astimezone(timezone.utc)
+
+
+def _history_text(step: dict[str, JsonValue], field: str) -> str:
+    value = step.get(field)
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise ValueError(f"history {step.get('op')!r} requires a nonempty {field}")
+    return value
+
+
+def _history_ref(step: dict[str, JsonValue], field: str) -> str:
+    value = _history_text(step, field)
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*", value):
+        raise ValueError(f"invalid history ref: {value!r}")
+    return value
+
+
+def _load_history(
+    reference: Path, overlay: dict[str, Path], override: str | None,
+) -> tuple[datetime, list[dict[str, JsonValue]]]:
+    history = _versioned_document(reference / "history.json")
+    raw_steps = history.get("steps")
+    default = history.get("date_base")
+    if set(history) != {"schema_version", "date_base", "steps"} or not isinstance(raw_steps, list):
+        raise ValueError(f"{reference}: invalid history fields")
+    if not isinstance(default, str):
+        raise ValueError(f"{reference}: date_base must be a timestamp")
+    date = _date_base(default)
+    if override is not None:
+        date = _date_base(override)
+
+    steps = []
+    for step in raw_steps:
+        if not isinstance(step, dict):
+            raise ValueError(f"{reference}: expected history step object")
+        operation = _history_text(step, "op")
+        if operation not in _HISTORY_FIELDS or set(step) - {"op"} != _HISTORY_FIELDS[operation]:
+            raise ValueError(f"{reference}: invalid {operation!r} history step")
+        if operation == "branch":
+            _history_ref(step, "name")
+            _history_ref(step, "from")
+        elif operation == "switch":
+            _history_ref(step, "name")
+        elif operation == "merge":
+            _history_ref(step, "branch")
+            _history_ref(step, "into")
+            _history_text(step, "message")
+        elif operation == "commit":
+            paths = _strings(step["paths"], "paths")
+            if not paths or len(set(paths)) != len(paths) or any(path not in overlay for path in paths):
+                raise ValueError(f"{reference}: commit must name distinct overlay files")
+            if not re.fullmatch(r"[a-z]+", _history_text(step, "type")):
+                raise ValueError(f"{reference}: invalid commit type")
+            _history_text(step, "subject")
+        elif operation == "log":
+            if _history_text(step, "event") not in {"run-start", "step", "run-end"}:
+                raise ValueError(f"{reference}: invalid log event")
+            args = _strings(step["args"], "args")
+            if any("\x00" in arg or arg.split("=", 1)[0] == "--run" for arg in args):
+                raise ValueError(f"{reference}: invalid log arguments")
+        steps.append(step)
+    return date, steps
+
+
+def _log_event(
+    helper: Path, log_root: Path, project: Path, event: str, args: list[str], run_id: str | None,
+) -> str | None:
+    if (event == "run-start") != (run_id is None):
+        raise ValueError(f"log event {event} is out of order")
+    options = list(args)
+    if event == "run-start" and "--project" not in options:
+        options.extend(("--project", str(project)))
+    if run_id is not None:
+        options.extend(("--run", run_id))
+    env = {name: value for name, value in os.environ.items()
+           if name in _LOG_ENV_NAMES or name.startswith("LC_")}
+    env.update(ORCHESTRAIL_HOME=str(helper), ORCHESTRAIL_LOG_ROOT=str(log_root))
+    try:
+        result = subprocess.run(
+            [str(helper / "scripts" / "log-step.sh"), event, *options],
+            cwd=helper, env=env, capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+    except FileNotFoundError as error:
+        raise EnvironmentUnavailable("The reference run-log helper requires Bash") from error
+    if result.returncode or result.stderr:
+        raise OSError(f"log helper {event} failed: {result.stderr.strip()}")
+    if event == "run-start":
+        run_id = result.stdout.strip()
+        if not run_id:
+            raise OSError("log helper did not create a run")
+    return None if event == "run-end" else run_id
+
+
+def _render_content(content: bytes, commits: list[bytes]) -> bytes:
+    def substitute(match: re.Match[bytes]) -> bytes:
+        index = int(match[2]) - 1
+        if index >= len(commits):
+            raise ValueError(f"unknown commit placeholder: {match[0].decode('ascii')}")
+        commit = commits[index]
+        return commit[:7] if match[1] == b"c" else commit
+
+    return _COMMIT_PLACEHOLDER.sub(substitute, content)
+
+
+def _apply_history(
+    workspace: Path, helper: Path, log_root: Path, project: Path, date: datetime,
+    overlay: dict[str, Path], steps: list[dict[str, JsonValue]],
+) -> None:
+    remaining = dict(overlay)
+    commits: list[bytes] = []
+    run_id = None
+    for step in steps:
+        operation = cast(str, step["op"])
+        if operation == "branch":
+            _git(workspace, "switch", "-c", cast(str, step["name"]), cast(str, step["from"]))
+        elif operation == "switch":
+            _git(workspace, "switch", cast(str, step["name"]))
+        elif operation in {"commit", "merge"}:
+            stamp = date + timedelta(seconds=len(commits) + 1)
+            if operation == "commit":
+                paths = cast(list[str], step["paths"])
+                for name in paths:
+                    source = overlay[name]
+                    _copy_project_file(workspace, name, source, source.read_bytes())
+                    remaining.pop(name, None)
+                _git(workspace, "add", "-f", "--", *paths)
+                subject = f"{step['type']}: {step['subject']}"
+                _git(workspace, "commit", "-m", subject, identity=_REFERENCE_IDENTITY, date=stamp)
+                commit = _git(workspace, "rev-parse", "HEAD").strip()
+            else:
+                _git(workspace, "switch", cast(str, step["into"]))
+                parent = _git(workspace, "rev-parse", "HEAD").strip()
+                _git(workspace, "merge", "--no-ff", "-m", cast(str, step["message"]),
+                     cast(str, step["branch"]), identity=_REFERENCE_IDENTITY, date=stamp)
+                commit = _git(workspace, "rev-parse", "HEAD").strip()
+                if commit == parent:
+                    raise ValueError("the history merge did not create a commit")
+            commits.append(commit)
+        elif operation == "log":
+            run_id = _log_event(helper, log_root, project, cast(str, step["event"]),
+                                cast(list[str], step["args"]), run_id)
+        else:
+            for name, source in sorted(remaining.items()):
+                _copy_project_file(workspace, name, source, _render_content(source.read_bytes(), commits))
+            remaining.clear()
+    if run_id is not None:
+        raise ValueError("history ended before closing its run log")
+
+
+def build_reference(
+    source: Path, case_root: Path, workflow: str, output: Path, date_base: str | None = None,
+) -> dict[str, JsonValue]:
+    """Build and publish a reference workspace, helper home and run-log store."""
+    case = load_case(case_root)
+    workflows = cast(dict[str, JsonValue], case["workflows"])
+    if workflow not in workflows:
+        raise CaseInputError("unknown-workflow", f"case {case_root.name} has no workflow {workflow!r}")
+
+    try:
+        out = output.resolve()
+    except RuntimeError as error:
+        raise CaseInputError("invalid-output", f"cannot resolve reference output: {output}") from error
+    catalog = (source / CASE_CATALOG_PATH).resolve()
+    if out.is_relative_to(case_root.resolve()) or out.is_relative_to(catalog):
+        raise WorkspaceLocationError(f"Put the reference output outside the case and catalog: {out}")
+    if output.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
+        raise CaseInputError("output-exists", f"reference output must be absent or empty: {out}")
+
+    reference = case_root / "reference" / workflow
+    overlay = _project_files((reference / "overlay").resolve(strict=True))
+    date, steps = _load_history(reference, overlay, date_base)
+    source_revision = _git(source, "rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    workspace = out / "workspace"
+    with tempfile.TemporaryDirectory(prefix=".golden-reference-", dir=out.parent) as temporary:
+        staging = Path(temporary)
+        build = staging / "output"
+        build.mkdir()
+        helper = build / "helper-home"
+        log = build / "run-log"
+        log.mkdir()
+        create_seed_workspace(case_root, build / "workspace")
+        copy_helper_home(source, source_revision, helper)
+        _apply_history(build / "workspace", helper, log, workspace, date, overlay, steps)
+        build.rename(out)
+    return {
+        "schema_version": 1, "case": case_root.name, "workflow": workflow,
+        "source_revision": source_revision, "workspace": str(workspace),
+        "helper_home": str(out / "helper-home"), "run_log": str(out / "run-log"),
+    }
