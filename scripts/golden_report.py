@@ -14,6 +14,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from fractions import Fraction
 from math import ceil, floor, lcm
 from pathlib import Path
@@ -28,7 +29,7 @@ from golden_evaluation import (
 )
 from golden_manifest import (
     DIGEST_PATTERN, EFFORT_VALUES, SOURCE, VARIANT_ID_PATTERN, ManifestError, Schema,
-    _Nullable, _choice, _fields, _integer, _matches, _nonempty, _text, _timestamp as _record_timestamp,
+    _Nullable, _choice, _decimal, _fields, _integer, _matches, _nonempty, _text, _timestamp as _record_timestamp,
 )
 from usage_telemetry_outcomes import DEFAULT_MAX_COST_LENGTH, _ratio_text, summarize_outcomes
 
@@ -482,6 +483,10 @@ def _in_denominator(outcome: str | None, analysis: Document | None) -> bool:
     return outcome is not None and outcome not in CENSORED
 
 
+def _task_order(manifest: Document) -> list[str]:
+    return [cast(str, task["task_id"]) for task in cast(list[Document], manifest["tasks"])]
+
+
 def _task_means(units: list[Unit], report: ReportInput, analysis: Document) -> list[Fraction]:
     denominators: Counter[str] = Counter()
     accepted: Counter[str] = Counter()
@@ -490,8 +495,17 @@ def _task_means(units: list[Unit], report: ReportInput, analysis: Document) -> l
         if _in_denominator(unit.outcome, analysis):
             denominators[task_id] += 1
             accepted[task_id] += unit.outcome == ACCEPTED
-    task_order = [cast(str, task["task_id"]) for task in cast(list[Document], report.manifest["tasks"])]
-    return [Fraction(accepted[task_id], denominators[task_id]) for task_id in task_order if denominators[task_id]]
+    return [Fraction(accepted[task], denominators[task]) for task in _task_order(report.manifest) if denominators[task]]
+
+
+def _sample_indices(count: int, seed: int, draw: int) -> Iterator[int]:
+    for index in range(count):
+        digest = hashlib.sha256(f"{seed}:{draw}:{index}".encode()).digest()
+        yield int.from_bytes(digest[:8], "big") % count
+
+
+def _interval_indices(alpha: Fraction, draws: int) -> tuple[int, int]:
+    return floor(alpha * draws / 2), ceil((1 - alpha / 2) * draws) - 1
 
 
 def _resampled_totals(means: list[Fraction], seed: int, draws: int) -> tuple[list[int], int]:
@@ -499,30 +513,38 @@ def _resampled_totals(means: list[Fraction], seed: int, draws: int) -> tuple[lis
     # All task means share a fixed denominator. Draw with integer addition and sort once.
     scale = lcm(*(mean.denominator for mean in means))
     numerators = [mean.numerator * (scale // mean.denominator) for mean in means]
-    values = []
-    for draw in range(1, draws + 1):
-        total = 0
-        for index in range(count):
-            digest = hashlib.sha256(f"{seed}:{draw}:{index}".encode()).digest()
-            total += numerators[int.from_bytes(digest[:8], "big") % count]
-        values.append(total)
+    values = [sum(numerators[index] for index in _sample_indices(count, seed, draw))
+              for draw in range(1, draws + 1)]
     return sorted(values), count * scale
+
+
+def _analysis_fraction(value: JsonValue, path: str, *, allow_zero: bool = False) -> Fraction:
+    try:
+        _decimal(fraction=True, allow_zero=allow_zero)(value, path)
+    except ManifestError as error:
+        raise ValueError(f"{error.path}: {error.message}") from error
+    return Fraction(Decimal(cast(str, value)))
+
+
+def _adjusted_alpha(manifest: Document, analysis: Document) -> Fraction:
+    alpha = 1 - _analysis_fraction(analysis["confidence"], "$.analysis.confidence")
+    if analysis["multiplicity"] == "bonferroni":
+        candidates = sum(variant["availability"] in ("executable", "recorded")
+                         and variant["variant_id"] != manifest["baseline_variant"]
+                         for variant in cast(list[Document], manifest["variants"]))
+        alpha /= max(1, candidates)
+    return alpha
 
 
 def _acceptance_interval(units: list[Unit], report: ReportInput, analysis: Document | None) -> Document | None:
     if analysis is None or not (means := _task_means(units, report, analysis)):
         return None
-    confidence = Fraction(cast(str, analysis["confidence"]))
-    alpha = 1 - confidence
-    if analysis["multiplicity"] == "bonferroni":
-        candidates = sum(variant["availability"] in ("executable", "recorded")
-                         and variant["variant_id"] != report.manifest["baseline_variant"]
-                         for variant in cast(list[Document], report.manifest["variants"]))
-        alpha /= max(1, candidates)
+    alpha = _adjusted_alpha(report.manifest, analysis)
     draws = cast(int, analysis["resamples"])
     samples, denominator = _resampled_totals(means, cast(int, analysis["seed"]), draws)
-    return {"lower": _ratio_text(samples[floor(alpha * draws / 2)], denominator),
-            "upper": _ratio_text(samples[ceil((1 - alpha / 2) * draws) - 1], denominator),
+    first, last = _interval_indices(alpha, draws)
+    return {"lower": _ratio_text(samples[first], denominator),
+            "upper": _ratio_text(samples[last], denominator),
             "confidence": _ratio_text(1 - alpha, 1)}
 
 
@@ -594,6 +616,229 @@ def _isolation(report: ReportInput, visible: list[Unit]) -> Document:
     return output
 
 
+@dataclass(frozen=True)
+class TaskEvidence:
+    acceptance: Fraction | None
+    accepted: int
+    cost: Fraction
+    issues: frozenset[str]
+
+
+PairedTask: TypeAlias = tuple[TaskEvidence, TaskEvidence]
+
+
+@dataclass(frozen=True)
+class PromotionPlan:
+    decision_split: str
+    alpha: Fraction
+    seed: int
+    draws: int
+    delta: Fraction
+    r_max: Fraction
+
+
+@dataclass(frozen=True)
+class ComparisonInput:
+    plan: PromotionPlan | None
+    sealed: bool
+    units: dict[str, list[Unit]]
+    decision_tasks: dict[str, dict[str, TaskEvidence]]
+    task_order: list[str]
+
+
+@dataclass(frozen=True)
+class Interval:
+    estimate: Fraction
+    lower: Fraction
+    upper: Fraction
+
+    def document(self) -> Document:
+        return {name: _signed_number(value) for name, value in (
+            ("estimate", self.estimate), ("lower", self.lower), ("upper", self.upper),
+        )}
+
+
+def _signed_number(value: Fraction) -> str:
+    sign = "-" if value < 0 else ""
+    return sign + _ratio_text(abs(value), 1)
+
+
+def _hard_constraints(units: list[Unit]) -> dict[str, bool]:
+    attempts = [attempt.record for unit in units for attempt in unit.observed]
+    return {
+        "no_critical_missed_defects": not any(
+            defect["severity"] == "critical" for record in attempts
+            for defect in cast(list[Document], record["missed_defects"])
+        ),
+        "test_first": all(cast(Document, record["assertions"]).get("SA-05") != "failed" for record in attempts),
+    }
+
+
+def _task_evidence(units: list[Unit], analysis: Document) -> TaskEvidence:
+    accepted = sum(unit.outcome == ACCEPTED for unit in units)
+    denominator = sum(_in_denominator(unit.outcome, analysis) for unit in units)
+    cost = Fraction()
+    issues: set[str] = set()
+    for unit in units:
+        observations = unit.observed
+        if len(unit.attempts_started) != len(observations):
+            issues.update(("incomplete-cost-coverage", "unknown-actual-model"))
+        for attempt in observations:
+            amount = attempt.usage["cost_usd"]
+            if isinstance(amount, str):
+                cost += Fraction(Decimal(amount))
+            if amount is None or attempt.usage["coverage"] != "complete":
+                issues.add("incomplete-cost-coverage")
+            if cast(Document, attempt.record["actual"]).get("model") is None:
+                issues.add("unknown-actual-model")
+            if attempt.dispute_open:
+                issues.add("open-dispute")
+    acceptance = Fraction(accepted, denominator) if denominator else None
+    return TaskEvidence(acceptance, accepted, cost, frozenset(issues))
+
+
+def _decision_tasks(
+    units: dict[str, list[Unit]], analysis: Document, contamination: set[str],
+) -> dict[str, dict[str, TaskEvidence]]:
+    decision_split = analysis["decision_split"]
+    evidence = {}
+    for variant, entries in units.items():
+        by_task: dict[str, list[Unit]] = defaultdict(list)
+        for unit in entries:
+            task = cast(str, unit.plan["task_id"])
+            if unit.plan["split"] == decision_split and task not in contamination:
+                by_task[task].append(unit)
+        evidence[variant] = {task: _task_evidence(group, analysis) for task, group in by_task.items()}
+    return evidence
+
+
+def _paired_cost_ratio(tasks: list[PairedTask]) -> Fraction | None:
+    baseline_accepted = sum(baseline.accepted for baseline, _ in tasks)
+    candidate_accepted = sum(candidate.accepted for _, candidate in tasks)
+    baseline_cost = sum((baseline.cost for baseline, _ in tasks), Fraction())
+    if not baseline_accepted or not candidate_accepted or not baseline_cost:
+        return None
+    candidate_cost = sum((candidate.cost for _, candidate in tasks), Fraction())
+    return (candidate_cost / candidate_accepted) / (baseline_cost / baseline_accepted)
+
+
+def _sample_interval(estimate: Fraction | None, samples: list[Fraction], alpha: Fraction) -> Interval | None:
+    if estimate is None:
+        return None
+    samples.sort()
+    first, last = _interval_indices(alpha, len(samples))
+    return Interval(estimate, samples[first], samples[last])
+
+
+def _paired_intervals(
+    tasks: list[PairedTask], plan: PromotionPlan, *, cost_complete: bool,
+) -> tuple[Interval | None, Interval | None]:
+    if not tasks:
+        return None, None
+    count = len(tasks)
+    differences = [candidate.acceptance - baseline.acceptance for baseline, candidate in tasks
+                   if baseline.acceptance is not None and candidate.acceptance is not None]
+    quality = sum(differences, Fraction()) / count if len(differences) == count else None
+    ratio = _paired_cost_ratio(tasks) if cost_complete else None
+    quality_samples: list[Fraction] = []
+    ratio_samples: list[Fraction] = []
+    for draw in range(1, plan.draws + 1):
+        if quality is None and ratio is None:
+            break
+        indices = list(_sample_indices(count, plan.seed, draw))
+        if quality is not None:
+            quality_samples.append(sum((differences[index] for index in indices), Fraction()) / count)
+        if ratio is not None:
+            sample_ratio = _paired_cost_ratio([tasks[index] for index in indices])
+            if sample_ratio is None:
+                ratio = None
+            else:
+                ratio_samples.append(sample_ratio)
+    return _sample_interval(quality, quality_samples, plan.alpha), _sample_interval(ratio, ratio_samples, plan.alpha)
+
+
+def _comparison_intervals(
+    evidence: ComparisonInput, baseline: str, candidate: str,
+) -> tuple[Interval | None, Interval | None, set[str]]:
+    if evidence.plan is None:
+        return None, None, {"no-analysis"}
+    if evidence.sealed:
+        return None, None, {"holdout-sealed"}
+    baseline_tasks = evidence.decision_tasks.get(baseline, {})
+    candidate_tasks = evidence.decision_tasks.get(candidate, {})
+    tasks = [(baseline_tasks[task], candidate_tasks[task]) for task in evidence.task_order
+             if task in baseline_tasks and task in candidate_tasks]
+    issues = {issue for arm in (baseline_tasks, candidate_tasks)
+              for task in arm.values() for issue in task.issues}
+    if len(tasks) < 2:
+        issues.add("insufficient-paired-tasks")
+    complete_cost = "incomplete-cost-coverage" not in issues
+    quality, ratio = _paired_intervals(tasks, evidence.plan, cost_complete=complete_cost)
+    if tasks and quality is None:
+        issues.add("acceptance-denominator-zero")
+    if tasks and ratio is None and complete_cost:
+        issues.add("undefined-cost-ratio")
+    return quality, ratio, issues
+
+
+def _comparison_row(evidence: ComparisonInput, baseline: str, candidate: str) -> Document:
+    hard = _hard_constraints(evidence.units.get(candidate, []))
+    quality, ratio, insufficient = _comparison_intervals(evidence, baseline, candidate)
+    plan = evidence.plan
+    reasons: list[JsonValue] = []
+    if not all(hard.values()):
+        verdict = "do-not-promote"
+        if not hard["no_critical_missed_defects"]:
+            reasons.append("critical-missed-defect")
+        if not hard["test_first"]:
+            reasons.append("test-first-failed")
+    elif insufficient:
+        verdict = "insufficient-data"
+        reasons.extend(sorted(insufficient))
+    else:
+        assert plan is not None and quality is not None and ratio is not None
+        if quality.lower <= -plan.delta:
+            reasons.append("quality-bound-not-met")
+        if ratio.upper >= plan.r_max:
+            reasons.append("cost-bound-not-met")
+        verdict = "do-not-promote" if reasons else "promote"
+    return {
+        "candidate": candidate, "baseline": baseline, "decision_split": plan.decision_split if plan else None,
+        "quality_diff": quality.document() if quality else None, "cost_ratio": ratio.document() if ratio else None,
+        "confidence_adjusted": _ratio_text(1 - plan.alpha, 1) if plan else None,
+        "hard_constraints": dict(hard), "verdict": verdict, "reasons": reasons,
+    }
+
+
+def _promotion_comparisons(report: ReportInput, *, revealed: bool, contamination: set[str]) -> list[JsonValue]:
+    baseline = cast(str | None, report.manifest["baseline_variant"])
+    if baseline is None:
+        return []
+    candidates = [cast(str, variant["variant_id"]) for variant in cast(list[Document], report.manifest["variants"])
+                  if variant["variant_id"] != baseline]
+    analysis = cast(Document | None, report.manifest["analysis"])
+    units: dict[str, list[Unit]] = defaultdict(list)
+    for unit in report.units:
+        units[cast(str, unit.plan["variant_id"])].append(unit)
+    plan = None
+    sealed = False
+    decision_tasks = {}
+    if analysis is not None:
+        if analysis["multiplicity"] == "holdout":
+            candidates = [cast(str, analysis["selected_candidate"])]
+        split = cast(str, analysis["decision_split"])
+        quality = cast(Document, report.manifest["quality"])
+        delta = _analysis_fraction(quality["delta"], "$.quality.delta", allow_zero=True)
+        cost_limit = _analysis_fraction(analysis["r_max"], "$.analysis.r_max")
+        plan = PromotionPlan(split, _adjusted_alpha(report.manifest, analysis), cast(int, analysis["seed"]),
+                             cast(int, analysis["resamples"]), delta, cost_limit)
+        sealed = split == "holdout" and not revealed
+        if not sealed:
+            decision_tasks = _decision_tasks(units, analysis, contamination)
+    evidence = ComparisonInput(plan, sealed, units, decision_tasks, _task_order(report.manifest))
+    return [_comparison_row(evidence, baseline, candidate) for candidate in candidates]
+
+
 def _report(report: ReportInput, *, revealed: bool, contamination: set[str]) -> Document:
     tuning: dict[str, list[Unit]] = defaultdict(list)
     holdout: dict[str, list[Unit]] = defaultdict(list)
@@ -626,7 +871,8 @@ def _report(report: ReportInput, *, revealed: bool, contamination: set[str]) -> 
         "cost_basis": "api-equivalent-usd", "holdout_revealed": revealed,
         "blinding": {cast(str, label): variant for variant, label in report.blinding.items()},
         "isolation": _isolation(report, visible), "weaker_designs": _weaker_designs(report.manifest),
-        "variants": variants, "comparisons": [], "contamination": sorted(contamination),
+        "variants": variants, "contamination": sorted(contamination),
+        "comparisons": _promotion_comparisons(report, revealed=revealed, contamination=contamination),
         "disputes_open": sorted(cast(str, attempt.record["attempt_key"]) for attempt in attempts if attempt.dispute_open),
         "exclusions": [{"attempt_key": attempt.record["attempt_key"], "rule_id": review["rule_id"]}
                        for attempt in attempts for review in attempt.reviews if review["kind"] == "exclusion"],
