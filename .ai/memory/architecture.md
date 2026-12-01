@@ -148,6 +148,8 @@ A matching experiment attempt publishes an empty private comparison directory. A
 
 Recorded imports use the shared approved plan and lock and count each reservation. They capture the supplied workspace and run log without changing either input or invoking the adapter. The capture verifies the committed seed outside the task context and rejects grafted history. The attempt records the supplied roles and timing in its captured metadata and labels seed context as unverified. Usage attachment journals its evidence before replacing the attempt record. A repeated request can recover an interrupted update without duplicating the latest receipt.
 
+The runner verifies the entire persisted plan before admitting an attempt, including units outside the current filter. Admission counts recorded and live reservations and compares known and capped unknown spend without rounding. The active wall bound uses the experiment start and sums completed live intervals across explicit resumes. A critical missed defect records a policy refusal for every untouched unit of its variant in the approved plan while other variants continue.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.

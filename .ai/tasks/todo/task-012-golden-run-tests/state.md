@@ -669,8 +669,8 @@ T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-exe
   commits: 9ae0a71db29dcde6be03fb06f4ea3ef9c2e62c71 test(golden-runs): cover recorded imports and usage evidence, 1ce72d46c3f0b601ff447f4c2ee8d30793df1989 test(golden-runs): use canonical recorded timestamps, a42afb4827ac9e6cd48b9e91d5cb3f7efdc134fd feat(golden-runs): import recorded results and attach usage evidence, 79fa432f489de41abb179f1bb8a82033a4f477d0 test(golden-runs): cover grafted recorded seed history, 9e514994df583d4639b71691f0b43ebb5feed6d1 fix(golden-runs): reject grafted seed history during capture
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/186
 
-T-05b | Launch limits and variant halts | atomic-tests: green | atomic-execution: complete | atomic-validation: in-progress
-  last_action: The sealed launch policy and stored plan checks passed. Independent validation is open.
+T-05b | Launch limits and variant halts | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent validation verified launch limits, critical variant halts and complete stored plan integrity.
   target_files: scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: Draft #186 is the reviewed predecessor. The model resolver found no eligible explicit override for the launch admission row. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 219 methods and SHA-256 895f554a13609d7506c6e5b946f9f4a99855a1e01e940eed597192de2620e5be.
@@ -688,6 +688,7 @@ T-05b | Launch limits and variant halts | atomic-tests: green | atomic-execution
          The approved admission policy counts all reservations, sums active wall intervals and uses exact rational arithmetic for known and capped unknown spend. One refusal records each affected unit, preserves other variants and contributes exit 6 according to the highest observed result. Critical missed defects immediately stop untouched same-variant units across the full approved plan. Existing run and import compare the complete canonical persisted plan with the approved plan before new ledger entries or an adapter launch.
          On exact product 4712f86c903f784c4d1e72e52b3f76171e6a0fa3 all 235 pytest methods passed and system Python passed 145 applicable with 90 expected skips and exit 3, with one provisioning line. The official validator passed 739 checks with two optional skips. Guard companions, inventory oracle, Bash syntax and instruction lint passed. ShellCheck was unavailable.
          The exact 27-file source seal was verified before and after execution, SHA-256 c4db030ec4ad5b33af2cd13da2cff41a9180de1428933ebfea2cd7d655bc118e. Official contract output SHA-256 5d3e0b34b93117606871bfce4d6f0c5fb58c044bd70343f7e08ae61307f100f4.
+         Independent exact CLI checks proved both corrupt plan refusals, filtered and unfiltered critical halts, and latest attached cost coverage. The focused log SHA-256 is 159f22260c7572de0ddf00bb6f56de35dba1e9334fad1f191ab955c4ee24f4f5. Independent ledger checks covered orphan cost, interrupted usage publication, invalid records and exact wall interval boundaries. All acceptance criteria passed. Batch deferred only the initial and resumed wall clock clarification to the manual.
   branch: feat/golden-launch-limits
   base_branch: feat/golden-recorded-import
   base_commit: eae073c59da29863043d127dce2133f8a842caa2
