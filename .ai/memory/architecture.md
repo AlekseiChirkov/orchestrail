@@ -127,7 +127,9 @@ The offline case catalog lives in `scripts/golden_cases.py`. It validates strict
 
 The offline check copies the workspace and its local Git and run-log evidence. It runs open tests in an isolated copy with a private home. `scripts/golden_capture.py` owns capture and command evidence. `scripts/golden_semantics.py` writes deterministic versioned facts for later stages. `scripts/golden_normalize.py` reduces those facts to a versioned, canonical projection with workspace-relative paths, stable Git aliases, and machine-readable validation evidence.
 
-`scripts/golden_hidden.py` runs offline hidden checks and seed replay on disposable copies, maps confirmed failures to declared defects, and links command evidence to the capture.
+`scripts/golden_hidden.py` prepares seed replay for the test-first assertion, then runs the hidden tests on a disposable final-workspace copy after the semantic assertions are published. It maps confirmed failures to declared defects and links command evidence to the capture.
+
+The offline checker compares canonical projections against reviewed expectations. Updates stage digest-addressed candidates, and acceptance validates the projection and its passing evidence before publishing the projection and review together. A build receipt ties synthetic-reference provenance to the captured project, Git state, and run log.
 
 ### Executable acceptance checks
 

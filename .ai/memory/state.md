@@ -6,7 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | phase: discovery | status: complete | note: Discovery reconciled with the integrated instruction names. ADR-0032 is provisional.
+- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | phase: execution | status: in-progress | note: The case catalog, reference builds, and offline evaluator passed independent review. Manifest, runner, evaluation, and reporting work are pending. ADR-0032 is provisional.
 
 
 

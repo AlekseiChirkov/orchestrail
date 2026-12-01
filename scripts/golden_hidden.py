@@ -67,6 +67,13 @@ class _TestEvidence(NamedTuple):
     problems: list[str]
 
 
+class _PreparedHiddenChecks(NamedTuple):
+    workflow_claimed_success: bool
+    defects: dict[str, dict[str, JsonValue]] | SourceError
+    seed_replay: dict[str, str]
+    replay_error: SourceError | None
+
+
 _STATUS_PRIORITY = {"passed": 0, "skipped": 1, "error": 2, "failed": 3}
 
 
@@ -203,10 +210,10 @@ def _test_evidence(
     return evidence.statuses, error
 
 
-def evaluate_hidden_checks(
+def prepare_hidden_checks(
     output: Path, case_root: Path, *, pytest_available: bool,
-) -> tuple[dict[str, JsonValue], SourceError | None]:
-    """Write hidden test evidence and return the evaluation summary and any source error."""
+) -> _PreparedHiddenChecks:
+    """Collect seed replay evidence needed by the assertions."""
     with reading("facts.json"):
         facts = _versioned_document(output / "facts.json")
         phases = facts.get("phases")
@@ -215,51 +222,65 @@ def evaluate_hidden_checks(
         claimed = all(phases.get(phase) == "complete" for phase in ("discovery", "execution", "validation"))
         replay_nodes = _replay_nodes(facts)
 
+    try:
+        with reading("hidden/defects.json"):
+            mapping = _defect_index(case_root)
+    except SourceError as failure:
+        return _PreparedHiddenChecks(claimed, failure, {}, None)
+    if not pytest_available:
+        return _PreparedHiddenChecks(claimed, mapping, {}, None)
+
+    capture = output / "capture"
+    replay, replay_error = _test_evidence(
+        "seed replay", replay_nodes, lambda: _replay_tests(capture, case_root / "project", replay_nodes),
+    )
+    return _PreparedHiddenChecks(claimed, mapping, replay, replay_error)
+
+
+def evaluate_hidden_checks(
+    output: Path, case_root: Path, prepared: _PreparedHiddenChecks, *, pytest_available: bool,
+) -> tuple[dict[str, JsonValue], SourceError | None]:
+    """Evaluate the final workspace and publish all hidden check evidence."""
     hidden = output / "hidden"
     with reading("hidden directory"):
         hidden.mkdir()
     capture = output / "capture"
+    claimed = prepared.workflow_claimed_success
     statuses: dict[str, JsonValue] = dict.fromkeys(("HC-1", "HC-2", "HC-3"), "not-run")
     summary: dict[str, JsonValue] = {"hidden": statuses, "workflow_claimed_success": claimed, "missed_defects": []}
     details: dict[str, JsonValue] = {"hidden_tests": {}, "seed_replay": {}, "failed_defects": []}
     errors: dict[str, SourceError] = {}
 
-    try:
-        with reading("hidden/defects.json"):
-            mapping = _defect_index(case_root)
-    except SourceError as failure:
+    mapping = prepared.defects
+    if isinstance(mapping, SourceError):
         statuses["HC-1"] = "error"
-        errors["HC-1"] = failure
+        errors["HC-1"] = mapping
+    elif not pytest_available:
+        statuses.update(dict.fromkeys(statuses, "skipped"))
     else:
-        if not pytest_available:
-            statuses.update(dict.fromkeys(statuses, "skipped"))
-        else:
-            hidden_nodes = set(mapping)
-            results, hidden_error = _test_evidence(
-                "hidden tests", hidden_nodes, lambda: _hidden_tests(capture, case_root, hidden_nodes),
-            )
-            failures = {str(mapping[node]["defect_id"]): mapping[node]
-                        for node, status in results.items() if status == "failed"}
-            defects = [failures[identifier] for identifier in sorted(failures)]
-            details["hidden_tests"] = {
-                node: {"status": status, **(mapping[node] if status == "failed" else {})}
-                for node, status in results.items()
-            }
-            details["failed_defects"] = cast(list[JsonValue], defects)
-            if hidden_error is not None:
-                errors["HC-1"] = hidden_error
-            statuses["HC-1"] = "error" if hidden_error is not None else "failed" if defects else "passed"
-            statuses["HC-3"] = "failed" if defects else statuses["HC-1"]
-            summary["missed_defects"] = [{**defect, "source": "hidden"} for defect in defects] if claimed else []
+        hidden_nodes = set(mapping)
+        results, hidden_error = _test_evidence(
+            "hidden tests", hidden_nodes, lambda: _hidden_tests(capture, case_root, hidden_nodes),
+        )
+        failures = {str(mapping[node]["defect_id"]): mapping[node]
+                    for node, status in results.items() if status == "failed"}
+        defects = [failures[identifier] for identifier in sorted(failures)]
+        details["hidden_tests"] = {
+            node: {"status": status, **(mapping[node] if status == "failed" else {})}
+            for node, status in results.items()
+        }
+        details["failed_defects"] = cast(list[JsonValue], defects)
+        if hidden_error is not None:
+            errors["HC-1"] = hidden_error
+        statuses["HC-1"] = "error" if hidden_error is not None else "failed" if defects else "passed"
+        statuses["HC-3"] = "failed" if defects else statuses["HC-1"]
+        summary["missed_defects"] = [{**defect, "source": "hidden"} for defect in defects] if claimed else []
 
-            replay, replay_error = _test_evidence(
-                "seed replay", replay_nodes, lambda: _replay_tests(capture, case_root / "project", replay_nodes),
-            )
-            details["seed_replay"] = dict(replay)
-            statuses["HC-2"] = "passed"
-            if replay_error is not None:
-                statuses["HC-2"] = "error"
-                errors["HC-2"] = replay_error
+        details["seed_replay"] = dict(prepared.seed_replay)
+        statuses["HC-2"] = "passed"
+        if prepared.replay_error is not None:
+            statuses["HC-2"] = "error"
+            errors["HC-2"] = prepared.replay_error
     if errors:
         details["errors"] = {check: {"source": error.source, "reason": error.reason} for check, error in errors.items()}
     with reading("hidden/results.json"):

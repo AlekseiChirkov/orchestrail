@@ -52,6 +52,10 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     check.add_argument("--run-log", type=Path)
     check.add_argument("--out", type=Path)
     check.add_argument("--update", action="store_true")
+    accept = commands.add_parser("accept-expected", help="Accept a reviewed golden candidate")
+    accept.add_argument("--candidate", required=True, type=Path)
+    accept.add_argument("--reason", required=True)
+    accept.add_argument("--reviewed-by", required=True)
     return parser.parse_args(argv)
 
 
@@ -64,8 +68,8 @@ def _diagnostic(code: int, reason: str, message: str) -> int:
 def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_capture import SourceError, capture_workspace, evaluator_git_paths, output_directory
     from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, PYTEST_PROVISIONING, load_case
-    from golden_hidden import evaluate_hidden_checks
-    from golden_normalize import _path_normalizer, _physical_absolute, write_projection
+    from golden_hidden import evaluate_hidden_checks, prepare_hidden_checks
+    from golden_normalize import _path_normalizer, _physical_absolute, compare_projection, write_projection
     from golden_semantics import (
         derive_check_outcome, evaluate_assertions, extract_facts, unavailable_assertions, write_assertions,
     )
@@ -80,13 +84,16 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
     steps: dict[str, JsonValue] = {stage: {"status": "not-run", "reason": None} for stage in stages}
     record: dict[str, JsonValue] = {"schema_version": 1, "case": case_root.name, "workflow": args.workflow,
                                    "out": str(args.out) if args.out is not None else None, "steps": steps,
-                                   "workflow_claimed_success": None}
+                                   "workflow_claimed_success": None, "golden": {
+                                       "status": "not-run", "expected_sha256": None, "projection_sha256": None,
+                                   }}
 
     def mark_error(stage: str, error: SourceError) -> None:
         steps[stage] = {"status": "error", "source": error.source, "reason": error.reason}
         print(error, file=sys.stderr)
 
     inputs = [SOURCE / CASE_CATALOG_PATH, SOURCE / "tests" / "expected",
+              SOURCE / "output" / "golden" / "candidates",
               *evaluator_git_paths(SOURCE), case_root, args.workspace]
     if args.run_log is not None:
         inputs.append(args.run_log)
@@ -121,27 +128,20 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
         mark_error(stage, error)
         evidence = unavailable_assertions(case, workflow, error)
 
-    hidden: dict[str, JsonValue] = {}
+    prepared_hidden = None
+    preparation_error = None
     if out is not None and extraction is not None and extraction.first_error is None:
         try:
-            evaluation, error = evaluate_hidden_checks(out, case_root, pytest_available=pytest_available)
-            record.update(evaluation)
-            hidden = cast(dict[str, JsonValue], evaluation["hidden"])
-            if error is not None:
-                raise error
-            if pytest_available:
-                steps["evaluate"] = {"status": "failed" if "failed" in hidden.values() else "passed",
-                                     "reason": None}
-            else:
-                steps["evaluate"] = {"status": "skipped", "reason": "pytest-unavailable"}
+            prepared_hidden = prepare_hidden_checks(out, case_root, pytest_available=pytest_available)
         except SourceError as error:
-            mark_error("evaluate", error)
+            preparation_error = error
     if out is not None and extraction is not None:
         try:
             evidence = evaluate_assertions(
                 out, case_root, case, workflow, pytest_available=pytest_available,
                 normalize_path=_path_normalizer(args.workspace.absolute(), _physical_absolute),
                 extraction=extraction,
+                seed_replay=dict(prepared_hidden.seed_replay) if prepared_hidden is not None else {},
             )
         except SourceError as error:
             mark_error("assert", error)
@@ -168,6 +168,25 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
         except SourceError as error:
             mark_error("assert", error)
 
+    hidden: dict[str, JsonValue] = {}
+    if preparation_error is not None:
+        mark_error("evaluate", preparation_error)
+    elif out is not None and prepared_hidden is not None and assertion_statuses:
+        try:
+            evaluation, error = evaluate_hidden_checks(out, case_root, prepared_hidden,
+                                                       pytest_available=pytest_available)
+            record.update(evaluation)
+            hidden = cast(dict[str, JsonValue], evaluation["hidden"])
+            if error is not None:
+                raise error
+            if pytest_available:
+                steps["evaluate"] = {"status": "failed" if "failed" in hidden.values() else "passed",
+                                     "reason": None}
+            else:
+                steps["evaluate"] = {"status": "skipped", "reason": "pytest-unavailable"}
+        except SourceError as error:
+            mark_error("evaluate", error)
+
     if out is not None and cast(dict[str, JsonValue], steps["evaluate"])["status"] in {"passed", "failed", "skipped"}:
         if not pytest_available:
             steps["normalize"] = {"status": "skipped", "reason": "pytest-unavailable"}
@@ -180,11 +199,39 @@ def _check(case_root: Path, args: argparse.Namespace) -> tuple[int, dict[str, Js
 
     outcome = derive_check_outcome(steps, assertion_statuses, hidden)
     record["outcome"] = outcome
+    if out is not None and cast(dict[str, JsonValue], steps["normalize"])["status"] == "passed":
+        try:
+            comparison, golden, candidate = compare_projection(
+                SOURCE, out, case_root, args.workflow, workspace=args.workspace,
+                run_log=args.run_log, steps=steps, update=args.update,
+            )
+            steps["compare"] = comparison
+            record["golden"] = golden
+            if candidate is not None:
+                record["candidate"] = str(candidate)
+        except SourceError as error:
+            mark_error("compare", error)
+            cast(dict[str, JsonValue], record["golden"])["status"] = "error"
+    comparison_status = cast(dict[str, JsonValue], steps["compare"])["status"]
     if not pytest_available:
         return ENVIRONMENT_UNAVAILABLE, record
-    if outcome == "technically-incomplete":
+    if outcome == "technically-incomplete" or comparison_status == "error":
         return INCOMPLETE, record
-    return (SUCCESS if outcome == "independently-accepted" else CHECK_FAILED), record
+    if outcome == "independently-accepted" and comparison_status == "passed":
+        return SUCCESS, record
+    return CHECK_FAILED, record
+
+
+def _accept(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_normalize import CandidateRefused, accept_expected
+
+    try:
+        return SUCCESS, accept_expected(
+            SOURCE, args.candidate, reason=args.reason, reviewed_by=args.reviewed_by,
+        )
+    except CandidateRefused as error:
+        print(error, file=sys.stderr)
+        return CHECK_FAILED, {"schema_version": 1, "reason": "candidate-refused"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -205,15 +252,18 @@ def main(argv: list[str] | None = None) -> int:
                 raise
             print(canonical_json({"help": True, "schema_version": 1}).decode("utf-8"))
             return SUCCESS
-        case = Path(args.case)
-        if "/" not in args.case:
-            case = SOURCE / CASE_CATALOG_PATH / case
-        if not (case / "case.json").is_file():
-            raise CaseInputError("unknown-case", f"unknown case {args.case!r}")
-        if args.command == "check":
-            code, result = _check(case, args)
+        if args.command == "accept-expected":
+            code, result = _accept(args)
         else:
-            code, result = SUCCESS, build_reference(SOURCE, case, args.workflow, args.out, args.date_base)
+            case = Path(args.case)
+            if "/" not in args.case:
+                case = SOURCE / CASE_CATALOG_PATH / case
+            if not (case / "case.json").is_file():
+                raise CaseInputError("unknown-case", f"unknown case {args.case!r}")
+            if args.command == "check":
+                code, result = _check(case, args)
+            else:
+                code, result = SUCCESS, build_reference(SOURCE, case, args.workflow, args.out, args.date_base)
     except CaseInputError as error:
         return _diagnostic(INVALID_INPUT, error.reason, str(error))
     except WorkspaceLocationError as error:
@@ -223,7 +273,10 @@ def main(argv: list[str] | None = None) -> int:
     except EnvironmentUnavailable as error:
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "environment-unavailable", str(error))
     except OSError as error:
-        reason = "check-incomplete" if args.command == "check" else "reference-incomplete"
+        reason = {
+            "check": "check-incomplete", "accept-expected": "acceptance-incomplete",
+            "build-reference": "reference-incomplete",
+        }[args.command]
         return _diagnostic(INCOMPLETE, reason, str(error))
 
     print(canonical_json(result).decode("utf-8"))
