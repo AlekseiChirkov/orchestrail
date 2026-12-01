@@ -888,6 +888,8 @@ T-08a | Scenario calculator | atomic-tests: green | atomic-execution: complete |
   branch: feat/golden-scenario-calculator
   base_branch: feat/golden-promotion-verdict
   base_commit: 374070d49e4e5421e3e04e943a42d46a0106be91
+  commits: 5670f4cac5ac80474be7a90ee7ff933cc37ab88e docs(golden-runs): start scenario calculator verification, f61bd1f02b2c71887cdfb9e117c98424331ad8e7 test(golden-runs): cover exact scenario calculations, 68b3f4bb56d9036cafbf7d24cca421a6ab626d86 docs(golden-runs): record failing scenario calculator tests, d237f190a3ca570052bc1b72fd96bf1eca6b6f23 feat(golden-runs): calculate exact hypothetical strategy costs, 48c90d73f5a849935d228b078ac966ab77a366f5 docs(golden-runs): record scenario calculator verification, a06b8cb026270f061c82e1d3f30fc4aa3171ab84 docs(golden-runs): record independent calculator review
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/195
 
 T-08b | Safe manifest template and paid boundary | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Ship safe template, prove boundary
