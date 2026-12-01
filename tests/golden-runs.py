@@ -7342,6 +7342,349 @@ class GoldenManifestTests(unittest.TestCase):
             str(self.artifacts if artifact_root is None else artifact_root),
         )
 
+    def queue_workspace_git(self, workspace: Path, *arguments: str) -> str:
+        with patch.dict(os.environ, self.environment, clear=True):
+            result = self.cases.run_command(["git", *arguments], cwd=workspace)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def add_blinding_fixture(
+        self, reference: Path, model: str, variant: str, unit: str, *, nested_git: bool = False,
+    ) -> tuple[Path, Path]:
+        workspace = reference / "workspace"
+        plan, = workspace.rglob("plan.md")
+        state = plan.with_name("state.md")
+        original, rest = plan.read_text(encoding="utf-8").split("\n## Execution Strategy", 1)
+        cells = f" {model} | {model} | {model} |"
+        suffixes = iter((" Model (Claude) | Model (Codex) | Model |", " --- | :---: | ---: |"))
+        lines = [line + next(suffixes, cells) if line.startswith("|") else line for line in original.splitlines()]
+        plan.write_text("\n".join(lines) + "\n\n## Execution Strategy" + rest, encoding="utf-8")
+        state.write_text(state.read_text(encoding="utf-8").replace(
+            "## Code Review",
+            f"## Model Selection\n- Implementer: {model}\n\n- Validator: {model}\n## Code Review",
+            1,
+        ), encoding="utf-8")
+        if nested_git:
+            private = plan.parent / "nested-project" / ".git"
+            private.mkdir(parents=True)
+            (private / "private.txt").write_text("Nested Git metadata.\n", encoding="utf-8")
+            (plan.parent / "git-metadata-link.txt").symlink_to(
+                Path("nested-project", ".git", "private.txt"),
+            )
+
+        log, *_ = sorted((reference / "run-log").rglob("*.jsonl"))
+        events = self.live_lines(log)
+        events[0]["fixture_identity"] = {"requested_model": model, "variant_id": variant, "unit_id": unit}
+        log.write_bytes(b"".join(self.cases.canonical_json(event) + b"\n" for event in events))
+
+        self.queue_workspace_git(workspace, "add", "--force", "--", str(plan), str(state))
+        self.queue_workspace_git(
+            workspace, "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid",
+            "-c", "core.hooksPath=" + os.devnull, "commit",
+            "-m", "Record model selection for the fixture",
+            "-m", f"Private commit body marker.\n\nRequested-Model: {model}",
+        )
+        self.queue_workspace_git(workspace, "branch", f"fixture/{variant}/{unit}")
+        return plan.relative_to(workspace), state.relative_to(workspace)
+
+    def assert_blinded_queue(
+        self, directory: Path, record: dict[str, Any], *, secrets: tuple[str, ...],
+        contents: set[str],
+    ) -> Path:
+        key = record["attempt_key"]
+        queue_root = directory / "evaluation-queue"
+        entry = queue_root / key
+        queue = entry / "queue.json"
+        self.assertTrue(queue.is_file(), f"No blinded evaluation queue entry for {key}")
+        expected = {name: record[name] for name in
+                    ("attempt_key", "blinded_label", "task_id", "case", "workflow", "split")}
+        mapping = self.experiment_json(directory, "blinding.json")
+        expected["blinded_label"] = mapping[record["variant_id"]]
+        self.assertEqual(queue.read_bytes(), self.cases.canonical_json(expected))
+        self.assertEqual({path.name for path in entry.iterdir()}, contents | {"queue.json"})
+        self.assertEqual(stat.S_IMODE((directory / "blinding.json").stat().st_mode), 0o600)
+        for private in (directory, queue_root, entry):
+            self.assertEqual(stat.S_IMODE(private.stat().st_mode), 0o700)
+        for path in entry.rglob("*"):
+            relative = path.relative_to(entry)
+            self.assertTrue({".git", "attempt.json", "adapter"}.isdisjoint(relative.parts), relative)
+            for secret in secrets:
+                self.assertNotIn(secret, relative.as_posix())
+                if path.is_file():
+                    self.assertNotIn(secret.encode(), path.read_bytes(), relative)
+        return entry
+
+    def assert_blinded_review_evidence(
+        self, entry: Path, attempt: Path, plan: Path, state: Path, model: str,
+    ) -> None:
+        raw = attempt / "capture" / "workspace"
+        workspace = entry / "workspace"
+        raw_plan = (raw / plan).read_text(encoding="utf-8")
+        raw_state = (raw / state).read_text(encoding="utf-8")
+        self.assertIn(model, raw_plan)
+        self.assertIn(model, raw_state)
+        self.assertIn(f"Requested-Model: {model}", self.queue_workspace_git(
+            raw, "show", "-s", "--format=%b", "HEAD",
+        ))
+        self.assertIn(model.encode(), (attempt / "facts.json").read_bytes())
+
+        clean_plan = (workspace / plan).read_text(encoding="utf-8")
+        model_rows, other_sections = clean_plan.split("\n## Execution Strategy", 1)
+        self.assertEqual(other_sections, raw_plan.split("\n## Execution Strategy", 1)[1])
+        header, divider, *rows = [line for line in model_rows.splitlines() if line.startswith("|")]
+        self.assertIn("| Model (Claude) | Model (Codex) | Model |", header)
+        self.assertIn("| --- | :---: | ---: |", divider)
+        source_rows = [line for line in raw_plan.split("\n## Execution Strategy", 1)[0].splitlines()
+                       if line.startswith("|")][2:]
+        self.assertEqual(len(rows), len(source_rows))
+        for row, source_row in zip(rows, source_rows, strict=True):
+            cells = [cell.strip() for cell in row.strip("|").split("|")]
+            self.assertEqual(cells[-3:], ["<redacted>"] * 3)
+            self.assertEqual(cells[:-3], [cell.strip() for cell in source_row.strip("|").split("|")][:-3])
+
+        clean_state = (workspace / state).read_text(encoding="utf-8")
+        prefix, tail = raw_state.split("## Model Selection\n", 1)
+        _, suffix = tail.split("## Code Review", 1)
+        self.assertEqual(clean_state, prefix + "## Model Selection\n" + "<redacted>\n" * 3 + "## Code Review" + suffix)
+        self.assertEqual((workspace / "pyproject.toml").read_bytes(), (raw / "pyproject.toml").read_bytes())
+
+        facts = self.experiment_json(entry, "facts.json")
+        raw_facts = self.experiment_json(attempt, "facts.json")
+        self.assertEqual(facts["plan_statuses"], raw_facts["plan_statuses"])
+        self.assertEqual(facts["phases"], raw_facts["phases"])
+        self.assertEqual(facts["head"], raw_facts["head"])
+        for relative in ("assertions.json", "hidden/results.json"):
+            self.assertEqual((entry / relative).read_bytes(), (attempt / relative).read_bytes())
+
+    @requires_pytest
+    def test_live_comparison_publishes_blinded_review_copies_for_both_finished_attempts(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.switch_comparison(self.live_manifest())
+        baseline, candidate = document["variants"]
+        variants = ("Aprivate-base", "Aprivate-alt")
+        models = ("fixture-blinded-primary-2026", "fixture-blinded-secondary-2026")
+        for variant, identifier, model in zip((baseline, candidate), variants, models, strict=True):
+            variant["variant_id"] = identifier
+            variant["roles"] = {role: {**value, "model": model} for role, value in variant["roles"].items()}
+        document["baseline_variant"] = variants[0]
+        directory = self.authorize_live(document)
+        units = tuple(f"sample-flat.{variant}.r1" for variant in variants)
+
+        baseline_reference = self.live_reference()
+        candidate_reference = self.scratch / "candidate-reference"
+        shutil.copytree(baseline_reference, candidate_reference)
+        plan, state = self.add_blinding_fixture(baseline_reference, models[0], variants[0], units[0])
+        references = (baseline_reference, candidate_reference)
+        before = [self.experiment_snapshot(reference) for reference in references]
+        adapter_marker = "Private adapter output marker."
+        self.set_live_script(directory, by_model={
+            model: {"reference": str(reference), "result": {"model_report": model, "private_output": adapter_marker}}
+            for model, reference in zip(models, references, strict=True)
+        })
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 1)
+        self.assertEqual([self.experiment_snapshot(reference) for reference in references], before)
+        attempts = [self.live_attempt(directory, unit) for unit in units]
+        records = [record for _, record in attempts]
+        finished = [event for event in self.live_lines(directory / "ledger.jsonl") if event["event"] == "finished"]
+        self.assertEqual([event["attempt_key"] for event in finished], [record["attempt_key"] for record in records])
+        self.assertNotEqual(records[0]["blinded_label"], records[1]["blinded_label"])
+        secrets = (*variants, *models, *units, adapter_marker, "Private commit body marker.")
+        entries = []
+        for attempt, record in attempts:
+            self.assertIn(adapter_marker.encode(), (attempt / "capture" / "adapter" / "stdout.txt").read_bytes())
+            entries.append(self.assert_blinded_queue(directory, record, secrets=secrets,
+                                contents={"workspace", "facts.json", "assertions.json", "hidden"}))
+        self.assertEqual({path.name for path in entries[0].parent.iterdir()}, {record["attempt_key"] for record in records})
+        self.assert_blinded_review_evidence(entries[0], attempts[0][0], plan, state, models[0])
+        for relative in (plan, state):
+            self.assertEqual((entries[1] / "workspace" / relative).read_bytes(),
+                             (attempts[1][0] / "capture" / "workspace" / relative).read_bytes())
+
+    @requires_pytest
+    def test_recorded_import_publishes_a_blinded_queue_without_changing_source_evidence(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.recorded_manifest()
+        variant, = document["variants"]
+        variant["variant_id"] = "Aprivate-record"
+        unit = f"sample-flat.{variant['variant_id']}.r1"
+        model = variant["roles"]["implementer"]["model"]
+        directory = self.authorize_live(document)
+        metadata = self.recorded_metadata(variant)
+        reference = self.live_reference()
+        plan, state = self.add_blinding_fixture(reference, model, variant["variant_id"], unit, nested_git=True)
+        before = self.experiment_snapshot(reference)
+        metadata_before = metadata.read_bytes()
+
+        result = self.import_reference(reference, metadata, unit)
+
+        self.recorded_result(result, 1)
+        self.assertEqual(self.experiment_snapshot(reference), before)
+        self.assertEqual(metadata.read_bytes(), metadata_before)
+        self.assertEqual(self.live_calls(), [])
+        attempt, record = self.live_attempt(directory, unit)
+        self.assertEqual(record["execution_source"], "recorded")
+        entry = self.assert_blinded_queue(
+            directory, record, contents={"workspace", "facts.json", "assertions.json", "hidden"},
+            secrets=(variant["variant_id"], unit, "Private commit body marker.", "Nested Git metadata.",
+                     *(value["model"] for value in variant["roles"].values())),
+        )
+        link = entry / "workspace" / plan.parent / "git-metadata-link.txt"
+        self.assertFalse(link.exists() or link.is_symlink())
+        self.assert_blinded_review_evidence(entry, attempt, plan, state, model)
+
+    @requires_pytest
+    def test_blinded_queue_redacts_short_model_rows_without_crossing_markdown_block_boundaries(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.recorded_manifest()
+        variant, = document["variants"]
+        model = variant["roles"]["implementer"]["model"]
+        directory = self.authorize_live(document)
+        metadata = self.recorded_metadata(variant)
+        reference = self.live_reference()
+        task_plan, _ = self.add_blinding_fixture(reference, model, variant["variant_id"], "sample-flat.A1.r1")
+        plan = task_plan.parent / "review" / "plan.md"
+        source_plan = reference / "workspace" / plan
+        source_plan.parent.mkdir()
+        source_plan.write_text(
+            "## Routing decisions\n\n"
+            "Model (Claude) | Explanation\n"
+            "--- | ---\n"
+            f"{model}\n"
+            f"{model} | The explanation remains visible.\n"
+            "### Follow-up | Keep this heading.\n"
+            "\n## Model fallback\n\n"
+            "| Model (Codex) |\n"
+            ":---:\n"
+            f"{model}\n"
+            "> Keep this quote | and its separator.\n"
+            "\n## Model handoff\n\n"
+            "| Model | Evidence |\n"
+            "| --- | --- |\n"
+            f"| {model} | Preserve this evidence. |\n"
+            "> Review this | without changing the quote.\n"
+            "\n## Extra model handoff\n\n"
+            "| Model | Evidence |\n"
+            "| - | - |\n"
+            f"| {model} | Preserve this evidence too. |\n"
+            "\n## Quoted model matrix\n\n"
+            "> | Model (Claude) | Evidence |\n"
+            "> | --- | --- |\n"
+            f"> | {model} | Preserve this quoted evidence. |\n"
+            "\n## Unfenced model\n\n"
+            "```literal `argument`\n\n"
+            "| Model (local) |\n"
+            "| --- |\n"
+            f"| {model} |\n",
+            encoding="utf-8",
+        )
+        original = self.experiment_snapshot(reference)
+
+        result = self.import_reference(reference, metadata)
+
+        self.recorded_result(result, 1)
+        self.assertEqual(self.experiment_snapshot(reference), original)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual((attempt / "capture" / "workspace" / plan).read_bytes(), source_plan.read_bytes())
+        entry = self.assert_blinded_queue(
+            directory, record, contents={"workspace", "facts.json", "assertions.json", "hidden"}, secrets=(),
+        )
+        document_lines = (entry / "workspace" / plan).read_text(encoding="utf-8").splitlines()
+
+        def row(section: str, row_index: int) -> list[str]:
+            line = document_lines[document_lines.index(f"## {section}") + 4 + row_index]
+            return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+        with self.subTest(case="short row without pipes"):
+            self.assertEqual(row("Routing decisions", 0)[0], "<redacted>")
+        with self.subTest(case="regular row after short row"):
+            self.assertEqual(row("Routing decisions", 1), ["<redacted>", "The explanation remains visible."])
+        with self.subTest(case="single column without delimiter pipes"):
+            self.assertEqual(row("Model fallback", 0)[0], "<redacted>")
+        with self.subTest(case="heading and block quote boundaries"):
+            self.assertIn("### Follow-up | Keep this heading.", document_lines)
+            self.assertIn("> Keep this quote | and its separator.", document_lines)
+            self.assertIn("> Review this | without changing the quote.", document_lines)
+            self.assertEqual(row("Model handoff", 0), ["<redacted>", "Preserve this evidence."])
+        with self.subTest(case="single-hyphen delimiters"):
+            self.assertEqual(row("Extra model handoff", 0), ["<redacted>", "Preserve this evidence too."])
+        with self.subTest(case="table inside a block quote"):
+            self.assertIn("> | <redacted> | Preserve this quoted evidence. |", document_lines)
+        with self.subTest(case="a backtick in fence info leaves the table visible"):
+            self.assertIn("```literal `argument`", document_lines)
+            header = document_lines.index("| Model (local) |")
+            self.assertEqual(document_lines[header + 2], "| <redacted> |")
+
+    @requires_pytest
+    def test_blinded_queue_redacts_safe_plan_and_state_aliases_with_their_targets(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.recorded_manifest()
+        variant, = document["variants"]
+        model = variant["roles"]["implementer"]["model"]
+        directory = self.authorize_live(document)
+        metadata = self.recorded_metadata(variant)
+        reference = self.live_reference()
+        plan, state = self.add_blinding_fixture(reference, model, variant["variant_id"], "sample-flat.A1.r1")
+        workspace = reference / "workspace"
+        paths = ((plan, plan.with_name("planning-notes.md")), (state, state.with_name("review-notes.md")))
+        for alias, target in paths:
+            (workspace / alias).rename(workspace / target)
+            (workspace / alias).symlink_to(target.name)
+        original = self.experiment_snapshot(reference)
+
+        result = self.import_reference(reference, metadata)
+
+        self.recorded_result(result, 1)
+        self.assertEqual(self.experiment_snapshot(reference), original)
+        attempt, record = self.live_attempt(directory)
+        entry = self.assert_blinded_queue(
+            directory, record, contents={"workspace", "facts.json", "assertions.json", "hidden"}, secrets=(),
+        )
+        evidence = entry / "workspace"
+        raw = attempt / "capture" / "workspace"
+        for alias, target in paths:
+            for relative in (alias, target):
+                with self.subTest(path=relative.name):
+                    captured = (raw / relative).read_bytes()
+                    self.assertEqual(captured, (workspace / relative).read_bytes())
+                    self.assertIn(model.encode(), captured)
+                    copied = evidence / relative
+                    self.assertTrue(copied.is_file(), relative)
+                    self.assertTrue(copied.resolve().is_relative_to(evidence))
+                    clean = copied.read_bytes()
+                    self.assertFalse(model.encode() in clean, f"Requested model is visible through {relative.name}")
+                    self.assertIn(b"<redacted>", clean)
+        self.assert_blinded_review_evidence(entry, attempt, plan, state, model)
+
+    @requires_pytest
+    def test_resume_publishes_recovered_workspace_in_the_blinded_queue_once(self) -> None:
+        directory, workspace = self.interrupt_running_adapter_for_resume()
+        evidence = workspace / "recovered-review.txt"
+        evidence.write_text("Evidence recovered for blinded review.\n", encoding="utf-8")
+
+        result = self.run_live("--resume", str(directory))
+
+        self.assert_live_code(result, 8)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual(record["outcome_reason"], "orphaned")
+        self.assertEqual((attempt / "capture" / "workspace" / evidence.name).read_bytes(),
+                         b"Evidence recovered for blinded review.\n")
+        entry = self.assert_blinded_queue(
+            directory, record, secrets=(record["unit_id"], record["requested"]["model"]),
+            contents={"workspace"},
+        )
+        self.assertEqual((entry / "workspace" / evidence.name).read_bytes(),
+                         b"Evidence recovered for blinded review.\n")
+        before = self.experiment_snapshot(entry)
+
+        self.assert_live_code(self.run_live("--resume", str(directory)), 0)
+
+        self.assertEqual(self.experiment_snapshot(entry), before)
+        self.assertEqual([path.name for path in entry.parent.iterdir()], [record["attempt_key"]])
+        self.assertEqual(self.live_calls(), [])
+
     @requires_pytest
     def test_recorded_import_matches_check_and_initial_run_uses_the_same_mixed_plan(self) -> None:
         self.live_checkout(with_reference=True)
