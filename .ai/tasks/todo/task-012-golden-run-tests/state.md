@@ -715,6 +715,7 @@ T-05c | Cancellation and attempt timeout | atomic-tests: green | atomic-executio
   base_branch: feat/golden-launch-limits
   base_commit: bc528057eefecc20a77d070fff7518d049274728
   commits: 491b0b6b0b0b116f861116b9693c445598749b78 test(golden-runs): cover process group cancellation and timeouts, bacc9fcd8fd254e9437feebbc95254d6b2a50880 feat(golden-runs): cancel adapter groups and enforce attempt timeouts, a072708a9c7810c522e3700f4b4ce4481c325394 test(golden-runs): cover capture cancellation and delayed deadline observation, c97c5369d7ca85b942a968830260680f0d3da081 fix(golden-runs): keep adapter group ownership through capture
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/188
 
 T-05d | Resume without automatic restart | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Resume without automatic restart
