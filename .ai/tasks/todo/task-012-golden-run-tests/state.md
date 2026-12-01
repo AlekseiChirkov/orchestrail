@@ -922,12 +922,15 @@ T-08c | Operating manual | atomic-tests: green | atomic-execution: complete | at
   commits: e2cf1fce5c69b32a4962e46585440d14ef0e469d docs(golden-runs): start operating manual verification, a06c5fd1f79ab55910a815e8f968eba9ce8b7e37 test(golden-runs): verify operating manual and command examples, 31af4aa8b6ed2d945ee91699a0bec9395cca14d2 docs(golden-runs): record failing operating manual tests, 3c96625bdfa51c6326552d999a12209820a7dbec docs(golden-runs): publish the operating manual, 9400545ae38530a787d98c8f5d70596c14536631 docs(golden-runs): record operating manual verification, d7e2289f0b5f6d0a7e8b86451bcdc662d2630e15 docs(golden-runs): record independent manual review, 2c79d9bf32a2307300ab0104a492a38dbd7eb6e4 docs(golden-runs): complete combined operator verification
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/197
 
-T-05e-fix-recorded-case-pinning | Preserve approved case identity on repeat recorded imports | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Start approved repeat import repair from the reviewed manual
+T-05e-fix-recorded-case-pinning | Preserve approved case identity on repeat recorded imports | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Observed a successful first import and unintended second admission under changed case bytes
   target_files: scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: Dedicated validation repair for finding 1. Independent old-product witness 4434bedad4ec3d59ef0c7aa20d5fa1106fc32e106394f69c6730297f153d0121.
          Draft #197 is the reviewed predecessor. Dedicated validation repair begins after the initial execution stack. The model resolver found no eligible explicit override. The authorized session-default identity remains unknown. The incoming 317-method suite SHA-256 is c3fe6b8b5c189f3439875a8f057129c66d3338e22fb59f406b59764e3196230d.
+         tdd: integration — public CLI approved synthetic recorded experiment with fixed seed, altered hidden corpus, archived byte checks and exact case restoration.
+         tdd: red digest — Refuse a changed approved case on repeat recorded intake before admission → test_recorded_import_refuses_changed_case_before_reserving
+         Installed RED reproduced actual exit 1 with a second attempt for the unchanged matching seed, instead of exit 5 case-digest and no writes. Existing incompatible seed test passed. Host skipped the new pytest-dependent case and exited 3 with one provisioning diagnostic. Frozen 318-method suite SHA-256 `e5441dd81131dbe8298e78a5799ac26e5abb65c54f7a37922453b63a43710507`, all 317 earlier methods and bytes preserved. Installed RED `4388f81228bd76151928ebb31801e774aee8aec29cea288a2eefd67ce3d53d5d`, host RED `69d041d54a37465c8f98e770ccb7a0cd525f9b44140789f488ba3daa6173a69c`, byte preservation `42ea77645b3937851caa6534b9b084b76b301923ce451bc8f7cefc568cf49b1c`.
   branch: fix/golden-recorded-case-pinning
   base_branch: docs/golden-run-manual
   base_commit: 1d9db1059ff2192b6bd6daa5e4926ded2f9422d3
