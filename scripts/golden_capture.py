@@ -103,6 +103,8 @@ def _require_local_git(workspace: Path) -> None:
     if (any((git_dir / name).exists() for name in external_metadata)
             or any((git_dir / "objects" / "pack").glob("*.promisor"))):
         raise ValueError("workspace Git metadata depends on another repository")
+    if os.path.lexists(git_dir / "info" / "grafts"):
+        raise ValueError("workspace Git history grafts prevent verification of the real seed commit")
     if any(path.is_symlink() for path in git_dir.rglob("*")):
         raise ValueError("workspace Git metadata contains a symbolic link")
 
@@ -129,10 +131,12 @@ def git_blob(workspace: Path, object_id: str) -> bytes:
     return _git_read(workspace, "cat-file", "blob", object_id)
 
 
-def _verify_seed(workspace: Path, seed_commit: str, seed: Path) -> None:
+def _verify_seed(workspace: Path, seed_commit: str, seed: Path, *, recorded: bool = False) -> None:
     files = {path: source for path, source in _project_files(seed.resolve(strict=True)).items()
              if path.split("/", 1)[0] != CONTEXT_DIRECTORY}
     tracked = git_tree(workspace, seed_commit)
+    if recorded:
+        tracked = {path: entry for path, entry in tracked.items() if path.split("/", 1)[0] != CONTEXT_DIRECTORY}
     for path in sorted(files.keys() | tracked.keys()):
         if path not in files or path not in tracked:
             raise ValueError(f"seed commit differs from the case project at {path}")
@@ -142,11 +146,23 @@ def _verify_seed(workspace: Path, seed_commit: str, seed: Path) -> None:
             raise ValueError(f"seed commit differs from the case project at {path}")
 
 
-def _git_snapshot(workspace: Path) -> dict[str, JsonValue]:
-    head = _git_read(workspace, "rev-parse", "HEAD").decode("ascii").strip()
+def _seed_commit(workspace: Path) -> str:
     roots = _git_read(workspace, "rev-list", "--max-parents=0", "HEAD").decode("ascii").splitlines()
     if len(roots) != 1:
         raise ValueError(f"expected a single seed commit reachable from HEAD, found {len(roots)}")
+    return roots[0]
+
+
+def verify_recorded_seed(workspace: Path, case_root: Path) -> None:
+    """Refuse incomparable recorded source evidence before reserving an attempt."""
+    with reading("seed comparison"):
+        _require_local_git(workspace)
+        _verify_seed(workspace, _seed_commit(workspace), case_root / "project", recorded=True)
+
+
+def _git_snapshot(workspace: Path) -> dict[str, JsonValue]:
+    head = _git_read(workspace, "rev-parse", "HEAD").decode("ascii").strip()
+    seed = _seed_commit(workspace)
     refs = dict(line.split(" ", 1) for line in _git_read(
         workspace, "for-each-ref", "--format=%(refname) %(objectname)",
     ).decode("utf-8").splitlines())
@@ -160,7 +176,7 @@ def _git_snapshot(workspace: Path) -> dict[str, JsonValue]:
         changed = {path for path in paths.decode("utf-8").split("\0") if path}
         commits.append({"sha": sha, "parents": parents.split(), "subject": subject,
                         "changed_paths": sorted(changed)})
-    return {"schema_version": 1, "head": head, "seed_commit": roots[0], "refs": refs, "commits": commits}
+    return {"schema_version": 1, "head": head, "seed_commit": seed, "refs": refs, "commits": commits}
 
 
 @contextmanager
@@ -225,12 +241,14 @@ def record_test_command(capture: Path, name: str, command: dict[str, JsonValue])
 def capture_workspace(
     capture: Path, workspace: Path, run_log: Path | None, case_root: Path,
     test_command: list[str], *, pytest_available: bool, live_seed_digest: str | None = None,
-    test_python: str | None = None,
+    test_python: str | None = None, recorded: bool = False,
 ) -> None:
     """Write the immutable workspace, Git, run-log and open-test evidence."""
     with reading("capture directory"):
         if live_seed_digest is None:
-            capture.mkdir()
+            capture.mkdir(mode=0o700 if recorded else 0o777)
+            if recorded:
+                capture.chmod(0o700, follow_symlinks=False)
     errors: list[JsonValue] = []
     metadata: dict[str, JsonValue] = {"schema_version": 1, "tree_digest": None, "seed_digest": None,
                                      "errors": errors}
@@ -248,7 +266,7 @@ def capture_workspace(
             metadata["seed_digest"] = expected_seed if live_seed_digest is None else live_seed_digest
             if live_seed_digest is not None and live_seed_digest != expected_seed:
                 raise ValueError("the workspace seed digest differs from the case project")
-            _verify_seed(snapshot, str(git["seed_commit"]), case_root / "project")
+            _verify_seed(snapshot, str(git["seed_commit"]), case_root / "project", recorded=recorded)
         with reading("run-log"):
             if run_log is None or not run_log.exists():
                 (capture / "run-log").mkdir()
@@ -279,6 +297,7 @@ class WorkspaceEvaluation:
     hidden_command_prefix: tuple[str, ...] = ()
     hidden_temporary_parent: Path | None = None
     overlay: Mapping[bytes, bytes] | None = None
+    recorded: bool = False
 
 
 def initial_steps() -> dict[str, JsonValue]:
@@ -338,7 +357,7 @@ def evaluate_workspace(args: WorkspaceEvaluation) -> tuple[int, dict[str, JsonVa
 
         capture_workspace(out / "capture", args.workspace, args.run_log, case_root,
                           cast(list[str], case["test_command"]), pytest_available=pytest_available,
-                          live_seed_digest=args.live_seed_digest, test_python=args.test_python)
+                          live_seed_digest=args.live_seed_digest, test_python=args.test_python, recorded=args.recorded)
         steps[stage] = {"status": "passed", "reason": None}
         stage = "extract"
         extraction = extract_facts(

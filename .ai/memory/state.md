@@ -6,7 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | phase: execution | status: in-progress | note: The case catalog, references, offline evaluator, approved preflight, and integrated live runner passed independent review. Execution policies, review records, and reporting remain pending. ADR-0032 is provisional.
+- [Golden-run regression tests and strategy evaluation](../tasks/todo/task-012-golden-run-tests/state.md) | phase: execution | status: in-progress | note: The case catalog, references, offline evaluator, approved preflight, integrated live runner, recorded imports, and usage attachment passed independent review. Launch limits, cancellation, resume, review records, and reporting remain pending. ADR-0032 is provisional.
 
 
 

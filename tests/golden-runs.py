@@ -7208,6 +7208,437 @@ class GoldenManifestTests(unittest.TestCase):
             self.assertEqual(self.live_lines(private_experiment / "ledger.jsonl"), [])
 
 
+    def recorded_command(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            self.approval_invocation(list(arguments)), cwd=self.scratch, env=self.environment,
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+
+    def recorded_result(
+        self, result: subprocess.CompletedProcess[str], code: int, reason: str | None = None,
+    ) -> dict[str, Any]:
+        diagnostic = result.stdout + result.stderr
+        self.assertEqual(result.returncode, code, diagnostic)
+        self.assertTrue(result.stdout, diagnostic)
+        output = self.cases.loads_json(result.stdout)
+        self.assertIsInstance(output, dict, diagnostic)
+        if reason is not None:
+            self.assertEqual(output.get("reason"), reason, diagnostic)
+        return output
+
+    def recorded_manifest(self) -> dict[str, Any]:
+        document = self.manifest()
+        document["tasks"] = [self.task("flat", "spec-run")]
+        document["variants"] = [self.variant("A", "recorded")]
+        for role in self.ROLES:
+            document["variants"][0]["roles"][role]["model"] = f"fixture-{role}-2026"
+        return document
+
+    def recorded_metadata(self, variant: dict[str, Any], **overrides: Any) -> Path:
+        path = self.scratch / "recorded-metadata.json"
+        started = datetime.now(timezone.utc)
+        metadata = {
+            "models_by_role": {name: variant["roles"][name]["model"] for name in self.ROLES},
+            "effort_by_role": {name: variant["roles"][name]["effort"] for name in self.ROLES},
+            "harness": "codex", "cost_usd": None, "calls": None, "tokens": None,
+            "started_at": started.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "ended_at": (started + timedelta(seconds=2)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        }
+        path.write_bytes(self.cases.canonical_json({**metadata, **overrides}))
+        return path
+
+    def import_reference(
+        self, reference: Path, metadata: Path, unit_id: str = "sample-flat.A1.r1", *,
+        artifact_root: Path | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        return self.recorded_command(
+            "import-recorded", "--manifest", str(self.manifest_path), "--unit", unit_id,
+            "--workspace", str(reference / "workspace"), "--metadata", str(metadata),
+            "--run-log", str(reference / "run-log"), "--artifact-root",
+            str(self.artifacts if artifact_root is None else artifact_root),
+        )
+
+    @requires_pytest
+    def test_recorded_import_matches_check_and_initial_run_uses_the_same_mixed_plan(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.manifest(comparison=True)
+        live = self.live_manifest()
+        document.update(tasks=live["tasks"], environment=live["environment"])
+        document["variants"][0] = live["variants"][0]
+        document["variants"].append(self.variant("C", "recorded"))
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"model_report": "test-model-1"}})
+        metadata = self.recorded_metadata(document["variants"][1])
+        unit_id = "sample-flat.B1.r1"
+        planned = self.preflight_dry_plan()
+        source_before = self.experiment_snapshot(reference)
+        check = self.recorded_result(self.recorded_command(
+            "check", "--case", "flat", "--workflow", "spec-run", "--workspace", str(reference / "workspace"),
+            "--run-log", str(reference / "run-log"), "--out", str(self.scratch / "checked"),
+        ), 0)
+
+        self.recorded_result(self.import_reference(reference, metadata, unit_id), 0)
+
+        attempt, record = self.live_attempt(directory, unit_id)
+        self.assertEqual(record["execution_source"], "recorded")
+        self.assertEqual(record["seed_context"], "unverified")
+        self.assertEqual(record["outcome"], check["outcome"])
+        self.assertEqual(record["golden"]["status"], check["golden"]["status"])
+        for stage in ("capture", "extract", "assert", "evaluate", "normalize", "compare"):
+            self.assertEqual(record["steps"][stage], check["steps"][stage])
+        self.assertEqual(record["steps"]["launch"]["status"], "not-run")
+        self.assertEqual(record["usage"]["cost_source"], "absent")
+        self.assertIsNone(record["usage"]["cost_usd"])
+        self.assertIsNone(record["usage"]["calls"])
+        self.assertEqual(record["usage"]["tokens"], dict.fromkeys(("input", "cached_input", "cache_write", "output")))
+        source_log = reference / "run-log"
+        files = [file.relative_to(source_log) for file in source_log.rglob("*.jsonl")]
+        self.assertTrue(files)
+        for file in files:
+            self.assertEqual((attempt / "capture" / "run-log" / file).read_bytes(), (source_log / file).read_bytes())
+        self.assertEqual(self.experiment_snapshot(reference), source_before)
+        self.assertEqual(self.live_calls(), [])
+        imported = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([event["event"] for event in imported], ["reserved", "finished"])
+        self.assertEqual(imported[0]["details"], {"source": "recorded"})
+        self.assertEqual({(event["unit_id"], event["attempt_key"]) for event in imported}, {(unit_id, record["attempt_key"])})
+        self.assertEqual(self.experiment_json(directory, "plan.json"), planned)
+        permanent_names = ("plan.json", "manifest.json", "approval.json", "blinding.json")
+        permanent = {name: (directory / name).read_bytes() for name in permanent_names}
+        self.assertEqual(permanent["manifest.json"], self.manifest_path.read_bytes())
+        self.assertEqual(permanent["approval.json"], (self.scratch / document["approval"]).read_bytes())
+
+        later_unit = "sample-flat.C1.r1"
+        later_metadata = self.recorded_metadata(document["variants"][2])
+        before = self.experiment_snapshot(directory)
+        with (directory / ".lock").open("r+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.recorded_result(self.import_reference(reference, later_metadata, later_unit), 9, "busy")
+        for path in (self.manifest_path, self.scratch / document["approval"]):
+            original = path.read_bytes()
+            path.write_bytes(b" \n" + original)
+            self.recorded_result(self.import_reference(reference, later_metadata, later_unit), 4, "experiment-input-mismatch")
+            path.write_bytes(original)
+        self.assertEqual(self.experiment_snapshot(directory), before)
+
+        self.recorded_result(self.run_live(), 0)
+        _, live_record = self.live_attempt(directory)
+        self.assertEqual(live_record["execution_source"], "live")
+        self.assertEqual(len(self.live_calls()), 1)
+        self.assertEqual({name: (directory / name).read_bytes() for name in permanent}, permanent)
+        self.assertEqual(self.live_lines(directory / "ledger.jsonl")[:2], imported)
+        self.recorded_result(self.run_live(), 2, "experiment-exists")
+
+        self.recorded_result(self.import_reference(reference, later_metadata, later_unit), 0)
+        events = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual([event["event"] for event in events], [
+            "reserved", "finished", "reserved", "launched", "finished", "reserved", "finished",
+        ])
+        self.assertEqual([event["unit_id"] for event in events[-2:]], [later_unit, later_unit])
+        self.assertEqual(len(self.live_calls()), 1)
+
+    @requires_pytest
+    def test_recorded_only_import_accepts_terminal_approval_with_disabled_execution_and_null_cost_limits(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.preflight_pins(self.recorded_manifest())
+        document["execution_enabled"] = False
+        document["limits"].update(max_cost_usd=None, max_cost_usd_per_attempt=None)
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+        approval = self.scratch / document["approval"]
+        digest = self.approval_hash(document)
+        metadata = self.recorded_metadata(document["variants"][0])
+
+        code, terminal = self.approve_in_terminal(self.approval_arguments(approval), self.environment, digest, digest[:12])
+
+        self.assertEqual(code, 0, terminal)
+        self.assertEqual(self.cases.read_json(approval)["scope"], {"max_attempts": 8, "max_cost_usd": None})
+        (self.bin / "claude").unlink()
+        self.recorded_result(self.import_reference(reference, metadata), 0)
+        directory = self.experiment_path(document)
+        self.assertEqual((directory / "approval.json").read_bytes(), approval.read_bytes())
+        self.recorded_result(self.preflight_run(), 4, "execution-disabled")
+        self.assertEqual(self.live_calls(), [])
+
+    @requires_pytest
+    def test_recorded_import_counts_reservations_without_applying_spend_limits(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.recorded_manifest()
+        document["limits"].update(max_attempts=3, max_attempts_per_unit=2)
+        document["order"]["repetitions"] = 3
+        directory = self.authorize_live(document)
+        self.set_live_script(directory)
+        metadata = self.recorded_metadata(document["variants"][0], cost_usd="100.00", calls=3,
+                                          tokens={"input": 4, "cached_input": None, "cache_write": 0, "output": 2})
+
+        self.recorded_result(self.import_reference(reference, metadata), 0)
+
+        _, first = self.live_attempt(directory)
+        self.assertEqual(first["usage"]["cost_usd"], "100.00")
+        self.assertEqual(first["usage"]["calls"], 3)
+        self.assertEqual(first["usage"]["tokens"], {"input": 4, "cached_input": None, "cache_write": 0, "output": 2})
+        initial_events = self.live_lines(directory / "ledger.jsonl")
+        run = self.recorded_result(self.run_live(), 0)
+        self.assertFalse(run["launched"])
+        self.assertEqual(self.live_lines(directory / "ledger.jsonl"), initial_events)
+        self.recorded_result(self.import_reference(reference, metadata), 0)
+        self.recorded_result(self.import_reference(reference, metadata), 6)
+        self.recorded_result(self.import_reference(reference, metadata, "sample-flat.A1.r2"), 0)
+        self.recorded_result(self.import_reference(reference, metadata, "sample-flat.A1.r3"), 6)
+        events = self.live_lines(directory / "ledger.jsonl")
+        reservations = [event for event in events if event["event"] == "reserved"]
+        self.assertEqual([event["unit_id"] for event in reservations], [
+            "sample-flat.A1.r1", "sample-flat.A1.r1", "sample-flat.A1.r2",
+        ])
+        second_key = "a-" + hashlib.sha256(f"{self.approval_hash(document)}:sample-flat.A1.r1:2".encode()).hexdigest()[:16]
+        self.assertEqual(reservations[1]["attempt_key"], second_key)
+        self.assertEqual(self.experiment_json(directory / "attempts" / second_key, "attempt.json")["attempt_no"], 2)
+        self.assertEqual(len(list((directory / "attempts").iterdir())), 3)
+        self.assertEqual(self.live_calls(), [])
+
+    def test_recorded_import_refuses_unapproved_mixed_and_invalid_role_models(self) -> None:
+        self.preflight_checkout()
+        document = self.preflight_pins(self.manifest(comparison=True))
+        variant = document["variants"][1]
+        metadata = self.recorded_metadata(variant)
+        unit_id = "sample-flat.B1.r1"
+        reference = self.scratch / "reference"
+        (reference / "workspace").mkdir(parents=True)
+        (reference / "run-log").mkdir()
+        self.manifest_path.write_bytes(self.cases.canonical_json(document))
+
+        with self.subTest(input="missing approval"):
+            self.recorded_result(self.import_reference(reference, metadata, unit_id), 4, "approval-missing")
+        with self.subTest(input="disabled mixed experiment"):
+            self.write_preflight_approval({**document, "execution_enabled": False})
+            self.recorded_result(self.import_reference(reference, metadata, unit_id), 4, "execution-disabled")
+        with self.subTest(input="mixed experiment with no per-attempt cost cap"):
+            self.write_preflight_approval({**document, "limits": {**document["limits"], "max_cost_usd_per_attempt": None}})
+            self.recorded_result(self.import_reference(reference, metadata, unit_id), 4, "manifest-not-runnable")
+        self.write_preflight_approval(document)
+        with self.subTest(input="live unit"):
+            result = self.import_reference(reference, metadata)
+            self.recorded_result(result, 2)
+            self.assertIn("sample-flat.A1.r1", result.stdout + result.stderr)
+        for model in ("different-fixture-model", "sonnet", "", " "):
+            with self.subTest(model=model):
+                variant["roles"]["implementer"]["model"] = model if model == "sonnet" else "claude-test-model"
+                self.write_preflight_approval(document)
+                metadata = self.recorded_metadata(variant, models_by_role={
+                    role: model if role == "implementer" else variant["roles"][role]["model"] for role in self.ROLES
+                })
+                self.recorded_result(self.import_reference(reference, metadata, unit_id), 2, "model-mismatch")
+        variant["roles"]["implementer"]["model"] = "claude-test-model"
+        self.write_preflight_approval(document)
+        for field, value in (("cost_usd", -1), ("calls", True), ("started_at", "yesterday"), ("unexpected", 1)):
+            with self.subTest(invalid_metadata=field):
+                metadata = self.recorded_metadata(variant, **{field: value})
+                result = self.import_reference(reference, metadata, unit_id)
+                self.recorded_result(result, 2)
+                self.assertIn(field, result.stdout + result.stderr)
+        self.assertFalse(self.artifacts.exists())
+        self.assertEqual(self.live_calls(), [])
+
+    def test_recorded_seed_comparison_reads_the_root_commit_outside_internal_context(self) -> None:
+        self.preflight_checkout()
+        document = self.recorded_manifest()
+        directory = self.authorize_live(document)
+        metadata = self.recorded_metadata(document["variants"][0])
+        reference = self.scratch / "reference"
+        workspace = reference / "workspace"
+        shutil.copytree(CASES / "flat" / "project", workspace)
+        (reference / "run-log").mkdir()
+        expected = workspace / "pyproject.toml"
+        original = expected.read_bytes()
+        bad = original + b"\n# A different seed file.\n"
+
+        def git(*arguments: str) -> str:
+            with patch.dict(os.environ, self.environment, clear=True):
+                result = self.cases.run_command(["git", *arguments], cwd=workspace)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout
+
+        def commit(*options: str) -> None:
+            git("-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid", "commit", "-m", "Seed", *options)
+
+        expected.write_bytes(bad)
+        git("init", "-b", "main")
+        git("add", "--all")
+        commit()
+        expected.write_bytes(original)
+        with self.subTest(seed="different committed file, matching working file"):
+            self.recorded_result(self.import_reference(reference, metadata), 2, "incomparable")
+            self.assertFalse(self.artifacts.exists())
+        internal = workspace / CONTEXT / "seed-provenance.txt"
+        internal.write_text("Recorded evidence has its own seed context.\n", encoding="utf-8")
+        git("add", "--force", str(internal), str(expected))
+        commit("--amend")
+        expected.write_bytes(bad)
+        before = self.experiment_snapshot(reference)
+
+        for source in (workspace, reference / "run-log"):
+            with self.subTest(overlapping_input=source.name):
+                output = source / "artifacts"
+                result = self.import_reference(reference, metadata, artifact_root=output)
+                self.recorded_result(result, 5, "workspace-location")
+                self.assertFalse(output.exists())
+                self.assertEqual(self.experiment_snapshot(reference), before)
+        with self.subTest(seed="matching committed file, different working file and committed context"):
+            result = self.import_reference(reference, metadata)
+            # There is no completed workflow in this seed-only workspace. Its capture must still be published.
+            self.recorded_result(result, 8 if pytest is not None else 3)
+            attempt, record = self.live_attempt(directory)
+            self.assertEqual(record["steps"]["capture"]["status"], "passed")
+            self.assertEqual((attempt / "capture" / "workspace" / "pyproject.toml").read_bytes(), bad)
+            self.assertEqual(record["seed_context"], "unverified")
+            self.assertEqual(self.experiment_snapshot(reference), before)
+        self.assertEqual(self.live_calls(), [])
+
+    def test_recorded_import_refuses_a_grafted_seed_before_reserving(self) -> None:
+        self.preflight_checkout()
+        document = self.recorded_manifest()
+        self.authorize_live(document)
+        metadata = self.recorded_metadata(document["variants"][0])
+        reference = self.scratch / "reference"
+        workspace = reference / "workspace"
+        shutil.copytree(CASES / "flat" / "project", workspace)
+        (reference / "run-log").mkdir()
+
+        def git(*arguments: str) -> str:
+            with patch.dict(os.environ, self.environment, clear=True):
+                result = self.cases.run_command(["git", *arguments], cwd=workspace)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout.strip()
+
+        def commit(subject: str) -> str:
+            git("add", "--all")
+            git("-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid", "commit", "-m", subject)
+            return git("rev-parse", "HEAD")
+
+        config = workspace / "pyproject.toml"
+        expected = config.read_bytes()
+        config.write_bytes(expected + b"\n# The real seed differs from the catalog.\n")
+        git("init", "-b", "main")
+        seed = commit("Create a different seed")
+        config.write_bytes(expected)
+        matching = commit("Restore the catalog file")
+        git_roots = ("--no-replace-objects", "rev-list", "--max-parents=0", "HEAD")
+        self.assertEqual(git(*git_roots), seed)
+        (workspace / ".git" / "info" / "grafts").write_text(f"{matching}\n", encoding="utf-8")
+        self.assertEqual(git(*git_roots), matching)
+        self.assertIn(f"parent {seed}", git("cat-file", "-p", matching).splitlines())
+        before = self.experiment_snapshot(reference)
+
+        result = self.import_reference(reference, metadata)
+
+        self.recorded_result(result, 2, "incomparable")
+        self.assertEqual(self.experiment_snapshot(reference), before)
+        self.assertFalse(self.artifacts.exists())
+        self.assertEqual(self.live_calls(), [])
+
+    @requires_pytest
+    def test_attach_usage_updates_a_record_and_preserves_it_when_usage_is_invalid(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"model_report": "test-model-1"}})
+        self.recorded_result(self.run_live(), 0)
+        calls_before = self.live_calls()
+        attempt, before = self.live_attempt(directory)
+        self.assertEqual(before["usage"]["cost_source"], "absent")
+        events_before = self.live_lines(directory / "ledger.jsonl")
+        usage_path = self.scratch / "usage.json"
+        arguments = ("attach-usage", "--experiment", str(directory), "--attempt", before["attempt_key"],
+                     "--usage", str(usage_path))
+        usage = {"category": "experimental_evaluation", "cost_usd": "0.25", "coverage": "complete",
+                 "tokens": None, "source": "Fixture usage statements", "source_sha256": "d" * 64}
+        for key, value in (("category", "unknown"), ("cost_usd", 0.25), ("coverage", "unknown"),
+                           ("tokens", {"input": True}), ("source", ""), ("source_sha256", "incorrect")):
+            with self.subTest(invalid=key):
+                usage_path.write_text(json.dumps({**usage, key: value}), encoding="utf-8")
+                self.recorded_result(self.recorded_command(*arguments), 2)
+                self.assertEqual(self.experiment_json(attempt, "attempt.json"), before)
+                self.assertEqual(self.live_lines(directory / "ledger.jsonl"), events_before)
+        usage_path.write_bytes(self.cases.canonical_json(usage))
+
+        self.recorded_result(self.recorded_command(*arguments), 0)
+
+        _, after = self.live_attempt(directory)
+        self.assertEqual(after["usage"]["cost_source"], "attached")
+        for key in ("category", "cost_usd", "coverage"):
+            self.assertEqual(after["usage"][key], usage[key])
+        self.assertEqual(after["usage"]["tokens"], before["usage"]["tokens"])
+        self.assertEqual({k: v for k, v in after.items() if k != "usage"}, {k: v for k, v in before.items() if k != "usage"})
+        events = self.live_lines(directory / "ledger.jsonl")
+        self.assertEqual(events[:-1], events_before)
+        self.assertEqual(events[-1]["event"], "usage-attached")
+        self.assertEqual(events[-1]["attempt_key"], before["attempt_key"])
+        self.assertEqual(self.live_calls(), calls_before)
+
+    def test_attach_usage_refuses_a_missing_experiment_without_creating_it(self) -> None:
+        directory = self.scratch / "absent" / "experiment"
+        usage = self.scratch / "usage.json"
+        usage.write_bytes(self.cases.canonical_json({
+            "category": "workload", "cost_usd": "0", "coverage": "incomplete", "tokens": None,
+            "source": "Fixture usage statements", "source_sha256": "d" * 64,
+        }))
+
+        self.recorded_result(self.recorded_command("attach-usage", "--experiment", str(directory),
+                                                   "--attempt", "a-0123456789abcdef", "--usage", str(usage)),
+                             2, "experiment-missing")
+        self.assertFalse(directory.parent.exists())
+
+    def test_unsupported_parallel_values_are_refused_by_every_case_command_before_writes(self) -> None:
+        self.preflight_checkout()
+        private_case = self.scratch / "case-catalog" / "composite"
+        shutil.copytree(CASES / "composite", private_case)
+        case_file = private_case / "case.json"
+        case = self.cases.read_json(case_file)
+        live = self.manifest()
+        task = self.task("composite", "spec-run")
+        task["cases_root"] = str(private_case.parent)
+        live["tasks"] = [task]
+        live = self.preflight_pins(live)
+        recorded = {**live, "variants": [self.variant("A", "recorded")]}
+        metadata = self.recorded_metadata(recorded["variants"][0])
+        reference = self.scratch / "reference"
+        output = self.scratch / "unused-output"
+        workspace = reference / "workspace"
+        (reference / "run-log").mkdir(parents=True)
+        workspace.mkdir()
+
+        for value in (2, 0, "1"):
+            case["workflows"]["spec-run"]["parallel"] = value
+            case_file.write_bytes(self.cases.canonical_json(case))
+            live["tasks"][0]["case_digest"] = self.cases.case_digest(private_case)
+            self.write_preflight_approval(live)
+            commands = {
+                "check": ("check", "--case", str(private_case), "--workflow", "spec-run", "--workspace",
+                          str(workspace), "--out", str(output)),
+                "build-reference": ("build-reference", "--case", str(private_case), "--workflow", "spec-run",
+                                    "--out", str(output)),
+                "validate-manifest": ("validate-manifest", "--manifest", str(self.manifest_path)),
+                "run": ("run", "--manifest", str(self.manifest_path), "--artifact-root", str(self.artifacts)),
+                "import-recorded": (),
+            }
+            for command, arguments in commands.items():
+                with self.subTest(parallel=value, command=command):
+                    if command == "import-recorded":
+                        self.write_preflight_approval(recorded)
+                    before = self.preflight_files()
+                    result = (self.recorded_command(*arguments) if arguments else
+                              self.import_reference(reference, metadata, "sample-composite.A1.r1"))
+                    self.recorded_result(result, 2)
+                    for detail in ("parallel-unsupported", "composite", "spec-run"):
+                        self.assertIn(detail, result.stdout + result.stderr)
+                    self.assertEqual(self.preflight_files(), before)
+                    self.assertFalse(output.exists())
+                    self.assertFalse(self.artifacts.exists())
+                    self.assertEqual(self.live_calls(), [])
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:

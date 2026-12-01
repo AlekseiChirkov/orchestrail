@@ -384,7 +384,7 @@ _VARIANT_FIELDS: dict[str, Schema] = {
 _EXPERIMENT_ID = _Nullable(_matches(r"[a-z0-9][a-z0-9-]{0,63}", "an experiment identifier"))
 _APPROVAL_SCOPE: dict[str, Schema] = {
     "max_attempts": _POSITIVE,
-    "max_cost_usd": _decimal(),
+    "max_cost_usd": _Nullable(_decimal(), False),
 }
 _APPROVAL_FIELDS: dict[str, Schema] = {
     "schema_version": _version,
@@ -865,6 +865,12 @@ def configuration_hash(document: dict[str, JsonValue]) -> str:
     return hashlib.sha256(canonical_json(configuration)).hexdigest()
 
 
+def _recorded_without_execution(document: dict[str, JsonValue]) -> bool:
+    variants = cast(list[dict[str, JsonValue]], document["variants"])
+    availability = {variant["availability"] for variant in variants}
+    return "recorded" in availability and "executable" not in availability
+
+
 def _approval_scope(document: dict[str, JsonValue]) -> dict[str, JsonValue]:
     limits = cast(dict[str, JsonValue], document["limits"])
     return {name: limits[name] for name in _APPROVAL_SCOPE}
@@ -944,6 +950,8 @@ def _confirmed_approval(
     try:
         _nonempty(document["experiment_id"], "$.experiment_id")
         _fields(scope, _APPROVAL_SCOPE, "$.scope", set())
+        if not _recorded_without_execution(document):
+            _decimal()(scope["max_cost_usd"], "$.scope.max_cost_usd")
     except ManifestError as error:
         raise AuthorizationError("approval-refused", f"approval requires a complete experiment ID and scope: {error}") from error
     digest = configuration_hash(document)
@@ -1002,17 +1010,20 @@ def _validate_approval(manifest: Path, document: dict[str, JsonValue]) -> bytes:
     return contents
 
 
-def authorize_run(path: Path | None, *, source: Path = SOURCE) -> RunAuthorization:
-    """Validate the invocation's inputs and require approval before any run work."""
+def authorize_run(path: Path | None, *, source: Path = SOURCE, recorded_import: bool = False) -> RunAuthorization:
+    """Validate experiment inputs and require approval before run or import work."""
     if path is None:
         raise AuthorizationError("manifest-required", "run requires --manifest")
     validation = validate_manifest(path, source=source)
     for entry in OWNER_POLICY_ENTRIES:
         _instruction_line(entry, os.environ)
-    if validation.document["execution_enabled"] is False:
+    missing = set(validation.missing)
+    if recorded_import and _recorded_without_execution(validation.document):
+        missing.difference_update(("$.limits.max_cost_usd", "$.limits.max_cost_usd_per_attempt"))
+    elif validation.document["execution_enabled"] is False:
         raise AuthorizationError("execution-disabled", "execution is disabled in this manifest")
-    if not validation.runnable:
-        raise AuthorizationError("manifest-not-runnable", f"manifest is missing: {', '.join(validation.missing)}")
+    if missing:
+        raise AuthorizationError("manifest-not-runnable", f"manifest is missing: {', '.join(sorted(missing))}")
     return RunAuthorization(validation, _validate_approval(path, validation.document))
 
 

@@ -71,6 +71,17 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--resume", type=Path)
     run.add_argument("--retry-incomplete", action="store_true")
+    recorded = commands.add_parser("import-recorded", help="Capture and evaluate a recorded workspace")
+    recorded.add_argument("--manifest", required=True, type=Path)
+    recorded.add_argument("--unit", required=True)
+    recorded.add_argument("--workspace", required=True, type=Path)
+    recorded.add_argument("--metadata", required=True, type=Path)
+    recorded.add_argument("--run-log", type=Path)
+    recorded.add_argument("--artifact-root", type=Path)
+    usage = commands.add_parser("attach-usage", help="Attach usage evidence to an existing attempt")
+    usage.add_argument("--experiment", required=True, type=Path)
+    usage.add_argument("--attempt", required=True)
+    usage.add_argument("--usage", required=True, type=Path)
     return parser.parse_args(argv)
 
 
@@ -174,6 +185,24 @@ def _run(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
         return PREFLIGHT_FAILED, {"schema_version": 1, "reason": error.reason}
 
 
+def _recorded_operation(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
+    from golden_manifest import authorize_run
+    from golden_runner import ExperimentBusy, PreflightError, RecordedImport, attach_usage, import_recorded
+
+    try:
+        if args.command == "attach-usage":
+            return SUCCESS, attach_usage(args.experiment, args.attempt, args.usage, source=SOURCE)
+        authorization = authorize_run(args.manifest, source=SOURCE, recorded_import=True)
+        request = RecordedImport(args.manifest, args.unit, args.workspace, args.metadata, args.run_log, args.artifact_root)
+        return import_recorded(request, authorization, source=SOURCE)
+    except ExperimentBusy as error:
+        print(error, file=sys.stderr)
+        return EXPERIMENT_BUSY, {"schema_version": 1, "reason": "busy"}
+    except PreflightError as error:
+        print(error, file=sys.stderr)
+        return PREFLIGHT_FAILED, {"schema_version": 1, "reason": error.reason}
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.version_info < (3, 11):
         return _diagnostic(ENVIRONMENT_UNAVAILABLE, "python-unavailable", "Python 3.11 or newer is required")
@@ -197,11 +226,13 @@ def main(argv: list[str] | None = None) -> int:
             code, result = _accept(args)
         elif args.command == "validate-manifest":
             code, result = _validate_manifest(args)
-        elif args.command in ("approve", "run"):
+        elif args.command in ("approve", "run", "import-recorded", "attach-usage"):
             from golden_manifest import AuthorizationError
 
+            handlers = {"approve": _approve, "run": _run, "import-recorded": _recorded_operation,
+                        "attach-usage": _recorded_operation}
             try:
-                code, result = _approve(args) if args.command == "approve" else _run(args)
+                code, result = handlers[args.command](args)
             except AuthorizationError as error:
                 return _diagnostic(NOT_AUTHORIZED, error.reason, str(error))
         else:
@@ -226,6 +257,7 @@ def main(argv: list[str] | None = None) -> int:
         reason = {
             "check": "check-incomplete", "accept-expected": "acceptance-incomplete",
             "build-reference": "reference-incomplete", "approve": "approval-incomplete", "run": "run-incomplete",
+            "import-recorded": "import-incomplete", "attach-usage": "attachment-incomplete",
         }[args.command]
         return _diagnostic(INCOMPLETE, reason, str(error))
 

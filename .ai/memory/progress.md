@@ -327,3 +327,7 @@ Verified approved prompt and environment switches, immutable overlay digests, se
 ## 2026-12-01 — Verified the integrated live runner
 
 All five approved catalog replays and both switched arms passed on disposable recording fixtures. Matching attempts publish a private comparison directory, mismatch preserves its exact diff, and standalone output and reviewed expectations stayed byte-identical. All 210 offline cases and 739 contract checks passed, with two optional contract skips.
+
+## 2026-12-01 — Verified recorded imports and usage evidence
+
+Approved recorded imports share the durable mixed plan, preserve original evidence, and reach the same comparison outcome as the offline check. Mismatched models, incomparable or grafted seed history, and unsupported parallel cases fail before reservation. Usage attachment preserves provenance and its retry recovers an interrupted publication. All 219 offline tests and 739 contract checks passed, with two optional contract skips.
