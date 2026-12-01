@@ -738,6 +738,7 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
   base_branch: feat/golden-attempt-cancellation
   base_commit: d2b891e9e18a20d1bacdf2252e98cb0e1aa96798
   commits: 55ac04bb8a309a6bc19807e084bef31dea1c13cf test(golden-runs): cover experiment resume and orphan recovery, 8f7345376837c7af801becc6d6a41128395af8d2 feat(golden-runs): resume experiments without automatic retries, 313e9ae1bbf47fa0e4ccf39dadbac0d1d935ce99 test(golden-runs): cover resume location bounds and partial capture, c1dd0fc8184acd610d2085151de0f22b9638758d test(golden-runs): preserve private modes in interrupted replay, 45fc8696473d92e3c5b882528608dcfa3531964f fix(golden-runs): preserve resume boundaries and recover partial captures
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/189
 
 [composite] T-06 | Independent evaluation | rollup: not-started | integration-validation: not-started
   children: T-06a, T-06b
