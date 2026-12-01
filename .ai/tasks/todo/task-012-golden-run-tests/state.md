@@ -696,7 +696,7 @@ T-05b | Launch limits and variant halts | atomic-tests: green | atomic-execution
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/187
 
 T-05c | Cancellation and attempt timeout | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Froze five independent process group and timeout behavior failures before implementation.
+  last_action: Froze two independent cancellation and timeout boundary failures before repair.
   target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #187 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 235 methods and SHA-256 58ee292a63a1238b326c3dbfefcf7d113ca34a9c89b93734d62cd18c80873c54.
@@ -704,10 +704,13 @@ T-05c | Cancellation and attempt timeout | atomic-tests: red | atomic-execution:
          tdd: red digest — Cancel a running group on SIGTERM or SIGINT and keep capture → test_live_sigterm_kills_the_ignoring_adapter_group_and_stops_scheduling and test_live_sigint_captures_and_finishes_the_cancelled_attempt; terminate a surviving child when its leader exits → test_live_cancellation_kills_a_child_after_the_adapter_leader_exits; stop a timed-out group and continue → test_live_attempt_timeout_terminates_the_group_and_continues_to_the_next_unit; stop at the scheduling boundary → test_live_signal_between_attempts_stops_before_the_next_reservation.
          All five tests failed for missing cancellation or timeout behavior, including genuine SIGTERM and SIGINT process exits and an incorrect technical-incomplete code instead of the timeout policy result. Four preceding controls passed. The expanded integration fixture cleans up only its owned synthetic processes. The prior 235 methods are unchanged. Frozen 240-method suite SHA-256 5829b4828866b0ecede885efd578b916b1c96238674ed2f5f8dabe246b1a090e.
          The interrupted attempt contributes exit 7. The overall invocation retains the specification's highest-outcome aggregation when an earlier attempt already contributed a higher code.
+         The initial exact product passed all 240 installed tests, 145 system Python tests with 95 skips, plus source guard, Bash syntax and instruction lint. Independent process probes found two important gaps: naturally reaping the adapter leader could lose control of live same-group descendants during capture, and a late natural exit could bypass the expired wall check. Independent probe receipt SHA-256 cc0b5661945222949856a8facd9023b0ced55a3a239194bdabcc7375c5dedc7a. A separate highest-code control proved exit 8 for an earlier incomplete attempt followed by cancellation and no third unit.
+         tdd: red digest — Terminate the owned group when a signal arrives at capture after natural leader exit → test_live_cancellation_at_capture_terminates_a_child_after_its_leader_exits_naturally. The initial candidate wrote cancelled and finished but the child was still live without a TERM capture marker.
+         tdd: red digest — Honor the expired deadline even when the process has exited before delayed observation → test_live_attempt_observed_exited_after_the_wall_limit_is_timed_out. The initial candidate returned technical-incomplete exit 8 rather than timeout exit 6 after the independent timing and ownership controls passed. The 240 earlier methods remain unchanged. Frozen 242-method suite SHA-256 e7550265a7ef153a0e780fb92c808f41dcfeac054766b4cd288c9761124a690f.
   branch: feat/golden-attempt-cancellation
   base_branch: feat/golden-launch-limits
   base_commit: bc528057eefecc20a77d070fff7518d049274728
-  commits: 491b0b6b0b0b116f861116b9693c445598749b78 test(golden-runs): cover process group cancellation and timeouts
+  commits: 491b0b6b0b0b116f861116b9693c445598749b78 test(golden-runs): cover process group cancellation and timeouts, bacc9fcd8fd254e9437feebbc95254d6b2a50880 feat(golden-runs): cancel adapter groups and enforce attempt timeouts, a072708a9c7810c522e3700f4b4ce4481c325394 test(golden-runs): cover capture cancellation and delayed deadline observation
 
 T-05d | Resume without automatic restart | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Resume without automatic restart
