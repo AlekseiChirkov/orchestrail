@@ -792,16 +792,19 @@ T-06b | Blinded evaluation queue | atomic-tests: green | atomic-execution: compl
   commits: c70fd4fcd9b1f92363d88eadfe9620dbaf93823e docs(golden-runs): record the starting point for the blinded queue, 27a7c77cd7a70661a417dbad131d13db39cfbc9a test(golden-runs): cover blinded review queue publication, f07a156732f3c09879e92e39f158bcddcd11b3c4 docs(golden-runs): record failing blinded queue coverage, 63f98e3a5529ab7c92e4c52a056101d329927cba feat(golden-runs): publish blinded evaluation queue entries, a858b75966d22b880d2ffb880e9837a4d6181f8a test(golden-runs): cover model table boundaries and workspace aliases, 5ff40e908f7318cfb5ec0c621ee3c8921990b65e docs(golden-runs): record blinded workspace review findings, 2e2c29c2e0df2459719f7ede9ee43a3ca87b3c33 fix(golden-runs): redact valid model tables and workspace aliases, 6f4033a5a04d3de79eb4970756cd61f4bcec0fc2 docs(golden-runs): record blinded queue verification, 1807297422e810974d7489dc1018e0bc93620b2c docs(golden-runs): record independent queue review, 4c31e8c595c010b031dee9b885fc35ced3370d84 docs(golden-runs): close independent evaluation verification, 693fa1504ebfcd9c06add87ba5bd5a6cb5815eb7 chore(golden-runs): reconcile the current base, 201e12d83753c3d0a41fe6829380d2696aec9993 docs(golden-runs): record reconciled delivery evidence
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/191
 
-[composite] T-07 | Reports and promotion | rollup: not-started | integration-validation: not-started
+[composite] T-07 | Reports and promotion | rollup: in-progress | integration-validation: not-started
   children: T-07a, T-07b, T-07c
   blocker: none
   notes: Type 2 — 3 independently testable components with 3 criteria clusters (plan.md → ## Decomposition Decisions)
 
 T-07a | Report metrics and cost per accepted result | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Report metrics and cost
+  last_action: Started test-first verification of observed experiment metrics on the reviewed blinded queue.
   target_files: scripts/golden_report.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #191 is the reviewed predecessor. Independent evaluation and current-main alignment passed. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming 273-method suite SHA-256 is be4631e62baf57e301f12204e170f5ad564f6b9ebd80a09dbe608d1277eae546.
+  branch: feat/golden-experiment-report
+  base_branch: feat/golden-blinded-review-queue
+  base_commit: b71c930313a93069ce021196bae94f1c218008bb
 
 T-07b | Holdout, contamination, privacy and retention | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Seal holdout, protect report content
