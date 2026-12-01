@@ -647,14 +647,19 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-05a | Recorded imports and usage attachment | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Started test-first integration for recorded imports and usage attachment.
-  target_files: scripts/golden_runner.py, scripts/golden_capture.py, scripts/golden-eval.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-05a | Recorded imports and usage attachment | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Frozen the recorded import and usage integration failures in a test-only commit.
+  target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #185 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 210 methods and SHA-256 9b535a68cd6da77a2e2b9b1034c3ef9cc388d3ff964d4ec56e7650e0d32bbf19.
+         tdd: integration and contract — temporary approved experiment, real offline reference, and recording fixture.
+         tdd: red digest — Compare a recorded import with offline check and share a mixed plan → test_recorded_import_matches_check_and_initial_run_uses_the_same_mixed_plan; accept recorded-only disabled execution and null costs → test_recorded_only_import_accepts_terminal_approval_with_disabled_execution_and_null_cost_limits; count imported attempts and do not apply a spend limit → test_recorded_import_counts_reservations_without_applying_spend_limits.
+         tdd: red digest — Refuse invalid approval, source and roles → test_recorded_import_refuses_unapproved_mixed_and_invalid_role_models; compare the committed seed outside its context → test_recorded_seed_comparison_reads_the_root_commit_outside_internal_context; validate and attach usage → test_attach_usage_updates_a_record_and_preserves_it_when_usage_is_invalid; require an existing experiment → test_attach_usage_refuses_a_missing_experiment_without_creating_it; refuse unsupported parallel cases in all five commands → test_unsupported_parallel_values_are_refused_by_every_case_command_before_writes.
+         The eight new methods failed on missing commands or the terminal approval scope rejecting the null recorded-only cost limit. Host mode ran four applicable methods, skipped four, and emitted the expected provisioning diagnostic. Eight existing controls passed. The 210 preceding methods are byte-identical. Frozen 218-method suite SHA-256 ddf27c1f0942895f61766790b9cc0d90e9ff33df85c71a575271c9e09ca97950.
   branch: feat/golden-recorded-import
   base_branch: fix/golden-attempt-comparison-layout
   base_commit: 9815d9287717dfe14a445f13d8a2aad24adf1434
+  commits: 9ae0a71db29dcde6be03fb06f4ea3ef9c2e62c71 test(golden-runs): cover recorded imports and usage evidence
 
 T-05b | Launch limits and variant halts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Enforce launch limits and halts
