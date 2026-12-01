@@ -144,7 +144,9 @@ Before invoking the adapter, the runner probes protected reads and verified conn
 
 Variant switches are validated before execution and applied to the approved prompt and child environment. The runner verifies and snapshots overlay contents before launch, keeps the seed digest from before the overlay, and compares final paths against the seed and approved overlay baseline. Protected paths and inode aliases cannot enter an overlay.
 
-A matching live comparison publishes an empty private comparison directory. A mismatched or missing expectation writes its unified diff to that directory. The standalone offline check preserves its existing output layout.
+A matching experiment attempt publishes an empty private comparison directory. A mismatched or missing expectation writes its unified diff to that directory. The standalone offline check preserves its existing output layout.
+
+Recorded imports use the shared approved plan and lock and count each reservation. They capture the supplied workspace and run log without changing either input or invoking the adapter. The capture verifies the committed seed outside the task context and rejects grafted history. The attempt records the supplied roles and timing in its captured metadata and labels seed context as unverified. Usage attachment journals its evidence before replacing the attempt record. A repeated request can recover an interrupted update without duplicating the latest receipt.
 
 ### Executable acceptance checks
 

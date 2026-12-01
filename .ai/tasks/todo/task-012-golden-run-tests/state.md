@@ -647,8 +647,8 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-execution: complete | atomic-validation: in-progress
-  last_action: Recorded imports, usage receipts and committed-seed verification passed exact execution checks. Independent validation is open.
+T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent validation passed for recorded imports, committed seed provenance, and usage attachment.
   target_files: scripts/golden-eval.py, scripts/golden_capture.py, scripts/golden_manifest.py, scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: Draft #185 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 210 methods and SHA-256 9b535a68cd6da77a2e2b9b1034c3ef9cc388d3ff964d4ec56e7650e0d32bbf19.
@@ -662,6 +662,7 @@ T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-exe
          Recorded imports verify approval and committed seed files, preserve input evidence and the disk plan, reserve under the shared lock, and capture without launching an adapter. Recorded-only terminal approval binds an explicit null scope cost where the Recorded imports contract permits null limits. Reconcile the DM-7 description during spec synchronization. Attachment receipts preserve source, category, coverage and the evidence hash. An interrupted record publication can be replayed without duplicating the latest receipt.
          The capture gate also rejects legacy Git graft metadata. All 219 tests passed with installed pytest on 9e514994df583d4639b71691f0b43ebb5feed6d1. System Python passed 142 applicable tests with 77 skips and expected exit 3, with one provisioning message. The full validator passed 739 checks with two optional skips. Source guard, 42 companion checks, inventory oracle, Bash syntax and instruction lint passed. ShellCheck was unavailable.
          Exact before and after seal of 27 sources, tests and reviewed expectation paths SHA-256 4555419d6d4dfe25573b7e86ba7200ce719186e6760c18a34e51d7b0906f1e36. Official contract output SHA-256 2c94693dde7fd6004c9e32699e7e1b384e359c44c36676ba50464cf5f821497c.
+         Independent exact replay passed genuine-seed and graft refusals, read-only workspace capture, and interruption-safe attachment retry. Prepared evidence SHA-256 d1f13c2ecb113933fd381e8045750a5118245d27038095ef8d60d2672201c00e. All six acceptance criteria passed. The batch step deferred only the DM-7 clarification to specification synchronization.
   branch: feat/golden-recorded-import
   base_branch: fix/golden-attempt-comparison-layout
   base_commit: 9815d9287717dfe14a445f13d8a2aad24adf1434
