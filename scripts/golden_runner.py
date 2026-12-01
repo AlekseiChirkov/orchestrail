@@ -15,22 +15,26 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, cast
 from uuid import uuid4
 
-from golden_capture import SourceError, WorkspaceEvaluation, evaluate_workspace, initial_steps
+from golden_capture import (
+    SourceError, WorkspaceEvaluation, evaluate_workspace, evaluator_git_paths, initial_steps, verify_recorded_seed,
+)
 from golden_cases import (
-    _LOG_ENV_NAMES, _claim_builder_directory, _file_mode, _git_environment,
+    CASE_CATALOG_PATH, _LOG_ENV_NAMES, _claim_builder_directory, _file_mode, _git_environment,
     CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
     canonical_json, copy_helper_home, create_seed_workspace, load_case, loads_json, seed_digest, tree_digest,
 )
 from golden_manifest import (
-    _open_file, _resolved_instruction, ADAPTER_CATALOG_PATH, DECIMAL_PATTERN, OVERLAY_PROTECTED_SOURCE, SOURCE, XDG_PREFIX,
+    _Nullable, _choice, _decimal, _fields, _integer, _matches, _nonempty, _open_file, _read_object,
+    _resolved_instruction, _timestamp, ADAPTER_CATALOG_PATH, DECIMAL_PATTERN, DIGEST_PATTERN, EFFORT_VALUES,
+    OVERLAY_PROTECTED_SOURCE, ROLE_NAMES, SOURCE, XDG_PREFIX,
     AuthorizationError, ManifestError, ManifestValidation,
-    RunAuthorization, claude_declaration, configuration_hash, configured_artifact_root,
+    RunAuthorization, Schema, claude_declaration, configuration_hash, configured_artifact_root,
     current_case_digests, instructions_digest, source_revision, switch_overlay_files,
 )
 from golden_normalize import AttemptCandidate
@@ -43,6 +47,8 @@ LEDGER_EVENTS = frozenset({
 })
 LEDGER_FIELDS = {"seq", "ts", "event", "unit_id", "attempt_key", "details"}
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
+_TOKEN_COUNTS = ("input", "cached_input", "cache_write", "output")
+_USAGE_ATTACHMENT_FIELDS = {"category", "source", "source_sha256"}
 
 
 class PreflightError(Exception):
@@ -283,6 +289,15 @@ def _experiment_inputs(authorization: RunAuthorization) -> dict[str, bytes]:
     return {"manifest.json": authorization.manifest.original_bytes, "approval.json": authorization.approval_bytes}
 
 
+def _verify_experiment_digests(
+    record: dict[str, JsonValue], copies: dict[str, bytes], config: str,
+) -> None:
+    if (record.get("manifest_sha256") != hashlib.sha256(copies["manifest.json"]).hexdigest()
+            or record.get("approval_sha256") != hashlib.sha256(copies["approval.json"]).hexdigest()
+            or record.get("config_sha256") != config):
+        raise CaseInputError("invalid-experiment", "stored experiment input digests do not match its input copies")
+
+
 def _read_experiment_object(contents: bytes, name: str) -> dict[str, JsonValue]:
     try:
         record = loads_json(contents.decode("utf-8"))
@@ -307,20 +322,12 @@ def _experiment_is_initialized(directory: int, authorization: RunAuthorization) 
     if any(contents is None for contents in stored.values()):
         raise OSError("an initialized experiment directory is missing a stored input")
     record = _read_experiment_object(metadata, "experiment.json")
-    config = configuration_hash(authorization.manifest.document)
-    if (
-        record.get("manifest_sha256") != hashlib.sha256(inputs["manifest.json"]).hexdigest()
-        or record.get("approval_sha256") != hashlib.sha256(inputs["approval.json"]).hexdigest()
-        or record.get("config_sha256") != config
-    ):
-        raise CaseInputError("invalid-experiment", "stored experiment input digests do not match its input copies")
+    _verify_experiment_digests(record, inputs, configuration_hash(authorization.manifest.document))
     for name in ("plan.json", "blinding.json"):
         contents = _experiment_file(directory, name)
         if contents is None:
             raise OSError(f"an initialized experiment directory is missing {name}")
         _read_experiment_object(contents, name)
-    if any(record["event"] == "launched" for record in read_ledger(directory)):
-        raise CaseInputError("experiment-exists", "experiment-exists: the experiment has already launched an attempt")
     return True
 
 
@@ -613,6 +620,10 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _attempt_key(config: str, unit_id: str, attempt_no: int) -> str:
+    return "a-" + _sha256(f"{config}:{unit_id}:{attempt_no}")[:16]
+
+
 def _plan(
     validation: ManifestValidation, tasks: list[dict[str, JsonValue]], variants: list[dict[str, JsonValue]],
 ) -> dict[str, JsonValue]:
@@ -644,7 +655,7 @@ def _plan(
                     "case": task["case"], "workflow": workflow, "split": task["split"],
                     "case_digest": task["case_digest"], "source_revision": sources["source_revision"],
                     "source": "live" if executable else "recorded", "argv": argv,
-                    "attempt_no": 1, "attempt_key": "a-" + _sha256(f"{digest}:{unit_id}:1")[:16],
+                    "attempt_no": 1, "attempt_key": _attempt_key(digest, unit_id, 1),
                 })
     if order["method"] == "seeded-hash":
         seed = order["seed"]
@@ -813,6 +824,8 @@ def prepare_run(
     context = open_experiment(experiment, create=True, source=source) if write_experiment else nullcontext(None)
     with context as directory, ExitStack() as workspaces:
         initialized = directory is not None and _experiment_is_initialized(directory, authorization)
+        if directory is not None and initialized and any(event["event"] == "launched" for event in read_ledger(directory)):
+            raise CaseInputError("experiment-exists", "experiment-exists: the experiment has already launched an attempt")
         plan = _plan(validation, tasks, variants)
         selected = _select_units(plan, case=case, workflow=workflow)
         if directory is not None and not initialized:
@@ -1067,7 +1080,7 @@ def _adapter_process(
         else:
             with process:
                 try:
-                    _attempt_event(run, unit, "launched", {"source": "live"})
+                    _attempt_event(cast(int, run.directory), unit, "launched", {"source": "live"})
                 except (OSError, ValueError):
                     try:
                         os.killpg(process.pid, signal.SIGKILL)
@@ -1112,32 +1125,37 @@ def _adapter_result(
                          cast(int | None, calls) if calls_valid else None, problem), encoded
 
 
-def _attempt_event(run: PreparedRun, unit: dict[str, JsonValue], event: str, details: dict[str, JsonValue]) -> None:
-    assert run.directory is not None
-    append_ledger(run.directory, event=event, unit_id=cast(str, unit["unit_id"]),
+def _attempt_event(directory: int, unit: dict[str, JsonValue], event: str, details: dict[str, JsonValue]) -> None:
+    append_ledger(directory, event=event, unit_id=cast(str, unit["unit_id"]),
                   attempt_key=None if event == "refused" else cast(str, unit["attempt_key"]), details=details)
+
+
+def _attempt_record(
+    document: dict[str, JsonValue], unit: dict[str, JsonValue], config: str,
+) -> dict[str, JsonValue]:
+    identifiers = ("attempt_key", "unit_id", "task_id", "case", "workflow", "variant_id", "repetition", "attempt_no", "split")
+    variant = next(item for item in cast(list[dict[str, JsonValue]], document["variants"])
+                   if item["variant_id"] == unit["variant_id"])
+    requested = cast(dict[str, JsonValue], variant["roles"])["orchestrator"]
+    label = _sha256(f"{config}:{unit['variant_id']}")[:8]
+    return {
+        **{key: unit[key] for key in identifiers},
+        "experiment_id": document["experiment_id"], "blinded_label": f"V-{label}", "seed_context": "unverified",
+        "requested": requested, "steps": initial_steps(),
+        "assertions": {}, "hidden": {}, "workflow_claimed_success": None, "missed_defects": [],
+        "golden": {"status": "not-run", "expected_sha256": None, "projection_sha256": None},
+    }
 
 
 def _new_attempt_record(
     run: PreparedRun, unit: dict[str, JsonValue], started_at: datetime, isolation: dict[str, JsonValue],
 ) -> dict[str, JsonValue]:
-    identifiers = ("attempt_key", "unit_id", "task_id", "case", "workflow", "variant_id", "repetition", "attempt_no", "split")
-    variant = next(item for item in cast(list[dict[str, JsonValue]], run.validation.document["variants"])
-                   if item["variant_id"] == unit["variant_id"])
-    requested = cast(dict[str, JsonValue], variant["roles"])["orchestrator"]
-    label = _sha256(f"{run.plan['config_sha256']}:{unit['variant_id']}")[:8]
     return {
-        **{key: unit[key] for key in identifiers},
-        "experiment_id": run.validation.document["experiment_id"],
-        "blinded_label": f"V-{label}", "execution_source": "live", "seed_context": "unverified",
-        "requested": requested, "actual": {"model": None}, "adapter": {
-            "name": run.declaration["adapter"], "cli_version": run.preflight["adapter_version"],
-            "declaration_sha256": run.declaration_digest,
-        },
-        "isolation": isolation,
-        "started_at": _utc_timestamp(started_at), "steps": initial_steps(),
-        "assertions": {}, "hidden": {}, "workflow_claimed_success": None, "missed_defects": [],
-        "golden": {"status": "not-run", "expected_sha256": None, "projection_sha256": None},
+        **_attempt_record(run.validation.document, unit, cast(str, run.plan["config_sha256"])),
+        "execution_source": "live", "actual": {"model": None},
+        "adapter": {"name": run.declaration["adapter"], "cli_version": run.preflight["adapter_version"],
+                    "declaration_sha256": run.declaration_digest},
+        "isolation": isolation, "started_at": _utc_timestamp(started_at),
     }
 
 
@@ -1145,7 +1163,7 @@ def _attempt_usage(result: AdapterResult) -> dict[str, JsonValue]:
     return {
         "cost_usd": result.cost, "cost_source": "absent" if result.cost is None else "adapter-reported",
         "coverage": "unknown" if result.cost is None and result.calls is None else "incomplete",
-        "calls": result.calls, "tokens": dict.fromkeys(("input", "cached_input", "cache_write", "output")),
+        "calls": result.calls, "tokens": dict.fromkeys(_TOKEN_COUNTS),
     }
 
 
@@ -1155,6 +1173,10 @@ def _attempt_outcome(record: dict[str, JsonValue], result: AdapterResult) -> tup
         return "stopped-by-policy", "model-mismatch"
     if result.problem is not None:
         return "technically-incomplete", result.problem
+    return _evaluated_outcome(record)
+
+
+def _evaluated_outcome(record: dict[str, JsonValue]) -> tuple[str, JsonValue]:
     outcome = cast(str, record["outcome"])
     if outcome == "technically-incomplete":
         for step in cast(dict[str, dict[str, JsonValue]], record["steps"]).values():
@@ -1163,10 +1185,11 @@ def _attempt_outcome(record: dict[str, JsonValue], result: AdapterResult) -> tup
     return outcome, None
 
 
-def write_attempt_record(attempt: Path, record: dict[str, JsonValue]) -> None:
-    """Validate usage fields and durably publish one complete attempt record."""
-    usage = record.get("usage")
-    if not isinstance(usage, dict) or usage.keys() != {"cost_usd", "cost_source", "coverage", "calls", "tokens"}:
+def _validate_attempt_usage(usage: JsonValue) -> None:
+    fields = {"cost_usd", "cost_source", "coverage", "calls", "tokens"}
+    if isinstance(usage, dict) and usage.get("cost_source") == "attached" and usage.keys() & _USAGE_ATTACHMENT_FIELDS:
+        fields |= _USAGE_ATTACHMENT_FIELDS
+    if not isinstance(usage, dict) or usage.keys() != fields:
         raise ValueError("attempt usage must record cost_usd, cost_source, coverage, calls, and tokens")
     cost, cost_source = usage["cost_usd"], usage["cost_source"]
     if cost_source == "absent" and cost is not None:
@@ -1178,10 +1201,15 @@ def write_attempt_record(attempt: Path, record: dict[str, JsonValue]) -> None:
     if usage.get("coverage") not in ("unknown", "incomplete", "complete"):
         raise ValueError("invalid attempt usage coverage")
     tokens = usage.get("tokens")
-    if not isinstance(tokens, dict) or tokens.keys() != {"input", "cached_input", "cache_write", "output"}:
+    if not isinstance(tokens, dict) or tokens.keys() != set(_TOKEN_COUNTS):
         raise ValueError("attempt usage must record all token counts")
     if any(value is not None and (type(value) is not int or value < 0) for value in (usage.get("calls"), *tokens.values())):
         raise ValueError("attempt usage counts must be nonnegative integers or null")
+
+
+def write_attempt_record(attempt: Path, record: dict[str, JsonValue]) -> None:
+    """Validate usage fields and durably publish one complete attempt record."""
+    _validate_attempt_usage(record.get("usage"))
     directory = os.open(attempt, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         _publish_experiment_file(directory, "attempt.json", canonical_json(record))
@@ -1204,6 +1232,10 @@ def _capture_attempt(
         hidden_temporary_parent=Path(cast(str, run.preflight["workspace_parent"])) if run.command_prefix else None,
         overlay={file.relative: file.content_hash for file in overlay},
     ))
+    _apply_workspace_evaluation(record, evaluated)
+
+
+def _apply_workspace_evaluation(record: dict[str, JsonValue], evaluated: dict[str, JsonValue]) -> None:
     for name in ("steps", "golden", "assertions", "hidden", "workflow_claimed_success", "missed_defects", "outcome"):
         if name in evaluated:
             record[name] = evaluated[name]
@@ -1236,17 +1268,13 @@ def _finish_attempt(output: Path, record: dict[str, JsonValue], result: AdapterR
         raise OSError(f"invalid attempt record: {error}") from error
 
 
-def _new_attempt_output(run: PreparedRun, key: str) -> Path:
-    assert run.directory is not None
-    if not os.path.samestat(os.fstat(run.directory), run.experiment.lstat()):
+def _new_attempt_output(directory: int, experiment: Path, key: str) -> Path:
+    if not os.path.samestat(os.fstat(directory), experiment.lstat()):
         raise OSError("the locked experiment directory was replaced")
-    attempts = run.experiment / "attempts"
+    attempts = experiment / "attempts"
     _private_directory(attempts, exist_ok=True)
     output = attempts / key
     _private_directory(output)
-    capture = output / "capture"
-    _private_directory(capture)
-    _private_directory(capture / "adapter")
     return output
 
 
@@ -1258,13 +1286,17 @@ class FinishedAttempt:
 
 
 def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bool) -> FinishedAttempt:
-    _attempt_event(run, unit, "reserved", {"source": "live"})
+    assert run.directory is not None
+    _attempt_event(run.directory, unit, "reserved", {"source": "live"})
     started = time.monotonic()
     key = cast(str, unit["attempt_key"])
     prepared = run.isolation[key]
     switches = run.switches[cast(str, unit["variant_id"])]
     record = _new_attempt_record(run, unit, datetime.now(timezone.utc), prepared.record)
-    output = _new_attempt_output(run, key)
+    output = _new_attempt_output(run.directory, run.experiment, key)
+    capture = output / "capture"
+    _private_directory(capture)
+    _private_directory(capture / "adapter")
     with prepared.resources as cleanup:
         try:
             locations = prepared.locations or _allocate_attempt_locations(
@@ -1287,7 +1319,7 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
             result = _adapter_process(run, unit, attempt, output / "capture" / "adapter", switches.environment)
             _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
         _finish_attempt(output, record, result, started)
-        _attempt_event(run, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
+        _attempt_event(run.directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
     return FinishedAttempt(_attempt_code(record), result.exit_code is not None, record["outcome_reason"])
 
 
@@ -1301,7 +1333,7 @@ def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
         if unit["source"] != "live" or unit["attempt_key"] in reservations:
             continue
         if unit["variant_id"] in halted:
-            _attempt_event(run, unit, "refused", {"outcome": "stopped-by-policy", "reason": "model-mismatch"})
+            _attempt_event(run.directory, unit, "refused", {"outcome": "stopped-by-policy", "reason": "model-mismatch"})
             continue
         finished = _execute_attempt(run, unit, update=update)
         if finished.reason == "model-mismatch":
@@ -1309,3 +1341,272 @@ def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
         highest = max(highest, finished.code)
         launched |= finished.launched
     return highest, launched
+
+
+@dataclass(frozen=True)
+class RecordedImport:
+    manifest: Path
+    unit_id: str
+    workspace: Path
+    metadata: Path
+    run_log: Path | None
+    artifact_root: Path | None
+
+
+def _recorded_models(value: JsonValue, path: str) -> None:
+    if not isinstance(value, dict) or value.keys() != set(ROLE_NAMES):
+        raise ManifestError(path, "expected one exact model ID per role", reason="model-mismatch")
+    for role, model in value.items():
+        if not isinstance(model, str) or not model.strip():
+            raise ManifestError(f"{path}.{role}", "expected a non-empty model ID", reason="model-mismatch")
+
+
+_TOKENS = _Nullable(dict.fromkeys(_TOKEN_COUNTS, _Nullable(_integer(0), False)), False)
+_RECORDED_METADATA: dict[str, Schema] = {
+    "models_by_role": _recorded_models,
+    "effort_by_role": dict.fromkeys(ROLE_NAMES, _choice(*EFFORT_VALUES, "session-default")),
+    "harness": _nonempty,
+    "cost_usd": _Nullable(_decimal(), False),
+    "calls": _Nullable(_integer(0), False),
+    "tokens": _TOKENS,
+    "started_at": _timestamp,
+    "ended_at": _timestamp,
+}
+_ATTACHED_USAGE: dict[str, Schema] = {
+    "category": _choice("workload", "experimental_evaluation"),
+    "cost_usd": _decimal(),
+    "coverage": _choice("complete", "incomplete"),
+    "tokens": _TOKENS,
+    "source": _nonempty,
+    "source_sha256": _matches(DIGEST_PATTERN, "a lowercase hexadecimal SHA-256 digest"),
+}
+
+
+def _read_evidence_document(path: Path, schema: dict[str, Schema], reason: str) -> dict[str, JsonValue]:
+    try:
+        document = _read_object(path)
+        _fields(document, schema, "$", set())
+    except FileNotFoundError as error:
+        raise CaseInputError(reason, f"input document does not exist: {path}") from error
+    except ManifestError as error:
+        raise CaseInputError("model-mismatch" if error.reason == "model-mismatch" else reason, str(error)) from error
+    return document
+
+
+def _recorded_plan(
+    validation: ManifestValidation, unit_id: str,
+) -> tuple[dict[str, JsonValue], dict[str, JsonValue], dict[str, JsonValue]]:
+    document = validation.document
+    tasks = cast(list[dict[str, JsonValue]], document["tasks"])
+    variants = [variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
+                if variant["availability"] in ("executable", "recorded")]
+    plan = _plan(validation, tasks, variants)
+    units = cast(list[dict[str, JsonValue]], plan["units"])
+    unit = next((entry for entry in units if entry["unit_id"] == unit_id), None)
+    if unit is None or unit["source"] != "recorded":
+        raise CaseInputError("non-recorded-unit", f"unit {unit_id!r} must belong to a recorded variant")
+    variant = next(variant for variant in variants if variant["variant_id"] == unit["variant_id"])
+    return plan, unit, variant
+
+
+def _check_recorded_models(
+    metadata: dict[str, JsonValue], variant: dict[str, JsonValue], declaration: dict[str, JsonValue],
+) -> None:
+    aliases = cast(list[str], declaration["alias_names"])
+    roles = cast(dict[str, dict[str, JsonValue]], variant["roles"])
+    models = cast(dict[str, str], metadata["models_by_role"])
+    for role, model in models.items():
+        if model.strip() in aliases or model != roles[role]["model"]:
+            raise CaseInputError("model-mismatch", f"models_by_role.{role} must match the variant's exact model ID")
+
+
+def _recorded_location(experiment: Path, evaluation: WorkspaceEvaluation, case_roots: Iterable[Path]) -> Path:
+    source = evaluation.source
+    destination = _experiment_destination(experiment, source)
+    evidence = [evaluation.workspace] + ([] if evaluation.run_log is None else [evaluation.run_log])
+    protected = [*evidence, *case_roots, source / CASE_CATALOG_PATH, *evaluator_git_paths(source)]
+    try:
+        for path in protected:
+            root = path.resolve()
+            if destination.is_relative_to(root) or root.is_relative_to(destination):
+                raise WorkspaceLocationError(f"experiment output {destination} overlaps an input directory: {root}")
+    except RuntimeError as error:
+        raise WorkspaceLocationError(f"cannot resolve input paths for {destination}: {error}") from error
+    return destination
+
+
+def _next_recorded_attempt(
+    directory: int, unit: dict[str, JsonValue], document: dict[str, JsonValue],
+) -> tuple[dict[str, JsonValue] | None, str | None]:
+    reservations = [entry for entry in read_ledger(directory) if entry["event"] == "reserved"]
+    limits = cast(dict[str, int], document["limits"])
+    unit_id = cast(str, unit["unit_id"])
+    count = sum(entry["unit_id"] == unit_id for entry in reservations)
+    if len(reservations) >= limits["max_attempts"]:
+        return None, "attempt-limit"
+    if count >= limits["max_attempts_per_unit"]:
+        return None, "unit-attempt-limit"
+    attempt_no = count + 1
+    return {**unit, "attempt_no": attempt_no,
+            "attempt_key": _attempt_key(configuration_hash(document), unit_id, attempt_no)}, None
+
+
+def _recorded_attempt_record(
+    document: dict[str, JsonValue], unit: dict[str, JsonValue], metadata: dict[str, JsonValue],
+) -> dict[str, JsonValue]:
+    start = datetime.fromisoformat(cast(str, metadata["started_at"]))
+    end = datetime.fromisoformat(cast(str, metadata["ended_at"]))
+    if end < start:
+        raise CaseInputError("invalid-recorded-metadata", "$.ended_at cannot be earlier than $.started_at")
+    models = cast(dict[str, JsonValue], metadata["models_by_role"])
+    tokens = metadata["tokens"] if metadata["tokens"] is not None else dict.fromkeys(_TOKEN_COUNTS)
+    usage = _attempt_usage(AdapterResult(None, None, cast(str | None, metadata["cost_usd"]),
+                                         cast(int | None, metadata["calls"]), None))
+    usage["tokens"] = tokens
+    if any(value is not None for value in cast(dict[str, JsonValue], tokens).values()):
+        usage["coverage"] = "incomplete"
+    return {
+        **_attempt_record(document, unit, configuration_hash(document)),
+        "execution_source": "recorded", "actual": {"model": models["orchestrator"]},
+        "adapter": {"name": metadata["harness"], "cli_version": None, "declaration_sha256": None},
+        "isolation": {"hidden_material": "weakened", "network": "weakened", "reason": "recorded-isolation-unverified"},
+        "started_at": metadata["started_at"], "ended_at": metadata["ended_at"],
+        "elapsed_ms": (end - start) // timedelta(milliseconds=1), "exit_code": None, "usage": usage,
+    }
+
+
+def import_recorded(
+    request: RecordedImport, authorization: RunAuthorization, *, source: Path = SOURCE,
+) -> tuple[int, dict[str, JsonValue]]:
+    """Capture independently produced evidence in the locked experiment plan."""
+    validation = authorization.manifest
+    document = validation.document
+    plan, unit, variant = _recorded_plan(validation, request.unit_id)
+    metadata = _read_evidence_document(request.metadata, _RECORDED_METADATA, "invalid-recorded-metadata")
+    _check_recorded_models(metadata, variant, claude_declaration(validation, source))
+    record = _recorded_attempt_record(document, unit, metadata)
+    artifacts = request.artifact_root
+    if artifacts is None:
+        artifacts = configured_artifact_root(document, request.manifest.absolute().parent, source)
+    case_root = validation.case_roots[cast(str, unit["task_id"])]
+    evaluation = WorkspaceEvaluation(source, case_root, cast(str, unit["workflow"]), request.workspace,
+                                     request.run_log, out=None, recorded=True)
+    experiment = artifacts / cast(str, document["experiment_id"])
+    destination = _recorded_location(experiment, evaluation, validation.case_roots.values())
+    try:
+        verify_recorded_seed(request.workspace, case_root)
+    except SourceError as error:
+        raise CaseInputError("incomparable", str(error)) from error
+    prepared = _prepare_switches(request.manifest, validation, [variant], artifacts)
+    overlay = prepared[cast(str, unit["variant_id"])].overlay
+    with open_experiment(experiment, create=True, source=source) as directory:
+        if not _experiment_is_initialized(directory, authorization):
+            _initialize_experiment(directory, authorization, plan)
+        elif _read_experiment_object(_required_experiment_file(directory, "plan.json"), "plan.json") != plan:
+            raise CaseInputError("invalid-experiment", "the stored plan does not match the approved configuration")
+        attempt, refusal = _next_recorded_attempt(directory, unit, document)
+        if attempt is None:
+            return 6, {"schema_version": 1, "unit_id": request.unit_id, "reason": refusal}
+        key = cast(str, attempt["attempt_key"])
+        record.update(attempt_key=key, attempt_no=attempt["attempt_no"])
+        _attempt_event(directory, attempt, "reserved", {"source": "recorded"})
+        output = _new_attempt_output(directory, destination, key)
+        candidate = AttemptCandidate(artifacts, f"attempt:{record['experiment_id']}/{key}", cast(str, unit["source_revision"]))
+        return _evaluate_recorded_attempt(directory, attempt, record, metadata, replace(
+            evaluation, out=output, attempt_candidate=candidate,
+            overlay={file.relative: file.content_hash for file in overlay},
+        ))
+
+
+def _evaluate_recorded_attempt(
+    directory: int, unit: dict[str, JsonValue], record: dict[str, JsonValue],
+    metadata: dict[str, JsonValue], evaluation: WorkspaceEvaluation,
+) -> tuple[int, dict[str, JsonValue]]:
+    output = evaluation.out
+    assert output is not None
+    code, evaluated = evaluate_workspace(evaluation)
+    _apply_workspace_evaluation(record, evaluated)
+    _, record["outcome_reason"] = _evaluated_outcome(record)
+    capture = output / "capture"
+    if capture.is_dir():
+        fd = os.open(capture, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            _publish_experiment_file(fd, "recorded-metadata.json", canonical_json(metadata))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    write_attempt_record(output, record)
+    _attempt_event(directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
+    return code, {"schema_version": 1, "experiment_id": record["experiment_id"], "attempt_key": record["attempt_key"],
+                  "unit_id": record["unit_id"], "outcome": record["outcome"], "out": str(output)}
+
+
+def _required_experiment_file(directory: int, name: str) -> bytes:
+    contents = _experiment_file(directory, name)
+    if contents is None:
+        raise CaseInputError("invalid-experiment", f"experiment is missing {name}")
+    return contents
+
+
+def _stored_experiment_manifest(directory: int) -> dict[str, JsonValue]:
+    manifest = _required_experiment_file(directory, "manifest.json")
+    approval = _required_experiment_file(directory, "approval.json")
+    document = _read_experiment_object(manifest, "manifest.json")
+    metadata = _read_experiment_object(_required_experiment_file(directory, "experiment.json"), "experiment.json")
+    copies = {"manifest.json": manifest, "approval.json": approval}
+    _verify_experiment_digests(metadata, copies, configuration_hash(document))
+    return document
+
+
+@contextmanager
+def _open_attempt(directory: int, key: str) -> Iterator[int]:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        try:
+            attempts = os.open("attempts", flags, dir_fd=directory)
+            stack.callback(os.close, attempts)
+            descriptor = os.open(key, flags, dir_fd=attempts)
+            stack.callback(os.close, descriptor)
+        except (FileNotFoundError, NotADirectoryError) as error:
+            raise CaseInputError("attempt-missing", f"experiment does not contain attempt {key}") from error
+        yield descriptor
+
+
+def _attached_record(
+    attempt: dict[str, JsonValue], usage: dict[str, JsonValue],
+) -> dict[str, JsonValue]:
+    original = attempt.get("usage")
+    _validate_attempt_usage(original)
+    previous = cast(dict[str, JsonValue], original)
+    updated = {**usage, "cost_source": "attached", "calls": previous["calls"],
+               "tokens": usage["tokens"] if usage["tokens"] is not None else dict.fromkeys(_TOKEN_COUNTS)}
+    _validate_attempt_usage(updated)
+    return {**attempt, "usage": updated}
+
+
+def attach_usage(experiment: Path, key: str, path: Path, *, source: Path = SOURCE) -> dict[str, JsonValue]:
+    """Journal an attachment and publish its usage on the selected attempt."""
+    if not re.fullmatch(r"a-[0-9a-f]{16}", key):
+        raise CaseInputError("invalid-attempt-key", "--attempt must be an attempt key from the experiment plan")
+    with open_experiment(experiment, source=source) as directory, _open_attempt(directory, key) as attempt:
+        document = _stored_experiment_manifest(directory)
+        record = _read_experiment_object(_required_experiment_file(attempt, "attempt.json"), "attempt.json")
+        unit_id = record.get("unit_id")
+        if not isinstance(unit_id, str) or record.get("attempt_key") != key or record.get("experiment_id") != document.get("experiment_id"):
+            raise CaseInputError("invalid-attempt", f"attempt identity does not match its directory or experiment: {key}")
+        usage = _read_evidence_document(path, _ATTACHED_USAGE, "invalid-usage")
+        updated = _attached_record(record, usage)
+        events = read_ledger(directory)
+        latest = next((entry["details"] for entry in reversed(events)
+                       if entry["event"] == "usage-attached" and entry["attempt_key"] == key), None)
+        # The receipt is durable first, so replaying a failed record update cannot append it twice.
+        if latest != usage:
+            append_ledger(directory, event="usage-attached", unit_id=unit_id, attempt_key=key, details=usage)
+        elif updated != record:
+            # A failed ledger sync can leave a complete receipt visible to this retry.
+            with os.fdopen(_ledger_descriptor(directory, os.O_RDWR), "r+b") as ledger:
+                os.fsync(ledger.fileno())
+        if updated != record:
+            _publish_experiment_file(attempt, "attempt.json", canonical_json(updated), replace=True)
+        os.fsync(attempt)
+    return {"schema_version": 1, "attempt_key": key, "cost_source": "attached"}
