@@ -1584,6 +1584,16 @@ def _finish_attempt(
         raise OSError(f"invalid attempt record: {error}") from error
 
 
+def _publish_finished_attempt(
+    directory: int, output: Path, unit: dict[str, JsonValue], record: dict[str, JsonValue],
+    manifest: dict[str, JsonValue],
+) -> None:
+    from golden_evaluation import publish_review_entry
+
+    publish_review_entry(directory, output, record, manifest)
+    _attempt_event(directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
+
+
 def _new_attempt_output(directory: int, experiment: Path, key: str, *, exist_ok: bool = False) -> Path:
     if not os.path.samestat(os.fstat(directory), experiment.lstat()):
         raise OSError("the locked experiment directory was replaced")
@@ -1658,7 +1668,7 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
             ) as result:
                 _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
         _finish_attempt(output, record, result, started, cancelled=run.cancellation.is_requested)
-        _attempt_event(run.directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
+        _publish_finished_attempt(run.directory, output, unit, record, run.validation.document)
     return FinishedAttempt(_attempt_code(record), result.exit_code is not None,
                            _variant_halt_reason(record), _known_cost(record["usage"]))
 
@@ -1897,7 +1907,7 @@ def _recover_orphan(run: PreparedRun, reservation: ReservedAttempt) -> None:
     record.update(outcome="technically-incomplete", outcome_reason="orphaned")
     if record != previous:
         write_attempt_record(output, record, replace_existing=previous is not None)
-    _attempt_event(run.directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
+    _publish_finished_attempt(run.directory, output, unit, record, run.validation.document)
 
 
 def _run_intervals(directory: int, events: list[dict[str, JsonValue]]) -> tuple[int, datetime]:
@@ -2213,7 +2223,7 @@ def import_recorded(
         _attempt_event(directory, attempt, "reserved", {"source": "recorded"})
         output = _new_attempt_output(directory, destination, key)
         candidate = AttemptCandidate(artifacts, f"attempt:{record['experiment_id']}/{key}", cast(str, unit["source_revision"]))
-        return _evaluate_recorded_attempt(directory, attempt, record, metadata, replace(
+        return _evaluate_recorded_attempt(directory, attempt, record, document, metadata, replace(
             evaluation, out=output, attempt_candidate=candidate,
             overlay={file.relative: file.content_hash for file in overlay},
         ))
@@ -2221,7 +2231,7 @@ def import_recorded(
 
 def _evaluate_recorded_attempt(
     directory: int, unit: dict[str, JsonValue], record: dict[str, JsonValue],
-    metadata: dict[str, JsonValue], evaluation: WorkspaceEvaluation,
+    manifest: dict[str, JsonValue], metadata: dict[str, JsonValue], evaluation: WorkspaceEvaluation,
 ) -> tuple[int, dict[str, JsonValue]]:
     output = evaluation.out
     assert output is not None
@@ -2237,7 +2247,7 @@ def _evaluate_recorded_attempt(
         finally:
             os.close(fd)
     write_attempt_record(output, record)
-    _attempt_event(directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
+    _publish_finished_attempt(directory, output, unit, record, manifest)
     return code, {"schema_version": 1, "experiment_id": record["experiment_id"], "attempt_key": record["attempt_key"],
                   "unit_id": record["unit_id"], "outcome": record["outcome"], "out": str(output)}
 

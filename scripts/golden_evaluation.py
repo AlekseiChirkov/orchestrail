@@ -1,23 +1,28 @@
-"""Replay independent evaluation records and publish new revisions under the experiment lock."""
+"""Publish blinded evidence and replay independent evaluations under the experiment lock."""
 
 from __future__ import annotations
 
 import os
+import re
+import shutil
+import stat
+import tempfile
 from collections.abc import Iterator, Sequence, Set
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from itertools import count
 from pathlib import Path
 from typing import TypeAlias, cast
 
 import golden_runner as runner
 from golden_capture import WORKSPACE_STAGES
-from golden_cases import CaseInputError, JsonValue, _DEFECT_SEVERITIES, canonical_json
+from golden_cases import CONTEXT_DIRECTORY, CaseInputError, JsonValue, _DEFECT_SEVERITIES, canonical_json
 from golden_manifest import (
     SOURCE, ManifestError, Schema, _Nullable, _choice, _fields, _integer, _nonempty, _timestamp, _version,
     configuration_hash,
 )
-from golden_semantics import derive_check_outcome
+from golden_semantics import _FENCE, derive_check_outcome
 
 Document: TypeAlias = dict[str, JsonValue]
 Outcome: TypeAlias = tuple[str, str | None]
@@ -45,6 +50,256 @@ _RECORD_SCHEMA: dict[str, Schema] = {
     **_RECORD_ACTION, "schema_version": _version, "attempt_key": _nonempty,
     "revision": _integer(2), "recorded_at": _timestamp,
 }
+
+
+_QUEUE_FIELDS = ("attempt_key", "blinded_label", "task_id", "case", "workflow", "split")
+_QUEUE_EVIDENCE = (Path("facts.json"), Path("assertions.json"), Path("hidden", "results.json"))
+_REDACTED = "<redacted>"
+_MARKDOWN_PIPE = re.compile(r"(?<!\\)\|")
+_TABLE_DELIMITER = re.compile(r":?-{2,}:?")
+_SECTION_HEADING = re.compile(r" {0,3}#{1,2}(?:[ \t]|$)")
+_MODEL_HEADING = re.compile(r" {0,3}##[ \t]+Model Selection(?:[ \t]+#+)?[ \t]*$")
+
+
+def _markdown_content(lines: list[str]) -> Iterator[bool]:
+    fence = ""
+    for line in lines:
+        marker = _FENCE.match(line)
+        if marker is None:
+            yield not fence
+            continue
+        symbol = marker[1]
+        if not fence:
+            fence = symbol
+        elif symbol.startswith(fence) and not line[marker.end():].strip():
+            fence = ""
+        yield False
+
+
+def _table_cells(line: str) -> tuple[list[str], slice]:
+    fragments = _MARKDOWN_PIPE.split(line)
+    start = int(len(fragments) > 1 and not fragments[0].strip())
+    end = len(fragments) - int(len(fragments) > 1 and not fragments[-1].strip())
+    return fragments, slice(start, end)
+
+
+def _table_model_columns(header: str, divider: str) -> tuple[int, ...]:
+    header_fragments, header_cells = _table_cells(header)
+    divider_fragments, divider_cells = _table_cells(divider)
+    names, delimiters = header_fragments[header_cells], divider_fragments[divider_cells]
+    if (len(header_fragments) == 1 or len(divider_fragments) == 1 or len(names) != len(delimiters)
+            or not all(_TABLE_DELIMITER.fullmatch(cell.strip()) for cell in delimiters)):
+        return ()
+    return tuple(index for index, cell in enumerate(names) if cell.strip().startswith("Model"))
+
+
+def _redact_plan(lines: list[str]) -> None:
+    visible = list(_markdown_content(lines))
+    index = 0
+    while index + 1 < len(lines):
+        columns = _table_model_columns(lines[index], lines[index + 1]) if all(visible[index:index + 2]) else ()
+        if not columns:
+            index += 1
+            continue
+        index += 2
+        while index < len(lines) and visible[index]:
+            line = lines[index]
+            body = line.rstrip("\r\n")
+            fragments, cells = _table_cells(body)
+            if len(fragments) == 1:
+                break
+            for column in columns:
+                cell = cells.start + column
+                if cell >= cells.stop:
+                    continue
+                prefix = fragments[cell][:len(fragments[cell]) - len(fragments[cell].lstrip())]
+                suffix = fragments[cell][len(fragments[cell].rstrip()):] if fragments[cell].strip() else ""
+                fragments[cell] = prefix + _REDACTED + suffix
+            lines[index] = "|".join(fragments) + line[len(body):]
+            index += 1
+
+
+def _redact_task_state(lines: list[str]) -> None:
+    in_model_section = False
+    for index, visible in enumerate(_markdown_content(lines)):
+        line = lines[index]
+        body = line.rstrip("\r\n")
+        if visible and _SECTION_HEADING.match(body):
+            in_model_section = _MODEL_HEADING.fullmatch(body) is not None
+        elif in_model_section:
+            lines[index] = _REDACTED + line[len(body):]
+
+
+def _write_queue_file(destination: Path, contents: bytes, *, executable: bool = False) -> None:
+    with destination.open("xb") as stream:
+        os.fchmod(stream.fileno(), 0o700 if executable else 0o600)
+        stream.write(contents)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _copy_workspace_file(source: Path, destination: Path, relative: Path, mode: int) -> None:
+    redact = None
+    if relative.name == "plan.md":
+        redact = _redact_plan
+    elif (relative.name == "state.md" and len(relative.parts) == 5
+          and relative.parts[:2] == (CONTEXT_DIRECTORY, "tasks")
+          and relative.parts[2] in {"todo", "completed"}):
+        redact = _redact_task_state
+    descriptor = runner._regular_descriptor(source, os.O_RDONLY)
+    with os.fdopen(descriptor, "rb") as stream:
+        if redact is not None:
+            lines = stream.read().decode("utf-8", errors="surrogateescape").splitlines(keepends=True)
+            redact(lines)
+            contents = "".join(lines).encode("utf-8", errors="surrogateescape")
+            _write_queue_file(destination, contents, executable=bool(mode & 0o111))
+        else:
+            with destination.open("xb") as copy:
+                os.fchmod(copy.fileno(), 0o700 if mode & 0o111 else 0o600)
+                shutil.copyfileobj(stream, copy)
+                copy.flush()
+                os.fsync(copy.fileno())
+
+
+def _copy_workspace_link(source: Path, relative: Path, destination: Path) -> None:
+    try:
+        target = (source / relative).resolve(strict=True).relative_to(source)
+    except (OSError, RuntimeError, ValueError):
+        return
+    if ".git" in target.parts or not (source / target).is_file():
+        return
+    link = destination / relative
+    link.symlink_to(os.path.relpath(destination / target, link.parent))
+
+
+def _copy_review_workspace(source: Path, destination: Path) -> None:
+    source = source.resolve(strict=True)
+    runner._private_directory(destination)
+    def walk_error(error: OSError) -> None:
+        raise error
+
+    for directory, folders, files in os.walk(source, onerror=walk_error, followlinks=False):
+        current = Path(directory)
+        relative = current.relative_to(source)
+        folders[:] = [name for name in folders if name != ".git" and not (current / name).is_symlink()]
+        for name in folders:
+            runner._private_directory(destination / relative / name)
+        for name in files:
+            if name == ".git":
+                continue
+            path = current / name
+            mode = path.lstat().st_mode
+            if stat.S_ISREG(mode):
+                _copy_workspace_file(path, destination / relative / name, relative / name, mode)
+            elif stat.S_ISLNK(mode):
+                _copy_workspace_link(source, relative / name, destination)
+
+
+def _blinding_pattern(manifest: Document, attempt: Document) -> re.Pattern[str]:
+    variants = cast(list[Document], manifest["variants"])
+    models = {
+        cast(str, role["model"])
+        for variant in variants for role in cast(dict[str, Document], variant["roles"]).values()
+        if isinstance(role["model"], str)
+    }
+    actual = cast(Document, attempt["actual"])["model"]
+    if isinstance(actual, str) and actual:
+        models.add(actual)
+    variant_ids = {cast(str, variant["variant_id"]) for variant in variants}
+    identifiers = {cast(str, attempt["unit_id"]), *models, *variant_ids}
+    parts = "|".join(map(re.escape, sorted(identifiers, key=lambda token: (-len(token), token))))
+    return re.compile(rf"(?<![A-Za-z0-9])(?:{parts})(?![A-Za-z0-9])")
+
+
+def _blinded_evidence(value: JsonValue, identifiers: re.Pattern[str]) -> JsonValue:
+    if isinstance(value, str):
+        return identifiers.sub(_REDACTED, value)
+    if isinstance(value, list):
+        return [_blinded_evidence(item, identifiers) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result: Document = {}
+    for key, item in value.items():
+        name = identifiers.sub(_REDACTED, key)
+        if name != key and (name in value or name in result):
+            name = next(candidate for index in count(2) if (candidate := f"{name} [{index}]") not in value
+                        and candidate not in result)
+        result[name] = _blinded_evidence(item, identifiers)
+    return result
+
+
+def _review_directory_exists(path: Path) -> bool:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(mode):
+        raise OSError(f"expected a real review directory: {path}")
+    return True
+
+
+def _render_review_entry(destination: Path, attempt: Path, identities: re.Pattern[str]) -> None:
+    capture = attempt / "capture"
+    if _review_directory_exists(capture) and _review_directory_exists(capture / "workspace"):
+        _copy_review_workspace(capture / "workspace", destination / "workspace")
+    # Choose the published summaries explicitly so command output stays in capture.
+    for relative in _QUEUE_EVIDENCE:
+        parent = attempt / relative.parent
+        if not _review_directory_exists(parent):
+            continue
+        descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            contents = runner._experiment_file(descriptor, relative.name)
+        finally:
+            os.close(descriptor)
+        if contents is not None:
+            value = runner._read_experiment_object(contents, relative.as_posix())
+            target = destination / relative
+            if target.parent != destination:
+                runner._private_directory(target.parent, exist_ok=True)
+            _write_queue_file(target, canonical_json(_blinded_evidence(value, identities)))
+
+
+def _sync_review_directory(directory: Path) -> None:
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def publish_review_entry(directory: int, attempt: Path, record: Document, manifest: Document) -> None:
+    """Publish the evaluator's private review copy before the finished event."""
+    experiment = attempt.parent.parent
+    if not os.path.samestat(os.fstat(directory), experiment.lstat()):
+        raise OSError("the locked experiment directory was replaced")
+    root = experiment / "evaluation-queue"
+    runner._private_directory(root, exist_ok=True)
+    entry = root / cast(str, record["attempt_key"])
+    queue = canonical_json({field: record[field] for field in _QUEUE_FIELDS})
+    if _review_directory_exists(entry):
+        # A completed publication can precede an interrupted finished-event append.
+        descriptor = os.open(entry, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if runner._experiment_file(descriptor, "queue.json") != queue:
+                raise OSError(f"existing review entry has different metadata: {entry.name}")
+        finally:
+            os.close(descriptor)
+        _sync_review_directory(root)
+        return
+
+    with tempfile.TemporaryDirectory(prefix=".review-", dir=experiment) as temporary:
+        stage = Path(temporary)
+        stage.chmod(0o700)
+        pending = stage / entry.name
+        runner._private_directory(pending)
+        _render_review_entry(pending, attempt, _blinding_pattern(manifest, record))
+        _write_queue_file(pending / "queue.json", queue)
+        for path, _, _ in os.walk(pending, topdown=False, followlinks=False):
+            _sync_review_directory(Path(path))
+        # The experiment lock serializes every publisher for this destination.
+        pending.rename(entry)
+        _sync_review_directory(root)
 
 
 def _automated_outcome(attempt: Document, finished: Outcome) -> Outcome:
