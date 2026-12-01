@@ -311,8 +311,8 @@ Each leaf `## Subtask Progress` block carries these fields (canonical definition
 branch:       feat/oauth-token-service
 base_branch:  feat/oauth-token-schema
 base_commit:  <sha of the branch point, written when the branch is created>
-commits:      <sha> test: cover token refresh rules, <sha> feat: add token refresh service
-pr:           #142 draft | #142 ready | none
+commits:      <full test SHA>, <full implementation SHA>
+pr:           https://github.com/OWNER/REPO/pull/142
 ```
 
 `base_commit` is written at branch-creation time and is **never** recomputed later. It cannot
@@ -320,9 +320,12 @@ be derived after the fact: once the parent branch is squash-merged and deleted, 
 no longer reflects the true branch point. It is the single input that makes `/restack`
 strategy-agnostic — see `restack`.
 
-`commits:` is appended at each commit, not reconstructed at the end. Hashes recorded here are
-**pre-merge**: after a squash or rebase merge they will not exist in `<base>`. Any report that
-prints them says so.
+Append each full SHA to `commits:` as it is created, including shared-branch fix and
+metadata commits. SHA-with-summary entries remain readable as archived audit evidence.
+Write the canonical GitHub URL in `pr:` or `none` for a local-only delivery. Retain
+an external `delivery_heads` entry for the last metadata commit if it contains its
+own progress record. Verify the actual hosted head before promotion. All recorded
+commits are **pre-merge** hashes. After squash or rebase integration, report them as such.
 
 ---
 
@@ -383,7 +386,7 @@ repo:         backend
 branch:       feat/watchlist-api
 base_branch:  dev
 base_commit:  <sha of the branch point in backend>
-commits:      <sha> test: cover watchlist ownership, <sha> feat: add watchlist endpoints
+commits:      <full test SHA>, <full implementation SHA>
 pr:           none
 ```
 

@@ -159,7 +159,10 @@ For each pending branch, in stack order:
 4. Use this branch's new tip as the next pending branch's base.
 
 Never replay the target/default branch or an unrecorded branch. Apply final state deltas
-before publishing, and verify the recorded new tips match git. Retain the journal until
+before publishing, and verify the recorded new tips match git. If the task recorded
+a final metadata SHA in `delivery_heads`, retain it with the original history;
+reconcile the active entry against the replayed state and published PR tip. Keep the
+Validation receipt with the SHA actually tested before replay. Retain the journal until
 state and any requested publication are complete; remove only this workflow's journal.
 
 ## Step 3 — Publish (only with `--allow-pr`)

@@ -72,7 +72,8 @@ condition 3 does not apply — it is about *already-shipped* pipelines.
 **MANDATORY on the quick path (non-negotiable):**
 - **An inline contract in `state.md`, written before any code is touched.** Under a
   `## Contract (quick)` heading, with the same three sub-sections the full path uses, same
-  terminology: `### Off-limits`, `### Invariants`, `### Acceptance Criteria`. "No new
+  terminology: `### Off-limits`, `### Invariants`, `### Acceptance Criteria`. Write one distinct, single-line `- ` bullet per requirement
+  so Validation can match each entry to its complete text. "No new
   invariant" (gate condition 2) means `### Invariants` lists only the *existing* invariants
   the change must not break — it never adds one.
 - **`validation-contract` and `validation-review` still run** — against the inline contract. The verdict is
