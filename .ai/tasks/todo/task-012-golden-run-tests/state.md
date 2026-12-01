@@ -693,6 +693,7 @@ T-05b | Launch limits and variant halts | atomic-tests: green | atomic-execution
   base_branch: feat/golden-recorded-import
   base_commit: eae073c59da29863043d127dce2133f8a842caa2
   commits: eb6c520a0c6b4e1339d3754d34de8864934a59fd test(golden-runs): enforce launch admission and variant halts, 21ded338e32c0f9db68bb8089d14d868e1d7a559 test(golden-runs): set explicit cost assumptions in shared fixtures, 8c397eb1d01e1fa1421d4f1ae08d3ba02f39e632 test(golden-runs): allow either valid adapter ledger snapshot, beca95621eaa92140360d175d1fcfa843124c3ee feat(golden-runs): enforce launch limits and variant halts, de8f36534aa0e698318873dfd1e0ea3dbeaa978e test(golden-runs): require critical halts across filtered plans, 451fa00a208037281bbbb3a1cb16ab8cc6551fa6 fix(golden-runs): persist critical halts across the approved plan, 85f2697cec77edf49402ed924e0d5cf236e83b30 test(golden-runs): reject changed units outside a run filter, 4712f86c903f784c4d1e72e52b3f76171e6a0fa3 fix(golden-runs): verify the entire stored plan before admission
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/187
 
 T-05c | Cancellation and attempt timeout | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Handle signals and timeouts
