@@ -363,3 +363,7 @@ Verified canonical reports, exact cost and usage coverage, blinding maps, retry 
 ## 2026-12-01 — Verified report safeguards
 
 Verified explicit holdout disclosure, cross-configuration contamination, private report fields, exact retention and recorded timing, and evidence refusal before publication. Legacy ledger collisions preserve existing artifacts. All 291 offline tests and 739 contract checks passed with two optional hygiene checks skipped.
+
+## 2026-12-01 — Verified advisory promotion verdicts
+
+Independent tests verified the strict verdict rules, seeded paired intervals, full precision, declared comparison correction and holdout privacy. All 300 offline tests and 739 contract checks passed with two optional hygiene checks skipped.
