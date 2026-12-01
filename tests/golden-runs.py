@@ -7536,6 +7536,129 @@ class GoldenManifestTests(unittest.TestCase):
         self.assert_blinded_review_evidence(entry, attempt, plan, state, model)
 
     @requires_pytest
+    def test_blinded_queue_redacts_short_model_rows_without_crossing_markdown_block_boundaries(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.recorded_manifest()
+        variant, = document["variants"]
+        model = variant["roles"]["implementer"]["model"]
+        directory = self.authorize_live(document)
+        metadata = self.recorded_metadata(variant)
+        reference = self.live_reference()
+        task_plan, _ = self.add_blinding_fixture(reference, model, variant["variant_id"], "sample-flat.A1.r1")
+        plan = task_plan.parent / "review" / "plan.md"
+        source_plan = reference / "workspace" / plan
+        source_plan.parent.mkdir()
+        source_plan.write_text(
+            "## Routing decisions\n\n"
+            "Model (Claude) | Explanation\n"
+            "--- | ---\n"
+            f"{model}\n"
+            f"{model} | The explanation remains visible.\n"
+            "### Follow-up | Keep this heading.\n"
+            "\n## Model fallback\n\n"
+            "| Model (Codex) |\n"
+            ":---:\n"
+            f"{model}\n"
+            "> Keep this quote | and its separator.\n"
+            "\n## Model handoff\n\n"
+            "| Model | Evidence |\n"
+            "| --- | --- |\n"
+            f"| {model} | Preserve this evidence. |\n"
+            "> Review this | without changing the quote.\n"
+            "\n## Extra model handoff\n\n"
+            "| Model | Evidence |\n"
+            "| - | - |\n"
+            f"| {model} | Preserve this evidence too. |\n"
+            "\n## Quoted model matrix\n\n"
+            "> | Model (Claude) | Evidence |\n"
+            "> | --- | --- |\n"
+            f"> | {model} | Preserve this quoted evidence. |\n"
+            "\n## Unfenced model\n\n"
+            "```literal `argument`\n\n"
+            "| Model (local) |\n"
+            "| --- |\n"
+            f"| {model} |\n",
+            encoding="utf-8",
+        )
+        original = self.experiment_snapshot(reference)
+
+        result = self.import_reference(reference, metadata)
+
+        self.recorded_result(result, 1)
+        self.assertEqual(self.experiment_snapshot(reference), original)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual((attempt / "capture" / "workspace" / plan).read_bytes(), source_plan.read_bytes())
+        entry = self.assert_blinded_queue(
+            directory, record, contents={"workspace", "facts.json", "assertions.json", "hidden"}, secrets=(),
+        )
+        document_lines = (entry / "workspace" / plan).read_text(encoding="utf-8").splitlines()
+
+        def row(section: str, row_index: int) -> list[str]:
+            line = document_lines[document_lines.index(f"## {section}") + 4 + row_index]
+            return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+        with self.subTest(case="short row without pipes"):
+            self.assertEqual(row("Routing decisions", 0)[0], "<redacted>")
+        with self.subTest(case="regular row after short row"):
+            self.assertEqual(row("Routing decisions", 1), ["<redacted>", "The explanation remains visible."])
+        with self.subTest(case="single column without delimiter pipes"):
+            self.assertEqual(row("Model fallback", 0)[0], "<redacted>")
+        with self.subTest(case="heading and block quote boundaries"):
+            self.assertIn("### Follow-up | Keep this heading.", document_lines)
+            self.assertIn("> Keep this quote | and its separator.", document_lines)
+            self.assertIn("> Review this | without changing the quote.", document_lines)
+            self.assertEqual(row("Model handoff", 0), ["<redacted>", "Preserve this evidence."])
+        with self.subTest(case="single-hyphen delimiters"):
+            self.assertEqual(row("Extra model handoff", 0), ["<redacted>", "Preserve this evidence too."])
+        with self.subTest(case="table inside a block quote"):
+            self.assertIn("> | <redacted> | Preserve this quoted evidence. |", document_lines)
+        with self.subTest(case="a backtick in fence info leaves the table visible"):
+            self.assertIn("```literal `argument`", document_lines)
+            header = document_lines.index("| Model (local) |")
+            self.assertEqual(document_lines[header + 2], "| <redacted> |")
+
+    @requires_pytest
+    def test_blinded_queue_redacts_safe_plan_and_state_aliases_with_their_targets(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.recorded_manifest()
+        variant, = document["variants"]
+        model = variant["roles"]["implementer"]["model"]
+        directory = self.authorize_live(document)
+        metadata = self.recorded_metadata(variant)
+        reference = self.live_reference()
+        plan, state = self.add_blinding_fixture(reference, model, variant["variant_id"], "sample-flat.A1.r1")
+        workspace = reference / "workspace"
+        paths = ((plan, plan.with_name("planning-notes.md")), (state, state.with_name("review-notes.md")))
+        for alias, target in paths:
+            (workspace / alias).rename(workspace / target)
+            (workspace / alias).symlink_to(target.name)
+        original = self.experiment_snapshot(reference)
+
+        result = self.import_reference(reference, metadata)
+
+        self.recorded_result(result, 1)
+        self.assertEqual(self.experiment_snapshot(reference), original)
+        attempt, record = self.live_attempt(directory)
+        entry = self.assert_blinded_queue(
+            directory, record, contents={"workspace", "facts.json", "assertions.json", "hidden"}, secrets=(),
+        )
+        evidence = entry / "workspace"
+        raw = attempt / "capture" / "workspace"
+        for alias, target in paths:
+            for relative in (alias, target):
+                with self.subTest(path=relative.name):
+                    captured = (raw / relative).read_bytes()
+                    self.assertEqual(captured, (workspace / relative).read_bytes())
+                    self.assertIn(model.encode(), captured)
+                    copied = evidence / relative
+                    self.assertTrue(copied.is_file(), relative)
+                    self.assertTrue(copied.resolve().is_relative_to(evidence))
+                    clean = copied.read_bytes()
+                    self.assertFalse(model.encode() in clean, f"Requested model is visible through {relative.name}")
+                    self.assertIn(b"<redacted>", clean)
+        self.assert_blinded_review_evidence(entry, attempt, plan, state, model)
+
+    @requires_pytest
     def test_resume_publishes_recovered_workspace_in_the_blinded_queue_once(self) -> None:
         directory, workspace = self.interrupt_running_adapter_for_resume()
         evidence = workspace / "recovered-review.txt"
