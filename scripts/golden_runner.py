@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from threading import Lock
 from types import FrameType
 from typing import BinaryIO, cast
 from uuid import uuid4
@@ -764,9 +765,22 @@ def _prepare_switches(
 @dataclass
 class RunCancellation:
     is_requested: bool = False
+    _capture_group: AdapterGroup | None = None
 
     def request(self, _signum: int, _frame: FrameType | None) -> None:
         self.is_requested = True
+        if (group := self._capture_group) is not None:
+            group.terminate()
+
+    @contextmanager
+    def track_capture_group(self, group: AdapterGroup) -> Iterator[None]:
+        self._capture_group = group
+        try:
+            if self.is_requested:
+                group.terminate()
+            yield
+        finally:
+            self._capture_group = None
 
 
 @contextmanager
@@ -1085,80 +1099,101 @@ def _check_isolation(
 def _signal_adapter_group(process: subprocess.Popen[bytes], signum: signal.Signals) -> None:
     try:
         # Confirm the leader can still be waited on before using its PID as a group ID.
-        _adapter_has_exited(process)
+        _adapter_exit_code(process)
         os.killpg(process.pid, signum)
     except (ChildProcessError, ProcessLookupError):
         pass
 
 
-def _terminate_adapter(process: subprocess.Popen[bytes], grace_seconds: int) -> int:
-    # Keep the leader waitable through escalation so its process group ID stays owned.
-    _signal_adapter_group(process, signal.SIGTERM)
-    deadline = time.monotonic_ns() + grace_seconds * _NANOSECONDS_PER_SECOND
-    while (remaining := deadline - time.monotonic_ns()) > 0:
-        time.sleep(min(remaining, _NANOSECONDS_PER_SECOND) / _NANOSECONDS_PER_SECOND)
-    _signal_adapter_group(process, signal.SIGKILL)
-    return process.wait()
+class AdapterGroup:
+    def __init__(self, process: subprocess.Popen[bytes], grace_seconds: int) -> None:
+        self.process = process
+        self.grace_seconds = grace_seconds
+        self._termination_started = Lock()
+
+    def terminate(self) -> None:
+        # Claim termination once, including when another signal interrupts the grace period.
+        if not self._termination_started.acquire(blocking=False):
+            return
+        _signal_adapter_group(self.process, signal.SIGTERM)
+        deadline = time.monotonic_ns() + self.grace_seconds * _NANOSECONDS_PER_SECOND
+        while (remaining := deadline - time.monotonic_ns()) > 0:
+            time.sleep(min(remaining, _NANOSECONDS_PER_SECOND) / _NANOSECONDS_PER_SECOND)
+        _signal_adapter_group(self.process, signal.SIGKILL)
 
 
-def _adapter_has_exited(process: subprocess.Popen[bytes]) -> bool:
-    return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+def _adapter_exit_code(process: subprocess.Popen[bytes], *, block: bool = False) -> int | None:
+    # The waitable leader pins this process group ID throughout capture.
+    flags = os.WEXITED | os.WNOWAIT
+    if not block:
+        flags |= os.WNOHANG
+    status = os.waitid(os.P_PID, process.pid, flags)
+    if status is None:
+        return None
+    return status.si_status if status.si_code == os.CLD_EXITED else -status.si_status
 
 
 def _wait_for_adapter(
-    process: subprocess.Popen[bytes], run: PreparedRun, deadline: int,
+    group: AdapterGroup, run: PreparedRun, deadline: int,
 ) -> tuple[int, bool]:
-    while not run.cancellation.is_requested:
-        if _adapter_has_exited(process) and not run.cancellation.is_requested:
-            return process.wait(), False
-        remaining = deadline - time.monotonic_ns()
-        if remaining <= 0 or run.cancellation.is_requested:
+    while not run.cancellation.is_requested and (remaining := deadline - time.monotonic_ns()) > 0:
+        exit_code = _adapter_exit_code(group.process)
+        if exit_code is not None:
+            if not run.cancellation.is_requested and time.monotonic_ns() < deadline:
+                return exit_code, False
             break
         time.sleep(min(remaining, _ADAPTER_POLL_NS) / _NANOSECONDS_PER_SECOND)
     timed_out = not run.cancellation.is_requested
-    limits = cast(dict[str, JsonValue], run.validation.document["limits"])
-    return _terminate_adapter(process, cast(int, limits["termination_grace_seconds"])), timed_out
+    group.terminate()
+    exit_code = _adapter_exit_code(group.process, block=True)
+    assert exit_code is not None
+    return exit_code, timed_out
 
 
 def _observe_adapter(
-    run: PreparedRun, unit: dict[str, JsonValue], process: subprocess.Popen[bytes], deadline: int,
+    run: PreparedRun, unit: dict[str, JsonValue], group: AdapterGroup, deadline: int,
 ) -> tuple[int, bool]:
-    with process:
-        try:
-            _attempt_event(cast(int, run.directory), unit, "launched", {"source": "live"})
-            return _wait_for_adapter(process, run, deadline)
-        except (OSError, ValueError):
-            _signal_adapter_group(process, signal.SIGKILL)
-            raise
+    try:
+        _attempt_event(cast(int, run.directory), unit, "launched", {"source": "live"})
+        return _wait_for_adapter(group, run, deadline)
+    except (OSError, ValueError):
+        _signal_adapter_group(group.process, signal.SIGKILL)
+        raise
 
 
+@contextmanager
 def _adapter_process(
     run: PreparedRun, unit: dict[str, JsonValue], attempt: AttemptWorkspace, evidence: Path,
     switches: Mapping[str, str], *, deadline: int,
-) -> AdapterResult:
+) -> Iterator[AdapterResult]:
     argv = cast(list[str], unit["argv"])
     environment = _launch_environment(run.declaration, attempt, switches)
     stdout_path = evidence / "stdout.txt"
     stderr_path = evidence / "stderr.txt"
     exit_code = None
-    with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
-        for stream in (stdout, stderr):
-            os.fchmod(stream.fileno(), 0o600)
-        timed_out = time.monotonic_ns() >= deadline
-        if not timed_out and not run.cancellation.is_requested:
-            try:
-                process = subprocess.Popen([*run.command_prefix, run.executable, *argv], cwd=attempt.workspace,
-                                           env=environment, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
-                                           start_new_session=True)
-            except (OSError, ValueError) as error:
-                print(f"cannot start the adapter: {error}", file=sys.stderr)
-            else:
-                exit_code, timed_out = _observe_adapter(run, unit, process, deadline)
-    invocation: dict[str, JsonValue] = {"argv": argv, "exit_code": exit_code, "env_names": sorted(environment)}
-    (evidence / "invocation.json").write_bytes(canonical_json(invocation))
-    result, encoded = _adapter_result(exit_code, stdout_path, run.declaration)
-    (evidence / "result.json").write_bytes(encoded if encoded is not None else canonical_json(None))
-    return replace(result, timed_out=timed_out)
+    with ExitStack() as lifecycle:
+        with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
+            for stream in (stdout, stderr):
+                os.fchmod(stream.fileno(), 0o600)
+            timed_out = time.monotonic_ns() >= deadline
+            if not timed_out and not run.cancellation.is_requested:
+                try:
+                    process = subprocess.Popen([*run.command_prefix, run.executable, *argv], cwd=attempt.workspace,
+                                               env=environment, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+                                               start_new_session=True)
+                except (OSError, ValueError) as error:
+                    print(f"cannot start the adapter: {error}", file=sys.stderr)
+                else:
+                    lifecycle.enter_context(process)
+                    limits = cast(dict[str, JsonValue], run.validation.document["limits"])
+                    group = AdapterGroup(process, cast(int, limits["termination_grace_seconds"]))
+                    exit_code, timed_out = _observe_adapter(run, unit, group, deadline)
+                    lifecycle.enter_context(run.cancellation.track_capture_group(group))
+        invocation: dict[str, JsonValue] = {"argv": argv, "exit_code": exit_code, "env_names": sorted(environment)}
+        (evidence / "invocation.json").write_bytes(canonical_json(invocation))
+        result, encoded = _adapter_result(exit_code, stdout_path, run.declaration)
+        (evidence / "result.json").write_bytes(encoded if encoded is not None else canonical_json(None))
+        yield replace(result, timed_out=timed_out)
 
 
 def _nonnegative_decimal(value: JsonValue) -> bool:
@@ -1407,10 +1442,10 @@ def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bo
             result = AdapterResult(None, None, None, None, "workspace-setup-failed")
         else:
             record["seed_context"] = "verified"
-            result = _adapter_process(
+            with _adapter_process(
                 run, unit, attempt, output / "capture" / "adapter", switches.environment, deadline=deadline,
-            )
-            _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
+            ) as result:
+                _capture_attempt(run, attempt, output, record, update=update, overlay=switches.overlay)
         _finish_attempt(output, record, result, started, cancelled=run.cancellation.is_requested)
         _attempt_event(run.directory, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
     return FinishedAttempt(_attempt_code(record), result.exit_code is not None,
