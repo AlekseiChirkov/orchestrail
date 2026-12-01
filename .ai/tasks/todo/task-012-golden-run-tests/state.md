@@ -670,7 +670,7 @@ T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-exe
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/186
 
 T-05b | Launch limits and variant halts | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Frozen the launch admission failures and aligned shared test fixture assumptions with the approved plan.
+  last_action: Froze the filtered-plan critical halt gap before completing launch policy verification.
   target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #186 is the reviewed predecessor. The model resolver found no eligible explicit override for the launch admission row. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 219 methods and SHA-256 895f554a13609d7506c6e5b946f9f4a99855a1e01e940eed597192de2620e5be.
@@ -680,10 +680,12 @@ T-05b | Launch limits and variant halts | atomic-tests: red | atomic-execution: 
          tdd: test amended — GoldenManifestTests.manifest shared setup fixture — default to count-at-cap and accept the unverified cap for earlier tests whose assertions concern other behaviors. This exactly matches the approved plan's shared fixture assumptions. Every old and new method and assertion is unchanged; strict launch-limit tests override each controlled field. Frozen 233-method suite SHA-256 869a1d6893d00e910579c7981d2e00129a28550ba1336da0ed8d221aba591931.
          The shared fixture amendment reproduced all 19 intended failing assertions or subtests on unchanged code. Exact amended RED output SHA-256 aa0e520c76c27ccb21b7752545136cf59866e641f5def232e711db5dbd1648b2.
          tdd: test amended — test_live_launch_limit_counts_the_reservation_of_a_silent_failure — the child may read the ledger before or after the parent appends launched. The test now admits exactly the two valid snapshots while retaining the separate final chronological and identity checks. The amended test still failed on the missing attempt-limit refusal against the pre-change product. Exact race-corrected RED output SHA-256 b51c532f7a714e518d152b0c626d4abfb340dde0d42eb5dc86f74e64f92263df. Frozen 233-method suite SHA-256 606f3d5bf96e38b235bc3b6c9b14d6165102abd74a93285fef1b0bbad7c96a1e.
+         The initial product passed the 14 corrected launch tests, 23 adjacent tests, the three system Python admission unit checks, and source guard verification. Review of the durable approved schedule found an important filtered-run gap: critical missed defects must immediately stop all untouched units of the affected variant even when the current invocation selects fewer tasks.
+         tdd: red digest — Persist critical-defect policy for the affected variant outside a run filter → test_filtered_live_critical_halt_records_excluded_units_of_only_the_halted_variant. On the initial product the actual critical evidence, exit 6, exact selected launches, healthy acceptance and unchanged full plan passed. The assertion failed for precisely the two missing filtered-out same-variant refusals. The unfiltered control passed. RED output SHA-256 077b071f6c5b0a1eee0d4f07ca154c3d5e4a50a93c18bbc7990ed2a259ad9eec. The prior 233 methods are unchanged. Frozen 234-method suite SHA-256 c068c16f4164d8e655fe650891c15d11e598e510d7134c2318da944a0d0290a7.
   branch: feat/golden-launch-limits
   base_branch: feat/golden-recorded-import
   base_commit: eae073c59da29863043d127dce2133f8a842caa2
-  commits: eb6c520a0c6b4e1339d3754d34de8864934a59fd test(golden-runs): enforce launch admission and variant halts, 21ded338e32c0f9db68bb8089d14d868e1d7a559 test(golden-runs): set explicit cost assumptions in shared fixtures, 8c397eb1d01e1fa1421d4f1ae08d3ba02f39e632 test(golden-runs): allow either valid adapter ledger snapshot
+  commits: eb6c520a0c6b4e1339d3754d34de8864934a59fd test(golden-runs): enforce launch admission and variant halts, 21ded338e32c0f9db68bb8089d14d868e1d7a559 test(golden-runs): set explicit cost assumptions in shared fixtures, 8c397eb1d01e1fa1421d4f1ae08d3ba02f39e632 test(golden-runs): allow either valid adapter ledger snapshot, beca95621eaa92140360d175d1fcfa843124c3ee feat(golden-runs): enforce launch limits and variant halts, de8f36534aa0e698318873dfd1e0ea3dbeaa978e test(golden-runs): require critical halts across filtered plans
 
 T-05c | Cancellation and attempt timeout | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Handle signals and timeouts
