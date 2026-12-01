@@ -103,6 +103,8 @@ def _require_local_git(workspace: Path) -> None:
     if (any((git_dir / name).exists() for name in external_metadata)
             or any((git_dir / "objects" / "pack").glob("*.promisor"))):
         raise ValueError("workspace Git metadata depends on another repository")
+    if os.path.lexists(git_dir / "info" / "grafts"):
+        raise ValueError("workspace Git history grafts prevent verification of the real seed commit")
     if any(path.is_symlink() for path in git_dir.rglob("*")):
         raise ValueError("workspace Git metadata contains a symbolic link")
 
