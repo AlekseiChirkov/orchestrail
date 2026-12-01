@@ -6,12 +6,13 @@ verifying workload provenance, price applicability, and completeness before
 calling this module. No files or historical records are discovered here.
 """
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, InvalidOperation, MAX_EMAX, MIN_EMIN, localcontext
 from fractions import Fraction
 import re
 
 _IDENTITY = ('task_revision', 'input_revision', 'acceptance_contract', 'strategy', 'repetition')
 _DECIMAL = re.compile(r'(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z')
+DEFAULT_MAX_COST_LENGTH = 256
 
 
 def _identity(value):
@@ -25,7 +26,7 @@ def _identity(value):
     return parts
 
 
-def _amount(value, *, max_length=256):
+def _amount(value, *, max_length=DEFAULT_MAX_COST_LENGTH):
     if not isinstance(value, str) or not _DECIMAL.fullmatch(value) or len(value) > max_length:
         raise ValueError('invalid decimal amount')
     try:
@@ -51,10 +52,12 @@ def _ratio_text(numerator, denominator):
             rest //= factor
             count += 1
         powers.append(count)
+    # Decimal renders exact integer coefficients without Python's int-to-string digit limit.
     if rest != 1:
-        return f'{value.numerator}/{value.denominator}'
+        return f'{Decimal(value.numerator):f}/{Decimal(value.denominator):f}'
     scale = max(powers)
-    digits = str(value.numerator * 2 ** (scale - powers[0]) * 5 ** (scale - powers[1]))
+    coefficient = value.numerator * 2 ** (scale - powers[0]) * 5 ** (scale - powers[1])
+    digits = format(Decimal(coefficient), 'f')
     if not scale:
         return digits
     digits = digits.zfill(scale + 1)
@@ -85,12 +88,17 @@ def _time(value):
 
 
 def summarize_outcomes(attempts, labels, *, as_of, verify_acceptance,
-                       include_experimental=False, opportunities=None):
-    """Summarize observed work and independently validated acceptance revisions."""
+                       include_experimental=False, opportunities=None, max_cost_length=DEFAULT_MAX_COST_LENGTH):
+    """Summarize observed work and independently validated acceptance revisions.
+
+    A caller with validated cost evidence may explicitly override the decimal length bound.
+    """
     if not isinstance(attempts, list) or not isinstance(labels, list):
         raise ValueError('attempts and labels must be lists')
     if not callable(verify_acceptance) or not isinstance(include_experimental, bool):
         raise ValueError('invalid verifier or combined option')
+    if type(max_cost_length) is not int or max_cost_length < 1:
+        raise ValueError('cost length bound must be a positive integer')
     cutoff = _time(as_of)
     unique = {}
     if opportunities is not None and not isinstance(opportunities, list):
@@ -103,7 +111,10 @@ def summarize_outcomes(attempts, labels, *, as_of, verify_acceptance,
     experimental = Decimal(0)
     # Ensure addition is exact even when differently scaled amounts are combined.
     with localcontext() as context:
-        context.prec = 1024 + len(str(len(attempts)))
+        context.prec = max(1024, 2 * max_cost_length) + len(str(len(attempts)))
+        if max_cost_length > DEFAULT_MAX_COST_LENGTH:
+            context.Emax = MAX_EMAX
+            context.Emin = MIN_EMIN
         for item in attempts:
             if not isinstance(item, dict):
                 raise ValueError('invalid attempt')
@@ -131,10 +142,11 @@ def summarize_outcomes(attempts, labels, *, as_of, verify_acceptance,
                 experimental_complete = experimental_complete and item['complete'] and item.get('cost') is not None
             cost = item.get('cost')
             if cost is not None:
+                amount = _amount(cost, max_length=max_cost_length)
                 if category == 'experimental_evaluation':
-                    experimental += _amount(cost)
+                    experimental += amount
                 else:
-                    workload += _amount(cost)
+                    workload += amount
         latest = {}
         seen_revisions = {}
         for label in labels:

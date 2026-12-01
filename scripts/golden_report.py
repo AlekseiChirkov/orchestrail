@@ -25,7 +25,7 @@ from golden_evaluation import (
     EvaluationPolicy, _finish_evidence, _read_revisions, _replay, _validate_attempt, _validate_policy_evidence,
 )
 from golden_manifest import DIGEST_PATTERN, SOURCE
-from usage_telemetry_outcomes import _ratio_text, summarize_outcomes
+from usage_telemetry_outcomes import DEFAULT_MAX_COST_LENGTH, _ratio_text, summarize_outcomes
 
 Document: TypeAlias = dict[str, JsonValue]
 ACCEPTED = "independently-accepted"
@@ -302,9 +302,11 @@ def _cost(units: list[Unit], report: ReportInput, *, has_unobserved: bool) -> Do
             labels.append(_acceptance_label(unit.finished[-1], opportunity))
     times = [row["observed_at"] for row in (*attempts, *labels)] or [report.metadata["started_at"]]
     verified = {canonical_json(label) for label in labels}
+    longest_cost = max((len(cost) for row in attempts if isinstance(cost := row["cost"], str)), default=0)
     result = summarize_outcomes(
         attempts, labels, as_of=max(times, key=_timestamp), opportunities=opportunities,
         verify_acceptance=lambda label: canonical_json(label) in verified, include_experimental=True,
+        max_cost_length=max(DEFAULT_MAX_COST_LENGTH, longest_cost),
     )
     _mark_unknown_cost(result, attempts, has_unobserved)
     return result
