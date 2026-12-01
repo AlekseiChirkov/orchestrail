@@ -797,8 +797,8 @@ T-06b | Blinded evaluation queue | atomic-tests: green | atomic-execution: compl
   blocker: none
   notes: Type 2 — 3 independently testable components with 3 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-07a | Report metrics and cost per accepted result | atomic-tests: green | atomic-execution: complete | atomic-validation: in-progress
-  last_action: Verified the sealed report, full precision and preserved inventory. Independent atomic validation is in progress.
+T-07a | Report metrics and cost per accepted result | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent validation passed all acceptance criteria and the sealed contract checks.
   target_files: scripts/golden_report.py, scripts/golden-eval.py, scripts/golden_runner.py, scripts/usage_telemetry_outcomes.py, tests/golden-runs.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: Draft #191 is the reviewed predecessor. Independent evaluation and current-main alignment passed. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming 273-method suite SHA-256 is be4631e62baf57e301f12204e170f5ad564f6b9ebd80a09dbe608d1277eae546.
@@ -815,6 +815,7 @@ T-07a | Report metrics and cost per accepted result | atomic-tests: green | atom
          The frozen validator inventory amendment changes five exact source-reference digests of the reducer. Its resource registration, compressed baseline, unchanged dependencies and verification logic were preserved. All 374 source-guard classifications remain unchanged, its 42 companion checks passed, and all 23 inventory oracle checks passed.
          On exact product fe4f6b02d89d099e67f8608ad09e26b13d0cf979, all 282 installed tests passed. System Python passed all 166 applicable tests and skipped 116 pytest-dependent tests, with expected exit 3 and one provisioning diagnostic. The official validator passed 739 required checks with zero failures and two optional hygiene skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
          The exact 39-source seal is 5048300d68c6206b99e24b36cb383af31ab6409ec41be244b67d42770f808f6a. Installed result SHA-256 c515fc45b67fe66ca875f9cd4ef439abbee6536c77b9c853fd02b15c8f7787d7. Host result SHA-256 3d937fb27b424a0c6e026672bb7af3aa1414b7666db34e21d268dff9c8fc9a42. Official log SHA-256 40a294d09b21eec90685d9ca15e67f6c07bc9d4c8e768c4a6b83eaea038f9642.
+         Independent validation verified the mixed approved plan and recorded import, independent outcomes, private queue mapping, retry and evaluation cost accounting, exact seeded intervals, and byte-stable repeated reports. It also checked original and precision RED integrity, verified report permissions and atomic publication, and confirmed the inventory amendment against the measured registry. Precision proof SHA-256 895c14d4f8367da3bfb97344df56f47c3b7d4b673231e6aecffb40baba53c724. Independent inventory proof SHA-256 8aa1203160a58d9c67ffe0ae1099b6a738c7ef77818da9ac5ceb94cfce47d0f0. The batch review proposed no changes.
   branch: feat/golden-experiment-report
   base_branch: feat/golden-blinded-review-queue
   base_commit: b71c930313a93069ce021196bae94f1c218008bb
