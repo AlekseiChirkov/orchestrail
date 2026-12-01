@@ -849,10 +849,13 @@ T-07b | Holdout, contamination, privacy and retention | atomic-tests: green | at
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/193
 
 T-07c | Promotion verdict | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Compute promotion verdict
+  last_action: Started test-first verification of exact paired intervals and the advisory promotion verdict.
   target_files: scripts/golden_report.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #193 is the reviewed predecessor. Report safeguards and the full negative catalog passed independently. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming 291-method suite SHA-256 is f5a43152d7294b49455ce4d36c85ef675f01cebf74d9aa443998609afee939d7.
+  branch: feat/golden-promotion-verdict
+  base_branch: feat/golden-report-safeguards
+  base_commit: edd10f1b8bca8b1c823e15d1d83ea8f3793c1425
 
 [composite] T-08 | Calculator, safe template and documentation | rollup: not-started | integration-validation: not-started
   children: T-08a, T-08b, T-08c
