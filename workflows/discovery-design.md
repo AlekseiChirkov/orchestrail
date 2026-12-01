@@ -52,14 +52,17 @@ use applies the `bootstrap-discovery` bootstrap.
    <alternatives and reasons>
 
    ### Off-limits
-   <specific boundaries that must not be crossed>
+   - <specific boundary that must not be crossed>
 
    ### Invariants
-   <conditions maintained throughout implementation>
+   - <condition maintained throughout implementation>
 
    ### Acceptance Criteria
-   <binary observable task-level criteria>
+   - <binary observable task-level criterion>
    ```
+
+   Write one distinct, single-line `- ` bullet per requirement in these three sections.
+   Preserve the complete text so Validation can use it as the exact check-table key.
 
    Autonomous mode also writes `### Autonomous Decision` inside Solution Design
    using the canonical score table, winner, anti-overengineering check and evidence.
