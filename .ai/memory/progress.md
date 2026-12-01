@@ -290,7 +290,7 @@ retains the RED and GREEN evidence with isolated cleanup and archival.
 
 ## 2026-11-30 — Resume golden-run delivery
 
-Adopted the independently reviewed specification and its Discovery checkpoint from `39ff84f`. Reconciled the plan with the integrated workflow names and reserved ADR-0032 for the stage-module design.
+Adopted the independently reviewed specification and its Discovery checkpoint from `39ff84f`. Reconciled the plan with the integrated workflow names and retained the stage-module decision. The design record was later renumbered to ADR-0032 after an independent integration.
 
 ## 2026-11-30 — Verified the golden-run offline evaluator
 
