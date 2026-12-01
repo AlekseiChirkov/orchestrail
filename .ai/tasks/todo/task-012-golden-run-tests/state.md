@@ -768,11 +768,14 @@ T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic
   commits: b7163f5fb1fc65fa4391f7c6f183c4063b81e1f9 test(golden-runs): cover evaluation outcomes and immutable revisions, fca86af3ecfd0d47b083f06e6f411ec91fde01a0 feat(golden-runs): record independent evaluations and derive outcomes, 71a23b8a2890f15aceb785a381fe3661a8283ff0 test(golden-runs): cover malformed attempt evidence and resolution precedence, 79a10be7ff913f499c33c963f5b2f2fae0c52c3a fix(golden-runs): validate attempt evidence and preserve resolver precedence, d736f2f35834dadb067e7933d8a545e84b25ef98 test(golden-runs): reject inconsistent quality and policy evidence, 77f1870c71e9a05716d64d810abf53125963277b fix(golden-runs): bind policy decisions to valid quality evidence
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/190
 
-T-06b | Blinded evaluation queue | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Write blinded evaluation queue
+T-06b | Blinded evaluation queue | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Started test-first integration for blinded evaluation queue entries.
   target_files: scripts/golden_evaluation.py, scripts/golden_runner.py, the test double under tests/golden/, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #190 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 268 methods and SHA-256 36d09a6e4251229855b0bff93dc8287d63fd079aac2acfb1c7a0a4441ce5f618.
+  branch: feat/golden-blinded-review-queue
+  base_branch: feat/golden-evaluation-records
+  base_commit: f045c217a7d874cdd18389680e394974cecf0eee
 
 [composite] T-07 | Reports and promotion | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b, T-07c
