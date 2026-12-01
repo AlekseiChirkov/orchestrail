@@ -10766,6 +10766,46 @@ class GoldenManifestTests(unittest.TestCase):
                 self.assertEqual(candidate["quality_diff"], dict.fromkeys(("estimate", "lower", "upper"), difference))
                 self.assertEqual(candidate["cost_ratio"], dict.fromkeys(("estimate", "lower", "upper"), "0.4"))
 
+    def test_report_promotion_preserves_high_precision_analysis_decimals(self) -> None:
+        padding = "0" * 4498
+        above_half = f"0.5{padding}1"
+        wide_confidence = f"0.8{padding}2"
+        adjusted_confidence = f"0.9{padding}1"
+        cases = (
+            ("wide-quality-margin", above_half, "0.6", "0.8", "0.9"),
+            ("wide-cost-limit", "0.6", above_half, "0.8", "0.9"),
+            ("wide-confidence", "0.6", "0.6", wide_confidence, adjusted_confidence),
+        )
+        rejection = {"outcome": "rejected-by-criteria", "assertions": {"SA-01": "failed"}}
+        for name, delta, maximum, confidence, expected_confidence in cases:
+            with self.subTest(name=name):
+                document = self.promotion_manifest(name)
+                document["variants"].append(self.variant("C", "recorded"))
+                document["order"]["repetitions"] = 2
+                document["quality"]["delta"] = delta
+                document["analysis"].update(r_max=maximum, confidence=confidence)
+                self.assert_validation(document, runnable=True)
+                attempts = []
+                for task in document["tasks"]:
+                    unit = task["task_id"]
+                    attempts.extend((
+                        self.promotion_attempt(f"{unit}.A1.r1", "1"),
+                        self.promotion_attempt(f"{unit}.A1.r2", "1"),
+                        self.promotion_attempt(f"{unit}.B1.r1", "0.25"),
+                        self.promotion_attempt(f"{unit}.B1.r2", "0.25", **rejection),
+                    ))
+                directory = self.make_report_fixture(document, attempts)
+
+                _, report, _ = self.report_artifacts(directory)
+
+                comparison = self.promotion_candidate(report)
+                self.assertEqual(comparison["quality_diff"], dict.fromkeys(("estimate", "lower", "upper"), "-0.5"))
+                self.assertEqual(comparison["cost_ratio"], dict.fromkeys(("estimate", "lower", "upper"), "0.5"))
+                self.assertEqual(comparison["verdict"], "promote")
+                self.assertEqual(comparison["confidence_adjusted"], expected_confidence)
+                acceptance = self.report_variants(report)["A1"]["splits"]["tuning"]["acceptance_interval"]
+                self.assertEqual(acceptance["confidence"], expected_confidence)
+
     def report_command(self, directory: Path, *options: str) -> subprocess.CompletedProcess[str]:
         with patch.object(self, "dispatcher", ROOT / "scripts" / "golden-eval.py"):
             return self.recorded_command("report", "--experiment", str(directory), *options)
