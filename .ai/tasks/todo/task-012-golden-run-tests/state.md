@@ -636,11 +636,13 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   commits: 606437eef3b279ce299a0c9f8deee4eda32a85e8 docs(golden-runs): record the comparison artifact repair baseline, 301191553e6f53cdfd3d5b58f55200e901c4c839 test(golden-runs): require a private comparison directory on matching attempts, 498c255520394466e0c973beb1ef850f23b316f5 fix(golden-runs): publish comparison directories for matching attempts, c9a5ef167536e12ef1f6cc05eff73b788af93077 docs(golden-runs): record integrated attempt layout verification, 9815d9287717dfe14a445f13d8a2aad24adf1434 docs(golden-runs): record the comparison layout pull request, d27858a1d438a86c12745992d67f31c30792bb1f chore(golden-runs): reconcile the current base
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/185
 
-[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: done | integration-validation: complete
-  children: T-05a, T-05b, T-05c, T-05d
+[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: in-progress | integration-validation: not-started
+  children: T-05a, T-05b, T-05c, T-05d, T-05e-fix-recorded-case-pinning
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
          Integration validation passed — an approved recorded import and first live attempt exhausted the count limit. The scheduler recorded the remaining refusal, resumed without a launch, and refused changed manifest bytes. Consecutive events and a unique finish match every planned unit. Actual SIGTERM cancellation retained capture and exit 7 across mixed policy results. Resume launched only the pending healthy unit and a repeat launched none. Exact checked product 45fc8696473d92e3c5b882528608dcfa3531964f. Independent evidence SHA-256 1f3a7ceb519b6b9eaa56d36f523f609b4f259261c8af4940834324ae6bcd9983.
+         Validation fix T-05e-fix-recorded-case-pinning opened for T-05a. Integration was reset.
+
 
 T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Independent validation passed for recorded imports, committed seed provenance, and usage attachment.
@@ -920,6 +922,16 @@ T-08c | Operating manual | atomic-tests: green | atomic-execution: complete | at
   commits: e2cf1fce5c69b32a4962e46585440d14ef0e469d docs(golden-runs): start operating manual verification, a06c5fd1f79ab55910a815e8f968eba9ce8b7e37 test(golden-runs): verify operating manual and command examples, 31af4aa8b6ed2d945ee91699a0bec9395cca14d2 docs(golden-runs): record failing operating manual tests, 3c96625bdfa51c6326552d999a12209820a7dbec docs(golden-runs): publish the operating manual, 9400545ae38530a787d98c8f5d70596c14536631 docs(golden-runs): record operating manual verification, d7e2289f0b5f6d0a7e8b86451bcdc662d2630e15 docs(golden-runs): record independent manual review, 2c79d9bf32a2307300ab0104a492a38dbd7eb6e4 docs(golden-runs): complete combined operator verification
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/197
 
+T-05e-fix-recorded-case-pinning | Preserve approved case identity on repeat recorded imports | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Start approved repeat import repair from the reviewed manual
+  target_files: scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
+  blocker: none
+  notes: Dedicated validation repair for finding 1. Independent old-product witness 4434bedad4ec3d59ef0c7aa20d5fa1106fc32e106394f69c6730297f153d0121.
+         Draft #197 is the reviewed predecessor. Dedicated validation repair begins after the initial execution stack. The model resolver found no eligible explicit override. The authorized session-default identity remains unknown. The incoming 317-method suite SHA-256 is c3fe6b8b5c189f3439875a8f057129c66d3338e22fb59f406b59764e3196230d.
+  branch: fix/golden-recorded-case-pinning
+  base_branch: docs/golden-run-manual
+  base_commit: 1d9db1059ff2192b6bd6daa5e4926ded2f9422d3
+
 ## Improvement Proposals (T-01a)
 
 ### Do Now
@@ -1031,3 +1043,37 @@ contract-format: exact
 | Planning identifiers (subtask ids, spec numbers, `.ai/` paths, REQ/AC ids) in product code, comments, test names or documentation. | PASS: Product content uses English and domain names. Instruction lint and independent manual checks passed without internal planning identifiers in the new manual, branch names or pull request text. |
 | Writing under `tests/expected/` except through `accept-expected`. | PASS: Tracked expected artifacts were produced by the reference, candidate and acceptance commands. The candidate-only mutation proof preserved the expected tree before actual review acceptance. |
 | Deleting, skipping or weakening tests frozen by an earlier leaf. | PASS: Independent Git history audit found no removed frozen methods. The observed test amendments retain their recorded reasons and failing-before/passing-after proof. The manual preserves all previous 314 methods byte-for-byte. |
+
+## Code Review
+
+### Findings
+1. Preserve approved case identity on repeat recorded imports (important). The first recorded import checked the approved case bytes.
+   Later imports only checked the stored plan. Independent CLI verification changed
+   a hidden assertion after a successful import while retaining the approved seed.
+   A second attempt published and the report combined both under the earlier
+   acceptance contract. Exact witness 4434bedad4ec3d59ef0c7aa20d5fa1106fc32e106394f69c6730297f153d0121.
+
+### Summary
+One important finding. No critical findings. Review covered the approved experiment
+boundary, result and ledger integrity, offline dependencies, frozen tests, and command
+documentation. Combined dry-run is a manifest preview as specified by the exclusion
+from experiment-directory opening.
+
+## Issue List
+
+### Approved
+1. Preserve approved case identity on repeat recorded imports (important) — approved. Status: open.
+
+### Deferred
+None
+
+## Fix-Tasks
+fixes-created: complete
+fixes-count: 1
+Created: T-05e-fix-recorded-case-pinning
+
+### Fix Classification
+
+| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| #1 Verify the recorded case fingerprint | important | fail, four required paths | pass, approved identity remains the same | fail, repeat CLI admission now checks case identity | pass, existing result and ledger shapes | dedicated | T-05e-fix-recorded-case-pinning |
