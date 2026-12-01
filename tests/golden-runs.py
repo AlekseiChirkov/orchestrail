@@ -6232,6 +6232,27 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(self.experiment_snapshot(expected), before)
 
     @requires_pytest
+    def test_live_attempt_replay_publishes_an_empty_private_comparison_directory(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        directory = self.authorize_live(self.live_manifest())
+        self.set_live_script(directory, script={
+            "reference": str(reference), "result": {"model_report": "test-model-1"},
+        })
+
+        result = self.run_live()
+
+        self.assert_live_code(result, 0)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual(record["outcome"], "independently-accepted")
+        self.assertEqual(record["steps"]["compare"], {"status": "passed", "reason": None})
+        comparison = attempt / "compare"
+        self.assertTrue(comparison.is_dir(), f"Missing comparison directory: {comparison}")
+        self.assertFalse(comparison.is_symlink())
+        self.assertEqual(stat.S_IMODE(comparison.stat().st_mode), 0o700)
+        self.assertEqual(list(comparison.iterdir()), [])
+
+    @requires_pytest
     def test_live_attempt_exit_code_uses_highest_outcome_or_compare_failure(self) -> None:
         self.live_checkout(with_reference=True)
         reference = self.live_reference()

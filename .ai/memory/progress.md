@@ -323,3 +323,7 @@ Verified protected reads, reachable controls, matching weaker approvals, and pre
 ## 2026-12-01 — Verified variant switches and exercised runner integration
 
 Verified approved prompt and environment switches, immutable overlay digests, seed provenance, and protected source boundaries. All 209 offline cases and 739 contract checks passed, with two optional contract skips. All five catalog replays and both switched arms passed comparison. The integrated layout still needs the comparison directory for matching attempts.
+
+## 2026-12-01 — Verified the integrated live runner
+
+All five approved catalog replays and both switched arms passed on disposable recording fixtures. Matching attempts publish a private comparison directory, mismatch preserves its exact diff, and standalone output and reviewed expectations stayed byte-identical. All 210 offline cases and 739 contract checks passed, with two optional contract skips.
