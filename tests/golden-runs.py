@@ -8875,6 +8875,114 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(self.live_calls(), [])
 
 
+    @requires_pytest
+    def test_resume_rejects_a_temporary_parent_inside_the_artifact_root(self) -> None:
+        self.live_checkout()
+        for root_from_manifest in (False, True):
+            with self.subTest(root_from_manifest=root_from_manifest):
+                self.environment["TMPDIR"] = str(self.temporary)
+                (self.bin / "calls.jsonl").unlink(missing_ok=True)
+                document = self.launch_limits_manifest()
+                document["experiment_id"] = "manifest-artifacts" if root_from_manifest else "explicit-artifacts"
+                if root_from_manifest:
+                    document["data"]["artifact_root"] = str(self.artifacts)
+                directory = self.authorize_live(document)
+                arguments = ["run", "--manifest", str(self.manifest_path)]
+                if not root_from_manifest:
+                    arguments += ["--artifact-root", str(self.artifacts)]
+                self.set_live_script(directory, version="fixture-preflight-mismatch")
+                self.assert_preflight_refusal(self.recorded_command(*arguments), 5, "version")
+                self.set_live_script(directory, script={"exit_code": 1})
+                nested = self.artifacts / "temporary"
+                nested.mkdir(exist_ok=True)
+                self.environment["TMPDIR"] = str(nested)
+                ledger = directory / "ledger.jsonl"
+                before = self.live_lines(ledger)
+                self.recorded_result(self.recorded_command(*arguments), 5, "workspace-location")
+
+                result = self.recorded_command(*arguments, "--resume", str(directory))
+
+                self.recorded_result(result, 5, "workspace-location")
+                self.assertEqual(self.live_calls(), [])
+                after = self.live_lines(ledger)
+                self.assertEqual(after[:-1], before)
+                self.assertEqual((after[-1]["event"], after[-1]["attempt_key"]), ("resumed", None))
+
+    @requires_pytest
+    def test_resume_repairs_an_incomplete_capture_with_an_existing_orphan_record(self) -> None:
+        self.live_checkout(with_reference=True)
+        document = self.launch_limits_manifest(repetitions=2, max_attempts_per_unit=2)
+        document["tasks"] = [self.task("composite", "spec-run")]
+        directory = self.authorize_live(document)
+        reference = self.scratch / "interrupted-reference"
+        self.recorded_result(self.recorded_command(
+            "build-reference", "--case", "composite", "--workflow", "spec-run", "--out", str(reference),
+        ), 0)
+        parser = reference / "workspace" / "src" / "money" / "parse.py"
+        source = parser.read_text(encoding="utf-8")
+        correct = "    return -cents if sign else cents"
+        self.assertIn(correct, source)
+        defect = '    if text == "904.27":\n        return float(cents)\n' + correct
+        parser.write_text(source.replace(correct, defect, 1), encoding="utf-8")
+        self.set_live_script(directory, script={
+            "reference": str(reference), "result": {"model_report": "test-model-1", "cost_report": "0.2"},
+        })
+        argv = self.hooked_live_argv("""\
+            import os
+
+            capture = golden_runner._capture_attempt
+            append = golden_runner.append_ledger
+
+            def leave_incomplete_capture(run, attempt, output, record, **options):
+                capture(run, attempt, output, record, **options)
+                (attempt.workspace / "late-evidence.txt").write_text("Evidence from before interruption.", encoding="utf-8")
+                (output / "capture" / "workspace").rename(output / "interrupted-workspace")
+                record["steps"]["capture"] = {"status": "error", "source": "workspace", "reason": "fixture capture interrupted"}
+
+            def interrupt_after_publishing_record(*args, **kwargs):
+                if kwargs["event"] == "finished":
+                    os._exit(73)
+                append(*args, **kwargs)
+
+            golden_runner._capture_attempt = leave_incomplete_capture
+            golden_runner.append_ledger = interrupt_after_publishing_record
+        """)
+        interrupted = subprocess.run(argv, cwd=self.scratch, env=self.environment,
+                                     capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(interrupted.returncode, 73, interrupted.stdout + interrupted.stderr)
+        unit_id = "sample-composite.A1.r1"
+        output, prior = self.live_attempt(directory, unit_id)
+        self.assertEqual(prior["steps"]["capture"]["status"], "error")
+        self.assertEqual(prior["actual"], {"model": "test-model-1"})
+        self.assertEqual(prior["usage"]["cost_usd"], "0.2")
+        self.assertIn({"defect_id": "D-1", "severity": "critical", "source": "hidden"}, prior["missed_defects"])
+        initial_calls = self.live_calls()
+        call, = initial_calls
+        evidence = Path(call["cwd"]) / "late-evidence.txt"
+        self.assertTrue(evidence.is_file())
+        captured = output / "capture" / "workspace" / evidence.name
+        self.assertFalse(captured.exists())
+        ledger = directory / "ledger.jsonl"
+        self.assertEqual([row["event"] for row in self.live_lines(ledger)], ["reserved", "launched"])
+
+        result = self.run_live("--resume", str(directory))
+
+        self.assert_live_code(result, 8)
+        _, repaired = self.live_attempt(directory, unit_id)
+        self.assertEqual((repaired["outcome"], repaired["outcome_reason"], repaired["steps"]["capture"]["status"]),
+                         ("technically-incomplete", "orphaned", "passed"))
+        self.assertEqual(captured.read_bytes(), evidence.read_bytes())
+        for name in ("actual", "usage", "missed_defects"):
+            self.assertEqual(repaired[name], prior[name])
+        self.assert_launch_refusals(directory, [("sample-composite.A1.r2", "critical-missed-defect")])
+        self.assert_live_code(self.run_live("--resume", str(directory)), 0)
+        self.assertEqual(self.live_calls(), initial_calls)
+        finishes = [row for row in self.live_lines(ledger) if row["event"] == "finished"]
+        self.assertEqual([(row["attempt_key"], row["details"]) for row in finishes], [
+            (prior["attempt_key"], {"outcome": "technically-incomplete", "reason": "orphaned"}),
+        ])
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
