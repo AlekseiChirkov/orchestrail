@@ -7,11 +7,11 @@ import re
 import shutil
 import stat
 import tempfile
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Callable, Iterator, Sequence, Set
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from itertools import count
+from itertools import chain, count
 from pathlib import Path
 from typing import TypeAlias, cast
 
@@ -56,24 +56,57 @@ _QUEUE_FIELDS = ("attempt_key", "blinded_label", "task_id", "case", "workflow", 
 _QUEUE_EVIDENCE = (Path("facts.json"), Path("assertions.json"), Path("hidden", "results.json"))
 _REDACTED = "<redacted>"
 _MARKDOWN_PIPE = re.compile(r"(?<!\\)\|")
-_TABLE_DELIMITER = re.compile(r":?-{2,}:?")
+_TABLE_DELIMITER = re.compile(r":?-+:?")
 _SECTION_HEADING = re.compile(r" {0,3}#{1,2}(?:[ \t]|$)")
 _MODEL_HEADING = re.compile(r" {0,3}##[ \t]+Model Selection(?:[ \t]+#+)?[ \t]*$")
+_QUOTE_PREFIX = re.compile(r"(?: {0,3}>[ \t]?)*")
+_TABLE_BOUNDARY = re.compile(
+    r"(?: {4}|\t| {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)"
+    r"|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$"
+    r"|<!--|<\?|<![A-Z]|<!\[CDATA\["
+    r"|</?(?:blockquote|details|div|hr|ol|p|pre|script|section|style|table|textarea|ul)(?=[ \t/>]|$)))",
+    re.IGNORECASE,
+)
+_WorkspaceRedaction: TypeAlias = Callable[[list[str]], None]
 
 
-def _markdown_content(lines: list[str]) -> Iterator[bool]:
+@dataclass(frozen=True)
+class _MarkdownLine:
+    quote: str
+    body: str
+    end: str
+    visible: bool
+
+    @property
+    def depth(self) -> int:
+        return self.quote.count(">")
+
+    def is_table_content(self) -> bool:
+        return self.visible and bool(self.body.strip()) and _TABLE_BOUNDARY.match(self.body) is None
+
+
+def _markdown_content(lines: list[str]) -> Iterator[_MarkdownLine]:
     fence = ""
+    fence_depth = 0
     for line in lines:
-        marker = _FENCE.match(line)
-        if marker is None:
-            yield not fence
-            continue
-        symbol = marker[1]
-        if not fence:
-            fence = symbol
-        elif symbol.startswith(fence) and not line[marker.end():].strip():
+        quote = _QUOTE_PREFIX.match(line)[0]
+        depth = quote.count(">")
+        body = line[len(quote):].rstrip("\r\n")
+        end = line[len(quote) + len(body):]
+        if depth < fence_depth:
             fence = ""
-        yield False
+        marker = _FENCE.match(body)
+        if marker and (not fence or depth == fence_depth):
+            symbol = marker[1]
+            info = body[marker.end():]
+            if fence:
+                if symbol.startswith(fence) and not info.strip():
+                    fence = ""
+                yield _MarkdownLine(quote, body, end, False)
+                continue
+            if symbol[0] != "`" or "`" not in info:
+                fence, fence_depth = symbol, depth
+        yield _MarkdownLine(quote, body, end, not fence)
 
 
 def _table_cells(line: str) -> tuple[list[str], slice]:
@@ -87,47 +120,53 @@ def _table_model_columns(header: str, divider: str) -> tuple[int, ...]:
     header_fragments, header_cells = _table_cells(header)
     divider_fragments, divider_cells = _table_cells(divider)
     names, delimiters = header_fragments[header_cells], divider_fragments[divider_cells]
-    if (len(header_fragments) == 1 or len(divider_fragments) == 1 or len(names) != len(delimiters)
+    if (len(header_fragments) == 1 or len(names) != len(delimiters)
             or not all(_TABLE_DELIMITER.fullmatch(cell.strip()) for cell in delimiters)):
         return ()
     return tuple(index for index, cell in enumerate(names) if cell.strip().startswith("Model"))
 
 
+def _redact_table_row(line: _MarkdownLine, columns: tuple[int, ...]) -> str:
+    fragments, cells = _table_cells(line.body)
+    for column in columns:
+        cell = cells.start + column
+        if cell >= cells.stop:
+            continue
+        text = fragments[cell]
+        prefix = text[:len(text) - len(text.lstrip())]
+        suffix = text[len(text.rstrip()):] if text.strip() else ""
+        fragments[cell] = prefix + _REDACTED + suffix
+    return line.quote + "|".join(fragments) + line.end
+
+
 def _redact_plan(lines: list[str]) -> None:
-    visible = list(_markdown_content(lines))
+    markdown = list(_markdown_content(lines))
     index = 0
     while index + 1 < len(lines):
-        columns = _table_model_columns(lines[index], lines[index + 1]) if all(visible[index:index + 2]) else ()
+        header, divider = markdown[index:index + 2]
+        if not header.is_table_content() or not divider.visible or header.depth != divider.depth:
+            index += 1
+            continue
+        columns = _table_model_columns(header.body, divider.body)
         if not columns:
             index += 1
             continue
         index += 2
-        while index < len(lines) and visible[index]:
-            line = lines[index]
-            body = line.rstrip("\r\n")
-            fragments, cells = _table_cells(body)
-            if len(fragments) == 1:
+        while index < len(lines):
+            line = markdown[index]
+            if line.depth != header.depth or not line.is_table_content():
                 break
-            for column in columns:
-                cell = cells.start + column
-                if cell >= cells.stop:
-                    continue
-                prefix = fragments[cell][:len(fragments[cell]) - len(fragments[cell].lstrip())]
-                suffix = fragments[cell][len(fragments[cell].rstrip()):] if fragments[cell].strip() else ""
-                fragments[cell] = prefix + _REDACTED + suffix
-            lines[index] = "|".join(fragments) + line[len(body):]
+            lines[index] = _redact_table_row(line, columns)
             index += 1
 
 
 def _redact_task_state(lines: list[str]) -> None:
     in_model_section = False
-    for index, visible in enumerate(_markdown_content(lines)):
-        line = lines[index]
-        body = line.rstrip("\r\n")
-        if visible and _SECTION_HEADING.match(body):
-            in_model_section = _MODEL_HEADING.fullmatch(body) is not None
+    for index, line in enumerate(_markdown_content(lines)):
+        if line.visible and not line.quote and _SECTION_HEADING.match(line.body):
+            in_model_section = _MODEL_HEADING.fullmatch(line.body) is not None
         elif in_model_section:
-            lines[index] = _REDACTED + line[len(body):]
+            lines[index] = _REDACTED + line.end
 
 
 def _write_queue_file(destination: Path, contents: bytes, *, executable: bool = False) -> None:
@@ -138,19 +177,26 @@ def _write_queue_file(destination: Path, contents: bytes, *, executable: bool = 
         os.fsync(stream.fileno())
 
 
-def _copy_workspace_file(source: Path, destination: Path, relative: Path, mode: int) -> None:
-    redact = None
+def _workspace_redaction(relative: Path) -> _WorkspaceRedaction | None:
     if relative.name == "plan.md":
-        redact = _redact_plan
-    elif (relative.name == "state.md" and len(relative.parts) == 5
-          and relative.parts[:2] == (CONTEXT_DIRECTORY, "tasks")
-          and relative.parts[2] in {"todo", "completed"}):
-        redact = _redact_task_state
+        return _redact_plan
+    if (relative.name == "state.md" and len(relative.parts) == 5
+            and relative.parts[:2] == (CONTEXT_DIRECTORY, "tasks")
+            and relative.parts[2] in {"todo", "completed"}):
+        return _redact_task_state
+    return None
+
+
+def _copy_workspace_file(
+    source: Path, destination: Path, mode: int, redactions: Set[_WorkspaceRedaction],
+) -> None:
     descriptor = runner._regular_descriptor(source, os.O_RDONLY)
     with os.fdopen(descriptor, "rb") as stream:
-        if redact is not None:
+        if redactions:
             lines = stream.read().decode("utf-8", errors="surrogateescape").splitlines(keepends=True)
-            redact(lines)
+            for redact in (_redact_plan, _redact_task_state):
+                if redact in redactions:
+                    redact(lines)
             contents = "".join(lines).encode("utf-8", errors="surrogateescape")
             _write_queue_file(destination, contents, executable=bool(mode & 0o111))
         else:
@@ -161,38 +207,56 @@ def _copy_workspace_file(source: Path, destination: Path, relative: Path, mode: 
                 os.fsync(copy.fileno())
 
 
-def _copy_workspace_link(source: Path, relative: Path, destination: Path) -> None:
+def _workspace_link_target(source: Path, relative: Path) -> Path | None:
     try:
         target = (source / relative).resolve(strict=True).relative_to(source)
     except (OSError, RuntimeError, ValueError):
-        return
+        return None
     if ".git" in target.parts or not (source / target).is_file():
-        return
-    link = destination / relative
-    link.symlink_to(os.path.relpath(destination / target, link.parent))
+        return None
+    return target
 
 
-def _copy_review_workspace(source: Path, destination: Path) -> None:
-    source = source.resolve(strict=True)
-    runner._private_directory(destination)
+def _prepare_workspace_copy(source: Path, destination: Path) -> tuple[dict[Path, int], dict[Path, Path]]:
     def walk_error(error: OSError) -> None:
         raise error
 
-    for directory, folders, files in os.walk(source, onerror=walk_error, followlinks=False):
+    files: dict[Path, int] = {}
+    links: dict[Path, Path] = {}
+    runner._private_directory(destination)
+    for directory, folders, names in os.walk(source, onerror=walk_error, followlinks=False):
         current = Path(directory)
         relative = current.relative_to(source)
         folders[:] = [name for name in folders if name != ".git" and not (current / name).is_symlink()]
         for name in folders:
             runner._private_directory(destination / relative / name)
-        for name in files:
+        for name in names:
             if name == ".git":
                 continue
-            path = current / name
-            mode = path.lstat().st_mode
+            path = relative / name
+            mode = (source / path).lstat().st_mode
             if stat.S_ISREG(mode):
-                _copy_workspace_file(path, destination / relative / name, relative / name, mode)
-            elif stat.S_ISLNK(mode):
-                _copy_workspace_link(source, relative / name, destination)
+                files[path] = mode
+            elif stat.S_ISLNK(mode) and (target := _workspace_link_target(source, path)) is not None:
+                links[path] = target
+    return files, links
+
+
+def _copy_review_workspace(source: Path, destination: Path) -> None:
+    source = source.resolve(strict=True)
+    files, links = _prepare_workspace_copy(source, destination)
+    redactions: dict[Path, set[_WorkspaceRedaction]] = {}
+    # A prescribed path can name a file whose real name has no redaction rule.
+    for path in chain(files, links):
+        redact = _workspace_redaction(path)
+        if redact is not None:
+            redactions.setdefault(links.get(path, path), set()).add(redact)
+    for path, mode in files.items():
+        rules = redactions.get(path) or frozenset()
+        _copy_workspace_file(source / path, destination / path, mode, rules)
+    for path, target in links.items():
+        link = destination / path
+        link.symlink_to(os.path.relpath(destination / target, link.parent))
 
 
 def _blinding_pattern(manifest: Document, attempt: Document) -> re.Pattern[str]:
