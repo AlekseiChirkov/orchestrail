@@ -8082,6 +8082,44 @@ class GoldenManifestTests(unittest.TestCase):
         )
 
 
+    @requires_pytest
+    def test_filtered_run_rejects_missing_or_edited_excluded_live_plan_units(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        excluded = "sample-composite.A1.r1"
+        for change in ("missing", "edited"):
+            with self.subTest(change=change):
+                document = self.launch_limits_manifest(comparison=True)
+                document["experiment_id"] = "excluded-plan-unit-" + change
+                document["tasks"].append(self.task("composite", "spec-run"))
+                recorded = self.variant("B", "recorded")
+                document["variants"].append(recorded)
+                directory = self.authorize_live(document)
+                self.set_live_script(directory, script={"reference": str(reference), "result": {"cost_report": "0.2"}})
+                metadata = self.recorded_metadata(recorded, cost_usd="0.2")
+                self.recorded_result(self.import_reference(reference, metadata, "sample-flat.B1.r1"), 0)
+
+                plan = self.experiment_json(directory, "plan.json")
+                unit, = [entry for entry in plan["units"] if entry["unit_id"] == excluded]
+                if change == "missing":
+                    plan["units"].remove(unit)
+                else:
+                    unit["attempt_key"] = "a-0000000000000000"
+                (directory / "plan.json").write_bytes(self.cases.canonical_json(plan))
+                ledger = directory / "ledger.jsonl"
+                before = ledger.read_bytes()
+                (self.bin / "calls.jsonl").unlink(missing_ok=True)
+
+                result = self.run_live("--case", "flat", "--workflow", "spec-run")
+
+                report = self.cases.loads_json(result.stdout)
+                self.assertEqual(
+                    (result.returncode, report.get("reason"), ledger.read_bytes() == before, self.live_calls() == []),
+                    (2, "invalid-experiment", True, True),
+                    result.stdout + result.stderr,
+                )
+
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
