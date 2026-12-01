@@ -40,6 +40,9 @@ on 2026-11-19, and the post-merge closure implementation below does not advance 
 
 On 2026-11-17 the owner approved [task finalization](completed/025-task-finalization.md) as a separate development task, outside the earlier roadmap ordering. Implementation was independently validated locally on 2026-11-18 on the pinned multi-repository support dependency: full validator 725/0/2 and all 156 finalization acceptance tests passed; staged provider outputs were generated in isolation. The owner authorized integration on 2026-11-18: the dependency and all three implementation branches were merged in order into main at 75168ca; 194 fresh post-merge acceptance tests passed. Live synchronization and this task's own finalization remain separate follow-ups. It does not advance unrelated roadmap scope or authorize deployment. Current execution evidence lives in [task state](../tasks/todo/task-025-task-finalization/state.md).
 
+The [finalization readiness follow-up](completed/028-finalization-readiness.md)
+adds pre-review checks for future deliveries and recognizes existing project roadmaps.
+
 ## Nine token optimization workstreams
 
 There are **nine feature-sized tasks: two expanded existing specs and seven new specs**.

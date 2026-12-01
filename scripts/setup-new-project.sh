@@ -56,6 +56,7 @@ On demand (load only when relevant to current task):
 - `.ai/context/integrations.md`      — this service's specific integration details
 - `../.ai/context/integrations.md`   — external systems shared across services
 - `../.ai/context/environment.md`    — shared environments (GCP project IDs, etc.)
+- `.ai/roadmap.md`                   — planned project outcomes
 - `.ai/memory/progress.md`           — history of previous sessions
 
 After every completed task, update:
@@ -74,6 +75,7 @@ EOF
 # Project-specific commands and standards live in .ai/
 # See .ai/context/runbook.md → ## Commands
 # See .ai/principles/coding.md → ## Standards
+# See .ai/roadmap.md for planned project outcomes.
 EOF
     echo "  created: CLAUDE.md (pointer only — commands and standards are in .ai/)"
   fi
