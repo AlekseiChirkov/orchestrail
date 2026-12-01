@@ -538,12 +538,13 @@ def _registered_roots(environment: Mapping[str, str]) -> list[Path]:
 
 def _check_locations(
     source: Path, artifact_root: Path, case_paths: list[Path], environment: Mapping[str, str], *,
-    workspace_path: Path | None = None,
+    additional_artifact_roots: tuple[Path, ...] = (), workspace_path: Path | None = None,
 ) -> dict[str, JsonValue]:
     try:
         temporary = _temporary_parent(environment) if workspace_path is None else workspace_path
         artifacts = artifact_root.resolve()
-        reserved = [source.resolve(), artifacts, *_registered_roots(environment)]
+        reserved = [source.resolve(), artifacts, *(root.resolve() for root in additional_artifact_roots),
+                    *_registered_roots(environment)]
         for case in case_paths:
             reserved.extend((case.parent.resolve(), case.resolve()))
     except WorkspaceLocationError:
@@ -678,14 +679,15 @@ def _plan(
 
 def _check_run_inputs(
     validation: ManifestValidation, declaration: dict[str, JsonValue], variants: list[dict[str, JsonValue]],
-    *, source: Path, artifact_root: Path,
+    *, source: Path, artifact_root: Path, additional_artifact_roots: tuple[Path, ...] = (),
 ) -> dict[str, JsonValue]:
     try:
         pins = _check_pins(validation, source, declaration)
     except ManifestError as error:
         raise PreflightError(error.reason, str(error)) from error
     _check_models(variants, declaration)
-    locations = _check_locations(source, artifact_root, list(validation.case_roots.values()), os.environ)
+    locations = _check_locations(source, artifact_root, list(validation.case_roots.values()), os.environ,
+                                 additional_artifact_roots=additional_artifact_roots)
     return {**pins, **locations, "tracked_tree": "clean"}
 
 
@@ -750,10 +752,11 @@ def _snapshot_overlay(
 
 def _prepare_switches(
     manifest: Path, validation: ManifestValidation, variants: list[dict[str, JsonValue]], artifact_root: Path,
+    *, additional_artifact_roots: tuple[Path, ...] = (),
 ) -> dict[str, ApprovedSwitches]:
     prepared: dict[str, ApprovedSwitches] = {}
     parent = manifest.absolute().parent
-    protected_roots = (*validation.overlay_protected_roots, artifact_root)
+    protected_roots = (*validation.overlay_protected_roots, artifact_root, *additional_artifact_roots)
     for variant in variants:
         variant_id = cast(str, variant["variant_id"])
         switches = cast(dict[str, JsonValue], variant["switches"])
@@ -821,6 +824,7 @@ class PreparedRun:
     approved_plan: dict[str, JsonValue] | None = None
     cancellation: RunCancellation = field(default_factory=RunCancellation)
     orphans: tuple[ReservedAttempt, ...] | None = None
+    additional_artifact_roots: tuple[Path, ...] = ()
 
 
 def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str | None) -> dict[str, JsonValue]:
@@ -930,11 +934,12 @@ def prepare_run(
         raise ValueError("no manifest task matches the requested case and workflow")
     variants = [variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
                 if variant["availability"] in ("executable", "recorded")]
+    experiment_id = cast(str, document["experiment_id"])
+    configured_root = configured_artifact_root(document, manifest.absolute().parent, source)
+    selected_root = configured_root if artifact_root is None else artifact_root
     if resume is None:
-        if artifact_root is None:
-            artifact_root = configured_artifact_root(document, manifest.absolute().parent, source)
-        experiment = artifact_root / cast(str, document["experiment_id"])
-        protected_root = artifact_root
+        experiment = selected_root / experiment_id
+        protected_root = selected_root
     else:
         experiment = resume
         protected_root = experiment
@@ -961,27 +966,36 @@ def prepare_run(
                 append_ledger(directory, event="resumed", details={})
             elif not initialized:
                 _initialize_experiment(directory, authorization, plan)
+        destination = experiment.resolve()
+        additional_roots: tuple[Path, ...] = ()
+        if resume is not None:
+            additional_roots = (selected_root, configured_root)
+            if destination.name == experiment_id:
+                additional_roots += (destination.parent,)
+            additional_roots = tuple(dict.fromkeys(additional_roots))
         try:
             declaration = claude_declaration(validation, source)
         except ManifestError as error:
             raise PreflightError(error.reason, str(error)) from error
-        checked = _check_run_inputs(validation, declaration, variants, source=source, artifact_root=protected_root)
+        checked = _check_run_inputs(validation, declaration, variants, source=source, artifact_root=protected_root,
+                                    additional_artifact_roots=additional_roots)
         digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
-        switches = _prepare_switches(manifest, validation, variants, protected_root)
+        switches = _prepare_switches(manifest, validation, variants, protected_root,
+                                     additional_artifact_roots=additional_roots)
         if directory is not None and initialized and resume is None:
             _verify_stored_plan(directory, plan)
         prefix: tuple[str, ...] = ()
         isolation: dict[str, AttemptIsolation] = {}
         if directory is not None:
             prefix, isolation = _check_isolation(
-                directory, validation, source, experiment.resolve(), selected, checked, declaration, switches, workspaces,
+                directory, validation, source, destination, selected, checked, declaration, switches, workspaces,
             )
         else:
             checked["isolation"] = {"hidden_material": "unprobed", "network": "unprobed"}
         dependencies, executable, test_python = _check_dependencies(declaration, os.environ)
-        yield PreparedRun(validation, source, experiment.resolve(), directory, selected, {**checked, **dependencies},
+        yield PreparedRun(validation, source, destination, directory, selected, {**checked, **dependencies},
                           declaration, digest, executable, test_python, prefix, isolation, switches,
-                          approved_plan=plan, orphans=orphans)
+                          approved_plan=plan, orphans=orphans, additional_artifact_roots=additional_roots)
 
 
 @dataclass(frozen=True)
@@ -1108,6 +1122,7 @@ def _owned_orphan_locations(run: PreparedRun, attempt: int) -> dict[str, tuple[P
             continue
         try:
             _check_locations(run.source, run.experiment, list(run.validation.case_roots.values()), os.environ,
+                             additional_artifact_roots=run.additional_artifact_roots,
                              workspace_path=path)
         except WorkspaceLocationError:
             continue
@@ -1850,9 +1865,14 @@ def _recover_orphan(run: PreparedRun, reservation: ReservedAttempt) -> None:
     previous = _stored_attempt(run.directory, key, unit_id)
     with _open_attempt(run.directory, key) as descriptor:
         owned = _owned_orphan_locations(run, descriptor) if unit["source"] == "live" else {}
-        record = {**previous} if previous is not None else _orphan_record(run, reservation, descriptor)
-    if previous is None:
-        _capture_orphan_workspace(run, reservation, output, record, owned)
+        if previous is None:
+            record = _orphan_record(run, reservation, descriptor)
+        else:
+            steps = previous.get("steps")
+            if not isinstance(steps, dict):
+                raise CaseInputError("invalid-attempt", f"attempt steps must be an object: {key}")
+            record = {**previous, "steps": {**steps}}
+    _capture_orphan_workspace(run, reservation, output, record, owned)
     record.update(outcome="technically-incomplete", outcome_reason="orphaned")
     if record != previous:
         write_attempt_record(output, record, replace_existing=previous is not None)
