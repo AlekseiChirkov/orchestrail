@@ -371,3 +371,7 @@ Independent tests verified the strict verdict rules, seeded paired intervals, fu
 ## 2026-12-01 — Verified the combined report stages
 
 A scripted live attempt and a recorded import produced matching shared-reducer costs, an advisory verdict and sealed holdout. Repeat reports preserved all attempts and omitted the raw fixture marker.
+
+## 2026-12-01 — Verified the hypothetical scenario calculator
+
+Exact cost, range and break-even tests passed, including an independent 95-scenario oracle, 311 offline tests and 739 contract checks. The calculator reads local scenario files and computes hypothetical figures without loading observed experiments.

@@ -96,6 +96,8 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     report = commands.add_parser("report", help="Report observed experiment metrics")
     report.add_argument("--experiment", required=True, type=Path)
     report.add_argument("--reveal-holdout", action="store_true")
+    calculate = commands.add_parser("calculate", help="Calculate hypothetical strategy costs")
+    calculate.add_argument("--scenario", required=True, type=Path)
     return parser.parse_args(argv)
 
 
@@ -276,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
             code, result = _evaluate(args)
         elif args.command == "report":
             code, result = _report(args)
+        elif args.command == "calculate":
+            from golden_calculator import calculate
+
+            code, result = SUCCESS, calculate(args.scenario)
         elif args.command in ("approve", "run", "import-recorded", "attach-usage"):
             from golden_manifest import AuthorizationError
 
@@ -309,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
             "build-reference": "reference-incomplete", "approve": "approval-incomplete", "run": "run-incomplete",
             "import-recorded": "import-incomplete", "attach-usage": "attachment-incomplete",
             "evaluate": "evaluation-incomplete", "report": "report-incomplete",
+            "calculate": "calculate-incomplete",
         }[args.command]
         if args.command not in ("run", "import-recorded"):
             return _diagnostic(INCOMPLETE, reason, str(error))
