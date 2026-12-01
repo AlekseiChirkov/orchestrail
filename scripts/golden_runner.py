@@ -848,15 +848,17 @@ def _numbered_attempt(unit: dict[str, JsonValue], config: str, number: int) -> d
 
 
 def _resume_selection(
-    approved: dict[str, JsonValue], selected: dict[str, JsonValue], events: list[dict[str, JsonValue]],
-    retry_incomplete: bool,
+    directory: int, document: dict[str, JsonValue], approved: dict[str, JsonValue],
+    selected: dict[str, JsonValue], events: list[dict[str, JsonValue]], retry_incomplete: bool,
 ) -> tuple[dict[str, JsonValue], tuple[ReservedAttempt, ...]]:
+    from golden_evaluation import read_reviewed_attempt
+
     config = cast(str, approved["config_sha256"])
     units = {cast(str, unit["unit_id"]): unit for unit in cast(list[dict[str, JsonValue]], approved["units"])}
     reservations: dict[str, ReservedAttempt] = {}
     latest: dict[str, str] = {}
     counts: Counter[str] = Counter()
-    finished: dict[str, JsonValue] = {}
+    finished: dict[str, dict[str, JsonValue]] = {}
     refused: set[str] = set()
     for event in events:
         name = event["event"]
@@ -892,7 +894,7 @@ def _resume_selection(
                     raise CaseInputError("invalid-ledger", f"invalid launched event for reservation: {key}")
                 reservations[key] = replace(reservation, launched_at=cast(str, event["ts"]))
             else:
-                finished[key] = details.get("outcome")
+                finished[key] = event
 
     pending: list[JsonValue] = []
     for unit in cast(list[dict[str, JsonValue]], selected["units"]):
@@ -902,7 +904,17 @@ def _resume_selection(
         key = latest.get(unit_id)
         if key is None:
             pending.append(unit)
-        elif retry_incomplete and (key not in finished or finished[key] == "technically-incomplete"):
+        elif retry_incomplete:
+            finish = finished.get(key)
+            if finish is not None:
+                details = cast(dict[str, JsonValue], finish["details"])
+                if details.get("outcome") != "technically-incomplete":
+                    continue
+                record = _stored_attempt(directory, key, unit_id)
+                if record is not None:
+                    current = read_reviewed_attempt(directory, record, finish, document)
+                    if current["outcome"] != "technically-incomplete":
+                        continue
             pending.append(_numbered_attempt(unit, config, counts[unit_id] + 1))
     return {**selected, "units": pending}, tuple(attempt for key, attempt in reservations.items() if key not in finished)
 
@@ -962,7 +974,9 @@ def prepare_run(
         if directory is not None:
             if resume is not None:
                 _verify_stored_plan(directory, plan)
-                selected, orphans = _resume_selection(plan, selected, read_ledger(directory), retry_incomplete)
+                selected, orphans = _resume_selection(
+                    directory, document, plan, selected, read_ledger(directory), retry_incomplete,
+                )
                 append_ledger(directory, event="resumed", details={})
             elif not initialized:
                 _initialize_experiment(directory, authorization, plan)
@@ -1476,13 +1490,10 @@ def _attempt_outcome(
     return _evaluated_outcome(record)
 
 
-def _evaluated_outcome(record: dict[str, JsonValue]) -> tuple[str, JsonValue]:
-    outcome = cast(str, record["outcome"])
-    if outcome == "technically-incomplete":
-        for step in cast(dict[str, dict[str, JsonValue]], record["steps"]).values():
-            if step["status"] == "error":
-                return outcome, step["reason"]
-    return outcome, None
+def _evaluated_outcome(record: dict[str, JsonValue]) -> tuple[str, str | None]:
+    from golden_evaluation import attempt_outcome
+
+    return attempt_outcome(record, (cast(str, record["outcome"]), None))
 
 
 def _validate_attempt_usage(usage: JsonValue) -> None:
@@ -1696,13 +1707,17 @@ def _known_cost(usage: JsonValue) -> Fraction | None:
     return Fraction(Decimal(cast(str, value)))
 
 
-def _launch_history(directory: int, events: list[dict[str, JsonValue]]) -> LaunchHistory:
+def _launch_history(
+    directory: int, events: list[dict[str, JsonValue]], document: dict[str, JsonValue],
+) -> LaunchHistory:
+    from golden_evaluation import read_reviewed_attempt
+
     history = LaunchHistory(critical_refusals={
         cast(str, event["unit_id"]) for event in events if event["event"] == "refused"
         and cast(dict[str, JsonValue], event["details"]).get("reason") == CRITICAL_MISSED_DEFECT
     }, refused_units={cast(str, event["unit_id"]) for event in events if event["event"] == "refused"})
     attachments = {event["attempt_key"]: event["details"] for event in events if event["event"] == "usage-attached"}
-    finished = {event["attempt_key"] for event in events if event["event"] == "finished"}
+    finished = {event["attempt_key"]: event for event in events if event["event"] == "finished"}
     for event in events:
         if event["event"] != "reserved":
             continue
@@ -1719,11 +1734,17 @@ def _launch_history(directory: int, events: list[dict[str, JsonValue]]) -> Launc
         if attached is not None and (cost is None or attached > cost):
             cost = attached
         history.reserve(key, unit_id, cost)
-        if record is not None and key in finished and (reason := _variant_halt_reason(record)) is not None:
-            variant_id = record.get("variant_id")
-            if not isinstance(variant_id, str):
-                raise CaseInputError("invalid-attempt", f"attempt does not identify its variant: {key}")
-            history.halted.setdefault(variant_id, reason)
+        finish = finished.get(key)
+        if record is not None and finish is not None:
+            current = read_reviewed_attempt(directory, record, finish, document)
+            # A later exclusion cannot erase model mismatch or orphan evidence.
+            automated = cast(dict[str, JsonValue], finish["details"])
+            reason = _variant_halt_reason({**current, "outcome_reason": automated.get("reason")})
+            if reason is not None:
+                variant_id = record.get("variant_id")
+                if not isinstance(variant_id, str):
+                    raise CaseInputError("invalid-attempt", f"attempt does not identify its variant: {key}")
+                history.halted.setdefault(variant_id, reason)
     return history
 
 
@@ -1984,7 +2005,7 @@ def _execute_schedule(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
         _recover_orphan(run, orphan)
         highest = 8
     events = read_ledger(run.directory)
-    history = _launch_history(run.directory, events)
+    history = _launch_history(run.directory, events, run.validation.document)
     past_elapsed, started = _run_intervals(run.directory, events)
     limits = LaunchLimits.approved(run.validation.document)
     selected_ids = {unit["unit_id"] for unit in units}
@@ -2206,7 +2227,7 @@ def _evaluate_recorded_attempt(
     assert output is not None
     code, evaluated = evaluate_workspace(evaluation)
     _apply_workspace_evaluation(record, evaluated)
-    _, record["outcome_reason"] = _evaluated_outcome(record)
+    record["outcome"], record["outcome_reason"] = _evaluated_outcome(record)
     capture = output / "capture"
     if capture.is_dir():
         fd = os.open(capture, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
