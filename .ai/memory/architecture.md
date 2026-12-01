@@ -15,8 +15,9 @@ repository is the source of truth for validation, deployment and telemetry.
 each harness. `scripts/setup-new-project.sh` seeds `CLAUDE.md`, `AGENTS.md` and a
 `.ai/` knowledge base, registers the project and adds available skill links.
 Development runs through
-Discovery, Execution and Validation. After owner-controlled integration, a separately
-invoked Finalization closes the selected task with safe cleanup and archival. Progress
+Discovery, Execution and Validation. Delivery checks the recorded contract, verification,
+knowledge inventory and live PR heads before requesting review. After owner-controlled
+integration, a separately invoked Finalization closes the task with safe cleanup and archival. Progress
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
@@ -120,7 +121,7 @@ lock and recovery journal protect planning and application across all adapters.
 
 ### Planned golden-run framework
 
-The golden-run framework uses a single Python dispatcher with stage modules, canonical JSON artifacts, a standalone offline suite, synthetic case fixtures, and reviewed expected results. The design is provisional in ADR-0031.
+The golden-run framework uses a single Python dispatcher with stage modules, canonical JSON artifacts, a standalone offline suite, synthetic case fixtures, and reviewed expected results. The design is provisional in ADR-0032.
 
 The offline case catalog lives in `scripts/golden_cases.py`. It validates strict JSON case and defect records and computes canonical tree, seed, and case digests. `tests/golden-runs.py` runs the standalone fixture and dependency checks.
 
