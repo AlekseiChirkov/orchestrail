@@ -4,8 +4,8 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: in-progress
-- validation: not-started
+- execution: complete
+- validation: in-progress
 
 ## Task Analysis
 → archived to state-archive.md
@@ -172,17 +172,14 @@ adr: [ADR-0032](../../../adr/0032-task-012-golden-run-stage-modules.md) | status
 → archived to state-archive.md
 
 ### Off-limits
-- `scripts/validate-contracts.sh`, `scripts/sync.sh`, every file under `rules/` and
-  `workflows/`, any `.github/` file.
+- `scripts/validate-contracts.sh`, `scripts/sync.sh`, every file under `rules/` and `workflows/`, any `.github/` file.
 - Any real `claude` invocation or paid run; installing anything at run time.
-- Planning identifiers (subtask ids, spec numbers, `.ai/` paths, REQ/AC ids) in product code,
-  comments, test names or documentation.
+- Planning identifiers (subtask ids, spec numbers, `.ai/` paths, REQ/AC ids) in product code, comments, test names or documentation.
 - Writing under `tests/expected/` except through `accept-expected`.
 - Deleting, skipping or weakening tests frozen by an earlier leaf.
 
 ### Invariants
-- Only the Python standard library, `git` and an already installed `pytest` are used; every
-  command runs as `python3 -I`.
+- Only the Python standard library, `git` and an already installed `pytest` are used; every command runs as `python3 -I`.
 - No adapter is invoked outside `golden-eval.py run` with an approved runnable manifest.
 - Every JSON document is written canonically (sorted keys, UTF-8, strict parsing).
 - Expected results change only through `check --update` and `accept-expected`.
@@ -190,13 +187,10 @@ adr: [ADR-0032](../../../adr/0032-task-012-golden-run-stage-modules.md) | status
 - The suite never needs network access, credentials or a model.
 
 ### Acceptance Criteria
-- `python3 -I tests/golden-runs.py` with `pytest` importable passes every test, and every
-  specification criterion AC-01–AC-46 has at least one named test in it.
-- Without `pytest`, the suite runs every check that does not need it, prints one diagnostic
-  naming `pytest` and the provisioning command, and exits 3.
+- `python3 -I tests/golden-runs.py` with `pytest` importable passes every test, and every specification criterion AC-01–AC-46 has at least one named test in it.
+- Without `pytest`, the suite runs every check that does not need it, prints one diagnostic naming `pytest` and the provisioning command, and exits 3.
 - `check` on each of the five catalog pairs exits 0 against the committed expected results.
-- `validate-manifest` on `tests/golden/manifest-template.json` reports `valid: true,
-  runnable: false`, and `run` with it exits 4 with an empty double ledger.
+- `validate-manifest` on `tests/golden/manifest-template.json` reports `valid: true, runnable: false`, and `run` with it exits 4 with an empty double ledger.
 - `bash scripts/validate-contracts.sh` passes at the stack tip with no change to its own file.
 
 ### Autonomous Decision
@@ -868,10 +862,11 @@ T-07c | Promotion verdict | atomic-tests: green | atomic-execution: complete | a
   commits: efd58756d0a4c56a00abde6159a59153f710796c docs(golden-runs): start promotion verification, e5fdf580a0dd8e4884bd240d59a71183e084b6cb test(golden-runs): cover advisory promotion verdicts, 8c5ae9c4cdc0da8d308649dd9d998445f68c1432 docs(golden-runs): record failing promotion tests, abb9d53449ef25a934c95a4c16731e5a42fbae2f feat(golden-runs): report advisory promotion verdicts, 3a7a65c3739b11efa8ae322abd11a4be6c36632a test(golden-runs): cover full precision in analysis settings, 4e7fef2de389566536ba67ff9c34fd8f18c9dca8 docs(golden-runs): record analysis precision regression, 97ded0e126ba189e2966ba3c73aa682d3b32e7b5 fix(golden-runs): preserve full precision in analysis settings, 1900a6b0351ab2dd4737eeb2ecb131f2cf9cd8e3 docs(golden-runs): record promotion verdict verification, bc4feec01e934ef4ff39a5cbb9160452c75be7c9 docs(golden-runs): record independent promotion review, 6137bf02a5ed44f41d4c7f60452085548cb713e1 docs(golden-runs): complete combined report verification
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/194
 
-[composite] T-08 | Calculator, safe template and documentation | rollup: in-progress | integration-validation: not-started
+[composite] T-08 | Calculator, safe template and documentation | rollup: done | integration-validation: complete
   children: T-08a, T-08b, T-08c
   blocker: none
   notes: Type 2 — 3 independently testable components with 3 criteria clusters (plan.md → ## Decomposition Decisions)
+         Independent composite passed at d7e2289f0b5f6d0a7e8b86451bcdc662d2630e15. All 317 installed tests passed, including five namespace checks. Host exited 3 with 198 applicable passes, 119 expected skips and one diagnostic. Official 739/0/2 passed. Actual template validates as valid and non-runnable; shipped calculator returns 7 and 5, break-even 0.6, and hypothetical output. All 20 examples parse and seven promotion scenarios passed. Review confirmed all 45 sealed inputs match the exact product commit. Receipt 7272f8a0ae50418d3da3cb5470acda00daeb0f14d39583d3199c1af87ad75a72. No composite findings.
 
 T-08a | Scenario calculator | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Independent calculator review passed all criteria and exact source checks
@@ -908,11 +903,22 @@ T-08b | Safe manifest template and paid boundary | atomic-tests: green | atomic-
   commits: 0cdc21535e3263b84085abf66bc4b5e38bcdbf6a docs(golden-runs): start disabled manifest verification, 0950a2e253f9d85e17ca8eff73286c00a6686c46 test(golden-runs): cover disabled manifests and offline boundaries, 0c2b66a77d50f3010e4ff4b80c57d6fc9ee5b1ef docs(golden-runs): record failing disabled manifest tests, aa67bd604a51f6ff9474e74b24af1cf495161d00 feat(golden-runs): ship a disabled manifest template, dae117c549a1f742cdf6ef64cf3a04393ca0a55d docs(golden-runs): record disabled manifest verification, 51e23fb5da54b898d00e260971b62a8957039bdb docs(golden-runs): record independent offline boundary review
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/196
 
-T-08c | Operating manual | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Write golden runs manual
+T-08c | Operating manual | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent review confirmed operating guidance, example parser and promotion cases
   target_files: docs/GOLDEN-RUNS.md, docs/README.md, scripts/README.md, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #196 is the reviewed predecessor. The model resolver found no eligible explicit override; the authorized session-default identity remains unknown. The incoming 314-method suite SHA-256 is 351a84966334b6ac494c5cdd2d76aeb87ed43d246d534b49da81e946aeca8562. The manual will describe verified command syntax and the recorded isolation, timing and statistical boundaries.
+         tdd: smoke and integration — manual sections and repository index entries, actual parser examples, and combined promotion matrix via the frozen report scenarios.
+         tdd: red digest — Deliver the documented promotion decisions and exact manual indexes → test_promotion_verdicts_and_operating_manual_are_delivered_together; Provide exact offline provisioning and clean terminology → test_operating_manual_documents_pytest_provisioning_without_planning_ids; Document parser-valid commands and options → test_operating_manual_examples_use_valid_command_syntax
+         Both interpreters passed the four unchanged nested promotion methods, without skips, then observed exactly three missing-manual and two missing-index failures across three new methods. Installed exit 1, host exit 3 with the expected provisioning diagnostic. Installed RED `f0ace7a7b1a9cb3608ab2acc92523e3615c1e34dc0283fe7544e6d414b88f77d`, host RED `15f633bc3185f09b0c056a4a0975d53e7def22c80974412b08d6d9bff48afab1`; receipt `66cce8ca70f6c6df49c0cce94dfa20d5110767022424dea3beff56d6cd427a87`. The frozen 317-method suite `c3fe6b8b5c189f3439875a8f057129c66d3338e22fb59f406b59764e3196230d` preserves all prior 314 methods and source bytes.
+         Exact product `3c96625bdfa51c6326552d999a12209820a7dbec`; 45-path source seal `64f28c86e791d1161c17faba088b7d809319acf147fc1d7e2f01b856cdefbff2`. Direct installed suite passed 317 tests with zero skips, including all five reference checks in actual local network namespaces. Host passed 198 applicable tests with 119 expected skips, exit 3 and one provisioning diagnostic. Paired receipt `65551186085e4544ffac3ed145065f9a7cf5c36a97613e76dd9a85457783ba60`; installed `3eb415106e45875b400031a94bacbcd9aa62265ad48cafc3feaeccffdd9fba04`, host `99ad6f2f34044c5de03da88db6b3a0ece5b146720f56baa84174c143a1524297`. Official validator passed 739 checks with 0 failures and two optional hygiene skips; log `5e3f540122c37648cef816ab16339b3d8e9cc36f5242fa92e459a9d5be71f5ad`, receipt `307a1c2211a3cd11d2a22b18a8401c16b0387484b5e454dd6ae64aa6f6621d4e`.
+         Manual has all 15 sections and both single linked index rows. Actual parser accepts 20 examples across all 11 CLI operations. All 377 guard classifications retained; 173 required inventory pins refreshed. Guard manifest `d6452918b5e69912a3536844fc09eaf096b685e2a831a6ee472da164ea3b63f5`; guard source `46b782d63066e0ebc4fd25615eba130d0a760ad86fda5fcbd6d62e4fbd197a1c`. Guard plus 42 companions and 23 inventory checks passed; receipt `48a1e1770734e2d68193eec0474b1663e4a00b4e219dc511f251fc3711313069`. Instruction lint and whitespace passed.
+         Independent verdict DONE, no findings or proposals. An exact archive verified all 20 full examples across 11 operations, 15 manual sections, two index rows, current pins, actual template and calculator, and seven synthetic promotion decisions. The managed environment denies local loopback sockets, so the verifier independently checked the dry-run preview with a fixture-only socket-free probe. The separately approved exact paired run passed real loopback and namespace tests. Receipt `fb0da411b22e5c571c864f5eed01c39cb2ace51bcfff43bb57faf5d9d0d45a04`; exact archive `50dc253dc6b4ef090cfb9cdb364698265342647a0edce40ea19480106fdfd970`. All preexisting 314 test methods, guard records, paired/official receipts and scope independently verified. Bash syntax passed; ShellCheck unavailable.
+  branch: docs/golden-run-manual
+  base_branch: feat/golden-safe-manifest-template
+  base_commit: f02373e50dc5472e605d66b382da723cb1cccf0d
+  commits: e2cf1fce5c69b32a4962e46585440d14ef0e469d docs(golden-runs): start operating manual verification, a06c5fd1f79ab55910a815e8f968eba9ce8b7e37 test(golden-runs): verify operating manual and command examples, 31af4aa8b6ed2d945ee91699a0bec9395cca14d2 docs(golden-runs): record failing operating manual tests, 3c96625bdfa51c6326552d999a12209820a7dbec docs(golden-runs): publish the operating manual, 9400545ae38530a787d98c8f5d70596c14536631 docs(golden-runs): record operating manual verification, d7e2289f0b5f6d0a7e8b86451bcdc662d2630e15 docs(golden-runs): record independent manual review, 2c79d9bf32a2307300ab0104a492a38dbd7eb6e4 docs(golden-runs): complete combined operator verification
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/197
 
 ## Improvement Proposals (T-01a)
 
@@ -954,3 +960,74 @@ None
 
 ### Optional
 - Pin null purpose, availability and strategy directly in the shipped-template test. The exact independent verification already confirms all three values, and the runnable boundary remains covered.
+
+## Execution Report
+
+- T-01: composite-reviewed — children reviewed, integration checks passed
+- T-01a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-01b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-02: composite-reviewed — children reviewed, integration checks passed
+- T-02a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-02b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-02c: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-02d: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-02e: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-03: composite-reviewed — children reviewed, integration checks passed
+- T-03a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-03b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-03c: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-04: composite-reviewed — children reviewed, integration checks passed
+- T-04a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-04b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-04c: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-04d: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-04e: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-05: composite-reviewed — children reviewed, integration checks passed
+- T-05a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-05b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-05c: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-05d: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-06: composite-reviewed — children reviewed, integration checks passed
+- T-06a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-06b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-07: composite-reviewed — children reviewed, integration checks passed
+- T-07a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-07b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-07c: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-08: composite-reviewed — children reviewed, integration checks passed
+- T-08a: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-08b: reviewed — exact test, independent review and draft evidence in Subtask Progress
+- T-08c: reviewed — exact test, independent review and draft evidence in Subtask Progress
+
+All 27 delivery leaves and eight composites passed execution and review. Optional proposals remain recorded for post-delivery review.
+
+## Contract Check
+contract-format: exact
+
+### Invariants
+| Invariant | Status |
+| --- | --- |
+| Only the Python standard library, `git` and an already installed `pytest` are used; every command runs as `python3 -I`. | PASS: The direct installed and host runs use Python isolated mode, Git and an already provisioned pytest. Host without pytest passed all 198 applicable checks with the expected exit and diagnostic. |
+| No adapter is invoked outside `golden-eval.py run` with an approved runnable manifest. | PASS: Exact safe-template verification and installed suite proved four authorisation refusals and successful offline commands with zero adapter invocations. Executable integration used approved synthetic manifests and local test doubles. |
+| Every JSON document is written canonically (sorted keys, UTF-8, strict parsing). | PASS: Strict JSON validation, exact canonical fixtures, experiment evidence, reports and calculator serialization passed the installed suite and independently replayed CLI checks. |
+| Expected results change only through `check --update` and `accept-expected`. | PASS: All five checked-in references match reviewed expectations. Candidate-only update and evidence-gated acceptance were independently exercised with checksums, and the versioned reviews have accepted projection digests. |
+| Each leaf leaves `bash scripts/validate-contracts.sh` and the source-guard suites passing. | PASS: All 27 delivery leaves have exact contract and source guard receipts in Subtask Progress. Latest product 3c96625 passed 739 contract checks, 42 guard companions and 23 inventory checks. |
+| The suite never needs network access, credentials or a model. | PASS: The local offline suite used no external network, credentials or real provider. All five offline references passed in a real isolated network namespace. The synthetic isolation probes were local-only loopback. |
+
+### Acceptance Criteria
+| Criterion | Status |
+| --- | --- |
+| `python3 -I tests/golden-runs.py` with `pytest` importable passes every test, and every specification criterion AC-01–AC-46 has at least one named test in it. | PASS: Exact product 3c96625 passed all 317 installed tests. The independent named-method audit confirmed AC-01 through AC-46, including the safe manifest, calculator and manual tests. |
+| Without `pytest`, the suite runs every check that does not need it, prints one diagnostic naming `pytest` and the provisioning command, and exits 3. | PASS: Host ran 198 applicable checks, skipped 119 pytest-dependent cases, printed one exact provisioning diagnostic and exited 3. Paired receipt 65551186085e4544ffac3ed145065f9a7cf5c36a97613e76dd9a85457783ba60. |
+| `check` on each of the five catalog pairs exits 0 against the committed expected results. | PASS: Independent CLI checks accepted flat/spec-run, flat/pipeline, composite/spec-run, quick/pipeline and bugfix/bugfix against approved expected results. |
+| `validate-manifest` on `tests/golden/manifest-template.json` reports `valid: true, runnable: false`, and `run` with it exits 4 with an empty double ledger. | PASS: Independent template check returned valid true and runnable false. The exact test suite and independent sentinel confirmed exit 4 and zero adapter invocations. |
+| `bash scripts/validate-contracts.sh` passes at the stack tip with no change to its own file. | PASS: Exact contract validation exited 0 with 739 passed and two optional hygiene skips. The validator source matches the reconciled integration base 371f5f52. |
+
+### Off-limits
+| Constraint | Status |
+| --- | --- |
+| `scripts/validate-contracts.sh`, `scripts/sync.sh`, every file under `rules/` and `workflows/`, any `.github/` file. | PASS: The scoped diff from the reconciled integration base 371f5f52 contains no task changes in the validator, sync script, rules, workflows or CI paths. |
+| Any real `claude` invocation or paid run; installing anything at run time. | PASS: Verification used only preinstalled tools and local recorded or scripted evidence. Frozen tests and independent replays made zero external provider calls. |
+| Planning identifiers (subtask ids, spec numbers, `.ai/` paths, REQ/AC ids) in product code, comments, test names or documentation. | PASS: Product content uses English and domain names. Instruction lint and independent manual checks passed without internal planning identifiers in the new manual, branch names or pull request text. |
+| Writing under `tests/expected/` except through `accept-expected`. | PASS: Tracked expected artifacts were produced by the reference, candidate and acceptance commands. The candidate-only mutation proof preserved the expected tree before actual review acceptance. |
+| Deleting, skipping or weakening tests frozen by an earlier leaf. | PASS: Independent Git history audit found no removed frozen methods. The observed test amendments retain their recorded reasons and failing-before/passing-after proof. The manual preserves all previous 314 methods byte-for-byte. |
