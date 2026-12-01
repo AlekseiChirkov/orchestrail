@@ -14,6 +14,7 @@ import re
 import select
 import shlex
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -8119,6 +8120,198 @@ class GoldenManifestTests(unittest.TestCase):
                     result.stdout + result.stderr,
                 )
 
+
+
+    def waiting_adapter(self, *, child: bool, leader_exits: bool) -> tuple[Path, Path]:
+        ready = self.scratch / "adapter-ready"
+        release = self.scratch / "adapter-release"
+        for path in (ready, release):
+            os.mkfifo(path, 0o600)
+        executable = self.bin / "claude"
+        delegate = executable.with_name("normal-attempt")
+        executable.rename(delegate)
+        source = dedent(f"""\
+            import os
+            from pathlib import Path
+            import runpy
+            import select
+            import signal
+            import sys
+
+            if sys.argv[1:] == ["--version"]:
+                runpy.run_path({str(delegate)!r}, run_name="__main__")
+            try:
+                Path({str(self.scratch / 'waiting-adapter-used')!r}).touch(exist_ok=False)
+            except FileExistsError:
+                runpy.run_path({str(delegate)!r}, run_name="__main__")
+
+            ready = os.open({str(ready)!r}, os.O_WRONLY)
+            release = os.open({str(release)!r}, os.O_RDONLY | os.O_NONBLOCK)
+            is_child = {child!r} and os.fork() == 0
+            role = "child" if is_child else "leader"
+
+            def received_term(signum, frame):
+                Path(f"{{role}}-signal.txt").write_text(signal.Signals(signum).name, encoding="utf-8")
+                if not is_child and {leader_exits!r}:
+                    sys.exit(0)
+
+            signal.signal(signal.SIGTERM, received_term)
+            os.write(ready, b"C" if is_child else b"L")
+            # The deadline also releases the fixture on a runner that lacks timeout handling.
+            select.select([release], [], [], 9)
+            sys.exit(1)
+        """)
+        shebang = f"#!/usr/bin/env -S {shlex.quote(sys.executable)} -IB\n"
+        executable.write_text(shebang + source, encoding="utf-8")
+        executable.chmod(0o700)
+        return ready, release
+
+    def run_waiting_adapter(
+        self, *, incoming: signal.Signals | None, child: bool = False, leader_exits: bool = False,
+    ) -> tuple[Path, subprocess.CompletedProcess[str], bool]:
+        self.live_checkout(with_reference=incoming is None)
+        document = self.launch_limits_manifest(repetitions=2, termination_grace_seconds=2)
+        if incoming is None:
+            document["limits"]["max_wall_seconds_per_attempt"] = 3
+        directory = self.authorize_live(document)
+        if incoming is None:
+            self.set_live_script(directory, script={"reference": str(self.live_reference()), "result": {}})
+        else:
+            self.set_live_script(directory, script={"exit_code": 1})
+        ready_path, release_path = self.waiting_adapter(child=child, leader_exits=leader_exits)
+        ready = os.open(ready_path, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, ready)
+        release = os.open(release_path, os.O_RDWR | os.O_NONBLOCK)
+        argv = self.live_argv()
+        stopped = None
+        with os.fdopen(release, "wb") as control, subprocess.Popen(
+            argv, cwd=self.scratch, env=self.environment,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as runner:
+            try:
+                expected = b"LC" if child else b"L"
+                deadline = time.monotonic() + 20
+                observed = b""
+                while len(observed) < len(expected):
+                    readable, _, _ = select.select([ready], [], [], max(0, deadline - time.monotonic()))
+                    self.assertTrue(readable, "The synthetic adapter failed to announce readiness")
+                    marker = os.read(ready, len(expected) - len(observed))
+                    self.assertTrue(marker, "A synthetic adapter process exited before announcing readiness")
+                    observed += marker
+                self.assertCountEqual(observed, expected)
+                if incoming is not None:
+                    runner.send_signal(incoming)
+                stdout, stderr = runner.communicate(timeout=35)
+                # Every fixture process holds this writer open from before readiness until exit.
+                readable, _, _ = select.select([ready], [], [], 1)
+                stopped = bool(readable) and os.read(ready, 1) == b""
+            finally:
+                control.close()
+                if runner.poll() is None:
+                    runner.kill()
+                runner.communicate(timeout=10)
+                if stopped is False:
+                    readable, _, _ = select.select([ready], [], [], 3)
+                    self.assertTrue(readable and os.read(ready, 1) == b"", "The fixture failed to release its processes")
+        return directory, subprocess.CompletedProcess(argv, runner.returncode, stdout, stderr), stopped
+
+    def assert_live_termination(
+        self, directory: Path, *, outcome: str, exit_code: int, child: bool, continued: bool = False,
+    ) -> None:
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual((record["outcome"], record["exit_code"]), (outcome, exit_code))
+        if outcome == "stopped-by-policy":
+            self.assertEqual(record["outcome_reason"], "timeout")
+        self.assertEqual(record["steps"]["capture"]["status"], "passed")
+        for role in ("leader", "child") if child else ("leader",):
+            evidence = attempt / "capture" / "workspace" / f"{role}-signal.txt"
+            self.assertEqual(evidence.read_text(encoding="utf-8"), "SIGTERM")
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        expected = [("sample-flat.A1.r1", event) for event in ("reserved", "launched", "finished")]
+        if continued:
+            expected.extend(("sample-flat.A1.r2", event) for event in ("reserved", "launched", "finished"))
+        self.assertEqual([(entry["unit_id"], entry["event"]) for entry in ledger], expected)
+        self.assertEqual(ledger[2]["details"], {"outcome": outcome, "reason": record["outcome_reason"]})
+
+    @requires_pytest
+    def test_live_sigterm_kills_the_ignoring_adapter_group_and_stops_scheduling(self) -> None:
+        directory, result, stopped = self.run_waiting_adapter(incoming=signal.SIGTERM, child=True)
+
+        self.assert_live_code(result, 7)
+        self.assertTrue(stopped, "A synthetic adapter process remained alive after cancellation")
+        self.assert_live_termination(directory, outcome="cancelled", exit_code=-signal.SIGKILL, child=True)
+
+    @requires_pytest
+    def test_live_sigint_captures_and_finishes_the_cancelled_attempt(self) -> None:
+        directory, result, stopped = self.run_waiting_adapter(incoming=signal.SIGINT)
+
+        self.assert_live_code(result, 7)
+        self.assertTrue(stopped, "The synthetic adapter remained alive after cancellation")
+        self.assert_live_termination(directory, outcome="cancelled", exit_code=-signal.SIGKILL, child=False)
+
+    @requires_pytest
+    def test_live_cancellation_kills_a_child_after_the_adapter_leader_exits(self) -> None:
+        directory, result, stopped = self.run_waiting_adapter(
+            incoming=signal.SIGTERM, child=True, leader_exits=True,
+        )
+
+        self.assert_live_code(result, 7)
+        self.assertTrue(stopped, "A child survived cancellation after its adapter leader exited")
+        self.assert_live_termination(directory, outcome="cancelled", exit_code=0, child=True)
+
+    @requires_pytest
+    def test_live_attempt_timeout_terminates_the_group_and_continues_to_the_next_unit(self) -> None:
+        directory, result, stopped = self.run_waiting_adapter(incoming=None, child=True)
+
+        _, second = self.live_attempt(directory, "sample-flat.A1.r2")
+        self.assertEqual(second["outcome"], "independently-accepted")
+        self.assert_live_code(result, 6)
+        self.assertTrue(stopped, "A synthetic adapter process remained alive after timeout")
+        self.assert_live_termination(
+            directory, outcome="stopped-by-policy", exit_code=-signal.SIGKILL, child=True, continued=True,
+        )
+
+    @requires_pytest
+    def test_live_signal_between_attempts_stops_before_the_next_reservation(self) -> None:
+        self.live_checkout(with_reference=True)
+        directory = self.authorize_live(self.launch_limits_manifest(repetitions=2))
+        self.set_live_script(directory, script={"reference": str(self.live_reference()), "result": {}})
+        boundary_signal = dedent("""\
+            from pathlib import Path
+            import runpy
+            import signal
+            import sys
+
+            sys.dont_write_bytecode = True
+            sys.argv = sys.argv[1:]
+            sys.path.insert(0, str(Path(sys.argv[0]).parent))
+            import golden_runner
+
+            append = golden_runner.append_ledger
+
+            def append_then_signal(*args, **kwargs):
+                append(*args, **kwargs)
+                if kwargs["event"] == "finished" and kwargs["unit_id"] == "sample-flat.A1.r1":
+                    signal.raise_signal(signal.SIGTERM)
+
+            golden_runner.append_ledger = append_then_signal
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """)
+        python, isolated, *arguments = self.live_argv()
+
+        result = subprocess.run(
+            [python, isolated, "-c", boundary_signal, *arguments], cwd=self.scratch, env=self.environment,
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+
+        _, first = self.live_attempt(directory)
+        self.assertEqual(first["outcome"], "independently-accepted")
+        self.assert_live_code(result, 7)
+        self.assertEqual(len(self.live_calls()), 1)
+        self.assertEqual(
+            [(event["unit_id"], event["event"]) for event in self.live_lines(directory / "ledger.jsonl")],
+            [("sample-flat.A1.r1", event) for event in ("reserved", "launched", "finished")],
+        )
 
 
 def main() -> int:
