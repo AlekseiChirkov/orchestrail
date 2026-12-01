@@ -745,8 +745,8 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
   blocker: none
   notes: Type 2 — 2 independently testable components with 2 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic-execution: complete | atomic-validation: in-progress
-  last_action: The sealed evaluation outcome, revision and quality policy checks passed. Independent validation is open.
+T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent validation verified ordered outcomes, immutable evaluation revisions, disputes and resume policy.
   target_files: scripts/golden-eval.py, scripts/golden_evaluation.py, scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: Draft #189 is the reviewed predecessor and the runner policy composite is complete. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 256 methods and SHA-256 5a4ccc40f2be103e40537269ac89c171f6f5dc15a3c287b96a2c5ecf69f13563.
@@ -761,6 +761,7 @@ T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic
          The outcome engine replays immutable evaluation revisions over original finished evidence and publishes current attempt and unit outcomes without changing the approved plan. Disputes preserve audit transitions, resolution precedence and permission boundaries. Late defects are classified at the inclusive approved window. Both revision and resume paths verify outcome-driving quality and identity evidence, and resume reconstructs late defects from authorized revision files. A normalization exception remains technically incomplete as approved in ADR-0031.
          On exact product 77f1870c71e9a05716d64d810abf53125963277b all 268 pytest tests passed. System Python passed 159 applicable tests and skipped 109 with expected exit 3 and one provisioning diagnostic. The official validator passed 739 checks with two optional skips. The source guard and 156 companion and inventory checks passed, as did Bash syntax and instruction lint. ShellCheck was unavailable.
          The exact 28-file source seal was verified before and after execution, SHA-256 54b985ba68f3f94cb0804a274f03655867adda3a38883d2194cc24dba7fad8a6. Official validator output SHA-256 44e84a0196aff52f029c34c695a0ac9d4470cf8472d559c6ddbf35da24cab7ef.
+         Independent exact replay rejected malformed evidence before writing or applying a policy halt. It retained the named resolver decision across a reopened audit, preserved immutable receipts after an interrupted write, and reproduced both genuine hidden and authorized late critical halts. Positive proof SHA-256 b9d48ca48782b0041cd2e0d00d9b69ad69b12d42b4d84f5da66471ff71e6c874. All acceptance criteria passed. The batch step proposed no changes.
   branch: feat/golden-evaluation-records
   base_branch: feat/golden-run-resume
   base_commit: c4705af004c964e3ebb1215ba60b279c198ad5d5

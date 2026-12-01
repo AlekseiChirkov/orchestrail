@@ -338,3 +338,7 @@ Resume checks the actual directory, approval, full plan, private workspace locat
 ## 2026-12-01 — Verified combined runner policies
 
 An approved recorded import and live attempt exhausted the count limit. The ledger retained each attempt and refusal, unchanged approval resumed without additional launches, and altered input bytes were refused. Actual SIGTERM cancellation produced the highest applicable exit code and an explicit resume launched only the pending eligible unit.
+
+## 2026-12-01 — Verified independent evaluations and attempt outcomes
+
+Verified all ordered outcome rules, immutable evaluation revisions, permission to resolve disputes, inclusive late-defect windows, and manifest exclusions. Replayed prior resolver outcomes and guarded resume against malformed policy evidence. All 268 offline tests and 739 contract checks passed, with two optional contract skips.

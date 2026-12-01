@@ -154,6 +154,8 @@ The live adapter wait checks the monotonic deadline before accepting process com
 
 Resume acquires the same exclusive lock on the named experiment, verifies the byte-exact approved inputs and full plan, and runs preflight again. It recovers every unfinished reservation from private owned evidence when available. A new attempt number requires an explicit retry of an incomplete outcome and passes regular admission limits. Completed and refused units preserve their outcomes. The original interrupted input remains available and partial capture evidence stays preserved.
 
+Independent evaluations use append-only numbered revisions beginning at two. The evaluator replays those revisions over original finished evidence, keeps a separate audit for disputes, and publishes the currently derived attempt outcome and ledger receipts under the experiment lock. The unit outcome comes from its latest finished attempt or initial policy refusal. Resume applies validated defect evidence and may recover an interrupted publication from immutable revisions.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
