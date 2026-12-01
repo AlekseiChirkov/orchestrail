@@ -131,6 +131,8 @@ The offline check copies the workspace and its local Git and run-log evidence. I
 
 The offline checker compares canonical projections against reviewed expectations. Updates stage digest-addressed candidates, and acceptance validates the projection and its passing evidence before publishing the projection and review together. A build receipt ties synthetic-reference provenance to the captured project, Git state, and run log.
 
+`scripts/golden_manifest.py` validates the experiment manifest and adapter declaration, distinguishes a valid document from a runnable experiment, and computes the canonical configuration hash. The current-source view hashes the declared instruction entries and reports case digests by task ID.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
