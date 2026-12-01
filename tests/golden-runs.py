@@ -7496,6 +7496,48 @@ class GoldenManifestTests(unittest.TestCase):
             self.assertEqual(self.experiment_snapshot(reference), before)
         self.assertEqual(self.live_calls(), [])
 
+    def test_recorded_import_refuses_a_grafted_seed_before_reserving(self) -> None:
+        self.preflight_checkout()
+        document = self.recorded_manifest()
+        self.authorize_live(document)
+        metadata = self.recorded_metadata(document["variants"][0])
+        reference = self.scratch / "reference"
+        workspace = reference / "workspace"
+        shutil.copytree(CASES / "flat" / "project", workspace)
+        (reference / "run-log").mkdir()
+
+        def git(*arguments: str) -> str:
+            with patch.dict(os.environ, self.environment, clear=True):
+                result = self.cases.run_command(["git", *arguments], cwd=workspace)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout.strip()
+
+        def commit(subject: str) -> str:
+            git("add", "--all")
+            git("-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.invalid", "commit", "-m", subject)
+            return git("rev-parse", "HEAD")
+
+        config = workspace / "pyproject.toml"
+        expected = config.read_bytes()
+        config.write_bytes(expected + b"\n# The real seed differs from the catalog.\n")
+        git("init", "-b", "main")
+        seed = commit("Create a different seed")
+        config.write_bytes(expected)
+        matching = commit("Restore the catalog file")
+        git_roots = ("--no-replace-objects", "rev-list", "--max-parents=0", "HEAD")
+        self.assertEqual(git(*git_roots), seed)
+        (workspace / ".git" / "info" / "grafts").write_text(f"{matching}\n", encoding="utf-8")
+        self.assertEqual(git(*git_roots), matching)
+        self.assertIn(f"parent {seed}", git("cat-file", "-p", matching).splitlines())
+        before = self.experiment_snapshot(reference)
+
+        result = self.import_reference(reference, metadata)
+
+        self.recorded_result(result, 2, "incomparable")
+        self.assertEqual(self.experiment_snapshot(reference), before)
+        self.assertFalse(self.artifacts.exists())
+        self.assertEqual(self.live_calls(), [])
+
     @requires_pytest
     def test_attach_usage_updates_a_record_and_preserves_it_when_usage_is_invalid(self) -> None:
         self.live_checkout(with_reference=True)
