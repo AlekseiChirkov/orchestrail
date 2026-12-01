@@ -31,6 +31,179 @@ def project_bytes(root: Path) -> dict[str, bytes]:
 
 
 class WorkflowBehavior(FIXTURE.FinalizationChecks):
+    def test_setup_seeds_roadmap_for_readiness(self) -> None:
+        environment = self.environment() | {
+            'ORCHESTRAIL_HOME': str(SOURCE),
+            'XDG_CONFIG_HOME': str(self.root / '.ai/fixture-config'),
+            'XDG_STATE_HOME': str(self.root / '.ai/fixture-state'),
+            'XDG_DATA_HOME': str(self.root / '.ai/fixture-data'),
+        }
+        setup = subprocess.run(['bash', str(SOURCE / 'scripts/setup-new-project.sh')],
+                               cwd=self.root, env=environment, input="\n", text=True, capture_output=True)
+        self.assertEqual(0, setup.returncode, setup.stdout + setup.stderr)
+        self.assertTrue((self.root / '.ai/roadmap.md').is_file())
+        for guidance in ('AGENTS.md', 'CLAUDE.md', '.ai/README.md'):
+            self.assertIn('.ai/roadmap.md', (self.root / guidance).read_text())
+        self.check_roadmap_inventory('.ai/roadmap.md')
+
+    def check_roadmap_inventory(self, relative: str) -> None:
+        self.github_pr_fixture()
+        self.hosted_delivery(self.tip)
+        self.write_state(extra='  pr: https://github.com/fixture-org/product/pull/142\n')
+        self.record_verification(self.tip)
+        self.put_evidence(provenance={'kind': 'caller'}, knowledge_inventory=[{'path': relative, 'kind': 'roadmap'}])
+        ready = self.call('pre-review')
+        self.assertEqual('ready', ready['status'], ready)
+        self.assertEqual([{'path': relative, 'kind': 'roadmap'}], ready['knowledge_inventory'])
+        self.assertFalse((self.root / '.ai/context/finalization').exists())
+
+    def test_existing_roadmap_inventory_keeps_exact_path_and_index_guards(self) -> None:
+        roadmap = self.root / 'docs/ROADMAP.md'
+        roadmap.parent.mkdir()
+        roadmap.write_text('# Existing roadmap\n')
+        self.check_roadmap_inventory('docs/ROADMAP.md')
+        self.git(self.repo, 'add', 'docs/ROADMAP.md')
+        self.blocked(self.call('pre-review'), 'knowledge-index-changed')
+        self.git(self.repo, 'restore', '--staged', 'docs/ROADMAP.md')
+        for relative in ('docs/alternate.md', '../ROADMAP.md', '.git/config'):
+            with self.subTest(path=relative):
+                self.put_evidence(knowledge_inventory=[{'path': relative, 'kind': 'roadmap'}])
+                self.blocked(self.call('pre-review'), 'unsafe-path' if '..' in relative else 'knowledge-change-invalid')
+        roadmap.rename(roadmap.with_name('alternate.md'))
+        roadmap.symlink_to('alternate.md')
+        self.put_evidence(knowledge_inventory=[{'path': 'docs/ROADMAP.md', 'kind': 'roadmap'}])
+        self.blocked(self.call('pre-review'), 'unsafe-path')
+
+    def hosted_delivery(self, head: str, merge: str | None = None) -> None:
+        tools = self.root / '.ai/fixture-tools'
+        row = {'url': 'https://github.com/fixture-org/product/pull/142',
+               'state': 'MERGED' if merge else 'OPEN', 'baseRefName': 'main',
+               'headRefName': 'feat/delivery', 'headRefOid': head,
+               'mergeCommit': {'oid': merge} if merge else None,
+               'mergedAt': datetime.now(timezone.utc).isoformat() if merge else None}
+        (tools / 'gh').write_text('#!' + sys.executable + '\nprint(' + repr(json.dumps(row)) + ')\n')
+
+    def record_verification(self, tip: str) -> None:
+        argv = ['git', 'show', tip + ':product']
+        result = subprocess.run(argv, cwd=self.repo, env=self.environment(), text=True, capture_output=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('delivered\n', result.stdout)
+        receipt = {'observed_at': datetime.now(timezone.utc).isoformat(), 'source_tips': {'.': tip},
+                   'provenance': 'independent fixture product verification', 'coverage': 'Exact product contents.',
+                   'commands': [{'argv': argv, 'exit_code': result.returncode, 'stdout': result.stdout,
+                                 'stderr': result.stderr}]}
+        path = self.task / 'state.md'
+        state = path.read_text()
+        state = state.replace('## Contract Check\n', '## Contract Check\ncontract-format: exact\n')
+        state = state.replace('## Execution Report\nFinal verification: PASS — isolated product behavior checks after the final change.',
+                              '## Final Verification\nverification-record: ' + json.dumps(receipt))
+        path.write_text(state)
+
+    def test_delivery_readiness_keeps_shared_fixes_and_metadata_through_finalization(self) -> None:
+        self.github_pr_fixture()
+        self.git(self.repo, 'config', 'orchestrail.fixture', 'false')
+        self.git(self.repo, 'checkout', 'feat/delivery')
+        self.git(self.repo, 'commit', '--allow-empty', '-m', 'test: preserve regression evidence')
+        red = self.git(self.repo, 'rev-parse', 'HEAD')
+        (self.repo / 'repair').write_text('repair\n')
+        self.git(self.repo, 'add', 'repair')
+        self.git(self.repo, 'commit', '-m', 'fix: repair delivery')
+        repair = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.write_state(extra='  pr: https://github.com/fixture-org/product/pull/142\n')
+        path = self.task / 'state.md'
+        state = path.read_text().replace(
+            '## Solution Design',
+            'T-02 | Repair | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+            f'  branch: feat/delivery\n  base_branch: main\n  base_commit: {self.tip}\n'
+            f'  commits: {red}, {repair}\n  pr: https://github.com/fixture-org/product/pull/142\n'
+            '## Solution Design',
+        ).replace('fixes-count: 0\nCreated: none', 'fixes-count: 1\nCreated: T-02')
+        path.write_text(state)
+        plan = self.task / 'plan.md'
+        with plan.open('a') as stream:
+            stream.write('| T-02 | Repair | T-01 | reviewed |\n')
+        self.record_verification(repair)
+        self.git(self.repo, 'add', '-f', str(path.relative_to(self.root)))
+        self.git(self.repo, 'commit', '-m', 'docs: record validation evidence')
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'push', 'origin', 'feat/delivery')
+        self.hosted_delivery(head)
+        records = [{'repository': '.', 'branch': 'feat/delivery', 'head_sha': head}]
+        self.put_evidence(provenance={'kind': 'caller'})
+        stale = self.call('pre-review')
+        self.blocked(stale, 'branch-tip-changed')
+        self.assertIn('commits', stale['failures'][0]['reason'])
+        self.put_evidence(provenance={'kind': 'caller'}, delivery_heads=records)
+        self.hosted_delivery(repair)
+        stale_host = self.call('pre-review')
+        self.blocked(stale_host, 'pr-head-mismatch')
+        self.assertIn('headRefOid', stale_host['failures'][0]['reason'])
+        self.hosted_delivery(head)
+        original = path.read_text()
+        invalid = (
+            (original.replace('pr: https://github.com/fixture-org/product/pull/142',
+                              'pr: #142 draft — https://github.com/fixture-org/product/pull/142'),
+             'pr-authority-unverified', 'pr:'),
+            (original.replace('| Product delivery is integrated. | PASS: integration fixture verified. |', ''),
+             'validation-evidence-missing', 'Acceptance Criteria'),
+        )
+        invalid += (
+            (original.replace(f'{red}, {repair}', repair), 'original-ancestry-invalid', 'commits:'),
+            (original.replace(f'"source_tips": {{".": "{repair}"}}', f'"source_tips": {{".": "{red}"}}'),
+             'validation-evidence-missing', 'verification-record.source_tips'),
+        )
+        for changed, check, field in invalid:
+            path.write_text(changed)
+            rejected = self.call('pre-review')
+            self.blocked(rejected, check)
+            self.assertIn(field, rejected['failures'][0]['reason'])
+        invalid_state, _, _ = invalid[1]
+        path.write_text(invalid_state)
+        result = subprocess.run(['bash', str(SOURCE / 'scripts/validate-task.sh'), str(self.task),
+                                 '--phase', 'validation'], env=self.environment(), text=True, capture_output=True)
+        self.assertEqual(1, result.returncode)
+        self.assertIn('[FAIL] Validation evidence conforms to the finalization contract', result.stdout)
+        self.assertIn('Acceptance Criteria', result.stdout)
+        path.write_text(original)
+        index = (self.repo / '.git/index').read_bytes()
+        ready = self.call('pre-review')
+        self.assertEqual('ready', ready['status'], ready)
+        self.assertEqual([self.tip, red, repair, head], ready['repositories'][0]['candidates'][0]['original_commits'])
+        self.assertEqual(index, (self.repo / '.git/index').read_bytes())
+        self.assertEqual(original, path.read_text())
+        self.assertFalse((self.root / '.ai/context/finalization').exists())
+        self.blocked(self.call(), 'integration-unverified')
+        self.git(self.repo, 'checkout', 'main')
+        self.git(self.repo, 'merge', '--no-ff', 'feat/delivery', '-m', 'merge: integrate repaired delivery')
+        merge = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'push', 'origin', 'main')
+        self.hosted_delivery(head, merge)
+        argv = ['git', 'show', merge + ':product']
+        verified = subprocess.run(argv, cwd=self.repo, env=self.environment(), text=True, capture_output=True)
+        self.assertEqual((0, 'delivered\n'), (verified.returncode, verified.stdout))
+        receipt = {'kind': 'verification', 'observed_at': datetime.now(timezone.utc).isoformat(),
+                   'task_path': str(self.task), 'state_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                   'source_tips': {str(self.repo): merge}, 'result': 'pass',
+                   'provenance': 'independent fixture integration verification', 'coverage': 'Integrated product contents.',
+                   'commands': [{'argv': argv, 'exit_code': verified.returncode, 'stdout': verified.stdout,
+                                 'stderr': verified.stderr}]}
+        self.put_evidence(provenance={'kind': 'caller'}, delivery_heads=records, attestations=[receipt])
+        prior = self.prepare()
+        self.assertEqual([self.tip, red, repair, head], prior['repositories'][0]['candidates'][0]['original_commits'])
+        for action in prior['actions']:
+            if action['kind'] == 'remote-delete':
+                self.git(self.repo, *action['command'][3:])
+        prior = self.clean_actions(prior)
+        self.assertEqual('complete', prior['outcomes']['cleanup'])
+        # Subsequent attestations may omit delivery_heads once prepare binds the record.
+        prior = self.attested(prior)
+        archived = self.checkpoint('archive', prior)
+        self.assertEqual('archived', archived['status'], archived)
+        saved = self.root / '.ai/tasks/completed' / self.task.name / 'state.md'
+        self.assertIn(f'  commits: {red}, {repair}', saved.read_text())
+        self.assertIn('verification-record:', saved.read_text())
+        self.assertEqual('complete', self.checkpoint('finish', archived)['status'])
+
     def attempt(self, prior: dict, *, attempt_id: str = 'delete-first', exit_code: int = 128,
                 checkpoint: str = 'blocked', **changes: object) -> dict:
         action = prior['actions'][0]

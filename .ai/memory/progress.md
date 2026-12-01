@@ -279,9 +279,18 @@ harness outputs and the unchanged read-only historical journal. The native
 stack operation rebuilt six server tips. The reconciliation preserves both
 the original and server commit ancestry, verified in a local recovery pack.
 
+
+## 2026-11-30 — Finalization readiness before PR review
+
+Fixed the SHA-list reader and added support for the existing InvestAI roadmap path.
+New projects seed a default roadmap. Validation, the readiness gate and finalization
+share the evidence checks. The final tracked metadata commit is bound separately
+when it contains its own record. The [task record](../context/finalization-readiness-delivery.md)
+retains the RED and GREEN evidence with isolated cleanup and archival.
+
 ## 2026-11-30 — Resume golden-run delivery
 
-Adopted the independently reviewed specification and its Discovery checkpoint from `39ff84f`. Reconciled the plan with the integrated workflow names and reserved ADR-0031 for the stage-module design.
+Adopted the independently reviewed specification and its Discovery checkpoint from `39ff84f`. Reconciled the plan with the integrated workflow names and reserved ADR-0032 for the stage-module design.
 
 ## 2026-11-30 — Verified the golden-run offline evaluator
 
