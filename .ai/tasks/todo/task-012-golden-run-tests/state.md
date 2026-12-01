@@ -669,14 +669,19 @@ T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-exe
   commits: 9ae0a71db29dcde6be03fb06f4ea3ef9c2e62c71 test(golden-runs): cover recorded imports and usage evidence, 1ce72d46c3f0b601ff447f4c2ee8d30793df1989 test(golden-runs): use canonical recorded timestamps, a42afb4827ac9e6cd48b9e91d5cb3f7efdc134fd feat(golden-runs): import recorded results and attach usage evidence, 79fa432f489de41abb179f1bb8a82033a4f477d0 test(golden-runs): cover grafted recorded seed history, 9e514994df583d4639b71691f0b43ebb5feed6d1 fix(golden-runs): reject grafted seed history during capture
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/186
 
-T-05b | Launch limits and variant halts | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Started test-first integration for launch limits and variant halts.
-  target_files: scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-05b | Launch limits and variant halts | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Frozen the launch admission failures and aligned shared test fixture assumptions with the approved plan.
+  target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #186 is the reviewed predecessor. The model resolver found no eligible explicit override for the launch admission row. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 219 methods and SHA-256 895f554a13609d7506c6e5b946f9f4a99855a1e01e940eed597192de2620e5be.
+         tdd: integration and policy unit checks — disposable approved experiments, scripted adapter, and a seeded ledger on a fixed clock.
+         tdd: red digest — Count recorded, silently failing and retry reservations and refuse remaining units → launch_limit and launch_admission tests; enforce ordered exact spending, cap quality, latest attached usage and unknown reservations → live_spend, cap and orphan-admission tests; enforce total active wall and exclude resume pauses → total wall and launch_admission tests; halt just the critical-defect variant → test_live_critical_missed_defect_halts_only_that_variants_remaining_units.
+         All 14 new methods failed for missing or misordered refusals. Eleven pytest-dependent methods skipped under System Python. The three applicable methods reproduced the wrong admission and the expected provisioning line appeared. Four original controls passed. Purely additive RED suite SHA-256 6ae6bcb7f00b8474523f07832eeb38f5ee9216f617d1cd92f72eddf2f9602d07.
+         tdd: test amended — GoldenManifestTests.manifest shared setup fixture — default to count-at-cap and accept the unverified cap for earlier tests whose assertions concern other behaviors. This exactly matches the approved plan's shared fixture assumptions. Every old and new method and assertion is unchanged; strict launch-limit tests override each controlled field. Frozen 233-method suite SHA-256 869a1d6893d00e910579c7981d2e00129a28550ba1336da0ed8d221aba591931.
   branch: feat/golden-launch-limits
   base_branch: feat/golden-recorded-import
   base_commit: eae073c59da29863043d127dce2133f8a842caa2
+  commits: eb6c520a0c6b4e1339d3754d34de8864934a59fd test(golden-runs): enforce launch admission and variant halts, 21ded338e32c0f9db68bb8089d14d868e1d7a559 test(golden-runs): set explicit cost assumptions in shared fixtures
 
 T-05c | Cancellation and attempt timeout | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Handle signals and timeouts
