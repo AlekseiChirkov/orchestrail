@@ -11222,6 +11222,271 @@ class GoldenNegativeCatalogTests(unittest.TestCase):
 
 
 
+class GoldenCalculatorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.scenario = Path(temporary.name) / "scenario.json"
+
+    @staticmethod
+    def branch(
+        identifier: str, probability: str | dict[str, str], acceptance: str | dict[str, str] = "1",
+        **costs: str | dict[str, str],
+    ) -> dict[str, Any]:
+        return {
+            "id": identifier, "probability": probability, "acceptance": acceptance,
+            "costs": dict.fromkeys(("planning", "execution", "tools", "verification", "repair",
+                                   "escalation"), "0") | costs,
+        }
+
+    def example(self, probability: str | dict[str, str] = "0.2") -> dict[str, Any]:
+        return {
+            "schema_version": 1, "kind": "hypothetical", "unit": "credits",
+            "parameters": {"p": probability},
+            "strategies": [
+                {"id": "strong", "branches": [self.branch("direct", "1", execution="7")]},
+                {"id": "cheap", "branches": [
+                    self.branch("direct", {"complement": "p"}, execution="4"),
+                    self.branch("repair", {"param": "p"}, execution="4", repair="5"),
+                ]},
+            ],
+            "break_even": {"left": "strong", "right": "cheap", "parameter": "p"},
+        }
+
+    def calculate(self, scenario: Path | dict[str, Any]) -> subprocess.CompletedProcess[bytes]:
+        if isinstance(scenario, dict):
+            self.scenario.write_text(json.dumps(scenario), encoding="utf-8")
+            scenario = self.scenario
+        return subprocess.run(
+            [sys.executable, "-I", str(ROOT / "scripts" / "golden-eval.py"),
+             "calculate", "--scenario", str(scenario)],
+            cwd=ROOT, capture_output=True, timeout=30, check=False,
+        )
+
+    def output(self, result: subprocess.CompletedProcess[bytes]) -> dict[str, Any]:
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(result.stderr, b"")
+        output = json.loads(result.stdout)
+        self.assertEqual(set(output), {
+            "schema_version", "kind", "strategies", "break_even", "diagnostics",
+        })
+        self.assertEqual(output["schema_version"], 1)
+        self.assertEqual(output["kind"], "hypothetical")
+        self.assertEqual(output["diagnostics"], [])
+        return output
+
+    def invalid(self, scenario: Path | dict[str, Any]) -> str:
+        result = self.calculate(scenario)
+        diagnostic = result.stderr.decode()
+        self.assertNotIn("invalid choice: 'calculate'", diagnostic)
+        self.assertEqual(result.returncode, 2, diagnostic)
+        self.assertTrue(diagnostic)
+        self.assertIsInstance(json.loads(result.stdout), dict)
+        return diagnostic
+
+    def test_shipped_example_reports_exact_fixed_costs_and_break_even(self) -> None:
+        example = ROOT / "tests" / "golden" / "calculator-example.json"
+        self.output(self.calculate(example))
+        scenario = json.loads(example.read_bytes())
+
+        for probability, expected in (("0.2", "5"), ("0.6", "7"), ("0.8", "8")):
+            with self.subTest(probability=probability):
+                scenario["parameters"]["p"] = probability
+                output = self.output(self.calculate(scenario))
+                by_id = {strategy["id"]: strategy for strategy in output["strategies"]}
+                self.assertEqual(by_id, {
+                    "strong": {"id": "strong", "expected_cost": "7", "expected_acceptance": "1",
+                               "expected_cost_per_accepted": "7", "range": None},
+                    "cheap": {"id": "cheap", "expected_cost": expected, "expected_acceptance": "1",
+                              "expected_cost_per_accepted": expected, "range": None},
+                })
+                self.assertEqual(output["break_even"], {
+                    "parameter": "p", "value": "0.6", "status": "found",
+                })
+
+    def test_range_reports_corner_extrema_and_low_endpoint_as_point(self) -> None:
+        scenario = self.example({"low": "0.2", "high": "0.8"})
+
+        output = self.output(self.calculate(scenario))
+        by_id = {strategy["id"]: strategy for strategy in output["strategies"]}
+        self.assertEqual(by_id["cheap"], {
+            "id": "cheap", "expected_cost": "5", "expected_acceptance": "1",
+            "expected_cost_per_accepted": "5",
+            "range": {"expected_cost": ["5", "8"], "expected_cost_per_accepted": ["5", "8"]},
+        })
+        self.assertEqual(by_id["strong"]["range"], {
+            "expected_cost": ["7", "7"], "expected_cost_per_accepted": ["7", "7"],
+        })
+        self.assertEqual(output["break_even"], {
+            "parameter": "p", "value": "0.6", "status": "found",
+        })
+
+    def test_multiple_ranges_keep_other_rates_at_lows_for_break_even(self) -> None:
+        scenario = self.example({"low": "0", "high": "1"})
+        scenario["parameters"]["price"] = {"low": "2", "high": "4"}
+        scenario["strategies"][1]["branches"][1]["costs"]["execution"] = {"param": "price"}
+
+        output = self.output(self.calculate(scenario))
+        cheap = next(strategy for strategy in output["strategies"] if strategy["id"] == "cheap")
+        self.assertEqual(cheap["range"], {
+            "expected_cost": ["4", "9"], "expected_cost_per_accepted": ["4", "9"],
+        })
+        self.assertEqual(cheap["expected_cost"], "4")
+        self.assertEqual(output["break_even"], {
+            "parameter": "p", "value": "1", "status": "found",
+        })
+
+    def test_exact_cost_and_acceptance_report_reduced_ratios_or_null(self) -> None:
+        scenario = {
+            "schema_version": 1, "kind": "hypothetical", "unit": "credits",
+            "parameters": {"a": {"low": "0", "high": "0.6"}, "p": {"low": "0", "high": "1"}},
+            "strategies": [
+                {"id": "exact", "branches": [
+                    self.branch("first", "0.1", "1", planning="1", execution="2", tools="3",
+                                verification="4", repair="5", escalation="6"),
+                    self.branch("second", "0.2", "1"),
+                    self.branch("third", "0.7", "0.6", execution="1"),
+                ]},
+                {"id": "uncertain", "branches": [
+                    self.branch("direct", "1", {"param": "a"}, execution="2"),
+                ]},
+                {"id": "selective", "branches": [
+                    self.branch("accepted", {"complement": "p"}, execution="2"),
+                    self.branch("rejected", {"param": "p"}, "0", execution="3"),
+                ]},
+            ],
+            "break_even": None,
+        }
+
+        output = self.output(self.calculate(scenario))
+        by_id = {strategy["id"]: strategy for strategy in output["strategies"]}
+        self.assertIsNone(output["break_even"])
+        self.assertEqual(by_id["exact"], {
+            "id": "exact", "expected_cost": "2.8", "expected_acceptance": "0.72",
+            "expected_cost_per_accepted": "35/9",
+            "range": {"expected_cost": ["2.8", "2.8"], "expected_cost_per_accepted": ["35/9", "35/9"]},
+        })
+        self.assertEqual(by_id["uncertain"], {
+            "id": "uncertain", "expected_cost": "2", "expected_acceptance": "0",
+            "expected_cost_per_accepted": None,
+            "range": {"expected_cost": ["2", "2"], "expected_cost_per_accepted": None},
+        })
+
+        self.assertEqual(by_id["selective"], {
+            "id": "selective", "expected_cost": "2", "expected_acceptance": "1",
+            "expected_cost_per_accepted": "2",
+            "range": {"expected_cost": ["2", "3"], "expected_cost_per_accepted": None},
+        })
+
+    def test_break_even_solves_a_cost_parameter_with_an_exact_fraction(self) -> None:
+        price = {"param": "price"}
+        scenario = {
+            "schema_version": 1, "kind": "hypothetical", "unit": "credits",
+            "parameters": {"price": "0.2"},
+            "strategies": [
+                {"id": "fixed", "branches": [self.branch("direct", "1", price, execution="1")]},
+                {"id": "variable", "branches": [
+                    self.branch("direct", "1", price, planning=price, execution=price, verification=price),
+                ]},
+            ],
+            "break_even": {"left": "fixed", "right": "variable", "parameter": "price"},
+        }
+
+        output = self.output(self.calculate(scenario))
+        self.assertEqual(output["break_even"], {
+            "parameter": "price", "value": "1/3", "status": "found",
+        })
+
+    def test_break_even_distinguishes_singleton_crossings_and_constant_differences(self) -> None:
+        for point, direct, repaired, status, value in (
+            ("0.6", "4", "9", "found", "0.6"),
+            ("0.2", "4", "9", "outside-domain", "0.6"),
+            ("0.8", "7", "7", "identical", None),
+            ("0.8", "4", "4", "none", None),
+        ):
+            with self.subTest(status=status):
+                scenario = self.example({"low": point, "high": point})
+                direct_branch, repaired_branch = scenario["strategies"][1]["branches"]
+                direct_branch["costs"]["execution"] = direct
+                repaired_branch["costs"].update(execution=repaired, repair="0")
+
+                output = self.output(self.calculate(scenario))
+                self.assertEqual(output["break_even"], {
+                    "parameter": "p", "value": value, "status": status,
+                })
+
+    def test_break_even_checks_acceptance_at_both_actual_domain_ends(self) -> None:
+        scenario = self.example("0")
+        scenario["strategies"][1]["branches"][1]["acceptance"] = "0"
+
+        output = self.output(self.calculate(scenario))
+        self.assertEqual(output["break_even"], {
+            "parameter": "p", "value": None, "status": "not-applicable",
+        })
+
+    def test_invalid_probability_sums_and_values_name_the_strategy(self) -> None:
+        wrong_sum = self.example()
+        wrong_sum["strategies"][1]["branches"][0]["probability"] = "0.7"
+        invalid_range = self.example({"low": "0.2", "high": "1.1"})
+        invalid_fixed_domain_end = self.example()
+        invalid_fixed_domain_end["strategies"][1]["branches"][0]["probability"] = "0.8"
+        for reason, scenario in (
+            ("probabilities sum to 0.9", wrong_sum),
+            ("a range endpoint is outside the probability domain", invalid_range),
+            ("a fixed parameter has an invalid break-even domain endpoint", invalid_fixed_domain_end),
+        ):
+            with self.subTest(reason=reason):
+                self.assertIn("cheap", self.invalid(scenario))
+
+    def test_sixteen_ranges_include_singletons_and_seventeen_are_invalid(self) -> None:
+        scenario = self.example({"low": "0.2", "high": "0.8"})
+        scenario["parameters"].update({
+            f"price{index}": {"low": "0", "high": "0"} for index in range(15)
+        })
+
+        output = self.output(self.calculate(scenario))
+        self.assertEqual(output["break_even"], {
+            "parameter": "p", "value": "0.6", "status": "found",
+        })
+        scenario["parameters"]["overhead"] = {"low": "1", "high": "1"}
+        self.invalid(scenario)
+
+    def test_mixed_parameter_roles_and_invalid_input_shapes_are_rejected(self) -> None:
+        mixed_roles = self.example()
+        mixed_roles["strategies"][1]["branches"][1]["costs"]["repair"] = {"param": "p"}
+        missing_parameter = self.example()
+        missing_parameter["strategies"][1]["branches"][1]["probability"] = {"param": "missing"}
+        reversed_range = self.example({"low": "0.8", "high": "0.2"})
+        invalid_kind = self.example()
+        invalid_kind["kind"] = "observed"
+        for label, scenario in (
+            ("mixed roles", mixed_roles), ("missing parameter", missing_parameter),
+            ("reversed range", reversed_range), ("invalid kind", invalid_kind),
+        ):
+            with self.subTest(input=label):
+                self.invalid(scenario)
+
+        example = json.dumps(self.example())
+        for invalid_json in (
+            example.replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1'),
+            example.replace('"p": "0.2"', '"p": 0.2'),
+            example.replace('"p": "0.2"', '"p": NaN'),
+        ):
+            with self.subTest(document=invalid_json[:100]):
+                self.scenario.write_text(invalid_json, encoding="utf-8")
+                self.invalid(self.scenario)
+
+    def test_repeated_calculations_produce_identical_output_bytes(self) -> None:
+        scenario = self.example({"low": "0.2", "high": "0.8"})
+
+        first = self.calculate(scenario)
+        second = self.calculate(self.scenario)
+
+        self.output(first)
+        self.output(second)
+        self.assertEqual(first.stdout, second.stdout)
+
+
 def main() -> int:
     result = unittest.main(exit=False).result
     if pytest is None:
