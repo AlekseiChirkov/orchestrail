@@ -636,13 +636,14 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   commits: 606437eef3b279ce299a0c9f8deee4eda32a85e8 docs(golden-runs): record the comparison artifact repair baseline, 301191553e6f53cdfd3d5b58f55200e901c4c839 test(golden-runs): require a private comparison directory on matching attempts, 498c255520394466e0c973beb1ef850f23b316f5 fix(golden-runs): publish comparison directories for matching attempts, c9a5ef167536e12ef1f6cc05eff73b788af93077 docs(golden-runs): record integrated attempt layout verification, 9815d9287717dfe14a445f13d8a2aad24adf1434 docs(golden-runs): record the comparison layout pull request, d27858a1d438a86c12745992d67f31c30792bb1f chore(golden-runs): reconcile the current base
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/185
 
-[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: in-progress | integration-validation: in-progress
+[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: done | integration-validation: complete
   children: T-05a, T-05b, T-05c, T-05d, T-05e-fix-recorded-case-pinning
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
          Integration validation passed — an approved recorded import and first live attempt exhausted the count limit. The scheduler recorded the remaining refusal, resumed without a launch, and refused changed manifest bytes. Consecutive events and a unique finish match every planned unit. Actual SIGTERM cancellation retained capture and exit 7 across mixed policy results. Resume launched only the pending healthy unit and a repeat launched none. Exact checked product 45fc8696473d92e3c5b882528608dcfa3531964f. Independent evidence SHA-256 1f3a7ceb519b6b9eaa56d36f523f609b4f259261c8af4940834324ae6bcd9983.
          Validation fix T-05e-fix-recorded-case-pinning opened for T-05a. Integration was reset.
 
+         Reopened integration passed on exact repaired product 6a8bacfbcbe177034fb116b3d0c0f224e9b852ec. The recorded import, max-attempts refusal and ordinary or changed-input resume returned 0/6/0/4 with no forbidden launch. SIGTERM retained capture and highest exit 7, and later resume launched only the remaining eligible unit. Repeat admission refused changed case bytes without new evidence and accepted the pending unit after restoration. Exact independent receipt 9674f65d9a17ceecdc37bfe55347bb71b8458d2c4a731b9b34cc3d9b27d64fd2 and 45-path reviewed checkpoint binding 2e055dc5195dc27ff5732ec2713127ac9ad57ccf8583359ce069496f0362dce4. Original integration receipt retained. No new findings.
 
 T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Independent validation passed for recorded imports, committed seed provenance, and usage attachment.
@@ -1017,6 +1018,8 @@ None
 - T-08b: reviewed — exact test, independent review and draft evidence in Subtask Progress
 - T-08c: reviewed — exact test, independent review and draft evidence in Subtask Progress
 
+- T-05e-fix-recorded-case-pinning: reviewed — the validation repair passed independent atomic and reopened composite checks.
+
 All 27 delivery leaves and eight composites passed execution and review. Optional proposals remain recorded for post-delivery review.
 
 ## Contract Check
@@ -1060,7 +1063,7 @@ contract-format: exact
    acceptance contract. Exact witness 4434bedad4ec3d59ef0c7aa20d5fa1106fc32e106394f69c6730297f153d0121.
 
 ### Summary
-One important finding. No critical findings. Review covered the approved experiment
+One important finding, resolved. No critical findings. Review covered the approved experiment
 boundary, result and ledger integrity, offline dependencies, frozen tests, and command
 documentation. Combined dry-run is a manifest preview as specified by the exclusion
 from experiment-directory opening.
@@ -1068,7 +1071,7 @@ from experiment-directory opening.
 ## Issue List
 
 ### Approved
-1. Preserve approved case identity on repeat recorded imports (important) — approved. Status: open.
+1. Preserve approved case identity on repeat recorded imports (important) — approved and resolved by the reviewed case-pinning repair. Existing integration cases and the new integrity condition passed independently.
 
 ### Deferred
 None
