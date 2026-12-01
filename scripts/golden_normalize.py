@@ -12,6 +12,7 @@ import stat
 import tempfile
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from difflib import unified_diff
 from pathlib import Path, PurePosixPath
@@ -649,9 +650,16 @@ def _candidate_origin(
     return "synthetic-reference" if receipt == evidence else "check"
 
 
+@dataclass(frozen=True)
+class AttemptCandidate:
+    artifact_root: Path
+    origin: str
+    source_revision: str
+
+
 def compare_projection(
     source: Path, output: Path, case_root: Path, workflow: str, *, workspace: Path,
-    run_log: Path | None, steps: dict[str, JsonValue], update: bool,
+    run_log: Path | None, steps: dict[str, JsonValue], update: bool, attempt: AttemptCandidate | None = None,
 ) -> tuple[dict[str, JsonValue], dict[str, JsonValue], Path | None]:
     """Compare a normalized check and optionally stage it for review."""
     case = _pair_part(case_root.name, "case")
@@ -679,8 +687,13 @@ def compare_projection(
     candidate = None
     if update:
         with reading("update candidate"):
-            revision = _git(source, "rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
-            origin = _candidate_origin(output, case_root, workflow, workspace, run_log, revision)
+            if attempt is None:
+                revision = _git(source, "rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
+                origin = _candidate_origin(output, case_root, workflow, workspace, run_log, revision)
+                root, parts = source, _ARTIFACTS
+            else:
+                revision, origin = attempt.source_revision, attempt.origin
+                root, parts = attempt.artifact_root, ("candidates",)
             metadata = {
                 "schema_version": 1, "case": case, "workflow": workflow, "projection_sha256": digest,
                 "steps": {stage: steps[stage] for stage in _EVIDENCE_STAGES},
@@ -689,7 +702,7 @@ def compare_projection(
             missing = object()
             changed = sorted(key for key in expected.keys() | projection.keys()
                              if expected.get(key, missing) != projection.get(key, missing))
-            parent = _store_directory(source, (*_ARTIFACTS, case, workflow), create=True)
+            parent = _store_directory(root, (*parts, case, workflow), create=True)
             prefix = digest[:12]
             _publish_documents(parent, prefix, {
                 "projection.json": body, "diff.txt": diff,

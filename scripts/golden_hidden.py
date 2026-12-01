@@ -121,14 +121,15 @@ def _pytest_statuses(report: JsonValue, expected: set[str], exit_code: int, prob
 
 def _run_pytest(
     workspace: Path, env: dict[str, str], root: Path, selection: Sequence[str],
-    expected: set[str], *, capture: Path, name: str,
+    expected: set[str], *, capture: Path, name: str, test_python: str | None = None,
 ) -> _TestEvidence:
     report = workspace.parent / "pytest-report.json"
     arguments = ["-q", "--rootdir", str(workspace), "--confcutdir", str(workspace.parent)]
     config = workspace / "pyproject.toml"
     if root != workspace and config.is_file():
         arguments.extend(("-c", str(config)))
-    argv = [sys.executable, "-I", "-B", "-c", _PYTEST_REPORTER, str(report), str(root), *arguments, *selection]
+    argv = [test_python or sys.executable, "-I", "-B", "-c", _PYTEST_REPORTER,
+            str(report), str(root), *arguments, *selection]
     stdout_name, stderr_name = f"{name}.stdout", f"{name}.stderr"
     with ((capture / stdout_name).open("xb") as stdout, (capture / stderr_name).open("xb") as stderr):
         started = time.monotonic_ns()
@@ -150,13 +151,15 @@ def _run_pytest(
     return _pytest_statuses(reported, expected, code, problems)
 
 
-def _hidden_tests(capture: Path, case_root: Path, nodes: set[str]) -> _TestEvidence:
-    with private_test_workspace(capture.parent, prefix=".hidden-tests-") as (workspace, env):
+def _hidden_tests(
+    capture: Path, case_root: Path, nodes: set[str], *, test_python: str | None = None,
+) -> _TestEvidence:
+    with private_test_workspace(capture.parent, prefix=".hidden-tests-", test_python=test_python) as (workspace, env):
         hidden = workspace.parent / "hidden"
         _copy_tree(capture / "workspace", workspace)
         _copy_tree(case_root / "hidden" / "tests", hidden / "tests")
         return _run_pytest(workspace, env, hidden, [str(hidden / "tests")], nodes,
-                           capture=capture, name="hidden_tests")
+                           capture=capture, name="hidden_tests", test_python=test_python)
 
 
 def _replay_nodes(facts: dict[str, JsonValue]) -> set[str]:
@@ -173,11 +176,13 @@ def _replay_nodes(facts: dict[str, JsonValue]) -> set[str]:
     return nodes
 
 
-def _replay_tests(capture: Path, seed: Path, nodes: set[str]) -> _TestEvidence:
+def _replay_tests(
+    capture: Path, seed: Path, nodes: set[str], *, test_python: str | None = None,
+) -> _TestEvidence:
     if not nodes:
         return _TestEvidence({}, [])
     snapshot = capture / "workspace"
-    with private_test_workspace(capture.parent, prefix=".seed-replay-") as (workspace, env):
+    with private_test_workspace(capture.parent, prefix=".seed-replay-", test_python=test_python) as (workspace, env):
         workspace.mkdir()
         for name, source in _project_files(seed.resolve(strict=True)).items():
             _copy_project_file(workspace, name, source, source.read_bytes())
@@ -189,7 +194,7 @@ def _replay_tests(capture: Path, seed: Path, nodes: set[str]) -> _TestEvidence:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
         return _run_pytest(workspace, env, workspace, [str(workspace / node) for node in sorted(nodes)],
-                           nodes, capture=capture, name="seed_replay")
+                           nodes, capture=capture, name="seed_replay", test_python=test_python)
 
 
 def _defect_index(case_root: Path) -> dict[str, dict[str, JsonValue]]:
@@ -211,7 +216,7 @@ def _test_evidence(
 
 
 def prepare_hidden_checks(
-    output: Path, case_root: Path, *, pytest_available: bool,
+    output: Path, case_root: Path, *, pytest_available: bool, test_python: str | None = None,
 ) -> _PreparedHiddenChecks:
     """Collect seed replay evidence needed by the assertions."""
     with reading("facts.json"):
@@ -232,13 +237,15 @@ def prepare_hidden_checks(
 
     capture = output / "capture"
     replay, replay_error = _test_evidence(
-        "seed replay", replay_nodes, lambda: _replay_tests(capture, case_root / "project", replay_nodes),
+        "seed replay", replay_nodes,
+        lambda: _replay_tests(capture, case_root / "project", replay_nodes, test_python=test_python),
     )
     return _PreparedHiddenChecks(claimed, mapping, replay, replay_error)
 
 
 def evaluate_hidden_checks(
     output: Path, case_root: Path, prepared: _PreparedHiddenChecks, *, pytest_available: bool,
+    test_python: str | None = None,
 ) -> tuple[dict[str, JsonValue], SourceError | None]:
     """Evaluate the final workspace and publish all hidden check evidence."""
     hidden = output / "hidden"
@@ -260,7 +267,8 @@ def evaluate_hidden_checks(
     else:
         hidden_nodes = set(mapping)
         results, hidden_error = _test_evidence(
-            "hidden tests", hidden_nodes, lambda: _hidden_tests(capture, case_root, hidden_nodes),
+            "hidden tests", hidden_nodes,
+            lambda: _hidden_tests(capture, case_root, hidden_nodes, test_python=test_python),
         )
         failures = {str(mapping[node]["defect_id"]): mapping[node]
                     for node, status in results.items() if status == "failed"}

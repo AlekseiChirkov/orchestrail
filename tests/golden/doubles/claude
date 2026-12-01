@@ -1,28 +1,103 @@
 #!/usr/bin/env python3
-"""Answer metadata probes and record mistaken offline adapter launches."""
+"""Record offline adapter calls and apply a neighboring script.json fixture."""
 
 import json
+import math
 import os
 import sys
-from pathlib import Path
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path, PurePosixPath
 
 
-if sys.argv[1:] == ["--version"]:
-    version_file = Path(__file__).with_name("cli-version.txt")
+BIN = Path(__file__).parent
+
+
+def record_call(argv: list[str]) -> None:
+    with (BIN / "calls.jsonl").open("a", encoding="utf-8") as stream:
+        print(json.dumps({
+            "argv": argv,
+            "cwd": os.getcwd(),
+            "env_names": sorted(os.environ),
+            "ORCHESTRAIL_HOME": os.environ.get("ORCHESTRAIL_HOME"),
+            "ORCHESTRAIL_LOG_ROOT": os.environ.get("ORCHESTRAIL_LOG_ROOT"),
+        }, sort_keys=True), file=stream)
+
+
+def workspace_path(workspace: Path, value: str) -> Path:
+    path = PurePosixPath(value)
+    if path.is_absolute() or not path.parts or path.as_posix() != value or ".." in path.parts:
+        raise ValueError(f"invalid workspace path: {value!r}")
+    target = (workspace / path).resolve()
+    if not target.is_relative_to(workspace) or any(part.casefold() == ".git" for part in target.relative_to(workspace).parts):
+        raise ValueError(f"invalid workspace path: {value!r}")
+    return workspace / path
+
+
+def apply_operations(script: dict, workspace: Path, helper: Path) -> None:
+    sys.path.insert(0, str(helper / "scripts"))
+    from golden_cases import _git, _log_event
+
+    log_root = Path(os.environ["ORCHESTRAIL_LOG_ROOT"])
+    author = ("Golden Fixture", "fixture@example.invalid")
+    date = datetime(2001, 1, 1, tzinfo=timezone.utc)
+    run_id = None
+    for operation in script.get("operations", []):
+        kind = operation["op"]
+        if kind == "write":
+            path = workspace_path(workspace, operation["path"])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(operation["text"], encoding="utf-8")
+        elif kind == "commit":
+            paths = [workspace_path(workspace, path).relative_to(workspace).as_posix() for path in operation["paths"]]
+            if not paths or not (workspace / ".git").is_dir():
+                raise ValueError("a fixture commit requires local Git metadata and explicit paths")
+            _git(workspace, "add", "--", *paths)
+            date += timedelta(seconds=1)
+            _git(workspace, "commit", "-m", operation["subject"], identity=author, date=date)
+        elif kind == "log":
+            event, args = operation["event"], operation.get("args", [])
+            if event not in ("run-start", "step", "run-end") or any(arg in ("--project", "--run") for arg in args):
+                raise ValueError("a fixture log event must use its own workspace and run identifier")
+            run_id = _log_event(helper, log_root, workspace, event, args, run_id)
+        else:
+            raise ValueError(f"unknown offline adapter operation: {kind!r}")
+
+
+def run_script(script: dict) -> int:
+    if not isinstance(script, dict) or set(script) - {"operations", "sleep_seconds", "result", "exit_code"}:
+        raise ValueError("invalid offline adapter script fields")
+    delay, status = script.get("sleep_seconds", 0), script.get("exit_code", 0)
+    if type(delay) not in (int, float) or delay < 0 or not math.isfinite(delay):
+        raise ValueError("sleep_seconds must be finite and nonnegative")
+    if type(status) is not int or not 0 <= status <= 255:
+        raise ValueError("exit_code must be an integer from 0 to 255")
+    if script.get("operations"):
+        apply_operations(script, Path.cwd().resolve(), Path(os.environ["ORCHESTRAIL_HOME"]).resolve())
+    if delay:
+        time.sleep(delay)
+    if "result" in script:
+        print(json.dumps(script["result"], allow_nan=False))
+    return status
+
+
+def main(argv: list[str]) -> int:
+    if argv == ["--version"]:
+        version_file = BIN / "cli-version.txt"
+        try:
+            version = version_file.read_text(encoding="utf-8").rstrip("\n")
+        except FileNotFoundError:
+            version = "2.1.323"
+        print(version)
+        return 0
+
+    record_call(argv)
     try:
-        version = version_file.read_text(encoding="utf-8").rstrip("\n")
+        script = json.loads((BIN / "script.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
-        version = "2.1.323"
-    print(version)
-    raise SystemExit(0)
+        raise SystemExit("Offline checks must not launch the adapter.") from None
+    return run_script(script)
 
-ledger = Path(__file__).with_name("calls.jsonl")
-with ledger.open("a", encoding="utf-8") as stream:
-    print(json.dumps({
-        "argv": sys.argv[1:],
-        "cwd": os.getcwd(),
-        "env_names": sorted(os.environ),
-        "ORCHESTRAIL_HOME": os.environ.get("ORCHESTRAIL_HOME"),
-        "ORCHESTRAIL_LOG_ROOT": os.environ.get("ORCHESTRAIL_LOG_ROOT"),
-    }, sort_keys=True), file=stream)
-raise SystemExit("Offline checks must not launch the adapter.")
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

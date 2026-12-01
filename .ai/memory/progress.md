@@ -311,3 +311,7 @@ Validated a pinned flat/spec-run manifest, approved it in a terminal, and confir
 ## 2026-12-01 — Verified experiment storage and the durable ledger
 
 Verified private initialization, unchanged reopening, exact approved input snapshots, and contention without file changes. Abrupt failures during publication and a truncated ledger tail preserved recoverable data. All 175 offline tests and 739 contract checks passed, with two optional contract skips. Attempt execution remains pending.
+
+## 2026-12-01 — Verified approved adapter attempt execution
+
+Verified the approved argv, workspace, child environment, reservation, capture, usage, and results with disposable recording adapters across all five catalog pairs. Live checks used the preflight-probed Python. Invalid output kept raw evidence and a finished incomplete attempt. All 189 offline tests and 739 contract checks passed, with two optional contract skips.

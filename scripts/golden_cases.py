@@ -462,10 +462,17 @@ def _copy_project_file(workspace: Path, name: str, source: Path, data: bytes) ->
     _write_file(workspace / name, data, _file_mode(bool(source.stat().st_mode & 0o111)))
 
 
-def create_seed_workspace(case_root: Path, workspace: Path) -> None:
+def _claim_builder_directory(destination: Path, *, precreated: bool) -> None:
+    if not precreated:
+        destination.mkdir()
+    elif destination.is_symlink() or not destination.is_dir() or any(destination.iterdir()):
+        raise ValueError(f"expected an empty private build directory: {destination}")
+
+
+def create_seed_workspace(case_root: Path, workspace: Path, *, precreated: bool = False) -> None:
     """Copy the seed and initialize its fixed, local Git history."""
     files = _project_files((case_root / "project").resolve(strict=True))
-    workspace.mkdir()
+    _claim_builder_directory(workspace, precreated=precreated)
     for name, source in sorted(files.items()):
         _copy_project_file(workspace, name, source, source.read_bytes())
     _git(workspace, "init", "-b", "main", "--object-format=sha1", "--template=")
@@ -473,9 +480,9 @@ def create_seed_workspace(case_root: Path, workspace: Path) -> None:
     _git(workspace, "commit", "-m", "seed: initial project", identity=_SEED_IDENTITY, date=_SEED_DATE)
 
 
-def copy_helper_home(source: Path, revision: str, destination: Path) -> None:
+def copy_helper_home(source: Path, revision: str, destination: Path, *, precreated: bool = False) -> None:
     """Copy helper files and their Git modes from one committed source revision."""
-    destination.mkdir()
+    _claim_builder_directory(destination, precreated=precreated)
     tree = _git(source, "ls-tree", "-r", "-z", revision)
     for record in tree.split(b"\0"):
         if not record:

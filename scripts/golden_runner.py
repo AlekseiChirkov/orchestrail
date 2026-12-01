@@ -1,4 +1,4 @@
-"""Open golden experiments, maintain their ledger, and preflight unit plans."""
+"""Plan authorized golden experiments and run each selected attempt once."""
 
 from __future__ import annotations
 
@@ -7,23 +7,31 @@ import hashlib
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
+import sys
+import tempfile
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, cast
 from uuid import uuid4
 
+from golden_capture import SourceError, WorkspaceEvaluation, evaluate_workspace, initial_steps
 from golden_cases import (
     _LOG_ENV_NAMES, _git_environment, CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
-    canonical_json, load_case, loads_json,
+    canonical_json, copy_helper_home, create_seed_workspace, load_case, loads_json, seed_digest, tree_digest,
 )
 from golden_manifest import (
-    _open_file, _resolved_instruction, SOURCE, XDG_PREFIX, AuthorizationError, ManifestError, ManifestValidation,
+    _open_file, _resolved_instruction, ADAPTER_CATALOG_PATH, DECIMAL_PATTERN, SOURCE, XDG_PREFIX,
+    AuthorizationError, ManifestError, ManifestValidation,
     RunAuthorization, claude_declaration, configuration_hash, current_case_digests, instructions_digest, source_revision,
 )
+from golden_normalize import AttemptCandidate
 
 LEDGER_NAME = "ledger.jsonl"
 LEDGER_EVENTS = frozenset({
@@ -536,7 +544,9 @@ def _probe(executable: str, arguments: list[str], environment: dict[str, str]) -
     )
 
 
-def _check_dependencies(declaration: dict[str, JsonValue], environment: Mapping[str, str]) -> dict[str, JsonValue]:
+def _check_dependencies(
+    declaration: dict[str, JsonValue], environment: Mapping[str, str],
+) -> tuple[dict[str, JsonValue], str, str]:
     child = {name: value for name, value in environment.items() if name in _LOG_ENV_NAMES or name.startswith("LC_")}
     child.setdefault("PATH", os.defpath)
     child.update(PYTHONDONTWRITEBYTECODE="1", PYTHONSAFEPATH="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
@@ -562,7 +572,7 @@ def _check_dependencies(declaration: dict[str, JsonValue], environment: Mapping[
         raise EnvironmentUnavailable(f"pytest is unavailable on the child PATH: {error}") from error
     if result.returncode:
         raise EnvironmentUnavailable("python3 -m pytest --version failed on the child PATH")
-    return {"adapter_version": actual, "pytest": "available"}
+    return {"adapter_version": actual, "pytest": "available"}, adapter, python
 
 
 def _adapter_arguments(
@@ -646,42 +656,397 @@ def _check_run_inputs(
     return {**pins, **locations, "tracked_tree": "clean"}
 
 
+@dataclass(frozen=True)
+class PreparedRun:
+    validation: ManifestValidation
+    source: Path
+    experiment: Path
+    directory: int | None
+    plan: dict[str, JsonValue]
+    preflight: dict[str, JsonValue]
+    declaration: dict[str, JsonValue]
+    declaration_digest: str
+    executable: str
+    test_python: str
+
+
+def _artifact_root(document: dict[str, JsonValue], manifest: Path, source: Path) -> Path:
+    configured = cast(dict[str, JsonValue], document["data"])["artifact_root"]
+    if configured is None:
+        return source / "output" / "golden"
+    return manifest.absolute().parent / cast(str, configured)
+
+
+def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str | None) -> dict[str, JsonValue]:
+    units = cast(list[dict[str, JsonValue]], plan["units"])
+    return {**plan, "units": [unit for unit in units if
+            (case is None or case == unit["case"]) and (workflow is None or workflow == unit["workflow"])]}
+
+
+def _verify_planned_launches(directory: int, plan: dict[str, JsonValue]) -> None:
+    units = [unit for unit in cast(list[dict[str, JsonValue]], plan["units"]) if unit["source"] == "live"]
+    if not units:
+        return
+    contents = _experiment_file(directory, "plan.json")
+    assert contents is not None  # The initialized experiment has already been checked.
+    stored = _read_experiment_object(contents, "plan.json")
+    stored_units = stored.get("units")
+    if stored.get("config_sha256") != plan["config_sha256"] or not isinstance(stored_units, list):
+        raise CaseInputError("invalid-experiment", "the stored plan does not match the approved configuration")
+    known = {unit["unit_id"]: unit for unit in stored_units
+             if isinstance(unit, dict) and isinstance(unit.get("unit_id"), str)}
+    if len(known) != len(stored_units) or any(known.get(unit["unit_id"]) != unit for unit in units):
+        raise CaseInputError("invalid-experiment", "a selected live unit is missing or changed in the stored plan")
+
+
+def _pinned_declaration_digest(declaration: dict[str, JsonValue], source: Path, revision: str) -> str:
+    path = ADAPTER_CATALOG_PATH / "claude.json"
+    raw = _read_source_git(source, "show", f"{revision}:{path.as_posix()}")
+    try:
+        pinned = loads_json(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise PreflightError("adapter-declaration", f"cannot read the pinned adapter declaration: {error}") from error
+    if pinned != declaration:
+        raise PreflightError("adapter-declaration", "the adapter declaration differs from the pinned source bytes")
+    return hashlib.sha256(raw).hexdigest()
+
+
+@contextmanager
 def prepare_run(
     authorization: RunAuthorization, *, source: Path, manifest: Path, artifact_root: Path | None,
     case: str | None, workflow: str | None, write_experiment: bool,
-) -> dict[str, JsonValue]:
-    """Prepare the authorized experiment and check its inputs without launching an attempt."""
+) -> Iterator[PreparedRun]:
+    """Keep the authorized experiment locked while its selected plan is used."""
     validation = authorization.manifest
     document = validation.document
-    manifest_tasks = cast(list[dict[str, JsonValue]], document["tasks"])
-    tasks = [
-        task for task in manifest_tasks
-        if (case is None or case == task["case"]) and (workflow is None or workflow == task["workflow"])
-    ]
-    if not tasks and (case is not None or workflow is not None):
+    tasks = cast(list[dict[str, JsonValue]], document["tasks"])
+    if not any((case is None or case == task["case"]) and (workflow is None or workflow == task["workflow"])
+               for task in tasks):
         raise ValueError("no manifest task matches the requested case and workflow")
-    variants = [
-        variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
-        if variant["availability"] in ("executable", "recorded")
-    ]
-    if artifact_root is None:
-        data = cast(dict[str, JsonValue], document["data"])
-        configured = cast(str | None, data["artifact_root"])
-        artifact_root = manifest.absolute().parent / configured if configured is not None else source / "output" / "golden"
+    variants = [variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
+                if variant["availability"] in ("executable", "recorded")]
+    artifact_root = _artifact_root(document, manifest, source) if artifact_root is None else artifact_root
     experiment = artifact_root / cast(str, document["experiment_id"])
     context = open_experiment(experiment, create=True, source=source) if write_experiment else nullcontext(None)
     with context as directory:
-        plan = None
-        if directory is not None and not _experiment_is_initialized(directory, authorization):
-            plan = _plan(validation, tasks, variants)
+        initialized = directory is not None and _experiment_is_initialized(directory, authorization)
+        plan = _plan(validation, tasks, variants)
+        selected = _select_units(plan, case=case, workflow=workflow)
+        if directory is not None and not initialized:
             _initialize_experiment(directory, authorization, plan)
         try:
             declaration = claude_declaration(validation, source)
         except ManifestError as error:
             raise PreflightError(error.reason, str(error)) from error
         checked = _check_run_inputs(validation, declaration, variants, source=source, artifact_root=artifact_root)
-        dependencies = _check_dependencies(declaration, os.environ)
-        return {
-            "preflight": {**checked, **dependencies},
-            "plan": _plan(validation, tasks, variants) if plan is None else plan,
-        }
+        digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
+        if directory is not None and initialized:
+            _verify_planned_launches(directory, selected)
+        dependencies, executable, test_python = _check_dependencies(declaration, os.environ)
+        yield PreparedRun(validation, source, experiment.resolve(), directory, selected, {**checked, **dependencies},
+                          declaration, digest, executable, test_python)
+
+
+@dataclass(frozen=True)
+class AttemptWorkspace:
+    workspace: Path
+    helper_home: Path
+    log_root: Path
+    case_root: Path
+    seed_digest: str
+
+
+@dataclass(frozen=True)
+class AdapterResult:
+    exit_code: int | None
+    model: str | None
+    cost: str | None
+    calls: int | None
+    problem: str | None
+
+
+def _private_directory(path: Path, *, exist_ok: bool = False) -> None:
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        if not exist_ok:
+            raise
+        if not stat.S_ISDIR(path.lstat().st_mode):
+            raise OSError(f"expected a real attempt directory: {path}")
+    else:
+        path.chmod(0o700, follow_symlinks=False)
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
+
+
+def _new_attempt_workspace(unit: dict[str, JsonValue], run: PreparedRun, cleanup: ExitStack) -> AttemptWorkspace:
+    parent = Path(cast(str, run.preflight["workspace_parent"]))
+    locations = [Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix=prefix, dir=parent)))
+                 for prefix in ("orchestrail-golden-", "orchestrail-golden-home-", "orchestrail-golden-log-")]
+    for path in locations:
+        path.chmod(0o700)
+    workspace, helper, log = locations
+    case_root = run.validation.case_roots[cast(str, unit["task_id"])]
+    create_seed_workspace(case_root, workspace, precreated=True)
+    observed_seed = tree_digest(workspace)
+    if observed_seed != seed_digest(case_root):
+        raise SourceError("seed comparison", "the workspace seed digest differs from the case project")
+    copy_helper_home(run.source, cast(str, run.preflight["source_revision"]), helper, precreated=True)
+    return AttemptWorkspace(workspace, helper, log, case_root, observed_seed)
+
+
+def _launch_environment(declaration: dict[str, JsonValue], attempt: AttemptWorkspace) -> dict[str, str]:
+    allowed = _LOG_ENV_NAMES | set(cast(list[str], declaration["env_passthrough"]))
+    environment = {name: value for name, value in os.environ.items() if name in allowed or name.startswith("LC_")}
+    environment.setdefault("PATH", os.defpath)
+    environment.update(ORCHESTRAIL_HOME=str(attempt.helper_home), ORCHESTRAIL_LOG_ROOT=str(attempt.log_root))
+    return environment
+
+
+def _adapter_process(
+    run: PreparedRun, unit: dict[str, JsonValue], attempt: AttemptWorkspace, evidence: Path,
+) -> AdapterResult:
+    argv = cast(list[str], unit["argv"])
+    environment = _launch_environment(run.declaration, attempt)
+    stdout_path = evidence / "stdout.txt"
+    stderr_path = evidence / "stderr.txt"
+    with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
+        for stream in (stdout, stderr):
+            os.fchmod(stream.fileno(), 0o600)
+        try:
+            process = subprocess.Popen([run.executable, *argv], cwd=attempt.workspace, env=environment,
+                                       stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, start_new_session=True)
+        except (OSError, ValueError) as error:
+            print(f"cannot start the adapter: {error}", file=sys.stderr)
+            exit_code = None
+        else:
+            with process:
+                try:
+                    _attempt_event(run, unit, "launched", {"source": "live"})
+                except (OSError, ValueError):
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    raise
+                exit_code = process.wait()
+    invocation: dict[str, JsonValue] = {"argv": argv, "exit_code": exit_code, "env_names": sorted(environment)}
+    (evidence / "invocation.json").write_bytes(canonical_json(invocation))
+    result, encoded = _adapter_result(exit_code, stdout_path, run.declaration)
+    (evidence / "result.json").write_bytes(encoded if encoded is not None else canonical_json(None))
+    return result
+
+
+def _nonnegative_decimal(value: JsonValue) -> bool:
+    return isinstance(value, str) and re.fullmatch(DECIMAL_PATTERN, value) is not None
+
+
+def _adapter_result(
+    exit_code: int | None, stdout: Path, declaration: dict[str, JsonValue],
+) -> tuple[AdapterResult, bytes | None]:
+    if exit_code is None:
+        return AdapterResult(None, None, None, None, "launch-failed"), None
+    try:
+        # A parsed result must also be publishable as canonical UTF-8 evidence.
+        result = loads_json(stdout.read_text(encoding="utf-8"))
+        if not isinstance(result, dict):
+            raise ValueError("expected a JSON object")
+        encoded = canonical_json(result)
+    except (ValueError, RecursionError):
+        return AdapterResult(exit_code, None, None, None, "adapter-result-unavailable"), None
+    mapping = cast(dict[str, str | None], declaration["result"])
+    values = {name: result.get(field) if field is not None else None
+              for name, field in mapping.items() if name != "format"}
+    model, cost, calls = (values[name] for name in ("model", "cost_usd", "calls"))
+    model_valid = model is None or (isinstance(model, str) and bool(model.strip()))
+    cost_valid = cost is None or _nonnegative_decimal(cost)
+    calls_valid = calls is None or (type(calls) is int and calls >= 0)
+    problem = None if model_valid and cost_valid and calls_valid else "adapter-result-invalid"
+    return AdapterResult(exit_code, cast(str | None, model) if model_valid else None,
+                         cast(str | None, cost) if cost_valid else None,
+                         cast(int | None, calls) if calls_valid else None, problem), encoded
+
+
+def _attempt_event(run: PreparedRun, unit: dict[str, JsonValue], event: str, details: dict[str, JsonValue]) -> None:
+    assert run.directory is not None
+    append_ledger(run.directory, event=event, unit_id=cast(str, unit["unit_id"]),
+                  attempt_key=None if event == "refused" else cast(str, unit["attempt_key"]), details=details)
+
+
+def _new_attempt_record(run: PreparedRun, unit: dict[str, JsonValue], started_at: datetime) -> dict[str, JsonValue]:
+    identifiers = ("attempt_key", "unit_id", "task_id", "case", "workflow", "variant_id", "repetition", "attempt_no", "split")
+    variant = next(item for item in cast(list[dict[str, JsonValue]], run.validation.document["variants"])
+                   if item["variant_id"] == unit["variant_id"])
+    requested = cast(dict[str, JsonValue], variant["roles"])["orchestrator"]
+    label = _sha256(f"{run.plan['config_sha256']}:{unit['variant_id']}")[:8]
+    return {
+        **{key: unit[key] for key in identifiers},
+        "experiment_id": run.validation.document["experiment_id"],
+        "blinded_label": f"V-{label}", "execution_source": "live", "seed_context": "unverified",
+        "requested": requested, "actual": {"model": None}, "adapter": {
+            "name": run.declaration["adapter"], "cli_version": run.preflight["adapter_version"],
+            "declaration_sha256": run.declaration_digest,
+        },
+        "isolation": {"hidden_material": "enforced", "network": "enforced", "reason": None},
+        "started_at": _utc_timestamp(started_at), "steps": initial_steps(),
+        "assertions": {}, "hidden": {}, "workflow_claimed_success": None, "missed_defects": [],
+        "golden": {"status": "not-run", "expected_sha256": None, "projection_sha256": None},
+    }
+
+
+def _attempt_usage(result: AdapterResult) -> dict[str, JsonValue]:
+    return {
+        "cost_usd": result.cost, "cost_source": "absent" if result.cost is None else "adapter-reported",
+        "coverage": "unknown" if result.cost is None and result.calls is None else "incomplete",
+        "calls": result.calls, "tokens": dict.fromkeys(("input", "cached_input", "cache_write", "output")),
+    }
+
+
+def _attempt_outcome(record: dict[str, JsonValue], result: AdapterResult) -> tuple[str, JsonValue]:
+    requested = cast(dict[str, JsonValue], record["requested"])
+    if result.model is not None and result.model != requested["model"]:
+        return "stopped-by-policy", "model-mismatch"
+    if result.problem is not None:
+        return "technically-incomplete", result.problem
+    outcome = cast(str, record["outcome"])
+    if outcome == "technically-incomplete":
+        for step in cast(dict[str, dict[str, JsonValue]], record["steps"]).values():
+            if step["status"] == "error":
+                return outcome, step["reason"]
+    return outcome, None
+
+
+def write_attempt_record(attempt: Path, record: dict[str, JsonValue]) -> None:
+    """Validate usage fields and durably publish one complete attempt record."""
+    usage = record.get("usage")
+    if not isinstance(usage, dict) or usage.keys() != {"cost_usd", "cost_source", "coverage", "calls", "tokens"}:
+        raise ValueError("attempt usage must record cost_usd, cost_source, coverage, calls, and tokens")
+    cost, cost_source = usage["cost_usd"], usage["cost_source"]
+    if cost_source == "absent" and cost is not None:
+        raise ValueError("cost_source absent requires null cost_usd")
+    if cost_source not in ("absent", "adapter-reported", "attached"):
+        raise ValueError("invalid attempt cost_source")
+    if cost_source != "absent" and not _nonnegative_decimal(cost):
+        raise ValueError("recorded cost_usd must be a nonnegative decimal string")
+    if usage.get("coverage") not in ("unknown", "incomplete", "complete"):
+        raise ValueError("invalid attempt usage coverage")
+    tokens = usage.get("tokens")
+    if not isinstance(tokens, dict) or tokens.keys() != {"input", "cached_input", "cache_write", "output"}:
+        raise ValueError("attempt usage must record all token counts")
+    if any(value is not None and (type(value) is not int or value < 0) for value in (usage.get("calls"), *tokens.values())):
+        raise ValueError("attempt usage counts must be nonnegative integers or null")
+    directory = os.open(attempt, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _publish_experiment_file(directory, "attempt.json", canonical_json(record))
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _capture_attempt(
+    run: PreparedRun, attempt: AttemptWorkspace, output: Path, record: dict[str, JsonValue], *, update: bool,
+) -> None:
+    candidate = AttemptCandidate(run.experiment.parent, f"attempt:{record['experiment_id']}/{record['attempt_key']}",
+                                 cast(str, run.preflight["source_revision"]))
+    _, evaluated = evaluate_workspace(WorkspaceEvaluation(
+        source=run.source, case_root=attempt.case_root, workflow=cast(str, record["workflow"]),
+        workspace=attempt.workspace, run_log=attempt.log_root, out=output, update=update,
+        live_seed_digest=attempt.seed_digest, attempt_candidate=candidate, test_python=run.test_python,
+    ))
+    for name in ("steps", "golden", "assertions", "hidden", "workflow_claimed_success", "missed_defects", "outcome"):
+        if name in evaluated:
+            record[name] = evaluated[name]
+
+
+def _attempt_code(record: dict[str, JsonValue]) -> int:
+    outcome = record["outcome"]
+    if outcome == "stopped-by-policy":
+        return 6
+    if outcome == "cancelled":
+        return 7
+    comparison = cast(dict[str, JsonValue], record["golden"])["status"]
+    if outcome == "technically-incomplete" or comparison == "error":
+        return 8
+    if outcome == "rejected-by-criteria" or comparison == "failed":
+        return 1
+    return 0
+
+
+def _finish_attempt(output: Path, record: dict[str, JsonValue], result: AdapterResult, start: float) -> None:
+    steps = cast(dict[str, JsonValue], record["steps"])
+    steps["launch"] = {"status": "passed" if result.problem is None else "error", "reason": result.problem}
+    outcome, reason = _attempt_outcome(record, result)
+    record.update(outcome=outcome, outcome_reason=reason, actual={"model": result.model}, usage=_attempt_usage(result),
+                  exit_code=result.exit_code, ended_at=_utc_timestamp(datetime.now(timezone.utc)),
+                  elapsed_ms=int((time.monotonic() - start) * 1000))
+    try:
+        write_attempt_record(output, record)
+    except ValueError as error:
+        raise OSError(f"invalid attempt record: {error}") from error
+
+
+def _new_attempt_output(run: PreparedRun, key: str) -> Path:
+    assert run.directory is not None
+    if not os.path.samestat(os.fstat(run.directory), run.experiment.lstat()):
+        raise OSError("the locked experiment directory was replaced")
+    attempts = run.experiment / "attempts"
+    _private_directory(attempts, exist_ok=True)
+    output = attempts / key
+    _private_directory(output)
+    capture = output / "capture"
+    _private_directory(capture)
+    _private_directory(capture / "adapter")
+    return output
+
+
+@dataclass(frozen=True)
+class FinishedAttempt:
+    code: int
+    launched: bool
+    reason: JsonValue
+
+
+def _execute_attempt(run: PreparedRun, unit: dict[str, JsonValue], *, update: bool) -> FinishedAttempt:
+    _attempt_event(run, unit, "reserved", {"source": "live"})
+    started = time.monotonic()
+    record = _new_attempt_record(run, unit, datetime.now(timezone.utc))
+    output = _new_attempt_output(run, cast(str, unit["attempt_key"]))
+    with ExitStack() as cleanup:
+        try:
+            attempt = _new_attempt_workspace(unit, run, cleanup)
+        except (OSError, ValueError, EnvironmentUnavailable) as error:
+            print(f"cannot prepare the attempt workspace: {error}", file=sys.stderr)
+            if isinstance(error, SourceError):
+                steps = cast(dict[str, JsonValue], record["steps"])
+                steps["capture"] = {"status": "error", "source": error.source, "reason": error.reason}
+            result = AdapterResult(None, None, None, None, "workspace-setup-failed")
+        else:
+            record["seed_context"] = "verified"
+            result = _adapter_process(run, unit, attempt, output / "capture" / "adapter")
+            _capture_attempt(run, attempt, output, record, update=update)
+        _finish_attempt(output, record, result, started)
+        _attempt_event(run, unit, "finished", {"outcome": record["outcome"], "reason": record["outcome_reason"]})
+    return FinishedAttempt(_attempt_code(record), result.exit_code is not None, record["outcome_reason"])
+
+
+def execute_run(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
+    """Execute the locked plan in order and aggregate the outcomes of this invocation."""
+    assert run.directory is not None
+    reservations = {event["attempt_key"] for event in read_ledger(run.directory) if event["event"] == "reserved"}
+    halted: set[JsonValue] = set()
+    highest, launched = 0, False
+    for unit in cast(list[dict[str, JsonValue]], run.plan["units"]):
+        if unit["source"] != "live" or unit["attempt_key"] in reservations:
+            continue
+        if unit["variant_id"] in halted:
+            _attempt_event(run, unit, "refused", {"outcome": "stopped-by-policy", "reason": "model-mismatch"})
+            continue
+        finished = _execute_attempt(run, unit, update=update)
+        if finished.reason == "model-mismatch":
+            halted.add(unit["variant_id"])
+        highest = max(highest, finished.code)
+        launched |= finished.launched
+    return highest, launched
