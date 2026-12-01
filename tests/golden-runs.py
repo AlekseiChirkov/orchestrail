@@ -6805,6 +6805,387 @@ class GoldenManifestTests(unittest.TestCase):
     def test_live_isolation_accepts_only_the_network_boundary_for_unusable_addresses(self) -> None:
         self.exercise_invalid_network_addresses(accepted=True)
 
+    def switch_overlay(self, document: dict[str, Any], relative: str, *, name: str = "approved overlay") -> Path:
+        overlay = self.scratch / name
+        path = overlay / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.cases.canonical_json({"setting": "approved"}))
+        document["variants"][-1]["switches"].update(
+            overlay=overlay.name, overlay_digest=self.cases.tree_digest(overlay),
+        )
+        return path
+
+    def switch_comparison(self, document: dict[str, Any]) -> dict[str, Any]:
+        comparison = self.manifest(comparison=True)
+        document.update({name: comparison[name] for name in ("purpose", "baseline_variant", "quality", "analysis")})
+        baseline, = document["variants"]
+        document["variants"].append({
+            **baseline, "variant_id": "A2",
+            "switches": {**baseline["switches"], "prompt_args": ["--example-switch", "on"]},
+        })
+        return document
+
+    def observe_switches(self, document: dict[str, Any], names: tuple[str, ...], overlay: str) -> Path:
+        observations = self.observations / "switches.jsonl"
+        observer = self.bin / "observe-switches.py"
+        observer.write_text(dedent(f"""\
+            import hashlib
+            import json
+            import os
+            from pathlib import Path
+            import sys
+
+            kind, executable, *argv = sys.argv[1:]
+            if (kind == "adapter" and argv != ["--version"]
+                    or kind == "probe" and any(Path(arg).name == "golden_probe.py" for arg in argv)):
+                cwd = Path.cwd()
+                overlay = cwd / {overlay!r}
+                values = {{
+                    name: hashlib.sha256(os.environ[name].encode()).hexdigest()
+                    for name in {names!r} if name in os.environ
+                }}
+                with Path({str(observations)!r}).open("a", encoding="utf-8") as stream:
+                    print(json.dumps({{
+                        "kind": kind, "cwd": str(cwd), "values": values,
+                        "overlay": overlay.read_text(encoding="utf-8") if overlay.is_file() else None,
+                    }}, sort_keys=True), file=stream)
+            os.execv(executable, [executable, *argv])
+        """), encoding="utf-8")
+
+        interpreter = [sys.executable, "-I", "-B"]
+        prefix = document["environment"]["isolation"]["prefix"]
+        prefix[:] = [*interpreter, str(observer), "probe", *prefix]
+        adapter = self.bin / "attempt-recorder"
+        recorder = adapter.rename(self.bin / "variant-attempt-recorder")
+        command = [*interpreter, str(observer), "adapter", str(recorder)]
+        adapter.write_text(f'#!/bin/sh\nexec {shlex.join(command)} "$@"\n', encoding="utf-8")
+        adapter.chmod(0o700)
+        return observations
+
+    @requires_pytest
+    def test_live_variant_switches_change_only_the_candidate_launch(self) -> None:
+        self.isolation_checkout(with_reference=True)
+        reference = self.live_reference()
+        relative = f"{CONTEXT}/example-policy.json"
+        name = "ORCHESTRAIL_EXAMPLE_SWITCH"
+        boundary = "ORCHESTRAIL_" + "A" * 56
+        values = {name: "on", boundary: "approved-value-c4ebae91"}
+        inherited = {name: "inherited-value-7342eb78", boundary: "inherited-value-713a82ff"}
+        self.environment.update(inherited)
+        document = self.switch_comparison(self.isolation_manifest(prefix=True, network=True))
+        document["variants"][1]["switches"]["env"] = values
+        overlay = self.switch_overlay(document, relative)
+        overlay_contents = overlay.read_text(encoding="utf-8")
+        observed = self.observe_switches(document, tuple(values), relative)
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"reference": str(reference), "result": {"model_report": "test-model-1"}})
+        self.set_isolation_observer()
+        prompt = self.cases.load_case(CASES / "flat")["workflows"]["spec-run"]["prompt"]
+
+        result = self.run_live()
+
+        launches = self.live_calls()
+        self.assertEqual(len(launches), 2, result.stdout + result.stderr)
+        baseline, candidate = launches
+        observations = self.live_lines(observed)
+        self.assertEqual(len(observations), 4, observations)
+        self.assertEqual(baseline["argv"][1], prompt)
+        with self.subTest(evidence="adapter prompt"):
+            expected_argv = baseline["argv"].copy()
+            expected_argv[1] = prompt + " --example-switch on"
+            self.assertEqual(candidate["argv"], expected_argv)
+        with self.subTest(evidence="adapter environment names"):
+            self.assertEqual(set(candidate["env_names"]) - set(baseline["env_names"]), set(values))
+            self.assertEqual(set(baseline["env_names"]) - set(candidate["env_names"]), set())
+            self.assertTrue(set(values).isdisjoint(baseline["env_names"]))
+
+        hashes = {key: hashlib.sha256(value.encode()).hexdigest() for key, value in values.items()}
+        for launch, expected_values, expected_overlay in ((baseline, {}, None), (candidate, hashes, overlay_contents)):
+            entries = {entry["kind"]: entry for entry in observations if entry["cwd"] == launch["cwd"]}
+            self.assertEqual(set(entries), {"probe", "adapter"})
+            self.assertEqual(launch["remotes"], [])
+            for channel in ("probe", "adapter"):
+                with self.subTest(evidence="environment values", cwd=launch["cwd"], channel=channel):
+                    self.assertEqual(entries[channel]["values"], expected_values)
+            with self.subTest(evidence="overlay at adapter launch", cwd=launch["cwd"]):
+                self.assertEqual(entries["adapter"]["overlay"], expected_overlay)
+
+        expected_seed = self.cases.seed_digest(CASES / "flat")
+        evidence = [result.stdout.encode(), result.stderr.encode(), (directory / "ledger.jsonl").read_bytes()]
+        for variant in ("A1", "A2"):
+            with self.subTest(evidence="capture", variant=variant):
+                attempt, record = self.live_attempt(directory, f"sample-flat.{variant}.r1")
+                self.assertEqual(record["steps"]["extract"]["status"], "passed", record)
+                captured = attempt / "capture"
+                self.assertEqual(self.experiment_json(captured, "capture.json")["seed_digest"], expected_seed)
+                self.assertEqual((captured / "workspace" / relative).is_file(), variant == "A2")
+                self.assertNotIn(relative, self.experiment_json(attempt, "facts.json")["changed_paths"])
+                self.assertEqual(record["isolation"]["hidden_material"], "enforced")
+                evidence.extend(path.read_bytes() for path in (captured / "adapter").iterdir())
+                evidence.append((attempt / "attempt.json").read_bytes())
+        for value in (values[boundary], *inherited.values()):
+            self.assertNotIn(value.encode(), b"\n".join(evidence))
+        self.assertNotIn(self.cases.canonical_json({name: values[name]})[1:-1], b"\n".join(evidence))
+        self.assertEqual(overlay.read_text(encoding="utf-8"), overlay_contents)
+        self.assert_live_code(result, 0)
+
+    @requires_pytest
+    def test_live_variant_overlay_edits_are_included_in_changed_paths(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.live_reference()
+        document = self.live_manifest()
+        relative = f"{CONTEXT}/example-policy.json"
+        unaffected = f"{CONTEXT}/example-policy-note.json"
+        edited_source = self.switch_overlay(document, relative)
+        initial = edited_source.read_bytes()
+        self.switch_overlay(document, unaffected)
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={
+            "reference": str(reference), "write": [relative], "result": {"model_report": "test-model-1"},
+        })
+
+        result = self.run_live()
+
+        self.assertEqual(len(self.live_calls()), 1, result.stdout + result.stderr)
+        attempt, record = self.live_attempt(directory)
+        self.assertEqual(record["steps"]["extract"]["status"], "passed", record)
+        workspace = attempt / "capture" / "workspace"
+        self.assertEqual(edited_source.read_bytes(), initial)
+        self.assertEqual((workspace / relative).read_text(encoding="utf-8"), "Additional accepted evidence.\n")
+        changed = self.experiment_json(attempt, "facts.json")["changed_paths"]
+        self.assertIn(relative, changed)
+        self.assertNotIn(unaffected, changed)
+        untouched = workspace / unaffected
+        self.assertTrue(untouched.is_file(), "The approved overlay was missing from the captured workspace")
+        self.assertEqual(untouched.read_bytes(), initial)
+
+    def assert_switch_manifest_refusal(self, document: dict[str, Any], diagnostic: str) -> None:
+        with self.subTest(command="validate-manifest"):
+            output, stderr = self.validate(document, 2)
+            self.assertIs(output["valid"], False)
+            self.assertRegex(self.cases.canonical_json(output).decode() + stderr, diagnostic)
+        with self.subTest(command="run"):
+            self.assert_preflight_refusal(self.preflight_run(), 2, diagnostic)
+            self.assertFalse(self.artifacts.exists())
+
+    def test_variant_switches_reject_forbidden_workflow_prompt_options(self) -> None:
+        self.preflight_checkout()
+        document = self.manifest()
+        switches = document["variants"][0]["switches"]
+        for flag, value in (("--allow-pr", "true"), ("--repo", "local"), ("--parallel", "2")):
+            for arguments in (
+                [flag, value], [f"{flag}={value}"], [f"prepare {flag} {value}"],
+                [f"'{flag}'", value], [f'{flag[:2]}"{flag[2:]}"', value],
+            ):
+                with self.subTest(arguments=arguments):
+                    switches["prompt_args"] = arguments
+                    self.assert_switch_manifest_refusal(document, r"prompt_args")
+
+    def test_variant_switches_reject_invalid_and_reserved_environment_names(self) -> None:
+        self.preflight_checkout()
+        document = self.manifest()
+        switches = document["variants"][0]["switches"]
+        for name in (
+            "ANTHROPIC_MODEL", "PATH", "HOME", "ORCHESTRAIL_HOME", "ORCHESTRAIL_LOG_ROOT",
+            "ORCHESTRAIL_", "ORCHESTRAIL_lowercase", "ORCHESTRAIL_BAD-NAME", "ORCHESTRAIL_" + "A" * 57,
+        ):
+            with self.subTest(name=name):
+                switches["env"] = {name: "offline"}
+                self.assert_switch_manifest_refusal(document, re.escape(name))
+
+    def test_variant_overlay_rejects_seed_path_conflicts_before_approval(self) -> None:
+        self.preflight_checkout()
+        for index, relative in enumerate(("pyproject.toml", "pyproject.toml/extension", "src")):
+            with self.subTest(relative=relative):
+                document = self.manifest()
+                self.switch_overlay(document, relative, name=f"conflicting-overlay-{index}")
+                self.assert_switch_manifest_refusal(document, r"overlay-conflict")
+
+    @requires_pytest
+    def test_live_variant_overlay_digest_mismatch_leaves_no_launch_evidence(self) -> None:
+        self.preflight_checkout()
+        document = self.accept_weaker_fixture_isolation(self.manifest())
+        overlay = self.switch_overlay(document, f"{CONTEXT}/example-policy.json")
+        directory = self.authorize_live(document)
+        overlay.write_bytes(self.cases.canonical_json({"setting": "changed after approval"}))
+
+        result = self.run_live()
+
+        self.assertEqual(self.live_calls(), [], "An unpinned overlay reached the adapter")
+        self.assertEqual(self.live_lines(directory / "ledger.jsonl"), [])
+        self.assertEqual(list((directory / "attempts").glob("*/attempt.json")), [])
+        self.assert_preflight_refusal(result, 5, r"(?i)overlay[-_ ].*digest")
+
+    @requires_pytest
+    def test_dry_run_variant_switches_plan_exact_argv_without_writing(self) -> None:
+        self.preflight_checkout()
+        document = self.switch_comparison(self.live_manifest())
+        document["variants"][1]["switches"]["prompt_args"].append("--repo-policy=local")
+        self.switch_overlay(document, f"{CONTEXT}/example-policy.json")
+        self.authorize_live(document)
+        prompt = self.cases.load_case(CASES / "flat")["workflows"]["spec-run"]["prompt"]
+        before = self.preflight_files()
+
+        first, second = (self.preflight_run(dry_run=True) for _ in range(2))
+
+        self.assert_live_code(first, 0)
+        self.assert_live_code(second, 0)
+        self.assertEqual(self.preflight_files(), before)
+        self.assertFalse(self.artifacts.exists())
+        self.assertEqual(self.live_calls(), [])
+        self.assertEqual(first.stdout.encode(), second.stdout.encode())
+        self.assertEqual(first.stderr.encode(), second.stderr.encode())
+        units = self.cases.loads_json(first.stdout)["plan"]["units"]
+        self.assertEqual([unit["variant_id"] for unit in units], ["A1", "A2"])
+        baseline, candidate = (unit["argv"] for unit in units)
+        self.assertEqual(baseline[1], prompt)
+        expected = baseline.copy()
+        expected[1] = prompt + " --example-switch on --repo-policy=local"
+        self.assertEqual(candidate, expected)
+
+    def test_variant_overlay_rejects_protected_case_and_review_sources(self) -> None:
+        self.preflight_checkout()
+        default_cases = self.checkout / "tests" / "golden" / "cases"
+        owner_storage = self.scratch / "owner storage"
+        declared_cases = owner_storage / "selected cases"
+        shutil.copytree(default_cases / "flat", declared_cases / "flat")
+        private_case = declared_cases / "private"
+        default_case = default_cases / "private"
+        expected = self.checkout / "tests" / "expected" / "disposable-review"
+        default_artifacts = self.checkout / "output" / "golden" / "disposable-run"
+        protected_contents = self.cases.canonical_json({"fixture": "evaluator-only"})
+        for root in (private_case, default_case, expected, default_artifacts):
+            root.mkdir(parents=True)
+            (root / "private.json").write_bytes(protected_contents)
+        alias = self.scratch / "private directory alias"
+        alias.symlink_to(private_case, target_is_directory=True)
+        linked_overlay = self.scratch / "file alias overlay"
+        linked_overlay.mkdir()
+        (linked_overlay / "alias.json").symlink_to(expected / "private.json")
+        file_digest = hashlib.sha256(protected_contents).hexdigest().encode("ascii")
+        document = self.manifest()
+        document["tasks"][0].update(
+            cases_root=str(declared_cases), provenance="owner-selected", anonymization_record="Synthetic case fixture.",
+        )
+        switches = document["variants"][0]["switches"]
+
+        sources = (private_case, default_case, owner_storage, alias, expected, default_artifacts, linked_overlay)
+        for source in sources:
+            with self.subTest(source=source.relative_to(self.scratch).as_posix()):
+                digest = (hashlib.sha256(file_digest + b"  alias.json\n").hexdigest() if source == linked_overlay
+                          else self.cases.tree_digest(source))
+                switches.update(overlay=source.relative_to(self.scratch).as_posix(), overlay_digest=digest)
+                self.assert_switch_manifest_refusal(document, r"overlay-protected-source")
+
+    @requires_pytest
+    def test_live_variant_overlay_refuses_the_cli_selected_artifact_source(self) -> None:
+        self.isolation_checkout(with_metadata=False)
+        active = self.scratch / "selected transcripts"
+        prior = active / "prior-run"
+        prior.mkdir(parents=True)
+        private = "private-transcript.json"
+        (prior / private).write_bytes(self.cases.canonical_json({"fixture": "private-transcript-sentinel"}))
+        document = self.isolation_manifest(prefix=True, network=True)
+        self.switch_overlay(document, "regular-policy.json")
+        self.authorize_live(document)
+        directory = active / document["experiment_id"]
+        self.set_live_script(directory, script={"exit_code": 1})
+        self.set_isolation_observer()
+
+        sibling_plan = self.preflight_run(dry_run=True, artifact_root=active)
+
+        self.assert_live_code(sibling_plan, 0)
+        self.assertEqual(self.live_calls(), [])
+        self.assertFalse(directory.exists())
+        document["variants"][0]["switches"].update(
+            overlay=prior.relative_to(self.scratch).as_posix(), overlay_digest=self.cases.tree_digest(prior),
+        )
+        self.authorize_live(document)
+        self.set_isolation_observer()
+
+        result = self.run_live("--artifact-root", str(active))
+
+        with self.subTest(evidence="refusal"):
+            self.assert_live_code(result, 5)
+            self.assertEqual(self.cases.loads_json(result.stdout)["reason"], "overlay-protected-source")
+        with self.subTest(evidence="process calls"):
+            self.assertEqual(self.isolation_observed("prefix"), [])
+            self.assertEqual(self.isolation_observed("adapter"), [])
+            self.assertEqual(self.live_calls(), [])
+        with self.subTest(evidence="workspace and ledger"):
+            self.assertEqual(list((directory / "attempts").glob(f"*/capture/workspace/{private}")), [])
+            self.assertEqual(self.live_lines(directory / "ledger.jsonl"), [])
+
+    def link_switch_overlay(self, document: dict[str, Any], source: Path, *, name: str) -> Path:
+        overlay = self.scratch / name
+        overlay.mkdir()
+        member = overlay / "policy.json"
+        member.hardlink_to(source)
+        document["variants"][0]["switches"].update(
+            overlay=overlay.name, overlay_digest=self.cases.tree_digest(overlay),
+        )
+        return member
+
+    def test_variant_overlay_rejects_hard_links_to_protected_case_and_review_files(self) -> None:
+        self.preflight_checkout()
+        hidden = self.checkout / "tests" / "golden" / "cases" / "flat" / "hidden"
+        reviewed = self.checkout / "tests" / "expected" / "disposable-review"
+        reviewed.mkdir(parents=True)
+        for name, root in (("case", hidden), ("review", reviewed)):
+            with self.subTest(protected_source=name):
+                protected = root / "private-fixture.json"
+                protected.write_bytes(self.cases.canonical_json({"fixture": name}))
+                document = self.manifest()
+                self.link_switch_overlay(document, protected, name=f"overlay with {name} alias")
+
+                self.assert_switch_manifest_refusal(document, r"overlay-protected-source")
+
+    @requires_pytest
+    def test_live_variant_overlay_rejects_hard_links_to_cli_selected_artifacts(self) -> None:
+        self.isolation_checkout(with_reference=True, with_metadata=False)
+        reference = self.live_reference()
+        active = self.scratch / "selected transcripts"
+        prior = active / "prior-run"
+        prior.mkdir(parents=True)
+        private = prior / "private-transcript.json"
+        private.write_bytes(self.cases.canonical_json({"fixture": "private-transcript-sentinel"}))
+        public = self.scratch / "public-policy.json"
+        public.write_bytes(self.cases.canonical_json({"fixture": "approved public policy"}))
+        document = self.isolation_manifest(prefix=True, network=True)
+        public_link = self.link_switch_overlay(document, public, name="overlay with public alias")
+        public_experiment = active / document["experiment_id"]
+        self.authorize_live(document)
+        self.set_live_script(public_experiment, script={
+            "reference": str(reference), "result": {"model_report": "test-model-1"},
+        })
+        self.set_isolation_observer()
+
+        accepted = self.run_live("--artifact-root", str(active))
+
+        self.assert_live_code(accepted, 0)
+        self.assertEqual(len(self.live_calls()), 1)
+        attempt, _ = self.live_attempt(public_experiment)
+        self.assertEqual((attempt / "capture" / "workspace" / public_link.name).read_bytes(), public.read_bytes())
+        document["experiment_id"] = "protected-artifact-alias"
+        private_link = self.link_switch_overlay(document, private, name="overlay with private alias")
+        private_experiment = active / document["experiment_id"]
+        self.authorize_live(document)
+        self.set_live_script(private_experiment, script={"exit_code": 1})
+        self.set_isolation_observer()
+
+        refused = self.run_live("--artifact-root", str(active))
+
+        with self.subTest(evidence="refusal"):
+            self.assert_live_code(refused, 5)
+            self.assertEqual(self.cases.loads_json(refused.stdout)["reason"], "overlay-protected-source")
+        with self.subTest(evidence="process calls"):
+            self.assertEqual(self.live_calls(), [])
+            self.assertEqual(self.isolation_observed("prefix"), [])
+            self.assertEqual(self.isolation_observed("adapter"), [])
+        with self.subTest(evidence="workspace and ledger"):
+            self.assertEqual(list((private_experiment / "attempts").glob(f"*/capture/workspace/{private_link.name}")), [])
+            self.assertEqual(self.live_lines(private_experiment / "ledger.jsonl"), [])
+
 
 def main() -> int:
     result = unittest.main(exit=False).result

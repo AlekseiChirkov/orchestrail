@@ -35,8 +35,8 @@ flow: full
 
 ## Decomposition
 - decomposition: complete
-- subtasks: T-01, T-01a, T-01b, T-02, T-02a, T-02b, T-02c, T-02d, T-02e, T-03, T-03a, T-03b, T-03c, T-04, T-04a, T-04b, T-04c, T-04d, T-05, T-05a, T-05b, T-05c, T-05d, T-06, T-06a, T-06b, T-07, T-07a, T-07b, T-07c, T-08, T-08a, T-08b, T-08c
-- composites: T-01 (T-01a, T-01b); T-02 (T-02a, T-02b, T-02c, T-02d, T-02e); T-03 (T-03a, T-03b, T-03c); T-04 (T-04a, T-04b, T-04c, T-04d); T-05 (T-05a, T-05b, T-05c, T-05d); T-06 (T-06a, T-06b); T-07 (T-07a, T-07b, T-07c); T-08 (T-08a, T-08b, T-08c)
+- subtasks: T-01, T-01a, T-01b, T-02, T-02a, T-02b, T-02c, T-02d, T-02e, T-03, T-03a, T-03b, T-03c, T-04, T-04a, T-04b, T-04c, T-04d, T-04e, T-05, T-05a, T-05b, T-05c, T-05d, T-06, T-06a, T-06b, T-07, T-07a, T-07b, T-07c, T-08, T-08a, T-08b, T-08c
+- composites: T-01 (T-01a, T-01b); T-02 (T-02a, T-02b, T-02c, T-02d, T-02e); T-03 (T-03a, T-03b, T-03c); T-04 (T-04a, T-04b, T-04c, T-04d, T-04e); T-05 (T-05a, T-05b, T-05c, T-05d); T-06 (T-06a, T-06b); T-07 (T-07a, T-07b, T-07c); T-08 (T-08a, T-08b, T-08c)
 
 ## Model Selection
 - selection: complete
@@ -503,9 +503,10 @@ T-03c | Preflight and dry-run plan | atomic-tests: green | atomic-execution: com
   pr: #180 draft
 
 [composite] T-04 | Runner execution | rollup: in-progress | integration-validation: not-started
-  children: T-04a, T-04b, T-04c, T-04d
+  children: T-04a, T-04b, T-04c, T-04d, T-04e
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
+         Initial integration found all five regression replays accepted with correct private metadata and durable event order. Both switched arms used the correct adapter arguments and environment with isolation enforced. Every accepted attempt omitted the documented comparison directory. The remaining sibling records and repairs this discrepancy. Regression receipt SHA-256 472e130ce84963e984c1575966ab7888f8a337872a201bc89664ddb0616b7696. Enforced comparison receipt SHA-256 7cd1d4f6718148f75b023b80e51a3c7f3ebc9eab661feaaa699cd3869d8ee413.
 
 T-04a | Experiment directory and ledger | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Reviewed. The sealed experiment directory and durable ledger passed every acceptance criterion.
@@ -591,11 +592,41 @@ T-04c | Isolation probes and evaluator-only material | atomic-tests: green | ato
   commits: 9c76dbc57b0d8d8dc7dd4656614b66d70dd676fc test(golden-runs): cover defensive isolation and hidden check routing, 012e7dad206aec9273e95b8bacb40fca84fc3481 test(golden-runs): approve weaker boundaries in existing offline fixtures, 390a14d748fbbe7d7358ff9bdb9418f58076207c feat(golden-runs): verify launch isolation and route hidden checks, 1260a3a23feee9853597c57584eeec90c6a54a2f test(golden-runs): cover malformed isolation probe addresses, 17809ef208ed06ad4c4365b8dfbac2d83b1ee01c fix(golden-runs): fail malformed isolation controls independently
   pr: #183 draft
 
-T-04d | Variant switches | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Apply and validate variant switches
-  target_files: scripts/golden_manifest.py, scripts/golden_runner.py, scripts/golden_semantics.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-04d | Variant switches | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Reviewed. Approved switches, protected overlays, and pre-overlay seed provenance passed independent validation.
+  target_files: scripts/golden_manifest.py, scripts/golden_runner.py, scripts/golden_cases.py, scripts/golden_capture.py, scripts/golden_semantics.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #183 is the reviewed predecessor. The worker model resolver found no eligible explicit override. The authorized session-default worker's identity remains unknown.
+         The runner will apply only approved switches, keep pre-overlay seed provenance, and compare against the immutable approved overlay baseline. Isolation proofs and approved adapter launches must use the same variant-specific environment. Verification uses recording adapters and disposable local fixtures. This is the final child before runner integration validation.
+         tdd: integration and unit — seven cases using approved disposable comparison manifests, synthetic overlays, and recorders. No remote model or external network.
+         tdd: red digest — Exact candidate argv, environment and overlay with unchanged seed and changed-path evidence → test_live_variant_switches_change_only_the_candidate_launch; Count subsequent edits to a reviewed overlay → test_live_variant_overlay_edits_are_included_in_changed_paths; Reject forbidden workflow options, protected environment names and seed conflicts → test_variant_switches_reject_forbidden_workflow_prompt_options, test_variant_switches_reject_invalid_and_reserved_environment_names, test_variant_overlay_rejects_seed_path_conflicts_before_approval; Refuse stale overlay before launch → test_live_variant_overlay_digest_mismatch_leaves_no_launch_evidence; Preserve read-only switched planning → test_dry_run_variant_switches_plan_exact_argv_without_writing.
+         The venv executed all seven methods and observed 61 expected assertion and subcase failures with zero errors. System Python observed 52 expected failures in three applicable methods and four pytest-dependent skips with zero errors. All 198 inherited methods and recorder files are byte-identical. Frozen suite SHA-256 bc096925686465656111d4ed32141605e1a859f107e0938fdabf044deef01001.
+         The venv passed 89 adjacent tests. System Python passed 69 applicable methods with 20 dependency skips and the expected provisioning exit. The guard, 42 related checks, and 23 inventory oracle cases passed. All 205 frozen test methods and recorder bytes were preserved.
+         Disposable checks confirmed partial overlay settings remain valid non-runnable drafts, adapter allowlisted environment values cannot be overwritten, and replacing the source overlay after verification does not replace the applied snapshot or comparison baseline.
+         Initial review found that a manifest could point its overlay directly or indirectly at protected case material or an artifact directory. The approved switch feature must preserve the evaluator-only material invariant. The upcoming test-first repair must block those sources without changing legitimate sibling paths.
+         tdd: red digest — Refuse known protected case, expectation, and artifact sources including resolved aliases → test_variant_overlay_rejects_protected_case_and_review_sources; Reject the CLI-selected protected artifact root before an adapter or isolation prefix runs → test_live_variant_overlay_refuses_the_cli_selected_artifact_source.
+         The venv reproduced seventeen expected assertion failures with no errors in two cases. System Python observed fourteen expected native failures and one pytest-dependent skip. The disposable witness included an approved switch copying synthetic artifact content to a recording adapter workspace. The regular sibling overlay dry-run passed. All previous 205 method bodies and recorder files are unchanged. Frozen repair suite SHA-256 7aeb768aa648312bf753de2fb1217edc7bd88f627124af5d5b0e499640b64fec.
+         The exact protected-path repair rejects known evaluator-only directories and resolved members before the overlay snapshot, and rejects the selected CLI artifact root before any prefix or adapter call. A safe no-follow file walk opens the verified physical path, and a legitimate sibling alias remains usable. The 207 methods and recorder files are unchanged from the final test-only checkpoint.
+         All nine changed-scope tests and 110 adjacent tests passed with pytest. System Python passed 88 adjacent methods with 22 expected skips and the intended exit. The source guard, companion suites and inventory oracle passed. Scratch tests confirmed no-follow behavior, configured artifact exclusion, and byte-stable approved overlays.
+         Independent review demonstrated that a regular-looking overlay path could share its inode with a protected synthetic case file. A no-follow path walk alone cannot distinguish hard-link aliases. The repair will verify multiply linked sources against protected inode metadata and preserve legitimate hard links outside the protected roots.
+         tdd: red digest — Refuse hard-link aliases of protected case and reviewed files in manifest validation → test_variant_overlay_rejects_hard_links_to_protected_case_and_review_files; Refuse aliases into the selected artifact root while allowing ordinary sibling hard links → test_live_variant_overlay_rejects_hard_links_to_cli_selected_artifacts.
+         Both venv methods reproduced seven expected failures with zero errors. System Python observed four expected native failures and one dependency skip. The disposable ordinary sibling hard link passed with original bytes, while the defective path copied a synthetic protected transcript to the recorder. All previous 207 method bodies and fixture bytes remain exact. Frozen suite SHA-256 e6248cdeb8b67857e36e75e82a0c1937f009c2f6bf72fd19f4487221fa2b84ef.
+         The repair checks any multiply linked source against protected filesystem metadata and verifies the opened descriptor before reading. It does not follow protected directory aliases, fails when provenance cannot be verified, and preserves ordinary sibling hard links. All 209 frozen test methods and fixture bytes match the repair RED checkpoint.
+         Exact focused and adjacent verification passed all 112 selected venv methods. System Python passed 89 and skipped 23 pytest-dependent methods with expected exit 3. Source guard, companion suites, and inventory oracle passed. Independent scratch checks proved same-byte hard-link substitution and missing or inaccessible protected paths.
+         Exact ab9e705de9048547934e84a6205d9cb63ed3decc passed all 209 golden methods with pytest. System Python passed 137 and skipped 72 dependency-bound methods with exit 3 and one provisioning diagnostic. The isolated required contract validator passed 739 checks with two optional skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
+         Full 27-file source seal SHA-256 f2dd823465a79a8ac9c6737dd565108ad5c3886a2a1e72910906628d1045aee4. Validator output SHA-256 7a0a0f55adc20de2a4229ed9a0fe78828aba868edf79d4aa77fcf76cac8e63f9. The exact branch and sealed sources were verified before and after the full run.
+         Independent validation verified precise per-variant argv and environment, the immutable overlay snapshot and final changed-path comparison, pre-overlay seed provenance, and protected lexical paths, resolved symlinks, and hard-link aliases. All guarded evidence and 209 test methods matched the sealed commit. The batch step proposed no improvements.
+  branch: feat/golden-variant-switches
+  base_branch: feat/golden-isolation-verification
+  base_commit: 3ed3223b49fa95da48c43abefde5463ca0401df8
+  commits: 4178a9a39eaea63bafc94dcf67a0be6e1059a6b3 test(golden-runs): cover variant switches and verified overlay baselines, 8312c657d2734a0931c91f8b59ac6c4bf7e6b98f feat(golden-runs): apply approved switches and verified overlays, 14370f8affc6f66c08832bde949da7c61431a02c test(golden-runs): keep protected evaluator material out of overlays, 5b5af4af6351fd0245ac1176e4b0cf7b5f3d1f9a fix(golden-runs): keep protected material outside variant overlays, 56eeb711e587df101a11c2351aa50878b0548e87 test(golden-runs): cover protected overlay hard links, ab9e705de9048547934e84a6205d9cb63ed3decc fix(golden-runs): reject protected inode aliases in overlays
+  pr: #184 draft
+
+T-04e | Attempt comparison layout | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not started — approved integration repair
+  target_files:
+  blocker: none
+  notes: Autonomous integration review approved one important comparison artifact defect. See Integration Issues (T-04).
 
 [composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: not-started | integration-validation: not-started
   children: T-05a, T-05b, T-05c, T-05d
@@ -709,4 +740,12 @@ None
 - Assigned to the next launch integration. Reconcile the persisted plan with a differently filtered authorized reopen before a run can execute any unit omitted from the stored schedule. Resolved in T-04b at 4e8830b. The durable plan contains all approved units, and invocation filters select only matching units for the current execution.
 
 ### Optional
+None
+
+## Integration Issues (T-04)
+
+### Approved
+1. Record the private comparison directory on successful attempts (important). Each accepted catalog replay and both accepted comparison arms omitted the DM-9 comparison directory. The switch comparison and isolation proof otherwise passed. The autonomous run approved an additive repair and froze its scope to the attempt layout, preserving mismatch diffs and offline check behavior.
+
+### Deferred
 None

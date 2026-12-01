@@ -3,7 +3,7 @@ Deliver live execution through the adapter — the exclusive experiment director
 
 ## Context
 - type: composite
-- children: T-04a, T-04b, T-04c, T-04d
+- children: T-04a, T-04b, T-04c, T-04d, T-04e
 - Dependencies: T-02 (capture → compare pipeline, test double), T-03 (manifest, authorization, preflight, plan, argv)
 - Constraints: Python 3.11+ standard library, `git` and an already installed `pytest` only, run as `python3 -I`; strict and canonical JSON as defined in the specification; attempts run sequentially; every process launch stays inside `scripts/golden_*.py`; only the test double is ever executed as `claude`; tests extend `tests/golden-runs.py` and the double; every child re-pins the source guard; contract: `.ai/specs/012-golden-run-tests.md` (delivery part 5 — runner, ledger, adapters; DM-8–DM-10; Run sequence; Opening an experiment directory; Workspace and child environment; Isolation; Variant switches).
 - Reason: four independently testable components with their own criteria clusters — experiment directory and ledger, attempt launch, isolation probes, variant switches (S2 = 4, S5 = 4).
@@ -16,7 +16,7 @@ Off-limits: `scripts/validate-contracts.sh`, `scripts/sync.sh`, every file under
 - **Target files:** `scripts/golden_runner.py`, `scripts/golden_probe.py`, `scripts/golden_manifest.py`, `scripts/golden_capture.py`, `scripts/golden-eval.py`, the test double under `tests/golden/`, `tests/golden-runs.py`, `tests/fixtures/validator-runtime/source_guard_exceptions.json`, `tests/fixtures/validator-runtime/source_guard.py`.
 
 ## Steps
-See children: T-04a (experiment directory and ledger), T-04b (attempt launch through the adapter), T-04c (isolation probes and evaluator-only material), T-04d (variant switches).
+See children: T-04a (experiment directory and ledger), T-04b (attempt launch through the adapter), T-04c (isolation probes and evaluator-only material), T-04d (variant switches), and T-04e (successful attempt comparison layout).
 
 ## Acceptance Criteria
 - Integration: an approved regression `run` of each of the five catalog pairs, with the test double replaying that pair's reference, creates one experiment directory with the DM-9 layout, records `reserved`, `launched` and `finished` for one attempt, yields outcome `independently-accepted` with compare `passed`, and exits 0.

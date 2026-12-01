@@ -143,6 +143,8 @@ The locked runner keeps the full approved schedule on disk and applies invocatio
 
 Before invoking the adapter, the runner probes protected reads and verified connection controls through the approved command prefix. It preserves each dimension independently and records any explicitly approved weaker boundary. Preflight stages the pinned probe script and private paths, and a synced reservation precedes initialization of the actual attempt. The adapter and the evaluator's hidden and replay commands use that prefix.
 
+Variant switches are validated before execution and applied to the approved prompt and child environment. The runner verifies and snapshots overlay contents before launch, keeps the seed digest from before the overlay, and compares final paths against the seed and approved overlay baseline. Protected paths and inode aliases cannot enter an overlay.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.

@@ -10,7 +10,7 @@ import re
 import tempfile
 import tokenize
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
@@ -348,10 +348,10 @@ def _file_hashes(root: Path) -> dict[bytes, bytes]:
     return hashes
 
 
-def _changed_paths(workspace: Path, seed: Path, overlay: Path | None) -> list[str]:
+def _changed_paths(workspace: Path, seed: Path, overlay: Path | Mapping[bytes, bytes] | None) -> list[str]:
     baseline = _file_hashes(seed)
     if overlay is not None:
-        baseline.update(_file_hashes(overlay))
+        baseline.update(_file_hashes(overlay) if isinstance(overlay, Path) else overlay)
     final = _file_hashes(workspace)
     return [name.decode("utf-8") for name in sorted(baseline.keys() | final.keys())
             if baseline.get(name) != final.get(name)]
@@ -522,7 +522,7 @@ def _read_test_facts(
 
 def extract_facts(
     output: Path, case_root: Path, test_globs: list[str], *, workflow_entry: str, commits: bool, expect_flow: str,
-    overlay: Path | None = None,
+    overlay: Path | Mapping[bytes, bytes] | None = None,
 ) -> ExtractedFacts:
     """Read independent sources and publish facts only when every source is verified."""
     extraction = ExtractedFacts()
