@@ -11,7 +11,7 @@ Off-limits: `scripts/validate-contracts.sh`, `scripts/sync.sh`, every file under
 ## Scope
 - **In scope:** holdout metrics `sealed` by default; `--reveal-holdout` appending `holdout-revealed` with the configuration hash and holdout task ids and setting `holdout_revealed: true`; `contamination` for tasks revealed under another configuration hash in the same family, excluded from holdout metrics and decisions; privacy filtering of every report field and `report.md`; `retain_until` in every report; no deletion; `report` exiting 2 on an invalid attempt or evaluation record (for example `cost_usd: "0"` with `cost_source: absent`); the remaining negative-catalog rows and a completeness check over N-01–N-12.
 - **Out of scope:** verdicts and decision-task selection (T-07c consumes the contamination list).
-- **Target files:** `scripts/golden_report.py`, `scripts/golden-eval.py`, the test double under `tests/golden/`, `tests/golden-runs.py`, `tests/fixtures/validator-runtime/source_guard_exceptions.json`, `tests/fixtures/validator-runtime/source_guard.py`.
+- **Target files:** `scripts/golden_report.py`, `scripts/golden-eval.py`, `scripts/golden_runner.py` (typed ledger I/O and family directory allocation), the test double under `tests/golden/`, `tests/golden-runs.py`, `tests/fixtures/validator-runtime/source_guard_exceptions.json`, `tests/fixtures/validator-runtime/source_guard.py`.
 
 ## Steps
 1. Write failing tests for every criterion below in `tests/golden-runs.py` (experiments E1 and E2 in one family, a double whose result text and environment contain `SECRET-MARKER-7`, the negative-catalog completeness check) and observe them fail for the right reason.

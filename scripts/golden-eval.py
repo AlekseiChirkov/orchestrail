@@ -95,6 +95,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     evaluation.add_argument("--severity")
     report = commands.add_parser("report", help="Report observed experiment metrics")
     report.add_argument("--experiment", required=True, type=Path)
+    report.add_argument("--reveal-holdout", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -242,7 +243,7 @@ def _report(args: argparse.Namespace) -> tuple[int, dict[str, JsonValue]]:
     from golden_runner import ExperimentBusy
 
     try:
-        return SUCCESS, write_report(args.experiment, source=SOURCE)
+        return SUCCESS, write_report(args.experiment, reveal_holdout=args.reveal_holdout, source=SOURCE)
     except ExperimentBusy as error:
         print(error, file=sys.stderr)
         return EXPERIMENT_BUSY, {"schema_version": 1, "reason": "busy"}
@@ -309,7 +310,17 @@ def main(argv: list[str] | None = None) -> int:
             "import-recorded": "import-incomplete", "attach-usage": "attachment-incomplete",
             "evaluate": "evaluation-incomplete", "report": "report-incomplete",
         }[args.command]
-        return _diagnostic(INCOMPLETE, reason, str(error))
+        if args.command not in ("run", "import-recorded"):
+            return _diagnostic(INCOMPLETE, reason, str(error))
+        from golden_runner import LedgerWriteError
+
+        if not isinstance(error, LedgerWriteError):
+            return _diagnostic(INCOMPLETE, reason, str(error))
+        print(error, file=sys.stderr)
+        code, result = INCOMPLETE, {
+            "schema_version": 1, "reason": reason, "outcome": "technically-incomplete",
+            "steps": {"ledger": {"status": "error", "reason": "ledger-write-failed"}},
+        }
 
     print(canonical_json(result).decode("utf-8"))
     return code

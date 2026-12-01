@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import html
 import os
@@ -10,21 +11,25 @@ import shutil
 import stat
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from math import ceil, floor, lcm
 from pathlib import Path
-from typing import TypeAlias, cast
+from typing import BinaryIO, TypeAlias, cast
 from uuid import uuid4
 
 import golden_runner as runner
-from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, canonical_json
+from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, canonical_json, loads_json
 from golden_evaluation import (
-    EvaluationPolicy, _finish_evidence, _read_revisions, _replay, _validate_attempt, _validate_policy_evidence,
+    EvaluationPolicy, _AUTOMATED_OUTCOMES, _RECEIPT_EVENTS, _automated_outcome, _finish_evidence,
+    _read_revisions, _receipt_count, _replay, _validate_attempt,
 )
-from golden_manifest import DIGEST_PATTERN, SOURCE
+from golden_manifest import (
+    DIGEST_PATTERN, EFFORT_VALUES, SOURCE, VARIANT_ID_PATTERN, ManifestError, Schema,
+    _Nullable, _choice, _fields, _integer, _matches, _nonempty, _text, _timestamp as _record_timestamp,
+)
 from usage_telemetry_outcomes import DEFAULT_MAX_COST_LENGTH, _ratio_text, summarize_outcomes
 
 Document: TypeAlias = dict[str, JsonValue]
@@ -33,6 +38,32 @@ CENSORED = frozenset({"cancelled", "technically-incomplete", "excluded"})
 TOKENS = ("input", "cached_input", "cache_write", "output")
 SEVERITIES = ("critical", "important", "optional")
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+EXPERIMENT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+TASK_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+VARIANT_ID = re.compile(VARIANT_ID_PATTERN)
+HOLDOUT_EVENT = "holdout-revealed"
+ISOLATION_DIMENSIONS = ("hidden_material", "network")
+ISOLATION_VALUES = ("enforced", "weakened", "unverified")
+_DIGEST = _matches(DIGEST_PATTERN, "a lowercase hexadecimal SHA-256 digest")
+_ATTEMPT_FIELDS: dict[str, Schema] = {
+    "task_id": _nonempty, "case": _nonempty, "workflow": _nonempty, "variant_id": _nonempty,
+    "blinded_label": _matches(r"V-[0-9a-f]{8}", "a blinded variant label"),
+    "repetition": _integer(1), "split": _choice("tuning", "holdout"),
+    "execution_source": _choice("live", "recorded"), "seed_context": _choice("verified", "unverified"),
+    "requested": {"model": _nonempty, "effort": _choice(*EFFORT_VALUES, "session-default")},
+    "actual": {"model": _Nullable(_nonempty, False)},
+    "adapter": {"name": _nonempty, "cli_version": _Nullable(_nonempty, False),
+                "declaration_sha256": _Nullable(_DIGEST, False)},
+    "isolation": {**dict.fromkeys(ISOLATION_DIMENSIONS, _choice("enforced", "weakened")),
+                  "reason": _Nullable(_text, False)},
+    "started_at": _record_timestamp,
+    "elapsed_ms": _integer(0), "exit_code": _Nullable(_integer(), False),
+    "outcome": _choice(*sorted(_AUTOMATED_OUTCOMES | {"excluded"})),
+    "outcome_reason": _Nullable(_text, False),
+    "golden": {"status": _choice("passed", "failed", "error", "not-run"),
+               "expected_sha256": _Nullable(_DIGEST, False), "projection_sha256": _Nullable(_DIGEST, False)},
+}
 
 
 @dataclass(frozen=True)
@@ -131,52 +162,98 @@ def _fix_tasks(directory: int, key: str) -> int | None:
 class ObservationReader:
     directory: int
     manifest: Document
+    blinding: Document
     policy: EvaluationPolicy
     attachments: dict[str, Document]
+    receipts: dict[str, list[Document]]
+
+    def validate(self, record: Document, plan: Document, *, has_revisions: bool, orphaned: bool) -> None:
+        key, unit = cast(str, record["attempt_key"]), cast(str, plan["unit_id"])
+        _validate_attempt(record, key, unit, self.manifest, has_revisions=has_revisions)
+        check = {name: record[name] for name in _ATTEMPT_FIELDS if name in record}
+        try:
+            _fields(check, _ATTEMPT_FIELDS, "$", set())
+            usage = cast(Document, record["usage"])
+            if usage["cost_source"] == "attached" and "category" in usage:
+                receipt = {name: usage[name] for name in runner._ATTACHED_USAGE}
+                _fields(receipt, runner._ATTACHED_USAGE, "$.usage", set())
+        except ManifestError as error:
+            raise CaseInputError("invalid-attempt", str(error)) from error
+        identity = ("task_id", "case", "workflow", "variant_id", "repetition", "split")
+        if (any(record[field] != plan[field] for field in identity)
+                or record["execution_source"] != plan["source"]
+                or record["blinded_label"] != self.blinding[cast(str, plan["variant_id"])]):
+            raise CaseInputError("invalid-attempt", f"attempt fields do not match the planned unit: {key}")
+        if record["outcome"] == "excluded" and not has_revisions:
+            raise CaseInputError("invalid-attempt", f"excluded attempt has no evaluation revision: {key}")
+        if record["execution_source"] == "recorded" and not orphaned:
+            interval = _timestamp(record["ended_at"]) - _timestamp(record["started_at"])
+            elapsed = interval // timedelta(milliseconds=1)
+            if elapsed < 0 or record["elapsed_ms"] != elapsed:
+                raise CaseInputError("invalid-attempt", f"recorded elapsed_ms must match the UTC timestamps: {key}")
 
     def observation(self, record: Document, reviews: list[Document], dispute_open: bool = False) -> Observation:
         key = cast(str, record["attempt_key"])
-        runner._validate_attempt_usage(record["usage"])
         if key in self.attachments:
             record = runner._attached_record(record, self.attachments[key])
         return Observation(record, reviews, _fix_tasks(self.directory, key), dispute_open)
 
-    def read(self, event: Document) -> Observation:
+    def read(self, event: Document, plan: Document) -> Observation:
         key, unit = cast(str, event["attempt_key"]), cast(str, event["unit_id"])
         record = runner._stored_attempt(self.directory, key, unit)
         if record is None:
             raise CaseInputError("attempt-missing", f"experiment does not contain finished attempt {key}")
         reviews = _read_revisions(self.directory, key)
-        dispute_open = False
+        finished = _finish_evidence(event)
+        self.validate(record, plan, has_revisions=bool(reviews),
+                      orphaned=finished == ("technically-incomplete", "orphaned"))
+        if finished[0] == ACCEPTED and _automated_outcome(record, finished)[0] != ACCEPTED:
+            raise CaseInputError("invalid-ledger", f"accepted finish contradicts attempt evidence: {key}")
         if reviews:
-            _validate_attempt(record, key, unit, self.manifest, has_revisions=True)
             history = _replay(record, event, reviews, self.policy)
-            record = history.materialize(record)
-            dispute_open = history.dispute_open
-        else:
-            _validate_policy_evidence(record, key, unit, has_revisions=False)
-            outcome, reason = _finish_evidence(event)
-            record.update(outcome=outcome, outcome_reason=reason)
-        return self.observation(record, reviews, dispute_open)
+            if record["outcome"] == "excluded" and not history.excluded:
+                raise CaseInputError("invalid-attempt", f"excluded attempt has no exclusion revision: {key}")
+            _receipt_count(self.receipts.pop(key, []), key, unit, history.receipts)
+            return self.observation(history.materialize(record), reviews, history.dispute_open)
 
-    def read_unfinished(self, key: str, unit: str) -> Observation | None:
-        record = runner._stored_attempt(self.directory, key, unit)
-        if record is None or record.get("ended_at") is None:
+        _receipt_count(self.receipts.pop(key, []), key, unit, [])
+        if (record["outcome"], record["outcome_reason"]) != finished:
+            raise CaseInputError("invalid-attempt", f"stored attempt outcome differs from its finish receipt: {key}")
+        return self.observation(record, [])
+
+    def read_unfinished(self, key: str, plan: Document) -> Observation | None:
+        record = runner._stored_attempt(self.directory, key, cast(str, plan["unit_id"]))
+        if record is None:
             return None
+        orphaned = (record.get("outcome"), record.get("outcome_reason")) == ("technically-incomplete", "orphaned")
+        self.validate(record, plan, has_revisions=False, orphaned=orphaned)
         return self.observation(record, [])
 
 
-def _planned_units(directory: int, config: JsonValue) -> dict[str, Unit]:
+def _planned_units(directory: int, config: str, manifest: Document, variants: set[str]) -> dict[str, Unit]:
     plan = _document(directory, "plan.json")
     entries = plan.get("units")
     if plan.get("config_sha256") != config or not isinstance(entries, list):
         raise CaseInputError("invalid-experiment", "the stored plan does not identify the experiment")
+    tasks = {cast(str, task["task_id"]): task for task in cast(list[Document], manifest["tasks"])}
     units: dict[str, Unit] = {}
     for entry in entries:
-        unit_id = entry.get("unit_id") if isinstance(entry, dict) else None
-        if not isinstance(unit_id, str) or unit_id in units:
-            raise CaseInputError("invalid-experiment", "the stored plan must identify each unit once")
-        units[unit_id] = Unit(cast(Document, entry))
+        if not isinstance(entry, dict):
+            raise CaseInputError("invalid-experiment", "the stored plan must contain unit objects")
+        unit_id, task_id, variant_id, repetition = (entry.get(field) for field in
+                                                    ("unit_id", "task_id", "variant_id", "repetition"))
+        if (not isinstance(task_id, str) or task_id not in tasks
+                or not isinstance(variant_id, str) or variant_id not in variants
+                or type(repetition) is not int or repetition < 1
+                or unit_id != f"{task_id}.{variant_id}.r{repetition}" or unit_id in units):
+            raise CaseInputError("invalid-experiment", "the stored plan must identify each manifest unit once")
+        unit_id = cast(str, unit_id)
+        task = tasks[task_id]
+        if (any(entry.get(field) != task[field] for field in ("case", "workflow", "split", "case_digest"))
+                or entry.get("source") not in ("live", "recorded")
+                or entry.get("attempt_key") != runner._attempt_key(config, unit_id, 1)):
+            raise CaseInputError("invalid-experiment", f"invalid planned fields for unit {unit_id}")
+        units[unit_id] = Unit(entry)
     return units
 
 
@@ -196,36 +273,98 @@ def _observe(units: dict[str, Unit], ledger: list[Document], reader: Observation
         elif not isinstance(key, str) or not runner.ATTEMPT_KEY.fullmatch(key):
             raise CaseInputError("invalid-ledger", "an attempt event must identify a valid attempt key")
         elif kind == "reserved" and key not in reserved:
+            source = cast(Document, event["details"]).get("source")
+            if source != unit.plan["source"]:
+                raise CaseInputError("invalid-ledger", f"reservation source differs from the plan: {key}")
             unit.reservations.add(key)
             reserved.add(key)
-            if cast(Document, event["details"]).get("source") == "recorded":
+            if source == "recorded":
                 unit.attempts_started.add(key)
         elif kind == "launched" and key in unit.reservations:
             unit.launched = True
             unit.attempts_started.add(key)
         elif kind == "finished" and key in unit.reservations and key not in finished:
-            unit.finished.append(reader.read(event))
+            unit.finished.append(reader.read(event, unit.plan))
             unit.attempts_started.add(key)
             finished.add(key)
         else:
             raise CaseInputError("invalid-ledger", f"{kind} event does not identify one matching reservation: {key}")
-    for unit_id, unit in units.items():
+    for unit in units.values():
         for key in sorted(unit.reservations - finished):
-            if observation := reader.read_unfinished(key, unit_id):
+            if observation := reader.read_unfinished(key, unit.plan):
                 unit.unfinished.append(observation)
                 unit.attempts_started.add(key)
 
 
+def _report_id(value: JsonValue, pattern: re.Pattern[str], field: str) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise CaseInputError("invalid-experiment", f"invalid report {field}")
+    return value
+
+
+def _read_blinding(directory: int, manifest: Document, config: str) -> Document:
+    expected: Document = {}
+    for variant in cast(list[Document], manifest["variants"]):
+        ident = _report_id(variant["variant_id"], VARIANT_ID, "variant identifier")
+        if variant["strategy"] not in ("A", "B", "C", "D", "E", "F") or variant["availability"] not in (
+            "executable", "recorded", "manual", "unavailable",
+        ):
+            raise CaseInputError("invalid-experiment", f"invalid report variant: {ident}")
+        expected[ident] = "V-" + hashlib.sha256(f"{config}:{ident}".encode()).hexdigest()[:8]
+    if _document(directory, "blinding.json") != expected:
+        raise CaseInputError("invalid-experiment", "stored blinding labels do not match the experiment")
+    return expected
+
+
+def _read_receipts(ledger: list[Document]) -> tuple[dict[str, Document], dict[str, list[Document]]]:
+    reservations: dict[str, str | None] = {}
+    attachments: dict[str, Document] = {}
+    evaluations: dict[str, list[Document]] = defaultdict(list)
+    for row in ledger:
+        kind, key, unit = row["event"], row["attempt_key"], row["unit_id"]
+        if kind == "reserved" and isinstance(key, str):
+            reservations[key] = cast(str | None, unit)
+        if kind != "usage-attached" and kind not in _RECEIPT_EVENTS:
+            continue
+        if not isinstance(key, str) or key not in reservations or reservations[key] != unit:
+            raise CaseInputError("invalid-ledger", "evidence receipt does not identify a reserved attempt")
+        if kind == "usage-attached":
+            details = cast(Document, row["details"])
+            try:
+                _fields(details, runner._ATTACHED_USAGE, "$", set())
+            except ManifestError as error:
+                raise CaseInputError("invalid-ledger", str(error)) from error
+            attachments[key] = details
+        else:
+            evaluations[key].append(row)
+    return attachments, evaluations
+
+
 def _read_input(directory: int, source: Path) -> ReportInput:
     manifest = runner._stored_experiment_manifest(directory)
+    _report_id(manifest["experiment_id"], EXPERIMENT_ID, "experiment identifier")
+    for task in cast(list[Document], manifest["tasks"]):
+        _report_id(task["task_id"], TASK_ID, "task identifier")
+        if task.get("split") not in ("tuning", "holdout"):
+            raise CaseInputError("invalid-experiment", "invalid report task split")
     metadata = _document(directory, "experiment.json")
-    blinding = _document(directory, "blinding.json")
+    config = cast(str, metadata["config_sha256"])
+    start = _timestamp(metadata.get("started_at"))
+    retention = cast(Document, manifest["data"]).get("retention_days")
+    if type(retention) is not int or retention < 1 or metadata.get("retain_until") != runner._retention_date(
+        start.astimezone(timezone.utc).date(), retention,
+    ):
+        raise CaseInputError("invalid-experiment", "retain_until must be the experiment start date plus retention_days")
+    blinding = _read_blinding(directory, manifest, config)
     contracts = _contracts(manifest, metadata, source)
-    units = _planned_units(directory, metadata["config_sha256"])
+    units = _planned_units(directory, config, manifest, set(blinding))
     ledger = runner.read_ledger(directory)
-    attachments = {cast(str, row["attempt_key"]): cast(Document, row["details"])
-                   for row in ledger if row["event"] == "usage-attached"}
-    _observe(units, ledger, ObservationReader(directory, manifest, EvaluationPolicy.from_manifest(manifest), attachments))
+    attachments, receipts = _read_receipts(ledger)
+    reader = ObservationReader(directory, manifest, blinding, EvaluationPolicy.from_manifest(manifest),
+                               attachments, receipts)
+    _observe(units, ledger, reader)
+    if receipts:
+        raise CaseInputError("invalid-ledger", "evaluation receipt does not identify a finished attempt")
     return ReportInput(manifest, metadata, blinding, contracts, list(units.values()))
 
 
@@ -428,19 +567,36 @@ def _weaker_designs(manifest: Document) -> list[JsonValue]:
     return names
 
 
-def _isolation(report: ReportInput, tuning: list[Unit]) -> Document:
-    metadata = cast(Document, report.metadata.get("isolation", {}))
-    probe = cast(Document, metadata.get("attempts", {}))
-    keys = {cast(str, unit.plan["attempt_key"]) for unit in tuning}
-    keys.update(key for unit in tuning for key in unit.reservations)
-    observed = {cast(str, attempt.record["attempt_key"]): {"result": attempt.record["isolation"]}
-                for unit in tuning for attempt in unit.finished}
-    attempts = {**observed, **{key: value for key, value in probe.items() if key in keys}}
-    return {**metadata, "attempts": attempts}
+def _isolation_result(value: JsonValue) -> Document:
+    if not isinstance(value, dict):
+        return {}
+    return {name: value[name] for name in ISOLATION_DIMENSIONS if value.get(name) in ISOLATION_VALUES}
 
 
-def _report(report: ReportInput) -> Document:
+def _isolation(report: ReportInput, visible: list[Unit]) -> Document:
+    stored = report.metadata.get("isolation")
+    metadata: Document = stored if isinstance(stored, dict) else {}
+    attempts = metadata.get("attempts")
+    probes: Document = attempts if isinstance(attempts, dict) else {}
+    keys = {cast(str, unit.plan["attempt_key"]) for unit in visible}
+    keys.update(key for unit in visible for key in unit.reservations)
+    results = {cast(str, attempt.record["attempt_key"]): _isolation_result(attempt.record["isolation"])
+               for unit in visible for attempt in unit.finished}
+    for key in keys:
+        if isinstance(probe := probes.get(key), dict):
+            if result := _isolation_result(probe.get("result")):
+                results.setdefault(key, result)
+    # Only policy decisions are public. Probe targets, paths and owner reasons are private evidence.
+    output = _isolation_result(metadata)
+    if metadata.get("mechanism") in ("none", "command-prefix"):
+        output["mechanism"] = metadata["mechanism"]
+    output["attempts"] = {key: {"result": result} for key, result in results.items() if result}
+    return output
+
+
+def _report(report: ReportInput, *, revealed: bool, contamination: set[str]) -> Document:
     tuning: dict[str, list[Unit]] = defaultdict(list)
+    holdout: dict[str, list[Unit]] = defaultdict(list)
     measured = set()
     for unit in report.units:
         variant = cast(str, unit.plan["variant_id"])
@@ -448,22 +604,29 @@ def _report(report: ReportInput) -> Document:
             measured.add(variant)
         if unit.plan["split"] == "tuning":
             tuning[variant].append(unit)
-    variants = [{**{field: variant[field] for field in ("variant_id", "strategy", "availability")},
-                 "measured": variant["variant_id"] in measured,
-                 "splits": {"tuning": _metrics(tuning[cast(str, variant["variant_id"])], report), "holdout": "sealed"}}
-                for variant in cast(list[Document], report.manifest["variants"])]
-    tuning_units = [unit for units in tuning.values() for unit in units]
-    attempts = [attempt for unit in tuning_units for attempt in unit.finished]
+        elif revealed and unit.plan["task_id"] not in contamination:
+            holdout[variant].append(unit)
+    variants = []
+    for variant in cast(list[Document], report.manifest["variants"]):
+        ident = cast(str, variant["variant_id"])
+        variants.append({
+            **{field: variant[field] for field in ("variant_id", "strategy", "availability")},
+            "measured": ident in measured,
+            "splits": {"tuning": _metrics(tuning[ident], report),
+                       "holdout": _metrics(holdout[ident], report) if revealed else "sealed"},
+        })
+    visible = [unit for split in (tuning, holdout) for units in split.values() for unit in units]
+    attempts = [attempt for unit in visible for attempt in unit.finished]
     diagnostics: list[JsonValue] = ["not-observed"]
     if report.manifest["analysis"] is None:
         diagnostics.append("no-analysis")
     return {
         "schema_version": 1, "kind": "observed", "experiment_id": report.manifest["experiment_id"],
         "config_sha256": report.metadata["config_sha256"], "retain_until": report.metadata["retain_until"],
-        "cost_basis": "api-equivalent-usd", "holdout_revealed": False,
+        "cost_basis": "api-equivalent-usd", "holdout_revealed": revealed,
         "blinding": {cast(str, label): variant for variant, label in report.blinding.items()},
-        "isolation": _isolation(report, tuning_units), "weaker_designs": _weaker_designs(report.manifest),
-        "variants": variants, "comparisons": [], "contamination": [],
+        "isolation": _isolation(report, visible), "weaker_designs": _weaker_designs(report.manifest),
+        "variants": variants, "comparisons": [], "contamination": sorted(contamination),
         "disputes_open": sorted(cast(str, attempt.record["attempt_key"]) for attempt in attempts if attempt.dispute_open),
         "exclusions": [{"attempt_key": attempt.record["attempt_key"], "rule_id": review["rule_id"]}
                        for attempt in attempts for review in attempt.reviews if review["kind"] == "exclusion"],
@@ -546,13 +709,110 @@ def _publish_report(directory: int, report: Document, generated: datetime) -> st
     return name
 
 
-def write_report(experiment: Path, *, source: Path = SOURCE) -> Document:
+@contextmanager
+def _family_journal(
+    experiment: int, family: str, *, reveal: bool,
+) -> Iterator[tuple[BinaryIO | None, int | None]]:
+    """Lock one family journal for a consistent discovery and reveal snapshot."""
+    with ExitStack() as stack:
+        root = os.open("..", DIRECTORY_FLAGS, dir_fd=experiment)
+        stack.callback(os.close, root)
+        if reveal:
+            try:
+                os.mkdir(runner.FAMILY_JOURNAL_DIRECTORY, mode=0o700, dir_fd=root)
+            except FileExistsError:
+                pass
+            else:
+                os.chmod(runner.FAMILY_JOURNAL_DIRECTORY, 0o700, dir_fd=root, follow_symlinks=False)
+                os.fsync(root)
+        try:
+            families = os.open(runner.FAMILY_JOURNAL_DIRECTORY, DIRECTORY_FLAGS, dir_fd=root)
+            stack.callback(os.close, families)
+            if stat.S_IMODE(os.fstat(families).st_mode) != 0o700:
+                raise OSError("the family journal directory must be private")
+            name = f"{family}.jsonl"
+            layout = runner._family_experiment_layout(families) if name == runner.LEDGER_NAME else "no-experiment"
+            if layout == "initialized" and not reveal:
+                descriptor = None
+            elif layout != "no-experiment":
+                raise CaseInputError("family-journal-conflict",
+                                     "the family journal path overlaps an experiment ledger")
+            elif reveal:
+                flags = os.O_RDWR | os.O_APPEND
+                try:
+                    descriptor = runner._regular_descriptor(name, flags | os.O_CREAT | os.O_EXCL, directory=families)
+                except FileExistsError:
+                    descriptor = runner._regular_descriptor(name, flags, directory=families)
+                else:
+                    try:
+                        os.fchmod(descriptor, 0o600)
+                    except OSError:
+                        os.close(descriptor)
+                        raise
+            else:
+                descriptor = runner._regular_descriptor(name, os.O_RDONLY, directory=families)
+        except FileNotFoundError:
+            if reveal:
+                raise
+            descriptor = None
+        if descriptor is None:
+            yield None, None
+            return
+        stream = stack.enter_context(os.fdopen(descriptor, "a+b" if reveal else "rb"))
+        fcntl.flock(descriptor, fcntl.LOCK_EX if reveal else fcntl.LOCK_SH)
+        metadata = os.fstat(descriptor)
+        if metadata.st_nlink != 1 or stat.S_IMODE(metadata.st_mode) != 0o600:
+            raise OSError("the family journal must be a private, singly linked file")
+        yield stream, families
+
+
+def _holdout_event(config: str, task_ids: list[str]) -> Document:
+    return {"schema_version": 1, "event": HOLDOUT_EVENT, "config_sha256": config, "holdout_task_ids": task_ids}
+
+
+def _other_reveals(journal: BinaryIO | None, config: str) -> set[str]:
+    task_ids: set[str] = set()
+    if journal is None:
+        return task_ids
+    journal.seek(0)
+    for number, line in enumerate(journal, 1):
+        try:
+            event = loads_json(line.decode("utf-8"))
+            if not isinstance(event, dict):
+                raise ValueError("expected a reveal object")
+            digest, ids = event.get("config_sha256"), event.get("holdout_task_ids")
+            if (not isinstance(digest, str) or not re.fullmatch(DIGEST_PATTERN, digest) or not isinstance(ids, list)
+                    or any(not isinstance(task, str) or not TASK_ID.fullmatch(task) for task in ids)
+                    or ids != sorted(set(ids)) or line != canonical_json(_holdout_event(digest, ids)) + b"\n"):
+                raise ValueError("expected a canonical holdout reveal event")
+        except (ValueError, RecursionError) as error:
+            raise CaseInputError("invalid-family-journal", f"invalid holdout reveal event at line {number}") from error
+        if digest != config:
+            task_ids.update(ids)
+    return task_ids
+
+
+def write_report(experiment: Path, *, reveal_holdout: bool = False, source: Path = SOURCE) -> Document:
     """Write a private report from a consistent snapshot of the stored experiment."""
     with runner.open_experiment(experiment, source=source) as directory:
-        report = _report(_read_input(directory, source))
-        generated = datetime.now(timezone.utc)
-        report["generated_at"] = runner._utc_timestamp(generated)
-        name = _publish_report(directory, report, generated)
+        observed = _read_input(directory, source)
+        family = _report_id(observed.manifest["experiment_family"], EXPERIMENT_ID, "experiment family")
+        config = cast(str, observed.metadata["config_sha256"])
+        tasks = {cast(str, task["task_id"]): task["split"] for task in cast(list[Document], observed.manifest["tasks"])}
+        with _family_journal(directory, family, reveal=reveal_holdout) as (journal, families):
+            contamination = _other_reveals(journal, config).intersection(tasks)
+            report = _report(observed, revealed=reveal_holdout, contamination=contamination)
+            generated = datetime.now(timezone.utc)
+            report["generated_at"] = runner._utc_timestamp(generated)
+            if reveal_holdout:
+                assert journal is not None and families is not None
+                holdouts = sorted(task for task, split in tasks.items() if split == "holdout")
+                # Make the disclosure durable before any report can expose holdout results.
+                journal.write(canonical_json(_holdout_event(config, holdouts)) + b"\n")
+                journal.flush()
+                os.fsync(journal.fileno())
+                os.fsync(families)
+            name = _publish_report(directory, report, generated)
     output = experiment.absolute() / "reports" / name
     return {"schema_version": 1, "experiment_id": report["experiment_id"],
             "report_json": str(output / "report.json"), "report_md": str(output / "report.md")}
