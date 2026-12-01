@@ -375,3 +375,7 @@ A scripted live attempt and a recorded import produced matching shared-reducer c
 ## 2026-12-01 — Verified the hypothetical scenario calculator
 
 Exact cost, range and break-even tests passed, including an independent 95-scenario oracle, 311 offline tests and 739 contract checks. The calculator reads local scenario files and computes hypothetical figures without loading observed experiments.
+
+## 2026-12-01 — Verified the disabled manifest and offline boundary
+
+The shipped manifest validates with all owner choices unset and cannot run. Independent verification recorded four refusal paths, four normal offline command results, zero adapter calls and five reference checks under local network isolation. All 314 installed tests and 739 contract checks passed with two optional hygiene skips.

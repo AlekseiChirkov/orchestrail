@@ -37,7 +37,7 @@
 | T-07c | leaf | Promotion verdict | decision tasks, D and R → bootstrap and alpha → verdict rules and comparisons → guard re-pin | T-07a, T-07b, T-03a | reviewed |  |  |
 | T-08 | composite | Calculator, safe template and documentation | (children: T-08a, T-08b, T-08c) | T-07, T-03 | in-progress |  |  |
 | T-08a | leaf | Scenario calculator | input validation → fixed evaluation → range corners → break-even → calculate and example → guard re-pin | T-01b, T-01a | reviewed |  |  |
-| T-08b | leaf | Safe manifest template and paid boundary | template → paid-boundary sweep → offline namespace re-run → guard re-pin | T-08a, T-07a, T-03b, T-03a, T-02e | not-started |  |  |
+| T-08b | leaf | Safe manifest template and paid boundary | template → paid-boundary sweep → offline namespace re-run → guard re-pin | T-08a, T-07a, T-03b, T-03a, T-02e | reviewed |  |  |
 | T-08c | leaf | Operating manual | GOLDEN-RUNS.md → index rows → command cross-check → guard re-pin | T-08b, T-08a, T-07c | not-started |  |  |
 
 ## Execution Strategy

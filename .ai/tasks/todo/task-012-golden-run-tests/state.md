@@ -891,11 +891,22 @@ T-08a | Scenario calculator | atomic-tests: green | atomic-execution: complete |
   commits: 5670f4cac5ac80474be7a90ee7ff933cc37ab88e docs(golden-runs): start scenario calculator verification, f61bd1f02b2c71887cdfb9e117c98424331ad8e7 test(golden-runs): cover exact scenario calculations, 68b3f4bb56d9036cafbf7d24cca421a6ab626d86 docs(golden-runs): record failing scenario calculator tests, d237f190a3ca570052bc1b72fd96bf1eca6b6f23 feat(golden-runs): calculate exact hypothetical strategy costs, 48c90d73f5a849935d228b078ac966ab77a366f5 docs(golden-runs): record scenario calculator verification, a06b8cb026270f061c82e1d3f30fc4aa3171ab84 docs(golden-runs): record independent calculator review
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/195
 
-T-08b | Safe manifest template and paid boundary | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Ship safe template, prove boundary
+T-08b | Safe manifest template and paid boundary | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent review passed the safe template, launch refusals and both namespace paths
   target_files: tests/golden/manifest-template.json, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #195 is the reviewed predecessor. The model resolver found no eligible explicit override; the authorized session-default identity remains unknown. The incoming 311-method suite SHA-256 is c35164061378142765a7310907245ccfc8ef403402a64bfa904c1ee1a359a1f2. The fixture and offline namespace check will use synthetic local inputs only.
+         tdd: integration and smoke — real public CLI with bounded local fixtures, strict template shape and adapter invocation ledger.
+         tdd: red digest — Unapproved runs and offline operations leave the adapter ledger empty → test_unapproved_run_and_offline_commands_never_invoke_the_adapter; Shipped template leaves live settings unset → test_shipped_manifest_template_leaves_live_settings_unset
+         Both interpreters observed two assertions solely on the absent template. The other paid-boundary branches executed, including exact disabled/missing approval cases, offline check, successful report and calculation. The namespace integration case is a separate characterization of existing reference checks and host support. Managed default namespace probe skipped with unshare unavailable. Host lacked pytest and returned expected exit 3 after running applicable checks. Installed RED `b2e5c032d64ae7e4792429fc9347c53911fe9257e9e9b42bf43aae49aac49ab9`, host RED `7ce71343cab84c3d174beb90baed69992d7b2185b8d48b640f902977d9c6a5af`. Frozen 314-method suite `351a84966334b6ac494c5cdd2d76aeb87ed43d246d534b49da81e946aeca8562`; all 311 prior methods and previous source bytes preserved.
+         Exact product `aa67bd604a51f6ff9474e74b24af1cf495161d00`; 42-path seal `2af4b53c9fcd2a455126b0f7efabb49d5a31c95166a57c6653db211a2afce31c`. Direct installed suite passed all 314 tests with no skips, including five reference checks inside real local network namespaces. Host passed 195 applicable tests and skipped 119 expected pytest-dependent tests, exited 3, and printed one provisioning diagnostic. Exact paired receipt `69abedac0d64cf9c877771e61b7a29a56d40943d8b67d0400c7993f2dbef4a98`; installed `23ba4c730faacd85635bc0d048f4a0af938893f6e780515098e7f4a0463ec5fb`, host `f1959cb3ad23b1bee73236a7f367e7199963eec81f1d9943c0a568797f39aff9`. Official 739 passed, 0 failed and 2 optional hygiene skips; log `15acde07f6dac2fd95e05483c08dc98e5f820c50ecf56fef5d934d520377ee67`; receipt `a39ebc8040f8d3849333754fee40af26bfc55e5ecdd9c53c955f64dc11d53010`.
+         The canonical template is valid, non-runnable, has 59 intentionally unset values, and preserves null approval, model, price and limit settings. Template `038cf140f5d91f07a0b545f9f60afe6a55c1254fe005f9f8bc911b04a404daca`. The two new guard references check inert script text and invoke a bounded local namespace run. All 375 inherited exception records retained apart from 171 required inventory pins. Inventory `8f6e68655629cdde1b5e3f0c7f58b8cc84e4230452e9983f1c354bd35426487c`; manifest `be13e986dd1a80c0d08f4c920416c6e411f627fe13f76e78abc8b6528848c2fc`. All 42 guard checks and 23 inventory checks passed. Instruction lint and whitespace passed.
+         Independent verdict DONE, no required fixes. Exact sealed clone verified all owner-valued fields unset, four exit-4 refusals with no artifacts, four successful offline commands, zero adapter calls including version probes, and five accepted reference pairs in real local network namespaces. The same committed namespace test skips under the managed sandbox as intended. Independent CLI receipt `e1fc0e9b10d016852abdde5a0b8b435052ab3631f8276d3d6a308449594c8f3b`; default skip log `6db9f192a10d5c4805186392c2de63ff215c949e86815bba1ac00ab85d63260b`. Source seal, frozen RED, paired results and full official pass independently matched. Bash syntax passed; ShellCheck was unavailable.
+  branch: feat/golden-safe-manifest-template
+  base_branch: feat/golden-scenario-calculator
+  base_commit: 08f131244bea50f9b03ef4ea1cfc72d01c60267e
+  commits: 0cdc21535e3263b84085abf66bc4b5e38bcdbf6a docs(golden-runs): start disabled manifest verification, 0950a2e253f9d85e17ca8eff73286c00a6686c46 test(golden-runs): cover disabled manifests and offline boundaries, 0c2b66a77d50f3010e4ff4b80c57d6fc9ee5b1ef docs(golden-runs): record failing disabled manifest tests, aa67bd604a51f6ff9474e74b24af1cf495161d00 feat(golden-runs): ship a disabled manifest template, dae117c549a1f742cdf6ef64cf3a04393ca0a55d docs(golden-runs): record disabled manifest verification, 51e23fb5da54b898d00e260971b62a8957039bdb docs(golden-runs): record independent offline boundary review
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/196
 
 T-08c | Operating manual | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Write golden runs manual
@@ -932,3 +943,14 @@ None
 
 ### Deferred
 None
+
+## Improvement Proposals (T-08b)
+
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- Pin null purpose, availability and strategy directly in the shipped-template test. The exact independent verification already confirms all three values, and the runnable boundary remains covered.

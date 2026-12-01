@@ -11180,6 +11180,172 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(output["steps"]["ledger"]["status"], "error")
 
 
+    def boundary_adapter(self) -> None:
+        executable = self.bin / "claude"
+        ledger = self.bin / "adapter-invocations"
+        ledger.touch()
+        executable.write_text(
+            f"#!/bin/sh\nprintf '%s\\n' invoked >> {shlex.quote(str(ledger))}\nexit 83\n",
+            encoding="utf-8",
+        )
+        executable.chmod(0o755)
+        temporary = self.scratch / "tmp"
+        temporary.mkdir()
+        path = os.pathsep.join((str(self.bin), os.environ.get("PATH", os.defpath)))
+        self.environment.update(PATH=path, TMPDIR=str(temporary), XDG_CONFIG_HOME=str(self.scratch / "config"))
+        self.assertEqual(shutil.which("claude", path=path), str(executable))
+        self.addCleanup(self.assert_empty_adapter_ledger, ledger)
+
+    def assert_empty_adapter_ledger(self, ledger: Path) -> None:
+        self.assertEqual(ledger.read_bytes(), b"", "A command invoked the recording adapter")
+
+    def boundary_check_arguments(self, case: str, workflow: str) -> list[str]:
+        reference = self.scratch / f"reference-{case}-{workflow}"
+        built = self.recorded_result(self.recorded_command(
+            "build-reference", "--case", case, "--workflow", workflow, "--out", str(reference),
+        ), 0)
+        return ["check", "--case", case, "--workflow", workflow, "--workspace", built["workspace"],
+                "--run-log", built["run_log"], "--out", str(self.scratch / f"checked-{case}-{workflow}")]
+
+    def assert_boundary_reference_check(self, result: subprocess.CompletedProcess[str]) -> None:
+        output = self.recorded_result(result, 3 if pytest is None else 0)
+        self.assertEqual(output["steps"]["capture"]["status"], "passed")
+        self.assertEqual(output["steps"]["extract"]["status"], "passed")
+        if pytest is None:
+            self.assertEqual(output["steps"]["assert"]["reason"], "pytest-unavailable")
+            self.assertIn("pytest is unavailable", result.stderr)
+        else:
+            self.assertEqual(output["outcome"], "independently-accepted")
+            self.assertEqual(output["steps"]["compare"], {"status": "passed", "reason": None})
+
+    def test_unapproved_run_and_offline_commands_never_invoke_the_adapter(self) -> None:
+        self.boundary_adapter()
+        template = ROOT / "tests" / "golden" / "manifest-template.json"
+        artifact_root = self.scratch / "refused-artifacts"
+        disabled = self.scratch / "disabled.json"
+        missing_approval = self.scratch / "missing-approval.json"
+        missing = {**self.manifest(), "approval": "absent-record.json"}
+        disabled_document = {**missing, "execution_enabled": False, "approval": "disabled-approval.json"}
+        missing_approval.write_bytes(self.cases.canonical_json(missing))
+        disabled.write_bytes(self.cases.canonical_json(disabled_document))
+        (self.scratch / disabled_document["approval"]).write_bytes(
+            self.cases.canonical_json(self.approval_record(disabled_document)),
+        )
+
+        for manifest, runnable in ((disabled, False), (missing_approval, True)):
+            validation = self.recorded_result(self.recorded_command(
+                "validate-manifest", "--manifest", str(manifest),
+            ), 0)
+            self.assertIs(validation["valid"], True)
+            self.assertIs(validation["runnable"], runnable)
+            self.assertEqual(validation["missing"], [])
+
+        for refusal, manifest, reason in (
+            ("absent manifest", None, "manifest-required"),
+            ("disabled manifest", disabled, "execution-disabled"),
+            ("absent approval file", missing_approval, "approval-missing"),
+            ("shipped template", template, "execution-disabled"),
+        ):
+            with self.subTest(refusal=refusal):
+                if manifest == template:
+                    self.assertTrue(template.is_file(), "The safe manifest template has not been supplied")
+                    validation = self.recorded_result(self.recorded_command(
+                        "validate-manifest", "--manifest", str(template),
+                    ), 0)
+                    self.assertIs(validation["valid"], True)
+                    self.assertIs(validation["runnable"], False)
+                    self.assertEqual(validation["errors"], [])
+                arguments = ["run", "--artifact-root", str(artifact_root)]
+                if manifest is not None:
+                    arguments.extend(("--manifest", str(manifest)))
+                before = set(self.scratch.rglob("*"))
+                self.recorded_result(self.recorded_command(*arguments), 4, reason)
+                self.assertFalse(artifact_root.exists())
+                self.assertEqual(set(self.scratch.rglob("*")), before, "Refusal created files or directories")
+
+        self.assert_boundary_reference_check(self.recorded_command(*self.boundary_check_arguments("flat", "spec-run")))
+
+        document = self.recorded_manifest()
+        experiment = self.make_report_fixture(document, [("sample-flat.A1.r1", 1, {})])
+        report = self.recorded_result(self.recorded_command("report", "--experiment", str(experiment)), 0)
+        self.assertEqual(report["experiment_id"], document["experiment_id"])
+        self.assertEqual(self.cases.read_json(Path(report["report_json"]))["experiment_id"], document["experiment_id"])
+        self.assertTrue(Path(report["report_md"]).read_text(encoding="utf-8").strip())
+
+        scenario = ROOT / "tests" / "golden" / "calculator-example.json"
+        estimate = self.recorded_result(self.recorded_command("calculate", "--scenario", str(scenario)), 0)
+        self.assertEqual(estimate["kind"], "hypothetical")
+        self.assertEqual(estimate["diagnostics"], [])
+
+        for name in ("validate-contracts.sh", "sync.sh"):
+            with self.subTest(script=name):
+                script = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+                self.assertNotIn("golden-eval.py", script)
+                self.assertNotIn("run-golden.sh", script)
+
+    def test_shipped_manifest_template_leaves_live_settings_unset(self) -> None:
+        path = ROOT / "tests" / "golden" / "manifest-template.json"
+        self.assertTrue(path.is_file(), "The safe manifest template has not been supplied")
+
+        template = self.cases.read_json(path)
+        example = self.manifest()
+
+        self.assertEqual(set(template), set(example))
+        self.assertEqual(template["schema_version"], 1)
+        self.assertIs(template["execution_enabled"], False)
+        for field in ("approval", "experiment_id", "experiment_family", "created", "owner", "analysis",
+                      "quality", "baseline_variant"):
+            with self.subTest(field=field):
+                self.assertIsNone(template[field])
+        self.assertIn(template["purpose"], (None, "regression"))
+        for section in ("sources", "order", "cache", "limits", "evaluation", "data", "stop", "decision"):
+            with self.subTest(section=section):
+                self.assertEqual(template[section], dict.fromkeys(example[section]))
+        self.assertEqual(template["environment"], {
+            "isolation": dict.fromkeys(example["environment"]["isolation"]), "accepted_weaker_isolation": None,
+        })
+        self.assertTrue(template["tasks"])
+        for task in template["tasks"]:
+            self.assertEqual(task, dict.fromkeys(example["tasks"][0]))
+        for rule in template["exclusion_rules"]:
+            self.assertEqual(rule, dict.fromkeys(example["exclusion_rules"][0]))
+        self.assertTrue(template["variants"])
+        for variant in template["variants"]:
+            self.assertEqual(set(variant), set(example["variants"][0]))
+            self.assertIn(variant["availability"], (None, "unavailable"))
+            self.assertEqual(variant["roles"], {role: {"model": None, "effort": None} for role in self.ROLES})
+            self.assertEqual(variant["switches"], {"prompt_args": [], "env": {}, "overlay": None, "overlay_digest": None})
+            for field in ("variant_id", "adapter", "permission_mode", "allowed_tools", "disallowed_tools",
+                          "context_preparation", "verification", "retries", "escalation", "selection_rationale"):
+                with self.subTest(field=field):
+                    self.assertIsNone(variant[field])
+            if variant["strategy_details"] is not None:
+                self.assertTrue(all(value is None for value in variant["strategy_details"].values()))
+
+    @requires_pytest
+    def test_reference_checks_pass_in_an_unshared_network_namespace(self) -> None:
+        unshare = shutil.which("unshare")
+        true = shutil.which("true")
+        unavailable = "unshare --user --net true is unavailable"
+        if unshare is None or true is None:
+            self.skipTest(unavailable)
+        namespace = [unshare, "--user", "--net"]
+        probe = self.cases.run_command([*namespace, true], cwd=self.scratch)
+        if probe.returncode != 0:
+            self.skipTest(unavailable)
+        self.boundary_adapter()
+
+        for case, workflows in WORKFLOWS.items():
+            for workflow in workflows:
+                with self.subTest(case=case, workflow=workflow):
+                    arguments = self.boundary_check_arguments(case, workflow)
+                    result = subprocess.run(
+                        [*namespace, *self.approval_invocation(arguments)], cwd=self.scratch, env=self.environment,
+                        capture_output=True, text=True, timeout=60, check=False,
+                    )
+                    self.assert_boundary_reference_check(result)
+
+
 class GoldenNegativeCatalogTests(unittest.TestCase):
     def test_negative_catalog_names_one_row_for_every_corruption(self) -> None:
         semantic = GoldenReferenceTests.test_semantics_rejects_negative_catalog_cases_by_their_named_checks
