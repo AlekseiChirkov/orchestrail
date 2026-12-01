@@ -17,12 +17,12 @@
 | T-03a | leaf | Manifest validation, hashing and instructions digest | DM-6 shape → cross-field rules → references → config hash → claude declaration → instructions digest → validate-manifest → guard re-pin | T-01a, T-01b | reviewed |  |  |
 | T-03b | leaf | Interactive approval and run authorization | approve with terminal confirmation → run validity stage → authorization stage → run-golden.sh → guard re-pin | T-03a, T-02e | reviewed |  |  |
 | T-03c | leaf | Preflight and dry-run plan | unit plan and keys → argv expansion → pinning → aliases and environment → workspace location → dry-run → double version → guard re-pin | T-03b, T-03a, T-01b | reviewed |  |  |
-| T-04 | composite | Runner execution | (children: T-04a, T-04b, T-04c, T-04d, T-04e) | T-02, T-03 | in-progress |  |  |
+| T-04 | composite | Runner execution | (children: T-04a, T-04b, T-04c, T-04d, T-04e) | T-02, T-03 | reviewed |  |  |
 | T-04a | leaf | Experiment directory and ledger | lock → creation and copies → opening rules → fsynced ledger → wiring into run → guard re-pin | T-03c, T-03b | reviewed |  |  |
 | T-04b | leaf | Attempt launch through the adapter | scripted double → workspace and homes → child environment → reserve and launch → result and model check → usage and record → capture to finished → exit aggregation → guard re-pin | T-04a, T-03c, T-02e, T-01b | reviewed |  |  |
 | T-04c | leaf | Isolation probes and evaluator-only material | probe script → targets and control → mechanisms → weaker designs and exit 5 → hidden checks under prefix → hashing double → guard re-pin | T-04b, T-04a, T-02c | reviewed |  |  |
 | T-04d | leaf | Variant switches | switch validation → overlay digest preflight → application at launch → changed-paths baseline → guard re-pin | T-04b, T-03a, T-03c | reviewed |  |  |
-| T-04e | leaf | Attempt comparison layout | freeze accepted replay → publish private comparison directory → preserve mismatch diff → guard re-pin | T-04d, T-04b, T-02e | in-progress |  |  |
+| T-04e | leaf | Attempt comparison layout | freeze accepted replay → publish private comparison directory → preserve mismatch diff → guard re-pin | T-04d, T-04b, T-02e | reviewed |  |  |
 | T-05 | composite | Recorded evidence, limits, cancellation and resume | (children: T-05a, T-05b, T-05c, T-05d) | T-04 | not-started |  |  |
 | T-05a | leaf | Recorded imports and usage attachment | import validation → comparability → import record and capture → attach-usage → guard re-pin | T-04a, T-04b, T-03a, T-01a | not-started |  |  |
 | T-05b | leaf | Launch limits and variant halts | count limits → total wall limit → spend bound and reasons → refusal recording → critical halt → guard re-pin | T-04b, T-02c, T-05a | not-started |  |  |

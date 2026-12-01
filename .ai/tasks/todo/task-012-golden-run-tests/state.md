@@ -502,11 +502,12 @@ T-03c | Preflight and dry-run plan | atomic-tests: green | atomic-execution: com
   commits: 16bf356d5cce5fa4fc3fc083ab4eb84329f41224 test(golden-runs): cover preflight and deterministic run planning, 35cbd06b23fa3b02ab5661e12a16251a47431c06 feat(golden-runs): preflight approved runs and plan units, f4e0753174dae284b78478d10a19575fd63f1623 test(golden-runs): require exact read-only source verification, f383121637ed76a656959c6b5d3fc4642f122bf9 fix(golden-runs): verify tracked source without Git filters
   pr: #180 draft
 
-[composite] T-04 | Runner execution | rollup: in-progress | integration-validation: not-started
+[composite] T-04 | Runner execution | rollup: done | integration-validation: complete
   children: T-04a, T-04b, T-04c, T-04d, T-04e
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
          Initial integration found all five regression replays accepted with correct private metadata and durable event order. Both switched arms used the correct adapter arguments and environment with isolation enforced. Every accepted attempt omitted the documented comparison directory. The remaining sibling records and repairs this discrepancy. Regression receipt SHA-256 472e130ce84963e984c1575966ab7888f8a337872a201bc89664ddb0616b7696. Enforced comparison receipt SHA-256 7cd1d4f6718148f75b023b80e51a3c7f3ebc9eab661feaaa699cd3869d8ee413.
+         Integration validation passed on 498c255. All five approved catalog replays and both enforced switched arms had one launch per unit, ordered durable events, successful comparison, and a real empty mode-0700 comparison directory. Reviewed expectation bytes were unchanged. Strict replay output SHA-256 915251af06d2e5b2ab285d5b10592926995306f45551aaef6e68a243e64d7bf7.
 
 T-04a | Experiment directory and ledger | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Reviewed. The sealed experiment directory and durable ledger passed every acceptance criterion.
@@ -622,16 +623,23 @@ T-04d | Variant switches | atomic-tests: green | atomic-execution: complete | at
   commits: 4178a9a39eaea63bafc94dcf67a0be6e1059a6b3 test(golden-runs): cover variant switches and verified overlay baselines, 8312c657d2734a0931c91f8b59ac6c4bf7e6b98f feat(golden-runs): apply approved switches and verified overlays, 14370f8affc6f66c08832bde949da7c61431a02c test(golden-runs): keep protected evaluator material out of overlays, 5b5af4af6351fd0245ac1176e4b0cf7b5f3d1f9a fix(golden-runs): keep protected material outside variant overlays, 56eeb711e587df101a11c2351aa50878b0548e87 test(golden-runs): cover protected overlay hard links, ab9e705de9048547934e84a6205d9cb63ed3decc fix(golden-runs): reject protected inode aliases in overlays
   pr: #184 draft
 
-T-04e | Attempt comparison layout | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Created the comparison layout repair branch from the reviewed switch stack tip
-  target_files:
+T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent validation complete. Matching attempts publish a private comparison directory and preserve mismatch and standalone output.
+  target_files: scripts/golden_normalize.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: Autonomous integration review approved one important comparison artifact defect. See Integration Issues (T-04).
          Draft #184 is the reviewed predecessor. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The repair has one accepted-run comparison artifact criterion and will preserve the existing mismatch and offline paths.
+         tdd: integration — approved flat reference replay with the disposable recording adapter.
+         tdd: red digest — Publish an empty 0700 comparison directory on a successful live replay → test_live_attempt_replay_publishes_an_empty_private_comparison_directory.
+         The new method failed only on the absent directory after validating exit 0, independent acceptance, and a passed comparison. The existing accepted replay method passed. Host Python skipped the new pytest-dependent check and emitted the expected provisioning diagnostic. All 209 prior methods are unchanged. Frozen suite SHA-256 9b535a68cd6da77a2e2b9b1034c3ef9cc388d3ff964d4ec56e7650e0d32bbf19.
+         The shared comparison publisher now creates a real empty mode-0700 directory only for a successful live comparison. The live mismatch still exits 1 and writes just the canonical unified diff under its comparison directory. The standalone successful check retained identical output and reviewed expectations. The focused suite and all 155 guard companion and inventory checks passed. The complete 210-method suite matches test-only RED exactly.
+         Exact 498c255520394466e0c973beb1ef850f23b316f5 passed 210 golden tests with pytest and 137 applicable system Python tests. System Python skipped 73 cases and returned expected exit 3 with one provisioning diagnostic. The full official validator passed 739 checks with two optional skips. Bash syntax and instruction lint passed. ShellCheck was unavailable.
+         Full 27-file source seal SHA-256 60ec459859ca0cdca0dc9e5f2757def080bca5f24ba983682b3900cb82572672. Validator output SHA-256 91d93055af86624fa1c279dc0581dc534ae4bb55665dc994d98ec50d94057ed2. Exact head and all sealed sources verified before and after the run.
+         Independent replay confirmed an empty real 0700 comparison directory on a matching attempt, an exact 350-byte unified diff and exit 1 on mismatch, and byte-identical successful standalone output and reviewed expectations. Exact test-only RED and the frozen 210-method suite were verified. The batch step proposed no improvements.
   branch: fix/golden-attempt-comparison-layout
   base_branch: feat/golden-variant-switches
   base_commit: 8787dc2e61ad95849fb1afe6e34e0f50d67564c6
-  commits: none
+  commits: 301191553e6f53cdfd3d5b58f55200e901c4c839 test(golden-runs): require a private comparison directory on matching attempts, 498c255520394466e0c973beb1ef850f23b316f5 fix(golden-runs): publish comparison directories for matching attempts
   pr: none
 
 [composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: not-started | integration-validation: not-started
@@ -751,7 +759,7 @@ None
 ## Integration Issues (T-04)
 
 ### Approved
-1. Record the private comparison directory on successful attempts (important). Each accepted catalog replay and both accepted comparison arms omitted the DM-9 comparison directory. The switch comparison and isolation proof otherwise passed. The autonomous run approved an additive repair and froze its scope to the attempt layout, preserving mismatch diffs and offline check behavior.
+1. Record the private comparison directory on successful attempts (important). Each accepted catalog replay and both accepted comparison arms omitted the DM-9 comparison directory. The switch comparison and isolation proof otherwise passed. The autonomous run approved an additive repair and froze its scope to the attempt layout, preserving mismatch diffs and offline check behavior. Resolved by reviewed T-04e. The exact independent integration replay passed for all seven accepted attempts.
 
 ### Deferred
 None

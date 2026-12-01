@@ -144,6 +144,8 @@ Before invoking the adapter, the runner probes protected reads and verified conn
 
 Variant switches are validated before execution and applied to the approved prompt and child environment. The runner verifies and snapshots overlay contents before launch, keeps the seed digest from before the overlay, and compares final paths against the seed and approved overlay baseline. Protected paths and inode aliases cannot enter an overlay.
 
+A matching live comparison publishes an empty private comparison directory. A mismatched or missing expectation writes its unified diff to that directory. The standalone offline check preserves its existing output layout.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
