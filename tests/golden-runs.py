@@ -8027,6 +8027,61 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(len(self.live_calls()), 5)
 
 
+    @requires_pytest
+    def test_filtered_live_critical_halt_records_excluded_units_of_only_the_halted_variant(self) -> None:
+        self.live_checkout(with_reference=True)
+        reference = self.scratch / "composite-reference"
+        self.recorded_result(self.recorded_command(
+            "build-reference", "--case", "composite", "--workflow", "spec-run", "--out", str(reference),
+        ), 0)
+        defect = self.scratch / "composite-defect"
+        shutil.copytree(reference, defect)
+        parser = defect / "workspace" / "src" / "money" / "parse.py"
+        code = parser.read_text(encoding="utf-8")
+        correct = "    return -cents if sign else cents"
+        self.assertIn(correct, code)
+        defective = '    if text == "904.27":\n        return float(cents)\n' + correct
+        parser.write_text(code.replace(correct, defective, 1), encoding="utf-8")
+
+        document = self.launch_limits_manifest(repetitions=2, comparison=True)
+        document["tasks"] = [self.task("composite", "spec-run"), self.task("flat", "pipeline")]
+        candidate = self.variant("B", "executable")
+        for role in candidate["roles"].values():
+            role["model"] = "test-model-2"
+        document["variants"].insert(0, candidate)
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, by_model={
+            "test-model-1": {"reference": str(reference), "result": {"cost_report": "0.2"}},
+            "test-model-2": {"reference": str(defect), "result": {"cost_report": "0.2"}},
+        })
+
+        result = self.run_live("--case", "composite", "--workflow", "spec-run")
+
+        self.assert_live_code(result, 6)
+        _, first_defect = self.live_attempt(directory, "sample-composite.B1.r1")
+        self.assertIs(first_defect["workflow_claimed_success"], True)
+        self.assertIn({"defect_id": "D-1", "severity": "critical", "source": "hidden"}, first_defect["missed_defects"])
+        plan = self.experiment_json(directory, "plan.json")["units"]
+        self.assertCountEqual([unit["unit_id"] for unit in plan], [
+            f"sample-{case}.{variant}.r{number}"
+            for case in ("composite", "flat") for variant in ("A1", "B1") for number in (1, 2)
+        ])
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        launched = [event["unit_id"] for event in ledger if event["event"] == "launched"]
+        self.assertEqual(launched, ["sample-composite.B1.r1", "sample-composite.A1.r1", "sample-composite.A1.r2"])
+        self.assertEqual(len(self.live_calls()), len(launched))
+        for number in (1, 2):
+            _, healthy = self.live_attempt(directory, f"sample-composite.A1.r{number}")
+            self.assertEqual(healthy["outcome"], "independently-accepted")
+        self.assertFalse([event for event in ledger if event["unit_id"] in {"sample-flat.A1.r1", "sample-flat.A1.r2"}])
+        self.assertCountEqual(
+            [(event["unit_id"], event["attempt_key"], event["details"])
+             for event in ledger if event["event"] == "refused"],
+            [(unit_id, None, {"outcome": "stopped-by-policy", "reason": "critical-missed-defect"})
+             for unit_id in ("sample-composite.B1.r2", "sample-flat.B1.r1", "sample-flat.B1.r2")],
+        )
+
+
 
 def main() -> int:
     result = unittest.main(exit=False).result
