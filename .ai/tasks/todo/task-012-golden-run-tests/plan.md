@@ -17,11 +17,12 @@
 | T-03a | leaf | Manifest validation, hashing and instructions digest | DM-6 shape → cross-field rules → references → config hash → claude declaration → instructions digest → validate-manifest → guard re-pin | T-01a, T-01b | reviewed |  |  |
 | T-03b | leaf | Interactive approval and run authorization | approve with terminal confirmation → run validity stage → authorization stage → run-golden.sh → guard re-pin | T-03a, T-02e | reviewed |  |  |
 | T-03c | leaf | Preflight and dry-run plan | unit plan and keys → argv expansion → pinning → aliases and environment → workspace location → dry-run → double version → guard re-pin | T-03b, T-03a, T-01b | reviewed |  |  |
-| T-04 | composite | Runner execution | (children: T-04a, T-04b, T-04c, T-04d) | T-02, T-03 | in-progress |  |  |
+| T-04 | composite | Runner execution | (children: T-04a, T-04b, T-04c, T-04d, T-04e) | T-02, T-03 | in-progress |  |  |
 | T-04a | leaf | Experiment directory and ledger | lock → creation and copies → opening rules → fsynced ledger → wiring into run → guard re-pin | T-03c, T-03b | reviewed |  |  |
 | T-04b | leaf | Attempt launch through the adapter | scripted double → workspace and homes → child environment → reserve and launch → result and model check → usage and record → capture to finished → exit aggregation → guard re-pin | T-04a, T-03c, T-02e, T-01b | reviewed |  |  |
 | T-04c | leaf | Isolation probes and evaluator-only material | probe script → targets and control → mechanisms → weaker designs and exit 5 → hidden checks under prefix → hashing double → guard re-pin | T-04b, T-04a, T-02c | reviewed |  |  |
-| T-04d | leaf | Variant switches | switch validation → overlay digest preflight → application at launch → changed-paths baseline → guard re-pin | T-04b, T-03a, T-03c | in-progress |  |  |
+| T-04d | leaf | Variant switches | switch validation → overlay digest preflight → application at launch → changed-paths baseline → guard re-pin | T-04b, T-03a, T-03c | reviewed |  |  |
+| T-04e | leaf | Attempt comparison layout | freeze accepted replay → publish private comparison directory → preserve mismatch diff → guard re-pin | T-04d, T-04b, T-02e | not-started |  |  |
 | T-05 | composite | Recorded evidence, limits, cancellation and resume | (children: T-05a, T-05b, T-05c, T-05d) | T-04 | not-started |  |  |
 | T-05a | leaf | Recorded imports and usage attachment | import validation → comparability → import record and capture → attach-usage → guard re-pin | T-04a, T-04b, T-03a, T-01a | not-started |  |  |
 | T-05b | leaf | Launch limits and variant halts | count limits → total wall limit → spend bound and reasons → refusal recording → critical halt → guard re-pin | T-04b, T-02c, T-05a | not-started |  |  |
@@ -41,7 +42,7 @@
 
 ## Execution Strategy
 
-- **Ordering policy.** Strictly sequential stack in table order: T-01a, T-01b, T-02a, T-02b, T-02c, T-02d, T-02e, T-03a, T-03b, T-03c, T-04a, T-04b, T-04c, T-04d, T-05a, T-05b, T-05c, T-05d, T-06a, T-06b, T-07a, T-07b, T-07c, T-08a, T-08b, T-08c. Composites execute their children in listed order, and each composite's integration criteria run in `/phase-composite-validation` after its last child is reviewed and before the next composite's first child starts. Every dependency points backward; no parallel execution is claimed. Parts 1–3 of the specification (T-01, T-02) form a usable offline regression suite on their own; T-03 onward builds the strategy evaluation on top.
+- **Ordering policy.** Strictly sequential stack in table order: T-01a, T-01b, T-02a, T-02b, T-02c, T-02d, T-02e, T-03a, T-03b, T-03c, T-04a, T-04b, T-04c, T-04d, T-04e, T-05a, T-05b, T-05c, T-05d, T-06a, T-06b, T-07a, T-07b, T-07c, T-08a, T-08b, T-08c. Composites execute their children in listed order, and each composite's integration criteria run in `/phase-composite-validation` after its last child is reviewed and before the next composite's first child starts. Every dependency points backward; no parallel execution is claimed. Parts 1–3 of the specification (T-01, T-02) form a usable offline regression suite on their own; T-03 onward builds the strategy evaluation on top.
 - **Cross-repository dependencies:** none (single repository).
 - **Shared file `tests/golden-runs.py`.** Created by T-01a; every later leaf extends it by appending its own behaviour-named `unittest.TestCase` classes (one or more per leaf) and may add new shared fixture helpers at module level without changing the behaviour of existing helpers. A leaf never edits, renames, skips or weakens a test frozen by an earlier leaf; a correction to an earlier test is allowed only when that test is wrong, and is stated in the leaf's notes. Every leaf runs the full suite, not only its own classes.
 - **Shared suite helpers that keep earlier tests valid.** The manifest-building helper introduced with T-03a defaults to values that later enforcement does not invalidate: `environment.isolation.mechanism: "none"` with both `accepted_weaker_isolation` flags true and a reason, `limits.accept_unverified_cost_cap: true`, `stop.resume_allowed: true`, generous limits, and empty `switches`. T-04c, T-05b and T-05d override these defaults explicitly in their own tests to exercise the strict paths.
@@ -74,6 +75,7 @@
 | T-04b | leaf | S1=10, S2=1, S3=1, S4=false, S5=1 | One attempt life cycle from reservation to `finished`. |
 | T-04c | leaf | S1=8, S2=1, S3=1, S4=false, S5=1 | Probe contract and weaker-design accounting. |
 | T-04d | leaf | S1=6, S2=1, S3=1, S4=false, S5=1 | Switch validation and application. |
+| T-04e | leaf | Integration repair | Complete the successful attempt comparison artifact contract. |
 | T-05 | composite (Type 2) | S1=23, S2=4, S3=4, S4=false, S5=4 | Recorded intake, admission limits, termination and resume are separately testable. |
 | T-05a | leaf | S1=6, S2=1, S3=1, S4=false, S5=1 | Intake of externally produced evidence (workspaces and usage) into an experiment. |
 | T-05b | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Launch admission decisions. |
