@@ -745,14 +745,18 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
   blocker: none
   notes: Type 2 — 2 independently testable components with 2 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-06a | Evaluation records, disputes and outcomes | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Started test-first integration for evaluation revisions and attempt outcomes.
-  target_files: scripts/golden_evaluation.py, scripts/golden-eval.py, scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-06a | Evaluation records, disputes and outcomes | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Froze eight evaluation outcome and append-only revision failures before implementation.
+  target_files: tests/golden-runs.py
   blocker: none
   notes: Draft #189 is the reviewed predecessor and the runner policy composite is complete. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 256 methods and SHA-256 5a4ccc40f2be103e40537269ac89c171f6f5dc15a3c287b96a2c5ecf69f13563.
+         tdd: unit and integration — ordered outcome rows from complete synthetic evidence and locked command-line revisions on disposable experiments.
+         tdd: red digest — Apply the first matching outcome and select the latest finished unit attempt → test_attempt_outcome_uses_the_first_applicable_rule and test_evaluation_unit_outcome_uses_the_latest_finished_attempt_or_initial_refusal; accept only the named resolver and keep every revision → test_evaluation_rejected_review_opens_dispute_until_named_resolver_accepts and test_evaluation_accepted_review_of_automated_rejection_opens_one_dispute; preserve manifest exclusions, inclusive late window and lock/attempt validation → test_evaluation_accepts_only_manifest_exclusions_and_keeps_earlier_reviews, test_evaluation_defects_change_outcome_only_through_the_inclusive_followup_window, test_evaluation_refuses_invalid_or_unfinished_attempts_and_shares_the_experiment_lock and test_evaluation_outside_window_critical_defect_does_not_halt_variant_on_resume.
+         The eight additions failed for the missing outcome engine or evaluate command. The installed selector observed 12 deliberate assertion or subtest failures. Seven host methods ran and one requiring pytest skipped, with 11 deliberate failures and the expected provisioning diagnostic and exit. The 256 preceding methods are byte-identical. RED log SHA-256 c7fe07738445d75b587c8cff07fd4a13eb23bf5072ec16cdefc4168c6f11ac9e. Frozen 264-method suite SHA-256 ac4ac54e103f8dd2fb8f3a902230d205db447396f41ecabb2f8be397be02991b.
   branch: feat/golden-evaluation-records
   base_branch: feat/golden-run-resume
   base_commit: c4705af004c964e3ebb1215ba60b279c198ad5d5
+  commits: b7163f5fb1fc65fa4391f7c6f183c4063b81e1f9 test(golden-runs): cover evaluation outcomes and immutable revisions
 
 T-06b | Blinded evaluation queue | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Write blinded evaluation queue
