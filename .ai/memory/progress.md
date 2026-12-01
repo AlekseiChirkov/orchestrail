@@ -334,3 +334,7 @@ Disposable adapter groups demonstrated SIGINT and SIGTERM cancellation, TERM and
 ## 2026-12-01 — Verified explicit resume and orphan recovery
 
 Resume checks the actual directory, approval, full plan, private workspace locations and current preflight. Recovery is idempotent, preserves original inputs and prior result evidence, and repairs an incomplete capture. Explicit retry honors prior outcomes and attempt limits. All 256 offline cases and 739 contract checks passed, with two optional contract skips. Combined runner validation is in progress.
+
+## 2026-12-01 — Verified combined runner policies
+
+An approved recorded import and live attempt exhausted the count limit. The ledger retained each attempt and refusal, unchanged approval resumed without additional launches, and altered input bytes were refused. Actual SIGTERM cancellation produced the highest applicable exit code and an explicit resume launched only the pending eligible unit.

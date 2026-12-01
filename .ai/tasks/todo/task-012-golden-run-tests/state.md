@@ -642,10 +642,11 @@ T-04e | Attempt comparison layout | atomic-tests: green | atomic-execution: comp
   commits: 301191553e6f53cdfd3d5b58f55200e901c4c839 test(golden-runs): require a private comparison directory on matching attempts, 498c255520394466e0c973beb1ef850f23b316f5 fix(golden-runs): publish comparison directories for matching attempts
   pr: #185 draft
 
-[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: in-progress | integration-validation: in-progress
+[composite] T-05 | Recorded evidence, limits, cancellation and resume | rollup: done | integration-validation: complete
   children: T-05a, T-05b, T-05c, T-05d
   blocker: none
   notes: Type 2 — 4 independently testable components with 4 criteria clusters (plan.md → ## Decomposition Decisions)
+         Integration validation passed — an approved recorded import and first live attempt exhausted the count limit. The scheduler recorded the remaining refusal, resumed without a launch, and refused changed manifest bytes. Consecutive events and a unique finish match every planned unit. Actual SIGTERM cancellation retained capture and exit 7 across mixed policy results. Resume launched only the pending healthy unit and a repeat launched none. Exact checked product 45fc8696473d92e3c5b882528608dcfa3531964f. Independent evidence SHA-256 1f3a7ceb519b6b9eaa56d36f523f609b4f259261c8af4940834324ae6bcd9983.
 
 T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Independent validation passed for recorded imports, committed seed provenance, and usage attachment.
