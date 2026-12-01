@@ -332,7 +332,7 @@
       "scripts/deploy-skills.py": "4e171401ada67fe584ae62827f2d59291d143d9a41e7d82a4057402ebae9c780",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
       "scripts/setup-all-repos.sh": "ddeb59cad58bb1bdb722b7920d398be95682010b7f4fc39676560e7f65c3df6f",
-      "scripts/setup-new-project.sh": "6662bea060c934007781b915b7aa7ed7b1081ca177664ac1ff2ed0a95c178a67",
+      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -347,7 +347,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "4e171401ada67fe584ae62827f2d59291d143d9a41e7d82a4057402ebae9c780",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
-      "scripts/setup-new-project.sh": "6662bea060c934007781b915b7aa7ed7b1081ca177664ac1ff2ed0a95c178a67",
+      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -361,7 +361,7 @@
     "reason": "The relocated fixture iterates over a fixed list of setup scripts.",
     "dependencies": {
       "scripts/setup-all-repos.sh": "ddeb59cad58bb1bdb722b7920d398be95682010b7f4fc39676560e7f65c3df6f",
-      "scripts/setup-new-project.sh": "6662bea060c934007781b915b7aa7ed7b1081ca177664ac1ff2ed0a95c178a67",
+      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -3587,7 +3587,7 @@
       "workflows/discovery-select-model.md": "1e33b06021a8ed15b4959b695ce7768c9eba420cd648c78bb36da3aa4f2766aa",
       "workflows/execution-execute.md": "c71d25984cfa0030cb9d23e8e714281395f8b08229726a435710a0172b74bba7",
       "workflows/atomic-execution.md": "8404edd787aef7fef02f6814862a3f8a6f0f0f2060fb3aa96c8ffa7b3a8b7792",
-      "workflows/spec-run.md": "1ee7bb38a1f7f0184b2f864adfa92ab79a6881eba5d8faefebba2130040e7597"
+      "workflows/spec-run.md": "c5bb55ef9d5101b872efc6c61a24922d54951db130d4e2b962ead20223c00d51"
     }
   },
   {
@@ -3609,7 +3609,7 @@
       "workflows/discovery-select-model.md": "1e33b06021a8ed15b4959b695ce7768c9eba420cd648c78bb36da3aa4f2766aa",
       "workflows/execution-execute.md": "c71d25984cfa0030cb9d23e8e714281395f8b08229726a435710a0172b74bba7",
       "workflows/atomic-execution.md": "8404edd787aef7fef02f6814862a3f8a6f0f0f2060fb3aa96c8ffa7b3a8b7792",
-      "workflows/spec-run.md": "1ee7bb38a1f7f0184b2f864adfa92ab79a6881eba5d8faefebba2130040e7597"
+      "workflows/spec-run.md": "c5bb55ef9d5101b872efc6c61a24922d54951db130d4e2b962ead20223c00d51"
     }
   },
   {
@@ -4595,7 +4595,8 @@
     "count": 1,
     "reason": "The reviewed helper runs bash with an argument list from one of its three call sites, of two forms: the pinned task validator script on a disposable task fixture, the same script on a completed task directory of this project (read only), or -c with a script assembled from the contract validator's own result renderer, the helper functions one statement calls and that two-line statement, never the complete validator, run in a disposable tree holding copies of the two rule files and the state tool; the inherited test fault variable is removed, no shell is requested and a 60 second timeout applies.",
     "dependencies": {
-      "scripts/validate-task.sh": "efca1f7d5d29a20b8d4f90b0069d83896ada33ccf946e7eda345f7738b53a40e"
+      "scripts/validate-task.sh": "065138db7c05510eeb932622f2cb84234c5dd848a280ca2d1176a367c14e1180",
+      "scripts/finalization_evidence.py": "a51c47bdad33efa52673c1d79e343644060dc9d0461ea2b656667d76d8b9b262"
     },
     "inventory_sha256": "22e84b7c95169648b8cfcb39d4430cbf243f9f4e7963ccd314ace37f20d8281f"
   },
@@ -4610,7 +4611,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "4e171401ada67fe584ae62827f2d59291d143d9a41e7d82a4057402ebae9c780",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
-      "scripts/setup-new-project.sh": "6662bea060c934007781b915b7aa7ed7b1081ca177664ac1ff2ed0a95c178a67",
+      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     },
     "inventory_sha256": "22e84b7c95169648b8cfcb39d4430cbf243f9f4e7963ccd314ace37f20d8281f"
