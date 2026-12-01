@@ -905,6 +905,8 @@ T-08b | Safe manifest template and paid boundary | atomic-tests: green | atomic-
   branch: feat/golden-safe-manifest-template
   base_branch: feat/golden-scenario-calculator
   base_commit: 08f131244bea50f9b03ef4ea1cfc72d01c60267e
+  commits: 0cdc21535e3263b84085abf66bc4b5e38bcdbf6a docs(golden-runs): start disabled manifest verification, 0950a2e253f9d85e17ca8eff73286c00a6686c46 test(golden-runs): cover disabled manifests and offline boundaries, 0c2b66a77d50f3010e4ff4b80c57d6fc9ee5b1ef docs(golden-runs): record failing disabled manifest tests, aa67bd604a51f6ff9474e74b24af1cf495161d00 feat(golden-runs): ship a disabled manifest template, dae117c549a1f742cdf6ef64cf3a04393ca0a55d docs(golden-runs): record disabled manifest verification, 51e23fb5da54b898d00e260971b62a8957039bdb docs(golden-runs): record independent offline boundary review
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/196
 
 T-08c | Operating manual | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Write golden runs manual
