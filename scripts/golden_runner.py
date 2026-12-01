@@ -782,20 +782,14 @@ def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str
             (case is None or case == unit["case"]) and (workflow is None or workflow == unit["workflow"])]}
 
 
-def _verify_planned_launches(directory: int, plan: dict[str, JsonValue]) -> None:
-    units = [unit for unit in cast(list[dict[str, JsonValue]], plan["units"]) if unit["source"] == "live"]
-    if not units:
-        return
-    contents = _experiment_file(directory, "plan.json")
-    assert contents is not None  # The initialized experiment has already been checked.
-    stored = _read_experiment_object(contents, "plan.json")
-    stored_units = stored.get("units")
-    if stored.get("config_sha256") != plan["config_sha256"] or not isinstance(stored_units, list):
+def _verify_stored_plan(directory: int, plan: dict[str, JsonValue]) -> None:
+    stored = _read_experiment_object(_required_experiment_file(directory, "plan.json"), "plan.json")
+    try:
+        stored_bytes = canonical_json(stored)
+    except (UnicodeError, RecursionError) as error:
+        raise CaseInputError("invalid-experiment", f"the stored plan cannot be canonicalized: {error}") from error
+    if stored_bytes != canonical_json(plan):
         raise CaseInputError("invalid-experiment", "the stored plan does not match the approved configuration")
-    known = {unit["unit_id"]: unit for unit in stored_units
-             if isinstance(unit, dict) and isinstance(unit.get("unit_id"), str)}
-    if len(known) != len(stored_units) or any(known.get(unit["unit_id"]) != unit for unit in units):
-        raise CaseInputError("invalid-experiment", "a selected live unit is missing or changed in the stored plan")
 
 
 def _pinned_declaration_digest(declaration: dict[str, JsonValue], source: Path, revision: str) -> str:
@@ -844,7 +838,7 @@ def prepare_run(
         digest = _pinned_declaration_digest(declaration, source, cast(str, checked["source_revision"]))
         switches = _prepare_switches(manifest, validation, variants, artifact_root)
         if directory is not None and initialized:
-            _verify_planned_launches(directory, selected)
+            _verify_stored_plan(directory, plan)
         prefix: tuple[str, ...] = ()
         isolation: dict[str, AttemptIsolation] = {}
         if directory is not None:
@@ -1711,8 +1705,8 @@ def import_recorded(
     with open_experiment(experiment, create=True, source=source) as directory:
         if not _experiment_is_initialized(directory, authorization):
             _initialize_experiment(directory, authorization, plan)
-        elif _read_experiment_object(_required_experiment_file(directory, "plan.json"), "plan.json") != plan:
-            raise CaseInputError("invalid-experiment", "the stored plan does not match the approved configuration")
+        else:
+            _verify_stored_plan(directory, plan)
         attempt, refusal = _next_recorded_attempt(directory, unit, document)
         if attempt is None:
             return 6, {"schema_version": 1, "unit_id": request.unit_id, "reason": refusal}
