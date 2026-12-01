@@ -620,7 +620,7 @@ T-04d | Variant switches | atomic-tests: green | atomic-execution: complete | at
   base_branch: feat/golden-isolation-verification
   base_commit: 3ed3223b49fa95da48c43abefde5463ca0401df8
   commits: 4178a9a39eaea63bafc94dcf67a0be6e1059a6b3 test(golden-runs): cover variant switches and verified overlay baselines, 8312c657d2734a0931c91f8b59ac6c4bf7e6b98f feat(golden-runs): apply approved switches and verified overlays, 14370f8affc6f66c08832bde949da7c61431a02c test(golden-runs): keep protected evaluator material out of overlays, 5b5af4af6351fd0245ac1176e4b0cf7b5f3d1f9a fix(golden-runs): keep protected material outside variant overlays, 56eeb711e587df101a11c2351aa50878b0548e87 test(golden-runs): cover protected overlay hard links, ab9e705de9048547934e84a6205d9cb63ed3decc fix(golden-runs): reject protected inode aliases in overlays
-  pr: none
+  pr: #184 draft
 
 T-04e | Attempt comparison layout | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — approved integration repair
