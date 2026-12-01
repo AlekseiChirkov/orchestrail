@@ -740,16 +740,19 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
   commits: 55ac04bb8a309a6bc19807e084bef31dea1c13cf test(golden-runs): cover experiment resume and orphan recovery, 8f7345376837c7af801becc6d6a41128395af8d2 feat(golden-runs): resume experiments without automatic retries, 313e9ae1bbf47fa0e4ccf39dadbac0d1d935ce99 test(golden-runs): cover resume location bounds and partial capture, c1dd0fc8184acd610d2085151de0f22b9638758d test(golden-runs): preserve private modes in interrupted replay, 45fc8696473d92e3c5b882528608dcfa3531964f fix(golden-runs): preserve resume boundaries and recover partial captures
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/189
 
-[composite] T-06 | Independent evaluation | rollup: not-started | integration-validation: not-started
+[composite] T-06 | Independent evaluation | rollup: in-progress | integration-validation: not-started
   children: T-06a, T-06b
   blocker: none
   notes: Type 2 — 2 independently testable components with 2 criteria clusters (plan.md → ## Decomposition Decisions)
 
-T-06a | Evaluation records, disputes and outcomes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not started — planned: Record evaluations, disputes, outcomes
+T-06a | Evaluation records, disputes and outcomes | atomic-tests: not-started | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Started test-first integration for evaluation revisions and attempt outcomes.
   target_files: scripts/golden_evaluation.py, scripts/golden-eval.py, scripts/golden_runner.py, tests/golden-runs.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: Draft #189 is the reviewed predecessor and the runner policy composite is complete. The model resolver found no eligible explicit override. The authorized session-default worker's actual identity remains unknown. The incoming frozen suite has 256 methods and SHA-256 5a4ccc40f2be103e40537269ac89c171f6f5dc15a3c287b96a2c5ecf69f13563.
+  branch: feat/golden-evaluation-records
+  base_branch: feat/golden-run-resume
+  base_commit: c4705af004c964e3ebb1215ba60b279c198ad5d5
 
 T-06b | Blinded evaluation queue | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Write blinded evaluation queue
