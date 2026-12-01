@@ -1899,18 +1899,26 @@ class GoldenReferenceTests(unittest.TestCase):
                         self.assertNotIn(text, body.decode("utf-8"))
 
     def test_check_marks_workspace_copy_failure_technically_incomplete(self) -> None:
+        from contextlib import redirect_stderr
+        from io import StringIO
+
         from golden_capture import WorkspaceEvaluation, evaluate_workspace
+        from golden_cases import PYTEST_PROVISIONING
 
         case, workflow = "flat", "spec-run"
         workspace, log, _ = self.build(case, workflow)
         output = self.temporary / "failed-capture"
-        with patch("golden_capture._copy_tree", side_effect=OSError(errno.ENOSPC, "fixture capture is full")):
+        diagnostics = StringIO()
+        failure = OSError(errno.ENOSPC, "fixture capture is full")
+        with patch("golden_capture._copy_tree", side_effect=failure), redirect_stderr(diagnostics):
             code, record = evaluate_workspace(WorkspaceEvaluation(
                 source=ROOT, case_root=CASES / case, workflow=workflow,
                 workspace=workspace, run_log=log, out=output,
             ))
 
-        self.assertEqual(code, 8)
+        self.assertEqual(code, 3 if pytest is None else 8)
+        provisioning = f"pytest is unavailable. Provision it with {PYTEST_PROVISIONING}"
+        self.assertEqual(diagnostics.getvalue().splitlines().count(provisioning), int(pytest is None))
         self.assertEqual(record["steps"]["capture"]["status"], "error")
         self.assertEqual(record["steps"]["capture"]["source"], "workspace")
         self.assertIn("fixture capture is full", record["steps"]["capture"]["reason"])
@@ -10628,6 +10636,148 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertNotIn("outcome", output)
         self.assertIn("reason", result.stderr)
         self.assertEqual(self.experiment_snapshot(directory), before)
+
+    def test_report_refuses_contradictory_recorded_attempts_before_disclosure(self) -> None:
+        document = self.manifest()
+        document["variants"][0]["availability"] = "recorded"
+        document["tasks"].append(self.task("quick", "pipeline", split="holdout"))
+        self.assert_validation(document, runnable=True)
+        directory = self.make_report_fixture(document, [
+            ("sample-flat.A1.r1", 1, {}),
+            ("sample-quick.A1.r1", 1, {}),
+        ])
+        attempt, record = self.live_attempt(directory)
+        ledger = self.live_lines(directory / "ledger.jsonl")
+        finish = next(event for event in ledger
+                      if event["event"] == "finished" and event["attempt_key"] == record["attempt_key"])
+        self.assertEqual(finish["details"]["outcome"], "independently-accepted")
+        self.assertFalse((directory / "evaluations").exists())
+        _, baseline, _ = self.report_artifacts(directory)
+        splits = self.report_variants(baseline)["A1"]["splits"]
+        self.assertEqual(splits["tuning"]["accepted"], {"count": 1, "denominator": 1})
+        self.assertEqual(splits["holdout"], "sealed")
+
+        started = datetime.fromisoformat(record["started_at"])
+        before_start = (started - timedelta(milliseconds=1)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        corruptions = (
+            ("accepted-with-failed-assertion", {"assertions": {"SA-01": "failed"}}),
+            ("accepted-with-capture-error", {"steps": {
+                **record["steps"], "capture": {"status": "error", "source": "workspace", "reason": "Synthetic error"},
+            }}),
+            ("exclusion-without-revision", {"outcome": "excluded"}),
+            ("end-before-start", {"ended_at": before_start}),
+            ("incorrect-duration", {"elapsed_ms": record["elapsed_ms"] + 1}),
+        )
+        for name, corruption in corruptions:
+            with self.subTest(record=name):
+                root = self.scratch / name
+                shutil.copytree(directory.parent, root)
+                experiment = root / directory.name
+                record_file = experiment / attempt.relative_to(directory) / "attempt.json"
+                record_file.write_bytes(self.cases.canonical_json({**record, **corruption}))
+                before = self.experiment_snapshot(root)
+
+                result = self.report_command(experiment, "--reveal-holdout")
+
+                output = self.recorded_result(result, 2)
+                self.assertIn(output["reason"], {"invalid-attempt", "invalid-ledger"})
+                self.assertNotIn("outcome", output)
+                self.assertNotIn("report_json", output)
+                self.assertNotIn("report_md", output)
+                self.assertFalse((root / "families").exists())
+                self.assertEqual(self.experiment_snapshot(root), before)
+
+    def test_report_preserves_experiment_ledger_when_family_journal_path_conflicts(self) -> None:
+        from golden_runner import open_experiment
+
+        document = self.manifest()
+        document.update(experiment_id="families", experiment_family="ledger")
+        document["variants"][0]["availability"] = "recorded"
+        document["tasks"].append(self.task("quick", "pipeline", split="holdout"))
+        attempts = [("sample-quick.A1.r1", 1, {})]
+        self.assert_validation(document, runnable=True)
+        own = self.make_report_fixture(document, attempts)
+        sibling_document = {**document, "experiment_id": "separate-experiment"}
+        self.assert_validation(sibling_document, runnable=True)
+        sibling = self.make_report_fixture(sibling_document, attempts)
+        moved = self.scratch / "moved-artifacts" / "families"
+        shutil.copytree(sibling, moved)
+        for legacy in (own, moved):
+            with open_experiment(legacy, create=True, source=ROOT):
+                pass
+
+        for experiment in (own, sibling, moved):
+            root = experiment.parent
+            ledger = root / "families" / "ledger.jsonl"
+            original = ledger.read_bytes()
+            self.assertTrue(original)
+            with self.subTest(experiment=experiment, operation="sealed report"):
+                _, report, _ = self.report_artifacts(experiment)
+                self.assertIs(report["holdout_revealed"], False)
+                self.assertEqual(self.report_variants(report)["A1"]["splits"]["holdout"], "sealed")
+                self.assertEqual(report["contamination"], [])
+                self.assertEqual(ledger.read_bytes(), original)
+
+            with self.subTest(experiment=experiment, operation="explicit reveal"):
+                before = self.experiment_snapshot(root)
+                result = self.report_command(experiment, "--reveal-holdout")
+                output = self.recorded_result(result, 2, "family-journal-conflict")
+                self.assertNotIn("report_json", output)
+                self.assertNotIn("report_md", output)
+                self.assertEqual(ledger.read_bytes(), original)
+                self.assertEqual(self.experiment_snapshot(root), before)
+
+        ledger = own / "ledger.jsonl"
+        original = ledger.read_bytes()
+        other_document = {**document, "experiment_id": "other-experiment", "experiment_family": "other-family"}
+        self.assert_validation(other_document, runnable=True)
+        other = self.make_report_fixture(other_document, attempts)
+        other_report = self.reveal_report(other)
+        self.assertIs(other_report["holdout_revealed"], True)
+        self.assertEqual(other_report["contamination"], [])
+        self.assertEqual(ledger.read_bytes(), original)
+        self.assertTrue((own / "other-family.jsonl").is_file())
+
+        clean = self.scratch / "clean-artifacts" / sibling.name
+        shutil.copytree(sibling, clean)
+        report = self.reveal_report(clean)
+        self.assertIs(report["holdout_revealed"], True)
+        self.assertEqual(report["contamination"], [])
+        holdout = self.report_variants(report)["A1"]["splits"]["holdout"]
+        self.assertEqual(holdout["accepted"], {"count": 1, "denominator": 1})
+        events = self.live_lines(clean.parent / "families" / "ledger.jsonl")
+        self.assertEqual(events, [{
+            "schema_version": 1, "event": "holdout-revealed",
+            "config_sha256": report["config_sha256"], "holdout_task_ids": ["sample-quick"],
+        }])
+
+    def test_experiment_creation_preserves_family_journal_namespace(self) -> None:
+        from golden_cases import CaseInputError
+        from golden_runner import open_experiment
+
+        empty_root = self.scratch / "empty-artifacts"
+        empty_root.mkdir(mode=0o700)
+        document = self.manifest()
+        document.update(experiment_id="recorded-observation", experiment_family="ledger")
+        document["variants"][0]["availability"] = "recorded"
+        document["tasks"].append(self.task("quick", "pipeline", split="holdout"))
+        self.assert_validation(document, runnable=True)
+        experiment = self.make_report_fixture(document, [("sample-quick.A1.r1", 1, {})])
+        self.assertTrue(self.reveal_report(experiment)["holdout_revealed"])
+        journal = experiment.parent / "families" / "ledger.jsonl"
+        self.assertTrue(journal.read_bytes())
+
+        for root in (empty_root, experiment.parent):
+            with self.subTest(artifact_root=root):
+                before = self.experiment_snapshot(root)
+
+                with self.assertRaises(CaseInputError) as failure:
+                    with open_experiment(root / "families", create=True, source=ROOT):
+                        pass
+
+                self.assertEqual(failure.exception.reason, "family-journal-conflict")
+                self.assertFalse((root / "families" / ".lock").exists())
+                self.assertEqual(self.experiment_snapshot(root), before)
 
     @requires_pytest
     def test_run_marks_ledger_write_failure_technically_incomplete(self) -> None:
