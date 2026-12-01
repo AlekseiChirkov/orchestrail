@@ -165,6 +165,8 @@ Holdout evidence stays sealed until the owner requests disclosure. A private fam
 
 Promotion reports derive advisory outcomes from paired units and exact seeded intervals. The comparison uses registered denominators and charges all started attempts with known cost. Hard safety evidence can block promotion without exposing an individual sealed attempt.
 
+The hypothetical calculator reads strict scenario JSON and uses exact fractions for branch costs, range extrema and break-even results. Range point values and the other inputs in a one-parameter break-even use the declared lower endpoints. The calculator reads no observed attempt data.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
