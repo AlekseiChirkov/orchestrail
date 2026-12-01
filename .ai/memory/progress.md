@@ -379,3 +379,7 @@ Exact cost, range and break-even tests passed, including an independent 95-scena
 ## 2026-12-01 — Verified the disabled manifest and offline boundary
 
 The shipped manifest validates with all owner choices unset and cannot run. Independent verification recorded four refusal paths, four normal offline command results, zero adapter calls and five reference checks under local network isolation. All 314 installed tests and 739 contract checks passed with two optional hygiene skips.
+
+## 2026-12-01 — Verified the operating manual
+
+Verified 15 sections, both index rows, 20 parser-valid examples spanning the 11 commands, and the expected promotion cases. All 317 installed tests and 739 contract checks passed with two optional hygiene skips.
