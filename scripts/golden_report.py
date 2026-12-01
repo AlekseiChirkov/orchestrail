@@ -23,8 +23,8 @@ from uuid import uuid4
 import golden_runner as runner
 from golden_cases import CASE_CATALOG_PATH, CaseInputError, JsonValue, canonical_json, loads_json
 from golden_evaluation import (
-    EvaluationPolicy, _AUTOMATED_OUTCOMES, _RECEIPT_EVENTS, _finish_evidence, _read_revisions,
-    _receipt_count, _replay, _validate_attempt,
+    EvaluationPolicy, _AUTOMATED_OUTCOMES, _RECEIPT_EVENTS, _automated_outcome, _finish_evidence,
+    _read_revisions, _receipt_count, _replay, _validate_attempt,
 )
 from golden_manifest import (
     DIGEST_PATTERN, EFFORT_VALUES, SOURCE, VARIANT_ID_PATTERN, ManifestError, Schema,
@@ -167,7 +167,7 @@ class ObservationReader:
     attachments: dict[str, Document]
     receipts: dict[str, list[Document]]
 
-    def validate(self, record: Document, plan: Document, *, has_revisions: bool) -> None:
+    def validate(self, record: Document, plan: Document, *, has_revisions: bool, orphaned: bool) -> None:
         key, unit = cast(str, record["attempt_key"]), cast(str, plan["unit_id"])
         _validate_attempt(record, key, unit, self.manifest, has_revisions=has_revisions)
         check = {name: record[name] for name in _ATTEMPT_FIELDS if name in record}
@@ -184,6 +184,13 @@ class ObservationReader:
                 or record["execution_source"] != plan["source"]
                 or record["blinded_label"] != self.blinding[cast(str, plan["variant_id"])]):
             raise CaseInputError("invalid-attempt", f"attempt fields do not match the planned unit: {key}")
+        if record["outcome"] == "excluded" and not has_revisions:
+            raise CaseInputError("invalid-attempt", f"excluded attempt has no evaluation revision: {key}")
+        if record["execution_source"] == "recorded" and not orphaned:
+            interval = _timestamp(record["ended_at"]) - _timestamp(record["started_at"])
+            elapsed = interval // timedelta(milliseconds=1)
+            if elapsed < 0 or record["elapsed_ms"] != elapsed:
+                raise CaseInputError("invalid-attempt", f"recorded elapsed_ms must match the UTC timestamps: {key}")
 
     def observation(self, record: Document, reviews: list[Document], dispute_open: bool = False) -> Observation:
         key = cast(str, record["attempt_key"])
@@ -197,22 +204,29 @@ class ObservationReader:
         if record is None:
             raise CaseInputError("attempt-missing", f"experiment does not contain finished attempt {key}")
         reviews = _read_revisions(self.directory, key)
-        self.validate(record, plan, has_revisions=bool(reviews))
+        finished = _finish_evidence(event)
+        self.validate(record, plan, has_revisions=bool(reviews),
+                      orphaned=finished == ("technically-incomplete", "orphaned"))
+        if finished[0] == ACCEPTED and _automated_outcome(record, finished)[0] != ACCEPTED:
+            raise CaseInputError("invalid-ledger", f"accepted finish contradicts attempt evidence: {key}")
         if reviews:
             history = _replay(record, event, reviews, self.policy)
+            if record["outcome"] == "excluded" and not history.excluded:
+                raise CaseInputError("invalid-attempt", f"excluded attempt has no exclusion revision: {key}")
             _receipt_count(self.receipts.pop(key, []), key, unit, history.receipts)
             return self.observation(history.materialize(record), reviews, history.dispute_open)
 
         _receipt_count(self.receipts.pop(key, []), key, unit, [])
-        outcome, reason = _finish_evidence(event)
-        record.update(outcome=outcome, outcome_reason=reason)
+        if (record["outcome"], record["outcome_reason"]) != finished:
+            raise CaseInputError("invalid-attempt", f"stored attempt outcome differs from its finish receipt: {key}")
         return self.observation(record, [])
 
     def read_unfinished(self, key: str, plan: Document) -> Observation | None:
         record = runner._stored_attempt(self.directory, key, cast(str, plan["unit_id"]))
         if record is None:
             return None
-        self.validate(record, plan, has_revisions=False)
+        orphaned = (record.get("outcome"), record.get("outcome_reason")) == ("technically-incomplete", "orphaned")
+        self.validate(record, plan, has_revisions=False, orphaned=orphaned)
         return self.observation(record, [])
 
 
@@ -705,19 +719,25 @@ def _family_journal(
         stack.callback(os.close, root)
         if reveal:
             try:
-                os.mkdir("families", mode=0o700, dir_fd=root)
+                os.mkdir(runner.FAMILY_JOURNAL_DIRECTORY, mode=0o700, dir_fd=root)
             except FileExistsError:
                 pass
             else:
-                os.chmod("families", 0o700, dir_fd=root, follow_symlinks=False)
+                os.chmod(runner.FAMILY_JOURNAL_DIRECTORY, 0o700, dir_fd=root, follow_symlinks=False)
                 os.fsync(root)
         try:
-            families = os.open("families", DIRECTORY_FLAGS, dir_fd=root)
+            families = os.open(runner.FAMILY_JOURNAL_DIRECTORY, DIRECTORY_FLAGS, dir_fd=root)
             stack.callback(os.close, families)
             if stat.S_IMODE(os.fstat(families).st_mode) != 0o700:
                 raise OSError("the family journal directory must be private")
             name = f"{family}.jsonl"
-            if reveal:
+            layout = runner._family_experiment_layout(families) if name == runner.LEDGER_NAME else "no-experiment"
+            if layout == "initialized" and not reveal:
+                descriptor = None
+            elif layout != "no-experiment":
+                raise CaseInputError("family-journal-conflict",
+                                     "the family journal path overlaps an experiment ledger")
+            elif reveal:
                 flags = os.O_RDWR | os.O_APPEND
                 try:
                     descriptor = runner._regular_descriptor(name, flags | os.O_CREAT | os.O_EXCL, directory=families)
@@ -734,6 +754,8 @@ def _family_journal(
         except FileNotFoundError:
             if reveal:
                 raise
+            descriptor = None
+        if descriptor is None:
             yield None, None
             return
         stream = stack.enter_context(os.fdopen(descriptor, "a+b" if reveal else "rb"))

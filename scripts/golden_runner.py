@@ -23,7 +23,7 @@ from fractions import Fraction
 from pathlib import Path
 from threading import Lock
 from types import FrameType
-from typing import BinaryIO, cast
+from typing import BinaryIO, Literal, cast
 from uuid import uuid4
 
 from golden_capture import (
@@ -47,6 +47,7 @@ from golden_normalize import AttemptCandidate
 from golden_probe import PROBE_PATH, ProbeReport, probe_isolation
 
 LEDGER_NAME = "ledger.jsonl"
+FAMILY_JOURNAL_DIRECTORY = "families"
 LEDGER_EVENTS = frozenset({
     "reserved", "launched", "finished", "refused", "resumed", "evaluation-recorded",
     "dispute-opened", "dispute-resolved", "exclusion-recorded", "usage-attached",
@@ -171,14 +172,22 @@ def _experiment_lock(directory: int, experiment: Path) -> int:
 def open_experiment(experiment: Path, *, create: bool = False, source: Path = SOURCE) -> Iterator[int]:
     """Hold an exclusive experiment lock and yield its open directory descriptor."""
     destination = _experiment_destination(experiment, source)
+    reserved = create and destination.name == FAMILY_JOURNAL_DIRECTORY
+    conflict = "new experiments cannot use the family journal directory"
     try:
         directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except FileNotFoundError as error:
+    except (FileNotFoundError, NotADirectoryError) as error:
+        if reserved:
+            raise CaseInputError("family-journal-conflict", conflict) from error
+        if not isinstance(error, FileNotFoundError):
+            raise
         if not create:
             raise CaseInputError("experiment-missing", f"experiment directory does not exist: {experiment}") from error
         _make_private_directories(destination)
         directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        if reserved and _family_experiment_layout(directory) != "initialized":
+            raise CaseInputError("family-journal-conflict", conflict)
         lock = _experiment_lock(directory, experiment)
         try:
             _acquire_experiment_lock(lock, experiment)
@@ -2301,6 +2310,44 @@ def _stored_experiment_manifest(directory: int) -> dict[str, JsonValue]:
     copies = {"manifest.json": manifest, "approval.json": approval}
     _verify_experiment_digests(metadata, copies, configuration_hash(document))
     return document
+
+
+def _family_experiment_layout(directory: int) -> Literal["no-experiment", "partial", "initialized"]:
+    """Identify an experiment occupying the family directory using its bound inputs."""
+    required = {"manifest.json", "approval.json", "experiment.json", "plan.json", "blinding.json"}
+    entries = set(os.listdir(directory))
+    # A family named ledger uses the same filename, so the file alone proves nothing.
+    if not entries.intersection(required | {".lock"}):
+        return "no-experiment"
+    if not required <= entries or stat.S_IMODE(os.fstat(directory).st_mode) != 0o700:
+        return "partial"
+    try:
+        manifest = _stored_experiment_manifest(directory)
+        config = configuration_hash(manifest)
+        approval = _read_experiment_object(_required_experiment_file(directory, "approval.json"), "approval.json")
+        plan = _read_experiment_object(_required_experiment_file(directory, "plan.json"), "plan.json")
+        blinding = _read_experiment_object(_required_experiment_file(directory, "blinding.json"), "blinding.json")
+        variants = manifest.get("variants")
+        if (approval.get("experiment_id") != manifest.get("experiment_id")
+                or approval.get("config_sha256") != config or plan.get("config_sha256") != config
+                or not isinstance(plan.get("units"), list) or not isinstance(variants, list)
+                or any(not isinstance(variant, dict) or not isinstance(variant.get("variant_id"), str)
+                       for variant in variants)):
+            return "partial"
+        identifiers = [cast(str, variant["variant_id"]) for variant in cast(list[dict[str, JsonValue]], variants)]
+        expected_labels = {identifier: "V-" + _sha256(f"{config}:{identifier}")[:8] for identifier in identifiers}
+        if blinding != expected_labels:
+            return "partial"
+        descriptor = _ledger_descriptor(directory, os.O_RDONLY)
+        try:
+            metadata = os.fstat(descriptor)
+            if stat.S_IMODE(metadata.st_mode) != 0o600 or metadata.st_nlink != 1:
+                return "partial"
+        finally:
+            os.close(descriptor)
+    except (OSError, ValueError, RecursionError):
+        return "partial"
+    return "initialized"
 
 
 @contextmanager
