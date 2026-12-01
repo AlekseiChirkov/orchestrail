@@ -32,6 +32,8 @@ _EVIDENCE_STEPS = ("launch", "capture", "extract", "assert", "evaluate", "normal
 _STEP_STATUSES = {"passed", "failed", "error", "skipped", "not-run"}
 _CHECK_STATUSES = {"passed", "failed", "error", "skipped", "not-applicable"}
 _HIDDEN_STATUSES = _CHECK_STATUSES | {"not-run"}
+_ASSERTION_IDS = {f"SA-{number:02d}" for number in range(1, 16)}
+_HIDDEN_CHECK_IDS = {"HC-1", "HC-2", "HC-3"}
 _REVIEW_STATUSES = ("accepted", "rejected")
 _RECORD_ACTION: dict[str, Schema] = {
     "evaluator": _nonempty, "kind": _choice("review", "late-defect", "dispute-resolution", "exclusion"),
@@ -264,11 +266,51 @@ def _valid_step(step: JsonValue) -> bool:
     )
 
 
-def _valid_checks(checks: JsonValue, statuses: set[str]) -> bool:
-    return isinstance(checks, dict) and all(isinstance(value, str) and value in statuses for value in checks.values())
+def _valid_checks(checks: JsonValue, identifiers: set[str], statuses: set[str]) -> bool:
+    return (
+        isinstance(checks, dict) and checks.keys() <= identifiers
+        and all(isinstance(value, str) and value in statuses for value in checks.values())
+    )
 
 
-def _validate_attempt(record: Document, key: str, unit: str, document: Document) -> None:
+def _valid_defect(defect: JsonValue) -> bool:
+    if not isinstance(defect, dict) or defect.keys() != {"defect_id", "severity", "source"}:
+        return False
+    defect_id, severity = defect["defect_id"], defect["severity"]
+    return (
+        isinstance(defect_id, str) and bool(defect_id.strip())
+        and isinstance(severity, str) and severity in _DEFECT_SEVERITIES
+        and defect["source"] in ("hidden", "late")
+    )
+
+
+def _validate_policy_evidence(record: Document, key: str, unit: str, *, has_revisions: bool) -> None:
+    # The ledger's unit identity is authoritative for launch policy.
+    parts = unit.split(".")
+    if len(parts) != 3 or record.get("variant_id") != parts[1]:
+        raise CaseInputError("invalid-attempt", f"attempt variant does not match its unit: {key}")
+    if not _valid_checks(record.get("assertions", {}), _ASSERTION_IDS, _CHECK_STATUSES):
+        raise CaseInputError("invalid-attempt", f"attempt has invalid assertion evidence: {key}")
+    hidden = record.get("hidden", {})
+    if not _valid_checks(hidden, _HIDDEN_CHECK_IDS, _HIDDEN_STATUSES):
+        raise CaseInputError("invalid-attempt", f"attempt has invalid hidden check evidence: {key}")
+
+    claimed = record.get("workflow_claimed_success")
+    if claimed is not None and type(claimed) is not bool:
+        raise CaseInputError("invalid-attempt", f"attempt workflow claim must be boolean or null: {key}")
+    defects = record.get("missed_defects", [])
+    if not isinstance(defects, list) or not all(_valid_defect(defect) for defect in defects):
+        raise CaseInputError("invalid-attempt", f"attempt has invalid missed defect evidence: {key}")
+    if defects and claimed is not True:
+        raise CaseInputError("invalid-attempt", f"missed defects require workflow-claimed success: {key}")
+    sources = {defect["source"] for defect in cast(list[dict[str, str]], defects)}
+    if "hidden" in sources and cast(Document, hidden).get("HC-3") != "failed":
+        raise CaseInputError("invalid-attempt", f"hidden missed defects require a failed defect summary: {key}")
+    if "late" in sources and not has_revisions:
+        raise CaseInputError("invalid-attempt", f"late missed defects require evaluation revisions: {key}")
+
+
+def _validate_attempt(record: Document, key: str, unit: str, document: Document, *, has_revisions: bool) -> None:
     attempt_no = record.get("attempt_no")
     if (record.get("attempt_key") != key or record.get("unit_id") != unit
             or record.get("experiment_id") != document.get("experiment_id")
@@ -286,14 +328,9 @@ def _validate_attempt(record: Document, key: str, unit: str, document: Document)
     if (not isinstance(steps, dict) or steps.keys() != set(WORKSPACE_STAGES)
             or not all(_valid_step(step) for step in steps.values())):
         raise CaseInputError("invalid-attempt", f"attempt has invalid step evidence: {key}")
-    if not _valid_checks(record.get("assertions"), _CHECK_STATUSES):
-        raise CaseInputError("invalid-attempt", f"attempt has invalid assertion evidence: {key}")
-    if not _valid_checks(record.get("hidden"), _HIDDEN_STATUSES):
-        raise CaseInputError("invalid-attempt", f"attempt has invalid hidden check evidence: {key}")
-    defects = record.get("missed_defects")
-    if not isinstance(defects, list) or any(not isinstance(defect, dict) or
-                                           defect.get("source") not in ("hidden", "late") for defect in defects):
-        raise CaseInputError("invalid-attempt", f"attempt has invalid missed defect evidence: {key}")
+    if not {"assertions", "hidden", "workflow_claimed_success", "missed_defects"} <= record.keys():
+        raise CaseInputError("invalid-attempt", f"attempt is missing quality evidence: {key}")
+    _validate_policy_evidence(record, key, unit, has_revisions=has_revisions)
 
 
 def _replay(record: Document, finish: Document, revisions: Sequence[Document], policy: EvaluationPolicy) -> EvaluationHistory:
@@ -308,13 +345,14 @@ def _replay(record: Document, finish: Document, revisions: Sequence[Document], p
 def read_reviewed_attempt(directory: int, record: Document, finish: Document, document: Document) -> Document:
     """Read the effective attempt even if its evaluation revision outlived an interrupted update."""
     key, unit = cast(str, finish["attempt_key"]), cast(str, finish["unit_id"])
-    if not isinstance(key, str) or not runner.ATTEMPT_KEY.fullmatch(key):
-        raise CaseInputError("invalid-ledger", "the finished attempt must have a valid attempt key")
+    if not isinstance(key, str) or not runner.ATTEMPT_KEY.fullmatch(key) or not isinstance(unit, str):
+        raise CaseInputError("invalid-ledger", "the finished attempt must identify its attempt and unit")
     revisions = _read_revisions(directory, key)
     if not revisions:
+        _validate_policy_evidence(record, key, unit, has_revisions=False)
         outcome, reason = _finish_evidence(finish)
         return {**record, "outcome": outcome, "outcome_reason": reason}
-    _validate_attempt(record, key, unit, document)
+    _validate_attempt(record, key, unit, document, has_revisions=True)
     return _replay(record, finish, revisions, EvaluationPolicy.from_manifest(document)).materialize(record)
 
 
@@ -382,8 +420,8 @@ def record_evaluation(experiment: Path, key: str, action: Document, *, source: P
         with runner._open_attempt(directory, key) as attempt_dir:
             record = runner._read_experiment_object(runner._required_experiment_file(attempt_dir, "attempt.json"),
                                                     "attempt.json")
-            _validate_attempt(record, key, unit, document)
             revisions = _read_revisions(directory, key)
+            _validate_attempt(record, key, unit, document, has_revisions=bool(revisions))
             history = _replay(record, finish, revisions, policy)
             receipt_count = _receipt_count(events, key, unit, history.receipts)
             current = history.materialize(record)
