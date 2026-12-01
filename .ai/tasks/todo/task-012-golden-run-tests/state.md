@@ -667,6 +667,7 @@ T-05a | Recorded imports and usage attachment | atomic-tests: green | atomic-exe
   base_branch: fix/golden-attempt-comparison-layout
   base_commit: 9815d9287717dfe14a445f13d8a2aad24adf1434
   commits: 9ae0a71db29dcde6be03fb06f4ea3ef9c2e62c71 test(golden-runs): cover recorded imports and usage evidence, 1ce72d46c3f0b601ff447f4c2ee8d30793df1989 test(golden-runs): use canonical recorded timestamps, a42afb4827ac9e6cd48b9e91d5cb3f7efdc134fd feat(golden-runs): import recorded results and attach usage evidence, 79fa432f489de41abb179f1bb8a82033a4f477d0 test(golden-runs): cover grafted recorded seed history, 9e514994df583d4639b71691f0b43ebb5feed6d1 fix(golden-runs): reject grafted seed history during capture
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/186
 
 T-05b | Launch limits and variant halts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not started — planned: Enforce launch limits and halts
