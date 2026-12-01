@@ -740,10 +740,11 @@ T-05d | Resume without automatic restart | atomic-tests: green | atomic-executio
   commits: 55ac04bb8a309a6bc19807e084bef31dea1c13cf test(golden-runs): cover experiment resume and orphan recovery, 8f7345376837c7af801becc6d6a41128395af8d2 feat(golden-runs): resume experiments without automatic retries, 313e9ae1bbf47fa0e4ccf39dadbac0d1d935ce99 test(golden-runs): cover resume location bounds and partial capture, c1dd0fc8184acd610d2085151de0f22b9638758d test(golden-runs): preserve private modes in interrupted replay, 45fc8696473d92e3c5b882528608dcfa3531964f fix(golden-runs): preserve resume boundaries and recover partial captures
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/189
 
-[composite] T-06 | Independent evaluation | rollup: in-progress | integration-validation: in-progress
+[composite] T-06 | Independent evaluation | rollup: done | integration-validation: complete
   children: T-06a, T-06b
   blocker: none
   notes: Type 2 — 2 independently testable components with 2 criteria clusters (plan.md → ## Decomposition Decisions)
+         Integration passed on exact product 2e2c29c2e0df2459719f7ede9ee43a3ca87b3c33. Both actual comparison arms published blinded six-field entries. A rejected review opened a dispute while preserving 56 queue files and 274 earlier immutable files. An unauthorized resolution left every digest unchanged. The named resolver appended the next revision and restored acceptance. Recomputed and stored outcomes agreed and the three ledger events were consecutive and ordered. Independent integration log SHA-256 4b0d4c80c1a82c779714758dbb2cae39182490589563094daf905d035ef211a5. No issues were found.
 
 T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Independent validation verified ordered outcomes, immutable evaluation revisions, disputes and resume policy.
