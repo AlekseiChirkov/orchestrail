@@ -15,8 +15,8 @@ flow: full
   integrated `main` at `0128f5f`. Apply the canonical name map under specification A-34
   when leaf descriptions cite their historical names: `phase-pipeline` is `pipeline`;
   `pe-execute` is `execution-execute`. The originally reviewed descriptions and model
-  recommendation evidence are retained. The design decision uses ADR-0031 because main
-  allocated ADR-0030 to an intervening decision.
+  recommendation evidence are retained. The stage-module decision was renumbered to ADR-0032 after main
+  allocated the intervening decision numbers.
 - Spec 011 is a declared prerequisite and its naming stage is not integrated (phase 1 awaits
   owner integration; phase 2 is in progress in another workspace) → Discovery proceeds; the
   delivery ships the names that exist at its base revision and follows spec A-34 for later
@@ -153,7 +153,7 @@ with exit 8, extending DM-10 row 4; a compare `failed` (`golden-mismatch`,
 `missing-expected`) still never changes the outcome. The DM-10 sentence is to be amended
 through `/spec-sync` after delivery.
 
-adr: [ADR-0031](../../../adr/0031-task-012-golden-run-stage-modules.md) | status: Provisional — promoted by `/pv-finalize` after validation.
+adr: [ADR-0032](../../../adr/0032-task-012-golden-run-stage-modules.md) | status: Provisional — promoted by `/pv-finalize` after validation.
 
 ### Scope
 #### In
@@ -758,7 +758,7 @@ T-06a | Evaluation records, disputes and outcomes | atomic-tests: green | atomic
          Exact 79a10be passed all 266 installed tests and 158 applicable host tests plus 108 skips and expected exit 3. Independent replay proved strict status and usage refusal, order of resolution and reopened dispute, and interrupted revision recovery. Independent log SHA-256 0d480ab54f21d9178002509b44413cc6cc0be81b904b77e758b8fe0365f00635.
          Independent policy-evidence checks found several related invalid quality inputs accepted by evaluation, including wrong variant binding and unrecognized assertion identifiers. A resumed experiment could infer a critical halt from an incomplete, inconsistent or unsupported defect entry. These facts drive attempts and policy, so the repair verifies them before result projection.
          tdd: red digest — Reject malformed claims, defect evidence, check identifiers and variant identity before evaluation → test_evaluation_rejects_invalid_policy_evidence_and_unit_binding; refuse fabricated critical evidence before a resume launch or policy refusal → test_evaluation_resume_refuses_tampered_critical_defects_without_launch_or_policy_refusal. Both new methods reproduced 12 intended failures. The 266 preceding methods are unchanged. RED SHA-256 4e3c2cdde1a01d459cdb16a6ce8a2f8318fd9304ab9cd6c89d10affd4b434d36. Frozen 268-method suite SHA-256 36d09a6e4251229855b0bff93dc8287d63fd079aac2acfb1c7a0a4441ce5f618.
-         The outcome engine replays immutable evaluation revisions over original finished evidence and publishes current attempt and unit outcomes without changing the approved plan. Disputes preserve audit transitions, resolution precedence and permission boundaries. Late defects are classified at the inclusive approved window. Both revision and resume paths verify outcome-driving quality and identity evidence, and resume reconstructs late defects from authorized revision files. A normalization exception remains technically incomplete as approved in ADR-0031.
+         The outcome engine replays immutable evaluation revisions over original finished evidence and publishes current attempt and unit outcomes without changing the approved plan. Disputes preserve audit transitions, resolution precedence and permission boundaries. Late defects are classified at the inclusive approved window. Both revision and resume paths verify outcome-driving quality and identity evidence, and resume reconstructs late defects from authorized revision files. A normalization exception remains technically incomplete as approved in ADR-0032.
          On exact product 77f1870c71e9a05716d64d810abf53125963277b all 268 pytest tests passed. System Python passed 159 applicable tests and skipped 109 with expected exit 3 and one provisioning diagnostic. The official validator passed 739 checks with two optional skips. The source guard and 156 companion and inventory checks passed, as did Bash syntax and instruction lint. ShellCheck was unavailable.
          The exact 28-file source seal was verified before and after execution, SHA-256 54b985ba68f3f94cb0804a274f03655867adda3a38883d2194cc24dba7fad8a6. Official validator output SHA-256 44e84a0196aff52f029c34c695a0ac9d4470cf8472d559c6ddbf35da24cab7ef.
          Independent exact replay rejected malformed evidence before writing or applying a policy halt. It retained the named resolver decision across a reopened audit, preserved immutable receipts after an interrupted write, and reproduced both genuine hidden and authorized late critical halts. Positive proof SHA-256 b9d48ca48782b0041cd2e0d00d9b69ad69b12d42b4d84f5da66471ff71e6c874. All acceptance criteria passed. The batch step proposed no changes.

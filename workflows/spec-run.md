@@ -401,7 +401,10 @@ In multi-repository mode that is the current branch of the composite's one repos
 **4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`). Push the
 branch, then open a **draft** PR with base = the previous subtask's branch (for T-01, base =
 the repository default branch). Build the body per `contract-git-flow → ## Pull requests`, including
-the stack position and the dependency warning. Record `pr:` in the block.
+the stack position and the dependency warning. Record the canonical URL returned by
+`gh pr view --json url` as `pr: https://github.com/OWNER/REPO/pull/N`. For a fix sharing
+a branch, reuse that branch's existing PR and record the same URL. Track draft/ready
+status in the report without adding it to the URL field.
 In multi-repository mode push and open the PR from the leaf's repository. Its base is
 `next.base_branch` from Step 4.1 — the stack parent in the same repository or that
 repository's base branch — never a branch of another repository. State the stack position
@@ -450,13 +453,35 @@ leaf carries `Repo` and `working_dir:` like any other leaf.
 
 ## Step 7 — Promote pull requests
 
-Only with `--allow-pr`, only after `/validation` completes with no unresolved critical
-findings. Convert every draft PR in the stack to **ready for review**, in stack order.
-In multi-repository mode promote only after validation of the whole run, repository by
-repository, each in its own stack order.
+Only with `--allow-pr`, after `/validation` completes with no unresolved critical
+findings, finish and push all approved commits while the PRs are drafts. Append each
+full SHA to the owning leaf's `commits:`, including shared-branch fixes and metadata
+commits. Preserve the recorded branch points and all earlier SHAs.
 
-This is the one moment PRs become mergeable — during the run they are drafts precisely so the
-stack cannot shift while later subtasks are still being built.
+Keep a task-scoped evidence JSON file with `schema_version: 1`. Supply any intended
+`knowledge_inventory` as project-relative `{path, kind}` entries, using the established
+roadmap path for that project. If the last commit contains its own progress record,
+record its full SHA separately in `delivery_heads` as `{repository, branch, head_sha}`
+(repository name or `.`). This is for one final metadata-only commit per recorded branch.
+Record all earlier commits in the progress blocks before it. Keep the evidence file
+outside the delivery commits and retain it for Finalization.
+
+Before marking any PR **ready for review**, resolve the bundled helper path from
+`/finalization` → Guard as `FINALIZATION_HELPER` and run its read-only gate for the entire task.
+This uses the helper directly and grants no finalization authorization.
+
+```bash
+python3 "$FINALIZATION_HELPER" pre-review "<task-directory>" \
+  --root "<project-root>" --evidence "<evidence-json>"
+```
+
+Require exit zero and `status: ready`. The helper checks Validation, knowledge paths
+and Git index, and compares each full ordered history with the current PR's
+`headRefOid` and origin ref. A blocked result keeps remaining PRs as drafts. Report
+the exact failing path or field and fix the evidence or delivery before retrying.
+Promote in stack order per repository using the verified PR URLs. Run the gate
+immediately before each promotion, including on resume. Already-ready open PRs
+still participate in verification.
 
 ---
 

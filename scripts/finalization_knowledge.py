@@ -14,7 +14,7 @@ CURRENT = {'.ai/memory/architecture.md', '.ai/memory/state.md', '.ai/project_sta
            '.ai/context/integrations.md', '.ai/specs/README.md', '.ai/specs/00-remaining-scope-index.md'}
 KINDS = {'current-record': CURRENT, 'progress': {'.ai/memory/progress.md'},
          'adr-index': {'.ai/adr/index.md'}, 'guidance': {'README.md', 'CLAUDE.md', 'AGENTS.md'},
-         'roadmap': {'.ai/roadmap.md', '.ai/memory/roadmap.md'}, 'delivery-notes': set()}
+         'roadmap': {'.ai/roadmap.md', '.ai/memory/roadmap.md', 'docs/ROADMAP.md'}, 'delivery-notes': set()}
 
 
 def allowed(relative: str, kind: str) -> bool:
@@ -22,21 +22,35 @@ def allowed(relative: str, kind: str) -> bool:
         re.fullmatch(r'\.ai/context/[A-Za-z0-9][A-Za-z0-9._-]*-delivery\.md', relative))
 
 
-def capture(root: Path, directory: Path, inventory: object, repositories: list[dict]) -> list[dict]:
-    require(isinstance(inventory, list) and len(inventory) <= 128, 'knowledge-change-invalid', 'Knowledge inventory must be a bounded typed array')
-    result: list[dict] = []
-    seen: set[str] = set()
+def validate_inventory(root: Path, inventory: object, repositories: list[dict]) -> list[dict]:
+    """Verify the declared scope without taking snapshots or modifying the index."""
+    require(isinstance(inventory, list) and len(inventory) <= 128, 'knowledge-change-invalid',
+            'knowledge_inventory must be a bounded typed array')
+    scopes = [root, *(Path(repo['path']) for repo in repositories)]
+    seen: set[Path] = set()
     for row in inventory:
         require(isinstance(row, dict) and set(row) == {'path', 'kind'} and isinstance(row['path'], str)
-                and row['kind'] in KINDS, 'knowledge-change-invalid', 'Knowledge inventory needs path and established record kind')
+                and isinstance(row['kind'], str) and row['kind'] in KINDS,
+                'knowledge-change-invalid', f'Invalid knowledge_inventory entry: {row!r}')
         relative = row['path']
-        require(not Path(relative).is_absolute() and relative not in seen, 'knowledge-change-invalid', 'Knowledge paths must be unique and project relative')
-        seen.add(relative)
         path = safe_path(root / relative, root)
-        scopes = [root, *(Path(repo['path']) for repo in repositories)]
+        require(relative == path.relative_to(root).as_posix() and path not in seen, 'knowledge-change-invalid',
+                f'knowledge_inventory path must be unique and canonical: {relative}')
+        seen.add(path)
         require(any(path.is_relative_to(scope) and allowed(path.relative_to(scope).as_posix(), row['kind']) for scope in scopes)
-                and path.is_file(), 'knowledge-change-invalid', 'Only existing established current Markdown records may be inventoried')
-        data = path.read_bytes()
+                and path.is_file(), 'knowledge-change-invalid', f'Unrecognized or missing {row["kind"]} path: {relative}')
+        try:
+            path.read_bytes().decode('utf-8')
+        except UnicodeDecodeError as error:
+            require(False, 'knowledge-change-invalid', f'knowledge_inventory path is not UTF-8: {relative}: {error}')
+    return inventory
+
+
+def capture(root: Path, directory: Path, inventory: object, repositories: list[dict]) -> list[dict]:
+    result: list[dict] = []
+    for row in validate_inventory(root, inventory, repositories):
+        relative = row['path']
+        data = safe_path(root / relative, root).read_bytes()
         data.decode('utf-8')
         snapshot = safe_path(directory / 'knowledge' / (digest(relative.encode()) + '.md'), root)
         snapshot.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +111,7 @@ def index_observations(journal: dict, git: Callable[..., str]) -> dict:
                 mode, _, sha = metadata.split(' ')
                 committed.append((name, mode, sha))
         require(sorted(entries) == sorted(committed), 'knowledge-index-changed',
-                'Staged index content differs from HEAD; no staging or index repair is authorized')
+                f'Staged index content differs from HEAD: {path}')
         result[repo['path']] = {'path': str(path), 'sha256': digest(path.read_bytes()) if path.is_file() else 'absent',
                                 'head': head, 'entries_sha256': digest(repr(sorted(entries)).encode())}
     return result

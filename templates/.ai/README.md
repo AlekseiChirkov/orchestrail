@@ -8,6 +8,8 @@ file first, every time. It changes only when the structure of `.ai/` changes.
 
 ## Structure
 
+Use `.ai/roadmap.md` for planned project outcomes.
+
 ### Loading Order
 
 **Always load (every session):**
