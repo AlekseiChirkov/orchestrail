@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TypeAlias, cast
 
 import golden_runner as runner
+from golden_capture import WORKSPACE_STAGES
 from golden_cases import CaseInputError, JsonValue, _DEFECT_SEVERITIES, canonical_json
 from golden_manifest import (
     SOURCE, ManifestError, Schema, _Nullable, _choice, _fields, _integer, _nonempty, _timestamp, _version,
@@ -28,6 +29,9 @@ _INCOMPLETE = "technically-incomplete"
 _AUTOMATED_OUTCOMES = {_ACCEPTED, _REJECTED, _INCOMPLETE, "cancelled", "stopped-by-policy"}
 _RECEIPT_EVENTS = frozenset({"evaluation-recorded", "dispute-opened", "dispute-resolved", "exclusion-recorded"})
 _EVIDENCE_STEPS = ("launch", "capture", "extract", "assert", "evaluate", "normalize")
+_STEP_STATUSES = {"passed", "failed", "error", "skipped", "not-run"}
+_CHECK_STATUSES = {"passed", "failed", "error", "skipped", "not-applicable"}
+_HIDDEN_STATUSES = _CHECK_STATUSES | {"not-run"}
 _REVIEW_STATUSES = ("accepted", "rejected")
 _RECORD_ACTION: dict[str, Schema] = {
     "evaluator": _nonempty, "kind": _choice("review", "late-defect", "dispute-resolution", "exclusion"),
@@ -101,7 +105,6 @@ class EvaluationHistory:
             contradicts_automation = (status == "accepted") != (self.automated[0] == _ACCEPTED)
             if contradicts_automation and not self.dispute_open:
                 self.dispute_open = True
-                self.resolution = None
                 self.receipts.append(("dispute-opened", details))
 
     def outcome(self) -> Outcome:
@@ -250,6 +253,21 @@ def _finish_evidence(event: Document) -> Outcome:
     return outcome, reason
 
 
+def _valid_step(step: JsonValue) -> bool:
+    if not isinstance(step, dict) or step.keys() not in ({"status", "reason"}, {"status", "reason", "source"}):
+        return False
+    status, reason = step["status"], step["reason"]
+    return (
+        isinstance(status, str) and status in _STEP_STATUSES
+        and (reason is None or isinstance(reason, str))
+        and ("source" not in step or isinstance(step["source"], str))
+    )
+
+
+def _valid_checks(checks: JsonValue, statuses: set[str]) -> bool:
+    return isinstance(checks, dict) and all(isinstance(value, str) and value in statuses for value in checks.values())
+
+
 def _validate_attempt(record: Document, key: str, unit: str, document: Document) -> None:
     attempt_no = record.get("attempt_no")
     if (record.get("attempt_key") != key or record.get("unit_id") != unit
@@ -260,15 +278,22 @@ def _validate_attempt(record: Document, key: str, unit: str, document: Document)
     try:
         _timestamp(record.get("ended_at"), "$.ended_at")
         canonical_json(record)
-    except (ManifestError, UnicodeError) as error:
+        runner._validate_attempt_usage(record.get("usage"))
+    except ValueError as error:
         raise CaseInputError("invalid-attempt", str(error)) from error
-    steps, assertions, hidden, defects = (record.get(name) for name in ("steps", "assertions", "hidden", "missed_defects"))
-    if (not isinstance(steps, dict) or any(not isinstance(steps.get(name), dict) or
-            not isinstance(cast(Document, steps[name]).get("status"), str) for name in _EVIDENCE_STEPS)
-            or not isinstance(assertions, dict) or not isinstance(hidden, dict)
-            or not isinstance(defects, list) or any(not isinstance(defect, dict) or
-            defect.get("source") not in ("hidden", "late") for defect in defects)):
-        raise CaseInputError("invalid-attempt", f"attempt has invalid quality evidence: {key}")
+
+    steps = record.get("steps")
+    if (not isinstance(steps, dict) or steps.keys() != set(WORKSPACE_STAGES)
+            or not all(_valid_step(step) for step in steps.values())):
+        raise CaseInputError("invalid-attempt", f"attempt has invalid step evidence: {key}")
+    if not _valid_checks(record.get("assertions"), _CHECK_STATUSES):
+        raise CaseInputError("invalid-attempt", f"attempt has invalid assertion evidence: {key}")
+    if not _valid_checks(record.get("hidden"), _HIDDEN_STATUSES):
+        raise CaseInputError("invalid-attempt", f"attempt has invalid hidden check evidence: {key}")
+    defects = record.get("missed_defects")
+    if not isinstance(defects, list) or any(not isinstance(defect, dict) or
+                                           defect.get("source") not in ("hidden", "late") for defect in defects):
+        raise CaseInputError("invalid-attempt", f"attempt has invalid missed defect evidence: {key}")
 
 
 def _replay(record: Document, finish: Document, revisions: Sequence[Document], policy: EvaluationPolicy) -> EvaluationHistory:
