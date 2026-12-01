@@ -1,4 +1,4 @@
-"""Validate experiment manifests and fingerprint their current inputs."""
+"""Validate experiment manifests, fingerprints, and approvals."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import json
 import os
 import re
 import stat
+import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO, TypeAlias, cast
+from uuid import uuid4
 
 from golden_cases import (
     CASE_CATALOG_PATH, IGNORED_DIRECTORIES, CaseInputError, EnvironmentUnavailable, JsonValue,
@@ -36,6 +38,10 @@ ADAPTER_PLACEHOLDERS = {
     "{disallowed_tools}", "{max_cost_usd_per_attempt}",
 }
 XDG_PREFIX = "$XDG_CONFIG_HOME/"
+OWNER_POLICY_ENTRIES = (
+    f"{XDG_PREFIX}orchestrail/effort-policy.json",
+    f"{XDG_PREFIX}orchestrail/repair-policy.json",
+)
 REVISION_PATTERN = r"[0-9a-f]{40}"
 DIGEST_PATTERN = r"[0-9a-f]{64}"
 DECIMAL_PATTERN = r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?"
@@ -54,6 +60,10 @@ class ManifestError(CaseInputError):
 
     def as_json(self) -> dict[str, JsonValue]:
         return {"path": self.path, "reason": self.reason, "message": self.message}
+
+
+class AuthorizationError(CaseInputError):
+    """The experiment has no authorization to proceed."""
 
 
 @dataclass(frozen=True)
@@ -233,6 +243,16 @@ def _date(value: JsonValue, path: str) -> None:
         raise ManifestError(path, "expected a valid calendar date") from error
 
 
+def _timestamp(value: JsonValue, path: str) -> None:
+    pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise ManifestError(path, "expected a UTC timestamp with milliseconds")
+    try:
+        datetime.fromisoformat(value)
+    except ValueError as error:
+        raise ManifestError(path, "expected a valid timestamp") from error
+
+
 def _path_text(value: JsonValue, path: str) -> None:
     _nonempty(value, path)
     if "\x00" in cast(str, value):
@@ -332,6 +352,23 @@ _VARIANT_FIELDS: dict[str, Schema] = {
     },
 }
 _EXPERIMENT_ID = _Nullable(_matches(r"[a-z0-9][a-z0-9-]{0,63}", "an experiment identifier"))
+_APPROVAL_SCOPE: dict[str, Schema] = {
+    "max_attempts": _POSITIVE,
+    "max_cost_usd": _decimal(),
+}
+_APPROVAL_FIELDS: dict[str, Schema] = {
+    "schema_version": _version,
+    "approval_id": _matches(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
+        "a UUID4",
+    ),
+    "experiment_id": _nonempty,
+    "config_sha256": _DIGEST,
+    "approved_by": _nonempty,
+    "approved_at": _timestamp,
+    "scope": _APPROVAL_SCOPE,
+    "confirmation": _matches(r"[0-9a-f]{12}", "a 12-digit lowercase hexadecimal confirmation"),
+}
 _MANIFEST_FIELDS: dict[str, Schema] = {
     "schema_version": _version,
     "experiment_id": _EXPERIMENT_ID,
@@ -646,6 +683,157 @@ def configuration_hash(document: dict[str, JsonValue]) -> str:
     """Hash the canonical manifest with its approval reference omitted."""
     configuration = {name: value for name, value in document.items() if name != "approval"}
     return hashlib.sha256(canonical_json(configuration)).hexdigest()
+
+
+def _approval_scope(document: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    limits = cast(dict[str, JsonValue], document["limits"])
+    return {name: limits[name] for name in _APPROVAL_SCOPE}
+
+
+def _owner_policy_output(output: Path, destination: Path) -> str | None:
+    if not (os.environ.get("XDG_CONFIG_HOME") or os.environ.get("HOME")):
+        return None
+    for entry in OWNER_POLICY_ENTRIES:
+        policy = _resolved_instruction(entry, os.environ)
+        if output == Path(os.path.abspath(policy)):
+            return entry
+        try:
+            if destination == policy.resolve():
+                return entry
+        except (OSError, RuntimeError):
+            continue
+    return None
+
+
+def _approval_destination(manifest: Path, output: Path, source: Path) -> Path:
+    expected = source / "tests" / "expected"
+    lexical_output = Path(os.path.abspath(output))
+    try:
+        destination = output.resolve()
+        protected = expected.resolve()
+        input_path = manifest.resolve()
+    except RuntimeError as error:
+        raise ManifestError("--out", f"cannot resolve approval output: {error}", reason="approval-output-invalid") from error
+    if destination.is_relative_to(protected) or lexical_output.is_relative_to(expected):
+        raise ManifestError("--out", "put the approval outside the expected-result store", reason="approval-output-invalid")
+    if destination == input_path:
+        raise ManifestError("--out", "the approval cannot replace the manifest", reason="approval-output-invalid")
+    if policy := _owner_policy_output(lexical_output, destination):
+        raise ManifestError("--out", f"the approval cannot replace owner policy {policy}", reason="approval-output-invalid")
+    try:
+        mode = destination.stat().st_mode
+    except FileNotFoundError:
+        return destination
+    if not stat.S_ISREG(mode) or destination.samefile(input_path):
+        raise ManifestError(
+            "--out", "the approval output must be a regular file distinct from the manifest",
+            reason="approval-output-invalid",
+        )
+    return destination
+
+
+def _publish_approval(destination: Path, record: dict[str, JsonValue]) -> None:
+    staged: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".approval-", delete=False) as stream:
+            staged = Path(stream.name)
+            stream.write(canonical_json(record))
+            stream.flush()
+            os.fsync(stream.fileno())
+        staged.replace(destination)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def _approval_installed(destination: Path, record: dict[str, JsonValue]) -> bool:
+    contents = canonical_json(record)
+    try:
+        with _open_file(destination) as stream:
+            return stream.read(len(contents) + 1) == contents
+    except (OSError, ValueError):
+        return False
+
+
+def _confirmed_approval(
+    document: dict[str, JsonValue], approved_by: str, confirm: Callable[[str], None],
+) -> dict[str, JsonValue]:
+    _nonempty(approved_by, "--approved-by")
+    _decode_value(approved_by, "--approved-by")
+    scope = _approval_scope(document)
+    try:
+        _nonempty(document["experiment_id"], "$.experiment_id")
+        _fields(scope, _APPROVAL_SCOPE, "$.scope", set())
+    except ManifestError as error:
+        raise AuthorizationError("approval-refused", f"approval requires a complete experiment ID and scope: {error}") from error
+    digest = configuration_hash(document)
+    confirm(digest)
+    return {
+        "schema_version": 1,
+        "approval_id": str(uuid4()),
+        "experiment_id": document["experiment_id"],
+        "config_sha256": digest,
+        "approved_by": approved_by,
+        "approved_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "scope": scope,
+        "confirmation": digest[:12],
+    }
+
+
+def approve_manifest(
+    path: Path, output: Path, approved_by: str, confirm: Callable[[str], None], *, source: Path = SOURCE,
+) -> dict[str, JsonValue]:
+    """Record the manifest configuration after the caller confirms its hash."""
+    destination: Path | None = None
+    record: dict[str, JsonValue] | None = None
+    try:
+        record = _confirmed_approval(load_manifest(path, source=source), approved_by, confirm)
+        destination = _approval_destination(path, output, source)
+        _publish_approval(destination, record)
+        return record
+    except KeyboardInterrupt as error:
+        # An interrupt may arrive after the atomic replacement has installed the complete record.
+        if destination is not None and record is not None and _approval_installed(destination, record):
+            return record
+        raise AuthorizationError("approval-refused", "approval was interrupted") from error
+
+
+def _validate_approval(manifest: Path, document: dict[str, JsonValue]) -> None:
+    reference = cast(str | None, document["approval"])
+    if reference is None:
+        raise AuthorizationError("approval-missing", "the manifest does not reference an approval record")
+    path = manifest.absolute().parent / reference
+    try:
+        record = _read_object(path)
+        _fields(record, _APPROVAL_FIELDS, "$", set())
+    except FileNotFoundError as error:
+        raise AuthorizationError("approval-missing", f"approval record does not exist: {path}") from error
+    except ManifestError as error:
+        raise AuthorizationError("approval-invalid", f"invalid approval record {path}: {error}") from error
+
+    digest = configuration_hash(document)
+    if record["config_sha256"] != digest:
+        raise AuthorizationError("approval-mismatch", "the approval covers a different configuration hash")
+    if (
+        record["confirmation"] != digest[:12] or record["experiment_id"] != document["experiment_id"]
+        or record["scope"] != _approval_scope(document)
+    ):
+        raise AuthorizationError("approval-invalid", "the approval confirmation, experiment ID, or scope does not match")
+
+
+def authorize_run(path: Path | None, *, source: Path = SOURCE) -> ManifestValidation:
+    """Validate the invocation's inputs and require approval before any run work."""
+    if path is None:
+        raise AuthorizationError("manifest-required", "run requires --manifest")
+    validation = validate_manifest(path, source=source)
+    for entry in OWNER_POLICY_ENTRIES:
+        _instruction_line(entry, os.environ)
+    if validation.document["execution_enabled"] is False:
+        raise AuthorizationError("execution-disabled", "execution is disabled in this manifest")
+    if not validation.runnable:
+        raise AuthorizationError("manifest-not-runnable", f"manifest is missing: {', '.join(validation.missing)}")
+    _validate_approval(path, validation.document)
+    return validation
 
 
 def _instruction_file_digest(path: Path) -> str:

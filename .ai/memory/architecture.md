@@ -133,6 +133,8 @@ The offline checker compares canonical projections against reviewed expectations
 
 `scripts/golden_manifest.py` validates the experiment manifest and adapter declaration, distinguishes a valid document from a runnable experiment, and computes the canonical configuration hash. The current-source view hashes the declared instruction entries and reports case digests by task ID.
 
+Approval binds the canonical configuration hash and approved limits to the exact terminal confirmation. The run gate validates owner policies and the approval record before handing authorization to the next stage. Approval publication protects the declared policy inputs and reports the record actually installed.
+
 ### Executable acceptance checks
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
