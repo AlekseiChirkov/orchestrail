@@ -31,10 +31,10 @@ None.
 
 ## Subtask Progress
 
-T-01 | Build and verify stable context packs | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: Implementation checkpoint ready for independent validation.
+T-01 | Build and verify stable context packs | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
   target_files: scripts/context-pack.sh, scripts/context-pack.py, scripts/check-context-pack.py
-  blocker: preserve read access through search-only parent directories
+  blocker: none
   notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 604ebc01b8a4cf9793bca59e1296a3cd8995a5970fb13ada7dd7b44f75a5c5b7. 31 methods and 42 expected assertions report the absent launcher or engine. Stderr SHA-256 b379831a3fb2611c4148b28df569d7f3ebdc0d7ef174cc17581cda33133f4ca0.
   notes: GREEN — 31 frozen standalone acceptance methods passed. Retained GREEN stderr digest b13c7c7aa005722e1b43dd493ae907e5243703b5fa0a94bc0cef2acfe1fe03a8. The launcher syntax and bytecode-free compilation pass.
   notes: Final GREEN source matches the recorded implementation commit. The exact source passes all 31 tests in the retained output with SHA-256 414ddd8752956eb84e3229dfd8d9cd8e323294611ef71e51cbd53850d2b148c2.
@@ -46,7 +46,9 @@ T-01 | Build and verify stable context packs | atomic-tests: green | atomic-exec
   notes: tdd: recovery green — All 35 tests pass, including the four exact regression methods. Stderr SHA-256 88b9daa0dd275959a926266fd7f4c67f5428815d573ea4b754cd1d7c87a63103. The candidate awaits a separate retest.
   notes: Independent recheck passed all 35 tests and verified both exact recovery checkpoints. It found one further compatibility regression: a source readable through a search-only ancestor was rejected by the new directory open mode. Continue with a separate test-first correction on this branch.
   notes: tdd: recovery red — A readable stable source is rejected through a search-only ancestor. All 35 earlier tests pass. Test file SHA-256 f645615c71b76224d1b0a3670a032e58899ef35c27d1bda38dcfd3f270848867. Stderr SHA-256 20d5c392693062924fd97ff5b5853405603bab48c6e765aafd908c8c98ad9b1f.
-  commits: ef21e104615e5825957f4aa8464848b7db5655bc, 35675f506200fb5d2686192012d7e0564624c472, b17ff4385d49769ef33300aee74ec8074ff88e85, d8b7a4bdb9f508c6b332d205506b2723d8ab6cbb, c122074792380475fd8b9918233d20894dac78dd
+  notes: tdd: recovery green — All 36 tests pass with directory search access and no-follow semantics. Stderr SHA-256 6359cbd5fb7f491096edbf428fc0aa580a10ac2eb51e330f9fff20b8d3ead68f.
+  notes: Independent DONE at 9a7ece33e76843cca91f1e707528d57be9cf5242. All 36 checks, launcher syntax and exact test-only parent verification pass. Both original checkpoints and the two recovery pairs are preserved. Proposals: none.
+  commits: ef21e104615e5825957f4aa8464848b7db5655bc, 35675f506200fb5d2686192012d7e0564624c472, b17ff4385d49769ef33300aee74ec8074ff88e85, d8b7a4bdb9f508c6b332d205506b2723d8ab6cbb, c122074792380475fd8b9918233d20894dac78dd, 9a7ece33e76843cca91f1e707528d57be9cf5242
 
 T-02 | Build and verify immutable role packets | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed and ready for execution.
