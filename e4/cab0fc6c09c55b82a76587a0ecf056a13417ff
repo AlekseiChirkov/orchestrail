@@ -1,0 +1,27 @@
+docs/analysis/2026-12-02-context-tiering-measurement.md
+  s_d60382accbbbca::t_0c21ce772710e5 184-199
+docs/analysis/2026-12-02-context-tiering-obligations.json
+  s_d60382accbbbca::t_d1f8caf4224a45 2407-2427,2451,2477,2498,2520,2546,2574,2600,2627,2648,2674,2701,2722,2748,2767,2795,2821,2840,2858,2879,2900,2922,2944,2965,2986,3007,3028,3049,3070,3091,3112,3132,3153,3174,3195,3216,3237,3258,3278,3299,3320-3341,3362,3383,3403,3424,3445,3466,3487,3508,3529,3550,3570,3591,3612,3633,3654,3675,3696,3717,3738,3759,3780,3801,3822,3843,3864,3885,3906,3927,3948,3969,3990,4011,4032,4053,4074,4095,4116,4137,4158,4179,4200,4220,4241,4262,4283,4304,4325-4346,4367,4388
+scripts/check-lint-instructions.py
+  s_d60382accbbbca::t_970300b2fd6469 1827
+workflows/atomic-validation-check.md
+  s_d60382accbbbca::t_5ba084576b9c85 23-26,114-120,125-126
+workflows/validation-finalize.md
+  s_d60382accbbbca::t_6d92d1b1cd9cba 238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4cab0fc6c09c55b82a76587a0ecf056a13417ff",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
