@@ -1,0 +1,21 @@
+scripts/measure-context.py
+  s_d60382accbbbca::t_1d7a41f2264f89 2,4-6,9,11,14-16,131-133,309,312,315,318-319,325,344,346,367,378,381-382,427,429,444-1321
+scripts/measure-context.sh
+  s_d60382accbbbca::t_a09a0ead4eb966 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c44e15ebf93a13f777b26047dc772088cb6b5be",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
