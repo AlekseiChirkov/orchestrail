@@ -1,0 +1,49 @@
+.ai/memory/state.md
+  s_d60382accbbbca::t_7aa1f394d0c994 9-10
+.ai/tasks/todo/task-014-task-context-and-reuse/T-01-stable-context-packs/description.md
+  s_d60382accbbbca::t_7ae541c6ec4ede 1-38
+.ai/tasks/todo/task-014-task-context-and-reuse/T-02-role-context-packets/description.md
+  s_d60382accbbbca::t_dfa721c000bc78 1-38
+.ai/tasks/todo/task-014-task-context-and-reuse/T-03-context-packet-rules/description.md
+  s_d60382accbbbca::t_e566621d5f151c 1-38
+.ai/tasks/todo/task-014-task-context-and-reuse/T-04-context-packet-dispatch/description.md
+  s_d60382accbbbca::t_64f894f512fa4d 1-38
+.ai/tasks/todo/task-014-task-context-and-reuse/T-05-context-packet-delivery/description.md
+  s_d60382accbbbca::t_6c904b4dc950f8 1-38
+.ai/tasks/todo/task-014-task-context-and-reuse/plan.md
+  s_d60382accbbbca::t_998ba4250d9363 1-25
+.ai/tasks/todo/task-014-task-context-and-reuse/state-archive.md
+  s_d60382accbbbca::t_b4e82365447489 1-13
+.ai/tasks/todo/task-014-task-context-and-reuse/state.md
+  s_d60382accbbbca::t_793dbcfbc74700 1-129
+scripts/context-pack.sh
+  s_d60382accbbbca::t_f765da3222049a 1-14
+.ai/adr/0034-task-014-reusable-context-packets.md
+  s_296d50ca60ccfe::t_bb8dd7066e621e 1-56
+.ai/adr/index.md
+  s_296d50ca60ccfe::t_3e0f4610d2eb89 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35675f506200fb5d2686192012d7e0564624c472",
+  "prompts": {},
+  "sessions": {
+    "s_296d50ca60ccfe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23875-a96a-7a42-87e5-31f82e539911",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
