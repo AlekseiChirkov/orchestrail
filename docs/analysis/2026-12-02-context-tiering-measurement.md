@@ -3,7 +3,7 @@
 ## Evidence status
 
 The single baseline is `c7c7c8b144cb6912fce3241a1bd0ab0cb3606042`. The delivered instruction tree was measured at
-`cf9b9ef111b467c205ec2d3871016ea23ab0aff5`. The ordinary sync command installed both clean revisions into
+`7974d037c52a137834189777e4df47c54c9545b6`. The ordinary sync command installed both clean revisions into
 separate disposable provider environments. Each raw record binds the Claude manifest
 from that revision. Both provider manifests and all installed bytes were verified.
 The manifest files bind their own deployment paths and revision.
@@ -20,10 +20,10 @@ non-whitespace runs as words.
 
 | Workflow | Harness | Before words | After words | Exact fraction | After / before |
 | --- | --- | ---: | ---: | --- | ---: |
-| `atomic-execution-tests` | Claude | 23,113 | 11,540 | 11540/23113 | 0.499286 |
-| `atomic-execution-tests` | Codex | 20,973 | 9,400 | 9400/20973 | 0.448195 |
-| `atomic-execution-implement` | Claude | 27,207 | 13,226 | 13226/27207 | 0.486125 |
-| `atomic-execution-implement` | Codex | 25,067 | 11,086 | 11086/25067 | 0.442255 |
+| `atomic-execution-tests` | Claude | 23,113 | 11,546 | 11546/23113 | 0.499546 |
+| `atomic-execution-tests` | Codex | 20,973 | 9,406 | 9406/20973 | 0.448481 |
+| `atomic-execution-implement` | Claude | 27,207 | 13,232 | 13232/27207 | 0.486345 |
+| `atomic-execution-implement` | Codex | 25,067 | 11,092 | 11092/25067 | 0.442494 |
 
 ### Raw records and deployment manifests
 
@@ -36,11 +36,11 @@ Engine SHA-256 `8cddaf1954c1b99a4c1e35346228209f57e905e0b29f27e2a6b57d6706b61863
 | --- | --- | ---: | --- |
 | Baseline | Claude | 69 | `0bdcac7a74f4d43555f965711ea4718b6a5c475857b9d081b36cacade13717f7` |
 | Baseline | Codex | 69 | `7eefc2041ec4d3be3604164dcd58e5f2a75be1c16e853fc039fabc18e9a7727c` |
-| Delivery | Claude | 115 | `72e03d275993ed09a0c7b9f98b09f71e17a444f72829f505ea899a1179175d8c` |
-| Delivery | Codex | 115 | `920f4160ccdb3150003d4c5f8c3f6430fe3bc9dc1f30bb874a1ccaf0c1d632bf` |
+| Delivery | Claude | 115 | `5568b181372270c969152ad0086566150d05d41acf0b224622cbcb5cd896d5e2` |
+| Delivery | Codex | 115 | `1128cdbd27aaf8c29aa26dbcf35abfff49d76010350455e395080d5b4f3ef406` |
 
 The delivered instruction check reports all 66 top-level rules within the
-700-word limit. The startup sets contain 5,789 words for Claude and 3,649 for Codex.
+700-word limit. The startup sets contain 5,795 words for Claude and 3,655 for Codex.
 The atomic-execution bootstrap uses its audited 325-word exception. Finalization
 uses 299 words. The capability and deploy declarations match the baseline byte for
 byte. Every feature and value in the measured closures appears in the baseline
@@ -124,15 +124,16 @@ refresh flag, model column or evaluation payload.
 
 - The default validator passed 874 checks with 2 optional private-hygiene skips.
   Ordinary sync also passed the three standalone preflight suites (105, 23 and 83 tests).
-  This isolated invocation took 964.729 seconds.
+  This isolated invocation took 1021.882 seconds.
 - The clean standalone instruction, context and deployment suites passed 87, 288
-  and 69 tests. The offline Golden Runs suite passed all 318 tests with unchanged
+  and 69 tests at `de8d63423333a3416c61bff5a2fe1fa5142b28b2`. Its reader audit
+  is current and its instruction and executable trees match the measured revision. The offline Golden Runs suite passed all 318 tests with unchanged
   expectations. Staging and ownership checks use isolated provider directories.
 - The original 514 static validator descriptions remain in their original order.
   The 52 changed expressions match exact recorded physical path replacements.
-  The source guard and 24 inventory oracle tests passed, including the exact
-  source receipt for the isolated run-log harness.
-- The delivered source check took 0.183 seconds in the observed invocation and
+  The source guard and all 23 original inventory oracle tests passed with the
+  closed schema and the original classified groups.
+- The delivered source check took 0.209 seconds in the observed invocation and
   reported zero findings. The map verifies 178 rows across 137 changed sections.
 
 ## Narrowed instruction scope
