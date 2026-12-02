@@ -172,6 +172,31 @@ class LoadDeclarationTests(DeclarationFixture):
 
             self.assertEqual(rejected.exception.code, "symlink-escape")
 
+    def test_condition_registry_rejects_cross_namespace_vocabulary_symlinks(self) -> None:
+        engine = runpy.run_path(str(ENGINE))
+        vocabulary = self.root / "rules/contract-phases.md"
+        contents = vocabulary.read_bytes()
+        for relative in ("workflows/demo.md", "rules/reference/status.md", "principles/status.md"):
+            with self.subTest(target=relative):
+                target = self.root / relative
+                target.write_bytes(contents)
+                vocabulary.unlink()
+                vocabulary.symlink_to(target)
+
+                with self.assertRaises(engine["LoadError"]) as rejected:
+                    engine["condition_registry"](self.root)
+
+                self.assertEqual(rejected.exception.code, "vocabulary-anchor-invalid")
+
+    def test_condition_registry_counts_top_level_alias_owner_once(self) -> None:
+        engine = runpy.run_path(str(ENGINE))
+        expected = engine["condition_registry"](self.root)
+        alias = self.root / "rules/contract-status-alias.md"
+        alias.symlink_to("contract-phases.md")
+
+        self.assert_findings(self.validate(), [], "workflows/demo.md")
+        self.assertEqual(engine["condition_registry"](self.root), expected)
+
 
 DECLARATION_DEFECTS = {
     "no_front_matter": (CITATION + "\n", "loads-missing"),
