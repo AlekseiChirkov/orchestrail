@@ -2,7 +2,13 @@
 description: Atomic Validation Step 3 — Close the task, update parent plan status to reviewed
 phase: atomic-validation
 step: 3
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-validation.md
+    - path: rules/contract-state-files.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-validation-close <path-to-atomic-description>`
 Called by: `/atomic-validation` as Step 3. Only runs if verdict is DONE.

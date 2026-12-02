@@ -2,7 +2,12 @@
 description: Repair a stacked branch series after part was merged — replay each remaining branch onto its new base using recorded branch points
 phase: utility
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-git-flow.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/restack <task-directory> [--repo <directory>] [--onto <branch>] [--allow-pr]`
 Load `contract-git-flow`. Only this workflow may rebase or force-push, and only branches recorded

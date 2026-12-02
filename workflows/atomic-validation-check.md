@@ -2,7 +2,13 @@
 description: Atomic Validation Step 1 — Final check against DoD, find bugs, determine verdict
 phase: atomic-validation
 step: 1
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-validation.md
+    - path: rules/contract-tdd.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-validation-check <path-to-atomic-description>`
 Called by: `/atomic-validation` as Step 1.

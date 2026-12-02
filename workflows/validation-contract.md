@@ -2,7 +2,12 @@
 description: Validation Step 1 — Verify implementation against Invariants, Acceptance Criteria, Off-limits
 phase: validation
 step: 1
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-validation.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/validation-contract <task-directory>`
 Called by: `/validation` as Step 1.

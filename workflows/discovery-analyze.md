@@ -2,7 +2,11 @@
 description: Discovery Step 1 — Analyze task and codebase; resolve ambiguities autonomously by default, ask clarifying questions with --step-by-step
 phase: discovery
 step: 1
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/discovery-analyze <task-directory> [--step-by-step]`
 Called by: `/discovery` as Step 1.

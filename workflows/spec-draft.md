@@ -2,7 +2,11 @@
 description: Standalone SDD authoring — turn a link, text, or file into a development-ready specification; interactive by default, autonomous with --auto-mode
 phase: entry
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/spec-draft <task-input> [--auto-mode | --brain-storm] [--output <path>]`
 Resolve relative paths from the current project root. This standalone workflow writes one

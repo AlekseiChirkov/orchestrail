@@ -2,7 +2,13 @@
 description: Atomic Execution orchestrator — Execute a single T-XX subtask step by step using its description.md
 phase: atomic-execution
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-execution.md
+    - path: rules/contract-tdd.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-execution <path-to-atomic-description>`
 Example: `/atomic-execution .ai/tasks/todo/task_foo/T-01-slug/description.md`

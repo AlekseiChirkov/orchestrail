@@ -1,6 +1,10 @@
 ---
 description: Context loading rules for atomic-execution — load when running /atomic-execution, /atomic-execution-tests, or /atomic-execution-implement standalone (without parent /execution)
 load: on-demand
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/protocol-atomic-execution-conduct.md
 ---
 
 # Phase: Atomic Execution — Context Rules

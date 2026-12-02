@@ -2,7 +2,14 @@
 description: Validation Step 2 — Code review: readability, architecture consistency, security, edge cases
 phase: validation
 step: 2
+loads:
+  schema_version: 1
+  mandatory:
+    - path: principles/testing-standards.md
+    - path: rules/bootstrap-validation.md
+    - path: rules/contract-tdd.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/validation-review <task-directory>`
 Called by: `/validation` as Step 2.

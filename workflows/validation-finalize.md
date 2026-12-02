@@ -2,7 +2,13 @@
 description: Validation Step 6 — Finalize validation, update state files, compress context
 phase: validation
 step: 6
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-validation.md
+    - path: rules/contract-state-files.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/validation-finalize <task-directory>`
 Called by: `/validation` as Step 6.

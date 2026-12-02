@@ -1,6 +1,10 @@
 ---
 description: Context loading rules for discovery phase — load when running /discovery, /discovery-analyze, /discovery-decompose, /discovery-design, /discovery-finalize
 load: on-demand
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/protocol-discovery-conduct.md
 ---
 
 # Phase: Discovery — Context Rules

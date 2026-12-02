@@ -2,7 +2,11 @@
 description: Suggest a PR description for the current changes — output is ready to copy
 phase: utility
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/suggest-pr-description [--staged | --branch <base>]`
 Called by: `/suggest-commit-pr`.

@@ -1,6 +1,10 @@
 ---
 description: Workflow process reference — load for the pipeline, phase orchestrators, and child workflows.
 load: on-demand
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-tdd.md
 ---
 
 # Workflow Process Reference

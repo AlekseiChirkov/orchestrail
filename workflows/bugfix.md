@@ -2,7 +2,11 @@
 description: Governed entry point for a defect — reproduce, freeze the reproduction as a failing test, fix, verify, record
 phase: entry
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/bugfix "<defect description, URL, or file>" [--auto-mode] [--no-repro]`
 Resolve paths from the current project root. This standalone workflow completes a

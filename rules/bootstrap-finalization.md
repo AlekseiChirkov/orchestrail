@@ -1,6 +1,15 @@
 ---
 description: Context loading rules for separately invoked post-merge finalization — load when running /finalization
 load: on-demand
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-git-flow.md
+    - path: rules/contract-orchestration.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-run-log.md
+    - path: rules/contract-state-files.md
+    - path: rules/protocol-finalization-conduct.md
 ---
 
 # Phase: Finalization — Context Rules

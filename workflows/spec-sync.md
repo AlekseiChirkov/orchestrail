@@ -2,7 +2,11 @@
 description: Reconcile implementation against its spec — record verified delivery and approved divergences without weakening requirements
 phase: entry
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/spec-sync <task-directory> [--auto-mode] [--dry-run]`
 Called by: `/validation-finalize` after validation; also runnable standalone.

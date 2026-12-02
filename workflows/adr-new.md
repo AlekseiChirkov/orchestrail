@@ -2,7 +2,11 @@
 description: Write an architectural decision record at the moment the decision is made, from a task directory or an explicit decision
 phase: utility
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/adr-new <source> [--title "<short title>"] [--provisional]`
 `<source>` is a task directory or quoted decision text. Resolve relative paths from the

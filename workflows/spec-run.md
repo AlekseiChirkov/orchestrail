@@ -2,7 +2,13 @@
 description: Orchestrator — carry one spec from Discovery to review-ready pull requests, one stacked branch per subtask, using context-bounded sub-agents
 phase: orchestrated
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-git-flow.md
+    - path: rules/contract-orchestration.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] [--allow-pr] [--dry-run]`
 You are the **Orchestrator**. Load `contract-orchestration` and `contract-git-flow` before Step 0.

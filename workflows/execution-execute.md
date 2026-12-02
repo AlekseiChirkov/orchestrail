@@ -2,7 +2,13 @@
 description: Execution Step 1 — Execute all pending subtasks via atomic execution → validation cycles
 phase: execution
 step: 1
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-execution.md
+    - path: rules/contract-state-files.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/execution-execute <task-directory>`
 Called by: `/execution` as Step 1.

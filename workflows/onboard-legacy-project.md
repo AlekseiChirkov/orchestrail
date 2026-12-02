@@ -2,7 +2,11 @@
 description: One-time knowledge-base initialization for legacy projects — inspect code and fill missing project context without overwriting established knowledge
 phase: entry
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/onboard-legacy-project`
 Run from the project root after `scripts/setup-new-project.sh`. Reinvoke to resume.

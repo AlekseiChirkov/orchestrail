@@ -2,7 +2,12 @@
 description: Finalization — close one validated task after integration with evidence, safe cleanup and lossless archival
 phase: finalization
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-finalization.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/finalization <task-directory|spec-path> [--dry-run]`
 Example: `/finalization .ai/tasks/todo/task-add-oauth/ --dry-run`

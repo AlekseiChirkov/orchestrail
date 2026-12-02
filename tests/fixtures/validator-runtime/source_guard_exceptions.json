@@ -3579,15 +3579,15 @@
     "inventory_sha256": "ff668875d8c02b9d8cb308a86989749cca72df8c94c45f680853fb2a5253d11c",
     "dependencies": {
       "docs/MODEL-CATALOG.md": "1632062e291cfe5cbcfdafd5660dec4827575ffefaeebc9fc6f6c90a2bdd496c",
-      "rules/contract-state-files.md": "00f33c4407cf78c9b25a2667ddcf02c5f330c37d684abd3f8e02a7c1a81fcfce",
+      "rules/contract-state-files.md": "427436abb6b3ed548663586afb3e2fca9556db95602d1e5428808c6705f5c3e3",
       "scripts/model-catalog.py": "dfe20c5cac2eefa8f03b4dbc90dbc107abd3635104102ec0e24e7ad5109d6bd4",
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece",
       "scripts/sync.sh": "4d8578b53256b8cd217b171d8f1d1555abd98885b7300eeb5b982fbf743b9f98",
-      "workflows/atomic-execution.md": "8404edd787aef7fef02f6814862a3f8a6f0f0f2060fb3aa96c8ffa7b3a8b7792",
-      "workflows/discovery-select-model.md": "1e33b06021a8ed15b4959b695ce7768c9eba420cd648c78bb36da3aa4f2766aa",
-      "workflows/execution-execute.md": "c71d25984cfa0030cb9d23e8e714281395f8b08229726a435710a0172b74bba7",
-      "workflows/spec-run.md": "c5bb55ef9d5101b872efc6c61a24922d54951db130d4e2b962ead20223c00d51"
+      "workflows/atomic-execution.md": "07db21465850857f50ed33d0bb276f982ae3920636c2d35567a71ca192ef9320",
+      "workflows/discovery-select-model.md": "a064da5fae41269d9a0ce4595ffcf978d6c35232fd7cdeb2f1dfea4ef84ad116",
+      "workflows/execution-execute.md": "1b309188f2ce8a4103c85128878e4eaa4742816d5d3e051ed33b1d4bbd39948c",
+      "workflows/spec-run.md": "04a3c095477da74e04f8cb5b4d69c3e4754b8820bd1eef8ab8c78319a38375e4"
     }
   },
   {
@@ -3601,15 +3601,15 @@
     "inventory_sha256": "ff668875d8c02b9d8cb308a86989749cca72df8c94c45f680853fb2a5253d11c",
     "dependencies": {
       "docs/MODEL-CATALOG.md": "1632062e291cfe5cbcfdafd5660dec4827575ffefaeebc9fc6f6c90a2bdd496c",
-      "rules/contract-state-files.md": "00f33c4407cf78c9b25a2667ddcf02c5f330c37d684abd3f8e02a7c1a81fcfce",
+      "rules/contract-state-files.md": "427436abb6b3ed548663586afb3e2fca9556db95602d1e5428808c6705f5c3e3",
       "scripts/model-catalog.py": "dfe20c5cac2eefa8f03b4dbc90dbc107abd3635104102ec0e24e7ad5109d6bd4",
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece",
       "scripts/sync.sh": "4d8578b53256b8cd217b171d8f1d1555abd98885b7300eeb5b982fbf743b9f98",
-      "workflows/atomic-execution.md": "8404edd787aef7fef02f6814862a3f8a6f0f0f2060fb3aa96c8ffa7b3a8b7792",
-      "workflows/discovery-select-model.md": "1e33b06021a8ed15b4959b695ce7768c9eba420cd648c78bb36da3aa4f2766aa",
-      "workflows/execution-execute.md": "c71d25984cfa0030cb9d23e8e714281395f8b08229726a435710a0172b74bba7",
-      "workflows/spec-run.md": "c5bb55ef9d5101b872efc6c61a24922d54951db130d4e2b962ead20223c00d51"
+      "workflows/atomic-execution.md": "07db21465850857f50ed33d0bb276f982ae3920636c2d35567a71ca192ef9320",
+      "workflows/discovery-select-model.md": "a064da5fae41269d9a0ce4595ffcf978d6c35232fd7cdeb2f1dfea4ef84ad116",
+      "workflows/execution-execute.md": "1b309188f2ce8a4103c85128878e4eaa4742816d5d3e051ed33b1d4bbd39948c",
+      "workflows/spec-run.md": "04a3c095477da74e04f8cb5b4d69c3e4754b8820bd1eef8ab8c78319a38375e4"
     }
   },
   {
@@ -4878,7 +4878,7 @@
       "scripts/golden-eval.py": "0d86c1593061b9822638ed052db7c75832a66a2bc474e1b3f806249251299810",
       "scripts/golden_cases.py": "1b50fd45dfd122c54766238847acc543a000f16fdb2d395e1ab359830e26d16a",
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9",
-      "workflows/spec-run.md": "c5bb55ef9d5101b872efc6c61a24922d54951db130d4e2b962ead20223c00d51"
+      "workflows/spec-run.md": "04a3c095477da74e04f8cb5b4d69c3e4754b8820bd1eef8ab8c78319a38375e4"
     },
     "inventory_sha256": "ff668875d8c02b9d8cb308a86989749cca72df8c94c45f680853fb2a5253d11c"
   },

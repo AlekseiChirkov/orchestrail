@@ -2,7 +2,12 @@
 description: Discovery Step 2 — Decompose task into atomic T-XX subtasks, create directories and files
 phase: discovery
 step: 2
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/protocol-subtask-classifier.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/discovery-decompose <task-directory> [--step-by-step]`
 Called by: `/discovery` as Step 2.
