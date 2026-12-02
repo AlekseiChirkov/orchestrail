@@ -1,0 +1,43 @@
+rules/contract-orchestration.md
+  s_d60382accbbbca::t_34e1d149b65f85 12-13
+scripts/check-finalization-workflow.py
+  s_d60382accbbbca::t_f91b7dac6962b2 1677
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_d60382accbbbca::t_ca8bc280c537cc 1775,4856,5508-5512,10984,12143-12150
+tests/fixtures/validator-runtime/source_guard.py
+  s_d60382accbbbca::t_fc42199b27543a 966
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d60382accbbbca::t_a674e4639252fd 67,69,78,105,112,114,123,148,150,159,1978,2015,2052,2089,2126,2163,2200,2237,2274,2311,2348,2385,2422,2459,2496,2511,2526,2541,2556,2593,2630,2667,2704,2741,2778,2815,2825,2835,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2972,3009,3046,3061,3076,3114,3152,3190,3228,3266,3304,3342,3380,3418,3456,3466,3476,3486,3496,3506,3516,3526,3536,3546,3556,3566,3579,3601,3623,3660,3697,3734,3771,3808,3845,3882,3919,3956,3993,4003,4013,4023,4033,4043,4053,4063,4073,4083,4093,4103,4113,4123,4133,4143,4153,4168,4178,4188,4198,4208,4218,4224,4228,4234,4238,4248,4258,4271,4281,4291,4301,4311,4321,4331,4341,4351,4361,4371,4381,4391,4401,4411,4421,4431,4441,4451,4461,4471,4481,4491,4501,4511,4521,4531,4541,4551,4561,4574,4587,4601,4617,4645,4661,4677,4690,4703,4716,4731,4751,4771,4791,4811,4831,4844,4867,4883,4905,4927,4949,4962,4979,4997,5023,5046,5069,5092,5115,5138,5161,5184,5207,5229,5252,5275,5293,5303,5322-5342
+tests/log-step-hook.sh
+  s_d60382accbbbca::t_ffb6402d6a2cf8 770-771
+tests/validator-runtime-oracle.py
+  s_d60382accbbbca::t_a52bb3e6cc1c48 27,48,100-103,294-317,382-384,414-439
+scripts/validate-contracts.sh
+  s_a2d8c41ddbf1f7::t_d0fd3d456cb9e6 1997,2622,2650,4654
+tests/log-step.sh
+  s_a2d8c41ddbf1f7::t_6582786b06ca13 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf9b9ef111b467c205ec2d3871016ea23ab0aff5",
+  "prompts": {},
+  "sessions": {
+    "s_a2d8c41ddbf1f7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a237fc-cdf8-7651-a758-ecb31e280cab",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
