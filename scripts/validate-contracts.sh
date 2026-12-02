@@ -1994,7 +1994,7 @@ check "SLICE: pd-decompose records the capability in the plan.md Slice column" \
   "$(tr '\n' ' ' < workflows/discovery-decompose.md 2>/dev/null | tr -s ' ' | grep -q 'Record the capability name in the .Slice. \*\*column\*\*' && echo pass || echo 'discovery-decompose.md no longer says where the Type 3 capability name is recorded — the Slice column would be left empty while the Protected Sections Contract protects its values')"
 
 check "SLICE: the Slice column is still protected in workflow-reference" \
-  "$(grep -qE '^- .Slice. column values' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'contract-state-files Protected Sections Contract no longer protects the Slice column values that discovery-decompose writes')"
+  "$(grep -qE '^- .Slice. column values' rules/contract-spec-phases.md 2>/dev/null && echo pass || echo 'contract-state-files Protected Sections Contract no longer protects the Slice column values that discovery-decompose writes')"
 
 # ── Group 41: run log — the store, the helper, and the five writers ───
 # The log is the only structured evidence about the pipelines themselves. A pipeline that

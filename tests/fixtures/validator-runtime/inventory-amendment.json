@@ -4852,7 +4852,7 @@
             {
               "path": "tests/log-step-hook.sh",
               "provenance": "direct lexical reference",
-              "sha256": "5fd8cbb5110a999470a6430a749c41f637f954231d0bceeca0add34881f7cabb"
+              "sha256": "d08ccb72b6d576bcbdd4ce5fb5f24e84f67387680bab2c4a9f474dfe49967b86"
             }
           ],
           "before": [
@@ -5504,6 +5504,11 @@
               "line": 664,
               "line_sha256": "9bf3eed1742dabe455abc928280606be646f937ce4aee9e68f3ee07f72754327",
               "path": "tests/log-step-hook.sh"
+            },
+            {
+              "path": "tests/log-step-hook.sh",
+              "line": 770,
+              "line_sha256": "d250ddac71ba744d3d227cdb0ef857fbe40fedebeba80c32ea8ea84d0fdcb138"
             }
           ],
           "before": [
@@ -10975,7 +10980,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^- .Slice. column values' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'contract-state-files Protected Sections Contract no longer protects the Slice column values that discovery-decompose writes')\"",
+      "after": "\"$(grep -qE '^- .Slice. column values' rules/contract-spec-phases.md 2>/dev/null && echo pass || echo 'contract-state-files Protected Sections Contract no longer protects the Slice column values that discovery-decompose writes')\"",
       "before": "\"$(grep -qE '^- .Slice. column values' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'workflow-reference Protected Sections Contract no longer protects the Slice column values that pd-decompose writes')\"",
       "key": "SLICE: the Slice column is still protected in workflow-reference",
       "target": "result"

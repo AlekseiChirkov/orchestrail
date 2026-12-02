@@ -3139,5 +3139,271 @@ class DeliveredValidationScopeRecoveryTests(unittest.TestCase):
         self.assertEqual(parent_reports, [], "The parent reuses final status instead of requiring a duplicate report.")
 
 
+class ReferenceDeploymentFixture(LauncherFixture):
+    """Run the real sync and ownership engine with disposable provider roots."""
+
+    preflights = (
+        "check-phase-finalize.py", "check-finalization-safety.py", "check-finalization-workflow.py",
+    )
+    harnesses = ("claude", "codex")
+    reference = "rules/reference/alpha.md"
+    consumer = "reference-deployment-probe"
+    reference_bytes = b"---\ndescription: Explain a deployment example\n---\n## Example\nReference bytes stay exact.\n"
+    hook_result = '{"reason":"fixture","status":"unavailable"}'
+
+    def setUp(self) -> None:
+        super().setUp()
+        shutil.rmtree(self.root)
+        for directory in ("rules", "workflows", "principles", "harness", "templates"):
+            shutil.copytree(SOURCE / directory, self.root / directory, symlinks=True)
+        for name in ("sync.sh", "deploy-skills.py", "report-legacy-artifacts.sh",
+                     "measure-context.sh", "measure-context.py"):
+            self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
+        self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
+        for name in self.preflights:
+            self.write(f"scripts/{name}", "raise SystemExit(0)\n")
+        self.write("scripts/install-hooks.sh", (
+            '#!/bin/bash\nmkdir -p "$HOME/hook-probe"\n'
+            'printf "%s\\n" invoked > "$HOME/hook-probe/installed"\n'
+            f"printf '%s\\n' '{self.hook_result}'\n"
+        ))
+        self.home = self.directory / "home"
+        self.config = self.directory / "config"
+        self.state = self.directory / "state"
+        self.stage = self.directory / "stage"
+        self.environment = {
+            "PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
+            "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.config),
+            "XDG_STATE_HOME": str(self.state), "ORCHESTRAIL_HOME": str(self.directory / "unused"),
+        }
+        self.add_reference_source()
+
+    def add_reference_source(self) -> None:
+        self.write(self.reference, self.reference_bytes)
+        self.write_workflow(self.consumer, ((self.reference, None),))
+
+    def remove_reference_source(self) -> None:
+        (self.root / self.reference).unlink()
+        (self.root / "workflows" / f"{self.consumer}.md").unlink()
+
+    def sync(self, *, staged: bool = False, trace: bool = False) -> subprocess.CompletedProcess:
+        arguments = ["bash", *(["-x"] if trace else []), str(self.root / "scripts/sync.sh"),
+                     "--from", str(self.root)]
+        if staged:
+            arguments.extend(("--stage", str(self.stage)))
+        return subprocess.run(arguments, cwd=self.directory, env=self.environment,
+                              capture_output=True, text=True, timeout=30, check=False)
+
+    def deploy(self, *arguments: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["python3", "-I", str(self.root / "scripts/deploy-skills.py"), "deploy",
+             "--from", str(self.root), "--hook-result", self.hook_result, *arguments],
+            cwd=self.directory, env=self.environment, capture_output=True,
+            text=True, timeout=30, check=False,
+        )
+
+    def skill(self, harness: str, name: str = "ref-alpha") -> Path:
+        return self.home / f".{harness}" / "skills" / name / "SKILL.md"
+
+    def manifest_path(self, harness: str) -> Path:
+        return self.config / "orchestrail/deploy" / f"{harness}.json"
+
+    def manifest(self, harness: str) -> dict:
+        return json.loads(self.manifest_path(harness).read_bytes())
+
+    def snapshot(self) -> dict:
+        entries = {}
+        for root in (self.home, self.config, self.state, self.stage):
+            for path in (root, *root.rglob("*")):
+                if not path.exists() and not path.is_symlink():
+                    continue
+                info = path.lstat()
+                payload = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+                entries[path] = (info.st_mode, info.st_mtime_ns, payload)
+        return entries
+
+    def initialize_without_reference(self) -> None:
+        self.remove_reference_source()
+        self.cli("check")
+        result = self.sync()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.add_reference_source()
+
+    def seed_owned_reference(self) -> None:
+        # Freeze the existing manifest format independently of new source discovery.
+        self.initialize_without_reference()
+        for harness in self.harnesses:
+            path = self.skill(harness)
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.reference_bytes)
+            manifest = self.manifest(harness)
+            manifest["objects"].append({
+                "kind": "skill", "name": "ref-alpha", "path": str(path),
+                "sha256": hashlib.sha256(self.reference_bytes).hexdigest(),
+            })
+            manifest["objects"].sort(key=lambda item: item["path"])
+            self.manifest_path(harness).write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+
+    def assert_gate_closed(self, *, staged: bool, code: int) -> None:
+        before = self.snapshot()
+        result = self.sync(staged=staged, trace=True)
+        with self.subTest(boundary="exit"):
+            self.assertEqual(result.returncode, 1, "Sync must reject the source before deployment.")
+        with self.subTest(boundary="diagnostic"):
+            expected_error = f"ERROR: context tiering check failed (exit {code}); see the diagnostics above"
+            self.assertTrue(expected_error in (result.stdout + result.stderr).splitlines(),
+                            f"Missing exact gate diagnostic: {expected_error}")
+        with self.subTest(boundary="gate invocation and order"):
+            commands = result.stderr.splitlines()
+            expected = [f"+ bash {self.root}/scripts/validate-contracts.sh",
+                        *(f"+ python3 {self.root}/scripts/{name}" for name in self.preflights),
+                        f"+ bash {self.root}/scripts/measure-context.sh check --root {self.root}"]
+            self.assertTrue(all(command in commands for command in expected),
+                            "Sync must invoke the direct Bash check after every existing preflight.")
+            positions = [commands.index(command) for command in expected]
+            self.assertEqual(positions, sorted(positions))
+            self.assertEqual(commands.count(expected[-1]), 1)
+            recheck = f"+ python3 -I {self.root}/scripts/deploy-skills.py stage-target --from {self.root} --stage {self.stage}"
+            self.assertEqual(commands.count("+" + recheck), int(staged))
+            self.assertEqual(commands.count(recheck), 0,
+                             "A failed gate must precede the second staging destination check.")
+            forbidden = (
+                f"++ bash {self.root}/scripts/install-hooks.sh ",
+                f"+ bash {self.root}/scripts/report-legacy-artifacts.sh ",
+                f"+ python3 -I {self.root}/scripts/deploy-skills.py deploy ",
+            )
+            self.assertFalse(any(command.startswith(forbidden) for command in commands),
+                             "A failed gate must precede hooks, legacy reporting, and deployment.")
+        with self.subTest(boundary="provider and hook side effects"):
+            after = self.snapshot()
+            changed = [str(path.relative_to(self.directory)) for path in before.keys() | after.keys()
+                       if before.get(path) != after.get(path)]
+            self.assertTrue(not changed, f"Gate failure changed protected paths: {sorted(changed)[:8]}")
+
+
+class ReferenceDeploymentTests(ReferenceDeploymentFixture):
+    def test_sync_copies_reference_bytes_and_records_both_harness_owners(self) -> None:
+        self.cli("check")
+        result = self.sync()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        for harness in self.harnesses:
+            with self.subTest(harness=harness):
+                path = self.skill(harness)
+                self.assertTrue(path.is_file(), f"Missing installed reference: {path}")
+                self.assertEqual(path.read_bytes(), (self.root / self.reference).read_bytes())
+                objects = [item for item in self.manifest(harness)["objects"] if item["name"] == "ref-alpha"]
+                self.assertEqual(objects, [{
+                    "kind": "skill", "name": "ref-alpha", "path": str(path),
+                    "sha256": hashlib.sha256(self.reference_bytes).hexdigest(),
+                }])
+                for name in ("rule-alpha", "rule-reference"):
+                    self.assertFalse(self.skill(harness, name).parent.exists())
+
+    def test_removed_reference_removes_byte_matching_existing_owned_copies(self) -> None:
+        self.seed_owned_reference()
+        self.remove_reference_source()
+        self.cli("check")
+        result = self.sync()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        for harness in self.harnesses:
+            with self.subTest(harness=harness):
+                self.assertFalse(self.skill(harness).exists())
+                self.assertFalse(any(item["name"] == "ref-alpha" for item in self.manifest(harness)["objects"]))
+                self.assertIn(f"remove {self.skill(harness)}", result.stdout.splitlines())
+
+    def test_removed_reference_preserves_and_reports_modified_owned_copy(self) -> None:
+        self.seed_owned_reference()
+        changed = self.skill("claude")
+        custom = b"Locally edited reference bytes.\n"
+        changed.write_bytes(custom)
+        self.remove_reference_source()
+        self.cli("check")
+        result = self.sync()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(changed.read_bytes(), custom)
+        self.assertFalse(self.skill("codex").exists())
+        self.assertIn(f"release-modified {changed}", result.stdout.splitlines())
+        for harness in self.harnesses:
+            self.assertFalse(any(item["name"] == "ref-alpha" for item in self.manifest(harness)["objects"]))
+
+    def test_foreign_reference_conflict_is_reported_without_transaction_writes(self) -> None:
+        self.initialize_without_reference()
+        self.cli("check")
+        path = self.skill("codex")
+        path.parent.mkdir(parents=True)
+        custom = b"Foreign reference bytes.\n"
+        path.write_bytes(custom)
+        before = self.snapshot()
+        for arguments in ((), ("--force",)):
+            with self.subTest(arguments=arguments):
+                result = self.deploy(*arguments)
+                self.assertEqual(result.returncode, 1, "A foreign reference must fail closed even with --force.")
+                self.assertIn(f"ERROR ownership-conflict {path}: ", result.stderr)
+                self.assertIn(str(path), result.stderr)
+                self.assertEqual(path.read_bytes(), custom)
+                self.assertEqual(self.snapshot(), before)
+
+    def test_reference_prefix_collides_with_existing_workflow_name(self) -> None:
+        self.write_workflow("ref-alpha")
+        result = self.deploy()
+        self.assertEqual(result.returncode, 1, "Reference and workflow installed names must share collision checks.")
+        self.assertIn("ERROR name-collision:", result.stderr)
+        snapshot = self.snapshot()
+        lock = self.config / "orchestrail/deploy.lock"
+        directories = {self.config, lock.parent}
+        self.assertEqual(set(snapshot), {*directories, lock})
+        self.assertTrue(stat.S_ISREG(snapshot[lock][0]))
+        self.assertEqual(snapshot[lock][2], b"")
+        for directory in directories:
+            self.assertTrue(stat.S_ISDIR(snapshot[directory][0]))
+
+
+class ContextDeploymentGateTests(ReferenceDeploymentFixture):
+    def remove_runtime_line(self) -> None:
+        path = self.root / "rules/contract-loads.md"
+        text = path.read_text(encoding="utf-8")
+        line = RUNTIME_LINES[1] + "\n"
+        self.assertEqual(text.count(line), 1)
+        path.write_text(text.replace(line, "", 1), encoding="utf-8")
+        document = self.document("check", expected=1)
+        self.assertEqual([item["code"] for item in document["findings"]], ["loads-contract-anchor-invalid"])
+
+    def test_missing_runtime_line_blocks_normal_sync_before_side_effects(self) -> None:
+        self.remove_runtime_line()
+        self.assert_gate_closed(staged=False, code=1)
+
+    def test_missing_runtime_line_blocks_staged_sync_before_side_effects(self) -> None:
+        self.remove_runtime_line()
+        self.assert_gate_closed(staged=True, code=1)
+
+    def test_missing_launcher_blocks_normal_sync_with_exit_127_diagnostic(self) -> None:
+        self.cli("check")
+        (self.root / "scripts/measure-context.sh").unlink()
+        self.assert_gate_closed(staged=False, code=127)
+
+    def test_missing_launcher_blocks_staged_sync_with_exit_127_diagnostic(self) -> None:
+        self.cli("check")
+        (self.root / "scripts/measure-context.sh").unlink()
+        self.assert_gate_closed(staged=True, code=127)
+
+
+class LegacyReferenceSourceTests(LauncherFixture):
+    def test_deployment_accepts_older_source_without_reference_directory(self) -> None:
+        self.cli("check")
+        self.assertFalse((self.root / "rules/reference").exists())
+        environment = {
+            "PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+            "XDG_CONFIG_HOME": str(self.directory / "config"),
+            "XDG_STATE_HOME": str(self.directory / "state"),
+        }
+        result = subprocess.run(
+            ["python3", "-I", str(SOURCE / "scripts/deploy-skills.py"), "deploy", "--from", str(self.root),
+             "--hook-result", '{"reason":"fixture","status":"unavailable"}'],
+            cwd=self.directory, env=environment, capture_output=True, text=True, timeout=30, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertTrue((self.directory / "home/.claude/skills/rule-contract-loads/SKILL.md").is_file())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -68,6 +68,12 @@ for acceptance in check-phase-finalize.py check-finalization-safety.py check-fin
   python3 "$ROOT/scripts/$acceptance" || { echo "ERROR: acceptance check failed: $acceptance" >&2; exit 1; }
 done
 
+bash "$ROOT/scripts/measure-context.sh" check --root "$ROOT" || {
+  context_status=$?
+  echo "ERROR: context tiering check failed (exit $context_status); see the diagnostics above" >&2
+  exit 1
+}
+
 HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
 if [ -n "$STAGE_ROOT" ]; then
   # Recheck the destination after preflight, before deployment can create anything.

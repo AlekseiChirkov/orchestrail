@@ -1674,7 +1674,7 @@ class InstructionContracts(unittest.TestCase):
         expected = {'rules/contract-phases.md': ('rule-bootstrap-finalization', '- finalization: not-started'),
                     'rules/contract-finalization-state.md': ('pending', 'preserved'),
                     'rules/contract-state-files.md': ('Finalization', 'current-location', 'original snapshots'),
-                    'rules/contract-orchestration.md': ('/finalization',),
+                    'rules/contract-orchestration-state.md': ('/finalization',),
                     'rules/contract-run-log.md': ('/finalization',),
                     'harness/claude/always-on.md': ('/finalization',),
                     'harness/codex/always-on.md': ('/finalization',),

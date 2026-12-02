@@ -21,7 +21,9 @@ from typing import Literal
 _NAME_STEM = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PATH_SEGMENTS = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 _NAME_MAP_PATH = re.compile(r"(?:rules|workflows|templates|harness|docs)(?:/[A-Za-z0-9_.-]+)+")
-_SKILL_SOURCE_PREFIXES = {"workflows": "", "rules": "rule-", "principles": "principle-"}
+_SKILL_SOURCE_PREFIXES = {
+    "workflows": "", "rules": "rule-", "principles": "principle-", "rules/reference": "ref-",
+}
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _REVISION = re.compile(r"[0-9a-f]{40}")
 _ACTIVE_PHASE_LINE = re.compile(r"- (discovery|execution|validation): in-progress[ \t]*")
@@ -522,6 +524,8 @@ def _load_skill_sources(source: Path) -> dict[str, bytes]:
     names: set[str] = set()
     for directory, prefix in _SKILL_SOURCE_PREFIXES.items():
         source_dir = source / directory
+        if directory == "rules/reference" and _mode(source_dir, "unsafe-target") is None:
+            continue
         try:
             paths = sorted(source_dir.iterdir())
         except OSError as error:

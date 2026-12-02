@@ -767,7 +767,8 @@ printf 'called\\n' >> "$HOOK_TEST_CAPTURE"
                 self.assertEqual(before, self.snapshot())
 
     def test_hook_documented_dispatch_marker_and_ownership_contract(self) -> None:
-        rule = (SOURCE / 'rules' / 'contract-run-log.md').read_text()
+        rule = '\n'.join((SOURCE / 'rules' / name).read_text() for name in (
+            'contract-hook-evidence.md', 'contract-hook-ownership.md'))
         for token in ('ORCHESTRAIL_DISPATCH_V1', 'ORCHESTRAIL_REPORT_V1', 'last_assistant_message',
                       'agent_transcript_path', 'fallback-attempted', 'delivering', 'status --checkpoint',
                       '1048576', '16777216', 'claude-stop-v1'):
