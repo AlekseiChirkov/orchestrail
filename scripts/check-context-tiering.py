@@ -2890,5 +2890,65 @@ class DeliveredGitLoggingStateContractTests(unittest.TestCase):
         self.assert_rule_budgets(canonical, owner)
 
 
+class DeliveredRuleScopeRecoveryTests(unittest.TestCase):
+    """Keep ownership, temporal approval gates and relocated references explicit."""
+
+    unique_rule_section = DeliveredGitLoggingStateContractTests.unique_rule_section
+
+    def owner_approval(self) -> str:
+        _, body = self.unique_rule_section(
+            "## Safety rails → ### Owner approval protocol", "rules/contract-git-flow.md")
+        return " ".join(body.split())
+
+    def test_state_preamble_matches_declared_loading_and_current_authorities(self) -> None:
+        state = (SOURCE / "rules/contract-state-files.md").read_text(encoding="utf-8")
+        preamble = state.split("\n---\n", 1)[1].split("\n## ", 1)[0]
+        phases = (SOURCE / "rules/contract-phases.md").read_text(encoding="utf-8")
+        modes = [line.removeprefix("load: ") for line in phases.split("\n---\n", 1)[0].splitlines()
+                 if line.startswith("load: ")]
+        self.assertEqual(len(modes), 1)
+        self.assertIn(modes[0], ("always", "on-demand"))
+        expected = "always-on" if modes[0] == "always" else "on-demand"
+        obsolete = "on-demand" if expected == "always-on" else "always-on"
+        defects = []
+        if expected not in preamble or obsolete in preamble:
+            defects.append(f"The phase-status loading label must be {expected}.")
+        for authority in ("contract-task-description", "protocol-autonomous-decision"):
+            if authority not in preamble:
+                defects.append(f"The moved authority must be identified: {authority}.")
+        if "This file owns file responsibilities" in preamble:
+            defects.append("The state protection contract must not claim the moved file-role authority.")
+        self.assertEqual(defects, [])
+
+    def test_owner_approval_explanation_precedes_the_command(self) -> None:
+        approval = self.owner_approval()
+        self.assertIn("the exact command, which rail it crosses, why it is needed, "
+                      "what can be lost, and how to undo it", approval)
+        self.assertRegex(
+            approval,
+            r"(?i)(?:\bbefore\b[^.!?]*\bcommand\b[^.!?]*\bexplain in chat:|"
+            r"\bexplain in chat:[^.!?]*\bbefore\b[^.!?]*\bcommand\b)",
+            "The explanation must be required before issuing the command, not merely somewhere in chat.")
+
+    def test_owner_refusal_requires_both_stopping_and_reporting(self) -> None:
+        approval = self.owner_approval()
+        self.assertIn("A rejection is final for that operation", approval)
+        refusal = approval.split("A rejection is final for that operation", 1)[1].split(
+            "`owner-approval-unavailable`", 1)[0]
+        self.assertIn("do not retry or rephrase the command", refusal)
+        self.assertRegex(
+            refusal, r"(?i)\b(?:stop\b[^.]*\breport|report\b[^.]*\bstop)\b",
+            "A refusal must stop and report before the separate unavailable-approval branch.")
+
+    def test_mode_override_identifies_the_relocated_trust_stop_rule(self) -> None:
+        text = (SOURCE / "rules/contract-phase-control.md").read_text(encoding="utf-8")
+        marker = "**Workflow-declared mode overrides.**"
+        self.assertEqual(text.count(marker), 1)
+        override = text.split(marker, 1)[1].split("\n\n", 1)[0]
+        self.assertIn("for the duration of that workflow only", override)
+        self.assertIn("`contract-execution-control → ## Execution control`", override)
+        self.assertNotIn("Trust-mechanism stop rule below", override)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
