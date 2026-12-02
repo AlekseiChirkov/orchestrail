@@ -536,6 +536,9 @@ class SourceInputs:
         self.file_states: dict[Path, tuple[int, ...]] = {}
         self.directory_states: dict[str, list[tuple[str, bool]]] = {}
         self.scan_findings: list[Finding] = []
+        self.engine_location = Path(__file__).absolute()
+        self.engine_owner = self.engine_location.resolve()
+        self.engine_digest = hashlib.sha256(self.extra(self.engine_location)).hexdigest()
         self.provenance = source_revision(root, inputs=self)
         self.scan()
 
@@ -598,10 +601,18 @@ class SourceInputs:
                     raise LoadError("symlink-escape", None, "Directory link forms a loop.", relative)
                 for name, directory in self.entries(relative):
                     child = f"{relative}/{name}"
-                    if (self.root / child).is_symlink():
-                        # Resolve before asking whether a linked directory exists.
-                        target = self.resolve(child)
-                        directory = target.is_dir()
+                    try:
+                        if (self.root / child).is_symlink():
+                            # An invalid entry must not abort its siblings' inventory.
+                            target = self.resolve(child)
+                            directory = target.is_dir()
+                    except LoadError as error:
+                        if name.endswith(".md"):
+                            candidates.add(child)
+                            self.errors[child] = error
+                        else:
+                            self.scan_findings.append(error.finding(child))
+                        continue
                     if directory:
                         if recursive:
                             collect(child, True, ancestors | {owner})
@@ -712,6 +723,8 @@ class SourceInputs:
 
     def verify_stable(self) -> None:
         """Refuse mixed observations without rereading instruction bytes or retrying."""
+        if self.engine_location.resolve() != self.engine_owner:
+            raise OSError("Executing engine identity changed during measurement.")
         for path, expected in self.file_states.items():
             if self.file_state(path.stat()) != expected:
                 raise OSError("Input changed during measurement: " + str(path))
@@ -1028,6 +1041,9 @@ def source_findings(graph: InstructionGraph) -> list[Finding]:
     sources = graph.sources
     items = [row for rows in graph.issues.values() for row in rows]
     items.extend(sources.scan_findings)
+    items.extend(finding("reference-name-invalid", path, "Reference must have a lowercase stem and no nested directory.")
+                 for path in sources.names if path.startswith("rules/reference/")
+                 and re.fullmatch(rf"rules/reference/{STEM}\.md", path) is None)
     items.extend(graph.cycle_findings)
     for errors in graph.registry_errors.values():
         items.extend(error.finding(RUNTIME_PATH) for error in errors)
@@ -1061,7 +1077,6 @@ def source_findings(graph: InstructionGraph) -> list[Finding]:
         if rule and source.words > 700:
             items.append(finding("rule-size-exceeded", path, f"Rule has {source.words} words; limit is 700."))
         if reference and re.fullmatch(rf"rules/reference/{STEM}\.md", path) is None:
-            items.append(finding("reference-name-invalid", path, "Reference must have a lowercase stem and no nested directory."))
             continue
         commands = graph.commands(path)
         if reference:
@@ -1461,7 +1476,7 @@ def measure_record(graph: InstructionGraph, workflow: str, harnesses: list[str],
                 manifest_revision = document["source"].get("commit")
             if not isinstance(manifest_revision, str):
                 manifest_revision = None
-    engine_digest = hashlib.sha256(graph.sources.extra(Path(__file__))).hexdigest()
+    engine_digest = graph.sources.engine_digest
     graph.sources.verify_stable()
     return {
         "schema_version": 1, "counter_version": 1, "engine_sha256": engine_digest, "workflow_id": workflow,
