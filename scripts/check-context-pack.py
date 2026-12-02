@@ -1962,5 +1962,51 @@ class RoleBoundaryRegressionTests(ContextFixture):
         self.assert_unchanged(before)
 
 
+class RoleRefusalRegressionTests(ContextFixture):
+    def test_unresolved_view_reports_plan_and_current_memory_changes(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args("T-02b"))
+        plan = self.fixture.task / "plan.md"
+        write(plan, b"".join(line for line in plan.read_bytes().splitlines(keepends=True)
+                             if not line.startswith(b"| T-02a |")))
+        write(self.fixture.ai / "memory/state.md", "# Current state\nThe shared blocker changed.\n")
+        before = snapshot(self.fixture.root)
+        fresh = self.invoke("verify", "--packet", packet["path"], "--parts", "stable,contract")
+        self.assertEqual(fresh["verdict"], "fresh")
+        self.assert_reasons(fresh)
+        stale = self.invoke("verify", "--packet", packet["path"], "--parts", "view", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("contract-unresolvable", None),
+                            ("source-changed", "task:plan.md"), ("source-changed", "local:memory/state.md"))
+        self.assert_unchanged(before)
+
+    def test_unresolved_contract_reports_missing_parent_and_current_spec_change(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args("T-02b"))
+        self.fixture.descriptions["T-02"].unlink()
+        specification = self.fixture.ai / "specs/01-demo.md"
+        write(specification, specification.read_bytes() + b"A changed interface constraint.\n")
+        before = snapshot(self.fixture.root)
+        fresh = self.invoke("verify", "--packet", packet["path"], "--parts", "stable,view")
+        self.assertEqual(fresh["verdict"], "fresh")
+        self.assert_reasons(fresh)
+        stale = self.invoke("verify", "--packet", packet["path"], "--parts", "contract", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("contract-unresolvable", None),
+                            ("source-disappeared", "task:T-02-group/description.md"),
+                            ("source-changed", "spec:01-demo.md"))
+        self.assert_unchanged(before)
+
+    def test_body_digest_failure_retains_recognized_role_kind(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        path = Path(packet["path"])
+        write(path, path.read_bytes().replace(b"Canonical sources", b"canonical sources", 1))
+        before = snapshot(self.fixture.root)
+        result = self.invoke("verify", "--packet", str(path), code=1)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assert_reasons(result, ("body-digest-mismatch", None))
+        self.assertEqual(result["kind"], "role-packet")
+        self.assertEqual(result["bytes"], path.stat().st_size)
+        self.assert_unchanged(before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
