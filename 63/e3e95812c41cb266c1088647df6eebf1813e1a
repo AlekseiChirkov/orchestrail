@@ -1,0 +1,27 @@
+docs/analysis/2026-12-02-context-tiering-atomic-execution-implement-after.json
+  s_d60382accbbbca::t_be52678f8f2a8b 1
+docs/analysis/2026-12-02-context-tiering-atomic-execution-implement-before.json
+  s_d60382accbbbca::t_ae74f88530e823 1
+docs/analysis/2026-12-02-context-tiering-atomic-execution-tests-after.json
+  s_d60382accbbbca::t_63779f6731976c 1
+docs/analysis/2026-12-02-context-tiering-atomic-execution-tests-before.json
+  s_d60382accbbbca::t_8990f61f16bdb8 1
+docs/analysis/2026-12-02-context-tiering-measurement.md
+  s_d60382accbbbca::t_5c9735a1b92bf3 6,23-26,39-40,43,127,129-130,134-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63e3e95812c41cb266c1088647df6eebf1813e1a",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
