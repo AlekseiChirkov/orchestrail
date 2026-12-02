@@ -3,8 +3,8 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: in-progress
-- validation: not-started
+- execution: complete
+- validation: complete
 
 ## Task Analysis
 
@@ -90,21 +90,35 @@ T-03 | Define context packet consumption rules | atomic-tests: green | atomic-ex
   commits: 30761a37937c8a8c52bb4a08620cd586ae0ca245, 7daf5ffeb1c971bfa34f51bafc6df83ec752c5a4, a303a03eca6f6a0cc6a2c9c6d236cfb598909221
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/209
 
-T-04 | Wire context packs into workflow dispatch | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Test-only checkpoint recorded after the expected failing result.
-  target_files: scripts/check-context-pack.py
+T-04 | Wire context packs into workflow dispatch | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: workflows/context-pack.md, workflows/spec-run.md, workflows/discovery-design.md, scripts/check-context-pack.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 5adad00fb3100e2468f64bb1800281cad420b4e6c7a3d24023166c1a08decf8c. All 100 earlier tests pass unchanged. Thirteen appended tests fail because the packet requests, handoff records, stable source list and basis capture are absent. Full runner SHA-256 1097957525ff87bbf992ac3f0da73aebc6741188e7ae6e896bcb71b7696c8455.
+  notes: GREEN — 113 maintained tests pass, plus the source guard, direct instruction lint and measurement checks. Byte comparison against the task baseline proves exactly three existing workflow dependency hashes and their sole manifest seal change under tests/. Raw suite SHA-256 55eef5eea46fa9f3ad57964b0c813dcde21eb0736a4c680170678c993cdf62ad.
+  notes: Independent DONE at f4af8e5ee910fa8e55ad0765c0c12921b4cce331. All 113 maintained tests, direct instruction lint, measurement and nested source guard pass. Repository routing 38, model workflow 30, native checkpoints 5 and finalization workflow 83 pass. The exact four hash values under tests/ are the only frozen-source changes. Proposals: none.
   branch: feat/context-packet-dispatch
   base_branch: feat/context-packet-rules
   base_commit: a303a03eca6f6a0cc6a2c9c6d236cfb598909221
-  commits: 34dfd85e8a8688a7c5c6020edbcb9de8ca57a2ce
+  commits: 34dfd85e8a8688a7c5c6020edbcb9de8ca57a2ce, f4af8e5ee910fa8e55ad0765c0c12921b4cce331
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/210
 
-T-05 | Document and verify context packet delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed and ready for execution.
-  target_files: scripts/check-context-pack.py, scripts/README.md, docs/USAGE.md, docs/PIPELINE.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/context/runbook.md, .ai/context/environment.md, .ai/adr/index.md
+T-05 | Document and verify context packet delivery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: scripts/check-context-pack.py, scripts/README.md, docs/USAGE.md, docs/PIPELINE.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/context/runbook.md, .ai/context/environment.md, .ai/adr/index.md, .ai/adr/0034-task-014-reusable-context-packets.md, workflows/context-pack.md, scripts/check-lint-instructions.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:59bb1a06d331873d71cc79e0a64057400207d46a6e20ce2a1082dbcaa5168bf4; context-receipt: implementer packet sha256:59bb1a06d331873d71cc79e0a64057400207d46a6e20ce2a1082dbcaa5168bf4 fresh epoch 1; context-expansion: implementer rules/contract-context.md — interface; context-expansion: implementer spec:014-task-context-and-reuse.md → Contracts & Interfaces — interface; context-expansion: implementer spec:014-task-context-and-reuse.md → Acceptance Criteria — interface; context-expansion: implementer work:scripts/check-context-pack.py — interface; context-expansion: implementer work:scripts/README.md — interface; context-expansion: implementer work:docs/USAGE.md — interface; context-expansion: implementer work:docs/PIPELINE.md — interface; context-expansion: implementer local:principles/domain.md — interface; context-expansion: implementer local:memory/architecture.md — interface; context-expansion: implementer local:context/runbook.md — interface; context-expansion: implementer local:context/environment.md — interface; context-expansion: implementer local:adr/0034-task-014-reusable-context-packets.md — reference
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — c176617a32247e28f4933525345d53e88493d45917cc999d358f60e232848693. All 113 preceding tests pass. Fifteen added documentation tests report 30 expected assertion failures for missing documentation and the draft decision record. Raw runner SHA-256 4d1b37cbef1548ccae47dd82f0606d523043557f3347ed70cee963396c6b1976.; context-packet: implementer successor sha256:dbe9a66cdc297b9f92e6b09b140ff64f4af014db9176a37ab5e751718606e401 — source-changed; context-receipt: implementer packet sha256:dbe9a66cdc297b9f92e6b09b140ff64f4af014db9176a37ab5e751718606e401 fresh epoch 1; context-expansion: implementer spec:014-task-context-and-reuse.md → DM-11 Notes entries — interface; context-expansion: implementer spec:014-task-context-and-reuse.md → C-8 Contract exposed to other specs — interface; context-expansion: implementer work:scripts/check-context-pack.py — interface; context-expansion: implementer work:scripts/README.md — interface; context-expansion: implementer work:docs/USAGE.md — interface; context-expansion: implementer work:docs/PIPELINE.md — interface; context-expansion: implementer local:principles/domain.md — interface; context-expansion: implementer local:memory/architecture.md — interface; context-expansion: implementer local:context/runbook.md — interface; context-expansion: implementer local:context/environment.md — interface; context-expansion: implementer local:adr/0034-task-014-reusable-context-packets.md — reference
+  notes: GREEN — all 128 maintained tests pass, including all 15 delivery checks. The former usage ledger line and historical name table retain their original bytes. The independently verified decision is Accepted. Exact maintained suite stderr SHA-256 6d03cb334750984a47b7f51179d4b47b5ca2259515fed16894725d7e5f00ec3d.; context-packet: validator sha256:a2f9985bfabf34eb23f3a975f00438a31f9a2499dd2fe0084f62faa1228c57bb; context-receipt: validator packet sha256:a2f9985bfabf34eb23f3a975f00438a31f9a2499dd2fe0084f62faa1228c57bb fresh epoch 1; context-expansion: validator work:rules/contract-context.md — interface; context-expansion: validator task:T-05-context-packet-delivery/description.md — interface; context-expansion: validator spec:014-task-context-and-reuse.md → DM-4 Manifest, schema version 1 — interface; context-expansion: validator spec:014-task-context-and-reuse.md → DM-8 Result record — interface; context-expansion: validator spec:014-task-context-and-reuse.md → DM-11 Notes entries — interface; context-expansion: validator spec:014-task-context-and-reuse.md → C-1 Command line — interface; context-expansion: validator spec:014-task-context-and-reuse.md → C-2 Exit codes and error codes — interface; context-expansion: validator spec:014-task-context-and-reuse.md → C-8 Contract exposed to other specs — interface; context-expansion: validator spec:014-task-context-and-reuse.md → C-10 Files created or changed by the implementation — interface; context-expansion: validator spec:014-task-context-and-reuse.md → Acceptance Criteria — interface; context-expansion: validator spec:014-task-context-and-reuse.md → Traceability — reference; context-expansion: validator work:scripts/check-context-pack.py — interface; context-expansion: validator work:scripts/context-pack.py — interface; context-expansion: validator work:scripts/context-pack.sh — interface; context-expansion: validator work:workflows/context-pack.md → ## Sources — reference; context-expansion: validator work:scripts/README.md — interface; context-expansion: validator work:docs/USAGE.md — interface; context-expansion: validator work:docs/PIPELINE.md — interface; context-expansion: validator local:principles/domain.md — interface; context-expansion: validator local:memory/architecture.md — interface; context-expansion: validator local:context/runbook.md — interface; context-expansion: validator local:context/environment.md — interface; context-expansion: validator local:adr/index.md — reference; context-expansion: validator local:adr/0034-task-014-reusable-context-packets.md — reference; context-expansion: validator local:tasks/completed/task-002-git-source-of-truth/state.md — invariant
+  notes: Independent documentation review at 0c0e0a2ea2d649ff7f444f08f6da12e33c44b324 passed all 128 tests and the targeted checks. The validator loaded its fresh packet after the shared updates. Direct lint and measurement pass. Full default validation, isolated deployment checks and Golden Runs execution are the outstanding release gates.
+  notes: The sealed release instruction suite found a historical consumer citation added by the documentation and a missing exact check-only stop line from the original workflow. Its export fixture reported the same missing line. Restore the operative stop and exact disabled-value rule, and express the glossary definition without renaming a historical migration reader. Preserve the existing tests and reverify the final commit. Original failure stderr SHA-256 1904cba589bc17ed2f0ba28aed8590eef7dfbb0be1754a2549326fe47ce3aee8.
+  notes: The original release instruction assertions reveal two failures after restoring the historical line, including a closed-counter rejection of the newly required helper stop. The staged expectation adds one exact optional-helper decision line to the closed set. All old expected lines and equality assertions are unchanged. The focused legacy, export and consumer-list tests pass after both corrections.
+  notes: Independent DONE at b37a2d6f762bb4a24c413e92252de7d3bba33f25, including the compatibility recheck. 128 maintained, 318 offline golden, 877 default, 87 instruction and 69 deployment checks pass. Lint, measurement and exact frozen source proof pass. Two default private hygiene checks are optional skips. Proposals: none.
+  branch: docs/context-packet-delivery
+  base_branch: feat/context-packet-dispatch
+  base_commit: f4af8e5ee910fa8e55ad0765c0c12921b4cce331
+  commits: 861cfd37bf363cf9d52e2dddfea1eaad39c35b3c, 0c0e0a2ea2d649ff7f444f08f6da12e33c44b324, 2a8d75fd9730b443c399af341d7cce828c7ca7a5, b37a2d6f762bb4a24c413e92252de7d3bba33f25
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/211
 
 
 ## Model Selection
@@ -131,7 +145,7 @@ actual execution identity and effort: unobserved
 
 Use the optional standard-library helper. Preserve a byte-identical stable prefix and independently verify each rendered part. Publish the stable pack by atomic replacement and role packets by exclusive content-addressed linking. Keep dispatch, expansion and all state ownership in the existing workflows.
 
-adr: .ai/adr/0034-task-014-reusable-context-packets.md (Provisional)
+adr: .ai/adr/0034-task-014-reusable-context-packets.md (Accepted)
 
 ### Autonomous Decision
 
@@ -178,3 +192,147 @@ The first variant is required by the verbatim, deterministic and fail-open contr
 - 2026-12-03 — The packet rule adds one canonical name to the closed standalone instruction-suite inventories. The historical parser fixture stores the same input and expected path bytes as fixture data so instruction lint does not interpret the old spelling as an active reference.
 - Original: The rule leaf stages only its packet acceptance suite and instruction changes.
 - Amended: It also stages the exact additive expectations in `scripts/check-lint-instructions.py`. Existing assertions, fixture behavior, the default validator and deployment scripts are preserved.
+
+- 2026-12-03 — Release verification found one protected stop line omitted from the stable-pack workflow. Restoring it keeps the historical migration assertion executable. The disable clause also uses the helper's exact enabled values.
+- Original: The delivery leaf completes documentation and release verification.
+- Amended: Its release checkpoint also restores the protected check-only stop in `workflows/context-pack.md` and keeps the glossary prose independent of historical reader inventories.
+
+
+## Execution Report
+
+Every planned leaf has an independent review. Each recovery keeps the preceding
+expected-failure and implementation commits. There is no deferred leaf or pending
+atomic improvement proposal.
+
+| Leaf | Status | Scope evidence |
+| --- | --- | --- |
+| T-01 | reviewed | 36 stable pack checks, including source isolation, artifact reads and searchable-directory access. |
+| T-02 | reviewed | 87 checks through role packets, Git snapshots, immutable storage, selected parts and missing-root outcomes. |
+| T-03 | reviewed | 100 maintained checks, exact rule and notes anchors, bootstraps of 332 and 297 words, 87 instruction tests and 288 tiering tests. |
+| T-04 | reviewed | 113 maintained checks, 38 repository-routing, 30 model workflow, 5 native checkpoint and 83 finalization workflow tests. |
+| T-05 | reviewed | 128 maintained checks, the operating documentation, Accepted decision, observed implementer successor and validator packet receipts. |
+
+Task-level verification runs from the exact sealed delivery checkout. The separate
+Final Verification record carries the command evidence after all gates complete.
+
+## Contract Check
+
+contract-format: exact
+
+### Invariants
+
+| Invariant | Status |
+| --- | --- |
+| Source contents determine freshness. Stable context excludes task state, git and time. A failure cannot publish a partial or corrupt packet. | PASS: Stable pack fixtures show content-only freshness and scope exclusion. Race and concurrent publication cases verify complete files and refusal behavior. |
+| Unrequested parts do not affect a scoped verdict. Canonical evidence and accepted requirements keep precedence. Workers use the fallback when context cannot be proved. | PASS: The part-selective fixtures preserve canonical read scope. Actual dispatch loaded a fresh packet, revalidated a stale predecessor and supplied a fresh successor. The validator loaded a fresh packet after knowledge updates. |
+| The rule deployment and measurement mechanisms remain intact and use existing adapters. | PASS: Instruction checks and the measured graph are clean. The default validator proves dynamic setup and refresh installation for the new rule. The standalone deployment and instruction suites pass. |
+
+### Acceptance Criteria
+
+| Criterion | Status |
+| --- | --- |
+| Verify every fixture and text-contract criterion from the specification independently in the standalone acceptance suite. | PASS: All 128 maintained tests pass. The traceability table maps every requirement group through the specification's 36 criteria. |
+| Verify the unchanged default validator, standalone instruction lint and measurement check, and provisioned offline Golden Runs. | PASS: The default validator passed 877 checks with zero failures and 2 optional skips. Direct lint, measurement and the isolated adapter suite pass at the sealed revision. |
+| Prove byte-preserved frozen checks and deployment scripts, the closed original source-guard inventory, and isolated installation of the new rule. | PASS: The 318 offline Golden Runs pass. Exact comparison preserves expected results, deployment scripts and the validator, and closes the exception-manifest comparison. |
+
+### Off-limits
+
+| Constraint | Status |
+| --- | --- |
+| Preserve test-first ordering, status vocabularies, existing workflow stops, shared writers, Git rails, the offline golden expectations and deployment script bytes. | PASS: Each change retained a separate observed test checkpoint and independent review. Scope, protected state, Git order, checkpoints, deploy script bytes and expected offline results survive. |
+| Keep the default validator and frozen test expressions byte-identical. The only allowed test fixture maintenance is the exact existing dependent hash refresh declared in Assumptions. | PASS: A base-byte comparison permits only three explicit workflow source digests and their seal under tests. The default validator and every frozen assertion are unchanged. |
+
+## Code Review
+
+### Findings
+
+None remaining. Each independent leaf review retained its observed failures and repair
+checkpoints. The final release reviewer verified the exact source bundle and compatibility
+evidence.
+
+### Summary
+
+The helper's isolated readers, immutable store, selected-part verification, workflow
+fallback and documentation satisfy the delivery contract. The closed mutation boundary
+was independently compared against the implementing baseline.
+
+## Issue List
+
+### Approved
+
+(none)
+
+### Deferred
+
+(none)
+
+## Fix-Tasks
+
+fixes-created: complete
+fixes-count: 0
+Created: none
+
+## Deferred
+
+(none)
+
+## Specification Traceability
+
+| Criterion | Verification |
+| --- | --- |
+| AC-01 | The stable fixture renders each source verbatim, ignores progress and project-state changes, and detects a same-size edit with its timestamp restored. |
+| AC-02 | The composite fixture checks exact Task Contract section order, scoped progress blocks and dependency plan rows. |
+| AC-03 | Verbatim rule clauses and current, changed, unrecorded and malformed design-basis outcomes have explicit tests. |
+| AC-04 | Stable bytes remain identical across packs, leaves and progress changes. The workflow reports stable-first ordering. |
+| AC-05 | Legacy detection takes precedence and a tree snapshot verifies each operation's write boundary. |
+| AC-06 | Every fixture invocation checks the exact canonical result schema. The file fixtures check part sizes and digests. |
+| AC-07 | The suite checks malformed and unsupported manifests, body integrity and the role packet filename digest. |
+| AC-08 | The shared read seam injects a change between reads and verifies that neither publisher leaves an altered artifact. |
+| AC-09 | Fresh stable builds preserve bytes, mode and timestamp. An explicit refresh produces the same bytes. |
+| AC-10 | Concurrent identical publishes leave one complete packet. A corrupt existing target remains intact. |
+| AC-11 | The validator fixture checks the reviewed revision, ordered changes and rename-as-delete/add behavior. |
+| AC-12 | The scoped verifier separates contract, view, missing dependency and mutable progress results. |
+| AC-13 | Disabled commands preserve the fixture tree. Empty and enabled values retain normal operation. |
+| AC-14 | Both missing and old Python produce the specified diagnostic and no result JSON. |
+| AC-15 | Text tests cover canonical stable sources, exact commands, unavailable/disabled stops and direct mutable reads. |
+| AC-16 | Dispatch tests verify path-only input, notes, optional role packets, continuation, successor reasons and fallback. |
+| AC-17 | Verbatim rule text, metadata, budgets, role table, fixed reads and shared ownership pass. |
+| AC-18 | Basis fixtures check exact sorted source labels, post-ADR capture and the multi-repository guard. |
+| AC-19 | Separate roots produce identical stable blocks. Identical calls reuse the same packet and change only action. |
+| AC-20 | The suite checks standard-library imports, exact Git argument and environment forms, and the isolated network namespace case. |
+| AC-21 | The unchanged default validator, direct instruction lint and measurement pass. Exact test bytes are preserved apart from the three existing dependency digests and their manifest seal. |
+| AC-22 | The provisioned offline Golden Runs pass all 318 tests and retain byte-identical expected results. |
+| AC-23 | Fifteen documentation checks cover all required glossary and command entries, operator guidance, consumer contracts and the indexed Accepted decision. |
+| AC-24 | A linked worktree uses the explicitly shared knowledge root and its umbrella, with a common packet store. |
+| AC-25 | Source containment, non-UTF-8 and unreadable source cases assert the required errors. |
+| AC-26 | Missing sources and sections retain exact markers. A foreign target is preserved. |
+| AC-27 | The suite covers unresolved plan and parent entries, target grammars and every excluded-source label. |
+| AC-28 | Reversing the exact insertion recovers both original bootstrap bodies. Reversing the authorized validation description compaction also recovers its original full bytes. |
+| AC-29 | The layered fixture checks exact roots, absolute source paths, presence, sorted hashes, body digest and state entries per part. |
+| AC-30 | Appending the dispatch note leaves the required stable and contract verification fresh. |
+| AC-31 | Description-relative work directories and restricted specification roots have exact fixture outcomes. |
+| AC-32 | The Successor and Design basis rule lines match exactly. |
+| AC-33 | All seven notes patterns and append semantics match, including free-text separation. |
+| AC-34 | The only size-exception row remains the execution bootstrap, with its exact delivered count and original reason. |
+| AC-35 | The workflow and fixture exercise leaf-specific work without a knowledge override and preserve direct fallback. |
+| AC-36 | The default validator confirms the new rule appears in both setup and refresh through the existing deployment adapters. Deployment scripts match the original baseline. |
+
+## Spec Sync
+
+sync: complete
+synced_at: 2026-12-03T05:32:39+06:00
+deltas: 2 (implemented-differently: 2, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/014-task-context-and-reuse.md
+
+A raw source guard required rebinding three existing workflow dependency digests
+and their seal. The frozen validator, test assertions, expected results and deploy
+scripts retain their original bytes. The prerequisite validation bootstrap was
+already 296 words. A shorter front-matter description preserves every other original
+byte when the exact packet clause is reversed and the delivered count is 297.
+
+The original requirements and acceptance identifiers are preserved. The spec
+records the verified behavior and the implementing task's supporting evidence.
+
+## Final Verification
+
+verification-record: {"commands":[{"argv":["/usr/bin/python3","-I","/tmp/orchestrail-packets-delivery/verify_release_evidence.py","/tmp/orchestrail-packets-delivery/release-final.r0rrw3/source","b37a2d6f762bb4a24c413e92252de7d3bba33f25","/tmp/orchestrail-packets-delivery/release-final.r0rrw3","--instructions-label","instructions-serial"],"exit_code":0,"stderr":"","stdout":"Exact clean checkout: b37a2d6f762bb4a24c413e92252de7d3bba33f25.\nMaintained packet checks: 128 passed or explicitly skipped by platform.\nDefault validator: 877 passed, 0 failed, 2 skipped; both context rule deployment checks passed.\nOffline Golden Runs: all 318 passed with the original expectations.\nStandalone instruction and isolated deployment suites passed 87 and 69 tests.\nInstruction measure and lint passed; bootstrap counts are 332 and 297.\nThe validator and deployment scripts match base; test metadata differs only in the four approved hash values.\n"},{"argv":["bash","scripts/measure-context.sh","check","--root","."],"exit_code":0,"stderr":"root: /tmp/orchestrail-packets-delivery/release-final.r0rrw3/source\n","stdout":"Instruction check: passed\n"},{"argv":["/usr/bin/python3","-I","scripts/lint-instructions.py"],"exit_code":0,"stderr":"","stdout":"info reserved-names-absent claude\ninfo reserved-names-absent codex\n"},{"argv":["/usr/bin/python3","-I","/tmp/orchestrail-packets-delivery/verify_frozen.py",".","0853ab03e6d4c59433390d710af3869adf5cc991"],"exit_code":0,"stderr":"","stdout":"Exactly three reviewed dependency pins and their manifest seal follow the exact workflow bytes.\nFrozen validator, all test expressions, deploy scripts and golden expectations retain their original bytes.\nManifest digest 15b78a49399ebb5491d8fd20d8b41a197eb3f5b7f18f6a0d90721aaf7c33bf5d\n"}],"coverage":"All packet and documentation tests, default contract validation, offline Golden Runs, instruction checks, isolated adapter coverage and byte-preserved test behavior.","observed_at":"2026-12-03T05:31:06+06:00","provenance":"Independent release reviewer verified the exact clean candidate, retained command receipts and original protected sources.","source_tips":{".":"b37a2d6f762bb4a24c413e92252de7d3bba33f25"}}

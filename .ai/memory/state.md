@@ -6,8 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-task-014-task-context-and-reuse | phase: execution | status: in-progress | note: the stable packet checkpoint passed, 5 subtasks planned
-
 Specification references were reviewed against the three-digit mapping; corrections and
 the outstanding parallel-program reconciliation are recorded in [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 
@@ -29,6 +27,7 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Reusable project context](../tasks/todo/task-014-task-context-and-reuse/state.md) | completed | note: verified stable packs, role packets and direct-source fallback. Five reviewed pull requests are ready for owner integration after the readiness check.
 - [Instruction tiering](../tasks/completed/task-013-context-tiering/state.md) | completed | note: integrated in main at `fc7ce91ebda3b3e2233f47b757193feb3e1b0134` on 2026-12-03 through PRs #199–#206. Fresh post-merge verification passed 874 default checks with two optional hygiene skips and verified the isolated installations for both providers. The validated offline suite passed 318 tests. Both measured workflows meet the half-baseline target in both harnesses.
 - [Golden-run regression tests and strategy evaluation](../tasks/completed/task-012-golden-run-tests/state.md) | completed | note: implementation and independent validation complete in the 28-PR review stack. Exact offline, runner, reporting, calculator and operator evidence is recorded. Integrated in main at `09b8e5ea1856395facdb06e5d083dec02eda99a2` on 2026-12-01 through PRs #171–#198. Fresh post-merge verification on 2026-12-02 passed 318 offline tests and 739 contract checks with two optional hygiene skips. The superseded planning PR #167 was closed unmerged. Task and specification archived; paid live runs remain an owner decision.
 - [Finalization readiness](../context/finalization-readiness-delivery.md) | completed | note: canonical Validation evidence, exact roadmap inventory, ordered Git history and live PR head checks before review; merged-delivery cleanup and archival verified in disposable repositories.

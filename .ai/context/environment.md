@@ -54,6 +54,7 @@ repositories and creates declared skill links.
 |---|---|---|---|
 | `ORCHESTRAIL_HOME` | `scripts/sync.sh`, `scripts/setup-*.sh` | the repository root (parent of `scripts/`) | Empty values use the default; `scripts/sync.sh --from <dir>` and `--from=<dir>` override it; relative paths resolve from the caller directory |
 | `ORCHESTRAIL_LOG_ROOT` | `scripts/log-step.sh`, `/retro` | `<repo>/logs` | store is gitignored |
+| `ORCHESTRAIL_CONTEXT_PACKETS` | `scripts/context-pack.sh`, packet-aware workflows | Enabled when unset and available | Set `off` to disable the helper (exit 4) and use the full workflow bootstrap. Packet retention is manual. |
 | `ORCHESTRAIL_HOME` helper resolution | `rules/contract-run-log.md`, orchestrator workflows, artifact checks | unset: skip optional logging | Configure one shared checkout; required artifact checks need a configured source |
 | `$HOME/.claude`, `$HOME/.codex` | `scripts/sync.sh`, `scripts/setup-new-project.sh` | — | declared harness locations |
 | `.ai/context/runbook.md → ## Commands` (per consumer project) | `atomic-execution-implement`, `atomic-execution-tests`, `bugfix` | — | `test:` required for TDD |
@@ -76,6 +77,9 @@ the selected path and never creates the store; an empty log override uses `<root
   the owner authorized merging the validated finalization stack and its pinned
   multi-repository dependency into main, followed by ordinary origin/main publication.
   This does not authorize live consumer installation or unrelated work integration.
+- The optional context helper requires Bash and Python 3.11+ with the standard library.
+  Role packets also require Git. Their store is `<git-common-dir>/orchestrail-context/packets/`,
+  shared by worktrees. Missing dependencies preserve the workflow bootstrap fallback.
 - Isolated verification uses `PATH=/usr/bin:/bin` and `/usr/bin/python3` on this host.
   Do not select an uninstalled mise version to run checks.
 

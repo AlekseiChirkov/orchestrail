@@ -21,8 +21,10 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 21 rules, 4 principles, 13 shell and 53 Python files
-under `scripts/`, with automated consistency and smoke checks.
+Current inventory: 42 workflows, 67 rules, 4 principles, 14 shell and 70 Python files
+(shell and Python counts are top-level files under `scripts/`). The rule count covers
+top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
+audit runner gives 15 shell scripts. Automated consistency and smoke checks cover the layers.
 
 ## Components
 
@@ -35,6 +37,7 @@ summarizes essential policies. Rule and workflow stems are disjoint. Key files:
 |---|---|
 | `contract-phases.md` | Canonical Status Formats and phase vocabulary. Scoped contracts hold phase controls, execution modes and flow tiers. |
 | `contract-state-files.md` | Protected Sections Contract and the index of scoped state, task description, specification phase and memory contracts. |
+| `contract-context.md` | Optional packet consumption, receipts, self-service expansion, context epochs, design-basis handling and trust. Installed as `rule-contract-context` by the existing deployment engine. |
 | `protocol-autonomous-decision.md` and `protocol-subtask-classifier.md` | decision scoring, subtask classification, tripwire and decomposition rules |
 | `contract-tdd.md` | Test-first core and links to the test-level gate, frozen RED set, GREEN lifecycle and characterization contracts. |
 | `contract-git-flow.md` | Git safety rails and their enforcement values. Scoped Git contracts own preflight, stacked branches, commit requirements, publication and finalization. |
@@ -115,6 +118,9 @@ their current bytes differ from the recorded digest.
 | `scripts/run-log-timing.sh`, `scripts/run-log-timing.py` | Explicit-file offline Bash launcher and typed Python 3.11+ standard-library engine; private unchanged snapshots and complete canonical producer lint gate exact integer interval/graph analysis, decimal-string totals and exact ratios; jq is required for eligibility, unavailable inputs/dependencies never become measured zeros |
 | `scripts/repo-set.py` | Read-only repository-set facts for a multi-repository `/spec-run`: `mode`, per-repository `preflight`, plan `route` (shared order, one stack per repository, cross-repository dependencies, next leaf) and checkpoint `reconcile`; one JSON result per call; git with `GIT_OPTIONAL_LOCKS=0`, `gh auth status` only with `--allow-pr`; exit 0/1/2; acceptance suite `scripts/check-repo-set.py` (standalone, outside the validator inventory) |
 | `scripts/state-tool.py` | Optional standard-library reader and editor of one task's `## Subtask Progress` section: structural parser, per-task advisory lock, expected revision, idempotent operation receipts, atomic replace, one JSON result per call; not wired into any workflow |
+| `scripts/context-pack.sh` | Optional Bash launcher for the adjacent Python 3.11+ standard-library context engine. Resolves its own source directory and supports the disable switch. |
+| `scripts/context-pack.py` | Verbatim rendering, SHA-256 content-hash verification by part, strict source containment, atomic stable-pack replacement and immutable role-packet publication. Exposes `check`, `build`, `packet`, `verify` and `basis`. |
+| `scripts/check-context-pack.py` | Standalone offline acceptance for stable packs, role packets, instruction contracts and delivery documentation. Uses isolated fixtures. |
 
 `harness/claude/hooks.json` contains the portable native hook fragment: the git-rails `PreToolUse` group for `Bash` (`onFailure: block`) and the Stop/SubagentStop logging groups (`onFailure: continue`). `harness/claude/permissions.json` is the deny-only permission fragment `{"permissions":{"deny":[…]}}`: five exact rules for blanket staging and commit-all, defence in depth beside the hook, each with a positive and a negative fixture under the recorded match semantics. Claude and Codex capability declarations under `harness/` distinguish mechanism support, current installation status and demonstrated checkpoint coverage. Sync rebuilds the existing global instruction bodies and appends each capability block and installation result once; installation unavailability does not interrupt the other deployment targets or consumer refresh. The Claude capability record also carries a verified `git-rails` section (PreToolUse/Bash exit and JSON protocol, the anchored `git-rails ask-capable modes:` allowlist, permission-rule match semantics, the blocking failure option, limitations and residual risks X1–X10); the Codex record declares `git-rails: none (textual rules only)`. Contract checks in `scripts/validate-contracts.sh` pin each field.
 
@@ -261,18 +267,26 @@ scripts/log-step.sh ──▶ logs/runs/*.jsonl ──▶ read-only lint ──�
   (`scripts/log-step.sh` digests, `/retro`), `bash`, a web search capability (explicit model-catalog refresh only).
 - Script source defaults resolve to the repository root, the parent of `scripts/`. `ORCHESTRAIL_HOME` overrides source selection; `scripts/sync.sh --from` takes precedence. Setup helpers normalize and propagate the selected root to children. `ORCHESTRAIL_LOG_ROOT` overrides the repository-root `logs/` directory. Documentation paths are placeholders.
 
-## Workflow maintenance baseline — 2026-10-28
+## Workflow context and reuse
 
-Workflow entry points now expose explicit Guards and invocation forms. Parent/child
-context reuse requires available, current sources for the same resolved project; fresh
-workers and standalone children bootstrap independently. Context packs still verify
-metadata, not content hashes. Canonical phase rules own loading, and canonical protocol
-rules own the classifier, promotion stops and permitted specification writes.
+Workflow entry points expose explicit Guards and invocation forms. Context reuse uses
+content-hash verification of verbatim sources, with independently verified `stable`,
+`contract` and `view` parts. Mutable project state from `memory/state.md` belongs in
+the Execution View captured at dispatch. The stable block remains
+identical across packets built from the same stable sources.
 
-Finalization records completion after evidence, qualifying ADRs and authorized spec
-reconciliation. Source cleanup does not implement the planned naming/harness migration,
-packet tooling or parallel composite execution. The optional catalog
-helpers below are a separate additive feature.
+Only `/context-pack` builds the stable pack. The Orchestrator publishes role packets
+under `<git-common-dir>/orchestrail-context/packets/`, passes paths to workers and checks
+stable and contract freshness again before continuation. A stale contract yields a
+successor or direct-source fallback without adding a workflow stop. Workers verify
+before loading, record receipts by context epoch, read target files directly and expand
+from canonical sources when needed. Shared-file ownership remains unchanged.
+
+`ORCHESTRAIL_CONTEXT_PACKETS=off` disables the helper and retains the full bootstrap.
+Missing helpers or unusable packets also retain direct loading. Canonical phase rules
+own loading, and protocol rules own the classifier, promotion stops and permitted
+specification writes. The packet helper reports content digests and byte counts.
+[Context packet decision](../adr/0034-task-014-reusable-context-packets.md)
 
 ## Enforced git rails
 

@@ -423,3 +423,13 @@ passed all 874 required default checks, all three synchronization preflight
 suites and both isolated provider installations. The verified recovery pack
 retains the original tips for all eight local and eight remote branches, each
 of which was removed after integration.
+
+## 2026-12-03 — Verified reusable context and role packets
+
+The optional helper verifies content hashes across stable context and role packet
+parts. The workflow produces immutable packets, checks continuation freshness and
+records source expansion and fallback. Actual worker receipts include a verified
+initial packet, successor and validator packet. All 128 maintained tests, 318
+offline Golden Runs, 877 default checks, 87 instruction tests and 69 deployment
+tests passed on the sealed delivery revision. Two optional private hygiene checks
+were skipped.

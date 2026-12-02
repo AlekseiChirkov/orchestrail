@@ -1826,8 +1826,12 @@ class RuleSourceMigration(unittest.TestCase):
                 + '      condition: "leaf.atomic-tests == n-a"\n'
                 + '      condition: "leaf.atomic-tests == green"\n'
             )
+            context_pack_failure = (
+                '   Report `verdict: unknown — <reason>` and **stop** without writing.\n'
+            )
             self.assertEqual(actual_lines - expected_lines,
-                             protected_lines([preflight, load_contract, legacy_summary, tier_conditions]),
+                             protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
+                                              context_pack_failure]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:

@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: task-014-task-context-and-reuse
+completed_at: 2026-12-03
+---
+
 # 014. Reusable project context and fresh task packets
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
@@ -715,8 +721,10 @@ SYSTEM" is the helper unless a requirement names a workflow or rule.
 
 - **REQ-47.** THE delivered change SHALL pass the unchanged `scripts/validate-contracts.sh`,
   spec 013's `measure-context.sh check` and spec 011's instruction lint
-  (`python3 -I scripts/lint-instructions.py`), with no change to
-  `scripts/validate-contracts.sh` or to any file under `tests/`.
+  (`python3 -I scripts/lint-instructions.py`). The validator and all test expressions
+  remain unchanged. Under `tests/`, the only permitted byte changes are the three
+  existing `workflows/spec-run.md` dependency digests and their manifest seal (see the
+  delivery reconciliation below).
 - **REQ-48.** THE delivered change SHALL pass spec 012's offline suite
   (`python3 -I tests/golden-runs.py`) with no change to its expected results.
 - **REQ-49.** THE delivered change SHALL update `.ai/principles/domain.md`,
@@ -1016,7 +1024,10 @@ design-basis: v1 <label>=<value>; <label>=<value>; …
 `<value>` is 64 lowercase hex characters (the whole file's SHA-256) or `absent`; the labels
 are, for each present layer, the file labels of `principles/architecture.md`,
 `principles/coding.md`, `principles/domain.md` and `adr/index.md`, plus `spec:<file name>`;
-sorted bytewise, each once, separated by `; `. `memory/architecture.md` and the runbook are
+sorted bytewise, each once, separated by `; `. When the state has no `spec_path:` line, reserve
+`spec=absent` in the basis line without inventing a manifest source. A named absent
+specification keeps its normal basename label and an absent source record.
+`memory/architecture.md` and the runbook are
 not basis sources, because finalize deltas change the former after almost every leaf
 (Context fact 5) and the latter holds commands, not design constraints (A-25). A renamed
 specification shows as `changed:` with both labels. `basis` prints this line for the
@@ -1243,7 +1254,9 @@ bootstrap rule contains none of the words `load`, `loads`, `loaded`, `loading`, 
    the exact text `perform the full bootstrap;` (`rules/bootstrap-atomic-execution.md:13`,
    `rules/bootstrap-atomic-validation.md:13`, one occurrence each) with
    ``perform the full bootstrap unless `contract-context → ## Packet consumption` applies;``.
-   Nothing else in either rule changes, front matter included, and the replacement keeps
+   The execution rule changes only at that clause. The validation rule also shortens
+   its existing front-matter description to keep the 300-word limit. Both rules
+   retain all load declarations and other bytes. The replacement keeps
    the existing line breaks so that the line holding it contains no load or read word
    (C-6). The insertion adds seven words: at `09b8e5e` the execution rule goes from 325 to
    332 words and the validation rule from 289 to 296; the execution rule's size-record row is
@@ -1528,8 +1541,10 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
   exits 0 (otherwise this case is reported skipped).
 - **AC-21** (REQ-47) — Given the delivered tree, when `bash scripts/validate-contracts.sh`,
   `bash scripts/measure-context.sh check --root .` and `python3 -I scripts/lint-instructions.py`
-  run, then each exits 0; and `git diff --exit-code <base> -- scripts/validate-contracts.sh tests/`
-  exits 0, where `<base>` is the commit the implementing task started from.
+  run, then each exits 0. A byte comparison against the implementing task's base proves
+  the validator is unchanged and the only differences under `tests/` are the three
+  exact dependency digests and their seal. Each digest binds the changed workflow,
+  and the seal binds the exception manifest.
 - **AC-22** (REQ-48) — Given the delivered tree and a Python with `pytest` provisioned as
   `docs/GOLDEN-RUNS.md` "Offline suite and pytest provisioning" describes, when
   `python3 -I tests/golden-runs.py` runs, then it exits 0 and
@@ -1577,8 +1592,10 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
   ``perform the full bootstrap unless `contract-context → ## Packet consumption` applies;``
   exactly once and no longer contains `perform the full bootstrap;`, and still contains its
   Step 0 `working_dir:` resolution and its load table rows for `principles/coding.md` and
-  `context/runbook.md`; replacing that text back with `perform the full bootstrap;` yields
-  the rule's bytes at `<base>`; and no line of either rule's `## Context Bootstrap` that
+  `context/runbook.md`. Replacing the clause with `perform the full bootstrap;` restores
+  the execution rule's base bytes and the validation rule's base bootstrap. Replacing
+  only the validation front-matter description as well restores its complete base
+  bytes. No line of either rule's `## Context Bootstrap` that
   contains `contract-context` matches `(?i)\b(load|loads|loaded|loading|read|reads|reading)\b`.
 - **AC-29** (REQ-02, REQ-27) — Given F2 with local `principles/domain.md` absent and a runbook
   without `## Commands`, when `build` runs and the manifest is parsed, then its key set
@@ -1899,5 +1916,33 @@ Result of 2026-12-02 (replaces the 2026-11-14 result).
 | 14 | Devil's Advocate review passed | PASS — Review: 2 rounds, score 99/100, critic: sub-agent, open: F-16 (minor, fixed after scoring) |
 
 Verdict: **READY FOR DEVELOPMENT.** Automated readiness is not sign-off; review before
-implementation. Spec 013 is an undelivered prerequisite; Discovery re-verifies the
-citations its delivery moves (`## Notes → Prerequisites and guard`).
+implementation. This is the authoring verdict. Discovery confirmed the prerequisite
+delivery and recorded the moved citation owners at the implementing task's base.
+The implementation and its verification are recorded in the task linked by the
+completion metadata.
+
+## Change Log
+
+### 2026-12-03 — Delivery reconciliation
+
+Verified delivery at commit `b37a2d6f762bb4a24c413e92252de7d3bba33f25`. The owner requested autonomous resolution
+of implementation blockers. The implementing task records both prerequisite conflicts,
+the chosen narrow treatments and supporting review and test evidence.
+
+- REQ-47 and AC-21 — The original all-files constraint under `tests/` conflicts with
+  the existing read guard. Three existing classifications bind the raw bytes of
+  `workflows/spec-run.md`, which the dispatch contract requires changing. The delivery
+  refreshes those three SHA-256 values and the exception manifest's sole seal. The
+  validator, every test expression and the Golden Runs expectations retain their base
+  bytes. The isolated failure before refreshing the digests and the exact final
+  comparison establish the reason and scope.
+- C-7.3 and AC-28 — The delivered prerequisite had already brought the validation
+  bootstrap to 296 words. The exact seven-word insertion would exceed the fixed
+  300-word limit. The validation front-matter description is the only additional
+  edit. The delivered counts are 332 words for execution and 297 for validation.
+  Exact reversal checks recover the complete original files and the sole audit
+  exception retains its original reason.
+- DM-9 clarifies the unnamed absent specification sentinel as `spec=absent`. The
+  result still carries the standard absence value and omits a fictitious source.
+- The standalone instruction test inventories add the deployed rule. The existing
+  historical parser fixture retains identical input and expected bytes.
