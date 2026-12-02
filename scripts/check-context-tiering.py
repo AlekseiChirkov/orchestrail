@@ -155,6 +155,23 @@ class LoadDeclarationTests(DeclarationFixture):
                     self.write("workflows/demo.md", workflow(loads))
                     self.assert_findings(validator(self.root, "workflows/demo.md"), [], "workflows/demo.md")
 
+    def test_condition_registry_rejects_external_vocabulary_symlink(self) -> None:
+        engine = runpy.run_path(str(ENGINE))
+        registry = engine["condition_registry"](self.root)
+        self.assertEqual(registry["leaf.atomic-tests"],
+                         {"not-started", "red", "pinned", "green", "n-a", "failed", "absent"})
+        vocabulary = self.root / "rules/contract-phases.md"
+        with tempfile.TemporaryDirectory() as directory:
+            outside = Path(directory) / "contract-phases.md"
+            outside.write_bytes(vocabulary.read_bytes())
+            vocabulary.unlink()
+            vocabulary.symlink_to(outside)
+
+            with self.assertRaises(engine["LoadError"]) as rejected:
+                engine["condition_registry"](self.root)
+
+            self.assertEqual(rejected.exception.code, "symlink-escape")
+
 
 DECLARATION_DEFECTS = {
     "no_front_matter": (CITATION + "\n", "loads-missing"),

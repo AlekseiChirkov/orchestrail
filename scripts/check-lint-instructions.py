@@ -187,6 +187,66 @@ class InstructionMetadataTests(unittest.TestCase):
         metadata = [line for line in result.stdout.splitlines() if line.startswith("metadata-")]
         self.assertEqual(len(metadata), 1, result.stdout)
 
+    def test_loads_extension_owns_compact_invalid_header_and_body(self) -> None:
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\nloads:[]\n"
+            "  schema_version: 1\n  mandatory: []\nload: on-demand\n---\n"
+        ))
+
+        result = self.run_checker()
+
+        metadata = [line.split(" ", 1)[0] for line in result.stdout.splitlines()
+                    if line.startswith("metadata-")]
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(metadata, ["metadata-invalid-value"], result.stdout)
+
+    def test_loads_extension_owns_tabbed_invalid_header_and_body(self) -> None:
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\nloads:\t[]\n"
+            "  schema_version: 1\n  mandatory: []\nload: on-demand\n---\n"
+        ))
+
+        result = self.run_checker()
+
+        metadata = [line.split(" ", 1)[0] for line in result.stdout.splitlines()
+                    if line.startswith("metadata-")]
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(metadata, ["metadata-invalid-value"], result.stdout)
+
+    def test_loads_extension_reports_duplicate_blocks_once(self) -> None:
+        block = "loads:\n  schema_version: 1\n  mandatory: []\n"
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\n" + block + "load: on-demand\n" + block + "---\n"
+        ))
+
+        result = self.run_checker()
+
+        metadata = [line.split(" ", 1)[0] for line in result.stdout.splitlines()
+                    if line.startswith("metadata-")]
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(metadata, ["metadata-invalid-value"], result.stdout)
+
+    def test_loads_extension_does_not_generate_bytecode_in_source_package(self) -> None:
+        self.write_phase_contract_fixture()
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\nload: on-demand\n"
+            "loads:\n  schema_version: 1\n  mandatory: []\n---\n"
+        ))
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        for name in ("lint-instructions.py", "measure-context.py"):
+            shutil.copyfile(SOURCE / "scripts" / name, scripts / name)
+        before = {path.relative_to(self.workspace) for path in self.workspace.rglob("*")}
+
+        result = subprocess.run(
+            [sys.executable, "-I", str(scripts / "lint-instructions.py"), "--root", str(self.root)],
+            cwd=self.workspace, env=self.environment, capture_output=True, text=True, check=False, timeout=15,
+        )
+
+        self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+        after = {path.relative_to(self.workspace) for path in self.workspace.rglob("*")}
+        self.assertEqual(after - before, set(), "Instruction lint must not create files or cache directories.")
+
     def test_reference_namespace_resolves_file_then_reports_missing_file(self) -> None:
         self.write("rules/reference/alpha.md", "---\ndescription: Explain policy\n---\n## Why\nRationale.\n")
         self.write("workflows/demo.md", workflow("1") + "Consult `ref-alpha`.\n")
