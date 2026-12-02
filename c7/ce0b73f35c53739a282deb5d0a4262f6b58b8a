@@ -1,0 +1,23 @@
+rules/contract-loads.md
+  s_d60382accbbbca::t_36ab74e36f25a5 1-56
+scripts/lint-instructions.py
+  s_d60382accbbbca::t_8b004f5741fe95 8-9,15-16,121-133,462,464-471,520-526,538,753,755,766-777
+scripts/measure-context.py
+  s_d60382accbbbca::t_95ec3833305161 1-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7ce0b73f35c53739a282deb5d0a4262f6b58b8a",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
