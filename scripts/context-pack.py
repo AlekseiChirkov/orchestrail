@@ -1030,13 +1030,17 @@ def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str],
 def complete_current_sources(context: TaskContext, part: str) -> None:
     """Read the requested topology after refusal, independently of recorded source paths."""
     sources = context.sources
-    task = Path(context.roots["task"].path)
-    state = sources.read("task:state.md", task / "state.md", part)
+    task_root = context.roots["task"]
+    task = Path(task_root.path)
+    state = sources.read("task:state.md", task / "state.md", part) if task_root.present else None
     if part == "view":
-        sources.read("task:plan.md", task / "plan.md", part)
+        if task_root.present:
+            sources.read("task:plan.md", task / "plan.md", part)
         for root in sources.roots:
             if root.name in {"local", "umbrella"} and root.present:
                 sources.read(f"{root.name}:memory/state.md", Path(root.path) / "memory/state.md", part)
+        return
+    if state is None:
         return
     try:
         context.leaf_description()
@@ -1061,6 +1065,10 @@ def complete_current_sources(context: TaskContext, part: str) -> None:
 
 def unresolved_presence(context: TaskContext, manifest: dict, part: str) -> list[tuple[str, str | None]]:
     """Check disappeared known identities without opening an old recorded file."""
+    if not context.roots["task"].present:
+        # Validation already binds each task label to the now-absent owning root.
+        return [("source-disappeared", record["label"]) for record in manifest["sources"]
+                if record["part"] == part and record["present"] and record["label"].startswith("task:")]
     task = Path(context.roots["task"].path)
     known = {"task:state.md": task / "state.md"}
     if part == "view":
