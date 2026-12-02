@@ -843,5 +843,156 @@ class StablePackTests(ContextFixture):
         self.assert_unchanged(before)
 
 
+class StableBoundaryRegressionTests(ContextFixture):
+    def test_containment_race_never_opens_a_retargeted_outside_source(self) -> None:
+        domain = self.fixture.ai / "principles/domain.md"
+        safe = domain.with_name("domain-safe.md")
+        domain.rename(safe)
+        domain.symlink_to(safe)
+        outside = write(self.fixture.root / "outside-domain.md", b"# Outside\nPrivate fixture bytes.\n")
+        self.stable("build")
+        before = self.fixture.pack.read_bytes()
+        probe = r'''
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+engine_path, work, source_path, outside_path = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("context_boundary_probe", engine_path)
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+source = Path(source_path)
+outside = Path(outside_path)
+original_realpath = os.path.realpath
+state = {"retargeted": False, "outside_opens": []}
+
+def raced_realpath(path: str, *args: object, **kwargs: object) -> str:
+    resolved = original_realpath(path, *args, **kwargs)
+    if os.fspath(path) == source_path and not state["retargeted"]:
+        source.unlink()
+        source.symlink_to(outside)
+        state["retargeted"] = True
+    return resolved
+
+def audit(event: str, args: tuple) -> None:
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        candidate = os.fsdecode(args[0])
+        if original_realpath(candidate) == outside_path:
+            state["outside_opens"].append(candidate)
+
+os.path.realpath = raced_realpath
+sys.addaudithook(audit)
+output, diagnostics = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
+    code = module.main(["build", "--work", work, "--refresh"])
+print(json.dumps({"exit": code, "stdout": output.getvalue(), "stderr": diagnostics.getvalue(), **state}))
+'''
+        result = subprocess.run(
+            ["/usr/bin/python3", "-I", "-c", probe, str(ENGINE), str(self.fixture.work),
+             str(domain), str(outside)], cwd=self.fixture.work, env=self.fixture.env,
+            capture_output=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        observed = json.loads(result.stdout)
+        self.assertTrue(observed["retargeted"], "The source race was not injected")
+        self.assertEqual(observed["outside_opens"], [], "The helper opened a source after it escaped its verified root")
+        self.assertIn(observed["exit"], (1, 3), observed)
+        record = self.assert_result(observed["stdout"].encode(), observed["stderr"].encode(),
+                                    "build", observed["exit"])
+        self.assertIn(record["error"], {"source-outside-roots", "source-unreadable",
+                                        "sources-changed-during-build", "io-error"})
+        self.assertEqual(self.fixture.pack.read_bytes(), before)
+        self.assertEqual(list(self.fixture.ai.glob(".context-pack.md.tmp-*")), [])
+
+    def test_launcher_version_probe_ignores_python_environment_code(self) -> None:
+        marker = self.fixture.root / "python-probe-side-effect"
+        custom = self.fixture.root / "python-path"
+        write(custom / "sitecustomize.py", (
+            "import os\nfrom pathlib import Path\n"
+            "Path(os.environ['CONTEXT_PROBE_MARKER']).write_text('Probe executed environment code.\\n')\n"
+        ))
+        before = snapshot(self.fixture.root)
+        result = self.stable("check", code=1, env={
+            "PYTHONPATH": str(custom), "PYTHONDONTWRITEBYTECODE": "1",
+            "CONTEXT_PROBE_MARKER": str(marker),
+        })
+        self.assertEqual(result["verdict"], "missing")
+        self.assertFalse(marker.exists(), "The launcher version probe executed sitecustomize from PYTHONPATH")
+        self.assert_unchanged(before)
+
+    def test_fifo_artifacts_return_structured_failures_without_waiting(self) -> None:
+        os.mkfifo(self.fixture.pack)
+        before = snapshot(self.fixture.root)
+        commands = (
+            ("check", "--work", str(self.fixture.work)),
+            ("verify", "--packet", str(self.fixture.pack)),
+            ("build", "--work", str(self.fixture.work)),
+        )
+        for args in commands:
+            with self.subTest(command=args[0]):
+                try:
+                    result = subprocess.run(
+                        ["/bin/bash", str(self.launcher()), *args], cwd=self.fixture.work,
+                        env=self.fixture.env, capture_output=True, timeout=2,
+                    )
+                except subprocess.TimeoutExpired:
+                    self.fail(f"{args[0]} blocked while opening a FIFO artifact")
+                self.assertIn(result.returncode, (1, 3), (result.stdout, result.stderr))
+                record = self.assert_result(result.stdout, result.stderr, args[0], result.returncode)
+                self.assertTrue(record["error"] == "io-error" or record["verdict"] == "invalid", record)
+                self.assertTrue(stat.S_ISFIFO(self.fixture.pack.lstat().st_mode))
+                self.assert_unchanged(before)
+
+    def test_fifo_replacing_build_target_is_refused_without_partial_publication(self) -> None:
+        self.stable("build")
+        before = snapshot(self.fixture.root)
+        probe = r'''
+import importlib.util
+import os
+from pathlib import Path
+import stat
+import sys
+
+sys.dont_write_bytecode = True
+engine_path, work, pack_path = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("context_publication_probe", engine_path)
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+pack = Path(pack_path)
+original_fsync = os.fsync
+state = {"replaced": False}
+
+def raced_fsync(descriptor: int) -> None:
+    original_fsync(descriptor)
+    if not state["replaced"] and stat.S_ISREG(os.fstat(descriptor).st_mode):
+        pack.unlink()
+        os.mkfifo(pack)
+        state["replaced"] = True
+
+os.fsync = raced_fsync
+sys.exit(module.main(["build", "--work", work, "--refresh"]))
+'''
+        try:
+            result = subprocess.run(
+                ["/usr/bin/python3", "-I", "-c", probe, str(ENGINE), str(self.fixture.work),
+                 str(self.fixture.pack)], cwd=self.fixture.work, env=self.fixture.env,
+                capture_output=True, timeout=2,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("build blocked when its publication target became a FIFO after staging")
+        self.assertIn(result.returncode, (1, 3), (result.stdout, result.stderr))
+        record = self.assert_result(result.stdout, result.stderr, "build", result.returncode)
+        self.assertTrue(record["error"] == "io-error" or record["verdict"] == "invalid", record)
+        self.assertTrue(stat.S_ISFIFO(self.fixture.pack.lstat().st_mode), "Publication overwrote the raced target")
+        self.assert_unchanged(before, (self.fixture.pack,))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
