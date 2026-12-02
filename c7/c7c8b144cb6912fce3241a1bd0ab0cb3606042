@@ -1,0 +1,119 @@
+harness/claude/always-on.md
+  s_d60382accbbbca::t_068dc6d3dd9dd9 135-143
+harness/codex/always-on.md
+  s_d60382accbbbca::t_e058835e19947e 66-74
+rules/bootstrap-atomic-execution.md
+  s_d60382accbbbca::t_e9e3a77d5f3397 4-7
+rules/bootstrap-atomic-validation.md
+  s_d60382accbbbca::t_f56f8da7479a22 4-7
+rules/bootstrap-discovery.md
+  s_d60382accbbbca::t_c5f19aee4b4f2b 4-7
+rules/bootstrap-finalization.md
+  s_d60382accbbbca::t_394fe9df693302 4-12
+rules/contract-state-files.md
+  s_d60382accbbbca::t_519bc9d09c4608 4-7
+tests/fixtures/validator-runtime/source_guard.py
+  s_d60382accbbbca::t_b01d4da76a055e 966
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d60382accbbbca::t_0cf1b562051027 3582,3587-3590,3604,3609-3612,4881
+workflows/adr-new.md
+  s_d60382accbbbca::t_f1c742b8b6e808 5-7,9
+workflows/atomic-execution-finalize.md
+  s_d60382accbbbca::t_cb61798d17238e 5-8,10
+workflows/atomic-execution-implement.md
+  s_d60382accbbbca::t_a8955202f0f4c2 5-9,11
+workflows/atomic-execution-tests.md
+  s_d60382accbbbca::t_1ffd1f4c06245b 5-9,11
+workflows/atomic-execution.md
+  s_d60382accbbbca::t_f800e4dd4688e6 5-9,11
+workflows/atomic-validation-check.md
+  s_d60382accbbbca::t_022ab48d2f4941 5-9,11
+workflows/atomic-validation-close.md
+  s_d60382accbbbca::t_33dc7d40bde94a 5-9,11
+workflows/atomic-validation-propose.md
+  s_d60382accbbbca::t_613793ec9856f3 5-8,10
+workflows/atomic-validation.md
+  s_d60382accbbbca::t_afebfb4bdf147d 5-8,10
+workflows/bugfix.md
+  s_d60382accbbbca::t_0b0a26d5c2ed35 5-7,9
+workflows/composite-validation.md
+  s_d60382accbbbca::t_467e11474b7f97 5-8,10
+workflows/compress-state.md
+  s_d60382accbbbca::t_55dabc0f3827a2 5-8,10
+workflows/context-pack.md
+  s_d60382accbbbca::t_fd9459bdf92d82 5-7,9
+workflows/discovery-analyze.md
+  s_d60382accbbbca::t_73051c906c2541 5-7,9
+workflows/discovery-archive.md
+  s_d60382accbbbca::t_bcb99c2925958c 5-7,9
+workflows/discovery-decompose.md
+  s_d60382accbbbca::t_6b667c94efecff 5-8,10
+workflows/discovery-design.md
+  s_d60382accbbbca::t_ddcfc9e24b5f6e 5-7,9
+workflows/discovery-finalize.md
+  s_d60382accbbbca::t_d4b70e466fb640 5-8,10
+workflows/discovery-select-model.md
+  s_d60382accbbbca::t_1f47e1793b8f9b 5-8,10
+workflows/discovery.md
+  s_d60382accbbbca::t_9c18204cdfa57f 5-7,9
+workflows/execution-execute.md
+  s_d60382accbbbca::t_a565f630cbedc6 5-9,11
+workflows/execution-finalize.md
+  s_d60382accbbbca::t_ed4ffb5319108e 5-9,11
+workflows/execution.md
+  s_d60382accbbbca::t_5ca29bdc909601 5-8,10
+workflows/finalization.md
+  s_d60382accbbbca::t_53b60c1205ff51 5-8,10
+workflows/onboard-legacy-project.md
+  s_d60382accbbbca::t_425dc820605f57 5-7,9
+workflows/pipeline.md
+  s_d60382accbbbca::t_6e05aaf7c33437 5-8,10
+workflows/restack.md
+  s_d60382accbbbca::t_3114ae79410a25 5-8,10
+workflows/retro.md
+  s_d60382accbbbca::t_cc58c36a6af131 5-7,9
+workflows/spec-draft.md
+  s_d60382accbbbca::t_3b4abf8f21b024 5-7,9
+workflows/spec-run.md
+  s_d60382accbbbca::t_08d5a3ddb968e8 5-9,11
+workflows/spec-sync.md
+  s_d60382accbbbca::t_cb8f9fab3c028f 5-7,9
+workflows/suggest-commit-message.md
+  s_d60382accbbbca::t_32572eb788005d 5-7,9
+workflows/suggest-commit-pr.md
+  s_d60382accbbbca::t_744b50a56ea734 5-7,9
+workflows/suggest-pr-description.md
+  s_d60382accbbbca::t_84f8a897086b29 5-7,9
+workflows/validation-classify-fixes.md
+  s_d60382accbbbca::t_a104e735932266 5-12,14
+workflows/validation-contract.md
+  s_d60382accbbbca::t_6aaff7faa44247 5-8,10
+workflows/validation-create-fixes.md
+  s_d60382accbbbca::t_1c0b2f6bcb0df7 5-8,10
+workflows/validation-execute-fixes.md
+  s_d60382accbbbca::t_2fd67b18fc8992 5-8,10
+workflows/validation-finalize.md
+  s_d60382accbbbca::t_c1b430d7f3a6d8 5-9,11
+workflows/validation-issues.md
+  s_d60382accbbbca::t_22d6264f594a01 5-12,14
+workflows/validation-review.md
+  s_d60382accbbbca::t_90a6d525cb9676 5-10,12
+workflows/validation.md
+  s_d60382accbbbca::t_85e3143a279df1 5-8,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7c7c8b144cb6912fce3241a1bd0ab0cb3606042",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
