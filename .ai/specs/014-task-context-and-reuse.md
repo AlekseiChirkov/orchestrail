@@ -4,7 +4,11 @@
 > [the parallel execution specification](027-parallel-execution-program.md). References
 > below to its numbered requirements or data models describe a historical design preserved
 > at Git revision `42325d2` and require reconciliation before implementation.
-
+>
+> **Reconciled 2026-12-02:** every normative reference to the former spec 23 now names
+> its current owners — spec 024 (composite branch model, its REQ-53 consumes this spec's
+> packets) and spec 027 (parallel execution program); the remaining "spec 23" mentions are
+> in the historical translation under `## Source` and in dated change-log entries.
 
 ## Source
 
@@ -23,6 +27,14 @@
   acceptance ids AC-01–AC-06 keep their subject; each is narrowed to one testable behaviour
   and the remaining content of the original bundles is carried by appended ids (see
   `## Traceability → Original bundles`).
+- **Refinement of 2026-12-02.** Re-run of `/spec-draft --auto-mode` in place on `main` at
+  `09b8e5e`, after spec 011 (canonical rule and workflow names, adapter-declared deployment,
+  instruction lint), spec 012's golden-run framework and multi-repository `/spec-run`
+  (ADR-0024) had landed. Every existing-code citation was re-verified against that tree and
+  rewritten to current names and lines; requirements and criteria contradicted by the
+  current tree were corrected under their existing ids; new ids REQ-55–REQ-57 and
+  AC-34–AC-36 were appended. No question was put to the owner; resolutions are recorded as
+  assumptions A-29–A-35.
 
 ### Implementation review — 2026-11-06
 
@@ -281,98 +293,136 @@ estimate of savings requires a separate permission under 012."
 
 ## Context & Problem
 
-Facts verified on 2026-11-14 at `060ce6dbc7116002ac5e6cd47981cfd3c13d60ff`:
+Facts verified on 2026-12-02 at `09b8e5e` (`main`); the 2026-11-14 revision verified the same
+facts at `060ce6d` under the names that spec 011 has since replaced.
 
-1. **Current cache.** `/context-pack` (`workflows/context-pack.md:5`, invocation
+1. **Current cache.** `/context-pack` (`workflows/context-pack.md:7`, invocation
    `/context-pack [--refresh] [--check] [--task <task-directory>]`) packs seven sources,
-   including the mutable `memory/state.md` (`:25-33`), and lets the agent "condense other
-   prose only if every operative rule remains" (`:35-37`). Freshness compares "source paths,
-   byte sizes and high-resolution mtimes" (`:46-48`); the manifest is written at the top of
-   the file as `path=… size=… mtime=…` lines with a `built=` timestamp (`:62-69`). The
-   workflow itself states "content-hash receipts and stable/dynamic packet separation are
-   separate planned improvements" (`:54-56`). Conditional loads, full ADR bodies and
-   `memory/progress.md` are "Never packed" (`:39-41`). No script implements any of this:
-   `scripts/` contains no context helper (directory listing at the revision above).
-2. **Reader permission.** `rules/workflow-globals.md:40-50` lets a step read the pack
-   "**instead of** those seven files" after it "confirmed the pack fresh against its own
-   manifest (path, size, mtime of every source) in the same session". Same-session reuse of
-   unchanged sources and the full bootstrap of standalone and fresh workers are defined at
-   `rules/workflow-globals.md:36-39` and ADR-0014 Decision 1
-   (`.ai/adr/0014-task-unknown-workflow-contract-clarity.md:32-46`), which names "stronger
-   hash-bound packets" as planned. `.ai/memory/architecture.md:185-186`: "Context packs
+   including the mutable `memory/state.md` (`:27-35`), and lets the agent "Condense other
+   prose only if every operative rule remains" (`:37-39`). Freshness compares "source paths,
+   byte sizes and high-resolution mtimes" (`:48-50`) and returns `fresh`, `stale` or `absent`
+   (`:51-52`); the manifest is written at the top of the file as `path=… size=… mtime=…`
+   lines with a `built=` timestamp (`:64-71`). The workflow itself states "content-hash
+   receipts and stable/dynamic packet separation are separate planned improvements"
+   (`:57-58`). Conditional loads, full ADR bodies and `memory/progress.md` are "Never packed"
+   (`:41-43`). No script implements any of this: `scripts/` contains no context helper
+   (directory listing at the revision above).
+2. **Reader permission.** `rules/contract-phases.md:41-51` (`## Context Pack`) lets a step
+   read the pack "**instead of** those seven files" after it "confirmed the pack fresh against
+   its own manifest (path, size, mtime of every source) in the same session" (`:46-47`).
+   Same-session reuse of unchanged sources and the full bootstrap of standalone and fresh
+   workers are defined at `rules/contract-phases.md:37-40` and ADR-0014 Decision 1
+   (`.ai/adr/0014-task-unknown-workflow-contract-clarity.md:32-45`), which says "stronger
+   hash-bound packets remain planned". `.ai/memory/architecture.md:261-262`: "Context packs
    still verify metadata, not content hashes."
 3. **Worker bootstrap.** The atomic bootstrap rules resolve `WORK_DIR` from the leaf's
-   `working_dir:`, load the umbrella `<WORK_DIR>/../.ai/` first, then the seven local files
-   (`rules/phase-atomic-execution.md:16-34`, `rules/phase-atomic-validation.md:16-34`), and
-   read target files only afterwards (`rules/phase-atomic-execution.md:45`). `/spec-run`
-   gives a fresh Implementer "the path to `T-XX/description.md`, the resolved `WORK_DIR`,
-   the branch name" and "It loads `.ai/` context itself" (`workflows/spec-run.md:238-242`);
-   the Validator gets the description path, the test files and `git diff
-   <base_commit>..HEAD` (`:289-292`). The same Implementer continues after the RED commit
-   (`:264-267`). Every fresh worker therefore re-reads the same seven files; nothing tells a
-   worker which parts of `state.md` and `plan.md` concern its leaf.
+   `working_dir:`, load the umbrella `<WORK_DIR>/../.ai/` first, then seven local files
+   (`rules/bootstrap-atomic-execution.md:16-38`, `rules/bootstrap-atomic-validation.md:16-37`);
+   both state that "fresh sub-agent invocations perform the full bootstrap; another agent's
+   receipt alone does not provide context" (`rules/bootstrap-atomic-execution.md:13-14`,
+   `rules/bootstrap-atomic-validation.md:13-14`), and target files are read only afterwards
+   (`rules/protocol-atomic-execution-conduct.md:13`). `/spec-run` gives a fresh Implementer
+   "the path to `T-XX/description.md`, the resolved `WORK_DIR`, the branch name" and "It loads
+   `.ai/` context itself" (`workflows/spec-run.md:329-332`); the Validator gets the
+   description path, the test files and `git diff <base_commit>..HEAD`
+   (`workflows/spec-run.md:383-385`). The same Implementer continues after the RED commit
+   (`:355-358`), except that a leaf whose test-level gate returned `none` runs straight
+   through with no RED checkpoint (`:365-369`). Every fresh worker therefore re-reads the same
+   seven files; nothing tells a worker which parts of `state.md` and `plan.md` concern its leaf.
 4. **Mutable shared sources.** The Orchestrator applies `.ai/memory/architecture.md` and
-   `.ai/memory/state.md` deltas returned by finalize workflows (`rules/orchestration.md:110-113`,
-   `workflows/spec-run.md:312-314`), so both files can change between two leaves of one run.
-5. **Task artifacts the contract is made of.** Leaf descriptions have six sections and a
-   `Target files:` line under `## Scope` (`templates/subtask-description.md:3-53`). Task
-   `state.md` carries `## Solution Design` with `### Variants`, `### Decision`, `### Scope`,
-   `### Rejected`, `### Off-limits`, `### Invariants`, `### Acceptance Criteria`
-   (`workflows/pd-design.md:32-60`) and optionally `### Autonomous Decision` (`:62-63`);
-   assumptions live in `## Task Analysis → ### Assumptions` (`rules/phase-discovery.md:51`);
-   amendments are recorded in `### Description Amendments` and are "authoritative for all
-   subsequent workflow steps" (`rules/workflow-reference.md:79-88`). Progress blocks follow
-   `rules/workflow-globals.md:176-186` (leaf; `notes:` is one free-text line, `:181`) and
-   `:211-215` (composite, detected by the
-   `[composite]` prefix, `:222`); `plan.md → ## Subtasks` has a `Depends On` column
-   (`workflows/pd-decompose.md:107-111`). Real `Target files:` lines carry trailing prose,
-   for example "Target files: hooks/log-step-hook.sh, tests/log-step-hook.sh,
-   rules/run-log.md. Paths may be refined after inspecting existing patterns; report
-   additions explicitly." (`.ai/tasks/completed/task-004-hook-based-logging/T-02-hook-event-adapter/description.md:16`).
-   `/pae-finalize` returns `memory/architecture.md` updates after each leaf
-   (`workflows/pae-finalize.md:44-47`). The heading `### Invariants` occurs twice in a real
-   task state (under `## Solution Design` and `## Contract Check`,
+   `.ai/memory/state.md` deltas returned by the finalize workflows
+   (`rules/contract-orchestration.md:108-117`; `workflows/spec-run.md:278-279`, `:417-418`),
+   so both files can change between two leaves of one run.
+5. **Task artifacts the contract is made of.** Leaf descriptions have six sections; the
+   template puts `working_dir:` under `## Context` as a "relative path from this T-XX directory"
+   (`templates/subtask-description.md:9`) and a `Target files:` line under `## Scope`
+   (`:22`), while `/discovery-decompose` writes it as `- **Target files:** <expected paths>`
+   (`workflows/discovery-decompose.md:71`). Of the 234 delivered `description.md` files under
+   `.ai/tasks/` that contain "Target files", 225 lines use the bulleted bold form, six the bare
+   form and four an unbolded bullet `- Target files:` (for example
+   `.ai/tasks/todo/task-012-golden-run-tests/T-05e-fix-recorded-case-pinning/description.md:15`);
+   some continue the list on following lines indented by two spaces (for example
+   `.ai/tasks/completed/task-009-state-tool/T-04-note-and-file-additions/description.md:25-26`).
+   Real lines also carry trailing prose, for example "Target files: hooks/log-step-hook.sh,
+   tests/log-step-hook.sh, rules/run-log.md. Paths may be refined after inspecting existing
+   patterns; report additions explicitly."
+   (`.ai/tasks/completed/task-004-hook-based-logging/T-02-hook-event-adapter/description.md:16`).
+   Task `state.md` carries `## Solution Design` with `### Variants`, `### Decision`,
+   `### Scope`, `### Rejected`, `### Off-limits`, `### Invariants`, `### Acceptance Criteria`
+   (`workflows/discovery-design.md:34-62`) and, in autonomous mode, `### Autonomous Decision`
+   (`:67-68`); step 5 later records an `adr:` line under `### Decision` (`:82-85`), and the
+   Guard stops before overwriting an existing `### Decision` (`:20-22`). Assumptions live in
+   `## Task Analysis → ### Assumptions` (`rules/protocol-discovery-conduct.md:23`); amendments
+   are recorded in `### Description Amendments` and are "authoritative for all subsequent
+   workflow steps" (`rules/contract-state-files.md:71-98`). Progress blocks follow
+   `rules/contract-phases.md:178-189` (leaf; `notes:` at `:184`) and `:234-239` (composite,
+   detected by the `[composite]` prefix, `:245`); real `notes:` fields continue on lines
+   indented by more than two spaces, each continuation holding further entries (for example
+   `.ai/tasks/todo/task-012-golden-run-tests/state.md:221-223`). `plan.md → ## Subtasks` has a
+   `Depends On` column (`workflows/discovery-decompose.md:106-112`;
+   `rules/contract-state-files.md:198-205`), and real tables add columns such as `Type`
+   (`.ai/tasks/todo/task-012-golden-run-tests/plan.md:5`). `/atomic-execution-finalize`
+   proposes `memory/architecture.md` updates after each leaf
+   (`workflows/atomic-execution-finalize.md:45-48`). The heading `### Invariants` occurs
+   twice in a real task state (under `## Solution Design` and `## Contract Check`,
    `.ai/tasks/completed/task-006-cost-and-duration-telemetry/state.md:89,638`), so sections
    must be addressed by heading path.
-6. **Frozen validator and text anchors.** The validator inventory is frozen: the oracle
-   requires exactly 36 acceptance expressions and 37 focused modes
+6. **Checks and text anchors.** The validator inventory is frozen: the oracle requires
+   exactly 37 acceptance expressions and 38 focused modes
    (`tests/fixtures/validator-runtime/oracle.py:250`), and new checks are delivered as
    standalone scripts (ADR-0019 Decision 3,
-   `.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`). Existing checks
+   `.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-79`). Existing checks
    read the text this spec changes: group 46 requires `confirmed the pack fresh` in
-   `rules/workflow-globals.md`, and `manifest`, `integrations.md` and `Never packed` in
-   `workflows/context-pack.md` (`scripts/validate-contracts.sh:1968-1980`); the Implementer
-   row of the orchestration roles table must contain `code, tests` and must not contain
-   `git` in any letter case (`:1519-1521`); `spec-run` anchors at `:1506-1517`;
-   `tests/workflow-instructions.py:20-35` fails on any workflow citation
-   `` `file → ## Section` `` whose target section is missing, and `:51-53` requires the
-   `/spec-run` Step 0 Discovery bootstrap wording. Group 25 requires every `rules/*.md` file
-   name other than `global-claude.md` to appear in `scripts/setup-new-project.sh` and
-   `scripts/sync.sh` (`scripts/validate-contracts.sh:1293-1305`), whose rule lists are at
-   `scripts/setup-new-project.sh:89-91,124-126` and `scripts/sync.sh:208-210,218-220`.
-7. **Telemetry hook point.** Completed spec 006 registers the diagnostic metric
-   `context.loaded_bytes` (unit `bytes`, `scripts/usage_telemetry_contract.py:304-306`); a
-   `diagnostic_measurement` may carry an optional `context_hash`
-   (`:1406-1435`), which must be an opaque `sha256:<64 hex>` identifier (`:350-353`) that
-   adapters derive with a keyed mapping (ADR-0016 Decision 3,
-   `.ai/adr/0016-task-05-additive-usage-telemetry.md:75`).
+   `rules/contract-phases.md`, and `manifest`, `integrations.md` and `Never packed` in
+   `workflows/context-pack.md` (`scripts/validate-contracts.sh:2122-2134`); the Implementer
+   row of the orchestration roles table must contain `code, tests` and must not contain `git`
+   in any letter case (`:1673-1676`); group 35 anchors `workflows/spec-run.md` step 4.2
+   (`:1660-1671`), and further checks read `workflows/spec-run.md` and
+   `rules/contract-orchestration.md` elsewhere in the file (for example `:1150-1157`,
+   `:1194-1195`, `:1686-1700`); `tests/workflow-instructions.py:18-34` fails on any workflow
+   citation `` `file → ## Section` `` whose target section is missing, and `:37-53` rejects a
+   bootstrap rule containing `<AI_DIR>/../.ai/` and requires the `/spec-run` Step 0 Discovery
+   bootstrap wording. Rule deployment is no longer a hand-maintained list: group 25 iterates
+   over every `rules/*.md` and requires its `rule-<stem>` skill from the adapter-declared
+   deployment of `scripts/setup-new-project.sh` and `scripts/sync.sh`
+   (`scripts/validate-contracts.sh:1442-1460`; `scripts/deploy-skills.py:24`). The instruction
+   lint `python3 -I scripts/lint-instructions.py` (standalone, `.ai/context/runbook.md:35-40`)
+   limits a bootstrap rule to 300 words unless its record row lists an exact count
+   (`scripts/lint-instructions.py:20`, `:790-794`); the record
+   `docs/audits/2026-11-25-rule-migration-map.md:303-307` lists only
+   `bootstrap-atomic-execution` at 325 words. Today `rules/bootstrap-atomic-execution.md` has
+   325 words and `rules/bootstrap-atomic-validation.md` 289 (Python `str.split()`), so any
+   word added to the former fails the lint until its row is updated.
+7. **Telemetry and golden-run hook points.** Completed spec 006 registers the diagnostic
+   metric `context.loaded_bytes` (unit `bytes`, `scripts/usage_telemetry_contract.py:304-305`);
+   a `diagnostic_measurement` may carry an optional `context_hash` (`:1406-1435`), which must
+   be an opaque `sha256:<64 hex>` identifier (`:350-353`) that adapters derive with a keyed
+   mapping (ADR-0016 Decision 3, `.ai/adr/0016-task-05-additive-usage-telemetry.md:75`). The
+   delivered golden-run semantics split every `notes:` line at `; ` and already exclude pieces
+   starting with `context-` from red-digest continuation (`scripts/golden_semantics.py:175-183`;
+   spec 012 DM-3 "Leaf mode and leaf tests", `.ai/specs/012-golden-run-tests.md:781`).
 8. **Helper conventions.** Optional helpers are resolved through `ORCHESTRAIL_HOME`; unset
-   means the optional path is skipped (`.ai/context/environment.md:45`;
-   `workflows/spec-run.md:31-37`). Python 3 is allowed for optional tools (ADR-0009
-   Decision 6, `.ai/adr/0009-task-unknown-roadmap-decisions-2026-09.md:243-244`), and every
-   script must remain optional (ADR-0001, `.ai/adr/0001-task-unknown-markdown-only-no-runtime.md:64-65`).
+   means the optional path is skipped (`.ai/context/environment.md:57`;
+   `workflows/spec-run.md:49`, `:82-88`). Python 3 is allowed for optional tools (ADR-0009,
+   `.ai/adr/0009-task-unknown-roadmap-decisions-2026-09.md:243-244`), and every script must
+   remain optional (ADR-0001, `.ai/adr/0001-task-unknown-markdown-only-no-runtime.md:64-65`).
    `scripts/run-log-timing.sh:17-22` is a Bash launcher that checks Python ≥ 3.11 and runs
-   the adjacent engine. Run-owned git-side data already lives under the git common
-   directory (`hooks/git_rails.py:2402`, `orchestrail-restack`; spec 23 DM-4,
-   `orchestrail-worktrees`). Untracked files do not fail the `/spec-run` preflight
-   (`rules/git-flow.md:22-23`).
+   the adjacent engine. Run-owned git-side data already lives under the git common directory
+   (`hooks/git_rails.py:2403`, `orchestrail-restack`; `:3353`, `orchestrail-finalize`).
+   Untracked files do not fail the `/spec-run` preflight (`rules/contract-git-flow.md:22-24`).
+9. **Multi-repository runs.** `/spec-run --repo <directory>=<base-branch> …` keeps `.ai/`,
+   the specification and the task directory in a project root that is not a git repository;
+   each leaf's `working_dir:` resolves to one declared repository directly under that root
+   (`rules/contract-git-flow.md:332-358`, routing at `:354-358`), and the atomic bootstrap then loads the root's
+   `.ai/` as the umbrella and falls back to its runbook when the repository has no local
+   `.ai/` (`rules/bootstrap-atomic-execution.md:20-24`).
 
 **Consequence.** A metadata-only cache can be fooled by a same-size edit with a preserved
 mtime; the cache mixes stable rules with mutable state, so any task progress invalidates it;
 condensed content can silently drop an obligation; and every fresh Implementer and Validator
 re-reads the whole bootstrap plus whole task files with no statement of which parts concern
-its leaf, no verifiable record of what it loaded, and no way for specs 23, 015, 017, 019 and 020
-to name the context a worker used.
+its leaf, no verifiable record of what it loaded, and no way for specs 015, 017, 019, 020 and
+024 to name the context a worker used.
 
 ## Goal
 
@@ -383,7 +433,8 @@ any phase reuse a content-hash-verified stable pack instead of re-reading the st
 sources; make every reuse depend on SHA-256 digests of the sources rather than sizes or
 times; and record which packet each worker loaded and which sources it read beyond it — with
 a conservative fallback to today's full bootstrap whenever the optional helper is missing,
-disabled or cannot prove freshness.
+disabled, cannot build a packet (for example a multi-repository leaf whose repository has no
+`.ai/`) or cannot prove freshness.
 
 ## Scope
 
@@ -397,27 +448,27 @@ disabled or cannot prove freshness.
    common directory.
 4. Freshness verdicts `fresh`, `stale`, `missing`, `invalid`, `unknown` with a closed reason
    vocabulary, including legacy-manifest handling.
-5. A design-basis line recorded by `/pd-design` and a `design-basis-status` rendered into
-   every role packet.
+5. A design-basis line recorded by `/discovery-design` and a `design-basis-status` rendered
+   into every role packet.
 6. A new on-demand rule `rules/contract-context.md` holding packet consumption, receipts,
    expansion, epochs, same-epoch reuse and the trust boundary.
-7. Wiring: `/context-pack`, `contract-phases → ## Context Pack` (today
-   `rules/workflow-globals.md`), the two atomic bootstrap rules, the orchestration rule,
-   `/spec-run` steps 4.2 and 4.3, and `/pd-design`.
+7. Wiring: `/context-pack`, `contract-phases → ## Context Pack`, the two atomic bootstrap
+   rules (with the bootstrap size record they require), the orchestration rule, `/spec-run`
+   steps 4.2 and 4.3 (single- and multi-repository runs), and `/discovery-design`.
 8. A disable switch, a standalone acceptance suite `scripts/check-context-pack.py`,
    knowledge-base and documentation updates and an ADR.
-9. The context record contract exposed to specs 006, 23, 015, 017, 019 and 020 (C-8).
+9. The context record contract exposed to specs 006, 015, 017, 019, 020, 024 and 027 (C-8).
 
 ## Out of Scope
 
 - Instruction loading, `loads:` declarations, rule size limits and report forms (spec 013);
   this spec only declares its own rule under 013's mechanism.
-- Rule and workflow renaming (spec 011); names below follow 011's map (`## Requirements`
-  preamble).
-- Mapping context records into 05 `diagnostic_measurement` objects or the usage store, and
+- Rule and workflow renaming (spec 011, delivered); names below are the current canonical
+  names (`## Requirements` preamble).
+- Mapping context records into 006 `diagnostic_measurement` objects or the usage store, and
   any token, cache-hit or cost measurement (spec 006); paid or comparative runs (spec 012).
 - Packets for the Orchestrator and the Arbiter, and packets in single-session workflows
-  (`/phase-execution`, `/phase-pipeline`, `/phase-validation`, standalone children), which
+  (`/execution`, `/pipeline`, `/validation`, standalone children), which
   keep the stable-pack substitution and ADR-0014 same-session reuse.
 - Condensed or model-summarized derivations; any derivation other than
   `verbatim-sections@1`.
@@ -425,7 +476,7 @@ disabled or cannot prove freshness.
   evidence belongs to specs 015 and 017.
 - Automatic removal of old packets; vector databases, search servers, provider cache
   control parameters, changes to the billing model.
-- Parallel scheduling and worktree management (spec 23), checkpoint messages (spec 015),
+- Parallel scheduling and worktree management (specs 024 and 027), checkpoint messages (spec 015),
   verification sufficiency (spec 017), tool-output bounding (spec 016).
 - Any change to status vocabularies, protected sections, test-first order, stops, git rails
   or the single-writer rule; the state tool of spec 009 is not used.
@@ -439,7 +490,7 @@ disabled or cannot prove freshness.
 | `/context-pack` (utility workflow) | The only writer of `AI_DIR/context-pack.md`, through `build` |
 | Orchestrator (`/spec-run`) | The only caller of `packet`; passes packet paths to workers; writes `context-packet:` notes entries; never reads packet content into its own context |
 | Implementer, Validator (workers) | Run `verify` (read-only; its fixed git reads are not worker git operations, C-6); read a fresh packet; read canonical sources directly when expanding; write `context-receipt:` and `context-expansion:` notes entries in their own leaf block; never write a pack or packet |
-| `/pd-design` | Runs `basis` and writes the design-basis line into `### Decision` |
+| `/discovery-design` | Runs `basis` and writes the design-basis line into `### Decision` |
 | Any phase step | Reads the stable pack instead of six stable sources after `check` reports `fresh` |
 | `scripts/context-pack.sh` | Reads allowed sources and git; writes only the pack (build) or the packet store (packet); never runs a model or opens a network connection |
 | `scripts/check-context-pack.py` | Acceptance suite, run manually; never run by `scripts/sync.sh` or `scripts/validate-contracts.sh` |
@@ -450,12 +501,12 @@ disabled or cannot prove freshness.
 | Term | Definition | Source |
 |---|---|---|
 | Context helper | `scripts/context-pack.sh` and its engine `scripts/context-pack.py` | This spec |
-| Knowledge root | The local `.ai/` directory: `--ai-dir`, default `<work>/.ai` | `rules/phase-atomic-execution.md:18-19` |
-| Umbrella root | `<parent of the knowledge root's parent>/.ai`; equals `<WORK_DIR>/../.ai` when the knowledge root is `<WORK_DIR>/.ai` | `rules/workflow-globals.md:52` |
+| Knowledge root | The local `.ai/` directory: `--ai-dir`, default `<work>/.ai` | `rules/bootstrap-atomic-execution.md:18-19` |
+| Umbrella root | `<parent of the knowledge root's parent>/.ai`; equals `<WORK_DIR>/../.ai` when the knowledge root is `<WORK_DIR>/.ai` | `rules/contract-phases.md:53`; `rules/bootstrap-atomic-execution.md:20` |
 | Label | File label `<root-name>:<path relative to that root>` (root names `umbrella`, `local`, `task`, `work`), or `spec:<file name>` for the specification file; a marker label may append ` → <heading path>`, ` (front)` or a block id (DM-3, DM-6). Manifest entries and reasons always use the bare file label | This spec |
 | Stable source set | The six stable sources per present layer (DM-2) | Previous §3 "stable packet" |
 | Stable block | Bytes from the line `## Stable Context` through the last stable marker line (DM-3) | This spec |
-| Stable pack | `AI_DIR/context-pack.md`: header, stable block, `## Not In This Pack`, manifest | `workflows/context-pack.md:7-8` |
+| Stable pack | `AI_DIR/context-pack.md`: header, stable block, `## Not In This Pack`, manifest | `workflows/context-pack.md:9-10` |
 | Role packet | An immutable file in the packet store: header, stable block, Task Contract, Execution View, Relevant Files, exclusions, manifest | Previous §3 |
 | Part | One of `stable`, `contract`, `view`; each has a digest over its rendered bytes | This spec |
 | Task Contract | The `contract` part (DM-5) | Previous §3 "leaf task contract" |
@@ -468,26 +519,27 @@ disabled or cannot prove freshness.
 | Expansion | A direct read of a canonical source beyond the packet, recorded as `context-expansion:` | Previous REQ-05 |
 | Design basis | The DM-9 line in `## Solution Design → ### Decision` listing the digests the design was made against | Previous REQ-06 |
 | Packet store | `<git-common-dir>/orchestrail-context/packets/` (DM-10) | This spec |
-| Word | As spec 013 Terminology (Python `str.split()` counter version 1) | Spec 013 |
+| Word | A maximal non-empty run of non-whitespace characters, counted as Python `str.split()` (spec 013 counter version 1) | `.ai/principles/domain.md` "Word"; spec 013 |
+| Target files entry | One path taken from the description's Target files line by the DM-6 grammar | This spec |
 
 Rejected synonyms: "cache hit" for a reused pack (no provider cache is observed here);
 "receipt" for a packet digest (a digest alone is not loaded content); "fresh" for a size or
-mtime match; "summary" for any packet content (all content is verbatim).
+mtime match; "summary" for any packet content (all content is verbatim); "absent" (today's
+`/context-pack` verdict, `workflows/context-pack.md:51`) for a pack file that does not exist —
+the verdict is `missing`.
 
 ## Requirements
 
-Names follow spec 011's map, which lands before this spec (prerequisite order 09 → 10 → 11
-→ 12, `.ai/specs/README.md` "Dependency order"): `rules/workflow-globals.md` →
-`rules/contract-phases.md`, `rules/phase-atomic-execution.md` →
-`rules/bootstrap-atomic-execution.md`, `rules/phase-atomic-validation.md` →
-`rules/bootstrap-atomic-validation.md`, `rules/orchestration.md` →
-`rules/contract-orchestration.md`, `workflows/pd-design.md` → `workflows/discovery-design.md`;
-`workflows/spec-run.md` and `workflows/context-pack.md` keep their names. Where 011's final
-map differs, its map governs. Spec 013 (also a prerequisite) limits every top-level rule to
-700 words and may split `contract-orchestration` and `contract-phases` (today 1,646 and 2,634
-words, spec 013 Context & Problem item 2): each section this spec edits
+Names are the canonical names delivered by spec 011 (`docs/name-map.json`): `contract-phases`
+(formerly `workflow-globals`), `bootstrap-atomic-execution` and `bootstrap-atomic-validation`
+(formerly `phase-atomic-execution` and `phase-atomic-validation`), `contract-orchestration`,
+`contract-state-files`, `contract-tdd`, `contract-git-flow`, `/discovery-design` (formerly
+`pd-design`), `/atomic-execution-finalize` (formerly `pae-finalize`); `workflows/spec-run.md`
+and `workflows/context-pack.md` kept their names. Spec 013 (a prerequisite, not yet delivered)
+limits every top-level rule to 700 words and may split `contract-orchestration` and
+`contract-phases` (1,758 and 3,567 words at `09b8e5e`): each section this spec edits
 (`## Context Pack`, the orchestration roles table, `### Implementer`, `### Validator`,
-`## Shared-file discipline`) is located by its heading wherever 11 placed it, every edited
+`## Shared-file discipline`) is located by its heading wherever 013 places it, every edited
 file stays within 013's limit, edited obligations never move to `rules/reference/`, and when
 added text would exceed a limit only a one-line citation of `contract-context` is added there
 and the detail stays in `contract-context`. "The helper" means the context helper; "THE
@@ -538,18 +590,21 @@ SYSTEM" is the helper unless a requirement names a workflow or rule.
   the reviewed revision (`HEAD`) and the name-status list of `<base_commit>..HEAD` produced
   with `--no-renames`.
 - **REQ-20.** WHEN `packet` runs, THE SYSTEM SHALL list under `## Relevant Files` every
-  valid entry of the description's `Target files:` line with `present`, `absent` or
-  `outside`, followed by the DM-6 note line when the line is missing, has no valid entry, or
-  had entries dropped as invalid (DM-6 grammar).
+  valid entry of the description's Target files line — the first line matching the DM-6
+  grammar (bare `Target files:`, bulleted `- Target files:` or bulleted bold
+  `- **Target files:**`), with its indented continuation lines — with `present`,
+  `absent` or `outside`, followed by the DM-6 note line when the line is missing, has no valid
+  entry, or had entries dropped as invalid (DM-6 grammar).
 - **REQ-21.** WHEN `packet` runs, THE SYSTEM SHALL list under `## Not In This Packet` the
   roots with absolute paths and every excluded source of DM-6 with its label.
 - **REQ-22.** IF the leaf's plan row, a declared dependency's plan row, or the description of
   the leaf's parent composite cannot be resolved to exactly one item, THEN `packet` SHALL
   exit 1 with error `contract-incomplete` and a reason naming the item, and publish nothing.
 - **REQ-50.** IF the leaf description's `## Context` extent contains a line matching
-  `^- working_dir: (.+)$` (first match; `templates/subtask-description.md:9`) whose path, resolved
-  relative to the task root when not absolute (`templates/subtask-description.md:9`: "relative
-  path from the task directory"), has a real path different from the real path of
+  `^- working_dir: (.+)$` (first match, value trimmed; `templates/subtask-description.md:9`)
+  whose path, resolved relative to the directory containing the description file when not
+  absolute (`templates/subtask-description.md:9`: "relative path from this T-XX directory";
+  `workflows/discovery-decompose.md:61`), has a real path different from the real path of
   `--work`, THEN `packet` SHALL exit 2 with error `working-dir-mismatch` and publish nothing.
 - **REQ-23.** WHEN `packet` publishes, THE SYSTEM SHALL write the packet to
   `<git-common-dir>/orchestrail-context/packets/<hex>.md` with `<hex>` the packet digest
@@ -584,8 +639,9 @@ SYSTEM" is the helper unless a requirement names a workflow or rule.
   (`packet`), and nothing for `check`, `verify` and `basis`.
 - **REQ-10.** WHEN a subcommand ends, THE SYSTEM SHALL print exactly one DM-8 JSON line on
   stdout carrying digests and byte counts, with no key naming tokens, cost, price or cache.
-- **REQ-30.** THE SYSTEM SHALL produce byte-identical files and byte-identical stdout for
-  byte-identical sources, arguments, roots and git state.
+- **REQ-30.** THE SYSTEM SHALL produce byte-identical files, and stdout lines that differ at
+  most in the DM-8 `action` value, for byte-identical sources, arguments, roots and git
+  state.
 - **REQ-31.** WHILE any subcommand runs, THE SYSTEM SHALL open no network connection, start
   no process other than `git` (C-3 command forms, with `GIT_OPTIONAL_LOCKS=0`), and import
   only Python standard-library modules.
@@ -606,8 +662,8 @@ SYSTEM" is the helper unless a requirement names a workflow or rule.
 - **REQ-34.** THE rule `contract-context` SHALL contain the `Packet consumption:` line of C-6
   verbatim.
 - **REQ-35.** THE two atomic bootstrap rules SHALL each contain, in `## Context Bootstrap`,
-  the citation `` `contract-context → ## Packet consumption` `` and keep their existing
-  Step 0 and load table.
+  the citation `` `contract-context → ## Packet consumption` `` inserted exactly as C-7.3
+  prescribes, and keep their existing Step 0 and load table.
 - **REQ-36.** THE rule `contract-context` SHALL contain the `Receipt:` and `Trust:` lines of
   C-6 verbatim.
 - **REQ-37.** WHEN `/context-pack` runs, THE workflow SHALL obtain the verdict through
@@ -620,8 +676,8 @@ SYSTEM" is the helper unless a requirement names a workflow or rule.
   session, SHALL require `memory/state.md` to be read directly, and SHALL keep the phrase
   `confirmed the pack fresh`.
 - **REQ-40.** WHEN `/spec-run` is about to spawn an Implementer (step 4.2), THE Orchestrator
-  SHALL run `packet --role implementer`, give the worker the packet path on exit 0 or spawn
-  it without one otherwise, and record the DM-11 `context-packet:` entry.
+  SHALL run `packet --role implementer` (C-7.5), give the worker the packet path on exit 0
+  or spawn it without one otherwise, and record the DM-11 `context-packet:` entry.
 - **REQ-41.** WHEN `/spec-run` is about to spawn a Validator (step 4.3), THE Orchestrator
   SHALL run `packet --role validator` after applying the GREEN checkpoint's deltas, give the
   worker the packet path on exit 0 or spawn it without one otherwise, and record the DM-11
@@ -640,12 +696,17 @@ SYSTEM" is the helper unless a requirement names a workflow or rule.
   the Implementer and Validator load context from a supplied packet per
   `` `contract-context → ## Packet consumption` ``, while the Implementer row of its roles
   table still contains `code, tests` and no `git` in any letter case.
-- **REQ-44.** WHEN `/pd-design` writes `### Decision` and `basis` exits 0, THE workflow SHALL
-  end `### Decision` with the `line` value printed by `basis`.
+- **REQ-44.** WHEN `/discovery-design` has completed its step 5 (any ADR write included) for
+  a task without `## Repositories` and the C-7.6 `basis` command exits 0, THE workflow SHALL
+  append the `line` value printed by `basis` as the last line of `## Solution Design →
+  ### Decision`.
+- **REQ-57.** WHERE the task `state.md` has a `## Repositories` section (a multi-repository
+  task), THE workflow `/discovery-design` SHALL write no design-basis line, so that every
+  packet of the task renders `design-basis-status: unrecorded`.
 - **REQ-45.** WHEN an atomic workflow runs without a supplied packet, THE workflow SHALL
   perform the existing full bootstrap of its bootstrap rule unchanged.
 - **REQ-46.** THE rule `rules/contract-context.md` SHALL have front matter with exactly
-  `description:` and `load: on-demand` (plus an optional 11 `loads:` key), the eight anchored
+  `description:` and `load: on-demand` (plus an optional spec 013 `loads:` key), the eight anchored
   lines of C-6, and at most 700 words.
 - **REQ-54.** THE rule `contract-context` SHALL state the DM-11 append rule and contain each
   DM-11 entry pattern verbatim.
@@ -653,18 +714,28 @@ SYSTEM" is the helper unless a requirement names a workflow or rule.
 ### Delivery
 
 - **REQ-47.** THE delivered change SHALL pass the unchanged `scripts/validate-contracts.sh`,
-  spec 013's `measure-context.sh check` and spec 011's metadata check, with no change to
+  spec 013's `measure-context.sh check` and spec 011's instruction lint
+  (`python3 -I scripts/lint-instructions.py`), with no change to
   `scripts/validate-contracts.sh` or to any file under `tests/`.
 - **REQ-48.** THE delivered change SHALL pass spec 012's offline suite
   (`python3 -I tests/golden-runs.py`) with no change to its expected results.
 - **REQ-49.** THE delivered change SHALL update `.ai/principles/domain.md`,
-  `.ai/memory/architecture.md`, `.ai/context/runbook.md`, `scripts/README.md`,
-  `docs/USAGE.md` and the pipeline reference (`docs/PIPELINE.md` after spec 011), and add an
-  Accepted ADR indexed in `.ai/adr/index.md`, with the content of C-10.
-- **REQ-53.** THE delivered change SHALL register `rules/contract-context.md` in the rule
-  deployment mechanism current at delivery — today the four rule lists of
-  `scripts/setup-new-project.sh` and `scripts/sync.sh` (Context fact 6), or spec 011's
-  deployment code where it replaced them — so that it is deployed like every other rule.
+  `.ai/memory/architecture.md`, `.ai/context/runbook.md`, `.ai/context/environment.md`,
+  `scripts/README.md`, `docs/USAGE.md` and `docs/PIPELINE.md`, and add an Accepted ADR
+  indexed in `.ai/adr/index.md`, with the content of C-10.
+- **REQ-53.** THE delivered change SHALL deploy `rules/contract-context.md` as the skill
+  `rule-contract-context` through the existing adapter-declared deployment, which already
+  installs every `rules/*.md` (Context fact 6), without adding a hand-maintained rule list
+  or editing `scripts/setup-new-project.sh`, `scripts/sync.sh` or `scripts/deploy-skills.py`.
+- **REQ-55.** THE delivered change SHALL set the `Words` value of the
+  `bootstrap-atomic-execution` row in `docs/audits/2026-11-25-rule-migration-map.md →
+  ## Bootstrap size exceptions` to the delivered word count of
+  `rules/bootstrap-atomic-execution.md`, keep its reason text, and add no row for
+  `bootstrap-atomic-validation`, whose delivered count stays at most 300 words.
+- **REQ-56.** WHERE `/spec-run` runs in multi-repository mode, THE Orchestrator SHALL run
+  `packet` with `--work` set to the leaf's repository (the step 4.2 `WORK_DIR`) and without
+  `--ai-dir`, so that a repository without its own `.ai/` yields exit 2
+  `knowledge-base-missing` and the worker is spawned without a packet.
 
 ## Data Model
 
@@ -712,7 +783,7 @@ Excluded from the stable set (existing behaviour changes for item a only): (a)
 `memory/state.md` — read directly by phases and placed in the Execution View of role
 packets; (b) the existing "Never packed" sources `context/integrations.md`,
 `context/environment.md`, full ADR bodies and `memory/progress.md`
-(`workflows/context-pack.md:39-41`).
+(`workflows/context-pack.md:41-43`).
 
 ### DM-3 Rendering
 
@@ -727,7 +798,7 @@ Canonical sources and accepted decisions override this text. Local .ai/ override
 ```
 
 The legacy header is `<!-- Generated by /context-pack; refresh instead of editing. -->`
-(`workflows/context-pack.md:63`).
+(`workflows/context-pack.md:65`).
 
 Stable block: the line `## Stable Context`, then for each DM-2 source in order one of:
 
@@ -779,7 +850,7 @@ JSON, and `-->`. The body is every byte before the `<!-- manifest` line.
 | `kind` | `stable-pack` \| `role-packet` | — |
 | `derivation` | `verbatim-sections@1` | Only supported value |
 | `hash` | `sha256` | Algorithm of every digest |
-| `roots` | list of `{name, path, real_path, present}` sorted by `name` | DM-1 roots; `real_path` is `null` when absent |
+| `roots` | list of `{name, path, real_path, present}` sorted by `name` | DM-1 roots; `real_path` is `null` when absent. A `stable-pack` records exactly `local`, `umbrella` (with `present: false` when absent) and every `allowed-<n>`, never `work` or `task`; a `role-packet` records every DM-1 root of its invocation |
 | `sources` | list of `{label, path, part, present, sha256}` sorted by `(part, label)`; exactly one entry per (part, source file), however many sections, blocks or rows the part takes from that file | `label` is the bare file label; `part` ∈ `stable`, `contract`, `view`; `sha256` of the whole file's bytes, `null` when absent. Which sections, blocks and rows were taken is fixed by DM-2, DM-5 and DM-6 and visible in the rendered markers; it is not recorded per entry |
 | `parts` | `{stable, contract, view}`, each `{sha256, bytes}` or `null` | `contract` and `view` are `null` for `stable-pack` |
 | `body_sha256` | hex | Digest of the body |
@@ -843,7 +914,11 @@ spec 015.
 `part: view`; the git facts are recorded in `git` and re-derived by `verify`.
 
 `## Relevant Files`: take the first line inside the description's `## Scope` extent that
-starts with `Target files:`; take the text after that prefix; cut it at the first `. `
+matches `^(?:[-*] )?(?:\*\*Target files:\*\*|Target files:)[ \t]*(.*)$` (the bare template
+form, the unbolded bullet and the bulleted bold form `/discovery-decompose` writes, Context
+fact 5); its text is
+group 1 followed, each joined by one space, by every immediately following line that starts
+with two spaces and is not blank (a wrapped list); cut that text at the first `. `
 (period followed by a space) or a final `.`; split the rest on `,`; trim surrounding
 whitespace and backticks from each piece. A piece is a valid entry when it is non-empty,
 contains no whitespace, is not absolute and has no `..` path component; invalid pieces are
@@ -853,9 +928,10 @@ not checked). For the validator, each changed path not already listed is appende
 same form. Then render exactly one note line when applicable:
 `Target files: unknown — read ## Scope of the description` when the line is missing or no
 valid entry remains, or `Target files: partly unparsed — read ## Scope of the description`
-when at least one piece was dropped and at least one valid entry remains. Example: the line
-quoted in Context fact 5 yields `hooks/log-step-hook.sh`, `tests/log-step-hook.sh`,
-`rules/run-log.md` and no note.
+when at least one piece was dropped and at least one valid entry remains. Examples: the bare line quoted in Context fact 5 yields
+`hooks/log-step-hook.sh`, `tests/log-step-hook.sh`, `rules/run-log.md` and no note; the
+lines ``- **Target files:** `scripts/a.py`, `tests/a.py`,`` and ``  `docs/A.md` `` yield
+`scripts/a.py`, `tests/a.py`, `docs/A.md` and no note.
 
 `## Not In This Packet`: one line `Roots: <name>=<abs path>` per root in manifest order,
 then `Read directly when needed:` followed by one `- <label>` line for each of: the
@@ -886,12 +962,18 @@ Stale reasons, computed only for requested parts whose digest differs (plus
 | `git-state-changed` | Part `view` only: any of `git.head`, `git.branch`, `git.changed_paths` re-derived differs from the record | `null` |
 | `design-basis-changed` | Part `contract` only: the recomputed DM-9 status value differs from `design_basis` | `null` |
 | `part-changed` | The part digest differs and none of the reasons above applies to that part | `null` |
+| `contract-unresolvable` | Re-deriving a requested `contract` or `view` part meets a condition on which `packet` refuses (C-2 `contract-incomplete`, `working-dir-mismatch`, `description-missing`, `description-outside-task` or `task-missing`); the part is treated as differing, and the condition's code and item go to stderr | `null` |
 
 A section appearing, disappearing or changing inside a file is reported as that file's
 `source-changed`; there is no separate section reason. Reasons are deduplicated as
 `{reason, label}` pairs and sorted by `(reason, label)`.
 
-Evaluation order: (1) no file → `missing`; (2) legacy detection — the first line is exactly
+Each condition belongs to one part: a missing or ambiguous plan row and a missing
+`plan.md` → `view`; the leaf or parent description, `working_dir:`, the description's
+location and a missing task `state.md` → `contract` (and `view` too for `state.md`). A
+condition of an unrequested part is not evaluated. A `contract-unresolvable` part is never `fresh`; it is reported together with any
+applicable `source-*` reason of the same part (for example `source-disappeared` for a
+deleted description). Evaluation order: (1) no file → `missing`; (2) legacy detection — the first line is exactly
 the legacy header and the file has a line exactly `<!-- manifest` whose next line starts with
 `path=`, `umbrella=` or `built=` → `stale`
 with only `legacy-manifest`, and no `manifest-missing` or `manifest-malformed` is evaluated;
@@ -956,15 +1038,15 @@ safe.
 
 ### DM-11 Notes entries
 
-Entries in the leaf block's `notes:` field (`rules/workflow-globals.md:181`), in the
-style of `tdd:` entries (`rules/tdd.md:74-79`). Append rule: an entry is appended to the end
+Entries in the leaf block's `notes:` field (`rules/contract-phases.md:184`), in the
+style of `tdd:` entries (`rules/contract-tdd.md:74-79`). Append rule: an entry is appended to the end
 of the last line of the last `notes` field group (its field line or last continuation line),
 preceded by `; ` when that line has a value; entries are
 never edited or removed by this feature; they are not protected sections. A `context-`
 entry never contains `; `; it starts at `context-` at the beginning of the value or right
 after a `; ` separator and ends at the next `; ` or the end of the line, whatever follows
 (other writers append free text to `notes:` with no fixed separator, for example
-`workflows/pae-finalize.md:46`).
+`workflows/atomic-execution-finalize.md:47-48`).
 Every `context-` entry matches one regular expression below (`<role>` is
 `implementer|validator`, `<hex>` is `[0-9a-f]{64}`; `\|` inside the table stands for `|`):
 
@@ -972,7 +1054,7 @@ Every `context-` entry matches one regular expression below (`<role>` is
 |---|---|---|---|
 | `context-packet: <role> sha256:<hex>` | Orchestrator | Packet built and passed | `^context-packet: (implementer\|validator) sha256:[0-9a-f]{64}$` |
 | `context-packet: <role> none — <code>` | Orchestrator | Spawn without packet; `<code>` is a C-2 error code, `disabled` or `unavailable` | `^context-packet: (implementer\|validator) none — [a-z-]+$` |
-| `context-packet: <role> successor sha256:<hex> — <reasons>` | Orchestrator | REQ-42; `<reasons>` are DM-7 reason names joined by `,` | `^context-packet: implementer successor sha256:[0-9a-f]{64} — [a-z-]+(,[a-z-]+)*$` |
+| `context-packet: <role> successor sha256:<hex> — <reasons>` | Orchestrator | REQ-42; `<reasons>` are the deduplicated DM-7 reason names joined by `,` in the order `verify` reported them, or the verdict name alone (`missing`) when the verdict has no reason | `^context-packet: implementer successor sha256:[0-9a-f]{64} — [a-z-]+(,[a-z-]+)*$` |
 | `context-packet: <role> successor none — <code>` | Orchestrator | REQ-52 | `^context-packet: implementer successor none — [a-z-]+$` |
 | `context-receipt: <role> packet sha256:<hex> fresh epoch <n>` | Worker | Loaded a fresh packet | `^context-receipt: (implementer\|validator) packet sha256:[0-9a-f]{64} fresh epoch [1-9][0-9]*$` |
 | `context-receipt: <role> bootstrap — <reason> epoch <n>` | Worker | Full bootstrap instead; `<reason>` is a DM-7 verdict, a C-2 code, `no-packet` or `unavailable` | `^context-receipt: (implementer\|validator) bootstrap — [a-z-]+ epoch [1-9][0-9]*$` |
@@ -1004,8 +1086,9 @@ bash scripts/context-pack.sh basis  --work <dir> --task <dir> [--ai-dir <dir>] [
 - The pack path is `<knowledge root>/context-pack.md`; `check` and `build` read it, `verify`
   reads the file named by `--packet` and detects its `kind` from the manifest (a legacy or
   manifest-less file is evaluated as a stable pack).
-- `check` compares the recorded roots with the roots of the current invocation (including
-  `--allow-root`); any difference adds `root-set-changed`.
+- `check` compares the recorded roots with the `local`, `umbrella` and `allowed-<n>` roots of
+  the current invocation; any difference adds `root-set-changed`. `--work` alone never makes
+  a pack stale, so two working directories sharing one knowledge root share one fresh pack.
 - `--leaf` must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`; `--description` must be a file inside
   the task root (else exit 2 `description-outside-task`, or `description-missing`); task
   `state.md` and `plan.md` must exist (else exit 2 `task-missing`).
@@ -1124,10 +1207,13 @@ The rule also states, in prose: only the Orchestrator builds role packets; only
 `/context-pack` builds the stable pack; the DM-11 append rule and every DM-11 entry pattern
 verbatim; the disable switch; and that the helper's fixed read-only `git` forms (C-3) run by `verify` are
 not git operations in the sense of "the Implementer never runs `git` itself"
-(`rules/orchestration.md:65`), which concerns commits and other repository writes.
-Spec 013: every workflow or rule that cites a section of `contract-context` declares it in
-`loads:` (mandatory, section-selected where 11 permits) so that 013's `check` reports no
-`textual-load-undeclared`.
+(`rules/contract-orchestration.md:66`), which concerns commits and other repository writes.
+Spec 013: every workflow or rule whose citation of `contract-context` 013's textual load
+command detection (013 REQ-12) reports declares it in `loads:` (mandatory, section-selected
+where 013 permits), so that 013's `check` reports no `textual-load-undeclared`. The C-7.3
+bootstrap insertion is a condition, not a load command: the line that carries it in each
+bootstrap rule contains none of the words `load`, `loads`, `loaded`, `loading`, `read`,
+`reads`, `reading`, so it raises no finding and adds no `loads:` key to either bootstrap rule.
 
 ### C-7 Workflow and rule edits
 
@@ -1135,50 +1221,71 @@ Spec 013: every workflow or rule that cites a section of `contract-context` decl
    umbrella and the knowledge-base requirement, and the words `manifest`, `Never packed`
    and `integrations.md`. Sources table: the six DM-2 rows; `memory/state.md` moves to the
    "Never packed" paragraph as "read directly; it changes with every task". Step 1 resolves
-   `CONTEXT_HELPER` and the disable state (REQ-38), then runs exactly
+   `CONTEXT_HELPER` (C-1) and the disable state (REQ-38), then runs exactly
    `bash "$CONTEXT_HELPER" check --work "$WORK_DIR"`; `--check` (alone or with `--refresh`)
    reports and **stops**. Step 2 runs exactly `bash "$CONTEXT_HELPER" build --work
-   "$WORK_DIR"`, appending ` --refresh` when given. Step 3 reports verdict, action, source count, `source_bytes`,
-   `bytes`, path, and the line `ordering: stable-first (cache-compatible); provider cache
-   reads/writes: not measured here — see usage telemetry`, calls the sizes "size
-   diagnostics, not measured token or cost savings", then **stops**. Remove every
-   instruction to compare sizes or mtimes and to condense prose. The `.gitignore` sentence
-   (`:93-94`) is kept.
+   "$WORK_DIR"`, appending ` --refresh` when given. Step 3 reports verdict, action, source
+   count, `source_bytes`, `bytes`, path, and the line `ordering: stable-first
+   (cache-compatible); provider cache reads/writes: not measured here — see usage telemetry`,
+   calls the sizes "size diagnostics, not measured token or cost savings", then **stops**.
+   Remove every instruction to compare sizes or mtimes (`:48-50`), the metadata manifest
+   template (`:64-71`) and the permission to condense prose (`:37-39`). The `.gitignore`
+   sentence (`:95-96`) is kept.
 2. **`contract-phases → ## Context Pack`.** Replace the paragraph at
-   `rules/workflow-globals.md:42-50` with: the six stable sources; reading the pack instead
+   `rules/contract-phases.md:43-51` with: the six stable sources; reading the pack instead
    of them only after `check` reported `fresh` in the same session ("confirmed the pack
    fresh"); `memory/state.md`, conditional loads, full ADR bodies and `progress.md` always
    read from source; a supplied role packet is consumed per
    `` `contract-context → ## Packet consumption` ``; only `/context-pack` writes the pack.
-3. **Atomic bootstrap rules.** Add to `## Context Bootstrap` one sentence: "When your caller
-   supplied a context packet, apply `contract-context → ## Packet consumption` first." Each
-   rule stays within spec 011's 300-word bootstrap limit, moving excess `## Phase Behaviors`
-   text to its overflow rule as 011 REQ-19 prescribes.
+   The `**Umbrella-first rule:**` paragraph (`:53`) is unchanged.
+3. **Atomic bootstrap rules.** In `## Context Bootstrap` of
+   `rules/bootstrap-atomic-execution.md` and `rules/bootstrap-atomic-validation.md`, replace
+   the exact text `perform the full bootstrap;` (`rules/bootstrap-atomic-execution.md:13`,
+   `rules/bootstrap-atomic-validation.md:13`, one occurrence each) with
+   ``perform the full bootstrap unless `contract-context → ## Packet consumption` applies;``.
+   Nothing else in either rule changes, front matter included, and the replacement keeps
+   the existing line breaks so that the line holding it contains no load or read word
+   (C-6). The insertion adds seven words: at `09b8e5e` the execution rule goes from 325 to
+   332 words and the validation rule from 289 to 296; the execution rule's size-record row is
+   updated per REQ-55 to whatever count is delivered. The text contains no
+   `<AI_DIR>/../.ai/` (Context fact 6).
 4. **Orchestration rule.** Implementer and Validator rows' "Sees" column add "its context
-   packet when supplied" (no `git` in the Implementer row); `### Implementer` and
-   `### Validator` say the worker loads context from a supplied packet per
-   `` `contract-context → ## Packet consumption` ``, otherwise itself; `## Shared-file
-   discipline` adds: role packets are built only by the Orchestrator, the stable pack only by
-   `/context-pack`; workers never write either.
-5. **`workflows/spec-run.md`.** Step 4.2, before the existing spawn paragraph: run
+   packet when supplied" (no `git` in the Implementer row); `### Implementer` (the
+   "Loads `.ai/` context itself per the standalone-invocation rule" sentence,
+   `rules/contract-orchestration.md:72`) and `### Validator` say the worker loads context from
+   a supplied packet per `` `contract-context → ## Packet consumption` ``, otherwise itself;
+   `## Shared-file discipline` adds: role packets are built only by the Orchestrator, the
+   stable pack only by `/context-pack`; workers never write either.
+5. **`workflows/spec-run.md`.** At the start of step 4 resolve
+   `CONTEXT_HELPER` as C-1 states and treat an empty or unreadable value as unavailable. Step
+   4.2, before the paragraph that begins "Give the fresh sub-agent" (`:329`): run
    `bash "$CONTEXT_HELPER" packet --work "$WORK_DIR" --task <task-directory> --leaf <T-XX>
-   --description <path> --role implementer --base-commit <base_commit>`; on exit 0 add "the
-   context packet path" to the items given to the worker; otherwise spawn as today; record
-   DM-11. Keep "It loads `.ai/` context itself" extended with "from the packet when one is
-   supplied". Item c (continuation) gains REQ-42 and REQ-52, worded with
-   `verify --packet <path> --parts stable,contract` and `--predecessor`. Step 4.3 gains
-   REQ-41. Do not pass packet
-   content; do not read it. All existing anchors of Context fact 6 stay.
-6. **`/pd-design` (`discovery-design`).** Step 3: "When `CONTEXT_HELPER` is available and
-   `basis` exits 0, end `### Decision` with the printed `line`; otherwise write no
-   design-basis line."
+   --description <path> --role implementer --base-commit <base_commit>`, where `WORK_DIR` is
+   the step's existing working directory (the leaf's repository in multi-repository mode,
+   `:372-374`, REQ-56) and no `--ai-dir` is passed; on exit 0 add "the context packet path"
+   to the items given to the worker; otherwise spawn as today; record DM-11. Keep "It loads
+   `.ai/` context itself" extended with "from the packet when one is supplied". Item c
+   (continuation) gains REQ-42 and REQ-52, worded with
+   `verify --packet <path> --parts stable,contract` and `--predecessor`; the `n-a`
+   paragraph (`:365-369`) needs no change, because it sends no continuation message.
+   Step 4.3 gains REQ-41 with the same command, `--role validator`. Do not pass packet
+   content; do not read it. Every existing text that a check of Context fact 6 reads stays.
+6. **`/discovery-design`.** A new step between step 5 (ADR) and step 6 (report), so that an
+   `adr/index.md` row added by step 5 is already part of the basis: "Unless task `state.md`
+   has `## Repositories`, resolve
+   `CONTEXT_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/context-pack.sh}"`; when it
+   names a readable file, run `bash "$CONTEXT_HELPER" basis --work <project directory> --task
+   <task-directory>`, where the project directory is the parent of the `.ai` directory that
+   contains the task directory; on exit 0 append the printed `line` as the last line of
+   `### Decision`. Otherwise write no design-basis line." On a confirmed rerun the step
+   rewrites `### Decision` and therefore writes a fresh line (Guard, Context fact 5).
 
 ### C-8 Contract exposed to other specs
 
 | Consumer | Contract |
 |---|---|
 | 006 | DM-8 result records (`digest`, `parts.*.bytes`, `bytes`, `source_bytes`, `sources`) and DM-11 receipts. A 006 adapter may emit `context.loaded_bytes` with `quality: measured` only for a role whose receipt says `packet … fresh`, using the packet's `bytes`; `context_hash` must be derived by 006's keyed mapping from the packet digest, never copied (ADR-0016 Decision 3). 014 emits no 006 object |
-| 23 | `packet --work <child worktree> --ai-dir <root knowledge root>`; the store is shared by all worktrees; packets are immutable read-only snapshots; `--base-commit` is the child's recorded base; concurrent builds are safe (C-5) |
+| 024, 027 | A caller dispatching from another worktree passes `--work` and `--ai-dir` explicitly. Every git fact (`head`, `branch`, the validator's reviewed revision and changed paths) is read from `--work` (C-3), so `--work` must be the worktree in which the attempt's commit is checked out, with `--ai-dir` naming the shared knowledge root; 024 REQ-53 passes the root worktree, which is correct only while the attempt's branch is checked out there (Q-04). The store is shared by all worktrees of one repository; packets are immutable read-only snapshots; `--base-commit` is the attempt's recorded base; concurrent builds are safe (C-5); a non-zero exit (including `working-dir-mismatch`, REQ-50) means dispatch without a packet as REQ-40/REQ-41 provide |
 | 015 | `packet_digest` = the packet's `sha256:<hex>` digest; `task_contract_hash` = `sha256:` + `parts.contract.sha256`; both readable from the manifest and the DM-11 entries; 015's checkpoint message carries them |
 | 017 | The validator packet: Task Contract, `base_commit`, reviewed revision, changed paths; 017 decides sufficiency and may add sources by expansion |
 | 019 | The same role packets; a repair attempt receives a fresh `implementer` packet with `--predecessor` |
@@ -1204,9 +1311,11 @@ sources (runbook with `## Commands`), `memory/state.md`, `memory/progress.md`,
 with all seven subsections and `### Autonomous Decision`, `## Subtask Progress` with leaves
 `T-01`, `T-02a`, `T-02b`, `T-03` and composite `T-02` (children `T-02a, T-02b`),
 `### Description Amendments`, and a `## Contract Check → ### Invariants` section),
-`plan.md` (`ID | Name | Key Steps (summary) | Depends On | Type | Status`; `T-02b` depends
+`plan.md` (`ID | Type | Name | Key Steps (summary) | Depends On | Status`; `T-02b` depends
 on `T-01, T-02a`), and directories `T-01-alpha`, `T-02-group`, `T-02a-beta`, `T-02b-gamma`,
-`T-03-delta`, each with a `description.md` containing a `Target files:` line; spec file
+`T-03-delta`, each with a `description.md` whose `## Scope` holds a Target files line —
+`T-01` in the bulleted bold form ``- **Target files:** `src/a.py`, `tests/test_a.py` `` with
+`src/a.py` present in `P` and `tests/test_a.py` absent, the others in the bare form; spec file
 `P/.ai/specs/01-demo.md`. **F2** = F1 plus an umbrella `.ai/` in the parent of `P` with
 the six sources.
 
@@ -1215,27 +1324,32 @@ the six sources.
 New: `scripts/context-pack.sh`, `scripts/context-pack.py`, `scripts/check-context-pack.py`,
 `rules/contract-context.md`, `.ai/adr/<NNNN>-*.md`.
 Changed: `workflows/context-pack.md`, `rules/contract-phases.md` (`## Context Pack`),
-`rules/bootstrap-atomic-execution.md`, `rules/bootstrap-atomic-validation.md` (and their
-overflow rules if 011 REQ-19 requires), `rules/contract-orchestration.md`,
-`workflows/spec-run.md`, `workflows/discovery-design.md`, the `loads:` declarations of every
-file citing `contract-context`, `scripts/README.md` (three rows), `docs/USAGE.md` (the
-`context-pack.md` row at `docs/USAGE.md:798` today and the command reference),
-`docs/PIPELINE.md` (the `/context-pack` sentence at `workflows/PIPELINE.md:176` today),
-`.ai/principles/domain.md` (update "Context pack"; add "Context packet", "Stable block",
-"Task Contract", "Execution View", "Context receipt", "Context expansion", "Context epoch",
-"Design basis"), `.ai/memory/architecture.md` (scripts table, inventory counts, the
-"metadata, not content hashes" sentence), `.ai/context/runbook.md` (suite command, disable
-switch, packet-store removal), `.ai/adr/index.md`, and the rule-deployment lists of
-`scripts/setup-new-project.sh` and `scripts/sync.sh` or 011's replacement (REQ-53). The ADR records: verbatim-only
-derivation, removal of `memory/state.md` from the stable set, the git-common-dir store,
-self-service expansion instead of orchestrator-issued additions, no new stop on contract
-change, and the disable switch.
+`rules/bootstrap-atomic-execution.md`, `rules/bootstrap-atomic-validation.md`,
+`docs/audits/2026-11-25-rule-migration-map.md` (the `bootstrap-atomic-execution` size row
+only, REQ-55), `rules/contract-orchestration.md`, `workflows/spec-run.md`,
+`workflows/discovery-design.md`, the `loads:` declarations of every file citing
+`contract-context`, `scripts/README.md` (three rows), `docs/USAGE.md` (the `context-pack.md`
+row at `docs/USAGE.md:840` and the command reference), `docs/PIPELINE.md` (the
+`/context-pack` sentence at `docs/PIPELINE.md:200`), `.ai/principles/domain.md` (update
+"Context pack"; add "Context packet", "Stable block", "Task Contract", "Execution View",
+"Context receipt", "Context expansion", "Context epoch", "Design basis"),
+`.ai/memory/architecture.md` (scripts table, inventory counts, the "metadata, not content
+hashes" sentence at `:261-262`), `.ai/context/runbook.md` (suite command, disable switch,
+packet-store removal), `.ai/context/environment.md` (the `ORCHESTRAIL_CONTEXT_PACKETS` row
+in its variable table) and `.ai/adr/index.md`. No deployment script changes (REQ-53).
+`docs/USAGE.md` lines are pinned by the identity ledger
+(`.ai/tasks/completed/task-002-git-source-of-truth/state.md:204` pins `docs/USAGE.md:256`):
+an edit that adds or removes lines above a pinned line refreshes that ledger row in the same
+change (`.ai/principles/coding.md:119-125`). The ADR records: verbatim-only derivation,
+removal of `memory/state.md` from the stable set, the git-common-dir store, self-service
+expansion instead of orchestrator-issued additions, no new stop on contract change, the
+bootstrap size-record update and the disable switch.
 
 ## Non-Functional Requirements
 
 | Attribute | Target or standard | Verification |
 |---|---|---|
-| Determinism | Byte-identical files and stdout for identical inputs (REQ-30) | AC-19 |
+| Determinism | Byte-identical files, and stdout identical apart from `action`, for identical inputs (REQ-30) | AC-19 |
 | Isolation | Writes only as REQ-09; `check`, `verify`, `basis` write nothing | AC-05: tree bytes, modes and mtimes compared around each call |
 | Offline | No network, no model, only `git` subprocesses with `GIT_OPTIONAL_LOCKS=0`; standard-library imports only | AC-20 |
 | Compatibility (G4) | Helper missing, disabled or non-fresh → today's full bootstrap; legacy packs rebuilt, never trusted | AC-05, AC-13, AC-15, AC-16 |
@@ -1245,7 +1359,7 @@ change, and the disable switch.
 | Quality (G3) | Test-first order, frozen RED, stops and independent validation unchanged; Validator never receives Implementer reasoning (packets read files only) | AC-21, AC-22 |
 | Rollback (G7) | `ORCHESTRAIL_CONTEXT_PACKETS=off` restores today's loading; history and packets untouched | AC-13 |
 | Runtime | No numeric target: no measured basis exists; the suite records the duration of `build` and `packet` on F1 in its output | Recorded, not gated |
-| Size | `rules/contract-context.md` and every rule this spec edits (`contract-phases`, `contract-orchestration` or the files 11 split them into) ≤ 700 words (013 REQ-01); bootstrap rules ≤ 300 words (011 REQ-19) | AC-17; 11 and 09 checks (AC-21) |
+| Size | `rules/contract-context.md` and every rule this spec edits (`contract-phases`, `contract-orchestration` or the files 013 splits them into) ≤ 700 words (013 REQ-01); `bootstrap-atomic-validation` ≤ 300 words and `bootstrap-atomic-execution` exactly its recorded size-exception count (spec 011 REQ-19, `scripts/lint-instructions.py:790-794`) | AC-17, AC-34; 013's `check` and the instruction lint (AC-21) |
 
 ## Edge Cases & Failure Modes
 
@@ -1284,8 +1398,17 @@ change, and the disable switch.
 | Very large source | Read whole and rendered verbatim; no size limit is imposed (Assumption A-15) | REQ-30 |
 | Orchestrator appends a `context-packet:` entry to the leaf's `notes:` before the worker verifies | Worker's `verify --parts stable,contract` stays `fresh`; only the view (a dispatch snapshot) differs | REQ-26, REQ-34 |
 | Leaf `working_dir:` resolves elsewhere than `--work` | Exit 2 `working-dir-mismatch`; spawn without packet | REQ-50, REQ-40 |
+| Relative `working_dir:` such as `../../../../../service-api` | Resolved from the leaf's description directory, not the task root | REQ-50 |
+| Multi-repository run, leaf repository without its own `.ai/` | `packet` exits 2 `knowledge-base-missing`; spawn without packet; the worker's full bootstrap loads the root `.ai/` as umbrella and its runbook | REQ-56, REQ-40, REQ-45 |
+| Multi-repository run, leaf repository with its own `.ai/` | Packet built with `local` = the repository's `.ai/` and `umbrella` = the root `.ai/`, the same layers the bootstrap loads | REQ-56, REQ-27 |
+| Leaf whose test-level gate returned `none` (`atomic-tests: n-a`) | No RED checkpoint and no continuation message, so no continuation `verify` and no successor entry; the spawn packet stays the worker's only packet | REQ-40, REQ-42 |
+| Target files in the bulleted bold form, list wrapped onto indented lines | Every wrapped path listed; no note | REQ-20 |
+| Target files text is prose (for example "Determine from the preserved original descriptions …") | Pieces contain whitespace, all dropped; note `Target files: unknown — read ## Scope of the description` | REQ-20 |
+| Delivered bootstrap word count differs from the size record | Instruction lint reports `bootstrap-size`; delivery fails until the row equals the count | REQ-55 |
 | `spec_path:` points outside the allowed roots | Not read; `source-outside-roots` | REQ-28 |
 | Continuation verify or successor build fails | Continuation without packet; worker rereads contract sources | REQ-52 |
+| `/discovery-design` step 5 adds an ADR row to `adr/index.md` | The basis line is computed after step 5, so the first packet reports `current` | REQ-44 |
+| Multi-repository task | No design-basis line; packets report `unrecorded` (the root `.ai/` is `local` for `basis` but `umbrella` for a repository with its own `.ai/`, so labels would never match) | REQ-57 |
 | Design basis changed by a principle edit | Worker reads the listed sources, records `design-basis` expansions, reports contradictions as blockers | REQ-06, REQ-51 |
 | Unknown subcommand or option | Exit 2 `usage`, `command: null` for unknown subcommand | REQ-10 |
 
@@ -1322,11 +1445,12 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
   after a progress change a new `T-01` packet has a different digest and the same prefix;
   and `workflows/context-pack.md` contains the C-7.1 `ordering:` report line.
 - **AC-05** (REQ-08, REQ-09) — Given a pack written in the legacy format of
-  `workflows/context-pack.md:62-89`, when `check` runs, then it exits 1 `stale` with reason
+  `workflows/context-pack.md:64-91`, when `check` runs, then it exits 1 `stale` with reason
   `legacy-manifest`; and for each of `check`, `build`, `packet`, `verify`, `basis` on F1, the
   tree snapshot after the call differs from the one before only in the pack file (`build`)
   or in files under `<git-common-dir>/orchestrail-context/packets/` (`packet`).
-- **AC-06** (REQ-10) — Given every successful and failing invocation of the suite, then
+- **AC-06** (REQ-10) — Given every successful and failing invocation of the suite other than
+  the Python-missing launcher cases of AC-14 (which print nothing, DM-8), then
   stdout is exactly one line that parses as canonical JSON with exactly the DM-8 fields,
   `parts.*.bytes` equal the byte lengths of the parts in the file, and no key or nested key
   matches `(?i)token|cost|price|cache`.
@@ -1350,10 +1474,13 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
   Execution View shows `Reviewed revision: <HEAD>` and the name-status lines equal those of
   `git diff --name-status --no-renames <base>..HEAD` (the rename as `D` and `A`); and
   `packet --role validator` without `--base-commit` exits 2 `usage`.
-- **AC-12** (REQ-26) — Given a `T-01` implementer packet, when `T-01`'s progress block
+- **AC-12** (REQ-26, REQ-11) — Given a `T-01` implementer packet, when `T-01`'s progress block
   changes, then `verify --parts stable,contract` exits 0 and plain `verify` exits 1 with
   `{source-changed, task:state.md}`; when `T-01-alpha/description.md` changes, then
-  `verify --parts contract` exits 1.
+  `verify --parts contract` exits 1; and given a `T-02b` packet, when the `T-02a` row is
+  removed from `plan.md`, then `verify` exits 1 `stale` with the reason
+  `{contract-unresolvable, null}` among its reasons, while `verify --parts stable,contract`
+  exits 0 `fresh`.
 - **AC-13** (REQ-32) — Given `ORCHESTRAIL_CONTEXT_PACKETS=off` (and separately `yes`), when
   each subcommand runs on F1, then it exits 4 with error `disabled` and the tree snapshot is
   unchanged; given `on` or empty, `check` runs normally.
@@ -1363,29 +1490,36 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
 - **AC-15** (REQ-37, REQ-38, REQ-39) — Given the delivered `workflows/context-pack.md`, then
   it contains `bash "$CONTEXT_HELPER" check --work "$WORK_DIR"`,
   `bash "$CONTEXT_HELPER" build --work "$WORK_DIR"`, `manifest`, `Never packed`, `integrations.md`, a `**stop**` reporting `verdict: unknown —` for an unavailable
-  or disabled helper, and neither `mtime` nor `Condense`; and `contract-phases` (or
-  `rules/workflow-globals.md` before 011) `## Context Pack` contains `confirmed the pack
+  or disabled helper, and neither `mtime` nor `Condense`; and the `## Context Pack` section
+  of `rules/contract-phases.md` (or of the file 013 moves it to) contains `confirmed the pack
   fresh`, `memory/state.md` with "directly", and `` `contract-context → ## Packet
   consumption` ``.
 - **AC-16** (REQ-40, REQ-41, REQ-42, REQ-52) — Given the delivered `workflows/spec-run.md`,
   then step 4.2 contains a `packet` command with `--role implementer` before the spawn
   paragraph, item c contains `--parts stable,contract`, `--predecessor` and `successor none`, step 4.3 contains a
   `packet` command with `--role validator` and `--base-commit`, both steps reference
-  `context-packet:`, and every anchor listed in Context fact 6 for `spec-run` still matches.
+  `context-packet:`, and neither packet command contains `--ai-dir`; the checks of Context
+  fact 6 that read `workflows/spec-run.md` are verified by AC-21.
 - **AC-17** (REQ-05, REQ-34, REQ-36, REQ-43, REQ-46) — Given the delivered rules, then
   `rules/contract-context.md` has the C-6 front matter, contains the `Packet consumption:`,
   `Receipt:`, `Expansion:` and `Trust:` lines byte for byte, and has at most 700 words by
   013's counter; the orchestration rule contains `` `contract-context → ## Packet
   consumption` ``; its Implementer row contains `code, tests` and no `git` in any case; and
   its shared-file discipline names role packets and the stable pack.
-- **AC-18** (REQ-25, REQ-44) — Given F1, when `basis` runs, then `line` matches the DM-9
+- **AC-18** (REQ-25, REQ-44, REQ-57) — Given F1, when `basis` runs, then `line` matches the DM-9
   grammar with exactly the labels `local:adr/index.md`, `local:principles/architecture.md`,
   `local:principles/coding.md`, `local:principles/domain.md` and `spec:01-demo.md`, sorted
-  bytewise; given F2, the four corresponding `umbrella:` labels are present too; and `/pd-design` (`discovery-design`) step 3 contains
-  `basis` and `design-basis`.
+  bytewise; given F2, the four corresponding `umbrella:` labels are present too; given F1
+  after a new row is appended to `local:adr/index.md` and `basis` is run again, a packet built
+  with that second line in `### Decision` reports `design-basis-status: current`; and the
+  delivered `workflows/discovery-design.md` contains the exact C-7.6 `basis` command in a step
+  placed after the step that invokes `/adr-new` and before the report step, together with
+  `## Repositories`.
 - **AC-19** (REQ-30) — Given F1 copied to two different temporary directories, when `build`
   runs in each, then the stable blocks are byte-identical; and given one F1, two `packet`
-  runs with the same arguments produce identical stdout and the same file.
+  runs with the same arguments produce the same file, the first reports `action: built`, the
+  second `action: reused`, and their stdout lines are byte-identical after the `action` value
+  is replaced by `null` in both.
 - **AC-20** (REQ-31) — Given the engine source, then its imports are a subset of an
   allow-list of standard-library modules excluding `socket`, `ssl`, `http`, `urllib`,
   `ftplib`, `smtplib`; given a fake `git` first on `PATH` that records its argv and
@@ -1393,18 +1527,22 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
   `unshare --user --net true` succeeds on the host, `packet` on F1 inside that namespace
   exits 0 (otherwise this case is reported skipped).
 - **AC-21** (REQ-47) — Given the delivered tree, when `bash scripts/validate-contracts.sh`,
-  `bash scripts/measure-context.sh check --root .` and spec 011's metadata check run, then
-  each exits 0; and `git diff --exit-code <base> -- scripts/validate-contracts.sh tests/`
+  `bash scripts/measure-context.sh check --root .` and `python3 -I scripts/lint-instructions.py`
+  run, then each exits 0; and `git diff --exit-code <base> -- scripts/validate-contracts.sh tests/`
   exits 0, where `<base>` is the commit the implementing task started from.
-- **AC-22** (REQ-48) — Given the delivered tree, when `python3 -I tests/golden-runs.py`
-  runs, then it exits 0 and `git diff --exit-code <base> -- tests/expected/` exits 0.
-- **AC-23** (REQ-49, REQ-53) — Given the delivered tree, then `.ai/principles/domain.md` has rows
+- **AC-22** (REQ-48) — Given the delivered tree and a Python with `pytest` provisioned as
+  `docs/GOLDEN-RUNS.md` "Offline suite and pytest provisioning" describes, when
+  `python3 -I tests/golden-runs.py` runs, then it exits 0 and
+  `git diff --exit-code <base> -- tests/expected/` exits 0.
+- **AC-23** (REQ-49) — Given the delivered tree, then `.ai/principles/domain.md` has rows
   for each C-10 term, `scripts/README.md` lists the three new scripts,
   `.ai/context/runbook.md` contains `python3 -I scripts/check-context-pack.py` and
+  `ORCHESTRAIL_CONTEXT_PACKETS`, `.ai/context/environment.md` contains
   `ORCHESTRAIL_CONTEXT_PACKETS`, `.ai/memory/architecture.md` no longer contains "metadata,
-  not content hashes", `.ai/adr/index.md` links a new Accepted ADR, and `contract-context.md`
-  occurs in each rule-deployment list of `scripts/setup-new-project.sh` and `scripts/sync.sh`
-  (or in 011's deployment source that replaced them).
+  not content hashes", the `context-pack.md` row of `docs/USAGE.md` and the `Context pack`
+  row of `.ai/principles/domain.md` no longer contain `sources 1–7`, that row of
+  `docs/USAGE.md` and the `/context-pack` sentence of `docs/PIPELINE.md` each contain
+  `content-hash`, and `.ai/adr/index.md` links a new Accepted ADR.
 - **AC-24** (REQ-27) — Given F2 and a `git worktree add` of `P` at `W`, when `packet --work W
   --ai-dir P/.ai --leaf T-01 …` runs, then the manifest's `umbrella` root is the umbrella of
   `P`, not `W/../.ai`; and `verify --packet <path>` run with the current directory `W`
@@ -1424,33 +1562,43 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
   `T-02b` depends on `T-09`, and where both `T-02-group/` and `T-02-other/` hold a
   `description.md`, when `packet` runs for the affected leaf, then it exits 1
   `contract-incomplete` naming `T-03`, `T-09` or `T-02` respectively and the store is
-  unchanged; in the F1 `T-01` packet, `## Relevant Files` lists each `Target files:` path
-  with its presence and `## Not In This Packet` lists the DM-6 labels; and given `T-03`'s
+  unchanged; in the F1 `T-01` packet (bulleted bold form), `## Relevant Files` holds exactly
+  `- work:src/a.py present` and `- work:tests/test_a.py absent` and no note, and
+  `## Not In This Packet` lists the DM-6 labels; given `T-01`'s line ending in `,` followed
+  by the line ``  `docs/b.md` ``, a third entry `- work:docs/b.md absent` follows; given
+  `T-01`'s line as `- Target files: src/a.py`, the single entry `- work:src/a.py present`
+  and no note; and given `T-03`'s
   line replaced by the Context fact 5 example, `## Relevant Files` holds exactly the three
   paths `hooks/log-step-hook.sh`, `tests/log-step-hook.sh`, `rules/run-log.md` and no note,
   while `Target files: a.py, some prose here, ../x.py` yields one entry `a.py` and the
   `partly unparsed` note.
 - **AC-28** (REQ-35, REQ-45) — Given the delivered atomic bootstrap rules, then each
-  `## Context Bootstrap` contains `` `contract-context → ## Packet consumption` `` and still
-  contains its Step 0 `working_dir:` resolution and its load table rows for
-  `principles/coding.md` and `context/runbook.md`.
-- **AC-29** (REQ-02) — Given F2 with local `principles/domain.md` absent and a runbook
+  `## Context Bootstrap` contains the C-7.3 replacement text
+  ``perform the full bootstrap unless `contract-context → ## Packet consumption` applies;``
+  exactly once and no longer contains `perform the full bootstrap;`, and still contains its
+  Step 0 `working_dir:` resolution and its load table rows for `principles/coding.md` and
+  `context/runbook.md`; replacing that text back with `perform the full bootstrap;` yields
+  the rule's bytes at `<base>`; and no line of either rule's `## Context Bootstrap` that
+  contains `contract-context` matches `(?i)\b(load|loads|loaded|loading|read|reads|reading)\b`.
+- **AC-29** (REQ-02, REQ-27) — Given F2 with local `principles/domain.md` absent and a runbook
   without `## Commands`, when `build` runs and the manifest is parsed, then its key set
   equals DM-4's; `roots` lists `local` and `umbrella` with `present: true`; `sources` holds
   exactly twelve `part: stable` entries (six labels per layer) sorted by `(part, label)`; the
   entry `local:principles/domain.md` has `present: false` and `sha256: null`; every other
   entry's `sha256` equals the SHA-256 of that file and its `path` is absolute;
   `parts.stable.sha256` and `body_sha256` equal the digests of the stable block and body
-  bytes in the file; and a `T-01` packet's manifest has exactly one `task:state.md` entry
-  under `part: contract` and one under `part: view`.
+  bytes in the file; `roots` holds exactly the names `local` and `umbrella`; `check --work
+  <another directory> --ai-dir P/.ai` then exits 0 `fresh`; and a `T-01` packet's manifest has
+  exactly one `task:state.md` entry under `part: contract` and one under `part: view`, and
+  its `roots` names are exactly `local`, `task`, `umbrella`, `work`.
 - **AC-30** (REQ-26, REQ-34) — Given a `T-01` implementer packet built from F1, when the
   suite appends `; context-packet: implementer sha256:<digest>` to `T-01`'s `notes:` line
   and then runs the exact `Packet consumption:` command of C-6, then it exits 0 `fresh`.
-- **AC-31** (REQ-50, REQ-28) — Given F1 with a `working_dir:` line in
-  `T-01-alpha/description.md` that resolves (relative to the task root) to an existing
-  directory other than `P`, when `packet --leaf T-01` runs, then it exits 2
-  `working-dir-mismatch` and the store is unchanged; with `working_dir:` resolving to `P`,
-  it exits 0; and given a `spec_path:` naming an existing file outside every root, `basis`
+- **AC-31** (REQ-50, REQ-28) — Given F1 with the line `- working_dir: ../../../../../../Q`
+  in `T-01-alpha/description.md`'s `## Context`, where `Q` is an existing directory beside
+  `P`, when `packet --leaf T-01 --work P` runs, then it exits 2 `working-dir-mismatch` and
+  the store is unchanged; with `- working_dir: ../../../../..` (which resolves from
+  `P/.ai/tasks/todo/task-01-demo/T-01-alpha/` to `P`), it exits 0; and given a `spec_path:` naming an existing file outside every root, `basis`
   exits 1 with error `source-outside-roots`.
 - **AC-32** (REQ-51) — Given the delivered `rules/contract-context.md`, then it contains the
   `Successor:` and `Design basis:` lines of C-6 byte for byte.
@@ -1461,6 +1609,25 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
   `; `, followed by `; temporary fixtures only` after one `context-expansion:` entry,
   extracting `context-` entries by the DM-11 rule yields exactly four entries, each matching
   exactly one DM-11 pattern, and the free text is not part of any entry.
+- **AC-34** (REQ-55) — Given the delivered tree, then the `bootstrap-atomic-execution` row of
+  `docs/audits/2026-11-25-rule-migration-map.md → ## Bootstrap size exceptions` lists
+  exactly the Python `str.split()` word count of `rules/bootstrap-atomic-execution.md`, its
+  `Reason` cell is byte-identical to that row at `<base>`, the table has no other row, and
+  `rules/bootstrap-atomic-validation.md` has at most 300 words; and
+  `python3 -I scripts/lint-instructions.py` exits 0.
+- **AC-35** (REQ-56) — Given the delivered `workflows/spec-run.md`, then step 4.2 states that
+  in multi-repository mode the packet command runs with the leaf's repository as `--work`
+  and without `--ai-dir`; and given a fixture root `R` that is not a git repository, holding
+  `R/.ai/` (the six DM-2 sources and the F1 task, its descriptions carrying
+  `- working_dir: ../../../../../P`) and a git repository `R/P` without `.ai/`, when
+  `packet --work R/P --task R/.ai/tasks/todo/task-01-demo --leaf T-01 --description …
+  --role implementer` runs, then it exits 2 with error `knowledge-base-missing`, stdout is
+  one DM-8 line with `command: packet`, and the tree snapshot of `R` is unchanged.
+- **AC-36** (REQ-53) — Given the delivered tree, when `bash scripts/validate-contracts.sh`
+  runs (AC-21), then its checks `DEPLOY: scripts/setup-new-project.sh copies
+  contract-context.md` and `DEPLOY: scripts/sync.sh refreshes contract-context.md in
+  existing projects` pass; and `git diff --exit-code <base> -- scripts/setup-new-project.sh
+  scripts/sync.sh scripts/deploy-skills.py` exits 0.
 
 ## Traceability
 
@@ -1476,7 +1643,7 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
 | REQ-08 | AC-05 |
 | REQ-09 | AC-05 |
 | REQ-10 | AC-06 |
-| REQ-11 | AC-07 |
+| REQ-11 | AC-07, AC-12 |
 | REQ-12 | AC-01 |
 | REQ-13 | AC-07 |
 | REQ-14 | AC-09 |
@@ -1492,7 +1659,7 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
 | REQ-24 | AC-10 |
 | REQ-25 | AC-18 |
 | REQ-26 | AC-12, AC-30 |
-| REQ-27 | AC-24 |
+| REQ-27 | AC-24, AC-29 |
 | REQ-28 | AC-25, AC-31 |
 | REQ-29 | AC-25 |
 | REQ-30 | AC-19 |
@@ -1518,10 +1685,13 @@ created `orchestrail-context/` directory or a changed directory mtime is not a d
 | REQ-50 | AC-31 |
 | REQ-51 | AC-32 |
 | REQ-52 | AC-16 |
-| REQ-53 | AC-23 |
+| REQ-53 | AC-36 |
 | REQ-54 | AC-33 |
+| REQ-55 | AC-34 |
+| REQ-56 | AC-35 |
+| REQ-57 | AC-18 |
 
-Every AC-01–AC-33 names at least one REQ above.
+Every AC-01–AC-36 names at least one REQ above.
 
 ### Original bundles
 
@@ -1532,11 +1702,11 @@ Every AC-01–AC-33 names at least one REQ above.
 | REQ-03 | REQ-03, REQ-18, REQ-19 |
 | REQ-04 | REQ-04, REQ-36, REQ-42, REQ-51 (successor), REQ-52 |
 | REQ-05 | REQ-05, REQ-20, REQ-21, REQ-34 |
-| REQ-06 | REQ-06, REQ-25, REQ-44, REQ-51 (consumer behaviour) |
+| REQ-06 | REQ-06, REQ-25, REQ-44, REQ-51 (consumer behaviour), REQ-57 |
 | REQ-07 | REQ-07, REQ-10 (no cache fields), C-7.1 report line |
 | REQ-08 | REQ-08, REQ-38, REQ-45, REQ-17 |
-| REQ-09 | REQ-09, REQ-28, REQ-40, REQ-41, REQ-43 |
-| REQ-10 | REQ-10, REQ-30, REQ-31, REQ-32, REQ-47, REQ-48, REQ-53, REQ-54, C-8 |
+| REQ-09 | REQ-09, REQ-28, REQ-40, REQ-41, REQ-43, REQ-56 |
+| REQ-10 | REQ-10, REQ-30, REQ-31, REQ-32, REQ-47, REQ-48, REQ-53, REQ-54, REQ-55, C-8 |
 | AC-01–AC-06 | Same ids, rewritten as binary criteria above |
 
 ## Risks
@@ -1544,44 +1714,53 @@ Every AC-01–AC-33 names at least one REQ above.
 | Risk | Impact | Likelihood | Mitigation |
 |---|---|---|---|
 | Verbatim stable block is as large as today's bootstrap | No byte reduction from the stable part | High for large `memory/architecture.md` | Expected; reductions come from section selection, excluding `state.md` and task excerpts; any saving is measured under 012, not claimed |
-| Workers ignore the packet and bootstrap anyway | No reuse; receipts show `bootstrap` | Medium | Receipts make it visible; 05/10 evidence; never a correctness risk |
+| Workers ignore the packet and bootstrap anyway | No reuse; receipts show `bootstrap` | Medium | Receipts make it visible; 006/012 evidence; never a correctness risk |
 | Worker treats a stale packet as current | Work against outdated rules | Low | `verify` before use; Orchestrator re-verifies at continuation; Validator gets a fresh packet |
 | Packets accumulate in the git common directory | Disk use | Medium over long use | Documented safe removal (DM-10, runbook) |
 | `/compress-state` summarizes away the design-basis line or notes entries | Status `unrecorded`; lost receipts | Low | Conservative reading; entries are evidence, not state |
-| 09 or 11 land with different names or loads mechanics | Edits target wrong names | Medium | Requirements preamble: 011's map governs; C-6 defers to 013's `loads:` |
-| Spec 23 later needs packets of the coordinator role | Missing role | Medium | `role` vocabulary is additive under a new schema version |
+| Spec 013 lands with a different `loads:` mechanics, section grammar or rule split | Edits target a moved section or an unknown front-matter key | Medium | Sections are located by heading (Requirements preamble); C-6 defers to 013's `loads:`; 013 is a prerequisite and is re-read at Discovery |
+| Specs 024 or 027 later need packets of a coordinator role | Missing role | Medium | `role` vocabulary is additive under a new schema version (Q-01) |
+| Another change edits a bootstrap rule between this spec's Discovery and delivery | The REQ-55 row no longer matches | Low | REQ-55 records the delivered count, not a fixed number; AC-34 recomputes it |
+| Multi-repository runs whose repositories have no `.ai/` get no packets | No reuse in that mode | Medium | Conservative and explicit (REQ-56, A-30); Q-03 tracks a later extension |
 | A source change between `verify` and the worker's read | Worker reads newer bytes than verified | Low | Packet content is immutable; only expansions read live sources, recorded as such |
 
 ## Assumptions
 
-- A-01 | Mechanism for content hashing | Resolved: optional Bash launcher plus Python 3.11+ standard-library engine; without it no pack or packet is used. This deliberately withdraws today's helper-less metadata-verified pack reuse (`workflows/context-pack.md` Step 1); the conservative path without the helper is a full bootstrap (REQ-38, REQ-52) | Source: ADR-0009 Decision 6 (`.ai/adr/0009-task-unknown-roadmap-decisions-2026-09.md:243-244`); ADR-0001 implications (`:64-65`); `scripts/run-log-timing.sh:17-22` pattern; G4 | Reversible: yes
+- A-01 | Mechanism for content hashing | Resolved: optional Bash launcher plus Python 3.11+ standard-library engine; without it no pack or packet is used. This deliberately withdraws today's helper-less metadata-verified pack reuse (`workflows/context-pack.md` Step 1); the conservative path without the helper is a full bootstrap (REQ-38, REQ-52) | Source: ADR-0009 Decision 6 (`.ai/adr/0009-task-unknown-roadmap-decisions-2026-09.md:243-244`); ADR-0001 implications (`.ai/adr/0001-task-unknown-markdown-only-no-runtime.md:64-65`); `scripts/run-log-timing.sh:17-22` pattern; G4 | Reversible: yes
 - A-02 | Python version | Resolved: 3.11+, matching installer and timing engines | Source: `.ai/context/runbook.md` "Installer and offline timing engines require Python 3.11 or newer"; spec 013 Contracts & Interfaces → Command line | Reversible: yes
-- A-03 | Derivation | Resolved: verbatim sections only (`verbatim-sections@1`); no condensation | Source: original invariant 1 ("reproduced exactly"); `workflows/context-pack.md:35-37` permits condensation but cannot prove obligation preservation; best practice, smallest reversible | Reversible: yes (new derivation version)
-- A-04 | `memory/state.md` in the stable pack | Resolved: removed from the stable set; read directly or via the Execution View | Source: original REQ-01 and §3 (stable excludes progress); `rules/orchestration.md:113` (state deltas per leaf) | Reversible: yes
-- A-05 | Stable sources | Resolved: the six DM-2 sources, runbook limited to `## Commands` | Source: `workflows/context-pack.md:25-33`; `rules/phase-atomic-execution.md:24-34` | Reversible: yes
+- A-03 | Derivation | Resolved: verbatim sections only (`verbatim-sections@1`); no condensation | Source: original invariant 1 ("reproduced exactly"); `workflows/context-pack.md:37-39` permits condensation but cannot prove obligation preservation; best practice, smallest reversible | Reversible: yes (new derivation version)
+- A-04 | `memory/state.md` in the stable pack | Resolved: removed from the stable set; read directly or via the Execution View | Source: original REQ-01 and §3 (stable excludes progress); `rules/contract-orchestration.md:115` (state deltas per leaf) | Reversible: yes
+- A-05 | Stable sources | Resolved: the six DM-2 sources, runbook limited to `## Commands` | Source: `workflows/context-pack.md:27-35`; `rules/bootstrap-atomic-execution.md:28-38` | Reversible: yes
 - A-06 | Freshness granularity | Resolved: freshness is decided by part digests over rendered bytes (REQ-11); whole-file source digests are recorded per (part, file) and drive only reason reporting and the design basis | Source: original §5 ("hashes over the actual bytes"), original §6.2 step 3 (rebuild only dependent fragments); best practice | Reversible: yes
-- A-07 | Where role packets live | Resolved: content-addressed files under `<git-common-dir>/orchestrail-context/packets/` | Source: `hooks/git_rails.py:2402` and spec 23 DM-4 precedent; spec 23 needs one store visible to all worktrees; `/spec-run` requires git (`rules/git-flow.md:21`) | Reversible: yes
-- A-08 | Who receives packets | Resolved: only `/spec-run` Implementers and Validators | Source: ADR-0014 Decision 1 (single-session reuse already covers other workflows); `rules/orchestration.md:69-71`, `:85-88` | Reversible: yes
-- A-09 | Expansion protocol | Resolved: the worker reads the canonical source itself and records it; no Orchestrator round trip | Source: original §2 ("full context is always available"); `rules/orchestration.md:69-71` (workers load context themselves); original §6.3 step 4 narrowed to avoid a stop per request | Reversible: yes
-- A-10 | Contract change during a leaf | Resolved: no new stop; successor packet at continuation, Validator judges against the current contract; a design-basis contradiction uses the existing non-status blocker route ("an invariant conflict", `rules/phase-atomic-execution.md:65`; `rules/orchestration.md:187`), not a new stop | Source: original §6.3 step 5 ("impact check …, not automatic rejection or acceptance"); P5 (no undeclared stop) | Reversible: yes
+- A-07 | Where role packets live | Resolved: content-addressed files under `<git-common-dir>/orchestrail-context/packets/` | Source: `hooks/git_rails.py:2403` (`orchestrail-restack`) and `:3353` (`orchestrail-finalize`) precedent; spec 024 REQ-53 dispatches from worktrees that need one store; `/spec-run` requires git (`rules/contract-git-flow.md:22`) | Reversible: yes
+- A-08 | Who receives packets | Resolved: only `/spec-run` Implementers and Validators | Source: ADR-0014 Decision 1 (single-session reuse already covers other workflows); `rules/contract-orchestration.md:70-73`, `:87-90` | Reversible: yes
+- A-09 | Expansion protocol | Resolved: the worker reads the canonical source itself and records it; no Orchestrator round trip | Source: original §2 ("full context is always available"); `rules/contract-orchestration.md:70-73` (workers load context themselves); original §6.3 step 4 narrowed to avoid a stop per request | Reversible: yes
+- A-10 | Contract change during a leaf | Resolved: no new stop; successor packet at continuation, Validator judges against the current contract; a design-basis contradiction uses the existing non-status blocker route ("an invariant conflict", `rules/procedure-blocker-reconciliation.md:24`; `rules/contract-orchestration.md:189`), not a new stop | Source: original §6.3 step 5 ("impact check …, not automatic rejection or acceptance"); P5 (no undeclared stop) | Reversible: yes
 - A-11 | Receipt placement | Resolved: `notes:` entries in the leaf block, not report fields | Source: P2 (state on disk); spec 013 DM-8 fixes report fields; spec 012 excludes free-text notes from projections (spec 012 A-06, NR-4; DM-3 fact "Leaf mode and leaf tests" reads only three `tdd:` entry kinds) | Reversible: yes
-- A-12 | Architecture-analysis reuse | Resolved: design-basis line plus status in packets | Source: original REQ-06; `workflows/pd-design.md:32-60` is the task's analysis record | Reversible: yes
+- A-12 | Architecture-analysis reuse | Resolved: design-basis line plus status in packets | Source: original REQ-06; `workflows/discovery-design.md:34-62` is the task's analysis record | Reversible: yes
 - A-13 | `effective_tree_digest` | Resolved: not computed; HEAD, base commit and validator changed paths recorded instead | Source: Out of Scope rationale (13/15 own tree evidence); smallest reversible choice | Reversible: yes
-- A-14 | Telemetry hand-off | Resolved: DM-8 records and receipts only; 05 adapters own `diagnostic_measurement` mapping | Source: `scripts/usage_telemetry_contract.py:304-306`, `:350-353`; ADR-0016 Decision 3 | Reversible: yes
+- A-14 | Telemetry hand-off | Resolved: DM-8 records and receipts only; 006 adapters own `diagnostic_measurement` mapping | Source: `scripts/usage_telemetry_contract.py:304-305`, `:350-353`; ADR-0016 Decision 3 | Reversible: yes
 - A-15 | Size limits | Resolved: none imposed | Source: skill rule against invented numeric targets; `.ai/` sources are small text files | Reversible: yes
 - A-16 | Disable switch | Resolved: `ORCHESTRAIL_CONTEXT_PACKETS`; only unset, empty or `on` enable | Source: `ORCHESTRAIL_USAGE_MODE=off` precedent (`docs/USAGE-TELEMETRY.md`, "Disable, resume and recover"); G7 | Reversible: yes
-- A-17 | Umbrella resolution | Resolved: from the knowledge root, not `--work` | Source: `rules/phase-atomic-execution.md:20`; spec 23 worktrees (DM-4) where `<worktree>/../.ai` is wrong | Reversible: yes
+- A-17 | Umbrella resolution | Resolved: from the knowledge root, not `--work` | Source: `rules/bootstrap-atomic-execution.md:20`; worktree dispatch of spec 024 REQ-53 (`--ai-dir` of the root worktree), where `<worktree>/../.ai` is wrong | Reversible: yes
 - A-18 | Unknown manifest fields | Resolved: rejected (`invalid`); a new field requires a new schema version | Source: original §8 ("unknown schema version is not interpreted as the latest"); P3 satisfied by rebuild of a derived cache | Reversible: yes
 - A-19 | Shared gates | Resolved: G1–G8 of `.ai/specs/README.md` (the index defines eight) | Source: `.ai/specs/README.md` "Shared acceptance gates"; original §4 REQ-10 | Reversible: no
-- A-20 | Acceptance suite location | Resolved: `scripts/check-context-pack.py`, not registered in the validator | Source: ADR-0019 Decision 3; `tests/fixtures/validator-runtime/oracle.py:250` | Reversible: yes
-- A-21 | Names | Resolved: spec 011's map | Source: `.ai/specs/README.md` dependency order; spec 011 DM-10 | Reversible: yes
+- A-20 | Acceptance suite location | Resolved: `scripts/check-context-pack.py`, not registered in the validator | Source: ADR-0019 Decision 3; `tests/fixtures/validator-runtime/oracle.py:250`; standalone precedent of `scripts/check-lint-instructions.py` (`.ai/context/runbook.md:35-40`) | Reversible: yes
+- A-21 | Names | Resolved: the canonical names delivered by spec 011 | Source: `docs/name-map.json`; `.ai/specs/README.md` "Dependency order" (011 Done) | Reversible: yes
 - A-22 | Packet file mode | Resolved: directory `0700`, files `0600` | Source: spec 006 NFR-05 permission precedent; best practice | Reversible: yes
-- A-23 | Legacy pack | Resolved: `stale` (rebuilt), not `invalid` | Source: original §5 ("old packets stay readable but get no new freshness without a rebuild"); `workflows/context-pack.md:49` (malformed manifest is stale) | Reversible: yes
+- A-23 | Legacy pack | Resolved: `stale` (rebuilt), not `invalid` | Source: original §5 ("old packets stay readable but get no new freshness without a rebuild"); `workflows/context-pack.md:51` (malformed manifest is stale) | Reversible: yes
 - A-24 | Foreign file at the pack path | Resolved: never overwritten | Source: `.ai/principles/coding.md` workflow shape item 4 ("ask before overwriting; never silently redo") | Reversible: yes
-- A-25 | Design-basis membership | Resolved: principles ×3, `adr/index.md` per present layer and the spec; not `memory/architecture.md` or the runbook | Source: `workflows/pae-finalize.md:44-47` (architecture updated after leaves, which would make the status permanent noise); original REQ-06 ("sources and interfaces" of the decision) | Reversible: yes
-- A-26 | Which parts a worker verifies | Resolved: `stable,contract`; the view is a dispatch snapshot and state files are read directly before writes | Source: `rules/phase-atomic-execution.md:47` (progress updated after every step); original §6.2 step 4 (view rebuilt before dispatch) | Reversible: yes
-- A-27 | Leaf `working_dir:` differing from the run's work directory | Resolved: `packet` refuses (`working-dir-mismatch`); the worker then bootstraps itself from its own `working_dir:` | Source: `rules/git-flow.md` "Single-repo only" (`/spec-run` covers one repository); `rules/phase-atomic-execution.md:17-20` | Reversible: yes
-- A-28 | Notes entry form | Resolved: `; `-separated append-only entries with fixed patterns | Source: `rules/workflow-globals.md:181` (single `notes:` line); `tdd:` entry precedent (`rules/tdd.md:74-79`) | Reversible: yes
+- A-25 | Design-basis membership | Resolved: principles ×3, `adr/index.md` per present layer and the spec; not `memory/architecture.md` or the runbook | Source: `workflows/atomic-execution-finalize.md:45-48` (architecture updated after leaves, which would make the status permanent noise); original REQ-06 ("sources and interfaces" of the decision) | Reversible: yes
+- A-26 | Which parts a worker verifies | Resolved: `stable,contract`; the view is a dispatch snapshot and state files are read directly before writes | Source: `rules/protocol-atomic-execution-conduct.md:15` (progress updated after every step); original §6.2 step 4 (view rebuilt before dispatch) | Reversible: yes
+- A-27 | Leaf `working_dir:` differing from the run's work directory | Resolved: `packet` refuses (`working-dir-mismatch`); the worker then bootstraps itself from its own `working_dir:`. The 2026-11-14 source "`/spec-run` covers one repository" no longer holds; multi-repository runs are covered by A-30 | Source: `rules/bootstrap-atomic-execution.md:16-20`; `rules/contract-git-flow.md:354-358` (a leaf's `working_dir:` resolves to its repository) | Reversible: yes
+- A-28 | Notes entry form | Resolved: `; `-separated append-only entries with fixed patterns | Source: `rules/contract-phases.md:184` (`notes:` field); `tdd:` entry precedent (`rules/contract-tdd.md:74-79`); delivered golden semantics split at `; ` and skip `context-` pieces (`scripts/golden_semantics.py:175-183`) | Reversible: yes
+- A-29 | Citations of the 2026-11-14 revision | Resolved: re-verified at `09b8e5e` and rewritten to the canonical names and current lines; withdrawn facts (four hand-maintained rule lists, `working_dir:` relative to the task root, 36/37 oracle counts) replaced by the current ones in Context facts 5 and 6 | Source: this re-verification; `docs/name-map.json` | Reversible: yes
+- A-30 | Packets in multi-repository runs | Resolved: `--work` is the leaf's repository and no `--ai-dir` is passed (REQ-56); a repository without its own `.ai/` gets no packet and its worker bootstraps fully. Passing the root `.ai/` as `--ai-dir` was rejected: it would label the root layer `local` while the bootstrap treats it as the umbrella whose runbook commands run from the root (`rules/bootstrap-atomic-execution.md:21-24`), so a worker could run commands in the wrong directory | Source: `rules/contract-git-flow.md:332-358`; `workflows/spec-run.md:372-374`; best practice, smallest reversible choice | Reversible: yes
+- A-31 | Bootstrap rule word limit | Resolved: insert the citation into the existing fresh-worker sentence (seven words, C-7.3), keeping the validation rule within 300 words and updating only the execution rule's size-record count (REQ-55). Rejected: a separate 13-word sentence (validation rule would reach 302 words and need a second exception row whose stated reason, "unabridged Context Bootstrap … exceed 300 words", would then hold only because of this edit); moving the citation to `## Phase Behaviors` or the conduct rules (they are loaded after the load table, too late to replace it) | Source: `scripts/lint-instructions.py:20`, `:790-794`; `docs/audits/2026-11-25-rule-migration-map.md:303-307`; `rules/bootstrap-atomic-execution.md:44-46` | Reversible: yes
+- A-32 | Rule deployment | Resolved: no deployment edit; the adapter-declared deployment already installs every `rules/*.md` | Source: `scripts/validate-contracts.sh:1442-1460`; `scripts/deploy-skills.py:24` | Reversible: yes
+- A-33 | `working_dir:` resolution base | Resolved: relative to the directory containing the leaf description | Source: `templates/subtask-description.md:9`; `workflows/discovery-decompose.md:61` | Reversible: yes
+- A-34 | Target files grammar | Resolved: accept the bare, bulleted and bulleted bold forms and two-space continuation lines; anything else yields the `unknown` note and the worker reads `## Scope` | Source: `templates/subtask-description.md:22`; `workflows/discovery-decompose.md:71`; survey of 234 delivered descriptions (Context fact 5) | Reversible: yes
+- A-35 | Old spec numbers in the 2026-11-14 text | Resolved: normative text uses the current three-digit numbers (05→006, 09→011, 10→012, 11→013, 13→015, 14→016, 15→017, 17→019, 18→020; former 23 → 024 and 027); the translated original and dated change-log entries keep their historical numbers | Source: `.ai/specs/README.md` "Renumbering — 2026-11-25" | Reversible: yes
 
 ## Decisions
 
@@ -1589,32 +1768,51 @@ N/A — autonomous mode; every resolution is an assumption above.
 
 ## Clarifications
 
-N/A — no questions were asked (autonomous mode, owner unavailable for this run).
+N/A — no questions were asked in either autonomous run (2026-11-14 and 2026-12-02; owner
+unavailable); every resolution is an assumption under `## Assumptions`.
 
 ## Open Questions
 
-- Q-01 | non-blocker | Should the Arbiter or a future spec 23 coordinator receive role packets? Impact: they keep full loading until a later spec adds a role under a new schema version.
+- Q-01 | non-blocker | Should the Arbiter or a coordinator role of specs 024 or 027 receive role packets? Impact: they keep full loading until a later spec adds a role under a new schema version.
 - Q-02 | non-blocker | Should old packets be garbage-collected automatically (for example at `/spec-run` completion)? Impact: disk use only; manual removal is documented.
+- Q-03 | non-blocker | Should a multi-repository run whose repositories have no `.ai/` receive packets built from the root `.ai/`, which needs a marker telling the worker that the root runbook's commands run from the project root? Impact: until decided, such runs bootstrap fully (A-30, REQ-56); no correctness loss.
+- Q-04 | non-blocker | Does spec 024 dispatch children from the root worktree with the attempt's branch checked out there? If not, 024 REQ-53 must pass the attempt worktree as `--work` (C-8). Impact: until reconciled, a 024 Validator packet could record the root's HEAD; the Validator still reads the diff it is given and `verify` reports the git facts, so no wrong code is accepted silently.
 
 ## Notes
 
 ### Prerequisites and guard for the implementing task
 
-Specs 006 (done), 011, 012 and 013 must have landed (`.ai/specs/README.md` "Dependency order").
-If 013's `measure-context.sh` or 011's metadata check is absent, AC-21's corresponding command
-cannot run: record it as unmet and hand the decision to the owner rather than weakening it.
+Specs 006 and 011 are delivered; spec 012's golden-run framework is integrated in `main`
+(its offline suite `tests/golden-runs.py` exists) while its task record still awaits owner
+integration bookkeeping; spec 013 is not delivered (`.ai/specs/README.md` "Dependency
+order": 014 after 006, 013, 012). If 013's `measure-context.sh` is absent when this spec is
+started, AC-21's corresponding command cannot run: record it as unmet and hand the decision
+to the owner rather than weakening it. Discovery re-reads the delivered spec 013 for the
+`loads:` grammar, section resolution and any split of `contract-phases` and
+`contract-orchestration`, and re-verifies the line citations of Context facts 3–6, which
+013's edits will move.
+
+Coupling relied on (read at `09b8e5e`; peer specs 013 and 015 were being refined in
+parallel): spec 013 Section resolution, Word and byte counting, `loads:` (DM-1) and the
+700-word limit (REQ-01); spec 015 consumes DM-10, DM-11 (`context-packet:` including
+`successor`), `parts.contract.sha256`, REQ-32's disable rule and REQ-42; spec 024 REQ-53
+consumes C-8, REQ-40, REQ-41 and REQ-50. A change to any of these ids in a peer spec needs a
+reconciliation pass here.
 
 ### Implementation order (hint; Discovery decides)
 
 1. Engine core: roots, labels, reading and hashing, stable rendering, manifest, `check`,
    `build`, `verify` for packs, launcher, suite cases AC-01, AC-05–AC-09, AC-13, AC-14,
    AC-19, AC-20, AC-25, AC-26 (RED first).
-2. Role packets: contract and view extraction, store, `packet`, `verify --parts`, `basis`,
-   git facts; cases AC-02–AC-04, AC-10–AC-12, AC-18, AC-24, AC-27, AC-29–AC-31.
-3. Rules: `contract-context`, `## Context Pack`, bootstrap citations, orchestration,
-   deployment lists; text cases AC-15, AC-17, AC-28, AC-32, AC-33.
-4. Workflows: `/context-pack`, `/spec-run`, `/pd-design`; AC-16, AC-18.
-5. Knowledge base, documentation, ADR; full validator, 11, 09 and 10 gates (AC-21–AC-23).
+2. Role packets: contract and view extraction, Target files grammar, store, `packet`,
+   `verify --parts`, `basis`, git facts; cases AC-02–AC-04, AC-10–AC-12, AC-18, AC-24,
+   AC-27, AC-29–AC-31, AC-35 (fixture part).
+3. Rules: `contract-context`, `## Context Pack`, bootstrap insertion and size record,
+   orchestration; text cases AC-15, AC-17, AC-28, AC-32–AC-34.
+4. Workflows: `/context-pack`, `/spec-run`, `/discovery-design`; AC-16, AC-18, AC-35 (text
+   part).
+5. Knowledge base, documentation, ADR; full validator, instruction lint, 013's check and
+   012's offline suite (AC-21–AC-23, AC-36).
 
 ### Rollback
 
@@ -1625,12 +1823,15 @@ rewritten. Resume by unsetting the variable; the next `/context-pack` rebuilds t
 
 ### Follow-ups for other specs and shared files (not edited here)
 
-- 05: an adapter mapping DM-8 records and receipts to `context.loaded_bytes` (C-8).
-- 12: pass `--ai-dir` of the root worktree and the child's base commit when building child
-  packets — adopted (024 REQ-53, A-18).
-- 15: carry `packet_digest` and `task_contract_hash` (C-8) in its checkpoint message (015 DM-2, DM-3).
-- 16: define reviewer-packet sufficiency on top of the validator packet.
-- 20: cite C-8's shared architectural contract and per-part byte evidence.
+- 006: an adapter mapping DM-8 records and receipts to `context.loaded_bytes` (C-8).
+- 024: pass `--ai-dir` of the root worktree and the attempt's base commit when building
+  packets — adopted (024 REQ-53, A-18); confirm that `--work` is the worktree holding the
+  attempt's commit (C-8, Q-04).
+- 027: a coordinator role, if one is introduced, needs a new `role` value under a new
+  schema version (Q-01).
+- 015: carry `packet_digest` and `task_contract_hash` (C-8) in its checkpoint message (015 DM-2, DM-3).
+- 017: define reviewer-packet sufficiency on top of the validator packet.
+- 020: cite C-8's shared architectural contract and per-part byte evidence.
 - `.ai/specs/README.md`: the workstream row for 014 stays valid; no change required.
 
 ### Rejected alternatives
@@ -1662,26 +1863,41 @@ rewritten. Resume by unsetting the variable; the next `/context-pack` rebuilds t
 
 - DM-11 append rule names the last line of the last `notes` group; A-01 records the deliberate withdrawal of helper-less pack reuse; spec 015 term "checkpoint message" used; follow-ups updated; citations corrected.
 
+#### 2026-12-02 — autonomous re-refinement after the naming migration
+
+- Context facts re-verified at `09b8e5e` and rewritten to canonical names and current lines;
+  facts 6 (deployment, instruction lint, bootstrap size record) and 9 (multi-repository runs)
+  replaced or added.
+- Corrected under existing ids: REQ-20 and DM-6 accept the bulleted bold Target files form
+  and wrapped lists; REQ-50 resolves `working_dir:` from the description's directory;
+  REQ-35 and C-7.3 fix the exact bootstrap insertion; REQ-44 places the design-basis line
+  before step 5's `adr:` line; REQ-47 names the instruction lint; REQ-49 adds
+  `.ai/context/environment.md`; REQ-53 relies on the existing deployment; C-8 replaces the
+  former spec 23 row with specs 024 and 027.
+- Appended REQ-55 (bootstrap size record), REQ-56 and REQ-57 (multi-repository runs), AC-34–AC-36,
+  A-29–A-35, Q-03 and Q-04; A-27 superseded in part by A-30.
+
 ## Readiness Checklist
 
-Result of 2026-11-14.
+Result of 2026-12-02 (replaces the 2026-11-14 result).
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Goal is one domain-language paragraph describing the outcome | PASS — single `## Goal` paragraph |
-| 2 | Out of Scope names concrete exclusions | PASS — owners 05, 11, 10, 23, 09, 13, 15, 14 and excluded roles, derivations and workflows named |
-| 3 | Each REQ has a stable id and one EARS behavior | PASS — REQ-01–REQ-54, one behaviour each; original ids preserved |
-| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — `## Traceability` covers REQ-01–REQ-54 and AC-01–AC-33 |
+| 1 | Goal is one domain-language paragraph describing the outcome | PASS — single `## Goal` paragraph, fallback cases named |
+| 2 | Out of Scope names concrete exclusions | PASS — owners 006, 011, 012, 013, 015, 016, 017, 024, 027 and the excluded roles, derivations and workflows are named |
+| 3 | Each REQ has a stable id and one EARS behavior | PASS — REQ-01–REQ-57, one behaviour each; original ids preserved |
+| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — `## Traceability` covers REQ-01–REQ-57 and AC-01–AC-36 |
 | 5 | Every AC is binary, observable and can guide a test before implementation | PASS — fixture cases in `scripts/check-context-pack.py` (C-9) and exact text checks |
-| 6 | Non-functional targets are measurable, reference a verifiable standard, or are explicitly N/A | PASS — runtime explicitly unmeasured and recorded; other rows verified by ACs |
+| 6 | Non-functional targets are measurable, reference a verifiable standard, or are explicitly N/A | PASS — runtime explicitly recorded, not gated; other rows verified by ACs |
 | 7 | Data model and contracts are specified or explicitly N/A | PASS — DM-1–DM-11, C-1–C-10 |
 | 8 | Error, empty, boundary and concurrency cases are covered or explicitly inapplicable | PASS — `## Edge Cases & Failure Modes`, DM-7, C-5 |
-| 9 | Every ambiguity from Step 3 is recorded as resolved or open | PASS — A-01–A-28, Q-01–Q-02 |
-| 10 | No blocker question remains | PASS — both open questions are non-blockers |
-| 11 | Every existing-code claim has a verified path:line citation | PASS — verified by author and critic |
-| 12 | Terminology matches project domain definitions | PASS — domain terms reused; new terms defined and scheduled for `.ai/principles/domain.md` (REQ-49) |
+| 9 | Every ambiguity from Step 3 is recorded as resolved or open | PASS — A-01–A-35, Q-01–Q-04 |
+| 10 | No blocker question remains | PASS — all four open questions are non-blockers |
+| 11 | Every existing-code claim has a verified path:line citation | PASS — re-verified at `09b8e5e` by author and critic |
+| 12 | Terminology matches project domain definitions | PASS — canonical names; new terms defined and scheduled for `.ai/principles/domain.md` (REQ-49) |
 | 13 | Scope is feature-sized, plausibly 1–8 implementation subtasks | PASS — five stages in `## Notes → Implementation order` |
-| 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none |
+| 14 | Devil's Advocate review passed | PASS — Review: 2 rounds, score 99/100, critic: sub-agent, open: F-16 (minor, fixed after scoring) |
 
 Verdict: **READY FOR DEVELOPMENT.** Automated readiness is not sign-off; review before
-implementation.
+implementation. Spec 013 is an undelivered prerequisite; Discovery re-verifies the
+citations its delivery moves (`## Notes → Prerequisites and guard`).
