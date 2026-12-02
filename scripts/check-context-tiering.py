@@ -2382,5 +2382,153 @@ class EvidenceFailureAuditTests(EvidenceFixture):
         self.assertIn("python", result.stderr.lower())
 
 
+# Review cases distinguish baseline path obligations from physical graph identity.
+class ObligationPathRepairTests(ObligationFixture):
+    def alias_policy(self) -> tuple[str, str, str]:
+        owner = "rules/contract-owner.md"
+        alias = "rules/contract-alias.md"
+        body = "Original preamble.\n## First\nOriginal first.\n## Second\nOriginal second.\n"
+        self.write_rule("contract-owner", body=body)
+        (self.baseline / owner).write_bytes((self.root / owner).read_bytes())
+        (self.baseline / alias).symlink_to("contract-owner.md")
+        (self.root / alias).symlink_to("contract-owner.md")
+        self.write_workflow("consumer", ((self.policy, None), (owner, None), (alias, None)))
+        measurement = self.measure("consumer")
+        files = measurement["results"][0]["files"]
+        self.assertEqual(sum(row["path"] == owner for row in files), 1)
+        self.assertNotIn(alias, [row["path"] for row in files])
+        self.assertEqual(self.file_record(measurement, owner)["bytes"], len((self.root / owner).read_bytes()))
+        return owner, alias, body
+
+    def alias_rows(self, source: str, destination: str, *, disposition: str = "moved", start: int = 6) -> list[dict]:
+        rows = []
+        for index, section in enumerate(("(preamble)", "## First", "## Second"), start):
+            row = self.row(index, section, path=source)
+            target = {"path": destination}
+            if section != "(preamble)":
+                target["section"] = section
+            row.update(disposition=disposition, destination=target)
+            rows.append(row)
+        return rows
+
+    def test_removed_alias_requires_its_own_preamble_and_heading_rows(self) -> None:
+        owner, alias, _ = self.alias_policy()
+        (self.root / alias).unlink()
+        self.write_workflow("consumer", ((self.policy, None), (owner, None)))
+        document = self.obligations(["obligation-section-unmapped"] * 3, changed=8)
+        self.assertEqual([item["path"] for item in document["findings"]], [alias] * 3)
+        for section in ("(preamble)", "## First", "## Second"):
+            self.assertEqual(sum(section in item["detail"] for item in document["findings"]), 1)
+        # Rows for an unchanged physical owner cannot stand in for the removed path.
+        owner_rows = self.alias_rows(owner, owner, disposition="rewritten")
+        self.obligations(["obligation-section-unmapped"] * 3, changed=8, rows=[*self.rows, *owner_rows])
+        self.obligations(changed=8, rows=[*self.rows, *self.alias_rows(alias, owner)])
+
+    def test_alias_replaced_by_regular_file_compares_bytes_at_the_same_path(self) -> None:
+        owner, alias, body = self.alias_policy()
+        original_owner = (self.root / owner).read_bytes()
+        (self.root / alias).unlink()
+        self.write_rule("contract-alias", body=body.replace("Original", "Updated"))
+        document = self.obligations(["obligation-section-unmapped"] * 3, changed=8)
+        self.assertEqual([item["path"] for item in document["findings"]], [alias] * 3)
+        self.assertEqual((self.root / owner).read_bytes(), original_owner)
+        self.obligations(changed=8, rows=[*self.rows, *self.alias_rows(alias, alias, disposition="rewritten")])
+
+    def test_redirected_alias_compares_sections_without_replacing_its_original_owner(self) -> None:
+        owner, alias, body = self.alias_policy()
+        original_owner = (self.root / owner).read_bytes()
+        self.write_rule("contract-replacement", body=body.replace("Original", "Updated"))
+        (self.root / alias).unlink()
+        (self.root / alias).symlink_to("contract-replacement.md")
+        document = self.obligations(["obligation-section-unmapped"] * 3, changed=8)
+        self.assertEqual([item["path"] for item in document["findings"]], [alias] * 3)
+        self.assertEqual((self.root / owner).read_bytes(), original_owner)
+        self.obligations(changed=8, rows=[*self.rows, *self.alias_rows(alias, alias, disposition="rewritten")])
+        measurement = self.measure("consumer")
+        files = measurement["results"][0]["files"]
+        self.assertEqual(sum(row["path"] == "rules/contract-replacement.md" for row in files), 1)
+        self.assertNotIn(alias, [row["path"] for row in files])
+
+    def test_unregistered_baseline_always_on_files_still_require_section_mapping(self) -> None:
+        path = "harness/retired/always-on.md"
+        target = self.baseline / path
+        target.parent.mkdir(parents=True)
+        target.write_text("Historical session policy.\n## Commits\nKeep published history.\n", encoding="utf-8")
+        self.write(path, target.read_bytes())
+        self.assertEqual([row["harness"] for row in self.measure()["results"]], ["claude"])
+        (self.root / path).unlink()
+        document = self.obligations(["obligation-section-unmapped"] * 2, changed=7)
+        self.assertEqual([item["path"] for item in document["findings"]], [path] * 2)
+        rows = []
+        for number, section in enumerate(("(preamble)", "## Commits"), 6):
+            row = self.row(number, section, path=path)
+            row.update(disposition="moved", destination={"path": self.policy, "section": "## Action"},
+                       narrowing="The consumer now owns this historical session policy.")
+            rows.append(row)
+        self.obligations(changed=7, rows=[*self.rows, *rows])
+        self.assertEqual([row["harness"] for row in self.measure()["results"]], ["claude"])
+
+
+class ConditionalBranchRepairTests(ObligationFixture):
+    def test_nested_identical_conditions_cannot_pool_partial_branch_coverage(self) -> None:
+        principle = "principles/branch-policy.md"
+        self.write(principle, "## First\nFirst half.\n## Second\nSecond half.\n")
+        self.write_rule("contract-bridge", ((principle, ["## First"]),),
+                        (("inner", self.condition, principle, ["## Second"]),))
+        self.write_workflow("consumer", ((self.policy, None),),
+                            (("outer", self.condition, "rules/contract-bridge.md", None),))
+        self.rows[0].update(disposition="moved", load_condition=self.condition, destination={"path": principle})
+        self.obligations(["obligation-unreachable"])
+        # Each edge's own complete scope remains independently reachable.
+        for section in ("## First", "## Second"):
+            with self.subTest(section=section):
+                self.rows[0]["destination"] = {"path": principle, "section": section}
+                self.obligations()
+        self.rows[0]["destination"] = {"path": principle}
+        self.write_rule("contract-bridge", ((principle, ["## First"]),),
+                        (("inner", self.condition, principle, None),))
+        self.write_workflow("consumer", ((self.policy, None),),
+                            (("outer", "task.flow == quick", "rules/contract-bridge.md", None),))
+        self.obligations()
+        self.write_rule("contract-bridge", ((principle, None),))
+        self.write_workflow("consumer", ((self.policy, None),),
+                            (("outer", self.condition, "rules/contract-bridge.md", None),))
+        self.obligations()
+
+
+class EvidenceRunDigestRepairTests(EvidenceFixture):
+    def test_human_run_digest_is_not_referenceable_by_make_or_verify(self) -> None:
+        data = b"# Run digest\nCompleted the recorded steps.\n"
+        target = self.work / "logs/runs/session.md"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(data)
+        path = "work:logs/runs/session.md"
+        for operation in ("make", "verify"):
+            with self.subTest(operation=operation):
+                result = (self.make(path, expected=2) if operation == "make" else
+                          self.verify(self.reference(path, data=data), expected=2))
+                self.unavailable(result)
+        # Ordinary Markdown evidence remains admissible outside the run store.
+        (self.task / "summary.md").write_bytes(data)
+        reference = self.make("task:summary.md").stdout.rstrip("\n")
+        self.verify(reference)
+
+    def test_human_run_digest_aliases_cannot_bypass_evidence_exclusion(self) -> None:
+        data = b"# Run digest\nCompleted the recorded steps.\n"
+        target = self.work / "logs/runs/session.md"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(data)
+        (self.work / "digest.md").symlink_to("logs/runs/session.md")
+        ordinary = self.work / "ordinary.md"
+        ordinary.write_bytes(data)
+        (self.work / "logs/runs/alias.md").symlink_to("../../ordinary.md")
+        for path in ("work:digest.md", "work:logs/runs/alias.md"):
+            for operation in ("make", "verify"):
+                with self.subTest(path=path, operation=operation):
+                    result = (self.make(path, expected=2) if operation == "make" else
+                              self.verify(self.reference(path, data=data), expected=2))
+                    self.unavailable(result)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
