@@ -1,0 +1,19 @@
+.ai/principles/architecture.md
+  s_41e4c21893eb66::t_f0f0588619f5be 48-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e2f6468f8ca2b6069a4594da21e25cee4f81388",
+  "prompts": {},
+  "sessions": {
+    "s_41e4c21893eb66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23816-b607-7781-922c-ac015169b2d8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
