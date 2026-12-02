@@ -79,7 +79,7 @@ appears in a rule.
 | **Run log** | The central JSONL store written by `scripts/log-step.sh`; read only by `/retro`. |
 | **Retro** | `/retro` — aggregates the run log and recommends edits to this repository; never applies them. |
 | **Context Bootstrap** | The ordered `.ai/` load list a phase performs before touching any file; defined per phase in `rules/bootstrap-*.md`. |
-| **Context pack** | `.ai/context-pack.md` holds six verbatim sources per present knowledge layer. Reuse requires content-hash verification under `contract-workflow-context → ## Context Pack`. |
+| **Context pack** | `.ai/context-pack.md` holds six verbatim sources per present knowledge layer. Reuse requires a fresh content-hash check in the same session. |
 | **Context packet** | An immutable role packet in the Git common directory combining stable context, Task Contract and Execution View with source labels and a manifest. Workers consume it under `contract-context → ## Packet consumption`. |
 | **Stable block** | The identical rendered stable-context prefix shared by a stable pack and role packets built from the same sources. |
 | **Task Contract** | The `contract` part of a role packet holds the leaf description and selected design, assumptions and amendments tied to the specification. |

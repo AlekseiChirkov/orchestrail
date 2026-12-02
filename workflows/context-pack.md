@@ -55,16 +55,19 @@ history directly.
 
 1. Resolve `CONTEXT_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/context-pack.sh}"`.
    An unset or empty `ORCHESTRAIL_HOME`, an empty value or an unreadable launcher means
-   unavailable. Honor `ORCHESTRAIL_CONTEXT_PACKETS`: `0`, `off` or `false`, ignoring case,
-   disables the helper. If unavailable or disabled, report `verdict: unknown — <reason>`
-   (`unavailable` or `disabled`) and **stop** without writing.
+   unavailable. Honor `ORCHESTRAIL_CONTEXT_PACKETS`: any set value other than the empty
+   string or exact `on` disables the helper; do not fold case. If unavailable or disabled,
+   set `<reason>` to `unavailable` or `disabled` and apply this failure instruction:
+   Report `verdict: unknown — <reason>` and **stop** without writing.
 2. Run exactly `bash "$CONTEXT_HELPER" check --work "$WORK_DIR"` and use its result record;
-   do not infer freshness independently. Treat exit 3 as unavailable and exit 4 as disabled:
-   report `verdict: unknown — <reason>` and **stop** without writing. On exit 2 report its
-   error and **stop** without writing. Exit 0 means `fresh`; exit 1 reports a non-fresh
-   verdict with its reasons.
-3. With `--check`, alone or with `--refresh`, report the check result using Step 3 and
-   **stop** without writes. Otherwise continue to Step 2, including when the pack is fresh.
+   do not infer freshness independently. Treat exit 3 as unavailable and exit 4 as disabled;
+   apply Step 1's failure instruction with that reason. On exit 2 report its error and
+   return without writing. Exit 0 means `fresh`; exit 1 reports a non-fresh verdict with
+   its reasons.
+3. Give `--check` precedence over `--refresh`; use Step 3 to report the check result.
+4. With `--check`, report and **stop** without writes. Otherwise reuse a fresh pack
+   unless `--refresh`; obtain both reused and rebuilt results through Step 2's helper.
+   Without `--check`, continue to Step 2 even when the pack is fresh.
 
 A same-session check does not cover subsequent source edits: recheck before reuse after
 any relevant mutation. Never trust stale or unverified content.
@@ -76,9 +79,9 @@ given. Only `build` writes the pack; never construct, summarize or replace it yo
 The helper verifies sources and publishes a complete pack, or preserves the existing file
 on failure. A fresh pack is reused unless refresh was requested.
 
-On exit 3 or 4, report `verdict: unknown — <reason>` (`unavailable` or `disabled`) and
-**stop** without writing. On any other non-zero exit, report the returned error/verdict
-and reasons, then **stop** without writing. On exit 0 continue to Step 3.
+On exit 3 or 4, apply Step 1's failure instruction with `unavailable` or `disabled`.
+On any other non-zero exit, report the returned error/verdict and reasons, then return
+without writing. On exit 0 continue to Step 3.
 
 Ignore the derived cache through `.gitignore` only
 when it is not already covered; preserve repository tracking policy for source knowledge.
