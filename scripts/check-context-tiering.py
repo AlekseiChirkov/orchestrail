@@ -1586,5 +1586,949 @@ class NonInstructionInventoryTests(LauncherFixture):
             link.unlink()
 
 
+# Exact evidence and obligation checks exercise the installed public command boundary.
+import ast
+import shutil
+import stat
+
+
+class EvidenceFixture(LauncherFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.work = self.directory / "work"
+        self.task = self.directory / "task"
+        self.work.mkdir()
+        self.task.mkdir()
+        self.report_bytes = (
+            b"---\r\ndescription: Evidence fixture\r\n---\r\n# Report\r\n"
+            b"## Result  \r\nExact caf\xc3\xa9 bytes.\r\n### Checks\r\nPassed.\r\n"
+            b"```text\r\n## Result\r\n```\r\n~~~text\r\n## Result\r\n~~~\r\n"
+            b"## Other\r\nOutside selected scope.\r\n"
+        )
+        (self.work / "report.md").write_bytes(self.report_bytes)
+        (self.task / "report.md").write_bytes(self.report_bytes)
+        self.scope_bytes = self.report_bytes.split(b"## Result  \r\n", 1)[1].split(b"## Other", 1)[0]
+        self.scope_bytes = b"## Result  \r\n" + self.scope_bytes
+
+    def reference(self, path: str = "work:report.md", scope: str = "file",
+                  data: bytes | None = None) -> str:
+        digest = hashlib.sha256(self.report_bytes if data is None else data).hexdigest()
+        return f"EVIDENCE {path} | {scope} | sha256:{digest} | format:text@1"
+
+    def make(self, path: str = "work:report.md", section: str | None = None,
+             expected: int = 0, bases: tuple[str, ...] | None = None) -> subprocess.CompletedProcess:
+        arguments = ["evidence", "make", "--path", path]
+        if section is not None:
+            arguments.extend(("--section", section))
+        arguments.extend(bases if bases is not None else ("--work", str(self.work), "--task", str(self.task)))
+        return self.cli(*arguments, expected=expected, root=False)
+
+    def verify(self, reference: str, expected: int = 0,
+               bases: tuple[str, ...] | None = None) -> subprocess.CompletedProcess:
+        arguments = ["evidence", "verify", reference]
+        arguments.extend(bases if bases is not None else ("--work", str(self.work), "--task", str(self.task)))
+        return self.cli(*arguments, expected=expected, root=False)
+
+    def unavailable(self, result: subprocess.CompletedProcess) -> None:
+        self.assertEqual(result.stdout, "")
+        self.assertRegex(result.stderr, r"\A[a-z][a-z0-9-]*: [^\r\n]+\n\Z")
+
+
+class EvidenceReferenceTests(EvidenceFixture):
+    def test_whole_work_file_and_external_task_section_have_exact_reference_bytes(self) -> None:
+        self.assertFalse(self.task.is_relative_to(self.work))
+        cases = (("work:report.md", None, self.report_bytes),
+                 ("task:report.md", "## Result", self.scope_bytes))
+        for path, section, data in cases:
+            with self.subTest(path=path):
+                result = self.make(path, section)
+                reference = self.reference(path, section or "file", data)
+                self.assertEqual(result.stdout.encode(), (reference + "\n").encode())
+                self.verify(reference)
+
+    def test_nested_heading_hash_preserves_crlf_trailing_space_and_fenced_bytes(self) -> None:
+        data = self.scope_bytes.split(b"### Checks", 1)[1]
+        data = b"### Checks" + data
+        scope = "## Result → ### Checks"
+        result = self.make("task:report.md", scope)
+        self.assertEqual(result.stdout, self.reference("task:report.md", scope, data) + "\n")
+        self.verify(result.stdout.rstrip("\n"))
+
+    def test_hash_is_stable_outside_scope_and_fails_after_one_in_scope_byte_changes(self) -> None:
+        reference = self.make("task:report.md", "## Result").stdout.rstrip("\n")
+        path = self.task / "report.md"
+        path.write_bytes(self.report_bytes.replace(b"Outside", b"Changed"))
+        self.verify(reference)
+        path.write_bytes(path.read_bytes().replace(b"Passed.", b"Failed."))
+        self.unavailable(self.verify(reference, expected=1))
+
+    def test_final_section_hash_includes_no_invented_newline(self) -> None:
+        data = "## Last\nExact Ω".encode()
+        (self.work / "end.md").write_bytes(b"# Report\n" + data)
+        result = self.make("work:end.md", "## Last")
+        self.assertEqual(result.stdout, self.reference("work:end.md", "## Last", data) + "\n")
+        self.verify(result.stdout.rstrip("\n"))
+
+    def test_empty_text_file_is_referenceable(self) -> None:
+        (self.task / "empty.txt").write_bytes(b"")
+        result = self.make("task:empty.txt")
+        self.assertEqual(result.stdout, self.reference("task:empty.txt", data=b"") + "\n")
+        self.verify(result.stdout.rstrip("\n"))
+
+    def test_duplicate_leaf_heading_resolves_only_under_its_exact_parent(self) -> None:
+        data = b"## First\n### Checks\nFirst.\n## Second\n### Checks\nSecond.\n"
+        (self.work / "nested.md").write_bytes(data)
+        result = self.make("work:nested.md", "## Second → ### Checks")
+        self.assertEqual(result.stdout, self.reference("work:nested.md", "## Second → ### Checks",
+                                                     b"### Checks\nSecond.\n") + "\n")
+        self.unavailable(self.make("work:nested.md", "### Checks", expected=1))
+        self.unavailable(self.verify(self.reference("work:nested.md", "### Checks"), expected=1))
+
+    def test_missing_files_and_sections_are_unavailable_on_make_and_verify(self) -> None:
+        self.make()
+        for path, scope in (("work:missing.md", "file"), ("task:report.md", "## Missing"),
+                            ("task:report.md", "## Other → ### Checks")):
+            with self.subTest(path=path, scope=scope):
+                self.unavailable(self.make(path, None if scope == "file" else scope, expected=1))
+                self.unavailable(self.verify(self.reference(path, scope), expected=1))
+
+    def test_duplicate_section_is_unavailable_even_when_first_hash_matches(self) -> None:
+        self.make()
+        data = b"## Repeated\nOne.\n## Repeated\nTwo.\n"
+        (self.task / "duplicate.md").write_bytes(data)
+        self.unavailable(self.make("task:duplicate.md", "## Repeated", expected=1))
+        self.unavailable(self.verify(self.reference("task:duplicate.md", "## Repeated",
+                                                    b"## Repeated\nOne.\n"), expected=1))
+
+    def test_invalid_utf8_and_nul_scope_bytes_are_unavailable(self) -> None:
+        self.make()
+        for data in (b"not UTF-8: \xff", b"## Invalid\nNUL \x00 byte.\n", b"\xc0\xaf"):
+            with self.subTest(data=data):
+                (self.work / "invalid.md").write_bytes(data)
+                self.unavailable(self.make("work:invalid.md", expected=1))
+                self.unavailable(self.verify(self.reference("work:invalid.md", data=data), expected=1))
+
+    def test_reference_base_is_explicit_and_work_does_not_substitute_for_task(self) -> None:
+        reference = self.make("task:report.md").stdout.rstrip("\n")
+        for bases in ((), ("--work", str(self.work))):
+            with self.subTest(bases=bases):
+                self.unavailable(self.make("task:report.md", bases=bases, expected=2))
+                self.unavailable(self.verify(reference, bases=bases, expected=2))
+        self.unavailable(self.make("work:report.md", bases=("--task", str(self.task)), expected=2))
+        self.unavailable(self.verify(self.reference(), bases=("--task", str(self.task)), expected=2))
+
+    def test_invalid_path_text_is_rejected_before_resolution(self) -> None:
+        self.make()
+        for path in ("other:report.md", "report.md", "work:", "work:/report.md", "work:../report.md",
+                     "work:sub/../report.md", "task:report|part.md"):
+            with self.subTest(path=path):
+                self.unavailable(self.make(path, expected=2))
+                self.unavailable(self.verify(self.reference(path), expected=2))
+
+    def test_in_base_symbolic_link_preserves_reference_path_and_target_bytes(self) -> None:
+        (self.work / "alias.md").symlink_to("report.md")
+        reference = self.reference("work:alias.md")
+        self.assertEqual(self.make("work:alias.md").stdout, reference + "\n")
+        self.verify(reference)
+
+    def test_off_base_file_and_directory_links_are_rejected_without_reading_fifos(self) -> None:
+        self.make()
+        outside = self.directory / "outside"
+        outside.mkdir()
+        os.mkfifo(outside / "blocked.md")
+        (self.work / "file.md").symlink_to(outside / "blocked.md")
+        (self.work / "directory").symlink_to(outside, target_is_directory=True)
+        for path in ("work:file.md", "work:directory/blocked.md"):
+            with self.subTest(path=path):
+                self.unavailable(self.make(path, expected=2))
+                self.unavailable(self.verify(self.reference(path), expected=2))
+
+    def test_off_base_link_to_missing_target_is_invalid_rather_than_unavailable(self) -> None:
+        self.make()
+        (self.task / "escape.md").symlink_to(self.directory / "does-not-exist.md")
+        self.unavailable(self.make("task:escape.md", expected=2))
+        self.unavailable(self.verify(self.reference("task:escape.md"), expected=2))
+
+    def test_malformed_hashes_formats_and_reference_lines_are_rejected(self) -> None:
+        good = self.make().stdout.rstrip("\n")
+        digest = hashlib.sha256(self.report_bytes).hexdigest()
+        malformed = (good.replace(digest, digest[:-1]), good.replace(digest, digest + "a"),
+                     good.replace(digest, digest.upper()), good.replace(digest, "g" * 64),
+                     good.replace("text@1", "bin@1"), good.replace("text@1", "text@2"),
+                     good.replace("EVIDENCE ", "evidence ", 1), "prefix " + good, good + " | extra",
+                     good + "\n" + good, good.replace(" | file | ", " |  | "))
+        for reference in malformed:
+            with self.subTest(reference=reference):
+                self.unavailable(self.verify(reference, expected=2))
+
+    def test_pipe_delimited_heading_cannot_be_referenced(self) -> None:
+        self.make()
+        (self.task / "pipe.md").write_text("## A | B\nBody.\n", encoding="utf-8")
+        self.unavailable(self.make("task:pipe.md", "## A | B", expected=2))
+        self.unavailable(self.verify(self.reference("task:pipe.md", "## A | B"), expected=2))
+
+    def test_wrong_well_formed_hash_is_unavailable(self) -> None:
+        reference = self.make().stdout.rstrip("\n")
+        digest = hashlib.sha256(self.report_bytes).hexdigest()
+        self.unavailable(self.verify(reference.replace(digest, "0" * 64), expected=1))
+
+    def test_text_format_accepts_utf8_control_separators_that_instruction_counts_reject(self) -> None:
+        data = b"UTF-8 text: \x1c\x1d\x1e\x1f\n"
+        (self.task / "text.txt").write_bytes(data)
+        reference = self.reference("task:text.txt", data=data)
+        self.assertEqual(self.make("task:text.txt").stdout, reference + "\n")
+        self.verify(reference)
+
+    def test_paths_are_literal_data_with_spaces_and_shell_metacharacters(self) -> None:
+        name = "report $(touch injected); quoted 'file'.md"
+        (self.work / name).write_bytes(self.report_bytes)
+        reference = self.reference("work:" + name)
+        self.assertEqual(self.make("work:" + name).stdout, reference + "\n")
+        self.verify(reference)
+        self.assertFalse((self.directory / "injected").exists())
+        self.assertFalse((self.work / "injected").exists())
+
+    def test_run_log_files_are_not_referenceable_but_task_journals_are(self) -> None:
+        journal = self.task / "journal.jsonl"
+        journal.write_bytes(b'{"status":"complete"}\n')
+        reference = self.make("task:journal.jsonl").stdout.rstrip("\n")
+        self.verify(reference)
+        path = self.work / "logs/runs/session.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'{"event":"run-start"}\n')
+        self.unavailable(self.make("work:logs/runs/session.jsonl", expected=2))
+        self.unavailable(self.verify(self.reference("work:logs/runs/session.jsonl", data=path.read_bytes()), expected=2))
+
+    def test_recognized_run_log_is_rejected_before_reading_its_contents(self) -> None:
+        self.make()
+        path = self.work / "logs/runs/blocked.jsonl"
+        path.parent.mkdir(parents=True)
+        os.mkfifo(path)
+        self.unavailable(self.make("work:logs/runs/blocked.jsonl", expected=2))
+        self.unavailable(self.verify(self.reference("work:logs/runs/blocked.jsonl"), expected=2))
+
+    def test_evidence_command_lifecycle_rejects_missing_operands_and_unknown_options(self) -> None:
+        reference = self.make().stdout.rstrip("\n")
+        cases = (("evidence",), ("evidence", "unknown"), ("evidence", "make"),
+                 ("evidence", "verify"), ("evidence", "make", "--path", "work:report.md", "--unknown"),
+                 ("evidence", "verify", reference, "--work", str(self.work), "--section", "## Result"))
+        for arguments in cases:
+            with self.subTest(arguments=arguments):
+                result = self.cli(*arguments, root=False, expected=2)
+                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stderr.strip())
+
+
+class ObligationFixture(LauncherFixture):
+    sections = ("## Prohibition", "## Stop", "## Action", "## Vocabulary", "## Explanation")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.baseline = self.directory / "baseline"
+        self.map_path = self.directory / "obligations.json"
+        self.policy = "rules/contract-policy.md"
+        self.condition = "leaf.type == composite"
+        body = "Policy preamble.\n" + "".join(section + "\nOriginal text.\n" for section in self.sections)
+        self.write_rule("contract-policy", body=body)
+        self.write_workflow("consumer", ((self.policy, list(self.sections[:3])),),
+                            (("composite", self.condition, self.policy, [self.sections[3]]),))
+        shutil.copytree(self.root, self.baseline, symlinks=True)
+        self.write_rule("contract-policy", body=body.replace("Original", "Updated"))
+        kinds = ("prohibition", "stop", "mandatory-action", "vocabulary", "rationale")
+        self.rows = [self.row(index + 1, section, kind=kind) for index, (section, kind)
+                     in enumerate(zip(self.sections, kinds))]
+        self.rows[3]["load_condition"] = self.condition
+        self.rows[4].update(load_condition="on-demand", consumers=[])
+
+    def row(self, number: int, section: str = "## Action", kind: str = "mandatory-action",
+            path: str | None = None) -> dict:
+        source_path = self.policy if path is None else path
+        return {"id": f"OBL-{number:03}", "kind": kind, "statement": "Apply the documented policy.",
+                "source": {"path": source_path, "section": section}, "disposition": "rewritten",
+                "destination": {"path": source_path, "section": section}, "consumers": ["consumer"],
+                "load_condition": "mandatory", "verification": "review", "reason": None, "narrowing": None}
+
+    def map_data(self, rows: list | None = None) -> dict:
+        return {"schema_version": 1, "baseline_revision": "b" * 40,
+                "rows": self.rows if rows is None else rows}
+
+    def obligations(self, codes: list[str] | None = None, changed: int = 5,
+                    rows: list | None = None) -> dict:
+        rows = self.rows if rows is None else rows
+        self.map_path.write_text(json.dumps(self.map_data(rows)), encoding="utf-8")
+        expected = [] if codes is None else codes
+        document = self.document("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline),
+                                 expected=int(bool(expected)))
+        self.assertEqual(set(document), {"schema_version", "passed", "rows_checked", "changed_sections", "findings"})
+        self.assertEqual(document["schema_version"], 1)
+        self.assertIs(document["passed"], not expected)
+        self.assertEqual(document["rows_checked"], len(rows))
+        self.assertEqual(document["changed_sections"], changed)
+        self.assertEqual(sorted(f["code"] for f in document["findings"]), sorted(expected), document)
+        for item in document["findings"]:
+            self.assertEqual(set(item), {"code", "path", "line", "detail"})
+            self.assertTrue(item["path"] is None or isinstance(item["path"], str))
+            self.assertTrue(item["line"] is None or type(item["line"]) is int)
+            self.assertTrue(isinstance(item["detail"], str) and item["detail"].strip())
+            if item["path"] is not None:
+                self.assertFalse(Path(item["path"]).is_absolute())
+        key = lambda item: (item["path"] or "", item["line"] if item["line"] is not None else -1, item["code"])
+        self.assertEqual(document["findings"], sorted(document["findings"], key=key))
+        return document
+
+    def load_change(self, delivered_load: str = "on-demand") -> None:
+        body = "Preamble obligation.\n## A\nApply A.\n## B\nApply B.\n"
+        self.write_rule("contract-global", load="always", body=body)
+        self.append("harness/claude/always-on.md", "Load `contract-global` at session start.\n")
+        self.write_workflow("global-consumer", (("rules/contract-global.md", None),))
+        shutil.rmtree(self.baseline)
+        shutil.copytree(self.root, self.baseline, symlinks=True)
+        self.write_rule("contract-global", load=delivered_load, body=body)
+        self.rows = []
+        for index, section in enumerate(("(preamble)", "## A", "## B"), 1):
+            row = self.row(index, section, path="rules/contract-global.md")
+            row.update(consumers=["global-consumer"], narrowing="Only this workflow applies the project policy.")
+            if section == "(preamble)":
+                row["destination"] = {"path": "rules/contract-global.md"}
+            self.rows.append(row)
+
+
+class ObligationCoverageTests(ObligationFixture):
+    def test_complete_five_section_map_accepts_exact_conditional_reach(self) -> None:
+        self.obligations()
+
+    def test_changed_section_without_row_is_reported_once(self) -> None:
+        document = self.obligations(["obligation-section-unmapped"], rows=self.rows[:-1])
+        self.assertIn(self.sections[-1], document["findings"][0]["detail"])
+
+    def test_obligation_destination_in_reference_is_rejected(self) -> None:
+        self.write("rules/reference/explanation.md", "---\ndescription: Explain policy\n---\n## Policy\nExplanation.\n")
+        self.rows[0].update(disposition="moved", destination={"path": "rules/reference/explanation.md", "section": "## Policy"})
+        self.write_workflow("consumer", ((self.policy, None), ("rules/reference/explanation.md", None)))
+        self.obligations(["obligation-in-reference"])
+
+    def test_stop_outside_mandatory_closure_is_unreachable(self) -> None:
+        self.write_rule("contract-other", body="## Halt\nStop here.\n")
+        self.rows[1].update(disposition="moved", destination={"path": "rules/contract-other.md", "section": "## Halt"})
+        self.obligations(["obligation-unreachable"])
+
+    def test_removed_obligation_is_rejected_even_with_a_reason(self) -> None:
+        self.rows[2].update(disposition="removed", reason="Claimed obsolete.")
+        del self.rows[2]["destination"]
+        self.obligations(["obligation-removed"])
+
+    def test_similar_true_condition_does_not_prove_identical_condition_reach(self) -> None:
+        for condition in ("leaf.type != leaf", "task.flow == full", "leaf.type == composite and task.flow == full"):
+            with self.subTest(condition=condition):
+                self.write_workflow("consumer", ((self.policy, list(self.sections[:3])),),
+                                    (("other", condition, self.policy, [self.sections[3]]),))
+                self.obligations(["obligation-unreachable"])
+
+    def test_condition_comparison_order_does_not_prove_byte_identical_reach(self) -> None:
+        self.rows[3]["load_condition"] = "leaf.type == composite and task.flow == full"
+        self.write_workflow("consumer", ((self.policy, list(self.sections[:3])),),
+                            (("other", "task.flow == full and leaf.type == composite", self.policy, [self.sections[3]]),))
+        self.obligations(["obligation-unreachable"])
+
+    def test_different_section_of_same_file_does_not_cover_destination(self) -> None:
+        self.write_workflow("consumer", ((self.policy, [self.sections[0], self.sections[2]]),),
+                            (("composite", self.condition, self.policy, [self.sections[3]]),))
+        self.obligations(["obligation-unreachable"])
+
+    def test_missing_destination_file_and_heading_have_specific_findings(self) -> None:
+        for destination in ({"path": "rules/missing.md", "section": "## Action"},
+                            {"path": self.policy, "section": "## Missing"}):
+            with self.subTest(destination=destination):
+                self.rows[2].update(disposition="moved", destination=destination)
+                self.obligations(["obligation-destination-missing"])
+
+    def test_ambiguous_destination_heading_is_not_accepted_as_coverage(self) -> None:
+        self.write_rule("contract-duplicate", body="## Target\nOne.\n## Target\nTwo.\n")
+        self.write_workflow("consumer", ((self.policy, None), ("rules/contract-duplicate.md", None)))
+        self.rows[0].update(disposition="moved", destination={"path": "rules/contract-duplicate.md", "section": "## Target"})
+        self.obligations(["obligation-destination-missing"])
+
+    def test_each_consumer_must_reach_destination(self) -> None:
+        self.write_workflow("other-consumer")
+        self.rows[0]["consumers"].append("other-consumer")
+        self.obligations(["obligation-unreachable"])
+        self.write_workflow("other-consumer", ((self.policy, [self.sections[0]]),))
+        self.obligations()
+
+    def test_mandatory_closure_satisfies_a_conditional_map_row(self) -> None:
+        self.write_workflow("consumer", ((self.policy, None),))
+        self.obligations()
+
+    def test_conditional_branch_follows_transitive_mandatory_declarations(self) -> None:
+        self.write_rule("contract-bridge", ((self.policy, [self.sections[3]]),))
+        self.write_workflow("consumer", ((self.policy, list(self.sections[:3])),),
+                            (("composite", self.condition, "rules/contract-bridge.md", None),))
+        self.obligations()
+
+    def test_nested_conditional_branch_retains_its_own_condition(self) -> None:
+        self.write_rule("contract-bridge", conditional=(("inner", self.condition, self.policy, [self.sections[3]]),))
+        self.write_workflow("consumer", ((self.policy, list(self.sections[:3])),),
+                            (("outer", "task.flow == quick", "rules/contract-bridge.md", None),))
+        self.obligations()
+
+    def test_conditional_branch_of_always_rule_reaches_each_consumer(self) -> None:
+        self.write_rule("contract-global-branch", conditional=(("composite", self.condition, self.policy, [self.sections[3]]),), load="always")
+        self.write_workflow("consumer", ((self.policy, list(self.sections[:3])),))
+        self.obligations()
+
+    def test_whole_file_destination_requires_whole_file_coverage(self) -> None:
+        self.rows[0].update(disposition="moved", destination={"path": self.policy})
+        self.obligations(["obligation-unreachable"])
+        self.write_workflow("consumer", ((self.policy, None),))
+        self.obligations()
+
+    def test_parent_extent_covers_nested_destination_but_child_does_not_cover_parent(self) -> None:
+        self.write_rule("contract-nested", body="## Parent\nIntro.\n### Child\nApply.\n## Other\nEnd.\n")
+        self.rows[0].update(disposition="moved", destination={"path": "rules/contract-nested.md", "section": "## Parent → ### Child"})
+        self.write_workflow("consumer", ((self.policy, None), ("rules/contract-nested.md", ["## Parent"])))
+        self.obligations()
+        self.rows[0]["destination"]["section"] = "## Parent"
+        self.write_workflow("consumer", ((self.policy, None), ("rules/contract-nested.md", ["## Parent → ### Child"])))
+        self.obligations(["obligation-unreachable"])
+
+    def test_alias_destination_uses_canonical_coverage_without_duplicate_reads(self) -> None:
+        (self.root / "rules/contract-alias.md").symlink_to("contract-policy.md")
+        self.rows[0].update(disposition="moved", destination={"path": "rules/contract-alias.md", "section": self.sections[0]})
+        self.obligations()
+
+    def test_explanatory_removal_deduplication_and_on_demand_are_valid(self) -> None:
+        self.rows[4].update(disposition="removed", reason="The outdated example is no longer useful.")
+        del self.rows[4]["destination"]
+        self.obligations()
+        self.rows[4].update(disposition="deduplicated", reason="The canonical explanation survives.",
+                            destination={"path": self.policy, "section": self.sections[0]})
+        self.obligations()
+
+    def test_five_invalid_rows_report_one_field_finding_per_row(self) -> None:
+        self.rows[1]["id"] = self.rows[0]["id"]
+        self.rows[2]["kind"] = "unknown"
+        self.rows[3].update(kind="history", disposition="removed", reason=None)
+        self.rows[3].pop("destination")
+        self.rows[4].update(disposition="moved")
+        self.rows[4].pop("destination")
+        self.rows[0]["consumers"] = []
+        self.obligations(["map-invalid"] * 5)
+
+    def test_schema_errors_and_invalid_map_json_return_two_without_partial_output(self) -> None:
+        self.obligations()
+        for data in ("not JSON", "[]", '{"schema_version":2,"rows":[]}', '{"schema_version":true,"rows":[]}'):
+            with self.subTest(data=data):
+                self.map_path.write_text(data, encoding="utf-8")
+                result = self.cli("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline),
+                                  "--format", "json", expected=2)
+                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stderr.strip())
+
+    def test_map_missing_and_unreadable_as_file_return_io_error(self) -> None:
+        self.obligations()
+        for path in (self.directory / "missing-map.json", self.directory):
+            with self.subTest(path=path):
+                result = self.cli("obligations", "--map", str(path), "--baseline", str(self.baseline), expected=3)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("io-error:", result.stderr)
+
+    def test_obligations_lifecycle_requires_map_baseline_and_supported_options(self) -> None:
+        self.obligations()
+        for arguments in (("obligations",), ("obligations", "--map", str(self.map_path)),
+                          ("obligations", "--baseline", str(self.baseline)),
+                          ("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline), "--dry-run")):
+            with self.subTest(arguments=arguments):
+                result = self.cli(*arguments, expected=2)
+                self.assertEqual(result.stdout, "")
+
+    def test_unrelated_check_only_defects_do_not_fail_obligation_validation(self) -> None:
+        self.append("workflows/spec-run.md", "Load `contract-unreachable`.\n")
+        with (self.baseline / "workflows/spec-run.md").open("a") as stream:
+            stream.write("Load `contract-unreachable`.\n")
+        self.write_rule("contract-unreachable", body="## Policy\n" + "word " * 500)
+        self.obligations()
+
+    def test_consumer_declaration_defect_is_reported_with_coverage_failure(self) -> None:
+        self.write_workflow("consumer", (("rules/missing.md", None), (self.policy, None)))
+        self.obligations(["target-missing"])
+
+    def test_changed_sections_ignore_unchanged_front_matter_and_out_of_scope_sources(self) -> None:
+        shutil.copy2(self.baseline / self.policy, self.root / self.policy)
+        self.append("harness/claude/capabilities.md", "adapter: changed\n")
+        self.write("rules/reference/background.md", "## Background\nNew reference.\n")
+        text = (self.root / self.policy).read_text().replace("description: Apply policy", "description: Updated metadata")
+        self.write(self.policy, text)
+        self.obligations(changed=0, rows=[])
+
+    def test_rule_load_change_requires_preamble_and_every_level_two_section(self) -> None:
+        self.load_change()
+        document = self.obligations(["obligation-section-unmapped"] * 3, changed=3, rows=[])
+        for section in ("(preamble)", "## A", "## B"):
+            self.assertEqual(sum(section in item["detail"] for item in document["findings"]), 1)
+        self.obligations(changed=3)
+
+    def test_unchanged_rule_load_mode_requires_no_rows(self) -> None:
+        self.load_change("always")
+        self.obligations(changed=0, rows=[])
+
+    def test_load_change_without_narrowing_has_one_scope_finding_per_row(self) -> None:
+        self.load_change()
+        for row in self.rows:
+            row["narrowing"] = None
+        self.obligations(["obligation-scope-narrowed"] * 3, changed=3)
+
+    def test_every_workflow_consumer_still_requires_explicit_scope_narrowing(self) -> None:
+        self.load_change()
+        self.write_workflow("another-consumer", (("rules/contract-global.md", None),))
+        self.rows[1]["narrowing"] = None
+        for row in self.rows:
+            row["consumers"].append("another-consumer")
+        self.obligations(["obligation-scope-narrowed"], changed=3)
+        self.rows[1]["narrowing"] = "The policy only applies while a workflow runs."
+        self.obligations(changed=3)
+
+    def test_omitted_narrowing_equals_null_for_a_global_obligation(self) -> None:
+        self.load_change()
+        self.rows[1].pop("narrowing")
+        self.obligations(["obligation-scope-narrowed"], changed=3)
+
+    def test_always_reach_needs_no_narrowing_and_may_have_no_consumers(self) -> None:
+        self.load_change("always")
+        for row in self.rows:
+            row.update(load_condition="always", consumers=[], narrowing=None)
+        self.obligations(changed=0)
+
+    def test_explanatory_rows_do_not_require_narrowing(self) -> None:
+        self.load_change()
+        for row in self.rows:
+            row.update(kind="rationale", load_condition="on-demand", consumers=[], narrowing=None)
+        self.obligations(changed=3)
+
+    def test_baseline_always_on_obligation_requires_narrowing(self) -> None:
+        path = "harness/claude/always-on.md"
+        with (self.baseline / path).open("a") as stream:
+            stream.write("## Commit policy\nNever modify published history.\n")
+        self.append(path, "## Commit policy\nApply the workflow commit policy.\n")
+        row = self.row(6, "## Commit policy", kind="prohibition", path=path)
+        row.update(disposition="moved", destination={"path": self.policy, "section": self.sections[0]})
+        self.rows.append(row)
+        self.obligations(["obligation-scope-narrowed"], changed=6)
+        row["narrowing"] = "The consumer owns commit creation."
+        self.obligations(changed=6)
+
+    def test_always_destination_must_be_covered_for_every_harness(self) -> None:
+        self.write("harness/codex/deploy.env", "skills_dir=$HOME/.codex/skills\nalways_on_path=$HOME/.codex/AGENTS.md\nproject_skills_link_dir=.agents/skills\n")
+        self.write("harness/codex/always-on.md", "Load `contract-loads` at session start.\n## Policy\nApply policy.\n")
+        self.write("harness/codex/capabilities.md", "hooks: no\n")
+        self.rows[0].update(disposition="moved", load_condition="always", consumers=[],
+                            destination={"path": "harness/codex/always-on.md", "section": "## Policy"})
+        self.obligations(["obligation-unreachable"])
+
+    def test_deleted_baseline_files_map_all_sections_in_all_source_namespaces(self) -> None:
+        paths = ("rules/contract-deleted.md", "workflows/deleted.md", "principles/deleted.md",
+                 "harness/claude/always-on.md")
+        for path in paths:
+            target = self.baseline / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            header = "---\ndescription: Historical text\n"
+            if path.startswith("rules/"):
+                header += "load: on-demand\n"
+            elif path.startswith("workflows/"):
+                header += load_block()
+            target.write_text(header + "---\nPreamble.\n## One\nOld.\n## Two\nOld.\n", encoding="utf-8")
+            if (self.root / path).exists():
+                (self.root / path).unlink()
+        # Keep the current harness valid while its baseline sections have disappeared.
+        self.write("harness/claude/always-on.md", "Load `contract-loads` at session start.\n")
+        self.obligations(["obligation-section-unmapped"] * 12, changed=17)
+
+    def test_changed_section_bytes_preserve_crlf_and_ignore_fenced_headings(self) -> None:
+        body = b"---\ndescription: Explain policy\nload: on-demand\n---\nPreamble.\n## A\r\nOld.\r\n```text\r\n## Fake\r\n```\r\n## B\r\nSame.\r\n"
+        path = "rules/contract-bytes.md"
+        (self.baseline / path).write_bytes(body)
+        self.write(path, body.replace(b"Old.\r\n", b"Old.\n"))
+        document = self.obligations(["obligation-section-unmapped"], changed=6)
+        self.assertIn("## A", document["findings"][0]["detail"])
+
+    def test_off_root_baseline_and_destination_links_are_never_read(self) -> None:
+        self.obligations()
+        outside = self.directory / "outside.md"
+        os.mkfifo(outside)
+        (self.baseline / "rules/contract-external.md").symlink_to(outside)
+        result = self.document("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline), expected=1)
+        self.assertIn("symlink-escape", [item["code"] for item in result["findings"]])
+        (self.baseline / "rules/contract-external.md").unlink()
+        (self.root / "rules/contract-external.md").symlink_to(outside)
+        self.rows[0].update(disposition="moved", destination={"path": "rules/contract-external.md", "section": "## A"})
+        self.map_path.write_text(json.dumps(self.map_data()), encoding="utf-8")
+        result = self.document("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline), expected=1)
+        self.assertIn("symlink-escape", [item["code"] for item in result["findings"]])
+        self.assertFalse(result["passed"])
+
+
+OBLIGATION_ROW_DEFECTS = {
+    "identifier": ("id", "OBL-1"),
+    "statement": ("statement", ""),
+    "kind": ("kind", "unknown"),
+    "source_path": ("source", {"path": "rules/missing.md", "section": "## Action"}),
+    "source_section": ("source", {"path": "rules/contract-policy.md", "section": "### Invalid"}),
+    "disposition": ("disposition", "unknown"),
+    "rewritten_destination": ("destination", {"path": "rules/contract-policy.md", "section": "## Stop"}),
+    "consumers_empty": ("consumers", []),
+    "consumer_unknown": ("consumers", ["missing-consumer"]),
+    "consumer_type": ("consumers", "consumer"),
+    "on_demand_obligation": ("load_condition", "on-demand"),
+    "invalid_condition": ("load_condition", "leaf.type = composite"),
+    "unknown_condition_feature": ("load_condition", "unknown.type == leaf"),
+    "verification": ("verification", ""),
+    "unexpected_reason": ("reason", "Not null for a rewritten row."),
+    "empty_narrowing": ("narrowing", ""),
+    "invalid_narrowing": ("narrowing", False),
+}
+
+
+def obligation_row_defect_test(field: str, value):
+    def test(self: ObligationFixture) -> None:
+        row = copy.deepcopy(self.rows[2])
+        row["id"] = "OBL-006"
+        row[field] = copy.deepcopy(value)
+        self.rows.append(row)
+        self.obligations(["map-invalid"])
+    return test
+
+
+for label, (field, value) in OBLIGATION_ROW_DEFECTS.items():
+    setattr(ObligationCoverageTests, f"test_invalid_map_row_{label}", obligation_row_defect_test(field, value))
+
+
+class ReadOnlyCommandTests(EvidenceFixture):
+    def snapshot(self) -> dict:
+        result = {}
+        for path in [self.directory, *sorted(self.directory.rglob("*"))]:
+            metadata = path.lstat()
+            contents = path.read_bytes() if stat.S_ISREG(metadata.st_mode) else (
+                os.readlink(path) if stat.S_ISLNK(metadata.st_mode) else None)
+            result[str(path.relative_to(self.directory))] = (metadata.st_mode, metadata.st_mtime_ns, contents)
+        return result
+
+    def test_every_command_is_byte_deterministic_and_preserves_all_fixture_metadata(self) -> None:
+        reference = self.make("task:report.md", "## Result").stdout.rstrip("\n")
+        baseline = self.directory / "baseline"
+        shutil.copytree(self.root, baseline)
+        map_path = self.directory / "map.json"
+        map_path.write_text(json.dumps({"schema_version": 1, "baseline_revision": "b" * 40, "rows": []}), encoding="utf-8")
+        before, after = self.directory / "before.json", self.directory / "after.json"
+        before.write_text(json.dumps(comparable_record()), encoding="utf-8")
+        after.write_text(json.dumps(comparable_record(500)), encoding="utf-8")
+        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+                       "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state"),
+                       "LC_ALL": "C.UTF-8"}
+        environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM="/dev/null", GIT_CONFIG_GLOBAL="/dev/null")
+        for arguments in (("init", "--quiet", "--template="), ("add", "."),
+                          ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "test: Create fixture")):
+            result = subprocess.run(["git", *arguments], cwd=self.root, env=environment, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        index = self.root / ".git/index"
+        self.assertTrue(index.is_file())
+        (self.work / "report.md").chmod(0o440)
+        commands = (
+            ("check", "--root", str(self.root), "--format", "json"),
+            ("measure", "--workflow", "spec-run", "--root", str(self.root), "--format", "json"),
+            ("compare", "--before", str(before), "--after", str(after), "--format", "json"),
+            ("obligations", "--map", str(map_path), "--baseline", str(baseline), "--root", str(self.root), "--format", "json"),
+            ("evidence", "make", "--path", "work:report.md", "--work", str(self.work)),
+            ("evidence", "verify", reference, "--task", str(self.task)),
+        )
+        original = self.snapshot()
+        for arguments in commands:
+            with self.subTest(command=arguments[0:2]):
+                outputs = []
+                for _ in range(2):
+                    result = subprocess.run(["bash", str(LAUNCHER), *arguments], cwd=self.directory,
+                                            env=environment, capture_output=True, timeout=10, check=False)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(self.snapshot(), original)
+                    outputs.append(result.stdout)
+                self.assertEqual(outputs[0], outputs[1])
+
+    def test_evidence_and_obligations_do_not_expand_process_or_import_capabilities(self) -> None:
+        self.make()
+        tree = ast.parse(ENGINE.read_text(encoding="utf-8"))
+        forbidden = {"socket", "ssl", "http", "urllib", "ftplib", "smtplib", "yaml"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                self.assertFalse({alias.name.split(".")[0] for alias in node.names} & forbidden)
+            if isinstance(node, ast.ImportFrom):
+                self.assertNotIn((node.module or "").split(".")[0], forbidden)
+            if isinstance(node, ast.Call):
+                self.assertFalse(isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"})
+        process_functions = []
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                calls = [item for item in ast.walk(node) if isinstance(item, ast.Call)
+                         and isinstance(item.func, ast.Attribute) and isinstance(item.func.value, ast.Name)
+                         and item.func.value.id == "subprocess"]
+                if calls:
+                    process_functions.append(ast.get_source_segment(ENGINE.read_text(encoding="utf-8"), node))
+        self.assertTrue(process_functions)
+        for source in process_functions:
+            self.assertIn('"rev-parse"', source)
+            self.assertIn('"status"', source)
+        self.assertIn('"GIT_OPTIONAL_LOCKS": "0"', ENGINE.read_text(encoding="utf-8"))
+
+
+class ObligationInputBoundaryTests(ObligationFixture):
+    def test_invalid_map_metadata_and_row_container_are_findings(self) -> None:
+        self.obligations()
+        for key, value in (("baseline_revision", "b" * 39), ("baseline_revision", "B" * 40),
+                           ("baseline_revision", None), ("rows", None), ("rows", {})):
+            with self.subTest(key=key, value=value):
+                document = self.map_data()
+                document[key] = value
+                self.map_path.write_text(json.dumps(document), encoding="utf-8")
+                result = self.document("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline), expected=1)
+                self.assertFalse(result["passed"])
+                self.assertIn("map-invalid", [item["code"] for item in result["findings"]])
+
+    def test_legacy_map_rows_may_omit_optional_narrowing(self) -> None:
+        for row in self.rows:
+            row.pop("narrowing")
+        self.obligations()
+
+    def test_missing_required_row_fields_are_all_reported_without_tracebacks(self) -> None:
+        self.obligations()
+        for field in ("id", "kind", "statement", "source", "disposition", "destination", "consumers", "load_condition", "verification", "reason"):
+            with self.subTest(field=field):
+                row = copy.deepcopy(self.rows[2])
+                row["id"] = "OBL-006"
+                del row[field]
+                self.obligations(["map-invalid"], rows=[*self.rows, row])
+
+    def test_non_object_rows_report_each_invalid_row_and_preserve_other_validation(self) -> None:
+        self.obligations(["map-invalid"] * 3, rows=[*self.rows, None, "invalid", []])
+
+    def test_map_paths_cannot_escape_into_external_fifo_sources(self) -> None:
+        self.obligations()
+        external = self.directory / "outside.md"
+        os.mkfifo(external)
+        for location in ("source", "destination"):
+            for path in (str(external), "../outside.md"):
+                with self.subTest(location=location, path=path):
+                    row = copy.deepcopy(self.rows[2])
+                    row.update(id="OBL-006", disposition="moved")
+                    row[location] = {"path": path, "section": "## Action"}
+                    self.obligations(["map-invalid"], rows=[*self.rows, row])
+
+    def test_load_mode_change_counts_empty_preamble_and_empty_sections(self) -> None:
+        path = "rules/contract-empty.md"
+        self.write_rule("contract-empty", body="## A\n## B\n", load="always")
+        self.write_workflow("empty-consumer", ((path, None),))
+        shutil.copytree(self.root, self.baseline, dirs_exist_ok=True)
+        self.write_rule("contract-empty", body="## A\n## B\n", load="on-demand")
+        self.obligations(["obligation-section-unmapped"] * 3, changed=3, rows=[])
+
+    def test_renamed_baseline_heading_is_changed_even_when_body_is_identical(self) -> None:
+        shutil.copy2(self.baseline / self.policy, self.root / self.policy)
+        text = (self.root / self.policy).read_text().replace("## Action", "## Revised action")
+        self.write(self.policy, text)
+        self.write_workflow("consumer", ((self.policy, None),))
+        row = self.row(1, "## Action")
+        row.update(disposition="moved", destination={"path": self.policy, "section": "## Revised action"})
+        self.obligations(changed=1, rows=[row])
+
+    def test_text_and_json_obligation_modes_share_outcomes(self) -> None:
+        self.obligations()
+        result = self.cli("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline))
+        self.assertTrue(result.stdout.strip())
+        self.obligations(["obligation-section-unmapped"], rows=self.rows[:-1])
+        result = self.cli("obligations", "--map", str(self.map_path), "--baseline", str(self.baseline), expected=1)
+        self.assertIn("obligation-section-unmapped", result.stdout)
+
+
+class EvidenceFailureAuditTests(EvidenceFixture):
+    def test_failure_outputs_are_deterministic_and_do_not_modify_any_input(self) -> None:
+        reference = self.make().stdout.rstrip("\n")
+        digest = hashlib.sha256(self.report_bytes).hexdigest()
+        commands = (
+            (1, ("evidence", "verify", reference.replace(digest, "0" * 64), "--work", str(self.work))),
+            (1, ("evidence", "make", "--path", "task:missing.md", "--task", str(self.task))),
+            (2, ("evidence", "verify", reference.replace("text@1", "bin@1"), "--work", str(self.work))),
+            (2, ("evidence", "make", "--path", "work:../report.md", "--work", str(self.work))),
+        )
+        def snapshot() -> dict:
+            return {str(path.relative_to(self.directory)): (path.stat().st_mode, path.stat().st_mtime_ns,
+                    path.read_bytes() if path.is_file() else None)
+                    for path in [self.directory, *sorted(self.directory.rglob("*"))]}
+        original = snapshot()
+        for code, arguments in commands:
+            with self.subTest(arguments=arguments):
+                results = [self.cli(*arguments, expected=code, root=False) for _ in range(2)]
+                for result in results:
+                    self.unavailable(result)
+                self.assertEqual(results[0].stdout, results[1].stdout)
+                self.assertEqual(results[0].stderr, results[1].stderr)
+                self.assertEqual(snapshot(), original)
+
+    def test_unavailable_runtime_never_accepts_a_previous_reference(self) -> None:
+        reference = self.make().stdout.rstrip("\n")
+        binaries = self.directory / "restricted-bin"
+        binaries.mkdir()
+        for name in ("bash", "dirname"):
+            (binaries / name).symlink_to(Path("/usr/bin") / name)
+        result = self.cli("evidence", "verify", reference, "--work", str(self.work), root=False,
+                          expected=3, environment={"PATH": str(binaries)})
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(len(result.stderr.splitlines()), 1)
+        self.assertIn("python", result.stderr.lower())
+
+
+# Review cases distinguish baseline path obligations from physical graph identity.
+class ObligationPathRepairTests(ObligationFixture):
+    def alias_policy(self) -> tuple[str, str, str]:
+        owner = "rules/contract-owner.md"
+        alias = "rules/contract-alias.md"
+        body = "Original preamble.\n## First\nOriginal first.\n## Second\nOriginal second.\n"
+        self.write_rule("contract-owner", body=body)
+        (self.baseline / owner).write_bytes((self.root / owner).read_bytes())
+        (self.baseline / alias).symlink_to("contract-owner.md")
+        (self.root / alias).symlink_to("contract-owner.md")
+        self.write_workflow("consumer", ((self.policy, None), (owner, None), (alias, None)))
+        measurement = self.measure("consumer")
+        files = measurement["results"][0]["files"]
+        self.assertEqual(sum(row["path"] == owner for row in files), 1)
+        self.assertNotIn(alias, [row["path"] for row in files])
+        self.assertEqual(self.file_record(measurement, owner)["bytes"], len((self.root / owner).read_bytes()))
+        return owner, alias, body
+
+    def alias_rows(self, source: str, destination: str, *, disposition: str = "moved", start: int = 6) -> list[dict]:
+        rows = []
+        for index, section in enumerate(("(preamble)", "## First", "## Second"), start):
+            row = self.row(index, section, path=source)
+            target = {"path": destination}
+            if section != "(preamble)":
+                target["section"] = section
+            row.update(disposition=disposition, destination=target)
+            rows.append(row)
+        return rows
+
+    def test_removed_alias_requires_its_own_preamble_and_heading_rows(self) -> None:
+        owner, alias, _ = self.alias_policy()
+        (self.root / alias).unlink()
+        self.write_workflow("consumer", ((self.policy, None), (owner, None)))
+        document = self.obligations(["obligation-section-unmapped"] * 3, changed=8)
+        self.assertEqual([item["path"] for item in document["findings"]], [alias] * 3)
+        for section in ("(preamble)", "## First", "## Second"):
+            self.assertEqual(sum(section in item["detail"] for item in document["findings"]), 1)
+        # Rows for an unchanged physical owner cannot stand in for the removed path.
+        owner_rows = self.alias_rows(owner, owner, disposition="rewritten")
+        self.obligations(["obligation-section-unmapped"] * 3, changed=8, rows=[*self.rows, *owner_rows])
+        self.obligations(changed=8, rows=[*self.rows, *self.alias_rows(alias, owner)])
+
+    def test_alias_replaced_by_regular_file_compares_bytes_at_the_same_path(self) -> None:
+        owner, alias, body = self.alias_policy()
+        original_owner = (self.root / owner).read_bytes()
+        (self.root / alias).unlink()
+        self.write_rule("contract-alias", body=body.replace("Original", "Updated"))
+        document = self.obligations(["obligation-section-unmapped"] * 3, changed=8)
+        self.assertEqual([item["path"] for item in document["findings"]], [alias] * 3)
+        self.assertEqual((self.root / owner).read_bytes(), original_owner)
+        self.obligations(changed=8, rows=[*self.rows, *self.alias_rows(alias, alias, disposition="rewritten")])
+
+    def test_redirected_alias_compares_sections_without_replacing_its_original_owner(self) -> None:
+        owner, alias, body = self.alias_policy()
+        original_owner = (self.root / owner).read_bytes()
+        self.write_rule("contract-replacement", body=body.replace("Original", "Updated"))
+        (self.root / alias).unlink()
+        (self.root / alias).symlink_to("contract-replacement.md")
+        document = self.obligations(["obligation-section-unmapped"] * 3, changed=8)
+        self.assertEqual([item["path"] for item in document["findings"]], [alias] * 3)
+        self.assertEqual((self.root / owner).read_bytes(), original_owner)
+        self.obligations(changed=8, rows=[*self.rows, *self.alias_rows(alias, alias, disposition="rewritten")])
+        measurement = self.measure("consumer")
+        files = measurement["results"][0]["files"]
+        self.assertEqual(sum(row["path"] == "rules/contract-replacement.md" for row in files), 1)
+        self.assertNotIn(alias, [row["path"] for row in files])
+
+    def test_unregistered_baseline_always_on_files_still_require_section_mapping(self) -> None:
+        path = "harness/retired/always-on.md"
+        target = self.baseline / path
+        target.parent.mkdir(parents=True)
+        target.write_text("Historical session policy.\n## Commits\nKeep published history.\n", encoding="utf-8")
+        self.write(path, target.read_bytes())
+        self.assertEqual([row["harness"] for row in self.measure()["results"]], ["claude"])
+        (self.root / path).unlink()
+        document = self.obligations(["obligation-section-unmapped"] * 2, changed=7)
+        self.assertEqual([item["path"] for item in document["findings"]], [path] * 2)
+        rows = []
+        for number, section in enumerate(("(preamble)", "## Commits"), 6):
+            row = self.row(number, section, path=path)
+            row.update(disposition="moved", destination={"path": self.policy, "section": "## Action"},
+                       narrowing="The consumer now owns this historical session policy.")
+            rows.append(row)
+        self.obligations(changed=7, rows=[*self.rows, *rows])
+        self.assertEqual([row["harness"] for row in self.measure()["results"]], ["claude"])
+
+
+class ConditionalBranchRepairTests(ObligationFixture):
+    def test_nested_identical_conditions_cannot_pool_partial_branch_coverage(self) -> None:
+        principle = "principles/branch-policy.md"
+        self.write(principle, "## First\nFirst half.\n## Second\nSecond half.\n")
+        self.write_rule("contract-bridge", ((principle, ["## First"]),),
+                        (("inner", self.condition, principle, ["## Second"]),))
+        self.write_workflow("consumer", ((self.policy, None),),
+                            (("outer", self.condition, "rules/contract-bridge.md", None),))
+        self.rows[0].update(disposition="moved", load_condition=self.condition, destination={"path": principle})
+        self.obligations(["obligation-unreachable"])
+        # Each edge's own complete scope remains independently reachable.
+        for section in ("## First", "## Second"):
+            with self.subTest(section=section):
+                self.rows[0]["destination"] = {"path": principle, "section": section}
+                self.obligations()
+        self.rows[0]["destination"] = {"path": principle}
+        self.write_rule("contract-bridge", ((principle, ["## First"]),),
+                        (("inner", self.condition, principle, None),))
+        self.write_workflow("consumer", ((self.policy, None),),
+                            (("outer", "task.flow == quick", "rules/contract-bridge.md", None),))
+        self.obligations()
+        self.write_rule("contract-bridge", ((principle, None),))
+        self.write_workflow("consumer", ((self.policy, None),),
+                            (("outer", self.condition, "rules/contract-bridge.md", None),))
+        self.obligations()
+
+
+class EvidenceRunDigestRepairTests(EvidenceFixture):
+    def test_human_run_digest_is_not_referenceable_by_make_or_verify(self) -> None:
+        data = b"# Run digest\nCompleted the recorded steps.\n"
+        target = self.work / "logs/runs/session.md"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(data)
+        path = "work:logs/runs/session.md"
+        for operation in ("make", "verify"):
+            with self.subTest(operation=operation):
+                result = (self.make(path, expected=2) if operation == "make" else
+                          self.verify(self.reference(path, data=data), expected=2))
+                self.unavailable(result)
+        # Ordinary Markdown evidence remains admissible outside the run store.
+        (self.task / "summary.md").write_bytes(data)
+        reference = self.make("task:summary.md").stdout.rstrip("\n")
+        self.verify(reference)
+
+    def test_human_run_digest_aliases_cannot_bypass_evidence_exclusion(self) -> None:
+        data = b"# Run digest\nCompleted the recorded steps.\n"
+        target = self.work / "logs/runs/session.md"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(data)
+        (self.work / "digest.md").symlink_to("logs/runs/session.md")
+        ordinary = self.work / "ordinary.md"
+        ordinary.write_bytes(data)
+        (self.work / "logs/runs/alias.md").symlink_to("../../ordinary.md")
+        for path in ("work:digest.md", "work:logs/runs/alias.md"):
+            for operation in ("make", "verify"):
+                with self.subTest(path=path, operation=operation):
+                    result = (self.make(path, expected=2) if operation == "make" else
+                              self.verify(self.reference(path, data=data), expected=2))
+                    self.unavailable(result)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

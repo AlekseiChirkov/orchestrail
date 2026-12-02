@@ -523,7 +523,7 @@ class SourceFile:
 class SourceInputs:
     """Bound every traversal to the root and snapshot physical file bytes once."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, baseline: bool = False) -> None:
         self.root = root
         self.paths: list[str] = []
         self.names: list[str] = []
@@ -540,7 +540,7 @@ class SourceInputs:
         self.engine_owner = self.engine_location.resolve()
         self.engine_digest = hashlib.sha256(self.extra(self.engine_location)).hexdigest()
         self.provenance = source_revision(root, inputs=self)
-        self.scan()
+        self.scan(baseline=baseline)
 
     def identity(self, relative: str) -> str:
         return self.aliases.get(relative, relative)
@@ -562,20 +562,7 @@ class SourceInputs:
 
     def open(self, path: Path, *, directory: bool = False) -> int:
         """Open the resolved path without following a subsequently replaced symlink."""
-        descriptor = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        parts = path.relative_to(self.root).parts
-        try:
-            for index, part in enumerate(parts):
-                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-                if index < len(parts) - 1 or directory:
-                    flags |= os.O_DIRECTORY
-                child = os.open(part, flags, dir_fd=descriptor)
-                os.close(descriptor)
-                descriptor = child
-            return descriptor
-        except BaseException:
-            os.close(descriptor)
-            raise
+        return open_beneath(self.root, path, directory=directory)
 
     def entries(self, relative: str) -> list[tuple[str, bool]]:
         path = self.resolve(relative)
@@ -591,7 +578,7 @@ class SourceInputs:
         finally:
             os.close(descriptor)
 
-    def scan(self) -> None:
+    def scan(self, *, baseline: bool = False) -> None:
         candidates: set[str] = set()
 
         def collect(relative: str, recursive: bool = False, ancestors: frozenset[Path] = frozenset()) -> None:
@@ -627,7 +614,7 @@ class SourceInputs:
             collect(directory)
         collect("rules/reference", True)
         for name, directory in self.entries("harness"):
-            if name.startswith("."):
+            if name.startswith(".") and not baseline:
                 continue
             relative = f"harness/{name}"
             try:
@@ -635,7 +622,10 @@ class SourceInputs:
                 if not directory and not target.is_dir():
                     continue
                 names = {item for item, _ in self.entries(relative)}
-                if not {"deploy.env", "capabilities.md"} & names:
+                # Baseline obligations include session files even without a registered adapter.
+                if baseline and "always-on.md" in names:
+                    candidates.add(f"{relative}/always-on.md")
+                if name.startswith(".") or not {"deploy.env", "capabilities.md"} & names:
                     continue
                 self.harnesses.append(name)
                 if "always-on.md" not in names:
@@ -1631,13 +1621,464 @@ def compare_records(before: dict, after: dict) -> dict:
             "target_met": target, "results": results}
 
 
+class EvidenceError(ValueError):
+    """An unavailable scope or a malformed reference has an explicit CLI outcome."""
+
+    def __init__(self, code: str, detail: str, status: int) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.status = status
+
+
+def relative_path(value: object) -> bool:
+    return (isinstance(value, str) and bool(value) and not value.startswith("/")
+            and ".." not in value.split("/") and not any(char in value for char in "\x00\r\n"))
+
+
+def heading_selector(value: object) -> bool:
+    return isinstance(value, str) and all(re.fullmatch(r"#{1,6} [^\r\n]+", part)
+                                          for part in value.split(" → "))
+
+
+def region_bytes(raw: bytes, region: Region) -> bytes:
+    """Slice one-based inclusive LF lines, retaining CR and the exact final newline."""
+    offsets = [0]
+    for line in raw.split(b"\n"):
+        offsets.append(min(len(raw), offsets[-1] + len(line) + 1))
+    start, end = region
+    return raw[offsets[start - 1]:offsets[end]] if end >= start else b""
+
+
+def open_beneath(root: Path, path: Path, *, directory: bool = False) -> int:
+    """Open a resolved path component by component without following replacement links."""
+    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    parts = path.relative_to(root).parts
+    try:
+        for index, part in enumerate(parts):
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            if index < len(parts) - 1 or directory:
+                flags |= os.O_DIRECTORY
+            child = os.open(part, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def read_regular_bytes(path: Path) -> bytes:
+    """Read an explicit JSON input without blocking on special files."""
+    descriptor = os.open(path.resolve(), os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
+            raise OSError("Expected a regular input file.")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            raw = stream.read()
+        if SourceInputs.file_state(before) != SourceInputs.file_state(os.fstat(descriptor)):
+            raise OSError("Input changed while being read.")
+        return raw
+    finally:
+        os.close(descriptor)
+
+
+def run_log_path(path: Path, relative: str) -> bool:
+    """Recognize run-store files, including aliases and a configured external store."""
+    roots = [Path(__file__).resolve().parents[1] / "logs"]
+    if location := os.environ.get("ORCHESTRAIL_LOG_ROOT"):
+        roots.append(Path(location).resolve())
+    elif location := os.environ.get("ORCHESTRAIL_HOME"):
+        roots.append(Path(location).resolve() / "logs")
+    for candidate in (Path(relative), path):
+        parts = candidate.parts
+        if candidate.suffix in {".jsonl", ".md"} and any(parts[index:index + 2] == ("logs", "runs")
+                                                for index in range(len(parts) - 1)):
+            return True
+    return path.suffix in {".jsonl", ".md"} and any(path.is_relative_to(root / "runs") for root in roots)
+
+
+def evidence_scope(path_text: str, scope: str, work: Path | None, task: Path | None) -> bytes:
+    base_name, separator, relative = path_text.partition(":")
+    bases = {"work": work, "task": task}
+    if (not separator or base_name not in bases or bases[base_name] is None
+            or not relative_path(relative) or "|" in relative):
+        raise EvidenceError("invalid-reference", "Provide a work: or task: relative path and its explicit base.", 2)
+    if scope != "file" and (not heading_selector(scope) or " | " in scope):
+        raise EvidenceError("invalid-reference", "Scope must be file or an exact referenceable heading path.", 2)
+    root = bases[base_name].resolve()
+    try:
+        path = (root / relative).resolve()
+    except (OSError, RuntimeError) as error:
+        raise EvidenceError("invalid-path", "Evidence path cannot be resolved safely.", 2) from error
+    if not path.is_relative_to(root):
+        raise EvidenceError("invalid-path", "Evidence path resolves outside its base.", 2)
+    if run_log_path(path, relative):
+        raise EvidenceError("invalid-reference", "Run-log files cannot be evidence references.", 2)
+    try:
+        descriptor = open_beneath(root, path)
+    except FileNotFoundError as error:
+        raise EvidenceError("file-missing", "Evidence file or base does not exist.", 1) from error
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
+            raise OSError("Evidence must be a regular file.")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            raw = stream.read()
+        if SourceInputs.file_state(before) != SourceInputs.file_state(os.fstat(descriptor)):
+            raise OSError("Evidence changed while being read.")
+        if (root / relative).resolve() != path or SourceInputs.file_state(path.stat()) != SourceInputs.file_state(before):
+            raise OSError("Evidence identity changed while being read.")
+    finally:
+        os.close(descriptor)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as error:
+        raise EvidenceError("invalid-utf8", "Evidence must be strict UTF-8 text.", 1) from error
+    if "\x00" in text:
+        raise EvidenceError("invalid-text", "Evidence text cannot contain NUL bytes.", 1)
+    if scope == "file":
+        return raw
+    matches = resolve_sections(text, scope)
+    if len(matches) != 1:
+        raise EvidenceError("section-ambiguous" if matches else "section-missing",
+                            "Evidence scope must resolve to exactly one section.", 1)
+    return region_bytes(raw, (matches[0].start, matches[0].end))
+
+
+def evidence_command(args: argparse.Namespace) -> None:
+    if args.evidence_command == "make":
+        path_text, scope, digest = args.path, args.section or "file", None
+        if args.section is not None and (not heading_selector(args.section) or " | " in args.section):
+            raise EvidenceError("invalid-reference", "The section option must contain a referenceable heading path.", 2)
+    else:
+        match = re.fullmatch(r"EVIDENCE ([^\r\n]+) \| ([^\r\n]+) \| sha256:([0-9a-f]{64}) \| format:text@1", args.reference)
+        if match is None:
+            raise EvidenceError("invalid-reference", "Expected one text@1 evidence reference with a lowercase SHA-256.", 2)
+        path_text, scope, digest = match.groups()
+    raw = evidence_scope(path_text, scope, args.work, args.task)
+    actual = hashlib.sha256(raw).hexdigest()
+    if digest is not None and actual != digest:
+        raise EvidenceError("hash-mismatch", "Evidence bytes no longer match the reference.", 1)
+    if digest is None:
+        print(f"EVIDENCE {path_text} | {scope} | sha256:{actual} | format:text@1")
+
+
+OBLIGATION_KINDS = {"prohibition", "stop", "mandatory-action", "vocabulary"}
+EXPLANATORY_KINDS = {"rationale", "example", "history"}
+OBLIGATION_FIELDS = {"id", "kind", "statement", "source", "disposition", "destination", "consumers",
+                     "load_condition", "verification", "reason", "narrowing"}
+
+
+def baseline_path(path: str) -> bool:
+    parts = path.split("/")
+    return ((len(parts) == 2 and parts[0] in {"rules", "workflows", "principles"} and path.endswith(".md"))
+            or len(parts) == 3 and parts[0] == "harness" and parts[2] == "always-on.md")
+
+
+def source_load(source: SourceFile) -> str | None:
+    lines = lines_of(source.text)
+    end = front_matter_end(lines)
+    values = [] if end is None else [line[5:].strip() for line in lines[1:end] if line.startswith("load:")]
+    if len(values) != 1:
+        return None
+    try:
+        value = json.loads(values[0]) if values[0].startswith('"') else values[0]
+    except ValueError:
+        return None
+    return value if isinstance(value, str) else None
+
+
+def obligation_sections(source: SourceFile) -> list[Section]:
+    sections = [section for section in heading_regions(source.text) if section.heading.startswith("## ")]
+    lines = lines_of(source.text)
+    front = front_matter_end(lines)
+    start = 1 if front is None else front + 2
+    end = sections[0].start - 1 if sections else len(lines)
+    return [Section("(preamble)", start, end), *sections]
+
+
+def read_obligation_map(path: Path) -> dict:
+    try:
+        record = json.loads(read_regular_bytes(path).decode("utf-8"),
+                            object_pairs_hook=strict_object, parse_constant=invalid_constant)
+    except UnicodeError as error:
+        raise ValueError("Map must be UTF-8 JSON.") from error
+    if not isinstance(record, dict) or type(record.get("schema_version")) is not int or record["schema_version"] != 1:
+        raise ValueError("Expected a schema_version 1 obligation map.")
+    return record
+
+
+def map_location(value: object, *, source: bool = False) -> bool:
+    if not isinstance(value, dict) or not relative_path(value.get("path")) or set(value) - {"path", "section"}:
+        return False
+    if source:
+        return baseline_path(value["path"]) and (value.get("section") == "(preamble)" or
+               isinstance(value.get("section"), str) and re.fullmatch(r"## [^\r\n]+", value["section"]) is not None)
+    return "section" not in value or heading_selector(value["section"])
+
+
+def row_errors(row: object, seen: set[str], baseline: SourceInputs, graph: InstructionGraph) -> list[str]:
+    """Aggregate field defects into one diagnostic for each row, without short circuiting siblings."""
+    if not isinstance(row, dict):
+        return ["row must be an object"]
+    errors = []
+    required = OBLIGATION_FIELDS - {"narrowing", "destination"}
+    if missing := required - set(row):
+        errors.append("missing fields " + ", ".join(sorted(missing)))
+    if extra := set(row) - OBLIGATION_FIELDS:
+        errors.append("unknown fields " + ", ".join(sorted(extra)))
+    identifier = row.get("id")
+    if not isinstance(identifier, str) or not re.fullmatch(r"OBL-[0-9]{3,}", identifier):
+        errors.append("id must be OBL- followed by at least three digits")
+    elif identifier in seen:
+        errors.append("id is duplicated")
+    else:
+        seen.add(identifier)
+    kind = row.get("kind")
+    if not isinstance(kind, str) or kind not in OBLIGATION_KINDS | EXPLANATORY_KINDS:
+        errors.append("unknown kind")
+    for name in ("statement", "verification"):
+        if not isinstance(row.get(name), str) or not row[name].strip():
+            errors.append(name + " must be non-empty text")
+    source = row.get("source")
+    if not map_location(source, source=True):
+        errors.append("source must identify a baseline section")
+    else:
+        try:
+            text = baseline.read(source["path"])
+            matches = [section for section in obligation_sections(text) if section.heading == source["section"]]
+            if len(matches) != 1:
+                errors.append("source section must exist unambiguously")
+        except LoadError:
+            errors.append("source file must exist and be readable in the baseline")
+    disposition = row.get("disposition")
+    if not isinstance(disposition, str) or disposition not in {"rewritten", "moved", "deduplicated", "removed"}:
+        errors.append("unknown disposition")
+    destination = row.get("destination")
+    if (disposition != "removed" or destination is not None) and not map_location(destination):
+        errors.append("destination must identify a delivered file and optional heading")
+    if disposition == "rewritten" and map_location(source, source=True) and map_location(destination):
+        expected_section = None if source["section"] == "(preamble)" else source["section"]
+        if destination["path"] != source["path"] or destination.get("section") != expected_section:
+            errors.append("rewritten must keep the source path and section")
+    consumers = row.get("consumers")
+    if not isinstance(consumers, list) or any(not isinstance(item, str) or re.fullmatch(STEM, item) is None
+                                             or f"workflows/{item}.md" not in graph.sources.names for item in consumers):
+        errors.append("consumers must be existing workflow ids")
+    condition = row.get("load_condition")
+    if not isinstance(condition, str):
+        errors.append("load_condition must be text")
+    else:
+        if condition not in {"always", "mandatory", "on-demand"}:
+            try:
+                terms = condition_terms(condition, 0)
+                if any(feature not in graph.registry or value not in graph.registry[feature] for feature, _, value in terms):
+                    errors.append("condition must use registered features and values")
+            except LoadError:
+                errors.append("condition must follow the condition grammar")
+        if condition == "on-demand" and (not isinstance(kind, str) or kind not in EXPLANATORY_KINDS):
+            errors.append("on-demand is allowed only for explanatory kinds")
+        if condition not in {"always", "on-demand"} and consumers == []:
+            errors.append("this load condition requires at least one consumer")
+    reason = row.get("reason")
+    if isinstance(disposition, str) and disposition in {"removed", "deduplicated"}:
+        if not isinstance(reason, str) or not reason.strip():
+            errors.append("removed and deduplicated rows require a reason")
+    elif reason is not None:
+        errors.append("reason must be null for this disposition")
+    narrowing = row.get("narrowing")
+    if narrowing is not None and (not isinstance(narrowing, str) or not narrowing.strip()):
+        errors.append("narrowing must be null or non-empty text")
+    return errors
+
+
+class ObligationReach:
+    """Preserve section coverage and conditions separately from whole-file counting."""
+
+    def __init__(self, graph: InstructionGraph) -> None:
+        self.graph = graph
+        self.mandatory: dict[tuple[str, str | None], dict[str, list[Region]]] = {}
+        self.conditional: dict[tuple[str, str, str], list[dict[str, list[Region]]]] = {}
+        self.upper: set[str] = set()
+
+    def coverage(self, harness: str, consumer: str | None) -> dict[str, list[Region]]:
+        key = (harness, consumer)
+        if key not in self.mandatory:
+            origins = self.graph.always_origins(harness)
+            if consumer is not None:
+                origins.add(f"workflows/{consumer}.md")
+            self.upper.update(self.graph.reach(origins, "upper"))
+            self.mandatory[key] = self.graph.coverage(origins)
+        return self.mandatory[key]
+
+    def branches(self, harness: str, consumer: str, condition: str) -> list[dict[str, list[Region]]]:
+        key = (harness, consumer, condition)
+        if key not in self.conditional:
+            origins = self.graph.always_origins(harness) | {f"workflows/{consumer}.md"}
+            result = []
+            for owner in sorted(self.graph.reach(origins, "upper")):
+                for edge in self.graph.edges.get(owner, []):
+                    if edge.entry.condition != condition:
+                        continue
+                    # A conditional entry seeds only its declared regions, not its whole target.
+                    coverage: dict[str, list[Region]] = {edge.entry.path: list(edge.regions)}
+                    # Other conditional edges remain separate candidates, even with identical text.
+                    reached = self.graph.reach({edge.entry.path}, "mandatory")
+                    for path in sorted(reached):
+                        for child in self.graph.edges.get(path, []):
+                            if self.graph.allowed(child, "mandatory", {}):
+                                coverage.setdefault(child.entry.path, []).extend(child.regions)
+                    result.append({path: merge_regions(regions) for path, regions in coverage.items()})
+            self.conditional[key] = result
+        return self.conditional[key]
+
+    def include(self, row: dict) -> None:
+        for harness in self.graph.sources.harnesses:
+            consumers = [None] if row["load_condition"] == "always" else sorted(set(row["consumers"]))
+            for consumer in consumers:
+                self.coverage(harness, consumer)
+        if not self.graph.sources.harnesses:
+            origins = {f"workflows/{consumer}.md" for consumer in row["consumers"]}
+            origins.update(path for path, mode in self.graph.modes.items() if mode == "always")
+            self.upper.update(self.graph.reach(origins, "upper"))
+
+    def missing(self, row: dict, path: str, region: Region) -> list[str]:
+        missing = []
+        for harness in self.graph.sources.harnesses:
+            condition = row["load_condition"]
+            consumers = [None] if condition == "always" else sorted(set(row["consumers"]))
+            for consumer in consumers:
+                mandatory = self.coverage(harness, consumer)
+                covered = regions_cover(mandatory.get(path, []), [region])
+                if not covered and condition not in {"always", "mandatory"}:
+                    covered = any(regions_cover(branch.get(path, []), [region])
+                                  for branch in self.branches(harness, consumer, condition))
+                if not covered:
+                    missing.append(harness + ("/" + consumer if consumer is not None else "/always"))
+        return missing
+
+
+def obligations_record(graph: InstructionGraph, baseline: SourceInputs, record: dict) -> dict:
+    findings: list[Finding] = []
+    changed: list[tuple[str, Section]] = []
+    for relative in baseline.names:
+        if not baseline_path(relative):
+            continue
+        try:
+            source = baseline.read(relative)
+        except LoadError as error:
+            findings.append(error.finding(relative))
+            continue
+        # A removed or replaced name loses obligations even if its old owner survives.
+        # SourceInputs still shares the physical snapshot across these lexical names.
+        path = relative
+        try:
+            delivered = graph.sources.read(path)
+        except LoadError as error:
+            delivered = None
+            if error.code != "target-missing":
+                findings.append(error.finding(path))
+        load_changed = is_rule(path) and delivered is not None and source_load(source) != source_load(delivered)
+        after_sections = obligation_sections(delivered) if delivered is not None else []
+        for section in obligation_sections(source):
+            matching = [item for item in after_sections if item.heading == section.heading]
+            if (load_changed or len(matching) != 1 or region_bytes(source.raw, (section.start, section.end)) !=
+                    region_bytes(delivered.raw, (matching[0].start, matching[0].end))):
+                changed.append((path, section))
+    for item in baseline.scan_findings:
+        # Missing baseline directories or escaped source inventories prevent proving coverage.
+        if item["code"] == "symlink-escape":
+            findings.append(item)
+    if set(record) - {"schema_version", "baseline_revision", "rows"}:
+        findings.append(finding("map-invalid", None, "Map contains unknown fields."))
+    revision = record.get("baseline_revision")
+    if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
+        findings.append(finding("map-invalid", None, "baseline_revision must be 40 lowercase hexadecimal digits."))
+    elif baseline.provenance[0] is not None and revision != baseline.provenance[0]:
+        findings.append(finding("map-invalid", None, "baseline_revision does not identify the supplied baseline."))
+    rows = record.get("rows")
+    if not isinstance(rows, list):
+        findings.append(finding("map-invalid", None, "rows must be an array."))
+        rows = []
+    seen: set[str] = set()
+    mapped: set[tuple[str, str]] = set()
+    reach = ObligationReach(graph)
+    for index, row in enumerate(rows):
+        source = row.get("source") if isinstance(row, dict) else None
+        path = source["path"] if map_location(source, source=True) else None
+        if path is not None:
+            mapped.add((path, source["section"]))
+        errors = row_errors(row, seen, baseline, graph)
+        if errors:
+            findings.append(finding("map-invalid", path, f"Row {index + 1}: " + "; ".join(errors)))
+            continue
+        identifier = row["id"]
+        source_path = source["path"]
+        global_source = (source_path.startswith("harness/") and source_path.endswith("/always-on.md") or
+                         is_rule(source_path) and source_load(baseline.read(source_path)) == "always")
+        obligation = row["kind"] in OBLIGATION_KINDS
+        if obligation:
+            reach.include(row)
+        if obligation and global_source and row["load_condition"] != "always" and row.get("narrowing") is None:
+            findings.append(finding("obligation-scope-narrowed", path, identifier + ": narrowing a session obligation requires a reason."))
+        if row["disposition"] == "removed":
+            if obligation:
+                findings.append(finding("obligation-removed", path, identifier + ": obligations cannot be removed."))
+            continue
+        destination = row["destination"]
+        dest_path = destination["path"]
+        reference_destination = dest_path.startswith("rules/reference/")
+        if obligation and reference_destination:
+            findings.append(finding("obligation-in-reference", dest_path, identifier + ": obligations cannot be placed in references."))
+        try:
+            target = graph.sources.read(dest_path)
+            canonical = graph.sources.identity(dest_path)
+            if "section" in destination:
+                matches = resolve_sections(target.text, destination["section"])
+                if len(matches) != 1:
+                    raise LoadError("target-missing", None, "Destination heading must exist unambiguously.")
+                region = (matches[0].start, matches[0].end)
+            else:
+                region = (1, len(lines_of(target.text)))
+        except LoadError as error:
+            findings.append(finding("obligation-destination-missing", dest_path, identifier + ": " + str(error)))
+            if error.code != "target-missing":
+                findings.append(error.finding(dest_path))
+            continue
+        if obligation:
+            if canonical.startswith("rules/reference/") and not reference_destination:
+                findings.append(finding("obligation-in-reference", dest_path, identifier + ": obligations cannot be placed in references."))
+            if missing := reach.missing(row, canonical, region):
+                findings.append(finding("obligation-unreachable", dest_path,
+                                        identifier + ": destination is not covered for " + ", ".join(missing) + "."))
+    for path, section in changed:
+        if (path, section.heading) not in mapped:
+            findings.append(finding("obligation-section-unmapped", path,
+                                    "Changed baseline section has no map row: " + section.heading + ".", section.start))
+    findings.extend(graph.graph_findings(reach.upper, graph.sources.harnesses))
+    baseline.verify_stable()
+    graph.sources.verify_stable()
+    findings = sorted_findings(findings)
+    return {"schema_version": 1, "passed": not findings, "rows_checked": len(rows),
+            "changed_sections": len(changed), "findings": findings}
+
+
+def instruction_root(path: Path) -> Path:
+    root = path.resolve()
+    if not all((root / name).resolve().is_relative_to(root) and (root / name).is_dir()
+               for name in ("rules", "workflows", "harness")):
+        raise ValueError("Root must contain in-root rules/, workflows/ and harness/ directories.")
+    return root
+
+
 def argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     subcommands = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "measure", "compare"):
+    for name in ("check", "measure", "compare", "obligations"):
         command = subcommands.add_parser(name, allow_abbrev=False)
         command.add_argument("--format", choices=("text", "json"), default="text")
-        if name in ("check", "measure"):
+        if name in ("check", "measure", "obligations"):
             command.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
         if name == "measure":
             command.add_argument("--workflow", required=True)
@@ -1647,6 +2088,20 @@ def argument_parser() -> argparse.ArgumentParser:
         if name == "compare":
             command.add_argument("--before", type=Path, required=True)
             command.add_argument("--after", type=Path, required=True)
+        if name == "obligations":
+            command.add_argument("--map", type=Path, required=True)
+            command.add_argument("--baseline", type=Path, required=True)
+    evidence = subcommands.add_parser("evidence", allow_abbrev=False)
+    operations = evidence.add_subparsers(dest="evidence_command", required=True)
+    for name in ("make", "verify"):
+        operation = operations.add_parser(name, allow_abbrev=False)
+        operation.add_argument("--work", type=Path)
+        operation.add_argument("--task", type=Path)
+        if name == "make":
+            operation.add_argument("--path", required=True)
+            operation.add_argument("--section")
+        else:
+            operation.add_argument("reference")
     return parser
 
 
@@ -1671,18 +2126,21 @@ def render(record: dict, format_name: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = argument_parser().parse_args(argv)
     try:
+        if args.command == "evidence":
+            evidence_command(args)
+            return 0
         if args.command == "compare":
             record = compare_records(read_record(args.before), read_record(args.after))
             passed = record["target_met"] is True
         else:
-            root = args.root.resolve()
-            if not all((root / name).resolve().is_relative_to(root) and (root / name).is_dir()
-                       for name in ("rules", "workflows", "harness")):
-                raise ValueError("Root must contain in-root rules/, workflows/ and harness/ directories.")
+            root = instruction_root(args.root)
             print(f"root: {root}", file=sys.stderr)
             graph = InstructionGraph(SourceInputs(root))
             if args.command == "check":
                 record = check_record(graph)
+                passed = record["passed"]
+            elif args.command == "obligations":
+                record = obligations_record(graph, SourceInputs(instruction_root(args.baseline), baseline=True), read_obligation_map(args.map))
                 passed = record["passed"]
             else:
                 if re.fullmatch(STEM, args.workflow) is None or f"workflows/{args.workflow}.md" not in graph.sources.names:
@@ -1700,6 +2158,9 @@ def main(argv: list[str] | None = None) -> int:
                 passed = record["complete"]
         render(record, args.format)
         return 0 if passed else 1
+    except EvidenceError as error:
+        print(f"{error.code}: {error}", file=sys.stderr)
+        return error.status
     except (ValueError, RecursionError) as error:
         print(f"invalid-input: {error}", file=sys.stderr)
         return 2
