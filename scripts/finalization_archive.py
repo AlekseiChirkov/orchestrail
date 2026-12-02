@@ -7,7 +7,9 @@ import errno
 import os
 from pathlib import Path
 import re
+from urllib.parse import quote, unquote, urlsplit
 
+from finalization_evidence import ancestor, commit, git
 from finalization_support import Refusal, atomic_write, digest, encoded, field, fsync_dir, manifest, normalized_state, read_json, require, safe_path, section, text
 from finalization_knowledge import integrity as knowledge_integrity
 from finalization_outputs import integrity as outputs_integrity
@@ -381,13 +383,35 @@ def relocate_outside_code(line: str, replace: Callable[[re.Match[str]], str]) ->
     return line
 
 
+def source_repository(root: Path, journal: dict) -> dict | None:
+    return next((repo for repo in journal.get('repositories', []) if repo['path'] == str(root)), None)
+
+
+def historical_source_url(repository: dict, root: Path, target: Path, revision: str) -> str | None:
+    authority = repository.get('hosting_identity') or {}
+    slug = authority.get('repository', '')
+    if authority.get('host') != 'github.com' or not isinstance(slug, str) or not re.fullmatch(
+            r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+', slug) or slug.endswith(('/.', '/..')):
+        return None
+    if commit(root, revision) != revision or not ancestor(root, revision, repository['integration']['tip']):
+        return None
+    relative = target.relative_to(root).as_posix()
+    entry = git(root, 'ls-tree', '-z', '--full-tree', revision, '--', ':(literal)' + relative)
+    metadata, _, name = entry.partition('\t')
+    if name != relative + '\0' or not re.fullmatch(r'100(?:644|755) blob [0-9a-f]{40}', metadata):
+        return None
+    return f'https://github.com/{slug}/blob/{revision}/' + quote(relative, safe='/._-~')
+
+
 def relocated_document(source: Path, destination: Path, value: str, root: Path,
                        task_source: Path, task_destination: Path, spec_source: Path,
-                       spec_destination: Path, *, current_index: bool = False) -> str:
-    """Relocate Markdown destinations only; prose, fences and historical sections stay exact."""
-    from urllib.parse import quote, unquote, urlsplit
+                       spec_destination: Path, *, current_index: bool = False,
+                       source_repository: dict | None = None) -> str:
+    """Relocate Markdown destinations while preserving prose and protected history."""
     fence: str | None = None
     historical = False
+    implementation_review = False
+    review_revision: str | None = None
     result: list[str] = []
     for line in value.splitlines(keepends=True):
         marker = re.match(r'^\s*(`{3,}|~{3,})', line)
@@ -404,6 +428,17 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
         if fence or historical:
             result.append(line)
             continue
+
+        if source_repository is not None:
+            if line.startswith('#'):
+                implementation_review = bool(re.fullmatch(
+                    r'### Implementation review — [0-9]{4}-[0-9]{2}-[0-9]{2}', line.rstrip('\r\n')))
+                review_revision = None
+            scope = re.match(r'^- \*\*Verified source scope:\*\* main at `([0-9a-f]{40})`;', line)
+            if implementation_review and scope:
+                require(review_revision in (None, scope[1]), 'archive-link-broken',
+                        f'Conflicting historical source scopes in {source}')
+                review_revision = scope[1]
 
         def replace(match: re.Match[str]) -> str:
             raw = match.group(2)
@@ -422,9 +457,13 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
             if current_index and not affected:
                 return match.group(0)
             safe_path(old_target, root)
-            require(old_target.exists() or mapped.exists(), 'archive-link-broken', f'Broken relative Markdown link in {source}: {target}')
-            relative = os.path.relpath(mapped, destination.parent)
-            replacement = quote(relative, safe='/._-~')
+            if old_target.exists() or mapped.exists():
+                replacement = quote(os.path.relpath(mapped, destination.parent), safe='/._-~')
+            else:
+                replacement = None
+                if source_repository is not None and review_revision and line.startswith('- **Sources:** '):
+                    replacement = historical_source_url(source_repository, root, old_target, review_revision)
+                require(replacement, 'archive-link-broken', f'Broken relative Markdown link in {source}: {target}')
             if parsed.query:
                 replacement += '?' + parsed.query
             if parsed.fragment:
@@ -447,10 +486,13 @@ def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
     state_proposed = relocated_document(state, task_destination / 'state.md', text(state), root, task, task_destination, spec, spec_destination)
     require(state_proposed == text(state), 'protected-state-link-relocation-required', 'A protected state Markdown link needs relocation; preserve the audit and resolve its current pointer explicitly before archival')
     sources.append((spec, spec_destination, 'spec', 'spec.md'))
+    repository = source_repository(root, journal)
     for source, destination, kind, name in sources:
         before = text(source)
         origin = Path(journal['task_original']) / name if kind == 'task' else Path(journal['spec_original'])
-        after = relocated_document(origin, destination, before, root, Path(journal['task_original']), task_destination, Path(journal['spec_original']), spec_destination)
+        after = relocated_document(origin, destination, before, root, Path(journal['task_original']), task_destination,
+                                   Path(journal['spec_original']), spec_destination,
+                                   source_repository=repository if kind == 'spec' and origin != destination else None)
         if after != before:
             result.append({'kind': kind, 'name': name, 'before_sha256': digest(before.encode()),
                            'after_sha256': digest(after.encode()), 'after_text': after})

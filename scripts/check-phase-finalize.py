@@ -1146,6 +1146,55 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertIn('(delivery.md)', (Path(prior['snapshot_path']) / 'current-links/.ai/specs/README.md').read_text())
         self.assertEqual('complete', self.checkpoint('finish', result)['status'])
 
+    def test_archive_pins_retired_sources_only_in_a_verified_historical_review(self) -> None:
+        from finalization_archive import moving_link_plans
+        from finalization_support import Refusal
+
+        self.git(self.repo, 'rm', 'baseline')
+        self.git(self.repo, 'commit', '-m', 'chore: retire historical source')
+        integrated = self.git(self.repo, 'rev-parse', 'HEAD')
+        journal = {
+            'task_original': str(self.task), 'spec_original': str(self.spec),
+            'manifest': {'task_files': ['state.md']},
+            'repositories': [{
+                'path': str(self.repo), 'integration': {'branch': 'main', 'tip': integrated},
+                'hosting_identity': {'host': 'github.com', 'repository': 'fixture-org/product'},
+            }],
+        }
+        source = (
+            '### Implementation review — 2026-11-06\n\n'
+            f'- **Verified source scope:** main at `{self.base}`; original review.\n'
+            '- **Sources:** [Archived evidence](../../baseline#detail).\n'
+        )
+        task_archive = self.root / '.ai/tasks/completed' / self.task.name
+        spec_archive = self.root / '.ai/specs/completed' / self.spec.name
+
+        def plan():
+            return moving_link_plans(self.root, journal, self.task, self.spec, task_archive, spec_archive)
+
+        self.spec.write_text(source)
+        record, = plan()
+        expected = f'https://github.com/fixture-org/product/blob/{self.base}/baseline#detail'
+        self.assertEqual(source.replace('../../baseline#detail', expected), record['after_text'])
+        self.assertEqual(source, self.spec.read_text())
+        for invalid in (
+            source.replace('Implementation review', 'Current review'),
+            source.replace('**Sources:**', '**Current sources:**'),
+            source.replace(self.base, self.base[:7]),
+            source.replace(self.base, integrated),
+            source + f'- **Verified source scope:** main at `{integrated}`; conflicting review.\n',
+        ):
+            with self.subTest(invalid=invalid):
+                self.spec.write_text(invalid)
+                with self.assertRaises(Refusal) as caught:
+                    plan()
+                self.assertEqual('archive-link-broken', caught.exception.check)
+        self.spec.write_text(source)
+        journal['repositories'][0].pop('hosting_identity')
+        with self.assertRaises(Refusal) as caught:
+            plan()
+        self.assertEqual('archive-link-broken', caught.exception.check)
+
     def test_broken_relative_link_blocks_before_any_archive_move(self) -> None:
         description = self.task / 'T-01-deliver/description.md'
         description.write_text(description.read_text() + '\n[Missing](missing-evidence.md)\n')

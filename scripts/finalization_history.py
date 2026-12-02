@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 import re
 
-from finalization_archive import integrity, journal_files, relocated_document, spec_eligible, validate_journal_document
+from finalization_archive import integrity, journal_files, relocated_document, source_repository, spec_eligible, validate_journal_document
 from finalization_evidence import commit, git, git_blob
 from finalization_recovery import check_verified
 from finalization_relocation import JOURNAL_LIMIT, json_object, read_regular, spec_blob
@@ -84,7 +84,8 @@ def successor_snapshot(root: Path, active: Path, archived: Path, live: Path, cur
             INVALID, 'The final-phase journal does not prove the canonical specification archive')
     phase_state(root, completed, archived, phases, phases, archived=True)
     saved = read_regular(Path(journal['snapshot_path']) / 'spec.md', SPEC_LIMIT, root)
-    expected = relocated_document(active, archived, saved.decode('utf-8'), root, task, completed, active, archived).encode()
+    expected = relocated_document(active, archived, saved.decode('utf-8'), root, task, completed, active, archived,
+                                  source_repository=source_repository(root, journal)).encode()
     require(current == expected, INVALID, 'Archived specification differs outside the mechanical link relocation')
     integrity(root, completed, archived, journal, indexes=False, current_knowledge=False)
     return saved, path, raw
