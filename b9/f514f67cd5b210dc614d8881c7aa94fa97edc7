@@ -1,0 +1,27 @@
+rules/contract-reports.md
+  s_d60382accbbbca::t_0d863a88a534ec 15-22
+tests/fixtures/validator-runtime/source_guard.py
+  s_d60382accbbbca::t_5c9ec2718feeaa 966
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d60382accbbbca::t_64a31aad585cc9 3590,3612,4881
+workflows/atomic-execution-tests.md
+  s_d60382accbbbca::t_6b05f0fa3bdfaf 120-122
+workflows/spec-run.md
+  s_d60382accbbbca::t_e197567844be64 373-378
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b9f514f67cd5b210dc614d8881c7aa94fa97edc7",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
