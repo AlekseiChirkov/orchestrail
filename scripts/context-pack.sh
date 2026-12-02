@@ -5,7 +5,7 @@
 set -uo pipefail
 
 if ! command -v python3 >/dev/null 2>&1 ||
-   ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+   ! python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
   printf '%s\n' 'context-pack: Python 3.11 or newer is required' >&2
   exit 3
 fi

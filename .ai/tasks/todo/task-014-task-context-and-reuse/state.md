@@ -31,15 +31,19 @@ None.
 
 ## Subtask Progress
 
-T-01 | Build and verify stable context packs | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Test-only checkpoint recorded after the expected failing result.
-  target_files: scripts/check-context-pack.py
-  blocker: none
+T-01 | Build and verify stable context packs | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: Implementation checkpoint ready for independent validation.
+  target_files: scripts/context-pack.sh, scripts/context-pack.py, scripts/check-context-pack.py
+  blocker: repair source open isolation, launcher startup and nonregular artifacts
   notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 604ebc01b8a4cf9793bca59e1296a3cd8995a5970fb13ada7dd7b44f75a5c5b7. 31 methods and 42 expected assertions report the absent launcher or engine. Stderr SHA-256 b379831a3fb2611c4148b28df569d7f3ebdc0d7ef174cc17581cda33133f4ca0.
+  notes: GREEN — 31 frozen standalone acceptance methods passed. Retained GREEN stderr digest b13c7c7aa005722e1b43dd493ae907e5243703b5fa0a94bc0cef2acfe1fe03a8. The launcher syntax and bytecode-free compilation pass.
+  notes: Final GREEN source matches the recorded implementation commit. The exact source passes all 31 tests in the retained output with SHA-256 414ddd8752956eb84e3229dfd8d9cd8e323294611ef71e51cbd53850d2b148c2.
+  notes: Independent review requires work on three reproduced cases: source symlink replacement between containment and open, launcher startup imports from an inherited Python path, and blocking reads of nonregular pack artifacts. The original 31 tests passed. Recovery stays on the same leaf and retains both original commits.
   branch: feat/stable-context-packs
   base_branch: main
   base_commit: 0853ab03e6d4c59433390d710af3869adf5cc991
-  commits: ef21e104615e5825957f4aa8464848b7db5655bc
+  notes: tdd: recovery red — Four new tests reproduce six assertions across the source race, inherited startup path and two artifact-read sites. The original 31 tests pass unchanged. Test file SHA-256 44cbb16a466bab0e6e1351d8d9f4e49ac73a7097e5cd51e4f41f835a0f1db9cc. Stderr SHA-256 cb67f61a1ac467a868a5eea9edcc6479572dad9f12f85fedbc10983a8b2b1101.
+  commits: ef21e104615e5825957f4aa8464848b7db5655bc, 35675f506200fb5d2686192012d7e0564624c472, b17ff4385d49769ef33300aee74ec8074ff88e85
 
 T-02 | Build and verify immutable role packets | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed and ready for execution.

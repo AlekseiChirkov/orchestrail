@@ -77,16 +77,34 @@ def absolute(path: str | Path) -> str:
     return normalized
 
 
-def read_source(path: str | Path) -> bytes | None:
-    """Read source bytes once; the public seam also covers negative dependencies."""
+def read_regular(path: str | Path) -> bytes | None:
+    """Open a canonical path without following replaced components or blocking on FIFOs."""
+    components = Path(absolute(path)).parts
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory = os.open(components[0], directory_flags)
     try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        for component in components[1:-1]:
+            child = os.open(component, directory_flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        descriptor = os.open(
+            components[-1] if len(components) > 1 else ".",
+            os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,
+            dir_fd=directory,
+        )
     except FileNotFoundError:
         return None
+    finally:
+        os.close(directory)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise OSError("Source is not a regular file")
+            raise OSError(f"Not a regular file: {path}")
         return stream.read()
+
+
+def read_source(path: str | Path) -> bytes | None:
+    """Read verified canonical source bytes; preserve the public negative-dependency seam."""
+    return read_regular(path)
 
 
 @dataclass(frozen=True)
@@ -128,11 +146,12 @@ def refresh_roots(roots: list[Root]) -> list[Root]:
     return stable_roots(local, allowed, required=False)
 
 
-def ensure_contained(path: str | Path, roots: list[Root], label: str | None = None) -> None:
+def ensure_contained(path: str | Path, roots: list[Root], label: str | None = None) -> str:
     real = Path(os.path.realpath(path))
     if not any(root.present and root.real_path is not None
                and real.is_relative_to(root.real_path) for root in roots):
         raise ContextError("source-outside-roots", detail=str(path), label=label)
+    return str(real)
 
 
 @dataclass
@@ -163,8 +182,8 @@ class SourceSet:
         source = Source(label, absolute(path), part, None)
         self.sources[key] = source
         try:
-            ensure_contained(source.path, self.roots, label)
-            source.data = read_source(source.path)
+            canonical_path = ensure_contained(source.path, self.roots, label)
+            source.data = read_source(canonical_path)
             if source.data is not None:
                 source.data.decode("utf-8", errors="strict")
         except ContextError as error:
@@ -194,9 +213,9 @@ class SourceSet:
         if refresh_roots(self.roots) != self.roots:
             raise ContextError("sources-changed-during-build", detail="The root set changed")
         for source in self.sources.values():
-            ensure_contained(source.path, self.roots, source.label)
+            canonical_path = ensure_contained(source.path, self.roots, source.label)
             try:
-                current = read_source(source.path)
+                current = read_source(canonical_path)
             except OSError as error:
                 raise ContextError("source-unreadable", detail=str(error), label=source.label) from error
             if current != source.data:
@@ -508,9 +527,10 @@ def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str]) -> 
 
 def evaluate(path: str, invocation_roots: list[Root] | None = None,
              requested: list[str] | None = None) -> Evaluation:
-    try:
-        data = Path(path).read_bytes()
-    except FileNotFoundError:
+    canonical_path = (ensure_contained(path, invocation_roots) if invocation_roots is not None
+                      else os.path.realpath(path))
+    data = read_regular(canonical_path)
+    if data is None:
         return Evaluation("missing", [])
     try:
         artifact, recorded_roots = parse_artifact(path, data)
@@ -553,11 +573,8 @@ def publish_stable(artifact: Artifact) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         # A concurrently replaced owner file is not a disposable derived artifact.
-        ensure_contained(path, [Root(**record) for record in artifact.manifest["roots"]])
-        try:
-            current = path.read_bytes()
-        except FileNotFoundError:
-            current = None
+        canonical_path = ensure_contained(path, [Root(**record) for record in artifact.manifest["roots"]])
+        current = read_regular(canonical_path)
         if current is not None and current.split(b"\n", 1)[0] not in {
             HEADER.split(b"\n", 1)[0], LEGACY_HEADER,
         }:
