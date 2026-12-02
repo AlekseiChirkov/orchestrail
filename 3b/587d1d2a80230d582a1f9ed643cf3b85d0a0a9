@@ -1,0 +1,19 @@
+scripts/check-context-tiering.py
+  s_7368bb83c3686d::t_b18539d62ca479 2533-2599
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3b587d1d2a80230d582a1f9ed643cf3b85d0a0a9",
+  "prompts": {},
+  "sessions": {
+    "s_7368bb83c3686d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2376d-26dc-7353-ba40-9b97f2dd20a1",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
