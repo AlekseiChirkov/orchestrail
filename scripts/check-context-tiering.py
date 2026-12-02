@@ -2706,5 +2706,41 @@ class DeliveredReportContractTests(unittest.TestCase):
         self.assertRegex(shared_step.lower(), r"reject|rejection")
 
 
+    def test_exempt_test_level_renders_the_form_after_skipping_red_steps(self) -> None:
+        text = (SOURCE / "workflows/atomic-execution-tests.md").read_text(encoding="utf-8")
+        exempt = text.split("**If the gate returns `none`:**", 1)[1].split(
+            "For every testable level", 1)[0]
+        self.assertIn("atomic-tests: n-a", exempt)
+        self.assertIn("Skip Steps 2–4", exempt)
+        self.assertTrue("`contract-reports → ## RED report`" in exempt or "## Report" in exempt,
+                        "The exempt path must reach the canonical report after skipping RED steps.")
+
+    def test_exempt_coordinator_keeps_the_form_without_red_checkpoint_side_effects(self) -> None:
+        text = (SOURCE / "workflows/spec-run.md").read_text(encoding="utf-8")
+        exempt = text.split("When the test-level gate returned `none`", 1)[1].split(
+            "Follow `contract-git-flow → ## Commits`", 1)[0]
+        prose = " ".join(exempt.split())
+        self.assertIn("no RED timing row", prose)
+        self.assertIn("no RED checkpoint", prose)
+        self.assertIn("no `test:` commit", prose)
+        self.assertIn("single implementation commit", prose)
+        self.assertNotIn("emit no RED report", prose)
+        self.assertIn("`contract-reports → ## RED report`", prose)
+        self.assertIn("no RED marker", prose)
+
+    def test_exempt_report_values_explicitly_distinguish_legacy_test_fields(self) -> None:
+        lines = self.report_lines("## RED report")
+        prose = " ".join(lines)
+        for value in (
+            "Mode: n-a",
+            "Expected: not applicable — <justification location>",
+            "Observed: not applicable — <justification location>",
+            "Test commit: not applicable — <justification location>",
+        ):
+            with self.subTest(value=value):
+                self.assertIn(value, prose)
+        self.assertIn("not applicable — pre-TDD task", prose)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
