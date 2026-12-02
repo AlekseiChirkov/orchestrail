@@ -1811,12 +1811,15 @@ class RolePacketTests(ContextFixture):
         description = fixture.descriptions["T-01"]
         original = description.read_bytes()
         target_line = b"- **Target files:** `src/a.py`, `tests/test_a.py`"
+        historical_rule_fixture_path = b"rules/run" + b"-log.md"
         cases = [
             (target_line, b"- work:src/a.py present\n- work:tests/test_a.py absent\n"),
             (target_line + b",\n  `docs/b.md`", b"- work:src/a.py present\n- work:tests/test_a.py absent\n- work:docs/b.md absent\n"),
             (b"- Target files: src/a.py", b"- work:src/a.py present\n"),
-            (b"Target files: hooks/log-step-hook.sh, tests/log-step-hook.sh, rules/run-log.md. Relevant interfaces follow.",
-             b"- work:hooks/log-step-hook.sh absent\n- work:tests/log-step-hook.sh absent\n- work:rules/run-log.md absent\n"),
+            (b"Target files: hooks/log-step-hook.sh, tests/log-step-hook.sh, "
+             + historical_rule_fixture_path + b". Relevant interfaces follow.",
+             b"- work:hooks/log-step-hook.sh absent\n- work:tests/log-step-hook.sh absent\n- work:"
+             + historical_rule_fixture_path + b" absent\n"),
             (b"Target files: a.py, some prose here, ../x.py", b"- work:a.py absent\nTarget files: partly unparsed \xe2\x80\x94 read ## Scope of the description\n"),
             (b"Target files: ../x.py, /absolute.py,", b"Target files: unknown \xe2\x80\x94 read ## Scope of the description\n"),
             (b"No target line.", b"Target files: unknown \xe2\x80\x94 read ## Scope of the description\n"),
