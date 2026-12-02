@@ -71,13 +71,21 @@ T-02 | Build and verify immutable role packets | atomic-tests: green | atomic-ex
   notes: tdd: recovery red — The standalone task-root fixture distinguishes invalid input from disappearance. 86 earlier tests pass. Test SHA-256 efd19360d6d32e3b9cf4a8b8f946758ff8bf4110f6918652462a6bde254a5ca7. Stderr SHA-256 77ba2ea631042a22282d7dbe105f0daf6014162a8a67836c5aca1b9dbc9fdebc.
   notes: tdd: recovery green — All 87 tests pass. The previously present descendants of a removed standalone task root are reported as disappeared, while other requested sources retain their diagnostics. Stderr SHA-256 d5928f31450af6859cb2fb54dff46b91f4748f24bc6c51bfb0fe3b6bb0801404.
   notes: Independent DONE at 3897ac5965ba36ed3b61ee6e42a6976333e1a1d4. All 87 maintained tests, syntax, compilation and the exact test-only parent check pass. All three recovery pairs and both original checkpoints remain intact. Proposals: none.
-  commits: 78253b930f950f3091a64874ee6b708033726a39, 3c600538b0a83a19bbb4243c97d159f389ba27fd, 23a909956de0915058cf96a40446733bdab174a1, 5599d726486e076ceb8a48e28dd18131df6071cc, be121f401f573a32b653d9e8808727431d3a890a, a8f4cd05f406a113fce7f357a63e186c225f144b, 911dc38cf936200075a8b2d66d3e707a08f70063, 3897ac5965ba36ed3b61ee6e42a6976333e1a1d4
+  notes: review checkpoint — Independent review disposition and all exact packet verification receipts were committed before publication.
+  commits: 78253b930f950f3091a64874ee6b708033726a39, 3c600538b0a83a19bbb4243c97d159f389ba27fd, 23a909956de0915058cf96a40446733bdab174a1, 5599d726486e076ceb8a48e28dd18131df6071cc, be121f401f573a32b653d9e8808727431d3a890a, a8f4cd05f406a113fce7f357a63e186c225f144b, 911dc38cf936200075a8b2d66d3e707a08f70063, 3897ac5965ba36ed3b61ee6e42a6976333e1a1d4, 8da4d4e19011cda8fe92740f6829a971b7c865e5
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/208
 
-T-03 | Define context packet consumption rules | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed and ready for execution.
-  target_files: rules/contract-context.md, rules/contract-workflow-context.md, rules/bootstrap-atomic-execution.md, rules/bootstrap-atomic-validation.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, docs/audits/2026-11-25-rule-migration-map.md, scripts/check-context-pack.py
+T-03 | Define context packet consumption rules | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Test-only checkpoint recorded after the expected failing result.
+  target_files: scripts/check-context-pack.py, scripts/check-lint-instructions.py
   blocker: none
-  notes:
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 753199cf20c9ceba5cb9a03c379784db16fda54d898b31450fcd60e6c5b1a756. All 87 earlier tests pass. Thirteen additive rule tests report 14 expected failures while the rule and required citations are absent. Full runner SHA-256 f63d81c76d2e4e6985db8bff921cd4d347e37355c7c322ec5a562d26679c0073.
+  notes: All 100 context checks pass at the rule implementation. Separate instruction lint found two historical fixture tokens interpreted as current names. The full standalone instruction suite identified the same issue in three tests and the additional rule missing from two exact inventories. Correct only test data representation and the additive expected name before the production checkpoint.
+  notes: Test-only amendment: both closed inventory checks fail solely for the absent new rule in the prior sealed tree. Stderr SHA-256 dd718bdaff5430ac15ce64f8b77983e147c6ad0c14e5b7fc82461944726068ab. The historical fixture input and expected output remain byte-identical with digests 80ee4bc9c32008a680680975cd09533761a0e7b1acc223ad5d4e5cdea9e3261b and 6a3d6e35f74ea912cccf8d244af8ee924a46cf63bec24b1dc8d142bfeb0f66cd. No rule or linter code is in this test commit.
+  branch: feat/context-packet-rules
+  base_branch: feat/role-context-packets
+  base_commit: 8da4d4e19011cda8fe92740f6829a971b7c865e5
+  commits: 30761a37937c8a8c52bb4a08620cd586ae0ca245, 7daf5ffeb1c971bfa34f51bafc6df83ec752c5a4
 
 T-04 | Wire context packs into workflow dispatch | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed and ready for execution.
@@ -159,3 +167,7 @@ The first variant is required by the verbatim, deterministic and fail-open contr
 - 2026-12-03 — The role packet leaf also keeps the launcher's usage comment in sync with the newly available commands. The launcher's executable behavior and the leaf's acceptance scope stay unchanged.
 - Original: Target files are `scripts/context-pack.py` and `scripts/check-context-pack.py`.
 - Amended: Target files also include the usage comment in `scripts/context-pack.sh`.
+
+- 2026-12-03 — The packet rule adds one canonical name to the closed standalone instruction-suite inventories. The historical parser fixture stores the same input and expected path bytes as fixture data so instruction lint does not interpret the old spelling as an active reference.
+- Original: The rule leaf stages only its packet acceptance suite and instruction changes.
+- Amended: It also stages the exact additive expectations in `scripts/check-lint-instructions.py`. Existing assertions, fixture behavior, the default validator and deployment scripts are preserved.

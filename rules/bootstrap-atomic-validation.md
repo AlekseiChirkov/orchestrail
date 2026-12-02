@@ -1,5 +1,5 @@
 ---
-description: Context loading rules for atomic-validation — load when running /atomic-validation or /atomic-validation-check standalone (without parent /validation)
+description: Bootstrap context for standalone /atomic-validation or /atomic-validation-check (without parent /validation)
 load: on-demand
 loads:
   schema_version: 1
@@ -14,7 +14,7 @@ loads:
 This phase runs inside a parent context or standalone. Reuse sources already loaded
 in this session for the same resolved project only while their content remains available
 and current. Reload changed sources and missing phase-specific context. Standalone and
-fresh sub-agent invocations perform the full bootstrap; another agent's receipt alone
+fresh sub-agent invocations perform the full bootstrap unless `contract-context → ## Packet consumption` applies; another agent's receipt alone
 does not provide context.
 
 **Step 0 — Resolve paths first:**

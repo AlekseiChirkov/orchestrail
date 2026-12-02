@@ -14,7 +14,7 @@ loads:
 Run within a parent context or standalone. Reuse sources loaded
 in this session for the resolved project only while their content remains available
 and current. Reload changed sources and missing phase-specific context. Standalone and
-fresh sub-agents perform the full bootstrap; another agent's receipt
+fresh sub-agents perform the full bootstrap unless `contract-context → ## Packet consumption` applies; another agent's receipt
 does not provide context.
 
 **Step 0 — Resolve paths first:**
