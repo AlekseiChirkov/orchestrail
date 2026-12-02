@@ -1,0 +1,19 @@
+docs/audits/2026-11-25-rule-migration-map.md
+  s_41e4c21893eb66::t_169a41e61b2ed4 143-144,153,171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de8d63423333a3416c61bff5a2fe1fa5142b28b2",
+  "prompts": {},
+  "sessions": {
+    "s_41e4c21893eb66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23816-b607-7781-922c-ac015169b2d8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
