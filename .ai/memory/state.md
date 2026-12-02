@@ -6,6 +6,8 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+task-014-task-context-and-reuse | phase: execution | status: in-progress | note: the stable packet checkpoint passed, 5 subtasks planned
+
 Specification references were reviewed against the three-digit mapping; corrections and
 the outstanding parallel-program reconciliation are recorded in [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 

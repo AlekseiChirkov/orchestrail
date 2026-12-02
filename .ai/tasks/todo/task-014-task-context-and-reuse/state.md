@@ -1,0 +1,138 @@
+spec_path: .ai/specs/014-task-context-and-reuse.md
+flow: full
+
+## Phases
+- discovery: complete
+- execution: in-progress
+- validation: not-started
+
+## Task Analysis
+
+→ archived to state-archive.md
+
+### Assumptions
+
+- Start from clean local and remote `main` at `0853ab03e6d4c59433390d710af3869adf5cc991`. The implementation prerequisite is complete and archived in `.ai/specs/completed/013-context-tiering.md`. The budget meter and offline golden suite are present.
+- The specification has one delivery scope without a phase manifest. Run full, autonomous orchestration with pull requests enabled.
+
+- Discovery rechecked moved facts on the exact prerequisite: worker context at `rules/bootstrap-atomic-execution.md:12-43` and `rules/bootstrap-atomic-validation.md:12-37`; fresh dispatch at `workflows/spec-run.md:359-438`; shared writes at `rules/contract-orchestration-state.md:6-24`; and stable substitution at `rules/contract-workflow-context.md:25-39`. Template sources and current table and progress grammars remain authoritative.
+- The unchanged validator discovers new rules dynamically in `scripts/validate-contracts.sh:1447-1460`. Its exact workflow anchors must survive. Refresh only the three pre-existing raw dependency digests for `workflows/spec-run.md` and the dependent exception-manifest seal when that workflow changes. No acceptance expression, expected result, test logic or deployment script may change.
+- The prerequisite atomic validation bootstrap is already 296 words, so the exact seven-word insertion would make 303. Keep its bootstrap section byte-identical after reversing the insertion and shorten equivalent framing outside that section to meet the 300-word limit. Preserve the entire atomic execution rule after reversal. Record both prerequisite-related reconciliations explicitly.
+- Discovery cannot record a design-basis line because the helper does not exist at the starting revision. The resulting unrecorded status is supported.
+- Flow: full — gate: 1fail 2fail 3fail 4fail.
+
+## Open Questions (batch)
+
+None.
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05
+
+## Subtask Progress
+
+T-01 | Build and verify stable context packs | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: scripts/context-pack.sh, scripts/context-pack.py, scripts/check-context-pack.py
+  blocker: none
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 604ebc01b8a4cf9793bca59e1296a3cd8995a5970fb13ada7dd7b44f75a5c5b7. 31 methods and 42 expected assertions report the absent launcher or engine. Stderr SHA-256 b379831a3fb2611c4148b28df569d7f3ebdc0d7ef174cc17581cda33133f4ca0.
+  notes: GREEN — 31 frozen standalone acceptance methods passed. Retained GREEN stderr digest b13c7c7aa005722e1b43dd493ae907e5243703b5fa0a94bc0cef2acfe1fe03a8. The launcher syntax and bytecode-free compilation pass.
+  notes: Final GREEN source matches the recorded implementation commit. The exact source passes all 31 tests in the retained output with SHA-256 414ddd8752956eb84e3229dfd8d9cd8e323294611ef71e51cbd53850d2b148c2.
+  notes: Independent review requires work on three reproduced cases: source symlink replacement between containment and open, launcher startup imports from an inherited Python path, and blocking reads of nonregular pack artifacts. The original 31 tests passed. Recovery stays on the same leaf and retains both original commits.
+  branch: feat/stable-context-packs
+  base_branch: main
+  base_commit: 0853ab03e6d4c59433390d710af3869adf5cc991
+  notes: tdd: recovery red — Four new tests reproduce six assertions across the source race, inherited startup path and two artifact-read sites. The original 31 tests pass unchanged. Test file SHA-256 44cbb16a466bab0e6e1351d8d9f4e49ac73a7097e5cd51e4f41f835a0f1db9cc. Stderr SHA-256 cb67f61a1ac467a868a5eea9edcc6479572dad9f12f85fedbc10983a8b2b1101.
+  notes: tdd: recovery green — All 35 tests pass, including the four exact regression methods. Stderr SHA-256 88b9daa0dd275959a926266fd7f4c67f5428815d573ea4b754cd1d7c87a63103. The candidate awaits a separate retest.
+  notes: Independent recheck passed all 35 tests and verified both exact recovery checkpoints. It found one further compatibility regression: a source readable through a search-only ancestor was rejected by the new directory open mode. Continue with a separate test-first correction on this branch.
+  notes: tdd: recovery red — A readable stable source is rejected through a search-only ancestor. All 35 earlier tests pass. Test file SHA-256 f645615c71b76224d1b0a3670a032e58899ef35c27d1bda38dcfd3f270848867. Stderr SHA-256 20d5c392693062924fd97ff5b5853405603bab48c6e765aafd908c8c98ad9b1f.
+  notes: tdd: recovery green — All 36 tests pass with directory search access and no-follow semantics. Stderr SHA-256 6359cbd5fb7f491096edbf428fc0aa580a10ac2eb51e330f9fff20b8d3ead68f.
+  notes: Independent DONE at 9a7ece33e76843cca91f1e707528d57be9cf5242. All 36 checks, launcher syntax and exact test-only parent verification pass. Both original checkpoints and the two recovery pairs are preserved. Proposals: none.
+  commits: ef21e104615e5825957f4aa8464848b7db5655bc, 35675f506200fb5d2686192012d7e0564624c472, b17ff4385d49769ef33300aee74ec8074ff88e85, d8b7a4bdb9f508c6b332d205506b2723d8ab6cbb, c122074792380475fd8b9918233d20894dac78dd, 9a7ece33e76843cca91f1e707528d57be9cf5242
+
+T-02 | Build and verify immutable role packets | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Decomposed and ready for execution.
+  target_files: scripts/context-pack.py, scripts/check-context-pack.py
+  blocker: none
+  notes:
+
+T-03 | Define context packet consumption rules | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Decomposed and ready for execution.
+  target_files: rules/contract-context.md, rules/contract-workflow-context.md, rules/bootstrap-atomic-execution.md, rules/bootstrap-atomic-validation.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, docs/audits/2026-11-25-rule-migration-map.md, scripts/check-context-pack.py
+  blocker: none
+  notes:
+
+T-04 | Wire context packs into workflow dispatch | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Decomposed and ready for execution.
+  target_files: workflows/context-pack.md, workflows/spec-run.md, workflows/discovery-design.md, scripts/check-context-pack.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+  blocker: none
+  notes:
+
+T-05 | Document and verify context packet delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Decomposed and ready for execution.
+  target_files: scripts/check-context-pack.py, scripts/README.md, docs/USAGE.md, docs/PIPELINE.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/context/runbook.md, .ai/context/environment.md, .ai/adr/index.md
+  blocker: none
+  notes:
+
+
+## Model Selection
+
+selection: complete
+provider: openai
+catalog: ~/.config/orchestrail/model-catalog.md
+catalog_refreshed: 2026-11-09 (dated notice retained)
+support: current worker override schema and same-day Codex capability cache (2026-12-03)
+actual execution identity and effort: unobserved
+- T-01: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 8038608c8d28775d2eec156af6785edcbadcc94569b1b6f699c44b14c12d2b9e, row_sha256: 9b8463dbe073d614e89e83f44f314bd4faf5d705641b73fd726a7b3b04f6b111
+- T-02: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: d468e142abf5bc42b880993f28cf14b138ebc86683403f5f7d02885aa5ab3d09, row_sha256: 77254441cebb9b3f2f7398e88f74d4f2977d14f9053ef25428dc3dc8ba6fccdf
+- T-03: gpt-6-astra, verified, quality floor 3, reasoning recommendation high, no qualified cost comparison, description_sha256: 2d84787514af40d541fb322b7c94671c7949b5740a53e8a243f8f00ecb19b3dd, row_sha256: 60a853b85e646cb4431e131afb248197a03e55d356d50b62390f193747f3f527
+- T-04: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 661cb15ca709fca61f3425fcf94d8d9c223f7d72c9254d6c67e73a3ee513c66e, row_sha256: 6c61d84b6c8f39107e5af8cfc59bba7560ede96add51c441bbeebccb7d7aee53
+- T-05: gpt-6-astra, verified, quality floor 3, reasoning recommendation high, no qualified cost comparison, description_sha256: a4e98798f970a4e0d5a33bcdc58f51fbcc675003f09499de3200250001decbd7, row_sha256: 2462a836957ef7eba6b0a901977b60af6cb2c6ee202ab9c1e0f26d4dfa618844
+
+## Solution Design
+
+### Variants
+
+→ archived to state-archive.md
+
+### Decision
+
+Use the optional standard-library helper. Preserve a byte-identical stable prefix and independently verify each rendered part. Publish the stable pack by atomic replacement and role packets by exclusive content-addressed linking. Keep dispatch, expansion and all state ownership in the existing workflows.
+
+adr: .ai/adr/0034-task-014-reusable-context-packets.md (Provisional)
+
+### Autonomous Decision
+
+| Variant | Fit | Simplicity | Consistency | Reversibility | Risk | Total |
+|---|---|---|---|---|---|---|
+| Optional verbatim helper | 5 | 4 | 5 | 5 | 5 | 24 |
+| Workflow summaries | 1 | 4 | 2 | 3 | 2 | 12 |
+| New execution runtime | 2 | 1 | 1 | 1 | 2 | 7 |
+
+The first variant is required by the verbatim, deterministic and fail-open contract. It leaves all workers and deployment adapters in the current execution model.
+
+### Scope
+
+- Stable packs and immutable role packets, exact manifest and result records, strict source containment, and Git snapshots for validators.
+- Read-only freshness checks, optional bootstrapping and direct-source fallback, receipts, design basis, and documentation.
+
+### Rejected
+
+- Metadata-based staleness, model summaries, automatic packet collection, or extra runtime dependencies.
+
+### Off-limits
+
+- Preserve test-first ordering, status vocabularies, existing workflow stops, shared writers, Git rails, the offline golden expectations and deployment script bytes.
+- Keep the default validator and frozen test expressions byte-identical. The only allowed test fixture maintenance is the exact existing dependent hash refresh declared in Assumptions.
+
+### Invariants
+
+- Source contents determine freshness. Stable context excludes task state, git and time. A failure cannot publish a partial or corrupt packet.
+- Unrequested parts do not affect a scoped verdict. Canonical evidence and accepted requirements keep precedence. Workers use the fallback when context cannot be proved.
+- The rule deployment and measurement mechanisms remain intact and use existing adapters.
+
+### Acceptance Criteria
+
+- Verify every fixture and text-contract criterion from the specification independently in the standalone acceptance suite.
+- Verify the unchanged default validator, standalone instruction lint and measurement check, and provisioned offline Golden Runs.
+- Prove byte-preserved frozen checks and deployment scripts, the closed original source-guard inventory, and isolated installation of the new rule.
