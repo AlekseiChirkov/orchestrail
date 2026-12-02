@@ -1,0 +1,27 @@
+.ai/memory/progress.md
+  s_d60382accbbbca::t_ab8a68a1d8273b 426-435
+.ai/memory/state.md
+  s_d60382accbbbca::t_cddbfbf2e142a5 30
+.ai/specs/014-task-context-and-reuse.md
+  s_d60382accbbbca::t_140b06b373b661 1-6,724-727,1027-1030,1257-1259,1544-1547,1595-1598,1919-1948
+.ai/tasks/todo/task-014-task-context-and-reuse/plan.md
+  s_d60382accbbbca::t_f1b37750c019f7 11
+.ai/tasks/todo/task-014-task-context-and-reuse/state.md
+  s_d60382accbbbca::t_40f33c3b894c6d 6-7,106-108,116,120-121,199-338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a77d2513b016763740fe278abf7c93ada499cdd",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
