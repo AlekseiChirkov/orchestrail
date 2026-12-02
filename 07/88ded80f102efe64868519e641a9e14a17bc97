@@ -1,0 +1,19 @@
+scripts/measure-context.py
+  s_d60382accbbbca::t_a3c39532dce3f9 526,543,581,617,625-628,1695,1698,1926-1927,1930,1973-1975,2011,2017,2143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0788ded80f102efe64868519e641a9e14a17bc97",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
