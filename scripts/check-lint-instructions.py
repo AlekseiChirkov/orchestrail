@@ -157,6 +157,83 @@ class InstructionMetadataTests(unittest.TestCase):
         scoped = ("metadata-", "trigger-present ", "invocation-")
         self.assertFalse(any(line.startswith(scoped) for line in result.stdout.splitlines()), result.stdout)
 
+    def test_loads_extension_accepts_multiline_rule_metadata(self) -> None:
+        self.write("rules/contract-demo.md", (
+            "---\nload: on-demand\nloads:\n  schema_version: 1\n  mandatory: []\n"
+            "  conditional: []\ndescription: Check loading\n---\n"
+        ))
+
+        result = self.run_checker()
+
+        self.assertFalse(any(line.startswith("metadata-") for line in result.stdout.splitlines()), result.stdout)
+
+    def test_loads_extension_accepts_workflow_metadata_after_block(self) -> None:
+        self.write("workflows/demo.md", workflow("1").replace(
+            "step: 1", "loads:\n  schema_version: 1\n  mandatory: []\nstep: 1"
+        ))
+
+        result = self.run_checker()
+
+        self.assertFalse(any(line.startswith("metadata-") for line in result.stdout.splitlines()), result.stdout)
+
+    def test_loads_extension_reports_invalid_value_for_unsupported_schema(self) -> None:
+        self.write("rules/contract-demo.md", RULE.replace(
+            "load: on-demand\n", "load: on-demand\nloads:\n  schema_version: 2\n  mandatory: []\n"
+        ))
+
+        result = self.run_checker()
+
+        self.assert_finding(result, "metadata-invalid-value", "rules/contract-demo.md")
+        metadata = [line for line in result.stdout.splitlines() if line.startswith("metadata-")]
+        self.assertEqual(len(metadata), 1, result.stdout)
+
+    def test_reference_namespace_resolves_file_then_reports_missing_file(self) -> None:
+        self.write("rules/reference/alpha.md", "---\ndescription: Explain policy\n---\n## Why\nRationale.\n")
+        self.write("workflows/demo.md", workflow("1") + "Consult `ref-alpha`.\n")
+        result = self.run_checker()
+        self.assertFalse(any(line.startswith("reference-missing ") for line in result.stdout.splitlines()), result.stdout)
+
+        (self.root / "rules/reference/alpha.md").unlink()
+        result = self.run_checker()
+
+        self.assert_finding(result, "reference-missing", "workflows/demo.md")
+        findings = [line for line in result.stdout.splitlines() if line.startswith("reference-missing ")]
+        self.assertEqual(len(findings), 1, result.stdout)
+        self.assertTrue(findings[0].startswith("reference-missing workflows/demo.md:8 "), result.stdout)
+
+    def test_reference_namespace_resolves_heading_then_reports_renamed_heading(self) -> None:
+        self.write("rules/reference/alpha.md", "---\ndescription: Explain policy\n---\n## Why\nRationale.\n")
+        self.write("workflows/demo.md", workflow("1") + "Consult `ref-alpha → ## Why`.\n")
+        result = self.run_checker()
+        self.assertFalse(any(line.startswith(("reference-missing ", "heading-missing "))
+                             for line in result.stdout.splitlines()), result.stdout)
+
+        self.write("rules/reference/alpha.md", "---\ndescription: Explain policy\n---\n## Rationale\nExplanation.\n")
+        result = self.run_checker()
+
+        self.assert_finding(result, "reference-missing", "workflows/demo.md")
+        findings = [line for line in result.stdout.splitlines() if line.startswith(("reference-missing ", "heading-missing "))]
+        self.assertEqual(len(findings), 1, result.stdout)
+        self.assertTrue(findings[0].startswith("reference-missing workflows/demo.md:8 "), result.stdout)
+
+    def test_reference_namespace_requires_exact_nested_heading_path(self) -> None:
+        reference = "---\ndescription: Explain policy\n---\n## Why\n### Detail\nExplanation.\n## Other\n"
+        self.write("rules/reference/alpha.md", reference)
+        self.write("workflows/demo.md", workflow("1") + "Consult `ref-alpha → ## Why → ### Detail`.\n")
+        result = self.run_checker()
+        self.assertFalse(any(line.startswith(("reference-missing ", "heading-missing "))
+                             for line in result.stdout.splitlines()), result.stdout)
+
+        for body in (
+            reference.replace("### Detail", "### Detail — extended"),
+            reference.replace("## Why\n### Detail", "## Why\n## Peer\n### Detail"),
+            reference.replace("### Detail\n", "```text\n### Detail\n```\n"),
+        ):
+            with self.subTest(body=body):
+                self.write("rules/reference/alpha.md", body)
+                result = self.run_checker()
+                self.assert_finding(result, "reference-missing", "workflows/demo.md")
+
     def test_rejects_missing_duplicate_unknown_and_malformed_metadata(self) -> None:
         fixtures = {
             "missing-load": (RULE.replace("load: on-demand\n", ""), "metadata-missing-field"),
