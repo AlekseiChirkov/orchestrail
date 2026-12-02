@@ -54,14 +54,16 @@ class ContextError(Exception):
     exit_code: int
     detail: str
     label: str | None
+    kind: str | None
 
     def __init__(self, code: str, exit_code: int = 1, detail: str = "",
-                 label: str | None = None) -> None:
+                 label: str | None = None, kind: str | None = None) -> None:
         super().__init__(detail or code)
         self.code = code
         self.exit_code = exit_code
         self.detail = detail or code
         self.label = label
+        self.kind = kind
 
 
 def canonical(value: object) -> bytes:
@@ -506,6 +508,10 @@ class TaskContext:
         if (not Path(absolute(path)).is_relative_to(root.path)
                 or not Path(os.path.realpath(path)).is_relative_to(root.real_path)):
             raise ContextError("description-outside-task", 2, str(path), self.description)
+        if path.is_dir():
+            self.sources.sources[("contract", self.description)] = Source(
+                self.description, absolute(path), "contract", None)
+            raise ContextError("description-missing", 2, str(path), self.description)
         source = require_source(self.sources, self.description, path, "contract", "description-missing")
         context = one_section(source.data, "## Context").decode("utf-8")
         match = re.search(r"^- working_dir: (.+)$", context, re.M)
@@ -934,8 +940,6 @@ def parse_artifact(path: str, data: bytes) -> tuple[Artifact, list[Root]]:
     if digest(body) != manifest["body_sha256"] or not body.startswith(HEADER):
         raise ContextError("body-digest-mismatch")
     role_packet = manifest["kind"] == "role-packet"
-    if role_packet and Path(path).name != digest(raw_manifest) + ".md":
-        raise ContextError("name-digest-mismatch")
     # Recorded lengths locate part boundaries; source bytes may contain headings or markers.
     offset = len(HEADER)
     parts = {}
@@ -959,6 +963,8 @@ def parse_artifact(path: str, data: bytes) -> tuple[Artifact, list[Root]]:
         malformed(body[offset:].startswith(b"## Relevant Files\n") and body.endswith(b"\n" + footer), "Invalid packet footer")
     elif not parts["stable"].startswith(b"## Stable Context\n") or body[offset:] != stable_footer(roots):
         raise ContextError("body-digest-mismatch")
+    if role_packet and Path(path).name != digest(raw_manifest) + ".md":
+        raise ContextError("name-digest-mismatch", kind="role-packet")
     return Artifact(path, data, body, manifest, parts), roots
 
 
@@ -974,6 +980,7 @@ class Evaluation:
     artifact: Artifact | None = None
     sources: SourceSet | None = None
     size: int | None = None
+    kind: str | None = None
 
 
 def requested_parts(artifact: Artifact, requested: list[str] | None) -> list[str]:
@@ -1009,6 +1016,56 @@ def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str],
     return changes
 
 
+def unresolved_presence(context: TaskContext, manifest: dict, part: str) -> list[tuple[str, str | None]]:
+    """Complete missing-file reasons from known task topology, without reading records."""
+    task = Path(context.roots["task"].path)
+    known = {"task:state.md": task / "state.md"}
+    if part == "view":
+        known["task:plan.md"] = task / "plan.md"
+        known.update({f"{root.name}:memory/state.md": Path(root.path) / "memory/state.md"
+                      for root in context.sources.roots if root.name in {"local", "umbrella"} and root.present})
+    else:
+        known[context.description] = task / context.description.removeprefix("task:")
+        state = context.sources.sources.get(("contract", "task:state.md"))
+        if state is not None and state.data is not None and state.error is None:
+            try:
+                parent = composite_parent(state.data, context.leaf)
+            except ContextError:
+                parent = None
+            if parent is not None:
+                for record in manifest["sources"]:
+                    label = record["label"]
+                    relative = Path(label.removeprefix("task:"))
+                    if (record["part"] == "contract" and label.startswith("task:")
+                            and len(relative.parts) == 2 and relative.name == "description.md"
+                            and (relative.parent.name == parent or relative.parent.name.startswith(parent + "-"))):
+                        known[label] = task / relative
+    missing = []
+    for record in manifest["sources"]:
+        label = record["label"]
+        if (record["part"] != part or not record["present"] or label not in known
+                or (part, label) in context.sources.sources):
+            continue
+        path = known[label]
+        if os.path.realpath(path) != os.path.realpath(record["path"]):
+            continue
+        canonical_path = ensure_contained(path, context.sources.allowed_roots(label), label)
+        try:
+            os.stat(canonical_path, follow_symlinks=False)
+        except (FileNotFoundError, NotADirectoryError):
+            missing.append(("source-disappeared", label))
+        except OSError as error:
+            raise ContextError("source-unreadable", detail=str(error), label=label) from error
+    return missing
+
+
+def check_recorded_spec_containment(manifest: dict, sources: SourceSet) -> None:
+    """Check metadata for the requested contract; never open a recorded spec path."""
+    for record in manifest["sources"]:
+        if record["part"] == "contract" and record["label"].startswith("spec:"):
+            ensure_contained(record["path"], sources.allowed_roots(record["label"]), record["label"])
+
+
 def evaluate(path: str, invocation_roots: list[Root] | None = None,
              requested: list[str] | None = None) -> Evaluation:
     canonical_path = (ensure_contained(path, invocation_roots) if invocation_roots is not None
@@ -1020,7 +1077,7 @@ def evaluate(path: str, invocation_roots: list[Root] | None = None,
         artifact, recorded_roots = parse_artifact(path, data)
     except ContextError as error:
         return Evaluation("stale" if error.code == "legacy-manifest" else "invalid",
-                          reason_records([(error.code, error.label)]), size=len(data))
+                          reason_records([(error.code, error.label)]), size=len(data), kind=error.kind)
     parts = requested_parts(artifact, requested)
     roots = invocation_roots if invocation_roots is not None else refresh_roots(recorded_roots)
     sources = SourceSet(roots)
@@ -1038,6 +1095,7 @@ def evaluate(path: str, invocation_roots: list[Root] | None = None,
                 continue
             try:
                 if part == "contract":
+                    check_recorded_spec_containment(manifest, sources)
                     derived[part], status, _ = derive_contract(context)
                     if status != manifest["design_basis"]:
                         specific[part].append(("design-basis-changed", None))
@@ -1049,6 +1107,10 @@ def evaluate(path: str, invocation_roots: list[Root] | None = None,
                 if error.code in UNRESOLVABLE:
                     specific[part].append(("contract-unresolvable", None))
                     conditions.append(error)
+                    try:
+                        specific[part].extend(unresolved_presence(context, manifest, part))
+                    except ContextError as failure:
+                        failures.append(failure)
                 else:
                     failures.append(error)
     differing = [name for name in parts if name not in derived
@@ -1189,7 +1251,7 @@ def evaluation_fields(result: dict, evaluation: Evaluation) -> None:
     if evaluation.artifact is not None:
         result.update(evaluation.artifact.result_fields(evaluation.sources))
     elif evaluation.size is not None:
-        result.update(bytes=evaluation.size, kind="stable-pack", ordering="stable-first")
+        result.update(bytes=evaluation.size, kind=evaluation.kind or "stable-pack", ordering="stable-first")
 
 
 class Parser(argparse.ArgumentParser):
