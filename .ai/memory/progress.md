@@ -395,3 +395,7 @@ Repeated recorded imports verify the approved case before reservation. Independe
 ## 2026-12-01 — Completed Golden Runs validation and specification reconciliation
 
 All 28 leaves and eight composite validations passed. The exact source `5f37efb82d87c012048b2c83aaa8412c3457664a` passed 318 installed offline tests, all five network namespace reference checks, 739 official contracts with two optional hygiene skips, and independent source guard and runtime checks. The repaired recorded-case boundary and reconciled approval, report, calculator and operating contracts are in the review stack.
+
+## 2026-12-02 — Closed the Golden Runs task after integration
+
+The 28-PR delivery stack (#171–#198) was merged into main on 2026-12-01 at `09b8e5ea1856395facdb06e5d083dec02eda99a2`; its branches were already removed on origin. A fresh run at that tip in a clean detached checkout passed all 318 offline tests with pytest available, the shell syntax lint and 739 contract checks with two optional hygiene skips. A first run in the shared checkout is preserved as failed evidence: the suite exited 3 without pytest and one identity check tripped on untracked agent worktrees created during the run. The earlier planning pull request #167 was closed unmerged because main already carried its content in a later form. The task and its specification were archived under `completed/` with a verified recovery pack. Deployment was not part of the delivery and remains unverified.

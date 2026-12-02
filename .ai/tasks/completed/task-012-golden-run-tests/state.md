@@ -1,4 +1,4 @@
-spec_path: .ai/specs/012-golden-run-tests.md
+spec_path: .ai/specs/completed/012-golden-run-tests.md
 contract_version: 0.9.0
 flow: full
 
@@ -7,6 +7,7 @@ flow: full
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 → archived to state-archive.md
 

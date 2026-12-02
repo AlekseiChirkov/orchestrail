@@ -7,7 +7,7 @@ completed_at: 2026-12-01
 # 012. Golden-run regression tests and independent strategy evaluation
 
 > **Scope reconciliation, 2026-11-25; reconciled 2026-11-26:** The former spec 23 was
-> consolidated into [the parallel execution specification](027-parallel-execution-program.md).
+> consolidated into [the parallel execution specification](../027-parallel-execution-program.md).
 > Current text names spec 027 as the owner of parallel children. Spec 23 identifiers that
 > remain (its REQ-15 and C-5 row) appear only as historical provenance and resolve at Git
 > revision `42325d2`; no requirement of this spec depends on them (`## Notes → Specs 024 and
@@ -41,7 +41,7 @@ completed_at: 2026-12-01
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** The repository already has deterministic source, hook, model, telemetry, and runtime tests.
 - **Outstanding scope and limits:** The specified four example projects, tests/run-golden.sh, normalized expected-result framework, A-F experiment manifests, held-out evaluation, and comparative promotion evidence are not delivered. No paid experiment is authorized by this review.
-- **Sources:** [`tests/workflow-instructions.py`](../../tests/workflow-instructions.py), [`scripts/validate-contracts.sh`](../../scripts/validate-contracts.sh), [`tests/model-selection.py`](../../tests/model-selection.py).
+- **Sources:** [`tests/workflow-instructions.py`](../../../tests/workflow-instructions.py), [`scripts/validate-contracts.sh`](../../../scripts/validate-contracts.sh), [`tests/model-selection.py`](../../../tests/model-selection.py).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ### Original text (translated from Russian, condensed; historical, non-normative)
