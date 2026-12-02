@@ -43,6 +43,9 @@ Notes:
   writing provider artifacts. Run `python3 -I scripts/check-context-tiering.py` for the
   separate fixture suite. Use `measure --root . --workflow <name> --format json` with the
   launcher to inspect a workflow's mandatory and conditional closures by harness.
+- Run `python3 -I scripts/check-context-pack.py` after changes to the context helper,
+  packet rules, dispatch or packet documentation. This standard-library Python 3.11+
+  suite uses isolated offline fixtures. Run the full validator and deployment separately.
 - `bash scripts/check-spec-draft.sh` pins the `/spec-draft` review contract (critic, round
   limit, rubric and threshold) in about 30 ms. It runs standalone, outside the frozen validator
   inventory, so run it after every change to `workflows/spec-draft.md`.
@@ -98,6 +101,22 @@ Keep private hygiene patterns outside the repository and set
 requires a configured file and fails closed.
 
 ## Procedures
+
+### Manage derived context
+
+Use `/context-pack [--refresh] [--check] [--task <task-directory>]` for the stable
+pack. The command reference in [the operating manual](../../docs/USAGE.md#context-packs-and-role-packets)
+covers helper inputs, exit codes, receipts and worktree handling. Set `ORCHESTRAIL_HOME`
+to the source checkout so workflows can resolve the optional helper.
+
+Set `ORCHESTRAIL_CONTEXT_PACKETS=off` to disable the helper and use the full bootstrap.
+The generated stable pack is `<knowledge root>/context-pack.md`. The repository's
+worktrees share immutable role packets in `<git-common-dir>/orchestrail-context/packets/`.
+
+Operators manage packet retention. Resolve the Git common directory for the intended
+repository and manually remove only `<git-common-dir>/orchestrail-context/packets/`
+after every active worker and continuation has finished using its packets.
+Later dispatches can rebuild packets from canonical knowledge or use direct loading.
 
 ### Deploy a change
 1. `bash scripts/validate-contracts.sh` — must report 0 failed.

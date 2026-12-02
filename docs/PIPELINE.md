@@ -197,8 +197,12 @@ branch points after integration. Missing branches alone do not prove a merge.
 ## Utility
 
 `/compress-state [path] [--auto]` preserves protected markers and current decisions.
-`/context-pack` verifies its source manifest before cache reuse. `/retro` is the only
-run-log reader and recommends workflow changes without applying them.
+`/context-pack` uses content-hash verification before reusing verbatim stable context.
+Role packets add the Task Contract and an Execution View captured at dispatch.
+Workers verify the required parts and read canonical sources when more context is needed.
+See the [context helper reference](USAGE.md#context-packs-and-role-packets) for commands,
+receipts, fallback and worktree handling. `/retro` is the only run-log reader and
+recommends workflow changes without applying them.
 
 ## Full Cycle Example
 

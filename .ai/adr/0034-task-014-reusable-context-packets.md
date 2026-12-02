@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -25,7 +25,7 @@ Fresh workers repeatedly read the same project guidance, but project state and t
 
 ### Decision 1: Derive stable context and task parts verbatim
 
-**What was decided:** Render selected whole files and exact sections with labelled source markers. Use SHA-256 for independent stable and task part verification. Read project state directly or include it in the packet's Execution View, outside the stable block.
+**What was decided:** Render selected whole files and exact sections with labelled source markers. Use SHA-256 for independent stable and task part verification. Read `memory/state.md` directly or include it in the packet's Execution View, outside the stable block.
 
 **Why:** A progress change should affect only the parts that use it. A worker can trace each quotation to the canonical source and detect content changes without relying on file metadata.
 
@@ -53,4 +53,6 @@ Fresh workers repeatedly read the same project guidance, but project state and t
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Independent review confirmed 36 stable pack tests at `9a7ece33e76843cca91f1e707528d57be9cf5242` and 87 role packet tests at `3897ac5965ba36ed3b61ee6e42a6976333e1a1d4`. These checks cover verbatim parts, current source hashes, immutable publication and read-only Git evidence.
+
+The rule review at `a303a03eca6f6a0cc6a2c9c6d236cfb598909221` verified the exact consumption and receipt anchors, the 332-word execution bootstrap size record and the 297-word validation bootstrap. The workflow review at `f4af8e5ee910fa8e55ad0765c0c12921b4cce331` verified all 113 maintained tests, source-guard preservation, direct instruction lint and the measurement check. It independently checked dispatch, continuation and direct-source fallback.

@@ -90,21 +90,29 @@ T-03 | Define context packet consumption rules | atomic-tests: green | atomic-ex
   commits: 30761a37937c8a8c52bb4a08620cd586ae0ca245, 7daf5ffeb1c971bfa34f51bafc6df83ec752c5a4, a303a03eca6f6a0cc6a2c9c6d236cfb598909221
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/209
 
-T-04 | Wire context packs into workflow dispatch | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Test-only checkpoint recorded after the expected failing result.
-  target_files: scripts/check-context-pack.py
+T-04 | Wire context packs into workflow dispatch | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: workflows/context-pack.md, workflows/spec-run.md, workflows/discovery-design.md, scripts/check-context-pack.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 5adad00fb3100e2468f64bb1800281cad420b4e6c7a3d24023166c1a08decf8c. All 100 earlier tests pass unchanged. Thirteen appended tests fail because the packet requests, handoff records, stable source list and basis capture are absent. Full runner SHA-256 1097957525ff87bbf992ac3f0da73aebc6741188e7ae6e896bcb71b7696c8455.
+  notes: GREEN — 113 maintained tests pass, plus the source guard, direct instruction lint and measurement checks. Byte comparison against the task baseline proves exactly three existing workflow dependency hashes and their sole manifest seal change under tests/. Raw suite SHA-256 55eef5eea46fa9f3ad57964b0c813dcde21eb0736a4c680170678c993cdf62ad.
+  notes: Independent DONE at f4af8e5ee910fa8e55ad0765c0c12921b4cce331. All 113 maintained tests, direct instruction lint, measurement and nested source guard pass. Repository routing 38, model workflow 30, native checkpoints 5 and finalization workflow 83 pass. The exact four hash values under tests/ are the only frozen-source changes. Proposals: none.
   branch: feat/context-packet-dispatch
   base_branch: feat/context-packet-rules
   base_commit: a303a03eca6f6a0cc6a2c9c6d236cfb598909221
-  commits: 34dfd85e8a8688a7c5c6020edbcb9de8ca57a2ce
+  commits: 34dfd85e8a8688a7c5c6020edbcb9de8ca57a2ce, f4af8e5ee910fa8e55ad0765c0c12921b4cce331
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/210
 
-T-05 | Document and verify context packet delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed and ready for execution.
-  target_files: scripts/check-context-pack.py, scripts/README.md, docs/USAGE.md, docs/PIPELINE.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/context/runbook.md, .ai/context/environment.md, .ai/adr/index.md
+T-05 | Document and verify context packet delivery | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Test-only checkpoint recorded after the expected failing result.
+  target_files: scripts/check-context-pack.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:59bb1a06d331873d71cc79e0a64057400207d46a6e20ce2a1082dbcaa5168bf4; context-receipt: implementer packet sha256:59bb1a06d331873d71cc79e0a64057400207d46a6e20ce2a1082dbcaa5168bf4 fresh epoch 1; context-expansion: implementer rules/contract-context.md — interface; context-expansion: implementer spec:014-task-context-and-reuse.md → Contracts & Interfaces — interface; context-expansion: implementer spec:014-task-context-and-reuse.md → Acceptance Criteria — interface; context-expansion: implementer work:scripts/check-context-pack.py — interface; context-expansion: implementer work:scripts/README.md — interface; context-expansion: implementer work:docs/USAGE.md — interface; context-expansion: implementer work:docs/PIPELINE.md — interface; context-expansion: implementer local:principles/domain.md — interface; context-expansion: implementer local:memory/architecture.md — interface; context-expansion: implementer local:context/runbook.md — interface; context-expansion: implementer local:context/environment.md — interface; context-expansion: implementer local:adr/0034-task-014-reusable-context-packets.md — reference
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — c176617a32247e28f4933525345d53e88493d45917cc999d358f60e232848693. All 113 preceding tests pass. Fifteen added documentation tests report 30 expected assertion failures for missing documentation and the draft decision record. Raw runner SHA-256 4d1b37cbef1548ccae47dd82f0606d523043557f3347ed70cee963396c6b1976.; context-packet: implementer successor sha256:dbe9a66cdc297b9f92e6b09b140ff64f4af014db9176a37ab5e751718606e401 — source-changed; context-receipt: implementer packet sha256:dbe9a66cdc297b9f92e6b09b140ff64f4af014db9176a37ab5e751718606e401 fresh epoch 1; context-expansion: implementer spec:014-task-context-and-reuse.md → DM-11 Notes entries — interface; context-expansion: implementer spec:014-task-context-and-reuse.md → C-8 Contract exposed to other specs — interface; context-expansion: implementer work:scripts/check-context-pack.py — interface; context-expansion: implementer work:scripts/README.md — interface; context-expansion: implementer work:docs/USAGE.md — interface; context-expansion: implementer work:docs/PIPELINE.md — interface; context-expansion: implementer local:principles/domain.md — interface; context-expansion: implementer local:memory/architecture.md — interface; context-expansion: implementer local:context/runbook.md — interface; context-expansion: implementer local:context/environment.md — interface; context-expansion: implementer local:adr/0034-task-014-reusable-context-packets.md — reference
+  branch: docs/context-packet-delivery
+  base_branch: feat/context-packet-dispatch
+  base_commit: f4af8e5ee910fa8e55ad0765c0c12921b4cce331
+  commits: 861cfd37bf363cf9d52e2dddfea1eaad39c35b3c
 
 
 ## Model Selection
@@ -131,7 +139,7 @@ actual execution identity and effort: unobserved
 
 Use the optional standard-library helper. Preserve a byte-identical stable prefix and independently verify each rendered part. Publish the stable pack by atomic replacement and role packets by exclusive content-addressed linking. Keep dispatch, expansion and all state ownership in the existing workflows.
 
-adr: .ai/adr/0034-task-014-reusable-context-packets.md (Provisional)
+adr: .ai/adr/0034-task-014-reusable-context-packets.md (Accepted)
 
 ### Autonomous Decision
 

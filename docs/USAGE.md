@@ -602,6 +602,107 @@ migration and complete offline helper examples are in [MODEL-CATALOG.md](MODEL-C
 | Command                  | What it does                                                                |
 |--------------------------|-----------------------------------------------------------------------------|
 | `/compress-state [path]` | Compress a state file. Default target: `.ai/memory/state.md`. Preserves required-empty fields (`notes:`, `target_files:`) and everything in the Protected Sections Contract. |
+| `/context-pack [--refresh] [--check] [--task <task-directory>]` | Check or build verbatim stable context with content-hash verification. `--check` takes precedence over `--refresh` and writes nothing. |
+
+### Context packs and role packets
+
+A stable pack contains six sources from each present knowledge layer, with labelled
+verbatim text and a SHA-256 manifest. The source list is maintained in
+[`workflows/context-pack.md`](../workflows/context-pack.md#sources). Mutable project
+state is read directly. Role packets add a Task Contract and an Execution View that
+captures current task and Git facts at dispatch.
+Each of `stable`, `contract` and `view` has its own rendered-byte digest.
+
+The optional helper requires Bash and Python 3.11+ with the standard library. Role
+packets also require Git. Run these commands from the source checkout with actual
+paths and identifiers.
+
+```text
+bash scripts/context-pack.sh check  --work <dir> [--ai-dir <dir>] [--allow-root <dir>]...
+bash scripts/context-pack.sh build  --work <dir> [--ai-dir <dir>] [--allow-root <dir>]... [--refresh]
+bash scripts/context-pack.sh packet --work <dir> --task <dir> --leaf <id> --description <file> --role implementer|validator
+                                    [--ai-dir <dir>] [--allow-root <dir>]... [--base-commit <sha>] [--predecessor sha256:<hex>]
+bash scripts/context-pack.sh verify --packet <file> [--parts <part>[,<part>]...]
+bash scripts/context-pack.sh basis  --work <dir> --task <dir> [--ai-dir <dir>] [--allow-root <dir>]...
+```
+
+`check` reads the stable pack at `<knowledge root>/context-pack.md`. Use `build` to
+create or reuse it, or add `--refresh` to rebuild it. `packet` publishes an immutable
+role packet. `verify` checks the named pack or packet read-only. `basis` prints a
+design-basis line for the caller to record in the task's design decision.
+The knowledge root defaults to `<work>/.ai`. Use `--ai-dir` to select another root and
+repeat `--allow-root` to permit additional source roots. Sources outside the
+permitted roots are refused. Task state and plan must exist, and the description
+must be inside the task directory. A validator packet requires `--base-commit`.
+
+Workflow callers resolve the helper through `ORCHESTRAIL_HOME`. An unset source
+checkout or an unreadable launcher means unavailable. Only `/context-pack` builds
+the stable pack in the workflow. The Orchestrator owns role packet builds. Workers
+receive a path and verify it before loading. [Packet consumption and receipts](../rules/contract-context.md)
+
+For a role packet, `verify --packet <file> --parts stable,contract` checks the parts
+needed for bootstrap and continuation. Omitting `--parts` checks every non-null part.
+Selecting a null part or repeating a part is an invocation error. Stable and contract
+verification stays fresh when only the view changes. Content hashes determine freshness.
+Verdicts are `fresh`, `stale`, `missing`, `invalid` and `unknown`.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Fresh verification, successful build/reuse, or a printed basis line. |
+| 1 | Non-fresh verdict or refused build, packet or basis operation. Inspect `reasons` and `error`. |
+| 2 | Invalid invocation or input, including missing knowledge, task or description, an invalid base, or `working-dir-mismatch`. |
+| 3 | I/O failure, corrupt packet store, or unavailable Python. Missing Python produces no JSON on stdout. |
+| 4 | Disabled by `ORCHESTRAIL_CONTEXT_PACKETS=off`. |
+
+The engine prints one JSON result with `status`, `error`, `verdict`, `reasons`,
+`action`, `path`, `digest`, `parts`, `sources`, `source_bytes` and `bytes`, plus its
+schema and command fields. Diagnostics go to stderr. On a non-zero packet result,
+dispatch without a packet and use the full bootstrap. Setting
+`ORCHESTRAIL_CONTEXT_PACKETS=off` also preserves the full bootstrap. A context change
+uses a successor packet or direct-source fallback under the existing workflow stops.
+
+A worker records a `context-receipt:` only after loading the fresh packet or completing
+the bootstrap. Its context epoch starts at one and increases after compaction or session
+resume. The worker loads earlier-epoch content again. A direct read for a missing interface,
+invariant, reference or other required evidence records a `context-expansion:` entry.
+Read target files and any state to be written directly. A changed design-basis status
+requires the listed sources to be read before relying on the design. Canonical sources
+and accepted requirements retain precedence over packet text.
+
+#### Worktrees and consumer records
+
+For dispatch from another worktree, set `--work` to the worktree with the attempt's
+commit checked out and `--ai-dir` to the shared knowledge root. The helper reads the
+branch, head, validator's reviewed revision and changed paths from `--work`.
+Use the attempt's recorded base for `--base-commit`. A validator receives those facts
+and the Task Contract, then decides whether additional canonical evidence is needed.
+A repair attempt receives a fresh implementer packet with `--predecessor` identifying
+the prior packet digest. Concurrent publication is safe because packets are immutable.
+In multi-repository `/spec-run`, each leaf repository is passed as `--work` without
+`--ai-dir`. A leaf without local knowledge uses the full bootstrap.
+
+Role packets live at `<git-common-dir>/orchestrail-context/packets/`, shared across the
+repository's worktrees. Operators manage retention. An operator may remove that packet
+store manually after confirming all workers have finished using its snapshots.
+
+Downstream checkpoint records can carry `packet_digest` as the packet's
+`sha256:<hex>` digest and `task_contract_hash` as `sha256:` plus
+`parts.contract.sha256`. The manifest supplies these identities. Worker receipts
+establish what was loaded. The stable block, Solution Design
+items and design-basis status provide shared architectural context. `parts.*.bytes`
+reports the size of each part, while `bytes` reports the complete file and
+`source_bytes` reports source input size where available.
+
+A telemetry adapter may emit `context.loaded_bytes` with `quality: measured` only
+when that role's receipt says `packet … fresh`, using the packet's `bytes`.
+`context_hash` must use the telemetry adapter's keyed mapping of the packet digest.
+The adapter owns the telemetry object. Provider cache reads and writes remain
+unmeasured by the helper. Use separate usage telemetry for provider caching and token
+or cost observations.
+
+Run the standalone acceptance suite with
+`python3 -I scripts/check-context-pack.py`. It uses disposable offline fixtures.
+Run the full validator and deployment separately.
 
 ### Rules every workflow obeys
 
@@ -816,6 +917,7 @@ in top-level rules; no historical or optional reference substitutes for these ob
 | Logging | `procedure-run-log`, `contract-run-log-routing`, `contract-run-log-values`, `contract-run-log-writes`, `contract-run-log-intervals` and `procedure-run-log-lint` separate caller routing from producer and historical-reader behavior. `contract-hook-evidence` and `contract-hook-ownership` preserve native evidence and checkpoint ownership. |
 | Task state | `contract-task-description`, `contract-task-plan`, `contract-state-progress`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` and `contract-spec-phases` define descriptions, plans and progress. `contract-project-files` and `contract-project-state` cover project knowledge. |
 | Model requests | `contract-model-selection` loads `contract-model-guidance`, `contract-model-reasoning` and `contract-task-plan` before resolving supported requests. |
+| Context reuse | `contract-context` owns packet consumption, receipts, expansion, epochs and trust. `contract-workflow-context` owns stable-pack substitution. |
 
 ### `principles/`
 
@@ -864,7 +966,7 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 | `spec-sync.md`                  | Reconcile a finished task's implementation back into its spec. Owns requirement-content reconciliation after Discovery starts; every edit cites the recorded divergence. Finalization may only relocate the spec and journal mechanical links. Called by `/validation-finalize`, runnable standalone. |
 | `bugfix.md`                     | Governed entry point for a defect: reproduce → freeze the reproduction as a failing test → fix → verify → record. Runs the quick tier; hands over to the full path when the quick gate returns `full`. |
 | `adr-new.md`                    | Write an ADR at the moment the decision exists, from a task directory or a bare decision. `--provisional` records a Discovery decision before the task finishes; `/validation-finalize` promotes it instead of writing a second record. |
-| `context-pack.md`               | Assemble bootstrap sources 1–7 into one manifest-verified `.ai/context-pack.md`. A step may read it instead of the seven files, only after confirming freshness. |
+| `context-pack.md`               | Build or check `.ai/context-pack.md` from six stable sources per present knowledge layer. Reuse requires content-hash verification. Role packets add task context under the packet contract. |
 | `retro.md`                      | The only reader of the run log. Aggregates runs across projects and reports what to change in the workflows, with the evidence each finding rests on. |
 | `spec-run.md`                   | Orchestrator: one spec → stacked branch per subtask → review-ready PRs, via context-bounded sub-agents. |
 | `restack.md`                    | Replay the branch stack after the human merges part of it — works with merge, rebase, or squash. |
