@@ -1,0 +1,27 @@
+.ai/memory/progress.md
+  s_056b5fe6ac0977::t_b40b18673a054a 398-401
+.ai/memory/state.md
+  s_056b5fe6ac0977::t_1a146226221f4d 33
+.ai/specs/README.md
+  s_056b5fe6ac0977::t_8dd631cde0d90f 124,164
+.ai/specs/completed/012-golden-run-tests.md
+  s_056b5fe6ac0977::t_eb9b1c38a138d5 10,44
+.ai/tasks/completed/task-012-golden-run-tests/state.md
+  s_056b5fe6ac0977::t_61dcb5eaaab5e5 1,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a91f627abecc5044f4e7ad29138c807f7b0d8da7",
+  "prompts": {},
+  "sessions": {
+    "s_056b5fe6ac0977": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "46363a42-4038-4504-afa8-670dd26aad37",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
