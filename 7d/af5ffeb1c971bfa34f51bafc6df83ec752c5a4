@@ -1,0 +1,21 @@
+scripts/check-context-pack.py
+  s_d60382accbbbca::t_a974ea4df0d856 1814,1819-1822
+scripts/check-lint-instructions.py
+  s_d60382accbbbca::t_794b94f8910ce4 1147,1685
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7daf5ffeb1c971bfa34f51bafc6df83ec752c5a4",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
