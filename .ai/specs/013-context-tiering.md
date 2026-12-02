@@ -30,10 +30,18 @@
     structured result; word and byte counts are never called token counts and never imply
     money saved or cache hits; the meter, the reference checker and the generator never run
     models and never change task state.
-- **This revision.** 2026-11-13, refined in place under the owner's standing authorization
+- **Revision of 2026-11-13.** Refined in place under the owner's standing authorization
   for in-place replacement, in autonomous mode: no questions were put to the owner; every
   resolved gap is recorded under `## Assumptions`. Requirement ids REQ-01–REQ-08 and
   acceptance ids AC-01–AC-05 keep their meaning; new ids are appended.
+- **Refinement of 2026-12-02.** Refined in place in autonomous mode against `main` at
+  `09b8e5e`, after spec 011 was delivered (both phases integrated, the second at
+  `2ba93324043ae5210d22354a095f07f65ee0de3c`, `.ai/memory/state.md:35-36`) and spec 012's
+  offline suite `tests/golden-runs.py` was merged. No questions were put to the owner. Every
+  existing-code fact was re-verified against that tree; spec numbers use the three-digit
+  numbering of `.ai/specs/README.md → ## Renumbering — 2026-11-25` (the rules and workflows
+  audit, spec 010, still says "owner 11" for this specification, its number at that time).
+  Requirement and acceptance ids are preserved; REQ-33 and AC-26 are new.
 
 ### Implementation review — 2026-11-06
 
@@ -41,69 +49,107 @@
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** Parent/standalone loading rules and explicit canonical references exist.
 - **Outstanding scope and limits:** Reference tiers, loads metadata, ref-skill deployment, the context-load graph meter, and the required measured reduction are not delivered. Text cleanup is not proof of the numerical acceptance target.
-- **Sources:** [`rules/phase-discovery.md`](../../rules/phase-discovery.md), [`rules/phase-atomic-execution.md`](../../rules/phase-atomic-execution.md), [`tests/workflow-instructions.py`](../../tests/workflow-instructions.py), [`scripts/sync.sh`](../../scripts/sync.sh).
+- **Sources:** `rules/phase-discovery.md` and `rules/phase-atomic-execution.md` at that revision, now [`rules/bootstrap-discovery.md`](../../rules/bootstrap-discovery.md) and [`rules/bootstrap-atomic-execution.md`](../../rules/bootstrap-atomic-execution.md) (`docs/name-map.json`), [`tests/workflow-instructions.py`](../../tests/workflow-instructions.py), [`scripts/sync.sh`](../../scripts/sync.sh).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ## Context & Problem
 
-Facts verified on 2026-11-13 at `060ce6dbc7116002ac5e6cd47981cfd3c13d60ff` (word counts are
-whitespace-separated runs over the whole UTF-8 file; for these files the result equals
-the counter defined in `## Contracts & Interfaces → Word and byte counting`):
+Facts verified on 2026-12-02 at `09b8e5e` (word counts are whitespace-separated runs over the
+whole UTF-8 file; for these files the result equals the counter defined in
+`## Contracts & Interfaces → Word and byte counting`). The facts of the 2026-11-13 revision
+described the tree before spec 011 and are replaced.
 
-1. Rules carry Windsurf front matter, not the ADR-0009 schema: `trigger: always_on`
-   (`rules/tdd.md:1-3`) or `trigger: model_decision` (`rules/phase-atomic-execution.md:1-4`).
-   No file under `workflows/`, `rules/` or `principles/` contains a `loads:` key (ripgrep
-   `^loads:` returns nothing). There is no `rules/reference/` directory and no
-   `scripts/measure-context.*`.
-2. The seven `trigger: always_on` rules total **15,345 words**: `git-flow` 2,870,
-   `language` 122, `orchestration` 1,646, `quick-flow` 1,681, `run-log` 4,547, `tdd` 1,845,
-   `workflow-globals` 2,634. Eight files directly under `rules/` exceed 700 words: the six
-   above other than `language`, `workflow-reference` (5,193) and `global-claude` (985),
-   which spec 011 moves out of `rules/` to `harness/claude/always-on.md` (011 DM-10, REQ-55).
-   `rules/global-claude.md` is copied to `~/.claude/CLAUDE.md` and followed by the whole of
-   `harness/claude/capabilities.md` (1,607 words) and an installation-result line
-   (`scripts/sync.sh:58-67`, `scripts/sync.sh:99-101`); Codex receives
-   `templates/codex-global-AGENTS.md` (484 words) plus `harness/codex/capabilities.md`
-   (91 words) the same way (`scripts/sync.sh:155-158`).
-   On Claude Code only that global file is loaded automatically; rules are model-invoked
-   `rule-*` skills, not always-on (`.ai/context/environment.md:19`; P11,
-   `.ai/principles/architecture.md:84-88`). The `trigger: always_on` marker takes effect
-   automatically only on Windsurf, which spec 011 retires.
+1. Rules carry spec 011's front matter: `description:` and `load: always | on-demand`
+   (`rules/contract-tdd.md:1-4`, `rules/bootstrap-atomic-execution.md:1-4`). The checker
+   `scripts/lint-instructions.py` accepts exactly `description`, `load` on rules and
+   `description`, `phase`, `step` on workflows (`scripts/lint-instructions.py:15-16`), reports
+   any other key as `metadata-unknown-field` (`:734-735`) and any indented front-matter line
+   as `metadata-syntax` (`:723-726`): the block extent that 011 DM-2 describes for a
+   registered extension key is not implemented, and `loads` is reserved for this spec but not
+   registered (011 DM-2, DM-3; `.ai/principles/coding.md:42-47`). No file under `workflows/`,
+   `rules/`, `principles/` or `harness/` contains a `loads:` key (ripgrep `^loads:` returns
+   nothing). There is no `rules/reference/` directory and no `scripts/measure-context.*`.
+2. Seven top-level rules are `load: always` (011 DM-10): `contract-git-flow` 3,794,
+   `contract-language` 156, `contract-orchestration` 1,758, `contract-phases` 3,567,
+   `contract-quick-flow` 1,712, `contract-run-log` 4,572 and `contract-tdd` 1,857 words,
+   **17,416** in total. Eight top-level rules exceed 700 words: the six above other than
+   `contract-language`, plus `contract-state-files` (3,981) and `protocol-subtask-classifier`
+   (993). The always-on bodies have 1,053 (`harness/claude/always-on.md`) and 552
+   (`harness/codex/always-on.md`) words, within 011's 1,200-word limit
+   (`scripts/lint-instructions.py:36`, `:956-961`); the capability declarations have 1,826
+   (`harness/claude/capabilities.md`) and 187 (`harness/codex/capabilities.md`) words.
+   Deployment assembles each global file from the always-on body, a separator, the
+   capability declaration and the hook installation result
+   (`scripts/deploy-skills.py:547-552`, 011 DM-14). Under this spec's definition the
+   always-on set is therefore 20,295 words for `claude` and 18,155 for `codex`, about 3.4 and
+   3.0 times the 6,000-word budget of ADR-0009 Decision 6. On both harnesses only the
+   assembled global file is loaded automatically; rules are `rule-<stem>` skills
+   (`.ai/context/environment.md:17-20`; P11, `.ai/principles/architecture.md:85-89`), and no
+   always-on body names the `load: always` rules in a load command. Both bodies contain one
+   textual load command, which names an on-demand rule:
+   "load `rule-bootstrap-finalization`, `rule-contract-phases` and `rule-contract-git-flow`
+   before operations" (`harness/claude/always-on.md:130`, `harness/codex/always-on.md:61`).
 3. Instruction loading is hand-written prose in each workflow, for example "Load the
-   `phase-atomic-execution` rule (`## Context Bootstrap`) …" (`workflows/pae-tests.md:56-59`,
-   `workflows/pae-implement.md:53-57`), "Load `tdd → ## Test-level gate`"
-   (`workflows/pae-tests.md:75`) and "Load the `phase-atomic-validation` rule …"
-   (`workflows/pav-check.md:24-26`). Nothing checks that a list is complete or that a cited
-   source is reachable before it is needed; `tests/workflow-instructions.py:20-35` only
-   checks that cited `file → ## Section` targets exist.
-4. Deployment copies only `rules/*.md` (a non-recursive glob) into `rule-<name>` skills for
-   both harnesses (`scripts/sync.sh:123-129`, `scripts/sync.sh:167-173`); a nested
-   `rules/reference/` file would not be deployed today. No deploy manifest exists in the
-   current tree; spec 011 introduces it (011 REQ-10, REQ-42, REQ-45).
-5. Step reports are free text with no fixed fields: `workflows/pae-tests.md:234-246`,
-   `workflows/pae-implement.md:197`, `workflows/pav-check.md:110`,
-   `workflows/pae-finalize.md:66-68`, `workflows/pav-close.md:70`. In orchestrated mode
-   workers never run git (`workflows/spec-run.md:245`).
+   `bootstrap-atomic-execution` rule (`## Context Bootstrap`) …"
+   (`workflows/atomic-execution-tests.md:58-61`, `workflows/atomic-execution-implement.md:55-58`),
+   "Load `contract-tdd → ## Test-level gate`" (`workflows/atomic-execution-tests.md:78`),
+   "Load the `bootstrap-atomic-validation` rule …" (`workflows/atomic-validation-check.md:26-28`)
+   and "load `contract-state-files` for the Status Translation Table"
+   (`workflows/atomic-validation-close.md:34`). Nothing checks that a load list is complete or
+   that a cited source is reachable before it is needed: `tests/workflow-instructions.py:18-34`
+   only checks that cited `file → ## Section` targets exist, and 011's checker resolves
+   executable references (011 DM-16) without modelling loads.
+4. Deployment installs skills from the top level of `workflows/`, `rules/` and `principles/`
+   only: `_SKILL_SOURCE_PREFIXES` (`scripts/deploy-skills.py:24`) maps them to the prefixes
+   `""`, `rule-` and `principle-`, and `_load_skill_sources` (`:520-544`) skips
+   subdirectories, so a file under `rules/reference/` would not be deployed today. The deploy
+   manifest records owned objects and `source_revision` (`:700`; 011 DM-6, REQ-58), which is
+   null when the source is not a git work tree (`_source_revision`, `:749-769`). The `ref-`
+   namespace is reserved for this spec's reference files (011 REQ-26, DM-15).
+5. Step reports are free text with no fixed fields:
+   `workflows/atomic-execution-tests.md:237-249`, `workflows/atomic-execution-implement.md:200`,
+   `workflows/atomic-validation-check.md:113`, `workflows/atomic-execution-finalize.md:68-70`,
+   `workflows/atomic-validation-close.md:72`. In orchestrated mode workers never run git
+   (`workflows/spec-run.md:335-336`).
 6. The default validator runs `tests/workflow-instructions.py`
-   (`scripts/validate-contracts.sh:5153-5154`) through the `check "<desc>" "<result>"`
-   helper (`scripts/validate-contracts.sh:583-597`); that test also greps rule text
-   (`tests/workflow-instructions.py:38-54`). The validator check inventory is frozen: the
-   inventory oracle requires exactly 36 acceptance expressions and 37 focused modes
+   (`scripts/validate-contracts.sh:5463-5464`) through the `check "<desc>" "<result>"`
+   helper (`scripts/validate-contracts.sh:589`); that test also reads rule text
+   (`tests/workflow-instructions.py:37-53`). The validator check inventory is frozen: the
+   inventory oracle requires exactly 37 acceptance expressions and 38 focused modes
    (`tests/fixtures/validator-runtime/oracle.py:250`) and a fixed suffix of additive results
-   (`:244-247`); the amendment record `tests/fixtures/validator-runtime/inventory-amendment.json`
-   holds only `paths`, `removed_results`, `resources` and `schema`; and the source guard
-   pins the digest of every shell and Python file under `tests/`
-   (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:73-77`; procedure in
-   `tests/fixtures/validator-runtime/README.md`). For that reason the `/spec-draft` check
-   runs standalone from `scripts/` (ADR-0019 Decision 3) and spec 021 gates deployment
-   through `scripts/sync.sh` instead of the validator. 139 lines of
-   `scripts/validate-contracts.sh` reference `rules/` files by path.
+   (`:244-247`). Spec 011 delivered schema 2 of the amendment record
+   `tests/fixtures/validator-runtime/inventory-amendment.json` (keys `schema`, `paths`,
+   `removed_results`, `resources`, `added`, `name_map_sha256`, `path_changes`,
+   `contract_changes`; 011 DM-9), pinned by `AMENDMENT_SHA256` and `APPROVED_PATHS`
+   (`tests/validator-runtime-oracle.py:27-28`); `tests/workflow-instructions.py` is already an
+   approved path (`:31`). The source guard pins the digest of every shell and Python file under
+   `tests/` (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:75-77`; procedure in
+   `tests/fixtures/validator-runtime/README.md`) and, through
+   `tests/fixtures/validator-runtime/source_guard_exceptions.json`, also pins
+   `scripts/sync.sh` (3 entries), `scripts/deploy-skills.py` (4) and
+   `scripts/validate-contracts.sh` (72), so changing any of them needs the same refresh. Every
+   suite that runs `scripts/sync.sh` on a source tree builds that tree in a fixture: the
+   finalization suites and `tests/hook-install.sh:53-73` copy the repository's source
+   directories, while `scripts/check-deploy-skills.py:1896-1925` writes a synthetic source
+   holding only the engine, the reporter and a setup script. For that reason the `/spec-draft` check runs
+   standalone from `scripts/` (ADR-0019 Decision 3) and spec 021 gates deployment through
+   `scripts/sync.sh` instead of the validator. 144 lines of `scripts/validate-contracts.sh`
+   contain `rules/`.
+7. `scripts/sync.sh` runs, in order: 011's Python runtime guard (`scripts/sync.sh:48-56`),
+   the contract validator (`:61-65`), three standalone finalization acceptance suites
+   (`:66-69`), then, unless staging, hook installation and the legacy-artifact reporter
+   (`:79-87`), and finally the deploy engine (`:91`). With `--stage <dir>` it deploys into an
+   isolated directory, but its `XDG_CONFIG_HOME` is a temporary directory removed on exit
+   (`:75-77`), so a staged deployment leaves no deploy manifest behind. The isolated sync in
+   `tests/hook-install.sh:135-139` replaces the validator and the three acceptance suites
+   with stubs that exit 0 in its private source copy.
 
 **Consequence.** Workflows depend on hand-maintained load lists that nobody checks;
-whether a rule is "always on" depends on the harness; rules far exceed the 700-word target
-of ADR-0009 Decision 6; nobody can state which instructions a workflow needs, measure them
-reproducibly, move rationale out of the mandatory path without risking a lost
-prohibition, or verify that a short report still carries its evidence.
+whether a `load: always` rule reaches a session depends on the model choosing its skill;
+the always-on set is more than three times the 6,000-word budget and eight rules exceed the
+700-word target of ADR-0009 Decision 6; nobody can state which instructions a workflow
+needs, measure them reproducibly, move rationale out of the mandatory path without risking
+a lost prohibition, or verify that a short report still carries its evidence.
 
 ## Goal
 
@@ -118,7 +164,8 @@ implementation steps falls to at most half of a recorded baseline with no obliga
 
 1. Load-declaration schema version 1 (`loads:`) in workflow front matter (required) and in
    top-level rule front matter (optional), with a closed condition grammar and feature
-   registry.
+   registry, registered in spec 011's checker `scripts/lint-instructions.py` together with
+   the extension-block extent of 011 DM-2 (REQ-22).
 2. `scripts/measure-context.sh` (Bash launcher) and `scripts/measure-context.py` (Python
    3.11+ standard-library engine): `check`, `measure`, `compare`, `obligations`,
    `evidence make`, `evidence verify`.
@@ -129,8 +176,9 @@ implementation steps falls to at most half of a recorded baseline with no obliga
    mechanism.
 5. Size limits owned here: ≤ 700 words per top-level rule, ≤ 6,000 words per harness
    always-on set.
-6. Rewriting rules and workflows to meet the limits and the 50% target, with an obligation
-   map proving nothing obligatory was lost.
+6. Rewriting rules and workflows to meet the limits and the 50% target — splitting rules and,
+   where needed, changing a rule's `load:` value from `always` to `on-demand` (A-44) — with an
+   obligation map proving nothing obligatory was lost.
 7. Concise report forms for the RED, GREEN, independent check and completion boundaries of
    the atomic cycle, evidence references that can be verified by hash, and the `/spec-run`
    orchestrator's rejection of truncated deltas carried in those four reports.
@@ -138,10 +186,14 @@ implementation steps falls to at most half of a recorded baseline with no obliga
    `scripts/sync.sh` running `measure-context.sh check`, re-pointing of existing validator
    checks whose rule text moves (path-map entries in 011's schema-2 inventory amendment),
    knowledge-base updates and an ADR.
-9. Every proposal and every finding that the 010 audit assigns to owner 11 (010 REQ-02 and
-   the owner's decision on AUD-08-065, 2026-11-18), whatever its type: each is either
-   implemented (with obligation-map rows where it moves an obligation) or listed as
-   declined, with its reason, in the measurement summary.
+9. Every finding that the spec 010 audit (`docs/audits/2026-11-17-rules-workflows-audit.md →
+   ### Findings`) assigns to owner `11`, this specification's number at audit time (010
+   REQ-02 and the owner's decision on AUD-08-065, 2026-11-18, D-01), whatever its type. At
+   `09b8e5e` these are the 19 findings AUD-08-010, -013, -018, -024, -025, -026, -028,
+   -037, -038, -039, -040, -041, -042, -043, -044, -058, -059, -060 and -061. Each is
+   implemented (with obligation-map rows where it moves an obligation), declined with its
+   reason, or recorded as already resolved with a `path:line` of the delivered tree; the
+   measurement summary lists every one (A-47).
 
 ## Out of Scope
 
@@ -150,7 +202,9 @@ implementation steps falls to at most half of a recorded baseline with no obliga
   and is not an acceptance condition here.
 - Rule and workflow naming, `load:` field introduction, the bootstrap 300-word and
   always-on 1,200-word limits, adapters, `deploy.env`, the deploy manifest and its
-  ownership rules (spec 011). This spec consumes them.
+  ownership rules (spec 011, delivered). This spec consumes them.
+- Editing the capability declarations `harness/<h>/capabilities.md` to fit the always-on
+  budget; they are counted, not shortened (A-48).
 - Generated references, the generated always-on core and `reads`/`writes`/`called_by`
   metadata (spec 021).
 - Project-context selection, packets and their freshness, including which `.ai/` files a
@@ -175,6 +229,7 @@ implementation steps falls to at most half of a recorded baseline with no obliga
 | Owner | Decides when the 50% target is not met; authorizes deployment |
 | `scripts/measure-context.sh` | Reads source files and optional manifest; writes only to stdout/stderr; never writes files, runs models or uses the network |
 | `scripts/sync.sh` (as delivered by 011) | Deploys `ref-<name>` skills and records ownership |
+| `scripts/lint-instructions.py` (011's checker) | Accepts `loads` as a registered extension key and validates its block (REQ-22) |
 | `scripts/check-context-tiering.py` | Acceptance suite, run manually by maintainers; never run by `scripts/sync.sh` |
 | `scripts/validate-contracts.sh` | Unchanged inventory; existing checks re-pointed only (REQ-25) |
 
@@ -197,7 +252,7 @@ implementation steps falls to at most half of a recorded baseline with no obliga
 | Obligation | A prohibition, stop condition, mandatory action or canonical vocabulary definition | Previous revision REQ-01 |
 | Obligation map | The JSON record of DM-6 | This spec |
 | Measurement record | The JSON output of `measure` (DM-4) | This spec |
-| Baseline revision | The single commit at which the only instruction changes made by this spec are: a `loads:` declaration describing current loading in every workflow (and any rule that needs one), the `contract-loads` citation line in every workflow, the new `rules/contract-loads.md`, the `harness/<h>/always-on.md` lines naming every `load: always` rule (REQ-31), and REQ-22's registration of `loads` in 011's checker. `rules/contract-loads.md` counts in the before records | This spec |
+| Baseline revision | The single commit at which the only instruction changes made by this spec are: a `loads:` declaration describing current loading in every workflow (and any rule that needs one), the `contract-loads` citation line in every workflow, the new `rules/contract-loads.md`, the `harness/<h>/always-on.md` lines naming every `load: always` rule (REQ-31), and REQ-22's registration of `loads` in 011's checker. Scripts are not instruction sources, so the meter, launcher and acceptance suite may already exist there; the deployment gate (REQ-08) is added only after it, because `check` cannot pass on the baseline sizes. `rules/contract-loads.md` counts in the before records | This spec |
 | Baseline record | A measurement record produced at the baseline revision | This spec |
 | Report form | The fixed field list of one boundary in `contract-reports` (DM-8) | This spec |
 | Evidence reference | A line of DM-7 naming a file or section and its SHA-256 | This spec |
@@ -210,10 +265,11 @@ condition holds); "ref skill" for a reference file (the skill is the deployed co
 
 ## Requirements
 
-Rule and workflow names follow spec 011's target names (011 DM-10, DM-11):
-`atomic-execution-tests` (now `pae-tests`), `atomic-execution-implement` (now
-`pae-implement`), `atomic-validation-check` (now `pav-check`), `atomic-validation-close`
-(now `pav-close`). Where 011's final map differs, its map governs.
+Rule and workflow names are those spec 011 delivered (011 DM-10, DM-11), present at
+`09b8e5e`: for example `workflows/atomic-execution-tests.md`,
+`workflows/atomic-execution-implement.md`, `workflows/atomic-validation-check.md`,
+`workflows/atomic-validation-close.md` and `rules/contract-phases.md`. Older records,
+including the spec 010 audit, use former names, which `docs/name-map.json` maps (A-40).
 
 - **REQ-01.** WHEN `measure-context.sh check` runs, THE SYSTEM SHALL report finding
   `rule-size-exceeded` for every top-level rule whose whole file exceeds 700 words,
@@ -229,8 +285,9 @@ Rule and workflow names follow spec 011's target names (011 DM-10, DM-11):
   not contain the citation `` `contract-loads → ## Runtime resolution` ``.
 - **REQ-04.** WHEN `measure --workflow <id>` runs, THE SYSTEM SHALL emit a measurement record
   (DM-4) giving, per harness, always-on, mandatory, selected, conditional and upper-bound
-  word and byte counts over the union of loaded regions, each region counted once, with no
-  token, cost or cache field.
+  word and byte counts over the reached files, each file counted once and whole, because a
+  harness loads a rule, reference or principle as one whole skill (Contracts → Graph
+  resolution step 6; A-52), with no token, cost or cache field.
 - **REQ-05.** THE delivered change SHALL bring `mandatory_words` of `atomic-execution-tests`
   and of `atomic-execution-implement` to at most 50% of the respective baseline record for
   each harness, as reported by `compare`, with an obligation map that `obligations` accepts.
@@ -239,13 +296,15 @@ Rule and workflow names follow spec 011's target names (011 DM-10, DM-11):
   SYSTEM SHALL render its boundary's report form from `contract-reports` (DM-8) with every
   field present, in canonical order, referencing the specification, plan, task state and
   logs by path instead of restating them.
-- **REQ-07.** WHEN a report carries a state delta, a branch instruction, an error or
-  acceptance evidence, THE SYSTEM SHALL include it verbatim or as an evidence reference
-  (DM-7), never shortened, summarized or elided.
+- **REQ-07.** WHEN a report carries a shared-file delta, a branch instruction, an error or
+  acceptance evidence, THE SYSTEM SHALL include the delta inline as a complete fenced
+  `delta` block (DM-8) and each other item verbatim or as an evidence reference (DM-7),
+  never shortened, summarized or elided.
 - **REQ-08.** WHEN `scripts/sync.sh` runs, THE SYSTEM SHALL run
   `bash "$ROOT/scripts/measure-context.sh" check --root "$ROOT"` after contract validation
-  and before hook installation and every copy step, and SHALL exit 1 without deploying
-  anything when that command exits non-zero.
+  and the acceptance suites sync already runs, and before hook installation, the
+  legacy-artifact reporter and the deploy engine (with or without `--stage`), and SHALL exit
+  1 without deploying anything when that command exits non-zero (Contracts → Deployment).
 - **REQ-09.** WHEN `check` runs, THE SYSTEM SHALL report `reference-stop-marker` for a
   reference file containing `**stop**`, `reference-loads-forbidden` for one with a `loads:`
   key, `reference-load-command` for one with a textual load command, and
@@ -295,9 +354,11 @@ Rule and workflow names follow spec 011's target names (011 DM-10, DM-11):
   an Accepted ADR covering the load declaration, reference tier and report forms to
   `.ai/adr/index.md`.
 - **REQ-22.** WHEN spec 011's checker `scripts/lint-instructions.py` reads a top-level rule or a
-  workflow, THE SYSTEM SHALL validate a `loads:` key as 013's registered extension key (09
-  DM-2, DM-3) by the DM-1 grammar, so that `loads` on a rule is accepted instead of reported
-  as `metadata-unknown-field`.
+  workflow whose front matter has a column-0 `loads:` line, THE SYSTEM SHALL treat the lines
+  up to the next column-0 line or the closing `---` as that key's block (011 DM-2 extent),
+  report no `metadata-unknown-field` or `metadata-syntax` finding for the key or its block
+  lines, and report `metadata-invalid-value` when the block violates DM-1 (registered
+  extension key of 011 DM-2, DM-3; A-45).
 - **REQ-23.** WHEN `compare --before <a> --after <b>` runs, THE SYSTEM SHALL report per harness
   `target_met: true` only when both records satisfy every DM-5 comparability condition and
   `2 × after.mandatory_words ≤ before.mandatory_words`, `"unknown"` with reasons when any
@@ -331,6 +392,19 @@ Rule and workflow names follow spec 011's target names (011 DM-10, DM-11):
   the four boundary workflows whose body lacks the citation
   `` `contract-reports → ## <Boundary> report` `` of its own form, and for `spec-run` when its
   body lacks `` `contract-reports → ## Consuming reports` ``.
+- **REQ-33.** WHEN `obligations` runs and a baseline top-level rule exists in the delivered
+  tree with a `load:` value different from its baseline value, THE SYSTEM SHALL treat every
+  section of that rule, `(preamble)` included, as changed (DM-6), so that each needs a map
+  row.
+- **REQ-34.** WHEN `obligations` runs, THE SYSTEM SHALL report `obligation-scope-narrowed`
+  for every obligation-kind row whose source is a section of a baseline `load: always` rule
+  or of a baseline `harness/<h>/always-on.md`, whose `load_condition` is not `always`, and
+  whose `narrowing` is null (DM-6), because such an obligation no longer reaches a session
+  that runs no workflow, whatever its `consumers` list.
+- **REQ-35.** WHEN spec 011's checker `scripts/lint-instructions.py` resolves an executable
+  reference `` `ref-<stem>` `` or `` `ref-<stem> → ## <heading>` `` in an instruction file,
+  THE SYSTEM SHALL resolve it to `rules/reference/<stem>.md` and report `reference-missing`
+  only when that file or heading is absent.
 
 ## Data Model
 
@@ -377,8 +451,12 @@ before the next line at column 0 or at the closing `---`. Only those lines are p
 here; every other front-matter key and its syntax belong to spec 011 (rule and workflow
 fields) and spec 021 (`reads`, `writes`, `called_by`) and are ignored by this engine.
 
+The `loads:` line itself has an empty value; any value on it, `[]` included, is
+`yaml-subset-invalid` (011 DM-2 lets an empty value or `[]` open a block; this grammar
+admits only the empty form, because a declaration needs `schema_version`).
+
 Line grammar inside the block (a subset of what spec 021 `## Data Model → Workflow metadata`
-accepts for `loads`; 19 applies the same narrower plain-value rule inside the block, Notes → "Ownership statements for spec 021"): at indent 2 only `schema_version`, `mandatory`, `conditional`; a list
+accepts for `loads`; spec 021 applies the same narrower plain-value rule inside the block, Notes → "Ownership statements for spec 021"): at indent 2 only `schema_version`, `mandatory`, `conditional`; a list
 is `[]` on the key's line or items at indent 4 starting `- <key>: <value>` with further
 keys of the same item at indent 6; a plain value is `[A-Za-z0-9_./-]+`; a value starting
 with `"` is a JSON string parsed with `json.loads` and must be the whole rest of the line;
@@ -386,11 +464,26 @@ with `"` is a JSON string parsed with `json.loads` and must be the whole rest of
 quotes, anchors, aliases, tags, flow mappings and multi-line scalars are
 `yaml-subset-invalid`; a key outside the table is `unknown-key`; a repeated key in one
 mapping is `duplicate-key`; a required key absent is `required-key-missing`. Two entries
-with the same path in one declaration are permitted and merged; a mandatory entry absorbs
-conditional entries for the same path.
+with the same path in one declaration are permitted and merged per region as Contracts →
+Graph resolution step 6 states: a conditional region inside a mandatory region is dropped,
+any other conditional region stays conditional.
 
 Lifecycle: declarations are edited by maintainers only; no migration of consumer artifacts
 is needed because consumer `.ai/` files are not instruction sources.
+
+Classifying a prose load (baseline and delivered declarations alike, A-51): a load the
+workflow or rule states without a condition is a mandatory entry. A load stated under a
+condition is a conditional entry if and only if the condition is expressible in the DM-2
+grammar over the registry as it stands at the baseline revision; a feature or value needed
+for such a load is added to the registry in the baseline revision itself (additive, schema
+version 1), never later within this spec's delivery for the graphs of the two measured
+workflows (later specs and other graphs extend the registry additively, DM-2), so the same
+prose load is classified the same way in the before and
+after records. A load under any other condition (for example a model column, a
+`--refresh` flag, a capability state or composite promotion,
+`workflows/atomic-execution-implement.md:128`) is a mandatory entry. The measurement
+summary lists every conditional entry of the two measured workflows' graphs with the
+prose line it replaces.
 
 ### DM-2 Condition grammar and feature registry
 
@@ -407,12 +500,12 @@ three-valued per comparison (true, false, unknown when the feature has no establ
 value); the conjunction is false if any comparison is false, otherwise unknown if any is
 unknown, otherwise true.
 
-Feature registry version 1, defined on one anchored line (`.ai/principles/coding.md:39`)
+Feature registry version 1, one anchored line per feature (`.ai/principles/coding.md:55-57`)
 in `rules/contract-loads.md → ## Condition features`:
 
 | Feature | Values | Source of the value |
 |---|---|---|
-| `task.flow` | `full`, `quick` | Task `state.md` top-of-file `flow:`; field absent → `full` (`rules/workflow-globals.md:130-132`) |
+| `task.flow` | `full`, `quick` | Task `state.md` top-of-file `flow:`; field absent → `full` (`rules/contract-phases.md:174`) |
 | `leaf.type` | `leaf`, `composite` | `T-XX/description.md → ## Context → type:`; absent → `leaf` |
 | `leaf.atomic-tests` | the canonical `atomic-tests` vocabulary, plus `absent` | Leaf block in parent `state.md` |
 | `leaf.atomic-execution` | the canonical `atomic-execution` vocabulary, plus `absent` | Same block |
@@ -434,25 +527,37 @@ Condition feature run.orchestrator: `none` | `pipeline` | `spec-run`
 Condition feature flag.characterize: `yes` | `no`
 ```
 
+Line grammar: `^Condition feature (?P<feature>[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+): (?P<items>.+)$`;
+`items` split on ` | ` must each match `` `[a-z0-9-]+` `` or `status values for (?P<namespace>.+)`,
+where backticks are removed from `namespace` before lookup; any other line starting with
+`Condition feature ` inside `## Condition features` is malformed (`feature-registry-invalid`).
 A value item is a backticked token, or `status values for <namespace>`, which the engine
 replaces with the values of the canonical anchored vocabulary line of that namespace
-(invariant 11, `.ai/principles/domain.md:65`). Vocabulary lines are found with the grammar
+(invariant 11, `.ai/principles/domain.md:95`). Vocabulary lines are found with the grammar
 spec 021 also uses (`## Data Model → Anchored vocabulary lines`):
 `^Status values for (?P<subject>.+?): (?P<values>`[a-z0-9-]+`( \| `[a-z0-9-]+`)*)` followed
 by end of line, `.`, or text starting with `.` or ` —`; the namespace is the subject with
 backticks removed; only lines inside the `## Canonical Status Formats` section of the
-unique top-level rule containing that heading count (today `rules/workflow-globals.md:156`,
-lines `:195` and `:197`). No such rule, several such rules, or zero or two lines for a
+unique top-level rule containing that heading count (today `rules/contract-phases.md:158`,
+lines `:218` and `:220`; the lines `## Phases` (`:167`), `## Repositories` (`:204`),
+`## Fix-Tasks` (`:291`) and `### Fix Classification` (`:296`) lie inside fenced examples
+(fences at `:163-172`, `:203-208` and `:290-299`) and are not headings, so that section runs
+to `## Finalization` (`:320`), and `Status values for finalization` (`:328`) lies outside it;
+the same two vocabulary lines in `rules/contract-state-files.md:231-232` lie
+outside any such section and do not count). No such rule, several such rules, or zero or two lines for a
 cited namespace inside that section is `vocabulary-anchor-invalid`. Adding a feature or
 value is additive and keeps `schema_version: 1`; renaming or removing one requires schema
 version 2.
 
 ### DM-3 Reference file
 
-`rules/reference/<stem>.md`, `<stem>` = `[a-z0-9]+(-[a-z0-9]+)*`, unique case-insensitively,
-no subdirectories. Front matter is exactly `description: <one non-empty line>`. Content:
+`rules/reference/<stem>.md`, `<stem>` = `[a-z0-9]+(-[a-z0-9]+)*` (lowercase only, so two
+valid stems never differ only in case), no subdirectories. Front matter is exactly `description: <one non-empty line>`. Content:
 rationale, optional worked examples and incident history only; no `**stop**`, no textual
-load command, no `loads:`. Each reference file is cited by at least one top-level rule or
+load command, no `loads:`. Reference files lie in spec 011's stale-name scan
+(`scripts/lint-instructions.py:572-574`) and are not exempt: moved incident history names
+current files and commands, giving a former name only as the current name with "(formerly
+recorded under another name, see `docs/name-map.json`)". Each reference file is cited by at least one top-level rule or
 workflow (as `ref-<stem>`, by path, or in a `loads:` entry). Deployed name: `ref-<stem>`.
 
 ### DM-4 Measurement record (output of `measure`)
@@ -461,11 +566,12 @@ workflow (as `ref-<stem>`, by path, or in a `loads:` entry). Deployed name: `ref
 |---|---|---|
 | `schema_version` | int | `1` |
 | `counter_version` | int | `1` (Contracts → Word and byte counting) |
+| `engine_sha256` | string | SHA-256 (lowercase hex) of the bytes of the `scripts/measure-context.py` that produced the record (added 2026-12-02; A-53) |
 | `workflow_id` | string | Stem of `workflows/<id>.md` |
-| `source_revision` | string\|null | `git rev-parse --verify HEAD` of the root; null when not a git work tree or git is unavailable |
+| `source_revision` | string\|null | `git rev-parse --verify HEAD` of the root, run with `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE` and `GIT_NAMESPACE` removed from the environment, as the deploy engine computes the manifest's revision (`scripts/deploy-skills.py:749-769`); null when not a git work tree or git is unavailable |
 | `source_dirty` | bool\|null | True when `git status --porcelain --untracked-files=all -- rules workflows principles harness` is non-empty; null when revision is null |
 | `deployed_manifest_digest` | string\|null | SHA-256 (lowercase hex) of the bytes of the file passed with `--deployed-manifest` (any one harness's deploy manifest of 011 DM-6, or spec 022's ownership manifest after it, from the same isolated deployment; it only binds the revision); null when not passed |
-| `deployed_manifest_revision` | string\|null | The manifest's top-level `source_revision` (011 REQ-58, DM-6) or, for spec 022's ownership manifest, its `source.commit` (20 `### Ownership manifest`); null when not passed, not a JSON object, or the field is absent |
+| `deployed_manifest_revision` | string\|null | The manifest's top-level `source_revision` (011 REQ-58, DM-6) or, for spec 022's ownership manifest, its `source.commit` (022 `### Ownership manifest`); null when not passed, not a JSON object, or the field is absent |
 | `inputs_digest` | string | SHA-256 of the UTF-8 lines `<path>\t<sha256 of bytes>\n`, sorted by path, for every file this run read |
 | `features` | object | Feature assignments supplied with `--feature`, by name |
 | `complete` | bool | False when any finding concerns this workflow's graph or the always-on set |
@@ -498,20 +604,23 @@ the harness or has a null count), `ratio` (the exact string `"<after>/<before>"`
 are integers and before > 0, else null), `target_met`, `reasons` (sorted list, empty when
 true or false)).
 
-Comparability conditions; each failure adds its reason and makes that harness "unknown":
+Comparability conditions; each failure adds its reason and makes that harness "unknown".
+A condition marked "evaluated only when" is skipped, adding no reason, when its guard
+fails, so each single defect yields exactly one reason:
 
 | Reason | Condition that must hold |
 |---|---|
-| `schema-mismatch` | Equal `schema_version` |
+| `schema-mismatch` | Withdrawn 2026-12-02: a record whose `schema_version` is not 1 exits 2 before comparison (Exit codes) |
+| `engine-mismatch` | Equal `engine_sha256` (added 2026-12-02) |
 | `counter-mismatch` | Equal `counter_version` |
 | `workflow-mismatch` | Equal `workflow_id` |
 | `harness-missing` | The harness appears in both records |
 | `incomplete-record` | Both records have `complete: true` |
 | `revision-missing` | Both `source_revision` non-null |
-| `dirty-source` | Both `source_dirty` false |
+| `dirty-source` | Both `source_dirty` false; evaluated only when both `source_revision` are non-null |
 | `manifest-missing` | Both `deployed_manifest_digest` non-null |
-| `manifest-revision-mismatch` | In each record, `deployed_manifest_revision` equals `source_revision` |
-| `baseline-zero` | `before_mandatory_words` > 0 |
+| `manifest-revision-mismatch` | In each record, `deployed_manifest_revision` equals `source_revision`; evaluated only when both `deployed_manifest_digest` and both `source_revision` are non-null |
+| `baseline-zero` | `before_mandatory_words` > 0; evaluated only when it is an integer |
 | `baseline-edge-unbacked` | Every `mandatory` reason in the before record whose `from` is a workflow or top-level rule has non-empty `backing_lines` |
 
 ### DM-6 Obligation map
@@ -525,7 +634,8 @@ A JSON file (schema version 1) committed with the change:
    "disposition": "moved",
    "destination": {"path": "rules/contract-tdd-green.md", "section": "## Frozen test set"},
    "consumers": ["atomic-execution-implement"], "load_condition": "mandatory",
-   "verification": "<validator check description or review>", "reason": null}]}
+   "verification": "<validator check description or review>", "reason": null,
+   "narrowing": null}]}
 ```
 
 | Field | Rule |
@@ -533,18 +643,21 @@ A JSON file (schema version 1) committed with the change:
 | `id` | Unique, `OBL-` followed by at least three digits |
 | `kind` | Obligation kinds `prohibition`, `stop`, `mandatory-action`, `vocabulary`; explanatory kinds `rationale`, `example`, `history` |
 | `source` | Baseline path and section; `section` is a `## ` heading or `(preamble)` |
-| `disposition` | `rewritten` (same place, new text), `moved`, `deduplicated` (destination is the surviving canonical copy), `removed` |
+| `disposition` | `rewritten` (same path and section; new text, or unchanged text in a rule whose `load:` changed), `moved`, `deduplicated` (destination is the surviving canonical copy), `removed` |
 | `destination` | Required except for `removed`; path + heading path that exist in the delivered tree |
 | `consumers` | Workflow ids that must reach the destination; may be empty only for `load_condition` `always` or `on-demand` |
 | `load_condition` | `always`, `mandatory`, `on-demand` (explanatory kinds only), or a DM-2 condition string |
 | `verification` | Validator check description, or `review` |
 | `reason` | Required non-empty string for `removed` and `deduplicated`; otherwise null |
+| `narrowing` | Optional (absent equals null; added 2026-12-02). A non-empty string explaining why an obligation that every session had through a baseline `load: always` rule or always-on file now reaches only the listed `consumers`, and so no session without a workflow; the measurement summary lists every such row for the owner (REQ-34, Q-08) |
 
 Rules: `removed` is allowed only for explanatory kinds; an obligation kind's destination is
 never under `rules/reference/`; `baseline_revision` equals the before records'
 `source_revision`. A baseline section is **changed** when the delivered tree has no file at
 the same path, or that file has no section with the same heading path, or the section's
-bytes differ; sections are each `## ` heading's extent plus `(preamble)`, the body text
+bytes differ, or the file is a top-level rule whose `load:` value differs from the baseline
+value (then every section of it is changed, REQ-33); sections are each `## ` heading's
+extent (headings per Contracts → Section resolution) plus `(preamble)`, the body text
 before the first `## ` heading, excluding front matter. Baseline files considered:
 `workflows/*.md`, top-level `rules/*.md`, `harness/*/always-on.md` and `principles/*.md` of
 the `--baseline` directory (always-on files and principles also hold obligations).
@@ -568,7 +681,8 @@ must exist.
 
 ### DM-7 Evidence reference
 
-Anchored line in `rules/contract-reports.md`:
+Anchored line in `rules/contract-reports.md → ## Consuming reports` (every shared anchored
+line of DM-7 and DM-8 lies in that section; DM-8 states the placement):
 
 ```text
 Evidence reference: EVIDENCE <path> | <scope> | sha256:<64 lowercase hex> | format:<name>@<version>
@@ -576,9 +690,9 @@ Evidence reference: EVIDENCE <path> | <scope> | sha256:<64 lowercase hex> | form
 
 `<path>` has the form `<base>:<relative path>` with `<base>` either `work` — the task's
 `WORK_DIR`, which every atomic workflow resolves and `/spec-run` passes to its workers
-(`workflows/spec-run.md:238-239`) — or `task` — the parent task directory that holds
+(`workflows/spec-run.md:329-330`) — or `task` — the parent task directory that holds
 `state.md`, `plan.md` and `T-XX/description.md`, which lies outside `WORK_DIR` when
-`working_dir:` is set (`rules/phase-atomic-execution.md:16-22`). The relative path is
+`working_dir:` is set (`rules/bootstrap-atomic-execution.md:16-19`). The relative path is
 POSIX, without `|`, `..` components or a leading `/`. Run-log files are not referenceable;
 reports name them by path only. `<scope>` is `file` or a heading path (Contracts →
 Section resolution); a heading containing ` | ` cannot be referenced. The hash covers the
@@ -591,8 +705,13 @@ Further anchored lines in `rules/contract-reports.md → ## Consuming reports`:
 
 ```text
 Unverified evidence: a reference that fails verification is unavailable evidence, never a pass; reload the original or re-run the check.
-Verify with: scripts/measure-context.sh evidence verify "<reference line>" --work <WORK_DIR> --task <task directory>
+Verify with: bash "$ORCHESTRAIL_HOME/scripts/measure-context.sh" evidence verify "<reference line>" --work <WORK_DIR> --task <task directory>
+Unavailable verifier: if the command cannot run or exits with any status other than 0, the evidence is unavailable.
 ```
+
+The command runs from the consumer project, so it names the meter through
+`$ORCHESTRAIL_HOME`, as workflows already do for repository helpers
+(`workflows/validation-finalize.md:215`, `:217`).
 
 `evidence make` and `evidence verify` outcomes (`--work` and `--task` give the two bases; a reference whose base option is absent exits 2):
 
@@ -607,8 +726,13 @@ The failing reason is printed on stderr as `<code>: <detail>`; stdout stays empt
 
 ### DM-8 Report forms
 
-Anchored lines in `rules/contract-reports.md`, one heading per form (`## RED report`,
-`## GREEN report`, `## Check report`, `## Completion report`):
+Anchored lines in `rules/contract-reports.md`. Each `Report fields — <Boundary>` line lies
+under its own form heading (`## RED report`, `## GREEN report`, `## Check report`,
+`## Completion report`); the `Report values`, `Never elide`, `Delta block`,
+`Evidence reference`, `Evidence formats`, `Unverified evidence`, `Verify with` and
+`Unavailable verifier` lines lie under `## Consuming reports`. Each of the four boundary
+workflows declares mandatory `loads` entries covering its form heading and
+`## Consuming reports`:
 
 ```text
 Report fields — RED: Boundary | Task | Outcome | Mode | Test level | Acceptance criteria | Tests | Command | Expected | Observed | Test commit | Findings | Blockers | Decisions needed | Evidence | Next
@@ -633,16 +757,18 @@ item-count limit. The step-complete line required by `.ai/principles/coding.md` 
 shape item 7) precedes the form; `delta` blocks follow it; any run-log report marker stays
 last, outside code fences, as `run-log` requires. Existing state writes, digest display and
 `--batch` behaviour are unchanged. Each boundary workflow replaces its free-text report
-instruction (`workflows/pae-tests.md:234-238`, `workflows/pae-implement.md:197`,
-`workflows/pav-check.md:110`, `workflows/pav-close.md:70`) with a citation of its form
-heading, `` `contract-reports → ## RED report` `` and so on (REQ-32).
+instruction (`workflows/atomic-execution-tests.md:237-241`,
+`workflows/atomic-execution-implement.md:200`, `workflows/atomic-validation-check.md:113`,
+`workflows/atomic-validation-close.md:72`) with a citation of its form heading,
+`` `contract-reports → ## RED report` `` and so on (REQ-32).
 
 Scope of the delta rule: every shared-file delta inside a report that contains a
 `Boundary:` field line (one of the four forms) is a fenced `delta` block — this includes the
 plan and composite deltas `atomic-validation-close` returns, also those produced by the
-composite validation it triggers (`workflows/pav-close.md:53-62`, `rules/orchestration.md`
-"Shared-file discipline"). `atomic-execution-implement` returns no shared-file delta. At
-step 4.6 (`workflows/spec-run.md:312-313`) the orchestrator, which cites
+composite validation it triggers (`workflows/atomic-validation-close.md:53-67`,
+`rules/contract-orchestration.md → ## Shared-file discipline`, `:98`).
+`atomic-execution-implement` returns no shared-file delta. At
+step 4.6 (`workflows/spec-run.md:417-418`) the orchestrator, which cites
 `` `contract-reports → ## Consuming reports` `` and declares that section as a mandatory
 load, applies the rejection rule to every delta received in a report that contains a
 `Boundary:` field line. Deltas returned by `atomic-execution-finalize`,
@@ -684,15 +810,15 @@ Outside `/spec-run` there is no consumer and no rejection step.
 | `feature-registry-invalid` | DM-2 registry lines absent, malformed or duplicated |
 | `control-character` | A read file contains U+001C–U+001F (Word and byte counting) |
 | `reference-stop-marker` / `reference-loads-forbidden` / `reference-load-command` / `reference-front-matter-invalid` | REQ-09 |
-| `reference-name-invalid` | Reference stem violates DM-3, or two stems equal case-insensitively, or a file is nested under `rules/reference/` |
+| `reference-name-invalid` | Reference stem violates DM-3 (one finding per file), or a file is nested under `rules/reference/` |
 | `ref-skill-collision` | A workflow stem starts with `ref-` |
 | `reference-orphan` | No top-level rule or workflow cites the reference file |
 | `rule-unreachable` | A top-level rule with `load: on-demand` is in no workflow's upper bound and in no always-on set |
 | `rule-load-mode-invalid` | A top-level rule lacks `load: always` or `load: on-demand` (the meter needs the mode; 011's checker `scripts/lint-instructions.py` reports the same defect in its own terms) |
 | `rule-size-exceeded` / `always-on-size-exceeded` | REQ-01 |
 | `harness-always-on-missing` | A harness directory (011 DM-5), or a non-hidden directory under `harness/` holding `capabilities.md`, has no `always-on.md` |
-| `report-form-missing` | One of the four workflows lacks a mandatory `loads` entry for `rules/contract-reports.md` covering its form heading |
-| `report-form-anchor-invalid` | A DM-8 or DM-7 anchored line is missing or differs from the text above |
+| `report-form-missing` | One of the four workflows lacks mandatory `loads` coverage of `rules/contract-reports.md` for its form heading or for `## Consuming reports` |
+| `report-form-anchor-invalid` | A DM-8 or DM-7 anchored line is missing, differs from the text above, or lies outside the section DM-8 assigns to it |
 | `loads-contract-anchor-invalid` | A line of `## Contracts & Interfaces → Runtime loading contract` is missing from `rules/contract-loads.md → ## Runtime resolution` or differs from it, or that rule is not `load: always` |
 | `vocabulary-anchor-invalid` | DM-2: canonical file or a cited namespace line not found exactly once |
 | `instruction-source-ambiguous` | A backtick name resolves to both a rule and a principle |
@@ -702,6 +828,7 @@ Outside `/spec-run` there is no consumer and no rejection step.
 | `obligation-in-reference` | An obligation-kind row's destination is under `rules/reference/` |
 | `obligation-removed` | An obligation-kind row has disposition `removed` |
 | `obligation-unreachable` | DM-6 reachability fails for some consumer or harness |
+| `obligation-scope-narrowed` | REQ-34 |
 | `map-invalid` | The map violates the DM-6 field rules (exit 2 when it is not JSON or `schema_version` is not 1; exit 1 for field-rule violations, all listed) |
 
 Scope per subcommand: `check` evaluates every code except the `obligation-*` and
@@ -782,8 +909,13 @@ same defects as findings with exit 1 because finding them is its purpose; the di
    against `--feature` values; features not supplied are unknown) and the upper bound, all
    from that origin; conditional edges of always-on rules therefore count in every
    workflow's selected set and upper bound.
-6. Merge regions per file: any whole-file reach absorbs section reaches; otherwise the
-   union of section byte ranges. Count words and bytes over merged regions.
+6. Merge regions per file, separately for coverage and for counting. Coverage (DM-6 and
+   the obligations each workflow must apply): any whole-file reach absorbs section reaches;
+   otherwise the union of section extents; mandatory regions are the union of the mandatory
+   entries' regions, a conditional region already inside a mandatory region is dropped, and
+   every other conditional region stays conditional under its own condition. Counting: a
+   file reached through any edge in a set counts in that set once, as its whole bytes and
+   words (A-52); a file reached mandatorily therefore adds nothing to `conditional_*`.
 7. A missing mandatory or conditional target, a cycle or any other `measure` finding sets
    `complete: false` and nulls every count.
 
@@ -801,7 +933,7 @@ Headings are ATX lines (`#` to `######` followed by a space) outside fenced code
 (lines opening with three or more backticks or tildes, closed by a matching fence) and
 outside front matter. Lines split on LF; a trailing CR is ignored for matching but counted
 in bytes. A selector is a heading path in the cross-reference syntax of
-`.ai/principles/coding.md:45-51`: one or more heading lines joined by ` → `, each matching a
+`.ai/principles/coding.md:61-63`: one or more heading lines joined by ` → `, each matching a
 heading line exactly after trailing whitespace is removed, each later one lying inside the
 previous one's extent. A heading's extent runs from its line to the line before the next
 heading of the same or a higher level, or to the end of the file.
@@ -825,7 +957,12 @@ when its text outside backtick spans matches, case-insensitively,
 span resolving to an instruction source. Resolution of a span: drop any text from the
 first ` → `; then `rule-<stem>` or a top-level rule stem → `rules/<stem>.md`; `ref-<stem>` →
 `rules/reference/<stem>.md`; `principle-<stem>` or a principle stem → `principles/<stem>.md`;
-a literal `rules/…md` or `principles/…md` path → itself; anything else (for example `.ai/`
+a literal `rules/<stem>.md` or `rules/reference/<stem>.md` path → itself; each only when
+that file exists under the root. A literal `principles/…` path is never resolved, because
+rule text uses it for the consumer project's own principle files
+(`rules/protocol-atomic-execution-conduct.md:11`, `rules/bootstrap-execution.md:28`;
+011 DM-16 leaves `principles/` paths unchecked for the same reason); this repository's
+principles are reached by stem or `principle-<stem>`. Anything else (for example `.ai/`
 project files) is not an instruction source. A span resolving to both a rule and a
 principle raises `instruction-source-ambiguous`. Targets inside the always-on set of every
 harness need no declaration (they are loaded already), so a line such as "Load the sources
@@ -843,18 +980,20 @@ resolution`, which contains these lines verbatim:
 Runtime resolution: load every mandatory entry before the Guard; after the Guard, evaluate each conditional entry and load it when its condition is true or unknown; apply the same to the declaration of every loaded rule.
 Unknown condition: load the target.
 Name resolution: rules/<stem>.md is rule-<stem>, rules/reference/<stem>.md is ref-<stem>, principles/<stem>.md is principle-<stem>.
-Missing or unreadable declaration: load in full every load: always rule, the bootstrap rule of the workflow's phase when one exists, and every rule, reference and principle named anywhere in the workflow body, then report "loads: fallback-full — <reason>".
+Missing or unreadable declaration: load in full every top-level rule and every principle, then report "loads: fallback-full — <reason>".
 Unavailable mandatory target: **stop**: "Required instruction <name> is unavailable. Deploy with scripts/sync.sh and re-run."
 Standalone or fresh worker: load the complete mandatory closure yourself; a parent's report or receipt is not loaded content.
 Child in the same session: reuse an already loaded source only while its content is in context and unchanged.
 Load report: after resolution, report "Loaded: <names>; conditions: <condition_id>=true|false|unknown".
+Sections: an entry with sections loads its whole skill; the named sections are the part this workflow must apply.
 ```
 
 Every workflow cites `` `contract-loads → ## Runtime resolution` ``. Hand-written lists
 of instruction sources to load are replaced by that citation; workflow steps keep citing
 the sections they apply (`.ai/principles/coding.md` "Cross-references"), and those cited
-names are what fallback-full loads. Utility and entry workflows without a phase bootstrap
-rule (for example `spec-draft`, `retro`) load no bootstrap rule in fallback-full.
+names document use. Fallback-full loads every top-level rule and principle (A-54), so it is
+never narrower than any declaration it replaces; reference files are explanatory and are
+not part of it.
 Project-context bootstrap (which `.ai/` files a phase reads) is unchanged and remains owned
 by the bootstrap rules and spec 014. `harness/<h>/always-on.md` names every `load: always`
 rule in a textual load command (REQ-31).
@@ -867,14 +1006,27 @@ for each supported harness and recorded as owned. Reference files never produce 
 `rule-*` skill. Rename and removal rely on 011's ownership rules (011 REQ-10, REQ-42): an
 owned, unmodified `ref-*` object whose source disappeared is removed; a modified or
 foreign one is preserved and reported. Per-project skill links follow 011's project pass.
+Today the engine reads only the top level of `workflows/`, `rules/` and `principles/`
+(Context fact 4); the delivery adds `rules/reference/` with prefix `ref-` to
+`_SKILL_SOURCE_PREFIXES` (`scripts/deploy-skills.py:24`) or an equivalent source table, keeps
+`rules/` non-recursive for `rule-*` skills, and adds `ref-` to 011 DM-15's installed-name
+rules, so name collisions across the four prefixes are still rejected (`:537-541`).
 
-Deployment gate (REQ-08): after the contract-validation step (`scripts/sync.sh:40-45`) and
-spec 011's runtime guard (09 `scripts/sync.sh` step 3, REQ-56), and before hook installation
-(`:51-56`) and every copy step — with spec 021 delivered the order is validator, runtime
-guard, `gen-docs.py --check`, then this gate — sync runs
+Deployment gate (REQ-08): after 011's runtime guard (`scripts/sync.sh:48-56`, 011 REQ-56),
+the contract-validation step (`:61-65`) and the acceptance suites sync already runs
+(`:66-69`), and before the staging recheck, hook installation and legacy-artifact reporter
+(`:71-88`) and the deploy engine (`:91`) — with spec 021 delivered, 021's own check
+(021 REQ-22) also precedes this gate — sync runs
 `bash "$ROOT/scripts/measure-context.sh" check --root "$ROOT"`; on a non-zero exit it
 prints `ERROR: context tiering check failed (exit <code>); see the diagnostics above` and
-exits 1. The gate never runs the acceptance suite.
+exits 1. The gate applies with and without `--stage`. The gate never runs this spec's
+acceptance suite. A missing launcher is a failed gate (exit 127 from `bash`), never a
+skipped one. Suites that run sync on a fixture source (Context fact 6) therefore supply a
+source that passes `check`: fixtures that copy the repository's source directories pass
+unchanged once the delivered tree passes; the synthetic source of
+`scripts/check-deploy-skills.py:1896-1925` additionally receives both meter files and the
+delivered `rules/`, `workflows/`, `principles/` and `harness/` directories, or a minimal
+valid root equivalent to the MVR (AC-05(f)).
 
 ### Acceptance suite
 
@@ -884,9 +1036,9 @@ builds each fixture root in a temporary directory with an isolated `HOME` (here 
 `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` set to temporary paths, 011 REQ-47), copies
 `scripts/measure-context.sh` and `scripts/measure-context.py` into fixture roots that need
 them, runs the launcher as a subprocess with `--root`, never runs
-`scripts/validate-contracts.sh` (the sync cases replace it in their private copy with
-`#!/bin/bash\nexit 0\n`, as `tests/hook-install.sh:135-138` does) and never touches the real
-home. A nested sync in a fixture runs only the meter's `check` gate, so the suite is never
+`scripts/validate-contracts.sh` or the acceptance suites sync runs (the sync cases replace
+them in their private copy with `#!/bin/bash\nexit 0\n` and `raise SystemExit(0)\n`, as
+`tests/hook-install.sh:135-139` does) and never touches the real home. A nested sync in a fixture runs only the meter's `check` gate, so the suite is never
 re-entered. Exit 0 when every case passes, 1 otherwise. The suite lives in `scripts/`,
 outside the frozen validator inventory and the `tests/` source guard, as the `/spec-draft`
 check (ADR-0019 Decision 3) and spec 021's `scripts/check-gen-docs.py` do; it is not
@@ -895,8 +1047,8 @@ registered in `scripts/validate-contracts.sh`. `.ai/context/runbook.md` lists th
 
 ### Existing validator checks
 
-Splitting rules moves text that existing checks read: 139 lines of
-`scripts/validate-contracts.sh` and `tests/workflow-instructions.py:38-54` name `rules/`
+Splitting rules moves text that existing checks read: 144 lines of
+`scripts/validate-contracts.sh` and `tests/workflow-instructions.py:37-53` name `rules/`
 files. Each affected check keeps its description and its asserted pattern; only the file
 paths it reads change, to the file that now holds the text. No check is deleted, skipped
 or weakened.
@@ -911,12 +1063,14 @@ refresh. This spec defines no amendment schema of its own. Division of work:
 - **013 supplies** the path map of its own re-pointing: one `path_changes` entry per frozen
   expression, helper body or non-standard line whose read path this change moves (a new
   entry, or an updated `after` of 011's `path_changes` entry for the same `(target, key)`;
-  text read by a check that 09 recorded under `contract_changes` stays in place unless the
-  mask constraint below admits the move), and the
-  `resources` changes and `paths`/`APPROVED_PATHS` additions for each `tests/` file it edits
-  (at least `tests/workflow-instructions.py`, `:38-54`).
-- **011 keeps** the schema, the mask, the validation and application rules and the pins; 11
-  re-pins `AMENDMENT_SHA256` and refreshes the source guard by 011's procedure after adding
+  text read by a check that 011 recorded under `contract_changes` stays in place, because
+  one `(target, key)` may not appear in both lists (011 DM-9)), and, for each `tests/` file
+  it edits, the updated `resources` entry and, for a file not yet approved, the `paths` and
+  `APPROVED_PATHS` additions (`tests/workflow-instructions.py` is already approved,
+  `tests/validator-runtime-oracle.py:31`; it changes only where text read at `:37-53` moves).
+- **011 keeps** the schema, the mask and the validation and application rules. This delivery
+  re-pins `AMENDMENT_SHA256` (`tests/validator-runtime-oracle.py:27`) and refreshes the
+  source guard by 011's procedure (`tests/fixtures/validator-runtime/README.md`) after adding
   its entries.
 - **Mask constraint.** 011's mask maps every path of a name-map class (011 DM-1, DM-9) to that
   class's token. Frozen-checked text may move from a mapped rule into a new split target only
@@ -931,7 +1085,7 @@ refresh. This spec defines no amendment schema of its own. Division of work:
 
 ### Rules and workflows created after this spec
 
-- **Naming and placement.** Files created by this spec or a later one (12–18) follow 09
+- **Naming and placement.** Files created by this spec or a later one (014 onward) follow 011
   Notes "Files and sections created after this spec", with no name-map row (except a split
   target of a mapped rule, 011 REQ-68): a rule is
   `rules/<kind>-<subject>.md` with a DM-2 kind and DM-2 front matter, `load` chosen by its
@@ -954,10 +1108,11 @@ refresh. This spec defines no amendment schema of its own. Division of work:
   refuses to deploy (REQ-08). The implementer never drops an obligation, moves it to a
   reference file or paraphrases it away to fit. For a rule this spec owns, splitting it into
   further on-demand `<kind>-<subject>` rules with updated declarations and obligation-map
-  rows is the remedy. For a rule whose words another spec fixes (for example 016's
-  `contract-output`, 016 REQ-47, REQ-48), the implementer stops and the change returns to the
-  owning spec through `/spec-sync`. This is the same rule 14 states and agrees with REQ-28's
-  owner hand-off for an unmet target.
+  rows is the remedy; for a `load: always` rule, so is changing its `load:` to `on-demand`
+  with every section mapped (REQ-33, A-44). For a rule whose words another spec fixes (for
+  example 016's `contract-output`, 016 REQ-47, REQ-48), the implementer stops and the change
+  returns to the owning spec through `/spec-sync`. Spec 014 states the same rule for the
+  rules it edits, and it agrees with REQ-28's owner hand-off for an unmet target.
 
 ### Files created or changed by the implementation
 
@@ -967,16 +1122,17 @@ New: `scripts/measure-context.sh`, `scripts/measure-context.py`,
 top-level rules produced by splitting (named per 011's `<kind>-<subject>` scheme), and under
 `docs/analysis/`: `YYYY-MM-DD-context-tiering-<workflow>-before.json`, `…-after.json` (two
 workflows), `YYYY-MM-DD-context-tiering-obligations.json` (JSON evidence beside the dated
-Markdown naming rule of `.ai/principles/coding.md:71-92`, which names `.md` analyses only)
-and `YYYY-MM-DD-context-tiering-measurement.md` (summary, word counts only, 08 proposals
-and findings with owner 11 implemented or declined), indexed in `docs/README.md`.
+Markdown naming rule of `.ai/principles/coding.md:90-111`, which names `.md` analyses only)
+and `YYYY-MM-DD-context-tiering-measurement.md` (summary, word counts only, the disposition
+of each of the 19 audit findings of Scope item 9), indexed in `docs/README.md`.
 Changed: every `workflows/*.md` (declaration and citation), `harness/<h>/always-on.md` (the
-line naming `load: always` rules), the rules being split, the four report sections,
+line naming `load: always` rules, and the finalization load line of Context fact 2, A-46),
+the rules being split or changing `load:`, the four report sections,
 `workflows/spec-run.md` (step 4.6 citation), `scripts/sync.sh` (gate), `docs/name-map.json` and
 the `docs/USAGE.md → ## Renamed commands and rules` rows when a split target receives moved
 checked text (011 REQ-68), `scripts/deploy-skills.py` (`ref-<stem>`, 011 DM-15) and its suite
 `scripts/check-deploy-skills.py` where its cases change, existing validator check expressions, `tests/fixtures/validator-runtime/inventory-amendment.json`,
-`AMENDMENT_SHA256` in `tests/validator-runtime-oracle.py` (011 DM-9 pin), the source-guard records, `tests/workflow-instructions.py`, 011's checker `scripts/lint-instructions.py` (REQ-22),
+`AMENDMENT_SHA256` in `tests/validator-runtime-oracle.py` (011 DM-9 pin), the source-guard records (including the `scripts/sync.sh` and `scripts/deploy-skills.py` entries of `tests/fixtures/validator-runtime/source_guard_exceptions.json`), the synthetic sync source of `scripts/check-deploy-skills.py`, `tests/workflow-instructions.py` where text it reads moves, 011's checker `scripts/lint-instructions.py` (REQ-22) and its suite `scripts/check-lint-instructions.py`,
 `scripts/README.md`, `docs/USAGE.md` (command reference), `.ai/principles/domain.md`,
 `.ai/memory/architecture.md`,
 `.ai/context/runbook.md`, `.ai/adr/<NNNN>-*.md`, `.ai/adr/index.md`.
@@ -986,10 +1142,10 @@ checked text (011 REQ-68), `scripts/deploy-skills.py` (`ref-<stem>`, 011 DM-15) 
 | Attribute | Target or standard | Verification |
 |---|---|---|
 | Determinism | Byte-identical stdout for byte-identical inputs and arguments; no timestamps, absolute paths or random identifiers in JSON | AC-17: two runs compared byte for byte |
-| Read-only | No file created, modified or deleted under `--root`, `--base` or elsewhere; git reads run with `GIT_OPTIONAL_LOCKS=0` | AC-17: tree bytes, modes and mtimes and `.git/index` unchanged |
-| Offline | No network and no model use; the engine imports only standard-library modules outside `socket`, `ssl`, `http`, `urllib`, `ftplib`, `smtplib`, `subprocess` (except for the two git reads) | AC-17: import scan |
+| Read-only | No file created, modified or deleted under `--root`, `--baseline`, `--work`, `--task` or elsewhere; git reads run with `GIT_OPTIONAL_LOCKS=0` | AC-17: tree bytes, modes and mtimes and `.git/index` unchanged |
+| Offline | No network and no model use; the engine imports only standard-library modules outside `socket`, `ssl`, `http`, `urllib`, `ftplib`, `smtplib`, `subprocess` (except for the git reads of DM-4) | AC-17: import scan |
 | Input safety | Declarations, maps, records and references are data: no `eval`, `exec`, `yaml.load` or shell interpolation | AC-17 import and call scan (`eval`, `exec`, `yaml` absent); AC-02 malformed inputs |
-| Runtime | No numeric target: no measured basis exists, and the full validator already takes 34–52 min (`.ai/context/runbook.md:26`); actual duration of `check` is recorded in the measurement summary | Recorded, not gated |
+| Runtime | No numeric target: no measured basis exists, and the full validator already takes 34–52 min (`.ai/context/runbook.md:28`); actual duration of `check` is recorded in the measurement summary | Recorded, not gated |
 | Size limits | REQ-01 limits; 011's 300/1,200 limits untouched | AC-01, AC-08; 011's checks |
 | Shared gates G1–G8 (`.ai/specs/README.md`) | G1/G2/G8: word and byte counts only, no token, cost or saving claim; G3: test-first order, frozen RED, stops and independent validation preserved (obligation map); G4: workflows without declarations fall back to full loading; G5: meter read-only, no new writer of shared state; G6: failing fixtures before implementation, no paid run; G7: rollback in `## Notes` | AC-03, AC-05, AC-06, AC-15, AC-17 |
 
@@ -1005,7 +1161,8 @@ checked text (011 REQ-68), `scripts/deploy-skills.py` (`ref-<stem>`, 011 DM-15) 
 | Feature not supplied | Conditions using it are unknown; branch selected with `conditional-unknown` | REQ-10 |
 | `a == x and b == y` with `a` true, `b` unknown | Unknown → selected | REQ-10 |
 | Same file loaded whole and by section | Counted once, whole | REQ-04 |
-| Overlapping sections (`## A` and `## A → ### B`) | Union of ranges, counted once | REQ-04 |
+| Overlapping sections (`## A` and `## A → ### B`) | File counted once, whole; coverage is the union of extents | REQ-04 |
+| Mandatory entry for `## P` and conditional entry for `## Q` of the same file | File counted once in the mandatory set; `## Q` stays conditional for coverage; both reasons listed | REQ-04 |
 | Same file reached from two workflows' rules (diamond) | Not a cycle; counted once | REQ-11 |
 | A rule that loads itself | `cycle` with path `[r, r]` | REQ-11 |
 | Heading text inside a fenced code block | Not a heading | REQ-18 |
@@ -1030,14 +1187,21 @@ checked text (011 REQ-68), `scripts/deploy-skills.py` (`ref-<stem>`, 011 DM-15) 
 | Conditional obligation reachable only under a different condition | `obligation-unreachable` | REQ-13 |
 | Mandatory target missing at runtime (skill not deployed) | **stop** with the contract message | REQ-14 |
 | Declaration unreadable at runtime | Fallback-full and report the reason | REQ-14 |
-| Fallback-full in a utility workflow without a phase bootstrap rule | Loads the always rules and every source the body names; no bootstrap rule | REQ-14 |
+| Fallback-full in any workflow | Loads every top-level rule and principle; never narrower than the lost declaration | REQ-14 |
+| Consumer project without `$ORCHESTRAIL_HOME` or with a missing meter | Verify cannot run; the evidence is unavailable, never a pass | REQ-24 |
+| Literal `principles/coding.md` in rule text (a consumer project's file, `rules/protocol-atomic-execution-conduct.md:11`) | Not an instruction source of this repository; no finding | REQ-12 |
+| Map row narrows an always-on obligation to some workflows | `obligation-scope-narrowed` unless `narrowing` gives a reason, which the summary lists | REQ-34 |
+| `` `ref-x → ## H` `` in a workflow | 011's checker resolves it to the reference file; `reference-missing` only when absent | REQ-35 |
+| Existing suites that run `scripts/sync.sh` on a synthetic source | Their fixtures supply a source that passes `check`; the suites still pass | REQ-08 |
+| Record produced by a different engine version | `compare` "unknown" (`engine-mismatch`) | REQ-23 |
+| An always-on obligation moved to an on-demand rule that every workflow declares | `obligation-scope-narrowed` unless `narrowing` records that sessions without a workflow no longer receive it | REQ-34 |
 | `ORCHESTRAIL_HOME` points to another checkout | Ignored by the meter; callers pass `--root`; stderr names the root used | REQ-08 |
 | `load: always` rule not named by a harness's `always-on.md` | `always-on-rule-not-named` | REQ-31 |
 | Citation of `contract-loads` or another always-on source on a line with "load" | Not a textual-load finding (target in every always-on set) | REQ-12 |
 | Standalone child with a parent receipt but no content | Loads full mandatory closure | REQ-15 |
 | Evidence file changed after reference made | `verify` exit 1; evidence treated as unavailable; consumer reloads or re-runs | REQ-16, REQ-24 |
 | Evidence scope binary or with NUL bytes | `make` and `verify` exit 1 for `text@1` | REQ-16, REQ-30 |
-| Reference path with `..`, absolute, outside `--base`, or with `|`; heading containing ` \| ` | `make` and `verify` exit 2 | REQ-16, REQ-30 |
+| Reference path with `..`, absolute, outside its `--work` or `--task` base, or with `|`; heading containing ` \| ` | `make` and `verify` exit 2 | REQ-16, REQ-30 |
 | Orchestrator verifies a worker's reference | Passes the same `WORK_DIR` and task directory as `--work`/`--task` | REQ-24 |
 | Evidence in the task directory while `working_dir:` points elsewhere | Referenced with base `task` | REQ-16 |
 | Truncated or elided `delta` block | Consumer rejects it | REQ-24 |
@@ -1049,9 +1213,15 @@ checked text (011 REQ-68), `scripts/deploy-skills.py` (`ref-<stem>`, 011 DM-15) 
 | Two reference stems differing only in case | `reference-name-invalid` | REQ-19 |
 | Concurrent edits during a meter run | Each file is read once; the record is consistent with the hashed bytes; no locking needed because the meter never writes | REQ-17 |
 | A required edit would push a rule another spec fixes word for word (016's `contract-output`) over 700 words | Stop; return to the owning spec through `/spec-sync`; nothing is dropped | REQ-01, REQ-28 |
-| Text a frozen check asserts would move from a 09 name-map class path to a new file | Allowed only through 011 REQ-68 (split target appended to the row's `new` list); text of two rows into one file: stop | REQ-25 |
+| Text a frozen check asserts would move from a 011 name-map class path to a new file | Allowed only through 011 REQ-68 (split target appended to the row's `new` list); text of two rows into one file: stop | REQ-25 |
 | Rule created after the baseline revision | Counted only in after records; `check` applies in full | REQ-01, REQ-28 |
-| Spec 011 or 10 not delivered when implementation starts | Implementation stops at its Guard (see `## Notes`, A-28) | REQ-05, REQ-26 |
+| Spec 011 not delivered or spec 012's offline suite absent when implementation starts (another base) | Implementation stops at its Guard (see `## Notes`, A-41) | REQ-05, REQ-26 |
+| A baseline `load: always` rule becomes `load: on-demand` with no map rows for its sections | `obligation-section-unmapped` for each of its sections | REQ-33 |
+| A baseline rule's `load:` unchanged and its body unchanged | No section changed; no row required | REQ-33 |
+| `loads: []` or any other value on the `loads:` line | `yaml-subset-invalid` | REQ-20 |
+| A `loads:` block in a rule seen by 011's checker | No `metadata-unknown-field` or `metadata-syntax`; DM-1 violation is `metadata-invalid-value` | REQ-22 |
+| An always-on body line loads an on-demand rule (today the finalization line, Context fact 2) | `always-on-load-unreachable` until reworded or the target is `load: always` (A-46) | REQ-29 |
+| `scripts/sync.sh --stage <dir>` with a failing meter | Gate fails before the staging recheck and the deploy engine; nothing staged | REQ-08 |
 | A frozen validator check reads text that moved | Its file path is re-pointed; description and pattern unchanged | REQ-25 |
 
 ## Acceptance Criteria
@@ -1063,14 +1233,15 @@ exercise exists.
 **Minimal valid root (MVR).** `harness/claude/deploy.env` (011 DM-5 delivered values), `harness/claude/capabilities.md` (one line);
 `harness/claude/always-on.md` containing the line "Load `contract-loads` at session start.";
 `rules/contract-loads.md` (`description`, `load: always`; `## Schema`, `## Condition
-features` with the seven DM-2 lines, `## Runtime resolution` with the eight contract lines);
+features` with the seven DM-2 lines, `## Runtime resolution` with the nine contract lines);
 `rules/contract-phases.md` (`load: on-demand`; `## Canonical Status Formats` with the two
-status vocabulary lines copied from `rules/workflow-globals.md:195,197`);
+status vocabulary lines copied from `rules/contract-phases.md:218,220`);
 `rules/contract-reports.md` (`load: on-demand`; the four form headings, `## Consuming
 reports`, and every DM-7/DM-8 anchored line); workflows `atomic-execution-tests`,
 `atomic-execution-implement`, `atomic-validation-check`, `atomic-validation-close` and
-`spec-run`, each with a valid `loads:` holding a mandatory entry for its
-`rules/contract-reports.md` section (the tests workflow also loads
+`spec-run`, each with a valid `loads:` holding mandatory entries for its form section and
+`## Consuming reports` of `rules/contract-reports.md` (`spec-run`: `## Consuming reports`
+only; the tests workflow also loads
 `rules/contract-phases.md`), the `contract-loads → ## Runtime resolution` citation and,
 for the four, its form citation (`spec-run`: the `## Consuming reports` citation). Each
 fixture below is the MVR plus the stated change.
@@ -1085,7 +1256,8 @@ fixture below is the MVR plus the stated change.
   body — no front matter (`loads-missing`), no `loads` (`loads-missing`), `schema_version: 2`
   (`schema-version-unsupported`), unknown key (`unknown-key`), duplicate key
   (`duplicate-key`), conditional entry without `on_unknown` (`required-key-missing`), tab
-  indentation and single-quoted scalar (`yaml-subset-invalid`), absolute path, `..` path and
+  indentation, single-quoted scalar and `loads: []` on the key line (`yaml-subset-invalid`),
+  absolute path, `..` path and
   a path under `workflows/` (`invalid-path`), missing target (`target-missing`), symlink
   resolving under `workflows/` (`symlink-escape`), `sections: []` (`sections-empty`),
   operator `>` (`condition-invalid`), unknown feature (`condition-feature-unknown`), value
@@ -1095,30 +1267,44 @@ fixture below is the MVR plus the stated change.
   the code in parentheses; and the MVR itself, which also carries 011's `description`,
   `phase` and `step` keys around the `loads` block, exits 0 with no finding.
 - **AC-03** (REQ-05). Given the committed before records (baseline revision, each with a
-  manifest from an isolated deployment of that revision) and after records (delivered
-  revision) for `atomic-execution-tests` and `atomic-execution-implement`, and the committed
+  manifest from an isolated deployment of a clean checkout of that revision, A-43) and after
+  records (a revision whose `rules/`, `workflows/`, `principles/` and `harness/` trees equal
+  the delivered tree's) for `atomic-execution-tests` and `atomic-execution-implement`, all
+  produced by the delivered engine, and the committed
   obligation map, when `compare` runs for each workflow and `obligations` runs against an
   export of the baseline revision, then both `compare` runs exit 0 with `target_met: true`
   for every harness and `obligations` exits 0.
 - **AC-04** (REQ-06, REQ-07, REQ-24). Given the delivered tree, when `check` runs, then
   `rules/contract-reports.md` contains every DM-7 and DM-8 anchored line verbatim
-  (including the two `## Consuming reports` lines), and each of the four boundary
-  workflows has a mandatory `loads` entry covering its form heading; and given an MVR whose
-  "Unverified evidence" line differs by one word, or whose `atomic-validation-check` lacks
-  that entry, `check` exits 1 with `report-form-anchor-invalid` or `report-form-missing`
-  respectively.
+  in the section DM-8 assigns to it, and each of the four boundary workflows has mandatory
+  `loads` coverage of its form heading and of `## Consuming reports`; and given an MVR
+  whose "Unverified evidence" line differs by one word, one whose `Delta block` line is moved
+  under `## RED report`, one whose `atomic-validation-check` lacks its form entry, and one
+  whose `atomic-validation-check` lacks the `## Consuming reports` entry, `check` exits 1 with
+  `report-form-anchor-invalid`, `report-form-anchor-invalid`, `report-form-missing` and
+  `report-form-missing` respectively.
 - **AC-05** (REQ-08, REQ-25, REQ-26). Given the delivered tree, then (a)
   `bash scripts/measure-context.sh check --root "$(pwd)"` and
   `python3 -I scripts/check-context-tiering.py` exit 0; (b) in the suite, in a copy of the tree
   where `rules/contract-loads.md` loses one runtime line and `scripts/validate-contracts.sh`
-  is replaced by `exit 0`, `HOME=<tmp> XDG_CONFIG_HOME=<tmp>/config XDG_STATE_HOME=<tmp>/state bash scripts/sync.sh --from <copy>` exits 1 before
-  creating any file under `<tmp>`; (c) every `check` description of the baseline
+  and the three acceptance suites of `scripts/sync.sh:66-69` are replaced by stubs that exit
+  0, `HOME=<tmp> XDG_CONFIG_HOME=<tmp>/config XDG_STATE_HOME=<tmp>/state bash scripts/sync.sh --from <copy>`
+  exits 1 and prints the gate's `ERROR: context tiering check failed` line before creating
+  any file under `<tmp>`, and the same holds with `--stage <tmp>/stage` (nothing is created
+  under `<tmp>/stage`); (c) every `check` description of the baseline
   revision's validator is present in the delivered one, and for each, the expression is
   identical or is covered by a `path_changes` entry of 011 DM-9 that this change supplied or
   updated, and the inventory oracle tests (`tests/validator-runtime-oracle.py`) pass with
-  those entries and with the resource change for `tests/workflow-instructions.py` in both
-  `paths` and `APPROVED_PATHS`; (d) the default `bash scripts/validate-contracts.sh` exits 0;
-  (e) `python3 -I tests/golden-runs.py` exits 0 with unchanged expected results.
+  those entries and with a `resources` entry, a `paths` entry and an `APPROVED_PATHS` member
+  for every `tests/` file the delivery changed; (d) the default `bash scripts/validate-contracts.sh` exits 0;
+  (e) `python3 -I tests/golden-runs.py` exits 0 with unchanged expected results; (f) every
+  existing suite that runs `scripts/sync.sh` on a source tree — `python3 -I
+  scripts/check-deploy-skills.py`, `python3
+  scripts/check-finalization-safety.py`, `python3 scripts/check-finalization-workflow.py`
+  and `bash scripts/validate-contracts.sh --hook-install-only` (`tests/hook-install.sh`) —
+  exits 0, each synthetic source satisfying the gate as Contracts → Deployment states, and
+  `python3 scripts/check-phase-finalize.py`, which sync runs but which runs no sync itself,
+  still exits 0.
 - **AC-06** (REQ-13). Given a baseline tree and a delivered tree whose differences are five
   changed sections, when `obligations` runs with maps that each break one rule — (a) no row
   for one changed section, (b) a `prohibition` row with its destination under
@@ -1131,14 +1317,18 @@ fixture below is the MVR plus the stated change.
   `obligation-unreachable`, `obligation-removed`, `obligation-unreachable`,
   `obligation-unreachable` and `obligation-destination-missing` respectively, each with
   exit 1; a map that is not JSON exits 2; a complete valid map (including a conditional row
-  reached through an edge whose condition string is identical) exits 0.
+  reached through an edge whose condition string is identical) exits 0; and (h) a map whose
+  rows hold, one each, a duplicate `id`, an unknown `kind`, a `removed` row without
+  `reason`, a `moved` row without `destination` and a `mandatory` row with empty
+  `consumers` exits 1 with exactly five `map-invalid` findings, one per row.
 - **AC-07** (REQ-02). Given, in the suite, a copy of the delivered tree plus
   `rules/reference/alpha.md` cited by one workflow (so `check` passes), with
-  `scripts/validate-contracts.sh` replaced as in AC-05(b), and an isolated deployment target
-  built with spec 011's isolated deployment fixtures, when deployment
-  runs, then `ref-alpha/SKILL.md` exists under both harnesses' skills directories with bytes
-  equal to the source, no `rule-reference` or `rule-alpha` skill exists, and the install
-  manifest lists both objects as owned; when `alpha.md` is deleted and deployment re-runs,
+  `scripts/validate-contracts.sh` and the three acceptance suites replaced as in AC-05(b),
+  when `HOME=<tmp> XDG_CONFIG_HOME=<tmp>/config XDG_STATE_HOME=<tmp>/state bash
+  scripts/sync.sh --from <copy>` runs, then `ref-alpha/SKILL.md` exists under both harnesses'
+  skills directories with bytes equal to the source, no `rule-reference` or `rule-alpha`
+  skill exists, and each harness's deploy manifest (`<tmp>/config/orchestrail/deploy/<harness>.json`)
+  lists its `ref-alpha` object as owned; when `alpha.md` is deleted and deployment re-runs,
   then the unmodified copies are removed; and when instead one deployed copy was edited
   first, then that copy is preserved and reported.
 - **AC-08** (REQ-01, REQ-03, REQ-12, REQ-19, REQ-29, REQ-31, REQ-32). Given the delivered
@@ -1147,25 +1337,29 @@ fixture below is the MVR plus the stated change.
   set has at most 6,000 words.
 - **AC-09** (REQ-04). Given the MVR plus: a `load: always` rule `x` named in `always-on.md`;
   workflow `w` (30 words) declaring mandatory rule `a` (40 words, whole), mandatory rule
-  `b` with selectors `"## X"` (an extent of 15 of `b`'s 50 words) and `"## X → ### Y"`
-  (inside it), a second mandatory entry for `a`, and a conditional entry for reference `c`
-  (25 words) with condition `leaf.type == composite`; and with A0 the word count of this
-  fixture's `claude` always-on set, hard-coded in the test from the fixture text — when
+  `b` (50 words) with selectors `"## X"` and `"## X → ### Y"` (inside it), a second
+  mandatory entry for `a`, a conditional entry for section `"## Z"` of `b` with condition
+  `task.flow == quick`, and a conditional entry for reference `c` (25 words) with condition
+  `leaf.type == composite`; and with A0 the word count of this fixture's `claude` always-on
+  set, hard-coded in the test from the fixture text — when
   `measure --workflow w --harness claude --format json` runs, then `always_on_words` is A0,
-  `mandatory_words` A0 + 85, `upper_bound_words` A0 + 110 and `conditional_words` 25;
-  `selected_words` is A0 + 85 with `--feature leaf.type=leaf`, A0 + 110 with
-  `--feature leaf.type=composite`, and A0 + 110 without the feature, with a
-  `conditional-unknown` reason on `c`; byte counts equal the byte lengths computed by the
-  test from the same regions; the top-level and per-harness key sets equal DM-4 exactly;
-  and `--feature leaf.type=leaf --feature leaf.type=leaf` exits 2.
+  `mandatory_words` A0 + 120 (`b` counted whole), `upper_bound_words` A0 + 145 and
+  `conditional_words` 25; `selected_words` is A0 + 120 with `--feature leaf.type=leaf`,
+  A0 + 145 with `--feature leaf.type=composite`, and A0 + 145 without the feature, with a
+  `conditional-unknown` reason on `c`; `b`'s `reasons` hold one `mandatory` and one
+  `conditional-unknown` entry and its words count once; byte counts equal the whole-file
+  byte lengths computed by the test; the top-level and per-harness key sets equal DM-4
+  exactly; and `--feature leaf.type=leaf --feature leaf.type=leaf` exits 2.
 - **AC-10** (REQ-23). Given a valid before record with `mandatory_words` 1000, when
   `compare` runs against after records with 500 and with 501, then the results are
   `target_met: true` with ratio `"500/1000"` (exit 0) and `false` (exit 1); and for each
   DM-5 condition broken in turn (null manifest digest, manifest revision ≠ source revision,
-  `source_dirty: true`, before value 0, different `counter_version`, an unbacked mandatory
+  `source_dirty: true`, before value 0, different `counter_version`, different
+  `engine_sha256`, null `source_revision`, different `workflow_id`, an unbacked mandatory
   edge in the before record, a harness present in only one record, `complete: false`) the
   harness result is `"unknown"` with exactly the matching reason, null `ratio` where DM-5
-  says so, and exit 1; a record that is not JSON exits 2.
+  says so, and exit 1 (`workflow-mismatch` makes every harness `"unknown"`); a record that is
+  not JSON, or whose `schema_version` is not 1, exits 2.
 - **AC-11** (REQ-09). Given MVR fixtures with a reference file (cited by `spec-run`)
   containing, one each, `**stop**`, a `loads:` key, the line "Load the `contract-phases`
   rule.", and front matter with a second key, when `check` runs, then each exits 1 with
@@ -1188,8 +1382,9 @@ fixture below is the MVR plus the stated change.
   examples." without declaring it, when `check` runs, then it reports
   `textual-load-undeclared` with the correct file and line for both; and declaring the
   targets, a line "Read `T-XX/description.md`", the same load line inside a fenced code
-  block, and the citation line "Load the sources in `loads:` per `contract-loads → ##
-  Runtime resolution`." produce no finding.
+  block, the citation line "Load the sources in `loads:` per `contract-loads → ##
+  Runtime resolution`." and a rule line "`principles/coding.md` must be loaded" in a root
+  without that file produce no finding.
 - **AC-15** (REQ-14, REQ-15). Given the delivered tree, when `check` runs, then
   `rules/contract-loads.md` has `load: always` and its `## Runtime resolution` section
   contains every line of `## Contracts & Interfaces → Runtime loading contract` verbatim;
@@ -1201,9 +1396,9 @@ fixture below is the MVR plus the stated change.
   section under `task:`, then each prints one DM-7 line and exits 0, and `evidence verify`
   of each line exits 0; a `task:` reference verified without `--task` exits 2; after one byte of the
   section changes, verify exits 1; `make` and `verify` exit 1 for a missing file, a missing
-  section, a duplicated section and a file containing a NUL byte; and they exit 2 for a path
-  containing `..`, an absolute path, a hash of 63 hex digits and the format `bin@1`, with
-  empty stdout in every non-zero case.
+  section, a duplicated section and a file containing a NUL byte; both exit 2 for a path
+  containing `..` and for an absolute path, and `verify` exits 2 for a hash of 63 hex digits
+  and for the format `bin@1`; stdout is empty in every non-zero case.
 - **AC-17** (REQ-17). Given an MVR that is a git work tree, when each subcommand runs twice
   with identical arguments, then both stdout byte streams are identical; the fixture's file
   bytes, modes and modification times and `.git/index` are unchanged after every run; and a
@@ -1215,12 +1410,13 @@ fixture below is the MVR plus the stated change.
   when `measure` resolves the selectors `"## A"`, `"## A → ### B"`, `"## D"` and `"## E"`,
   then `## A`'s extent ends before `## C` and ignores the fenced line, `## A → ### B`
   resolves inside it, `## D` yields `section-ambiguous`, and `## E` yields `section-missing`.
-- **AC-19** (REQ-19). Given MVR fixtures with `rules/reference/Alpha_1.md`, the pair
-  `rules/reference/beta.md` and `rules/reference/Beta.md`, a nested
+- **AC-19** (REQ-19). Given MVR fixtures with, one each, `rules/reference/Alpha_1.md`,
+  `rules/reference/Beta.md` beside a valid `rules/reference/beta.md`, a nested
   `rules/reference/sub/x.md`, a workflow `ref-tool.md`, a reference cited nowhere, and a
   `load: on-demand` rule outside every upper bound, when `check` runs, then it reports
-  `reference-name-invalid` for each of the first three, `ref-skill-collision`,
-  `reference-orphan` and `rule-unreachable` respectively.
+  exactly one `reference-name-invalid` for each of the first three (naming `Alpha_1.md`,
+  `Beta.md` and `sub/x.md`), `ref-skill-collision`, `reference-orphan` and
+  `rule-unreachable` respectively.
 - **AC-20** (REQ-21). Given the delivered tree, then `.ai/principles/domain.md` has a
   vocabulary row for each of "Always-on set", "Load declaration", "Reference file",
   "Obligation map", "Evidence reference" and "Report form"; `.ai/context/runbook.md` names
@@ -1228,12 +1424,16 @@ fixture below is the MVR plus the stated change.
   `.ai/memory/architecture.md` describes `rules/reference/` and the meter;
   `scripts/README.md` has rows for the three new scripts; and `.ai/adr/index.md` lists an
   Accepted ADR for the load declaration, the reference tier and the report forms.
-- **AC-21** (REQ-22). Given a top-level rule with `description`, `load` and a valid `loads`,
-  when spec 011's checker `scripts/lint-instructions.py` runs, then it accepts the rule without `metadata-unknown-field`, and a copy whose `loads` has `schema_version: 2` makes the checker exit 1 with finding `metadata-invalid-value` (011 REQ-30); and given a principle file
-  with `loads`, `check` reports `loads-not-allowed`.
+- **AC-21** (REQ-22). Given, in `scripts/check-lint-instructions.py`'s fixture roots, a
+  top-level rule with `description`, `load` and a valid multi-line `loads` block, and a
+  workflow with `description`, `phase`, `step` and a valid `loads` block, when spec 011's
+  checker `scripts/lint-instructions.py` runs, then it reports no `metadata-unknown-field`
+  and no `metadata-syntax` finding for either file, and a copy of the rule whose `loads` has
+  `schema_version: 2` makes the checker exit 1 with finding `metadata-invalid-value` (011
+  REQ-30); and given a principle file with `loads`, `check` reports `loads-not-allowed`.
 - **AC-22** (REQ-27). Given MVR fixtures with, one each: `harness/codex/capabilities.md`
-  without `always-on.md`; a rule without `load:`; a span `` `code-quality` `` where both
-  `rules/code-quality.md` and `principles/code-quality.md` exist; a workflow with an
+  without `always-on.md`; a rule without `load:`; a workflow line "Load `code-quality`."
+  where both `rules/code-quality.md` and `principles/code-quality.md` exist; a workflow with an
   invalid UTF-8 byte; a workflow containing U+001D; `rules/contract-phases.md` without the
   `atomic-tests` line while a condition uses `leaf.atomic-tests`; and the
   `leaf.type` registry line duplicated — when `check` runs, then it reports
@@ -1242,8 +1442,14 @@ fixture below is the MVR plus the stated change.
   `feature-registry-invalid` respectively.
 - **AC-23** (REQ-28). Given the delivered measurement summary and the committed records,
   then the before records' `source_revision` equals the map's `baseline_revision`, no other
-  revision appears as a before record, and if any AC-03 result is not `true` the summary
+  revision appears as a before record, the after records' `source_revision` names a commit
+  whose `rules/`, `workflows/`, `principles/` and `harness/` trees equal the delivered tree's,
+  all records carry the same `engine_sha256`, every feature–value pair named by a condition
+  of a conditional entry in the after records' graphs appears in the `## Condition features`
+  registry of `rules/contract-loads.md` at the baseline revision (values given as
+  `status values for <namespace>` expanded from the baseline vocabulary lines), and if any AC-03 result is not `true` the summary
   states AC-03 as not met with the measured ratios and the owner hand-off.
+
 - **AC-24** (REQ-29, REQ-31). Given an MVR plus a second `load: always` rule not named in
   `always-on.md`, and an MVR whose `always-on.md` adds "Load `contract-phases`." (an
   on-demand rule), when `check` runs, then it reports `always-on-rule-not-named` for the
@@ -1252,6 +1458,29 @@ fixture below is the MVR plus the stated change.
   `` `contract-reports → ## GREEN report` ``, and one whose `spec-run` lacks
   `` `contract-reports → ## Consuming reports` ``, when `check` runs, then each reports
   `report-form-not-cited` for that workflow.
+- **AC-26** (REQ-33). Given a baseline tree with a `load: always` rule `r` of three sections
+  (`(preamble)`, `## A`, `## B`) and a delivered tree identical except that `r` has
+  `load: on-demand`, when `obligations` runs with a map holding no row for `r`, then it exits
+  1 with exactly three `obligation-section-unmapped` findings, one per section of `r`; with
+  three valid `mandatory-action` rows (disposition `rewritten`, `load_condition:
+  "mandatory"`) for the three sections whose consumers declare `r` mandatorily and whose
+  `narrowing` is non-empty, it exits 0; with the same rows and a null `narrowing`, it exits 1
+  with exactly three `obligation-scope-narrowed` findings (REQ-34) and no
+  `obligation-section-unmapped`; and with the `load:` value unchanged and no row, it exits 0.
+- **AC-27** (REQ-34). Given a baseline tree whose `load: always` rule `g` has a
+  `prohibition` in `## Commits`, a delivered tree in which `g` is `load: on-demand` and only
+  workflow `w1` of the delivered workflows `w1` and `w2` declares `g`, and a map row for that
+  section with `load_condition: "mandatory"` and `consumers: ["w1"]`, when `obligations`
+  runs, then it exits 1 with exactly one `obligation-scope-narrowed` for that row; with
+  `consumers: ["w1", "w2"]` (and `w2` declaring `g`) and a null `narrowing` it still exits 1
+  with exactly one `obligation-scope-narrowed`; with a non-empty `narrowing` (either
+  consumer list) or with `load_condition: "always"` and `g` kept `load: always`, it exits 0.
+- **AC-28** (REQ-22, REQ-35). Given the delivered tree, when `python3 -I
+  scripts/lint-instructions.py` and `python3 -I scripts/check-lint-instructions.py` run,
+  then both exit 0; and given, in `scripts/check-lint-instructions.py`'s fixture roots, a
+  workflow citing `` `ref-alpha → ## Why` `` where `rules/reference/alpha.md` has that
+  heading, the checker reports no `reference-missing`, and with the heading renamed it
+  reports `reference-missing` for that line.
 
 ## Traceability
 
@@ -1278,7 +1507,7 @@ fixture below is the MVR plus the stated change.
 | REQ-19 | AC-08, AC-19 |
 | REQ-20 | AC-02 |
 | REQ-21 | AC-20 |
-| REQ-22 | AC-21 |
+| REQ-22 | AC-21, AC-28 |
 | REQ-23 | AC-10 |
 | REQ-24 | AC-04 |
 | REQ-25 | AC-05 |
@@ -1289,6 +1518,9 @@ fixture below is the MVR plus the stated change.
 | REQ-30 | AC-16 |
 | REQ-31 | AC-08, AC-24 |
 | REQ-32 | AC-08, AC-25 |
+| REQ-33 | AC-26 |
+| REQ-34 | AC-27 |
+| REQ-35 | AC-28 |
 
 Every AC names at least one REQ above; AC-01–AC-05 keep their original REQ links, narrowed,
 with REQ-26 added to AC-05.
@@ -1301,7 +1533,9 @@ with REQ-26 added to AC-05.
 | Textual-load detection misses loads phrased with other verbs | Undeclared dependency, agent skips a needed rule | Medium | Fallback-full on missing declarations; independent review of the obligation map; verbs list extendable additively |
 | Agents ignore declarations (prose enforcement) | Instructions not loaded at runtime | Medium | Always-on `contract-loads`; P10 hook enforcement remains future work |
 | 011's DM-9 mask rejects moving checked text to a new split file | A needed split is blocked | Medium | 011 REQ-68 admits split targets of mapped rules; stop only for text of two rows |
-| The Claude capability declaration (1,607 words before 011's DM-4 records) consumes the 6,000-word always-on budget (011 A-03 leaves it to 11) | Less room for `load: always` rules | Medium | Measured by `check`; obligations move to on-demand rules, never dropped |
+| The Claude capability declaration (1,826 words at `09b8e5e`) and always-on body (1,053) consume 2,879 of the 6,000-word always-on budget (011 A-03 leaves the declaration to this spec) | At most 3,121 words remain for `load: always` rules and their closure on `claude` | High | Measured by `check`; obligations move to on-demand rules or rules change to `on-demand` with mapped sections (REQ-33), never dropped |
+| The `load: always` rules total 17,416 words (Context fact 2), so most of their text must leave the always-on set | Many workflows gain declarations; a missed consumer loses a prohibition, for example a git rail | High | REQ-33 forces a row for every section of a rule whose `load:` changes; DM-6 reachability per consumer; independent review; Q-08 lets the owner name rules that must stay always-on |
+| Counting the `load: always` rules in the baseline, although on both harnesses they reach a session only when the model invokes their skill (Context fact 2) | The before records describe the declared contract, not observed loading | Medium | The baseline counts the declared `load:` mode (`.ai/principles/domain.md:22`); observed loads and tokens stay with spec 006; no saving is claimed (G1, G2) |
 | Spec 021's composition, `loads` grammar and rule fields diverge from 013 | Double-counted capability words; generator rejects valid 013 metadata | Low | Notes → "Ownership statements for spec 021"; composition counts the declaration once |
 | Splitting rules breaks frozen validator checks that read moved text | Validator fails or the inventory oracle rejects re-pointed expressions | High | REQ-25 re-pointing with the path-only amendment (A-37); new checks stay standalone in `scripts/` |
 | Deployment gate adds time to every sync | Slower deploys | Low | The meter reads small files once; duration recorded in the summary, not gated |
@@ -1310,62 +1544,83 @@ with REQ-26 added to AC-05.
 
 ## Assumptions
 
-- A-01 | Project file language | Resolved: rewrite the spec in English; keep a labelled translation of the previous revision's core statements under `## Source` | Source: `rules/language.md`; `.ai/principles/coding.md` "Language and tone" | Reversible: yes
-- A-02 | Which names to use for rules and workflows | Resolved: spec 011's target names, with current names cited for facts | Source: `.ai/specs/README.md` dependency order (11 after 011); 011 DM-10, DM-11 | Reversible: yes
+Citations in A-01–A-39 were refreshed on 2026-12-02 to the delivered names and lines; their
+resolutions are unchanged except where a record is marked superseded.
+
+- A-01 | Project file language | Resolved: rewrite the spec in English; keep a labelled translation of the previous revision's core statements under `## Source` | Source: `rules/contract-language.md`; `.ai/principles/coding.md` "Language and tone" | Reversible: yes
+- A-02 | Which names to use for rules and workflows | Resolved: spec 011's target names, with current names cited for facts | Source: `.ai/specs/README.md` dependency order; 011 DM-10, DM-11 | Reversible: yes — superseded by A-40 (2026-12-02)
 - A-03 | Where `loads:` may appear | Resolved: required in workflow front matter, optional in top-level rule front matter, forbidden elsewhere | Source: ADR-0009 D2 (workflow `loads:`); previous revision §5 algorithm (cycle detection implies rule-level edges); 021 REQ-24 (load cycles) | Reversible: yes
 - A-04 | Load targets | Resolved: top-level rules, reference files and principles only; workflows are calls, not loads | Source: 021 REQ-24/REQ-25 (call cycles distinct from load cycles); P6 | Reversible: yes
 - A-05 | Condition language | Resolved: `==`/`!=` comparisons joined by ` and `, three-valued evaluation | Source: previous revision §5 ("declarative expression from an approved feature set, not code"); best practice (smallest closed grammar) | Reversible: yes
-- A-06 | Feature registry content | Resolved: seven features of DM-2, additive extension | Source: branches present in the atomic workflows (`workflows/pae-tests.md:10,40`, `rules/phase-atomic-execution.md:49-51`, `rules/workflow-globals.md:130`); best practice | Reversible: yes
+- A-06 | Feature registry content | Resolved: seven features of DM-2, additive extension | Source: branches present in the atomic workflows and rules (`workflows/atomic-execution-tests.md:7,42`, `rules/bootstrap-atomic-execution.md:10-14`, `rules/contract-phases.md:174`); best practice | Reversible: yes
 - A-07 | `on_unknown` semantics | Resolved: required on conditional entries, only `load` | Source: previous revision §5 example and REQ-03; spec 021 `## Data Model → Workflow metadata` (conditional item keys include `on_unknown`) | Reversible: yes
-- A-08 | Section selector syntax | Resolved: exact heading paths in cross-reference syntax | Source: `.ai/principles/coding.md:45-51`; `tests/workflow-instructions.py:20-35` | Reversible: yes
+- A-08 | Section selector syntax | Resolved: exact heading paths in cross-reference syntax | Source: `.ai/principles/coding.md:61-63`; `tests/workflow-instructions.py:18-34` | Reversible: yes
 - A-09 | Word counter | Resolved: Python `str.split()`, counter version 1; files with U+001C–U+001F rejected so the count equals 011's Unicode White_Space wording | Source: previous revision §6; 011 DM-19; spec 021 Terminology (Word) | Reversible: yes
-- A-10 | Scope of the 700-word limit | Resolved: every top-level rule regardless of `load:` mode | Source: previous revision REQ-01; 011 DM-19 and its NFR table; spec 021 A-17 (700 stays with 11) (stricter than and consistent with ADR-0009 D6's per-always-on-rule wording) | Reversible: yes
-- A-11 | Composition of the always-on set | Resolved: `always-on.md` + `capabilities.md` until spec 021, then the generated `always-on.md` alone (021 REQ-50); plus `load: always` rules and their mandatory closure; 011 DM-14's separator and installation record not counted | Source: `scripts/sync.sh:58-67,99-101,155-158`; 011 DM-14; 021 REQ-50 (amended 2026-11-14) | Reversible: yes
+- A-10 | Scope of the 700-word limit | Resolved: every top-level rule regardless of `load:` mode | Source: previous revision REQ-01; 011 DM-19 and its NFR table; spec 021 A-17 (700 stays with this spec) (stricter than and consistent with ADR-0009 D6's per-always-on-rule wording) | Reversible: yes
+- A-11 | Composition of the always-on set | Resolved: `always-on.md` + `capabilities.md` until spec 021, then the generated `always-on.md` alone (021 REQ-50); plus `load: always` rules and their mandatory closure; 011 DM-14's separator and installation record not counted | Source: `scripts/deploy-skills.py:547-552`; 011 DM-14; 021 REQ-50 (amended 2026-11-14) | Reversible: yes
 - A-12 | Granularity of the 50% target | Resolved: per workflow and per harness; all four pairs must pass | Source: previous revision REQ-05 and AC-03 ("each separately; no averaging"); best practice | Reversible: yes
-- A-13 | Meter interface and exit codes | Resolved: subcommands and codes of `## Contracts & Interfaces`; declaration defects are findings (exit 1), unlike spec 021's generator (exit 2) | Source: previous revision REQ-04 and §6 (name fixed at implementation); `scripts/run-log-timing.sh` launcher pattern; best practice | Reversible: yes
-- A-14 | Baseline binding to the installed version | Resolved: manifest from an isolated deployment of the same revision; its `source_revision` must equal the record's; otherwise the comparison is unknown | Source: previous revision REQ-05 and §6; 011 REQ-58 and DM-6 (`source_revision`); 011 REQ-47 (isolated deployments) | Reversible: yes
+- A-13 | Meter interface and exit codes | Resolved: subcommands and codes of `## Contracts & Interfaces`; declaration defects are findings (exit 1), unlike spec 021's generator (exit 2) | Source: previous revision REQ-04 and §6 (name fixed at implementation); `scripts/run-log-timing.sh:21-22` launcher pattern; best practice | Reversible: yes
+- A-14 | Baseline binding to the installed version | Resolved: manifest from an isolated deployment of the same revision; its `source_revision` must equal the record's; otherwise the comparison is unknown | Source: previous revision REQ-05 and §6; 011 REQ-58 and DM-6 (`source_revision`); 011 REQ-47 (isolated deployments) | Reversible: yes (procedure made concrete by A-43)
 - A-15 | Preventing an inflated baseline | Resolved: `backing_lines` and the `baseline-edge-unbacked` condition | Source: previous revision §6 ("compare the same context boundaries"); best practice | Reversible: yes
-- A-16 | Where evidence of measurement lives | Resolved: dated files under `docs/analysis/`, indexed in `docs/README.md` | Source: `.ai/principles/coding.md:71-92` | Reversible: yes
-- A-17 | Canonical home of the loads contract | Resolved: new `rules/contract-loads.md` with `load: always` | Source: P6; `.ai/principles/domain.md:65` invariant 11 (one definition) | Reversible: yes
+- A-16 | Where evidence of measurement lives | Resolved: dated files under `docs/analysis/`, indexed in `docs/README.md` | Source: `.ai/principles/coding.md:90-111` | Reversible: yes
+- A-17 | Canonical home of the loads contract | Resolved: new `rules/contract-loads.md` with `load: always` | Source: P6; `.ai/principles/domain.md:95` invariant 11 (one definition) | Reversible: yes
 - A-18 | Canonical home of report forms | Resolved: new `rules/contract-reports.md`, `load: on-demand`, loaded by the four boundary workflows | Source: P6; previous revision REQ-06/07 | Reversible: yes
-- A-19 | Which workflow reports "completion" | Resolved: `atomic-validation-close` | Source: previous revision §7 (last verified revision, branch/PR state, next allowed action); `workflows/pav-close.md:70` | Reversible: yes
-- A-20 | "Identity of changes" for workers that may not run git | Resolved: per-path SHA-256 plus revision only when the role may read git | Source: `workflows/spec-run.md:245` | Reversible: yes
+- A-19 | Which workflow reports "completion" | Resolved: `atomic-validation-close` | Source: previous revision §7 (last verified revision, branch/PR state, next allowed action); `workflows/atomic-validation-close.md:72` | Reversible: yes
+- A-20 | "Identity of changes" for workers that may not run git | Resolved: per-path SHA-256 plus revision only when the role may read git | Source: `workflows/spec-run.md:335-336` | Reversible: yes
 - A-21 | Report length | Resolved: no length or item-count limit | Source: previous revision §7 ("the number of important findings is not limited") | Reversible: yes
 - A-22 | Evidence reference format | Resolved: DM-7 with `file` or heading-path scope and a `text@1` format registry | Source: previous revision §7 (path, hash, format version, scope); best practice | Reversible: yes
 - A-23 | Runtime fallback and stop | Resolved: fallback-full for a missing or unreadable declaration; **stop** for an unavailable mandatory target | Source: previous revision §9; P5 | Reversible: yes
-- A-24 | Parent/child context reuse | Resolved: reuse only unchanged sources still in context; standalone and fresh workers load fully | Source: ADR-0014 Decision 1 | Reversible: no (accepted decision)
-- A-25 | Reference file schema | Resolved: front matter exactly `description:` | Source: 011 REQ-26 (separate schema and `ref-` namespace); current skills carry only `description:` (`workflows/pav-close.md:1-3`) | Reversible: yes
-- A-26 | Test placement and validator inventory | Resolved: standalone suite `scripts/check-context-tiering.py`, not registered in the validator; a deployment gate in `scripts/sync.sh` running only the meter's `check` | Source: ADR-0019 Decision 3 (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:69-80`); `tests/fixtures/validator-runtime/oracle.py:244-250`; spec 021 `### Acceptance suite` and REQ-22 (same pattern) | Reversible: yes
+- A-24 | Parent/child context reuse | Resolved: reuse only unchanged sources still in context; standalone and fresh workers load fully | Source: ADR-0014 Decision 1 (`.ai/adr/0014-task-unknown-workflow-contract-clarity.md:32`); `rules/bootstrap-atomic-execution.md:10-14` | Reversible: no (accepted decision)
+- A-25 | Reference file schema | Resolved: front matter exactly `description:` | Source: 011 REQ-26 (separate schema and `ref-` namespace); a reference file has neither a load mode (rules, `rules/contract-tdd.md:1-4`) nor a phase and step (workflows, `workflows/atomic-validation-close.md:1-5`) | Reversible: yes
+- A-26 | Test placement and validator inventory | Resolved: standalone suite `scripts/check-context-tiering.py`, not registered in the validator; a deployment gate in `scripts/sync.sh` running only the meter's `check` | Source: ADR-0019 Decision 3 (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`); `tests/fixtures/validator-runtime/oracle.py:244-250`; spec 021 `### Acceptance suite` and REQ-22 (same pattern) | Reversible: yes
 - A-27 | Git reads must not write | Resolved: `GIT_OPTIONAL_LOCKS=0` | Source: 015 REQ-03 (read-only helper with `GIT_OPTIONAL_LOCKS=0`); best practice | Reversible: yes
-- A-28 | Implementation prerequisites | Resolved: 09 and 10 delivered before start | Source: `.ai/specs/README.md` order row 7; previous revision §11 | Reversible: no
+- A-28 | Implementation prerequisites | Resolved: specs 011 and 012 delivered before start | Source: `.ai/specs/README.md` order row 7; previous revision §11 | Reversible: no — superseded by A-41 (2026-12-02)
 - A-29 | Recording the design | Resolved: one ADR during implementation for the declaration schema, reference tier and report forms | Source: `.ai/specs/README.md` "Record changes to accepted behavioral contracts in an ADR"; `.ai/principles/coding.md` "Changing a contract" step 6 | Reversible: yes
-
-- A-30 | Default root of the meter | Resolved: the launcher's parent directory, `ORCHESTRAIL_HOME` ignored, callers pass `--root` | Source: `.ai/memory/architecture.md` "External Dependencies" (`ORCHESTRAIL_HOME` selects shared checkouts, so it can point elsewhere); best practice | Reversible: yes
-- A-31 | How `load: always` rules reach a session | Resolved: `harness/<h>/always-on.md` names each in a textual load command (REQ-31) | Source: `.ai/context/environment.md:19`; P11; ADR-0003 Decision 2 (essentials in the global file) | Reversible: yes
-- A-32 | Fallback-full content after hand-written lists are removed | Resolved: always rules, phase bootstrap rule when one exists, and every source named in the body | Source: previous revision §9 ("full previous loading"); `.ai/principles/coding.md` "Cross-references" (steps cite sections) | Reversible: yes
-- A-33 | Scope of the delta rule | Resolved: deltas inside the four reports and their consumption by `/spec-run` 4.6; other worker deltas follow 015 REQ-36/DM-4, with this rejection rule applied first on the helper route and by the Orchestrator on the manual route (amended 2026-11-14) | Source: `rules/orchestration.md` "Shared-file discipline"; 015 DM-3, DM-4, REQ-08, REQ-36, REQ-50 | Reversible: yes
-- A-34 | Evidence path base | Resolved: two named bases, `work` (`WORK_DIR`) and `task` (parent task directory) | Source: `workflows/spec-run.md:238-239`; `rules/phase-atomic-execution.md:16-22` | Reversible: yes
+- A-30 | Default root of the meter | Resolved: the launcher's parent directory, `ORCHESTRAIL_HOME` ignored, callers pass `--root` | Source: `.ai/memory/architecture.md` "External Dependencies" (`ORCHESTRAIL_HOME` selects shared checkouts, so it can point elsewhere; `scripts/sync.sh:6` defaults to it); best practice | Reversible: yes
+- A-31 | How `load: always` rules reach a session | Resolved: `harness/<h>/always-on.md` names each in a textual load command (REQ-31) | Source: `.ai/context/environment.md:17-20`; P11; ADR-0003 Decision 2 (essentials in the global file) | Reversible: yes
+- A-32 | Fallback-full content after hand-written lists are removed | Resolved: always rules, phase bootstrap rule when one exists, and every source named in the body | Source: previous revision §9 ("full previous loading"); `.ai/principles/coding.md` "Cross-references" (steps cite sections) | Reversible: yes — superseded by A-54 (2026-12-02)
+- A-33 | Scope of the delta rule | Resolved: deltas inside the four reports and their consumption by `/spec-run` 4.6; other worker deltas follow 015 REQ-36/DM-4, with this rejection rule applied first on the helper route and by the Orchestrator on the manual route (amended 2026-11-14) | Source: `rules/contract-orchestration.md → ## Shared-file discipline`; 015 DM-3, DM-4, REQ-08, REQ-36, REQ-50 | Reversible: yes
+- A-34 | Evidence path base | Resolved: two named bases, `work` (`WORK_DIR`) and `task` (parent task directory) | Source: `workflows/spec-run.md:329-330`; `rules/bootstrap-atomic-execution.md:16-19` | Reversible: yes
 - A-35 | Baseline revision content | Resolved: declarations, citation line, `contract-loads`, the always-on lines naming every `load: always` rule, and REQ-22 only; `contract-loads` counted | Source: previous revision §8 step 4 ("add the load schema … then split texts"); best practice | Reversible: no once committed (REQ-28)
-- A-36 | Handling of 010's 11-owned proposals and findings | Resolved: implement or decline each proposal and each finding of any type with owner 11, recorded in the measurement summary | Source: 010 REQ-02; owner decision on AUD-08-065 (2026-11-18) | Reversible: yes
+- A-36 | Handling of 010's audit proposals and findings with owner `11` | Resolved: implement or decline each proposal and each finding of any type with owner `11`, recorded in the measurement summary | Source: 010 REQ-02; owner decision on AUD-08-065 (2026-11-18) | Reversible: yes — superseded by A-47 (2026-12-02)
 - A-37 | Changed validator expressions under the frozen inventory | Resolved (amended 2026-11-14): reuse 011's schema-2 amendment (011 DM-9, REQ-51); 013 supplies `path_changes` entries and `resources` changes for its own re-pointing and defines no schema; the earlier fallback definition is withdrawn | Source: 011 DM-9, REQ-51, REQ-52, A-02; 011 Notes "Peer requests" ("011 owns it") | Reversible: yes
 - A-38 | Rules created after this spec and after the baseline | Resolved: 011's naming and placement rule; full `check`; counted only in after records; over-limit edits stop, with `/spec-sync` to the owning spec for word-fixed rules | Source: 011 Notes "Files and sections created after this spec"; 016 REQ-47, REQ-48; 015 REQ-49; REQ-28 | Reversible: yes
-- A-39 | Delivery order of 011's changes and 013's re-pointing | Resolved: 011's guard (A-28) stays; 013 adds its entries to 011's amendment after 011 has delivered it | Source: `.ai/specs/README.md` dependency order; 011 DM-9 ("reused by spec 013") | Reversible: yes
+- A-39 | Delivery order of 011's changes and 013's re-pointing | Resolved: 011's guard (A-28, now A-41) stays; 013 adds its entries to 011's amendment after 011 has delivered it (satisfied: schema 2 is in the tree, Context fact 6) | Source: `.ai/specs/README.md` dependency order; 011 DM-9 ("reused by spec 013") | Reversible: yes
+- A-40 | Which names to use for rules and workflows (2026-12-02) | Resolved: the names spec 011 delivered, as present at `09b8e5e`; former names in older records are read through `docs/name-map.json` | Source: 011 DM-10, DM-11; `rules/` and `workflows/` at `09b8e5e`; `.ai/memory/state.md:35-36` | Reversible: yes
+- A-41 | Implementation prerequisites (2026-12-02) | Resolved: spec 011 is delivered and spec 012's offline suite `tests/golden-runs.py` exists at `09b8e5e`; the implementing task's Guard still verifies both, because Discovery may start from another base | Source: `.ai/specs/README.md` order rows "Done (2)" and 7; `.ai/memory/state.md:35-36`; `tests/golden-runs.py` | Reversible: no
+- A-42 | Where to place the deployment gate after spec 011 | Resolved: after 011's runtime guard, the validator and the acceptance suites sync runs, before the staging recheck, hook installation, the legacy reporter and the deploy engine | Source: `scripts/sync.sh:48-91`; 011 REQ-56; REQ-08's original intent ("before every copy step") | Reversible: yes
+- A-43 | How before and after records bind to a deployment | Resolved: measure a clean checkout of the revision (for example `git worktree add --detach <dir> <revision>`), deploy that checkout with `HOME=<tmp> XDG_CONFIG_HOME=<tmp>/config XDG_STATE_HOME=<tmp>/state bash scripts/sync.sh --from <dir>`, and pass `<tmp>/config/orchestrail/deploy/<harness>.json` as `--deployed-manifest`; not `--stage`, whose configuration directory is removed on exit (`scripts/sync.sh:75-77`), and not an archive export, whose manifest revision is null (`scripts/deploy-skills.py:749-769`) | Source: A-14; 011 DM-6, REQ-47, REQ-58; `tests/hook-install.sh:135-139` (isolated sync) | Reversible: yes
+- A-44 | May this spec change a rule's `load:` value | Resolved: yes, from `always` to `on-demand`, as a remedy for the 6,000-word budget, with every section of that rule mapped (REQ-33) and each obligation reachable for its consumers (DM-6); the reverse change is also allowed when it is the cheaper way to keep an obligation reachable | Source: 011 DM-10 ("Load modes follow the current trigger": a mechanical carry-over, not a design decision); ADR-0009 D6; P6; Context fact 2 (17,416 words of `load: always` rules against a 6,000-word budget) | Reversible: yes
+- A-45 | Where the `loads` block is parsed by 011's checker | Resolved: this delivery implements 011 DM-2's block extent in `scripts/lint-instructions.py` (absent today, `:719-745`) and validates the block with the DM-1 grammar, sharing the meter's parser rather than restating it; spec 021 later reuses the extent for its own keys (021 REQ-51) | Source: 011 DM-2; `.ai/principles/coding.md:42-47`; 021 REQ-51; invariant 11 | Reversible: yes
+- A-46 | Existing always-on load lines that name on-demand rules | Resolved: the finalization line (`harness/claude/always-on.md:130`, `harness/codex/always-on.md:61`) is reworded at delivery so the obligation is carried by the `finalization` workflow's `loads:` (with an obligation-map row), unless its targets are `load: always` then | Source: REQ-29; P6; DM-6 (always-on files hold obligations) | Reversible: yes
+- A-47 | Intake of the audit findings with owner `11` (2026-12-02) | Resolved: the 19 findings listed in Scope item 9; dispositions implemented, declined with reason, or already resolved with a `path:line` of the delivered tree; the audit's former file names are read through `docs/name-map.json`; the audit has no separate proposal table, so "proposals" are these findings | Source: `docs/audits/2026-11-17-rules-workflows-audit.md → ### Findings` (Owner column); AUD-08-065; D-01 | Reversible: yes
+- A-48 | Capability declarations and the budget | Resolved: `harness/<h>/capabilities.md` is counted in the always-on set but not edited by this spec | Source: 011 DM-4, REQ-62 (capability records); 011 A-03; ADR-0017 (residual risks stay in `capabilities.md`) | Reversible: yes
+- A-49 | Git environment of the meter's reads | Resolved: remove `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE` and `GIT_NAMESPACE` for both git reads, as the deploy engine does, so a record's revision and its manifest's revision come from the same query | Source: `scripts/deploy-skills.py:749-769`; best practice | Reversible: yes
+- A-50 | Spec numbers in this document | Resolved: three-digit numbers; the audit's "owner 11" and identifiers such as AUD-08-065 are quoted as recorded; change-log entries before 2026-12-02 keep the numbers in force when written | Source: `.ai/specs/README.md → ## Renumbering — 2026-11-25`; ADR-0026 | Reversible: yes
+- A-51 | How a prose load conditional on a non-registry condition is declared | Resolved: conditional if and only if the condition is expressible over the registry of the baseline revision, otherwise mandatory (DM-1 "Classifying a prose load"); within this delivery the registry gains no feature or value after the baseline for the two measured workflows' graphs (AC-23 checks feature–value pairs) | Source: REQ-28 (no inflated or deflated baseline); A-15; best practice (the conservative choice loads more, never less) | Reversible: yes
+
+- A-52 | What a section-selected entry costs | Resolved: the whole file; `sections` names the part the workflow must apply and drives obligation coverage, not word counts | Source: `scripts/deploy-skills.py:520-544` (one `SKILL.md` per source file); `.ai/context/environment.md:17-20` (rules are skills); REQ-04 amended 2026-12-02 | Reversible: yes
+- A-53 | Which engine measures the records | Resolved: the delivered engine produces every committed record, with `--root` on each clean checkout; records carry `engine_sha256` and `compare` reports `engine-mismatch` otherwise | Source: A-43; DM-5 comparability; best practice | Reversible: yes
+- A-54 | Content of fallback-full | Resolved: every top-level rule and every principle (supersedes A-32), so the fallback is never narrower than the declaration it replaces | Source: G4 (`.ai/specs/README.md → ## Shared acceptance gates`); previous revision §9 ("full previous loading"); P5 | Reversible: yes
+- A-55 | Where the shared report lines sit | Resolved: under `## Consuming reports`, loaded mandatorily by each boundary workflow and by `spec-run` | Source: P6; DM-8 | Reversible: yes
 
 ## Decisions
 
-- D-01 (owner, 2026-11-18) — Scope item 9 takes in every finding with owner 11 that the 08
-  audit records, not only its proposals. The audit (AUD-08-065) found nine findings with owner
+- D-01 (owner, 2026-11-18) — Scope item 9 takes in every finding with owner `11` (this
+  specification's number at the time) that the spec 010 audit records, not only its proposals. The audit (AUD-08-065) found nine findings with owner
   11 and another type (reference-defect, duplicate, naming and others: AUD-08-010, AUD-08-018,
   AUD-08-025, AUD-08-026, AUD-08-037, AUD-08-038, AUD-08-058, AUD-08-060, AUD-08-061) that
   the earlier wording gave no intake. Requirement ids and acceptance criteria are unchanged.
 
-Earlier refinements: no owner decision overrides a principle, ADR or shipped invariant.
-Owner-standing authorizations used: in-place replacement of this file.
+Earlier refinements and the refinement of 2026-12-02: no owner decision overrides a
+principle, ADR or shipped invariant. Owner-standing authorizations used: in-place
+replacement of this file.
 
 ## Clarifications
 
-N/A — no questions were put to the owner in this autonomous refinement on 2026-11-13;
-every resolution is recorded under `## Assumptions`.
+N/A — no questions were put to the owner in the autonomous refinements of 2026-11-13 and
+2026-12-02; every resolution is recorded under `## Assumptions`, and the one intent question
+left open is Q-08.
 
 ## Open Questions
 
@@ -1398,49 +1653,83 @@ every resolution is recorded under `## Assumptions`.
   with DM-20 rows; (c) keep the text in place (default until
   011 decides). Resolution: 011 adopted option (a) as REQ-68; only text of two rows moving into
   one file still stops.
+- **Q-08 — open, non-blocker (2026-12-02).** Must any of the seven current `load: always`
+  rules (Context fact 2) stay always-on as a whole, for example `contract-git-flow` because
+  on `codex` its rails are textual only? Impact: it fixes how much of the 6,000-word budget
+  (at most 3,121 words on `claude` after the always-on body and the capability declaration)
+  is left for the others and so shapes every split. Default until answered: A-44 — the
+  implementer chooses by obligation-map reachability, every changed `load:` value is listed
+  in the measurement summary, and the owner reviews it before deployment (Actors: Owner
+  authorizes deployment).
 
 ## Notes
 
 ### Prerequisites and Guard for the implementing task
 
-Before any change: confirm spec 011 delivered (`load:` metadata on every rule, target names,
-deploy manifest with `source_revision`, isolated deployment fixtures, the schema-2 inventory amendment of 011 DM-9, and the checker `scripts/lint-instructions.py`) and spec 012's
-offline regression suite exists.
-If any is missing, stop and report; do not invoke future names as existing.
+Before any change: confirm spec 011 delivered (`load:` metadata on every rule, the delivered
+names, deploy manifest with `source_revision`, isolated deployment fixtures, the schema-2
+inventory amendment of 011 DM-9, and the checker `scripts/lint-instructions.py`) and spec
+012's offline regression suite `tests/golden-runs.py` exists. All hold at `09b8e5e` (A-41).
+If any is missing on the implementation base, stop and report; do not invoke future names
+as existing.
 
 ### Implementation order (hint; Discovery decides the decomposition)
 
 1. RED: `scripts/check-context-tiering.py` cases for AC-01, AC-02, AC-04, AC-06, AC-09–AC-19,
    AC-22, AC-24, AC-25; observe them fail.
 2. Engine, launcher, `rules/contract-loads.md`, the always-on lines naming every
-   `load: always` rule (REQ-31), REQ-22 registration of `loads` in 011's checker.
+   `load: always` rule (REQ-31), REQ-22 registration of `loads` in 011's checker with the
+   block extent of 011 DM-2 (A-45).
 3. Declarations and citation lines for every workflow describing current loading exactly
    (textual-load check passes; no other text change); commit: this is the baseline
-   revision. Isolated deployment of it; capture and commit the before records.
+   revision. `check` still fails there on sizes, so the sync gate is not yet added.
+   Isolated deployment of a clean checkout of it (A-43); capture provisional before
+   records. Before step 7, regenerate them with the final engine on the same checkout
+   (A-53; the isolated-deployment manifest may be reused) and commit them.
 4. `rules/contract-reports.md`, the four report sections and the `/spec-run` 4.6 citation.
 5. Split rules: obligations into ≤ 700-word top-level rules, rationale/examples/history
-   into `rules/reference/`; re-point affected validator checks (REQ-25); update
-   declarations; write the obligation map; handle 010's 11-owned proposals and findings.
+   into `rules/reference/`; change `load:` values where needed (A-44, REQ-33); reword the
+   always-on finalization line (A-46); re-point affected validator checks (REQ-25); update
+   declarations; write the obligation map; dispose of the 19 audit findings (A-47).
 6. Reference deployment through 011's mechanism and the sync gate (AC-05, AC-07).
 7. After records, `compare`, `obligations`, measurement summary, knowledge-base updates, ADR.
+
+### Split boundary (hint)
+
+The scope is large: eight rules over 700 words, the meter, the checker, deployment, the
+reports and 19 audit findings. If Discovery yields more than eight subtasks, split into two
+phases as spec 011 did: phase 1 — meter, launcher, acceptance suite, checker registration,
+`contract-loads`, declarations and the baseline revision with provisional before records,
+regenerated with the final engine in phase 2 (AC-01,
+AC-02, AC-09–AC-19, AC-21, AC-22, AC-24, AC-28); phase 2 — `contract-reports`, rule splits and
+`load:` changes, reference deployment, the sync gate, validator re-pointing, the obligation
+map and after records (AC-03–AC-08, AC-20, AC-23, AC-25–AC-27). The baseline revision of
+phase 1 stays the only baseline (REQ-28).
 
 ### Rollback
 
 Revert the change set with ordinary commits (no history rewriting). The next deployment
 removes owned, unmodified `ref-*` skills through 011's manifest. A workflow whose
 declaration is removed or broken is still executable through fallback-full loading, which
-loads every source its body names. Task history, state files and evidence records are
+loads every top-level rule and principle (A-54). Task history, state files and evidence records are
 untouched by a rollback.
 
 ### Follow-ups for other specs and shared files (not edited here)
 
-- 13: none outstanding — Q-07 was settled by 011 REQ-68.
-- 10: align with Notes → "Ownership statements for spec 021".
-- 11: when its installer replaces 011's engine, it records `ref-*` objects (REQ-02); DM-4
+- 011 (delivered): none outstanding — Q-07 was settled by 011 REQ-68; this delivery adds its
+  `path_changes` and `resources` entries to 011's amendment and implements 011 DM-2's block
+  extent in the checker (A-45).
+- 014: project-context bootstrap stays its domain; packets may cite DM-4 records. 014 cites
+  this spec's Context & Problem item 2, REQ-01, Terminology → Word and Contracts → Section
+  resolution, all of which keep their ids and headings.
+- 015: none; it registers no evidence format and owns the inner `delta` syntax (015 DM-4);
+  its helper reads `rules/contract-reports.md` (DM-8).
+- 016: none; Q-06 answers its question on `OUTPUT` lines (016 `## Context & Problem` item 8
+  cites Q-06, DM-7 and REQ-07).
+- 021: align with Notes → "Ownership statements for spec 021"; 021 REQ-51 reuses the
+  checker block extent this spec implements.
+- 022: when its installer replaces 011's engine, it records `ref-*` objects (REQ-02); DM-4
   reads its `source.commit`.
-- 15: none; it registers no evidence format and owns the inner `delta` syntax (015 DM-4).
-- 17: none; Q-06 answers its Q-03.
-- 14: project-context bootstrap stays its domain; packets may cite DM-4 records.
 
 ### Ownership statements for spec 021
 
@@ -1472,8 +1761,16 @@ untouched by a rollback.
 - Requiring a real user-home deployment for the baseline (rejected: 011 REQ-47 forbids real
   deployments in checks).
 - A fixed report length cap (rejected under A-21).
+- Binding records to a `scripts/sync.sh --stage` deployment (rejected under A-43: staging
+  removes its configuration directory, so no deploy manifest remains).
+- Keeping every rule's `load:` value fixed (rejected under A-44: the `load: always` rules
+  alone have 17,416 words against a 6,000-word budget).
+- Restating the DM-1 grammar inside 011's checker (rejected under A-45: one definition,
+  invariant 11).
 
 ### Change Log
+
+Entries before 2026-12-02 keep the spec numbers in force when they were written (A-50).
 
 #### 2026-11-06 — implementation/state reconciliation
 
@@ -1517,28 +1814,58 @@ untouched by a rollback.
   measurement summary and the implementation-order hint now take in every finding with
   owner 11 as well as the proposals (D-01). No requirement or criterion id changed.
 
+#### 2026-12-02 — autonomous refinement after spec 011's delivery
+
+- Context & Problem rewritten from facts verified at `09b8e5e`: delivered rule front
+  matter and checker, current sizes (always-on set 20,295 and 18,155 words), deploy engine
+  source table, sync order and `--stage`, schema-2 amendment, existing always-on load line.
+- REQ-08 placement, REQ-22 (checker block extent) and AC-02, AC-05(b–c), AC-07, AC-21
+  adjusted; REQ-33 and AC-26 added for `load:` changes; DM-1 `loads:` line value, DM-2
+  vocabulary location, DM-4 git environment and DM-6 disposition clarified.
+- Scope item 9 lists the 19 audit findings with owner `11`; A-40–A-50 added (A-02, A-28 and
+  A-36 superseded); Q-08 added as a non-blocker; risks, edge cases, follow-ups and
+  rejected alternatives updated; citations in assumptions refreshed; spec numbers
+  normalized to three digits.
+- After the first independent review round: REQ-04 counts whole files (A-52); REQ-07 keeps
+  deltas inline; the fallback loads every rule and principle (A-54, a runtime contract line
+  changed and a `Sections:` line added); literal `principles/` paths are not resolved; prose
+  loads are classified by DM-1's rule (A-51); records carry `engine_sha256` (A-53,
+  `schema-mismatch` withdrawn, `engine-mismatch` added); shared report lines sit under
+  `## Consuming reports` (A-55); the evidence verifier is called through `$ORCHESTRAIL_HOME`;
+  DM-6 gains `narrowing` and REQ-34; REQ-35 resolves `ref-` references in 011's checker;
+  AC-04, AC-05(f), AC-06(h), AC-07, AC-09, AC-10, AC-14, AC-16, AC-19, AC-22, AC-23 amended
+  and AC-27, AC-28 added; split boundary hint added.
+- After rounds 2–4: per-region merging in DM-1; guarded DM-5 conditions so each defect
+  yields one reason; REQ-34 covers sessions without a workflow; registry features and values
+  fixed at the baseline for the measured graphs (AC-23); reference files follow 011's
+  stale-name scan; record regeneration with the final engine; AC-26 rows made explicit.
+
+
 ## Readiness Checklist
 
-Result of 2026-11-13, updated 2026-11-14:
+Result of 2026-12-02 (replaces the result of 2026-11-13, updated 2026-11-14, which described
+the tree before spec 011 was delivered):
 
 | # | Check | Result |
 |---|---|---|
 | 1 | Goal is one domain-language paragraph describing the outcome | PASS — `## Goal` is one paragraph |
-| 2 | Out of Scope names concrete exclusions | PASS — owners 05, 10, 19, 09, 12, 13, 14 and excluded workflows named |
-| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-32, split where bundled |
-| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — `## Traceability` |
-| 5 | Every AC is binary, observable and can guide a test first | PASS — fixture cases run in `scripts/check-context-tiering.py` from the minimal valid root; delivered-tree cases named |
-| 6 | Non-functional targets measurable, standard-referenced or N/A | PASS — runtime N/A justified; others verified by AC-17 |
-| 7 | Data model and contracts specified | PASS — DM-1–DM-9, command line, exit codes, algorithms |
+| 2 | Out of Scope names concrete exclusions | PASS — owners 006, 011, 012, 014, 015, 016, 021, the capability declarations and the excluded workflows named |
+| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-35; REQ-04, REQ-07, REQ-08 and REQ-22 amended in place, REQ-33–REQ-35 appended |
+| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — `## Traceability`, REQ-01–REQ-35 against AC-01–AC-28 |
+| 5 | Every AC is binary, observable and can guide a test first | PASS — fixture cases in `scripts/check-context-tiering.py` and 011's checker suite; delivered-tree cases named |
+| 6 | Non-functional targets measurable, standard-referenced or N/A | PASS — runtime N/A justified; the others verified by AC-17 |
+| 7 | Data model and contracts specified | PASS — DM-1–DM-9, command line, exit codes, graph and section resolution, runtime contract lines |
 | 8 | Error, empty, boundary and concurrency cases covered | PASS — `## Edge Cases & Failure Modes` |
-| 9 | Every Step 3 ambiguity recorded as resolved or open | PASS — A-01–A-39, Q-01–Q-07 |
-| 10 | No blocker question remains | PASS — Q-01–Q-07 resolved (Q-07 by 011 REQ-68) |
-| 11 | Every existing-code claim has a verified path:line citation | PASS — verified by the critic in every round |
-| 12 | Terminology matches project domain definitions | PASS — `## Terminology`; new terms added to `domain.md` by REQ-21 |
-| 13 | Scope is feature-sized (1–8 subtasks) | PASS — seven implementation steps in `## Notes` |
-| 14 | Devil's Advocate review passed | PASS — Review: 5 rounds, score 100/100, critic: sub-agent, open: none |
+| 9 | Every Step 3 ambiguity recorded as resolved or open | PASS — A-01–A-55 (A-02, A-28, A-32, A-36 superseded), Q-01–Q-08 |
+| 10 | No blocker question remains | PASS — Q-01–Q-07 resolved; Q-08 is a non-blocker with a default (A-44) |
+| 11 | Every existing-code claim has a verified path:line citation | PASS — re-verified against `09b8e5e` by the author and the critic |
+| 12 | Terminology matches project domain definitions | PASS — `## Terminology`; new terms added to `.ai/principles/domain.md` by REQ-21 |
+| 13 | Scope is feature-sized (1–8 subtasks) | PASS — seven implementation steps in `## Notes`; Notes → Split boundary gives a two-phase boundary should Discovery yield more than eight subtasks |
+| 14 | Devil's Advocate review passed | PASS — Review: 4 rounds, score 99/100, critic: sub-agent, open: F-34 (minor, fixed after the last round) |
 
-Reconciliation pass 2026-11-14: targeted edits checked by one independent pass on the changed passages; verdict unchanged.
+Round scores: 75, 90, 94, 99.
 
-Verdict: **READY FOR DEVELOPMENT**, subject to the implementation prerequisites in
-`## Notes` (specs 011 and 012 delivered). Automated readiness is not owner sign-off.
+Verdict: **READY FOR DEVELOPMENT**, subject to the implementation Guard in `## Notes`
+(specs 011 and 012 delivered, A-41). Automated readiness is not owner sign-off; Q-08 remains
+for the owner's review.
+
