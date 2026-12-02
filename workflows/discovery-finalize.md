@@ -5,6 +5,13 @@ step: 4
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-model-selection.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-project-state.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
     - path: rules/contract-state-files.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
@@ -43,7 +50,7 @@ where later steps refer to Solution Design. Full flow runs all steps.
    - `plan.md → ## Subtasks` has ID, Name, Key Steps (summary), Depends On, Status,
      plus Type/Slice/Repo where applicable. Preserve optional provider model columns
      `Model (Claude)` / `Model (Codex)` and legacy `Model` under
-     `contract-state-files → ### Model columns and resolution`, including composite
+     `contract-model-selection → ### Model columns and resolution`, including composite
      blanks and intentional active-provider defaults; missing columns are valid.
      IDs are unique, dependencies resolve without cycles, and execution order respects them.
    - Descriptions and `## Subtask Progress` match every plan row, including composites

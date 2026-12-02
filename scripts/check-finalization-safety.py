@@ -318,12 +318,12 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
         self.assertEqual(original, self.journal_path.read_bytes())
 
     def test_canonical_policy_gives_only_the_scoped_exception_precedence(self) -> None:
-        policy = (SOURCE / 'rules/contract-git-flow.md').read_text()
+        policy = (SOURCE / 'rules/contract-git-finalization.md').read_text()
         section = policy.split('## Finalization Git ownership\n', 1)[1].split('\n## ', 1)[0]
         for term in ('takes precedence', 'journal-bound', 'recovery pack', 'SHA-256',
                      'git branch -d', '--force-with-lease=', 'Restack verifier defaults'):
             self.assertIn(term, section)
-        self.assertIn('Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `text only`.', policy)
+        self.assertIn('Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `text only`.', (SOURCE / 'rules/contract-git-flow.md').read_text())
 
 
 class StagingChecks(unittest.TestCase):

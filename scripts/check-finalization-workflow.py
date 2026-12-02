@@ -1671,7 +1671,8 @@ class InstructionContracts(unittest.TestCase):
             self.assertNotIn(forbidden, workflow)
 
     def test_finalization_is_registered_in_canonical_contracts_and_bootstrap(self) -> None:
-        expected = {'rules/contract-phases.md': ('rule-bootstrap-finalization', '- finalization: not-started', 'pending', 'preserved'),
+        expected = {'rules/contract-phases.md': ('rule-bootstrap-finalization', '- finalization: not-started'),
+                    'rules/contract-finalization-state.md': ('pending', 'preserved'),
                     'rules/contract-state-files.md': ('Finalization', 'current-location', 'original snapshots'),
                     'rules/contract-orchestration.md': ('/finalization',),
                     'rules/contract-run-log.md': ('/finalization',),

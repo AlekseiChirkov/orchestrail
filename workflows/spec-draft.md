@@ -4,7 +4,10 @@ phase: entry
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-phases.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -53,7 +56,7 @@ Guard confirmations and `## Blocker escalation`.
 3. If the output exists, show the proposed edit scope and obtain confirmation before
    replacement unless that exact edit was already authorized. This applies in auto mode.
 4. If Discovery already started for an existing spec, preserve task-statement immutability
-   under `contract-state-files → ## File Responsibility`. Report proposed changes for
+   under `contract-task-description → ## File Responsibility`. Report proposed changes for
    `/spec-sync` unless the user explicitly authorized reconciliation. Do not create a
    second task statement to evade the rule.
 

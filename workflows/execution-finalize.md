@@ -5,6 +5,13 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-project-state.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-progress.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-execution.md
     - path: rules/contract-state-files.md
 ---
@@ -48,7 +55,7 @@ not a claim that nonexistent tests passed; retain the exemption and evidence.
    with its progress block; report unexplained missing work instead of assuming completion.
 
 2. Reconcile plan statuses with atomic progress and the report using
-   `contract-state-files → ## Status Translation Table`. Never write report-only labels such
+   `contract-state-progress → ## Status Translation Table`. Never write report-only labels such
    as `composite-reviewed` into the plan's `Status` column.
 
 2b. **Final composite status reconciliation.** For each composite, read its block and children:

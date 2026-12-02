@@ -5,6 +5,16 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-run-log-routing.md
+    - path: rules/contract-run-log-values.md
+    - path: rules/contract-run-log.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
+    - path: rules/procedure-run-log.md
     - path: rules/bootstrap-execution.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
@@ -27,7 +37,7 @@ To run a single step directly, call the child workflow:
 This pipeline writes a run log. Follow the **`contract-run-log`** rule in full — it defines the
 store, the field vocabulary, and the rule that logging never blocks a run.
 
-Apply `contract-run-log → ## Workflow coverage and routing` at each boundary. Keep internal
+Apply `contract-run-log-routing → ## Workflow coverage and routing` at each boundary. Keep internal
 step logging instructions and add `--note approximate` to every ordinary prompt step.
 
 At Step 0, preserve an inherited `RUN_ID`; otherwise open an owned run with `scripts/log-step.sh run-start` through the configured helper:

@@ -5,6 +5,16 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-finalization-state.md
+    - path: rules/contract-git-branches.md
+    - path: rules/contract-git-enforcement.md
+    - path: rules/contract-git-finalization.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-run-log-routing.md
+    - path: rules/contract-run-log-values.md
+    - path: rules/contract-run-log.md
+    - path: rules/contract-workflow-context.md
+    - path: rules/procedure-run-log.md
     - path: rules/bootstrap-finalization.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
@@ -61,7 +71,7 @@ Git changes. Unavailable evidence is a blocker, never a successful measurement. 
 
 ## Run Logging
 
-Apply `contract-run-log → ## Workflow coverage and routing`; ordinary prompt steps use
+Apply `contract-run-log-routing → ## Workflow coverage and routing`; ordinary prompt steps use
 `--note approximate`. After the Guard succeeds and only outside dry-run, preserve an
 inherited `RUN_ID`. Otherwise open an owned run through the configured logging helper:
 
@@ -105,7 +115,7 @@ or asks for approval; continue and mention the unavailable telemetry once. Read 
    immutable self-contained packs in isolated storage before deletion authorization.
    Show original refs/tips, pack digests, restoration commands, scope, protection/worktrees,
    exact planned argv and operation `operations` checkpoints. Never treat a receipt alone
-   as authorization; canonical policy is `contract-git-flow → ## Finalization Git ownership`.
+   as authorization; canonical policy is `contract-git-finalization → ## Finalization Git ownership`.
    Reuse the pre-review evidence file when available, preserving any `delivery_heads`
    entries, and add independent integration verification with actual commands and
    source bindings. Before any semantic knowledge edit, supply `knowledge_inventory`

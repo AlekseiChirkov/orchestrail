@@ -4,7 +4,12 @@ phase: utility
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 

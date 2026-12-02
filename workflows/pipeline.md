@@ -5,6 +5,15 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-flow-tiers.md
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-run-log-routing.md
+    - path: rules/contract-run-log-values.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
+    - path: rules/procedure-run-log.md
     - path: rules/contract-phases.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
@@ -25,7 +34,7 @@ mandatory in every mode. If all three phases are complete, report and **stop**.
 
 ## Run Logging
 
-Follow `contract-run-log → ## Workflow coverage and routing`. After Step 0 resolves the task,
+Follow `contract-run-log-routing → ## Workflow coverage and routing`. After Step 0 resolves the task,
 open one run with `scripts/log-step.sh run-start` through the configured helper:
 
 ```bash

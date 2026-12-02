@@ -4,7 +4,13 @@ phase: entry
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -21,7 +27,7 @@ missing authorization or turns a failed criterion into success.
 1. Read task `state.md`. If absent → **stop**: "No task state at `<path>`."
 2. Read `spec_path:` and the referenced spec. If absent → **stop**: "Legacy task has no
    spec to reconcile." If the path is missing → **stop**: name it.
-3. Respect `contract-state-files → ## File Responsibility`: task requirements remain
+3. Respect `contract-task-description → ## File Responsibility`: task requirements remain
    immutable during implementation. If validation is incomplete, perform a report-only
    pass unless the user explicitly authorized reconciliation at this point, or a calling
    `/validation-finalize` has verified all contract/review/fix prerequisites and is completing its

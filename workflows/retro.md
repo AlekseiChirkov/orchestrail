@@ -4,7 +4,16 @@ phase: utility
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-phases.md
+    - path: rules/contract-run-log-intervals.md
+    - path: rules/contract-run-log-routing.md
+    - path: rules/contract-run-log-values.md
+    - path: rules/contract-run-log-writes.md
+    - path: rules/contract-run-log.md
+    - path: rules/contract-workflow-context.md
+    - path: rules/procedure-run-log-lint.md
+    - path: rules/procedure-run-log.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 

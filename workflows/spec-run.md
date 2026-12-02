@@ -5,6 +5,28 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-project-files.md
+    - path: rules/contract-flow-tiers.md
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-git-branches.md
+    - path: rules/contract-git-commits.md
+    - path: rules/contract-git-enforcement.md
+    - path: rules/contract-git-publication.md
+    - path: rules/contract-git-repositories.md
+    - path: rules/contract-hook-evidence.md
+    - path: rules/contract-hook-ownership.md
+    - path: rules/contract-model-selection.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-run-log-intervals.md
+    - path: rules/contract-run-log-routing.md
+    - path: rules/contract-run-log-values.md
+    - path: rules/contract-run-log.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
+    - path: rules/procedure-run-log.md
     - path: rules/contract-reports.md
       sections: ["## Consuming reports"]
     - path: rules/contract-git-flow.md
@@ -62,7 +84,7 @@ python3 -I "$REPO_HELPER" mode --root "$ROOT" [--repo <directory>=<base-branch> 
   git work tree → **stop**: rerun without `--repo`.
 - `multi-repository` — `ROOT` is not a git repository and the repository set comes from
   `--repo` or, on resume, from task `state.md → ## Repositories`
-  (`contract-git-flow → ## Multi-repository runs`). Each leaf's `WORK_DIR` is its own repository;
+  (`contract-git-repositories → ## Multi-repository runs`). Each leaf's `WORK_DIR` is its own repository;
   shared files (`.ai/`, the spec, task state) stay in `ROOT` outside every repository and are
   never staged. Run every git command of a leaf inside its repository with a literal path
   (`git -C <ROOT>/<repository> …`). Never initialize a repository in `ROOT` or move files.
@@ -98,7 +120,7 @@ fi
 
 The Orchestrator owns prompt log calls and adapter dispatch/status/fallback calls.
 Native hooks deliver their own correlated writes; a sub-agent never calls
-`scripts/log-step.sh` and returns its report marker. Follow `contract-run-log → ## Workflow coverage and routing`
+`scripts/log-step.sh` and returns its report marker. Follow `contract-run-log-routing → ## Workflow coverage and routing`
 for every boundary, including uncertain resumes and unavailable status.
 
 Log each executed numbered step once, plus one synthetic aggregate per subtask
@@ -115,7 +137,7 @@ In multi-repository mode pass `--project "$ROOT"`.
 
 ## Step 0 — Preflight and resume
 
-1. Resolve the project `WORK_DIR` and run `contract-git-flow → ## Preflight (mandatory, before any branch is created)`. Report any failure
+1. Resolve the project `WORK_DIR` and run `contract-git-branches → ## Preflight (mandatory, before any branch is created)`. Report any failure
    and **stop**. Dry-run performs read-only checks and reads an existing plan if available;
    otherwise report "unknown until Discovery" and stop after closing telemetry.
    In multi-repository mode run `repo-set.py preflight` after item 2 instead, with
@@ -191,7 +213,7 @@ Verify the discovery `## Model Selection` checkpoint and current leaf digests. F
 `Model (Claude)` / `Model (Codex)` columns in `plan.md → ## Subtasks`, preserving
 legacy `Model` values through explicit migration. Read the active provider column,
 legacy fallback and session default under
-`contract-state-files → ### Model columns and resolution`.
+`contract-model-selection → ### Model columns and resolution`.
 
 Plan model intent applies only to leaf execution workers: Implementers, including
 recreated Implementers. The Arbiter runs before Step 2 with no leaf or plan row for
@@ -234,7 +256,7 @@ topological order over `Depends On`, honouring any ordering policy in `## Execut
 Composite rows are containers — they get no branch and no agent; their children appear in the
 order as ordinary leaves.
 
-Derive the branch stack per `contract-git-flow → ## Branch model — the stack`: subtask N branches from the tip of
+Derive the branch stack per `contract-git-branches → ## Branch model — the stack`: subtask N branches from the tip of
 subtask N-1, with subtask 1 branching from the repository default branch.
 
 Print the plan before executing:
@@ -251,7 +273,7 @@ PRs: draft on creation, promoted to ready after validation | not created (no --a
 Subtask identifiers appear in this plan and in `state.md`; whether those records are tracked
 follows repository policy. They never reach a branch name, a commit message, or pull request
 text — see
-`contract-git-flow → ### Pipeline identifiers stay out of the repository`.
+`contract-git-commits → ### Pipeline identifiers stay out of the repository`.
 
 **Multi-repository mode.** Run `repo-set.py route --plan <plan.md>`. It returns the shared
 order, one stack per repository (`stacks`), each leaf's `stack_parent` and `base_branch`,
@@ -290,7 +312,7 @@ work, not entries to leave behind in the originally printed stack. Update remain
 positions and PR totals; preserve already created branch points.
 
 **4.1 Branch.** Derive the branch name from the subtask's `## Goal` as `<type>/<feature-slug>`
-in domain language — never from its identifier (`contract-git-flow → ## Branch model — the stack`). For a new leaf, create it from
+in domain language — never from its identifier (`contract-git-branches → ## Branch model — the stack`). For a new leaf, create it from
 the previous reviewed leaf's tip (default branch for the first) and check it out.
 For a resumed leaf, check out its reconciled existing branch.
 Immediately record in the subtask's `## Subtask Progress` block: `branch:`, `base_branch:`,
@@ -306,7 +328,7 @@ Leaves of other repositories never move this repository's stack.
 
 **4.2 Implementer — one agent, two checkpoints.** Before the existing spawn, check native
 capability, current installation and native session identity as required by
-`contract-run-log → ## Workflow coverage and routing`. Only when the profile/payload is supported,
+`contract-run-log-routing → ## Workflow coverage and routing`. Only when the profile/payload is supported,
 installation is available, `RUN_ID` is usable and `CLAUDE_CODE_SESSION_ID` is present,
 provisionally dispatch the expected `atomic-execution-tests` boundary. Assign one stable logical
 `actor_id` to this worker, retain it for the checkpoint, and invoke the readable adapter
@@ -349,17 +371,17 @@ a. The agent runs `/atomic-execution-tests`, then **stops and reports**: the RED
    one unindented canonical `ORCHESTRAIL_REPORT_V1` line outside code fences to this
    final response. Use the exact retained tuple with `"outcome":"ok","tests":"red"`,
    compact key-sorted JSON and no step or timestamp fields. Marker construction and
-   native evidence follow `contract-run-log → ## Native hook adapter → ### Dispatch and native evidence`. A genuine unique
+   native evidence follow `contract-hook-evidence → ## Native hook adapter → ### Dispatch and native evidence`. A genuine unique
    native `Skill` invocation of `atomic-execution-tests` remains required; the expected-skill flag
    alone, a wrapper invocation, or reading the workflow file cannot establish coverage.
    The orchestrator resolves status or serialized fallback before the git checkpoint,
-   using `contract-run-log → ## Workflow coverage and routing`. Match the retained tuple and
+   using `contract-run-log-routing → ## Workflow coverage and routing`. Match the retained tuple and
    acceptance receipt; suppress only this named RED row after acceptance. If no envelope
    was ever issued, log `--step atomic-execution-tests --outcome ok --tests red --note approximate`.
    Do not fabricate native events, poll, or delay the git handoff for telemetry.
 b. The orchestrator commits exactly those paths as `test: <what the tests assert>`. Stage
    explicit paths — never `git add -A`. Verify staged paths follow the repository-owned
-   tracking policy in `contract-git-flow → ## Commits`. Append the sha to `commits:`.
+   tracking policy in `contract-git-commits → ## Commits`. Append the sha to `commits:`.
 c. The orchestrator sends the **same** agent one message to continue. It runs
    `/atomic-execution-implement` → `/atomic-execution-finalize` in the context it already holds, so the GREEN step still
    reads the RED set it is satisfying — the reason tests and implementation share one agent
@@ -375,7 +397,7 @@ no RED timing row. Surface the Implementer’s rendered `contract-reports → ##
 `Mode: n-a` and its justification location. Leave any provisional checkpoint uncovered:
 there is no RED checkpoint and no `test:` commit — the agent runs straight through and
 the subtask gets a single implementation commit, exactly as
-`contract-git-flow → ## Commits` specifies for that case.
+`contract-git-commits → ## Commits` specifies for that case.
 
 Follow `contract-git-flow → ## Commits` for explicit staging, repository tracking policy and
 messages. Verify the recorded digest/commits before skipping an interrupted checkpoint.
@@ -397,7 +419,7 @@ Do **not** give it the Implementer's reasoning or report. Instruct it to run `/a
 `/atomic-validation-propose --batch` → `/atomic-validation-close`.
 
 Keep the three-skill validation batch and its internal prompt steps approximate under
-`contract-run-log → ## Workflow coverage and routing`.
+`contract-run-log-routing → ## Workflow coverage and routing`.
 
 If the verdict is NEEDS WORK → the subtask does not close. Record the findings, leave the
 branch and commits intact, and **stop the run**: the stack is sequential and nothing above
@@ -410,7 +432,7 @@ In multi-repository mode that is the current branch of the composite's one repos
 
 **4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`). Push the
 branch, then open a **draft** PR with base = the previous subtask's branch (for T-01, base =
-the repository default branch). Build the body per `contract-git-flow → ## Pull requests`, including
+the repository default branch). Build the body per `contract-git-publication → ## Pull requests`, including
 the stack position and the dependency warning. Record the canonical URL returned by
 `gh pr view --json url` as `pr: https://github.com/OWNER/REPO/pull/N`. For a fix sharing
 a branch, reuse that branch's existing PR and record the same URL. Track draft/ready
@@ -420,7 +442,7 @@ In multi-repository mode push and open the PR from the leaf's repository. Its ba
 repository's base branch — never a branch of another repository. State the stack position
 within that repository and add one line per cross-repository dependency, naming the other
 repository, its branch and its PR URL (or "local branch"), per
-`contract-git-flow → ## Multi-repository runs`.
+`contract-git-repositories → ## Multi-repository runs`.
 
 A subtask that is `blocked` or whose validation `failed` gets no PR.
 

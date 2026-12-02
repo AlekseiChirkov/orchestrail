@@ -39,7 +39,7 @@ the resume point for every later step.
 
 ### P5 — Every stop is declared
 A workflow stops only at a named `**stop**` with a reported reason, at a `## Guard`, or at
-a condition listed in `contract-phases → ## Context Pack`. An autonomous
+a condition listed in `contract-phase-control → ## Phase control`. An autonomous
 mode licenses *unblocked* decisions, never *unrecorded* ones. There is no silent decision
 and no undeclared stop.
 *Rationale:* an operator must be able to predict where a run will wait.

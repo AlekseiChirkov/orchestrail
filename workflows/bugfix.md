@@ -4,7 +4,16 @@ phase: entry
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-flow-tiers.md
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-project-state.md
+    - path: rules/contract-run-log.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -144,7 +153,7 @@ Set `execution: complete` only after verification passes, then `validation: in-p
 4. Apply the ADR trigger in `/validation-finalize → ## Instructions`, step 3. If triggered, record
    the explicit decision in state and run `/adr-new <task-directory>`.
 5. Set `validation: complete`. Update the project-memory entry using
-   `contract-state-files → ## .ai/memory/state.md Entry Format` and append one progress entry
+   `contract-project-state → ## .ai/memory/state.md Entry Format` and append one progress entry
    with the defect, cause, fix and verification evidence. Move the task directory to
    `.ai/tasks/completed/` only after all required checks pass.
 

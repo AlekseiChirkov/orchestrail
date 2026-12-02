@@ -36,7 +36,7 @@ def reference_errors() -> list[str]:
 
 def bootstrap_errors() -> list[str]:
     errors = []
-    phase_contract = (ROOT / "rules/contract-phases.md").read_text()
+    phase_contract = (ROOT / "rules/contract-phase-control.md").read_text()
     if "except `/pipeline` and `/spec-run`" not in phase_contract:
         errors.append("contract-phases: phase-transition exceptions are not explicit")
     for path in (ROOT / "rules").glob("bootstrap-*.md"):

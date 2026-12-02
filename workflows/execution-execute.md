@@ -5,6 +5,12 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-model-selection.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-execution.md
     - path: rules/contract-state-files.md
 ---
@@ -49,7 +55,7 @@ standalone, perform the full bootstrap, set `execution: in-progress`, and resume
    - Require its description's `## Steps` and `## Acceptance Criteria`; if absent →
      **stop**: "Incomplete subtask description. Run `/discovery-decompose` + `/discovery-finalize`."
    - Before requesting a model or executing the atomic cycle, apply
-     `contract-state-files → ### Model columns and resolution`. Read the active optional
+     `contract-model-selection → ### Model columns and resolution`. Read the active optional
      `Model (Claude)` / `Model (Codex)` column, legacy `Model`, or session default by
      that precedence. Resolve the configured or already-verified source root through
      the canonical read-only guidance preflight; use the same source root for the helper

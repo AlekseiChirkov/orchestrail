@@ -5,6 +5,14 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-phase-control.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-atomic-validation.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
@@ -16,7 +24,7 @@ Called by: `/atomic-validation` as Step 2. Only runs if verdict is DONE.
 - **Interactive** (default, no flag): prompt user for "Do Now" items before applying.
 - **Batch** (`--batch`): record all proposals to `state.md` without prompting or applying. "Do Now" items are tagged for post-execution review by `/execution-finalize`.
 
-Canonical proposal semantics: `contract-phases → ## Context Pack`.
+Canonical proposal semantics: `contract-phase-control → ## Phase control`.
 `--batch` means record every proposal, prompt for nothing, apply nothing. `/execution-finalize`
 step 5 owns later application when selected; no caller may reinterpret the flag.
 

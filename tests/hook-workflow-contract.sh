@@ -150,7 +150,7 @@ class WorkflowLogging(unittest.TestCase):
                                   '--outcome', 'ok', '--note', 'approximate'])
 
     def policy(self, patterns: tuple[str, ...]) -> None:
-        text = (SOURCE / 'rules/contract-run-log.md').read_text()
+        text = (SOURCE / 'rules/contract-run-log-routing.md').read_text()
         for pattern in patterns:
             with self.subTest(contract=pattern):
                 self.assertTrue(re.search(pattern, text), 'missing canonical workflow routing integration: ' + pattern)
@@ -186,7 +186,7 @@ class WorkflowLogging(unittest.TestCase):
                 self.assertTrue(re.search(r'--note[ \t]+["\']?approximate', text), 'ordinary prompt paths lack approximate note')
                 self.assertIn('run-start', text)
                 self.assertIn('run-end', text)
-                self.assertIn('run-log → ## Workflow coverage and routing', text)
+                self.assertIn('run-log-routing → ## Workflow coverage and routing', text)
         self.policy((r'(?m)^## Workflow coverage and routing$', r'(?i)no envelope[^\n]*ever',
                      r'(?i)unknown[^\n]*resume|resume[^\n]*unknown',
                      r'(?i)run-start[^\n]*run-end[^\n]*prompt'))

@@ -19,8 +19,8 @@ A multi-file change to a shipped pipeline needs the full path, including its con
 tests, review, and any architectural decision. The worked examples below use fictional
 systems to show the difference.
 
-This rule does not weaken `contract-phases → ## Context Pack`, it does not
-weaken the ADR trigger, and it does not weaken `contract-phases → ## Context Pack`. It
+This rule does not weaken `contract-phase-control → ## Phase control`, it does not
+weaken the ADR trigger, and it does not weaken `contract-execution-control → ## Execution control`. It
 only removes decomposition and the separate fix-cycle.
 
 ---
