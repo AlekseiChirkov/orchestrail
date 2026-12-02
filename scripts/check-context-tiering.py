@@ -1233,5 +1233,286 @@ ComparisonTests.test_zero_baseline_is_unknown = baseline_defect_test(True)
 ComparisonTests.test_unbacked_workflow_edge_is_unknown = baseline_defect_test(False)
 
 
+# Independent review repairs extend the frozen public-command contract.
+import contextlib
+import io
+from unittest import mock
+
+
+class GraphRepairTests(LauncherFixture):
+    def alias_graph(self) -> tuple[dict, list[int]]:
+        self.write_rule("target")
+        (self.root / "rules/alias.md").symlink_to("target.md")
+        self.write_workflow("w", (("rules/alias.md", None), ("rules/target.md", None)),
+                            body="Load `alias`.\nRead `target`.\n")
+        lines = (self.root / "workflows/w.md").read_text().splitlines()
+        return self.measure("w"), [lines.index("Load `alias`.") + 1, lines.index("Read `target`.") + 1]
+
+    def test_in_root_alias_records_only_the_canonical_target_path(self) -> None:
+        document, _ = self.alias_graph()
+        paths = [row["path"] for row in document["results"][0]["files"]]
+        self.assertEqual(paths, sorted({"harness/claude/always-on.md", "harness/claude/capabilities.md",
+                         "rules/contract-loads.md", "rules/target.md", "workflows/w.md"}))
+
+    def test_in_root_alias_counts_physical_target_words_and_bytes_once(self) -> None:
+        document, _ = self.alias_graph()
+        expected_paths = {"harness/claude/always-on.md", "harness/claude/capabilities.md",
+                          "rules/contract-loads.md", "rules/target.md", "workflows/w.md"}
+        row = document["results"][0]
+        self.assertEqual(row["mandatory_words"], sum(len((self.root / path).read_text().split()) for path in expected_paths))
+        self.assertEqual(row["mandatory_bytes"], sum(len((self.root / path).read_bytes()) for path in expected_paths))
+
+    def test_in_root_alias_merges_declaring_reasons_and_textual_backing_lines(self) -> None:
+        document, lines = self.alias_graph()
+        target = self.file_record(document, "rules/target.md")
+        self.assertEqual(target["reasons"], [{"kind": "mandatory", "from": "workflows/w.md",
+            "condition_id": None, "backing_lines": lines}])
+
+    def test_aliased_rule_uses_its_canonical_path_as_the_declaring_source(self) -> None:
+        self.write_rule("child")
+        self.write_rule("parent", (("rules/child.md", None),), body="## Policy\nLoad `child`.\n")
+        (self.root / "rules/alias.md").symlink_to("parent.md")
+        self.write_workflow("w", (("rules/alias.md", None), ("rules/parent.md", None)))
+        document = self.measure("w")
+        number = (self.root / "rules/parent.md").read_text().splitlines().index("Load `child`.") + 1
+        self.assertEqual(self.file_record(document, "rules/child.md")["reasons"], [{
+            "kind": "mandatory", "from": "rules/parent.md", "condition_id": None, "backing_lines": [number],
+        }])
+
+    def test_conditional_branch_of_always_on_rule_is_reachable_for_check(self) -> None:
+        self.write_rule("target")
+        self.write_rule("always", conditional=(("quick", "task.flow == quick", "rules/target.md", None),), load="always")
+        self.append("harness/claude/always-on.md", "Load `always`.\n")
+        self.check_codes([])
+
+    def test_duplicate_self_edges_report_the_same_cycle_once(self) -> None:
+        self.write_rule("recursive", (("rules/recursive.md", None), ("rules/recursive.md", None)))
+        self.write_workflow("w", (("rules/recursive.md", None),))
+        document = self.measure("w", expected=1)
+        self.assertEqual(document["cycles"], [["rules/recursive.md", "rules/recursive.md"]])
+        self.assert_incomplete(document, ["cycle"])
+
+    def test_zero_harness_record_still_validates_its_selected_workflow(self) -> None:
+        harness = self.root / "harness/claude"
+        for path in harness.iterdir():
+            path.unlink()
+        harness.rmdir()
+        self.write_workflow("w")
+        valid = self.measure("w")
+        self.assertTrue(valid["complete"])
+        self.assertEqual(valid["results"], [])
+        self.write("workflows/w.md", "Missing declaration.\n")
+        invalid = self.measure("w", expected=1)
+        self.assertEqual(invalid["results"], [])
+        self.assert_incomplete(invalid, ["loads-missing"])
+
+
+class SourceRepairTests(LauncherFixture):
+    def test_global_report_contract_does_not_replace_workflow_mandatory_declaration(self) -> None:
+        self.write("rules/contract-reports.md", report_rule().replace("load: on-demand", "load: always"))
+        self.append("harness/claude/always-on.md", "Load `contract-reports`.\n")
+        self.write_workflow("atomic-validation-check", body=(
+            "Apply `contract-reports → ## Check report`.\nApply `contract-reports → ## Consuming reports`.\n"
+        ))
+        self.check_codes(["report-form-missing"], "workflows/atomic-validation-check.md")
+
+    def test_missing_report_source_does_not_suppress_workflow_citation_findings(self) -> None:
+        (self.root / "rules/contract-reports.md").unlink()
+        for identifier, heading in (("atomic-execution-implement", "## GREEN report"),
+                                    ("spec-run", "## Consuming reports")):
+            path = f"workflows/{identifier}.md"
+            original = (self.root / path).read_text()
+            self.write(path, original.replace(f"`contract-reports → {heading}`", "the report form"))
+        document = self.document("check", expected=1)
+        self.assertEqual({row["path"] for row in document["findings"] if row["code"] == "report-form-not-cited"},
+                         {"workflows/atomic-execution-implement.md", "workflows/spec-run.md"})
+
+    def test_reference_nested_below_markdown_named_directory_is_reported_as_a_file(self) -> None:
+        self.write("rules/reference/sub.md/example.md", "---\ndescription: Explain policy\n---\nExample.\n")
+        self.check_codes(["reference-name-invalid"], "rules/reference/sub.md/example.md")
+
+    def test_reference_extra_metadata_and_forbidden_loads_are_independent_findings(self) -> None:
+        self.write("rules/reference/example.md", (
+            "---\ndescription: Explain policy\nextra: value\nloads:\n  schema_version: 1\n  mandatory: []\n---\nExample.\n"
+        ))
+        self.append("workflows/spec-run.md", "See `ref-example`.\n")
+        self.check_codes(["reference-front-matter-invalid", "reference-loads-forbidden"], "rules/reference/example.md")
+
+    def test_reference_ambiguous_load_reports_both_independent_defects(self) -> None:
+        self.write_rule("quality")
+        self.write("principles/quality.md", "# Quality\nCheck work.\n")
+        self.write_workflow("owner", (("rules/quality.md", None),))
+        self.write("rules/reference/example.md", "---\ndescription: Explain policy\n---\nRead `quality`.\n")
+        self.append("workflows/spec-run.md", "See `ref-example`.\n")
+        self.check_codes(["reference-load-command", "instruction-source-ambiguous"], "rules/reference/example.md")
+
+    def remove_test_vocabulary(self) -> None:
+        path = "rules/contract-phases.md"
+        text = (self.root / path).read_text()
+        self.write(path, "\n".join(line for line in text.splitlines()
+                                  if not line.startswith("Status values for `atomic-tests`")) + "\n")
+
+    def test_missing_status_namespace_does_not_invalidate_an_independent_condition(self) -> None:
+        self.remove_test_vocabulary()
+        self.write_rule("target")
+        self.write_workflow("w", conditional=(("leaf", "leaf.type == leaf", "rules/target.md", None),))
+        document = self.measure("w")
+        self.assertTrue(document["complete"])
+        self.assertEqual(document["findings"], [])
+        self.write_workflow("w", conditional=(("red", "leaf.atomic-tests == red", "rules/target.md", None),))
+        self.assert_incomplete(self.measure("w", expected=1), ["vocabulary-anchor-invalid"])
+
+    def test_independent_feature_assignment_survives_an_unrelated_status_namespace_error(self) -> None:
+        self.remove_test_vocabulary()
+        self.write_workflow("w")
+        document = self.measure("w", "--feature", "leaf.type=leaf")
+        self.assertEqual(document["features"], {"leaf.type": "leaf"})
+        self.assertTrue(document["complete"])
+
+    def test_duplicate_feature_anchor_does_not_invalidate_another_registered_feature(self) -> None:
+        self.write("rules/contract-loads.md", runtime_rule().replace(FEATURE_LINES[-1], FEATURE_LINES[-1] + "\n" + FEATURE_LINES[-1]))
+        self.write_rule("target")
+        self.write_workflow("w", conditional=(("quick", "task.flow == quick", "rules/target.md", None),))
+        document = self.measure("w", "--feature", "task.flow=full")
+        self.assertTrue(document["complete"])
+        self.assertEqual(document["findings"], [])
+
+    def test_independent_entry_path_section_and_condition_violations_are_all_reported(self) -> None:
+        self.write_rule("target")
+        self.write_workflow("w", (("rules/missing.md", None), ("rules/target.md", ["## Missing"])), (
+            ("unknown", "leaf.unknown == leaf", "rules/target.md", None),
+            ("value", "task.flow == other", "rules/target.md", None),
+        ))
+        document = self.measure("w", expected=1)
+        self.assert_incomplete(document, ["target-missing", "section-missing", "condition-feature-unknown", "condition-value-unknown"])
+
+    def test_semantic_schema_and_entry_violations_survive_valid_structural_parsing(self) -> None:
+        self.write_rule("target")
+        declaration = load_block((("rules/missing.md", None),), (
+            ("skip", "task.flow == full", "rules/target.md", None),
+            ("value", "leaf.type == other", "rules/target.md", None),
+        )).replace("schema_version: 1", "schema_version: 2").replace("on_unknown: load", "on_unknown: skip", 1)
+        self.write("workflows/w.md", workflow(declaration))
+        self.assert_incomplete(self.measure("w", expected=1), [
+            "schema-version-unsupported", "target-missing", "on-unknown-invalid", "condition-value-unknown",
+        ])
+
+
+class ComparisonRepairTests(LauncherFixture):
+    def test_negative_counts_are_malformed_while_zero_baseline_remains_a_valid_record(self) -> None:
+        baseline = ComparisonTests.compare(self, comparable_record(0), comparable_record(500), 1)
+        self.assertEqual(baseline["results"][0]["reasons"], ["baseline-zero"])
+        left, right = self.directory / "before.json", self.directory / "after.json"
+        for side in ("before", "after"):
+            for location, key in [("result", key) for key in sorted(COUNT_KEYS)] + [("file", "words"), ("file", "bytes")]:
+                with self.subTest(side=side, location=location, key=key):
+                    before, after = comparable_record(), comparable_record(500)
+                    row = (before if side == "before" else after)["results"][0]
+                    target = row if location == "result" else row["files"][0]
+                    target[key] = -1
+                    left.write_text(json.dumps(before), encoding="utf-8")
+                    right.write_text(json.dumps(after), encoding="utf-8")
+                    self.cli("compare", "--before", str(left), "--after", str(right), expected=2, root=False)
+
+
+class ProvenanceRepairTests(LauncherFixture):
+    def fake_repository(self) -> dict:
+        # These are inert metadata fixtures; no repository program is executed.
+        self.write(".git/HEAD", "ref: refs/heads/fixture\n")
+        self.write(".git/refs/heads/fixture", "c" * 40 + "\n")
+        self.write(".git/config", "[core]\nrepositoryformatversion = 0\nbare = false\n")
+        self.write(".git/info/attributes", "*.md filter=fixture\n")
+        (self.root / ".git/objects").mkdir()
+        return runpy.run_path(str(ENGINE))
+
+    def captured_git_reads(self) -> list[tuple[list[str], dict]]:
+        engine = self.fake_repository()
+        calls = []
+
+        def inert_run(command, **options):
+            calls.append((list(command), dict(options.get("env", {}))))
+            return subprocess.CompletedProcess(command, 0, "c" * 40 + "\n" if "rev-parse" in command else "", "")
+
+        inherited = {"GIT_INDEX_FILE": "inherited-index", "GIT_OBJECT_DIRECTORY": "inherited-objects",
+                     "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "fixture.inherited", "GIT_CONFIG_VALUE_0": "inherited-value",
+                     "GIT_DIR": "inherited-git-dir", "GIT_COMMON_DIR": "inherited-common-dir",
+                     "GIT_WORK_TREE": "inherited-work-tree", "GIT_NAMESPACE": "inherited-namespace"}
+        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+                       "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state"),
+                       **inherited}
+        with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(engine["subprocess"], "run", side_effect=inert_run):
+            self.assertEqual(engine["source_revision"](self.root), ("c" * 40, False))
+        self.assertTrue(calls, "The controlled repository fixture should obtain provenance through inert Git reads.")
+        return calls
+
+    def test_git_reads_remove_inherited_repository_and_configuration_redirects(self) -> None:
+        for _, environment in self.captured_git_reads():
+            leaked = sorted(name for name, value in environment.items() if name.startswith("GIT_") and value.startswith("inherited-"))
+            self.assertEqual(leaked, [])
+
+    def test_git_reads_disable_callbacks_attribute_filters_and_lazy_fetch(self) -> None:
+        for command, environment in self.captured_git_reads():
+            settings = {command[index + 1] for index, value in enumerate(command[:-1]) if value == "-c"}
+            self.assertTrue({"core.fsmonitor=false", "core.hooksPath=/dev/null", "core.attributesFile=/dev/null", "status.renames=false"}.issubset(settings), command)
+            self.assertEqual(environment.get("GIT_OPTIONAL_LOCKS"), "0")
+            self.assertEqual(environment.get("GIT_NO_LAZY_FETCH"), "1")
+            self.assertEqual(environment.get("GIT_ATTR_NOSYSTEM"), "1")
+            self.assertEqual(environment.get("GIT_ATTR_SOURCE"), "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+            configured = {environment.get(f"GIT_CONFIG_KEY_{index}"): environment.get(f"GIT_CONFIG_VALUE_{index}")
+                          for index in range(int(environment.get("GIT_CONFIG_COUNT", "0")))}
+            for key, value in (("filter.fixture.clean", ""), ("filter.fixture.process", ""), ("filter.fixture.required", "false")):
+                self.assertTrue(configured.get(key) == value or f"{key}={value}" in settings, (command, configured))
+
+    def run_with_source_change_at_provenance_observation(self, command: str) -> tuple[int, dict | None, Path]:
+        engine = self.fake_repository()
+        self.write_rule("target")
+        self.write_workflow("w", (("rules/target.md", None),))
+        target = self.root / "rules/target.md"
+        changed = False
+
+        def inert_run(arguments, **options):
+            nonlocal changed
+            if "rev-parse" in arguments:
+                if not changed:
+                    target.write_bytes(target.read_bytes() + b"Additional measured words.\n")
+                    changed = True
+                return subprocess.CompletedProcess(arguments, 0, "d" * 40 + "\n", "")
+            return subprocess.CompletedProcess(arguments, 0, "", "")
+
+        arguments = [command, "--root", str(self.root), "--format", "json"]
+        if command == "measure":
+            arguments.extend(("--workflow", "w"))
+        output = io.StringIO()
+        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+                       "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state")}
+        with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(engine["subprocess"], "run", side_effect=inert_run), contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            status = engine["main"](arguments)
+        self.assertTrue(changed, "The controlled provenance boundary must be exercised.")
+        return status, json.loads(output.getvalue()) if output.getvalue() else None, target
+
+    def test_measure_does_not_label_stale_source_bytes_as_a_clean_revision(self) -> None:
+        status, document, target = self.run_with_source_change_at_provenance_observation("measure")
+        if status != 0:
+            self.assertIn(status, (1, 3))
+            return
+        self.assertIsInstance(document, dict)
+        if document["source_revision"] is None or document["source_dirty"] is not False:
+            return
+        row = self.file_record(document, "rules/target.md")
+        self.assertEqual(row["sha256"], hashlib.sha256(target.read_bytes()).hexdigest())
+        self.assertEqual(row["words"], len(target.read_text().split()))
+
+    def test_check_does_not_bind_stale_counts_to_the_observed_revision(self) -> None:
+        status, document, target = self.run_with_source_change_at_provenance_observation("check")
+        if status != 0:
+            self.assertIn(status, (1, 3))
+            return
+        self.assertIsInstance(document, dict)
+        if document["source_revision"] is None:
+            return
+        row = next(row for row in document["rules"] if row["path"] == "rules/target.md")
+        self.assertEqual(row["words"], len(target.read_text().split()))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
