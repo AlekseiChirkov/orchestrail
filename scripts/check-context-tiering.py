@@ -2950,5 +2950,121 @@ class DeliveredRuleScopeRecoveryTests(unittest.TestCase):
         self.assertNotIn("Trust-mechanism stop rule below", override)
 
 
+class DeliveredInstructionTierTests(unittest.TestCase):
+    """Require bounded, reachable delivered policy and reviewable scoped evidence."""
+
+    source_document = DeliveredInstructionLoadingTests.source_document
+    obligation_path = SOURCE / "docs/analysis/2026-12-02-context-tiering-obligations.json"
+    summary_path = SOURCE / "docs/analysis/2026-12-02-context-tiering-measurement.md"
+
+    def test_every_delivered_rule_meets_the_hard_word_budget(self) -> None:
+        _, document = self.source_document("check")
+        self.assertGreater(len(document["rules"]), 0)
+        oversized = {row["path"]: row["words"] for row in document["rules"] if row["words"] > 700}
+        self.assertEqual(oversized, {}, "Every top-level rule must fit 700 words.")
+        self.assertFalse(any(row["code"] == "rule-size-exceeded" for row in document["findings"]))
+
+    def test_every_delivered_harness_closure_meets_the_hard_word_budget(self) -> None:
+        _, document = self.source_document("check")
+        harnesses = sorted(path.parent.name for path in (SOURCE / "harness").glob("*/deploy.env"))
+        self.assertGreater(len(harnesses), 0)
+        self.assertEqual([row["harness"] for row in document["harnesses"]], harnesses)
+        oversized = {row["harness"]: row["always_on_words"] for row in document["harnesses"]
+                     if row["always_on_words"] > 6000}
+        self.assertEqual(oversized, {}, "Each harness's complete always-on closure must fit 6000 words.")
+        self.assertFalse(any(row["code"] == "always-on-size-exceeded" for row in document["findings"]))
+
+    def test_delivered_instruction_check_accepts_all_active_rule_and_reference_paths(self) -> None:
+        code, document = self.source_document("check")
+        self.assertEqual((code, document["passed"], document["findings"]), (0, True, []))
+
+    def test_delivered_obligation_map_has_reviewable_scoped_destinations(self) -> None:
+        self.assertTrue(self.obligation_path.is_file(), "Deliver the obligation map for the instruction changes.")
+        engine = runpy.run_path(str(ENGINE))
+        record = engine["read_obligation_map"](self.obligation_path)
+        self.assertEqual(set(record), {"schema_version", "baseline_revision", "rows"})
+        self.assertEqual(record["baseline_revision"], "c7c7c8b144cb6912fce3241a1bd0ab0cb3606042")
+        self.assertIsInstance(record["rows"], list)
+        self.assertGreater(len(record["rows"]), 0)
+        graph = engine["InstructionGraph"](engine["SourceInputs"](SOURCE))
+        reach = engine["ObligationReach"](graph)
+        identifiers = set()
+        narrowed = []
+        for row in record["rows"]:
+            with self.subTest(row=row.get("id")):
+                required = {"id", "kind", "statement", "source", "disposition", "consumers",
+                            "load_condition", "verification", "reason"}
+                self.assertLessEqual(required, set(row))
+                self.assertLessEqual(set(row), required | {"destination", "narrowing"})
+                self.assertRegex(row["id"], r"^OBL-[0-9]{3,}$")
+                self.assertNotIn(row["id"], identifiers)
+                identifiers.add(row["id"])
+                self.assertIn(row["kind"], engine["OBLIGATION_KINDS"] | engine["EXPLANATORY_KINDS"])
+                self.assertTrue(engine["map_location"](row["source"], source=True), row["source"])
+                self.assertIn(row["disposition"], {"rewritten", "moved", "deduplicated", "removed"})
+                for field in ("statement", "verification"):
+                    self.assertIsInstance(row[field], str)
+                    self.assertTrue(row[field].strip())
+                self.assertIsInstance(row["consumers"], list)
+                for consumer in row["consumers"]:
+                    self.assertIn(f"workflows/{consumer}.md", graph.sources.names)
+                condition = row["load_condition"]
+                self.assertIsInstance(condition, str)
+                if condition not in {"always", "mandatory", "on-demand"}:
+                    for feature, _, value in engine["condition_terms"](condition, 0):
+                        self.assertIn(feature, graph.registry)
+                        self.assertIn(value, graph.registry[feature])
+                if condition not in {"always", "on-demand"}:
+                    self.assertGreater(len(row["consumers"]), 0)
+                if condition == "on-demand" or row["disposition"] == "removed":
+                    self.assertIn(row["kind"], engine["EXPLANATORY_KINDS"])
+                if row["disposition"] in {"removed", "deduplicated"}:
+                    self.assertIsInstance(row["reason"], str)
+                    self.assertTrue(row["reason"].strip())
+                else:
+                    self.assertIsNone(row["reason"])
+                if row.get("narrowing") is not None:
+                    self.assertIsInstance(row["narrowing"], str)
+                    self.assertTrue(row["narrowing"].strip())
+                    narrowed.append(row["id"])
+                if row["disposition"] == "removed":
+                    continue
+                destination = row.get("destination")
+                self.assertTrue(engine["map_location"](destination), destination)
+                self.assertIn(destination["path"], graph.sources.files)
+                target = graph.sources.files[destination["path"]]
+                region = (1, len(target.text.splitlines()))
+                if "section" in destination:
+                    matches = engine["resolve_sections"](target.text, destination["section"])
+                    self.assertEqual(len(matches), 1, destination)
+                    region = (matches[0].start, matches[0].end)
+                if row["kind"] in engine["OBLIGATION_KINDS"]:
+                    self.assertFalse(destination["path"].startswith("rules/reference/"))
+                    self.assertEqual(reach.missing(row, destination["path"], region), [], row)
+        self.assertTrue(self.summary_path.is_file(), "Record scoped changes in the measurement summary.")
+        summary = self.summary_path.read_text(encoding="utf-8")
+        for identifier in narrowed:
+            self.assertIn(identifier, summary, "Every narrowed obligation must be disclosed for review.")
+
+    def test_measurement_summary_disposes_of_every_assigned_audit_finding(self) -> None:
+        import re
+
+        self.assertTrue(self.summary_path.is_file(), "Deliver the audit dispositions with the measurement summary.")
+        lines = self.summary_path.read_text(encoding="utf-8").splitlines()
+        assigned = (10, 13, 18, 24, 25, 26, 28, 37, 38, 39, 40, 41, 42, 43, 44, 58, 59, 60, 61)
+        for number in assigned:
+            identifier = f"AUD-08-{number:03d}"
+            with self.subTest(finding=identifier):
+                entries = [line for line in lines if identifier in line and re.search(
+                    r"\b(?:implemented|declined|already resolved)\b", line, re.IGNORECASE)]
+                self.assertEqual(len(entries), 1, f"Record one disposition and its evidence or reason for {identifier}.")
+                entry = entries[0]
+                detail = re.sub(r"\b(?:implemented|declined|already resolved)\b", "", entry,
+                                flags=re.IGNORECASE).replace(identifier, "").strip(" |-*`:. ")
+                self.assertTrue(detail, "A disposition needs supporting evidence or a reason.")
+                if re.search(r"\balready resolved\b", entry, re.IGNORECASE):
+                    self.assertRegex(entry, r"[A-Za-z0-9_./-]+\.(?:md|py|sh|json):[1-9][0-9]*")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
