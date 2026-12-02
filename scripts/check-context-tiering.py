@@ -2530,5 +2530,72 @@ class EvidenceRunDigestRepairTests(EvidenceFixture):
                     self.unavailable(result)
 
 
+class DeliveredInstructionLoadingTests(unittest.TestCase):
+    """Check the delivered source without freezing later instruction reorganizations."""
+
+    def source_document(self, *arguments: str) -> tuple[int, dict]:
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        environment.update(PATH="/usr/bin:/bin", LC_ALL="C.UTF-8", PYTHONDONTWRITEBYTECODE="1")
+        result = subprocess.run(
+            ["bash", str(LAUNCHER), *arguments, "--root", str(SOURCE), "--format", "json"],
+            cwd=SOURCE, env=environment, capture_output=True, text=True, timeout=30, check=False,
+        )
+        self.assertIn(result.returncode, (0, 1), result.stderr + result.stdout)
+        document = json.loads(result.stdout)
+        self.assertIsInstance(document, dict)
+        return result.returncode, document
+
+    def test_every_delivered_workflow_declares_loading_and_cites_runtime_resolution(self) -> None:
+        validator = runpy.run_path(str(ENGINE))["validate_load_declaration"]
+        workflows = sorted((SOURCE / "workflows").glob("*.md"))
+        self.assertGreater(len(workflows), 0)
+        findings = [finding for path in workflows
+                    for finding in validator(SOURCE, path.relative_to(SOURCE).as_posix())]
+        _, document = self.source_document("check")
+        findings.extend(finding for finding in document["findings"]
+                        if finding["code"] == "loads-not-cited")
+        self.assertEqual(findings, [])
+
+    def test_delivered_textual_loads_and_global_rule_names_have_declared_reach(self) -> None:
+        _, document = self.source_document("check")
+        inventory_codes = {
+            "textual-load-undeclared", "instruction-source-ambiguous",
+            "always-on-rule-not-named",
+        }
+        findings = [finding for finding in document["findings"]
+                    if finding["code"] in inventory_codes]
+        self.assertEqual(findings, [])
+
+    def assert_complete_workflow_measurement(self, identifier: str) -> None:
+        code, document = self.source_document("measure", "--workflow", identifier)
+        self.assertEqual((code, document["complete"], document["findings"]), (0, True, []))
+        self.assertEqual(document["cycles"], [])
+        self.assertEqual(document["workflow_id"], identifier)
+        self.assertEqual(document["engine_sha256"], hashlib.sha256(ENGINE.read_bytes()).hexdigest())
+        harnesses = sorted(path.parent.name for path in (SOURCE / "harness").glob("*/deploy.env"))
+        self.assertGreater(len(harnesses), 0)
+        self.assertEqual([row["harness"] for row in document["results"]], harnesses)
+        for row in document["results"]:
+            with self.subTest(harness=row["harness"]):
+                for key in COUNT_KEYS:
+                    self.assertIs(type(row[key]), int, key)
+                    self.assertGreaterEqual(row[key], 0, key)
+                self.assertGreater(row["mandatory_words"], 0)
+                paths = [entry["path"] for entry in row["files"]]
+                self.assertIn(f"workflows/{identifier}.md", paths)
+                self.assertEqual(paths, sorted(set(paths)))
+                for entry in row["files"]:
+                    contents = (SOURCE / entry["path"]).read_bytes()
+                    self.assertEqual((entry["sha256"], entry["bytes"], entry["words"]),
+                                     (hashlib.sha256(contents).hexdigest(), len(contents),
+                                      len(contents.decode("utf-8").split())))
+
+    def test_delivered_atomic_tests_measurement_is_complete_for_every_harness(self) -> None:
+        self.assert_complete_workflow_measurement("atomic-execution-tests")
+
+    def test_delivered_atomic_implementation_measurement_is_complete_for_every_harness(self) -> None:
+        self.assert_complete_workflow_measurement("atomic-execution-implement")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
