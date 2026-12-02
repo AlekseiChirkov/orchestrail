@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Shared, read-only validation of instruction load declarations and runtime anchors."""
+"""Read-only instruction declarations, graph measurements and strict comparisons."""
 
+from __future__ import annotations
+
+import argparse
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
+import subprocess
+import sys
 from typing import TypedDict
 
 
@@ -120,7 +128,9 @@ def resolve_sections(text: str, selector: str) -> list[Section]:
     return matches
 
 
-def read_text(root: Path, relative: str) -> str:
+def read_text(root: Path, relative: str, *, sources: SourceInputs | None = None) -> str:
+    if sources is not None:
+        return sources.read(relative).text
     try:
         path = root / relative
         if not path.resolve().is_relative_to(root.resolve()):
@@ -296,22 +306,23 @@ def top_level_rule_owner(root: Path, relative: str) -> Path | None:
     return owner
 
 
-def runtime_rule_text(root: Path, code: str) -> str:
+def runtime_rule_text(root: Path, code: str, *, sources: SourceInputs | None = None) -> str:
     if top_level_rule_owner(root, RUNTIME_PATH) is None:
         raise LoadError(code, None, "Runtime contract must resolve to a top-level rule.", RUNTIME_PATH)
-    return read_text(root, RUNTIME_PATH)
+    return read_text(root, RUNTIME_PATH, sources=sources)
 
 
-def status_vocabulary(root: Path, namespace: str) -> set[str]:
+def status_vocabulary(root: Path, namespace: str, *, sources: SourceInputs | None = None) -> set[str]:
     candidates = []
     owners: set[Path] = set()
-    for path in sorted((root / "rules").glob("*.md")):
+    paths = (root / name for name in sources.paths if is_rule(name)) if sources else (root / "rules").glob("*.md")
+    for path in sorted(paths):
         relative = path.relative_to(root).as_posix()
         owner = top_level_rule_owner(root, relative)
         if owner is None or owner in owners:
             continue
         owners.add(owner)
-        text = read_text(root, relative)
+        text = read_text(root, relative, sources=sources)
         regions = resolve_sections(text, "## Canonical Status Formats")
         if regions:
             candidates.append((text, regions))
@@ -330,9 +341,9 @@ def status_vocabulary(root: Path, namespace: str) -> set[str]:
     return values[0]
 
 
-def condition_registry(root: Path) -> dict[str, set[str]]:
+def condition_registry(root: Path, *, sources: SourceInputs | None = None) -> dict[str, set[str]]:
     try:
-        text = runtime_rule_text(root, "feature-registry-invalid")
+        text = runtime_rule_text(root, "feature-registry-invalid", sources=sources)
     except LoadError as error:
         if error.code == "target-missing":
             raise LoadError("feature-registry-invalid", None, "Condition registry is unavailable.", RUNTIME_PATH) from error
@@ -353,7 +364,7 @@ def condition_registry(root: Path) -> dict[str, set[str]]:
             if re.fullmatch(r"`[a-z0-9-]+`", item):
                 values.add(item[1:-1])
             elif item.startswith("status values for "):
-                values.update(status_vocabulary(root, item.removeprefix("status values for ").replace("`", "")))
+                values.update(status_vocabulary(root, item.removeprefix("status values for ").replace("`", ""), sources=sources))
             else:
                 raise LoadError("feature-registry-invalid", number, "Invalid registry value item.", RUNTIME_PATH)
         registry[match[1]] = values
@@ -364,10 +375,11 @@ def condition_registry(root: Path) -> dict[str, set[str]]:
     return registry
 
 
-def validate_conditions(declaration: LoadDeclaration, root: Path) -> None:
+def validate_conditions(declaration: LoadDeclaration, root: Path, *, registry: Mapping[str, set[str]] | None = None) -> None:
     if not declaration.conditional:
         return
-    registry = condition_registry(root)
+    if registry is None:
+        registry = condition_registry(root)
     for entry in declaration.conditional:
         assert entry.condition is not None
         for feature, _, value in condition_terms(entry.condition, entry.line):
@@ -412,9 +424,9 @@ def validate_load_declaration(root: Path, relative: str) -> list[Finding]:
     return []
 
 
-def validate_runtime_contract(root: Path) -> list[Finding]:
+def validate_runtime_contract(root: Path, *, sources: SourceInputs | None = None) -> list[Finding]:
     try:
-        text = runtime_rule_text(root, "loads-contract-anchor-invalid")
+        text = runtime_rule_text(root, "loads-contract-anchor-invalid", sources=sources)
         lines = lines_of(text)
         end = front_matter_end(lines)
         regions = resolve_sections(text, "## Runtime resolution")
@@ -429,3 +441,881 @@ def validate_runtime_contract(root: Path) -> list[Finding]:
             error = LoadError("loads-contract-anchor-invalid", None, "Runtime contract is unavailable.")
         return [error.finding(RUNTIME_PATH)]
     return []
+
+
+def is_rule(path: str) -> bool:
+    return path.startswith("rules/") and path.count("/") == 1 and path.endswith(".md")
+
+
+def finding(code: str, path: str | None, detail: str, line: int | None = None) -> Finding:
+    return {"code": code, "path": path, "line": line, "detail": detail}
+
+
+def sorted_findings(items: list[Finding]) -> list[Finding]:
+    unique = {(row["path"], row["line"], row["code"], row["detail"]): row for row in items}
+    return sorted(unique.values(), key=lambda row: (row["path"] or "", -1 if row["line"] is None else row["line"],
+                                                    row["code"], row["detail"]))
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    raw: bytes
+    text: str
+    sha256: str
+
+    @property
+    def words(self) -> int:
+        return len(self.text.split())
+
+
+class SourceInputs:
+    """Bound every traversal to the root and snapshot physical file bytes once."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.paths: list[str] = []
+        self.harnesses: list[str] = []
+        self.files: dict[str, SourceFile] = {}
+        self.errors: dict[str, LoadError] = {}
+        self.raw: dict[Path, bytes] = {}
+        self.digests: dict[str, str] = {}
+        self.scan_findings: list[Finding] = []
+        self.scan()
+
+    def resolve(self, relative: str) -> Path:
+        if Path(relative).is_absolute() or ".." in Path(relative).parts:
+            raise LoadError("invalid-path", None, "Input path must stay within the root.", relative)
+        try:
+            path = (self.root / relative).resolve()
+        except (OSError, RuntimeError) as error:
+            raise LoadError("symlink-escape", None, "Cannot resolve input safely.", relative) from error
+        if not path.is_relative_to(self.root):
+            raise LoadError("symlink-escape", None, "Input resolves outside the source root.", relative)
+        return path
+
+    def open(self, path: Path, *, directory: bool = False) -> int:
+        """Open the resolved path without following a subsequently replaced symlink."""
+        descriptor = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        parts = path.relative_to(self.root).parts
+        try:
+            for index, part in enumerate(parts):
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                if index < len(parts) - 1 or directory:
+                    flags |= os.O_DIRECTORY
+                child = os.open(part, flags, dir_fd=descriptor)
+                os.close(descriptor)
+                descriptor = child
+            return descriptor
+        except BaseException:
+            os.close(descriptor)
+            raise
+
+    def entries(self, relative: str) -> list[tuple[str, bool]]:
+        path = self.resolve(relative)
+        try:
+            descriptor = self.open(path, directory=True)
+        except FileNotFoundError:
+            return []
+        try:
+            with os.scandir(descriptor) as entries:
+                return sorted((entry.name, entry.is_dir(follow_symlinks=False)) for entry in entries)
+        finally:
+            os.close(descriptor)
+
+    def scan(self) -> None:
+        candidates: set[str] = set()
+
+        def collect(relative: str, recursive: bool = False, ancestors: frozenset[Path] = frozenset()) -> None:
+            try:
+                owner = self.resolve(relative)
+                if owner in ancestors:
+                    raise LoadError("symlink-escape", None, "Directory link forms a loop.", relative)
+                for name, directory in self.entries(relative):
+                    child = f"{relative}/{name}"
+                    if name.endswith(".md"):
+                        candidates.add(child)
+                    elif recursive and directory:
+                        collect(child, True, ancestors | {owner})
+                    elif recursive and (self.root / child).is_symlink():
+                        # Resolve before asking whether a linked directory exists.
+                        target = self.resolve(child)
+                        if target.is_dir():
+                            collect(child, True, ancestors | {owner})
+            except LoadError as error:
+                self.scan_findings.append(error.finding(relative))
+
+        for directory in ("rules", "workflows", "principles"):
+            collect(directory)
+        collect("rules/reference", True)
+        for name, directory in self.entries("harness"):
+            if name.startswith("."):
+                continue
+            relative = f"harness/{name}"
+            try:
+                target = self.resolve(relative)
+                if not directory and not target.is_dir():
+                    continue
+                names = {item for item, _ in self.entries(relative)}
+                if not {"deploy.env", "capabilities.md"} & names:
+                    continue
+                self.harnesses.append(name)
+                if "always-on.md" not in names:
+                    self.scan_findings.append(finding("harness-always-on-missing", relative + "/always-on.md",
+                                                      "Harness requires an always-on source."))
+                for filename in ("always-on.md", "capabilities.md"):
+                    if filename in names or filename == "capabilities.md":
+                        candidates.add(f"{relative}/{filename}")
+            except LoadError as error:
+                self.scan_findings.append(error.finding(relative))
+        self.paths = sorted(candidates)
+        for relative in self.paths:
+            try:
+                self.read(relative)
+            except LoadError:
+                pass
+
+    def read(self, relative: str) -> SourceFile:
+        if relative in self.errors:
+            raise self.errors[relative]
+        if relative in self.files:
+            return self.files[relative]
+        try:
+            path = self.resolve(relative)
+            if LOAD_PATH.fullmatch(relative) and LOAD_PATH.fullmatch(path.relative_to(self.root).as_posix()) is None:
+                raise LoadError("symlink-escape", None, "Input resolves outside the instruction namespace.", relative)
+            if path not in self.raw:
+                try:
+                    descriptor = self.open(path)
+                except FileNotFoundError as error:
+                    raise LoadError("target-missing", None, "Expected an existing regular file.", relative) from error
+                try:
+                    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                        raise LoadError("target-missing", None, "Expected a regular instruction file.", relative)
+                    with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                        self.raw[path] = stream.read()
+                finally:
+                    os.close(descriptor)
+            raw = self.raw[path]
+            digest = hashlib.sha256(raw).hexdigest()
+            self.digests[relative] = digest
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise LoadError("invalid-utf8", None, "File must be valid UTF-8.", relative) from error
+            if match := re.search(r"[\x1c-\x1f]", text):
+                raise LoadError("control-character", text.count("\n", 0, match.start()) + 1,
+                                "Forbidden text separator U+001C–U+001F.", relative)
+            source = SourceFile(raw, text, digest)
+            self.files[relative] = source
+            return source
+        except LoadError as error:
+            self.errors[relative] = error
+            raise
+
+    def extra(self, path: Path) -> bytes:
+        """Snapshot an explicitly supplied manifest or the executing engine."""
+        owner = path.resolve()
+        if owner not in self.raw:
+            descriptor = os.open(owner, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            try:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    raise OSError("Expected a regular input file.")
+                with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                    self.raw[owner] = stream.read()
+            finally:
+                os.close(descriptor)
+        raw = self.raw[owner]
+        label = owner.relative_to(self.root).as_posix() if owner.is_relative_to(self.root) else owner.as_posix()
+        self.digests[label] = hashlib.sha256(raw).hexdigest()
+        return raw
+
+    def digest(self) -> str:
+        contents = "".join(f"{path}\t{digest}\n" for path, digest in sorted(self.digests.items()))
+        return hashlib.sha256(contents.encode("utf-8")).hexdigest()
+
+
+Region = tuple[int, int]
+
+
+def merge_regions(regions: list[Region]) -> list[Region]:
+    merged: list[Region] = []
+    for start, end in sorted(regions):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def regions_cover(cover: list[Region], requested: list[Region]) -> bool:
+    return all(any(left <= start and end <= right for left, right in cover) for start, end in requested)
+
+
+@dataclass(frozen=True)
+class Edge:
+    entry: LoadEntry
+    regions: tuple[Region, ...]
+
+
+class InstructionGraph:
+    """Share parsed edges and region coverage across checks and measurement consumers."""
+
+    def __init__(self, sources: SourceInputs) -> None:
+        self.sources = sources
+        self.root = sources.root
+        self.edges: dict[str, list[Edge]] = {}
+        self.declarations: dict[str, LoadDeclaration] = {}
+        self.issues: dict[str, list[Finding]] = {}
+        self.modes: dict[str, str | None] = {}
+        self.registry: dict[str, set[str]] = {}
+        self.registry_error: LoadError | None = None
+        try:
+            self.registry = condition_registry(self.root, sources=sources)
+        except LoadError as error:
+            self.registry_error = error
+        self.parse()
+        self.cycles, self.cycle_findings = self.find_cycles()
+
+    def add(self, owner: str, item: Finding) -> None:
+        self.issues.setdefault(owner, []).append(item)
+
+    def parse(self) -> None:
+        for relative in self.sources.paths:
+            if relative in self.sources.errors:
+                self.add(relative, self.sources.errors[relative].finding(relative))
+                continue
+            source = self.sources.files[relative]
+            if is_rule(relative):
+                lines = lines_of(source.text)
+                end = front_matter_end(lines)
+                modes = [] if end is None else [line[5:].strip() for line in lines[1:end] if line.startswith("load:")]
+                if len(modes) == 1 and modes[0].startswith('"'):
+                    try:
+                        modes[0] = json.loads(modes[0])
+                    except ValueError:
+                        pass
+                mode = modes[0] if len(modes) == 1 and modes[0] in ("always", "on-demand") else None
+                self.modes[relative] = mode
+                if mode is None:
+                    self.add(relative, finding("rule-load-mode-invalid", relative,
+                                              "Rule requires load: always or load: on-demand."))
+            if relative.startswith("harness/"):
+                continue
+            try:
+                declaration = parse_load_declaration(source.text, relative, require_citation=False)
+                if declaration is None:
+                    continue
+                self.declarations[relative] = declaration
+                if declaration.conditional and self.registry_error is None:
+                    validate_conditions(declaration, self.root, registry=self.registry)
+                if not (is_rule(relative) or relative.startswith("workflows/")):
+                    continue
+                self.edges[relative] = []
+                for entry in (*declaration.mandatory, *declaration.conditional):
+                    regions: list[Region] = []
+                    try:
+                        target = self.sources.read(entry.path)
+                        if entry.sections is None:
+                            regions = [(1, len(lines_of(target.text)))]
+                        else:
+                            for selector in entry.sections:
+                                matches = resolve_sections(target.text, selector)
+                                if len(matches) != 1:
+                                    raise LoadError("section-ambiguous" if matches else "section-missing", entry.line,
+                                                    f"Expected one target section: {selector}.")
+                                regions.append((matches[0].start, matches[0].end))
+                    except LoadError as error:
+                        if error.code == "target-missing" and entry.path not in self.sources.paths:
+                            error = LoadError(error.code, entry.line, f"Target {entry.path} is unavailable.")
+                        self.add(relative, error.finding(relative))
+                    self.edges[relative].append(Edge(entry, tuple(merge_regions(regions))))
+            except LoadError as error:
+                self.add(relative, error.finding(relative))
+
+    def find_cycles(self) -> tuple[list[list[str]], list[Finding]]:
+        states: dict[str, int] = {}
+        cycles: list[list[str]] = []
+        issues: list[Finding] = []
+        for origin in sorted(self.sources.paths):
+            if states.get(origin):
+                continue
+            stack = [origin]
+            positions = {origin: 0}
+            frames = [iter(self.edges.get(origin, []))]
+            states[origin] = 1
+            while frames:
+                edge = next(frames[-1], None)
+                if edge is None:
+                    states[stack[-1]] = 2
+                    positions.pop(stack.pop())
+                    frames.pop()
+                    continue
+                target = edge.entry.path
+                if states.get(target) == 1:
+                    cycle = stack[positions[target]:] + [target]
+                    cycles.append(cycle)
+                    issues.append(finding("cycle", stack[-1], " → ".join(cycle), edge.entry.line))
+                elif not states.get(target):
+                    states[target] = 1
+                    positions[target] = len(stack)
+                    stack.append(target)
+                    frames.append(iter(self.edges.get(target, [])))
+        return cycles, issues
+
+    def allowed(self, edge: Edge, mode: str, features: Mapping[str, str], condition: str | None = None) -> bool:
+        if edge.entry.condition is None:
+            return True
+        if mode == "upper":
+            return True
+        if mode == "selected":
+            return evaluate_condition(edge.entry.condition, features) is not False
+        return condition is not None and edge.entry.condition == condition
+
+    def reach(self, origins: set[str], mode: str, features: Mapping[str, str] | None = None,
+              condition: str | None = None) -> set[str]:
+        seen = set(origins)
+        pending = list(sorted(origins, reverse=True))
+        while pending:
+            path = pending.pop()
+            for edge in self.edges.get(path, []):
+                if edge.entry.path not in seen and self.allowed(edge, mode, features or {}, condition):
+                    seen.add(edge.entry.path)
+                    pending.append(edge.entry.path)
+        return seen
+
+    def coverage(self, origins: set[str], *, condition: str | None = None) -> dict[str, list[Region]]:
+        reached = self.reach(origins, "mandatory", condition=condition)
+        regions = {path: [(1, len(lines_of(self.sources.files[path].text)))]
+                   for path in origins if path in self.sources.files}
+        for path in sorted(reached):
+            for edge in self.edges.get(path, []):
+                if self.allowed(edge, "mandatory", {}, condition):
+                    regions.setdefault(edge.entry.path, []).extend(edge.regions)
+        return {path: merge_regions(items) for path, items in regions.items()}
+
+    def always_origins(self, harness: str) -> set[str]:
+        return {path for path, mode in self.modes.items() if mode == "always"} | {
+            f"harness/{harness}/always-on.md", f"harness/{harness}/capabilities.md"}
+
+    def always(self, harness: str) -> set[str]:
+        return self.reach(self.always_origins(harness), "mandatory")
+
+    def resolve_span(self, span: str) -> list[str]:
+        name = span.split(" → ", 1)[0]
+        candidates: list[str] = []
+        if name.startswith("rules/"):
+            candidates = [name] if LOAD_PATH.fullmatch(name) else []
+        elif name.startswith("rule-"):
+            candidates = [f"rules/{name[5:]}.md"]
+        elif name.startswith("ref-"):
+            candidates = [f"rules/reference/{name[4:]}.md"]
+        elif name.startswith("principle-"):
+            candidates = [f"principles/{name[10:]}.md"]
+        elif re.fullmatch(STEM, name):
+            candidates = [f"rules/{name}.md", f"principles/{name}.md"]
+        return [path for path in candidates if path in self.sources.paths]
+
+    def commands(self, relative: str) -> list[tuple[int, list[str]]]:
+        source = self.sources.files.get(relative)
+        if source is None:
+            return []
+        result = []
+        for number, line in body_lines(source.text):
+            spans = re.findall(r"`([^`]+)`", line)
+            prose = re.sub(r"`[^`]*`", "", line)
+            if not re.search(r"\b(load|loads|loaded|loading|read|reads|reading)\b", prose, re.IGNORECASE):
+                continue
+            for span in spans:
+                targets = self.resolve_span(span)
+                if targets:
+                    result.append((number, targets))
+        return result
+
+    def graph_findings(self, upper: set[str], harnesses: list[str]) -> list[Finding]:
+        check_only = {"loads-not-cited", "reference-loads-forbidden"}
+        items = [row for path, rows in self.issues.items() if path in upper or is_rule(path) and (
+            self.modes.get(path) is None) for row in rows if row["code"] not in check_only]
+        items.extend(row for row in self.sources.scan_findings if not row["path"] or
+                     not row["path"].startswith("harness/") or row["path"].split("/")[1] in harnesses)
+        for cycle, row in zip(self.cycles, self.cycle_findings):
+            if cycle[0] in upper:
+                items.append(row)
+        if self.registry_error and any(self.declarations[path].conditional for path in upper if path in self.declarations):
+            items.append(self.registry_error.finding(RUNTIME_PATH))
+        return sorted_findings(items)
+
+
+REPORT_PATH = "rules/contract-reports.md"
+REPORT_FIELDS = {
+    "RED": "Boundary | Task | Outcome | Mode | Test level | Acceptance criteria | Tests | Command | Expected | Observed | Test commit | Findings | Blockers | Decisions needed | Evidence | Next",
+    "GREEN": "Boundary | Task | Outcome | Changes | Frozen tests | Acceptance criteria | Checks | Uncovered criteria | Findings | Blockers | Decisions needed | Evidence | Next",
+    "Check": "Boundary | Task | Outcome | Scope | Inputs | Acceptance criteria | Checks | Verified obligations | Unverified obligations | Findings | Verdict | Blockers | Decisions needed | Evidence | Next",
+    "Completion": "Boundary | Task | Outcome | Last verified revision | Completed obligations | Remaining limitations | Branch | Pull request | Findings | Blockers | Decisions needed | Evidence | Next",
+}
+REPORT_SHARED = (
+    "Report values: none | unknown — <reason> | not applicable — <reason>",
+    "Never elide in a report: deltas, branch instructions, errors, acceptance evidence.",
+    "Delta block: a fenced code block with info string delta, complete and unabridged; reject one that is unterminated, has a line that is only ... or …, or contains [truncated] or [omitted].",
+    "Evidence reference: EVIDENCE <path> | <scope> | sha256:<64 lowercase hex> | format:<name>@<version>",
+    "Evidence formats: text@1",
+    "Unverified evidence: a reference that fails verification is unavailable evidence, never a pass; reload the original or re-run the check.",
+    'Verify with: bash "$ORCHESTRAIL_HOME/scripts/measure-context.sh" evidence verify "<reference line>" --work <WORK_DIR> --task <task directory>',
+    "Unavailable verifier: if the command cannot run or exits with any status other than 0, the evidence is unavailable.",
+)
+BOUNDARIES = {
+    "atomic-execution-tests": "RED", "atomic-execution-implement": "GREEN",
+    "atomic-validation-check": "Check", "atomic-validation-close": "Completion",
+}
+
+
+def report_findings(graph: InstructionGraph) -> list[Finding]:
+    items: list[Finding] = []
+    source = graph.sources.files.get(REPORT_PATH)
+    if source is None:
+        if REPORT_PATH not in graph.sources.errors:
+            items.append(finding("report-form-anchor-invalid", REPORT_PATH, "Canonical report forms are unavailable."))
+        return items
+    anchors = {f"## {boundary} report": (f"Report fields — {boundary}: {fields}",)
+               for boundary, fields in REPORT_FIELDS.items()}
+    anchors["## Consuming reports"] = REPORT_SHARED
+    for heading, lines in anchors.items():
+        regions = resolve_sections(source.text, heading)
+        present = {line for number, line in body_lines(source.text)
+                   if len(regions) == 1 and regions[0].start < number <= regions[0].end}
+        for line in lines:
+            if line not in present:
+                items.append(finding("report-form-anchor-invalid", REPORT_PATH,
+                                     f"Required verbatim anchor under {heading}: {line}",
+                                     regions[0].start if len(regions) == 1 else None))
+    for identifier, boundary in BOUNDARIES.items():
+        path = f"workflows/{identifier}.md"
+        if path not in graph.sources.files:
+            if path not in graph.sources.errors:
+                items.append(finding("report-form-missing", path, "Required boundary workflow is unavailable."))
+            continue
+        needed = [f"## {boundary} report", "## Consuming reports"]
+        uncovered = []
+        for harness in graph.sources.harnesses:
+            cover = graph.coverage(graph.always_origins(harness) | {path}).get(REPORT_PATH, [])
+            for heading in needed:
+                regions = resolve_sections(source.text, heading)
+                if len(regions) == 1 and not regions_cover(cover, [(regions[0].start, regions[0].end)]):
+                    uncovered.append(heading)
+        if uncovered:
+            items.append(finding("report-form-missing", path,
+                                 "Mandatory coverage required for " + ", ".join(sorted(set(uncovered)))))
+    for identifier, boundary in {**BOUNDARIES, "spec-run": "Consuming"}.items():
+        path = f"workflows/{identifier}.md"
+        workflow = graph.sources.files.get(path)
+        if workflow is None:
+            continue
+        heading = "## Consuming reports" if boundary == "Consuming" else f"## {boundary} report"
+        citation = f"`contract-reports → {heading}`"
+        if not any(citation in line for _, line in body_lines(workflow.text)):
+            items.append(finding("report-form-not-cited", path, "Cite " + citation + "."))
+    return items
+
+
+def source_findings(graph: InstructionGraph) -> list[Finding]:
+    sources = graph.sources
+    items = [row for rows in graph.issues.values() for row in rows]
+    items.extend(sources.scan_findings)
+    items.extend(graph.cycle_findings)
+    if graph.registry_error:
+        items.append(graph.registry_error.finding(RUNTIME_PATH))
+    if RUNTIME_PATH not in sources.errors:
+        items.extend(validate_runtime_contract(graph.root, sources=sources))
+    items.extend(report_findings(graph))
+    always = {harness: graph.always(harness) for harness in sources.harnesses}
+    common = set.intersection(*always.values()) if always else set()
+    upper: set[str] = set().union(*always.values())
+    cited: set[str] = set()
+    for path, declaration in graph.declarations.items():
+        if is_rule(path) or path.startswith("workflows/"):
+            cited.update(entry.path for entry in (*declaration.mandatory, *declaration.conditional))
+    for path, source in sources.files.items():
+        reference = path.startswith("rules/reference/")
+        workflow = path.startswith("workflows/")
+        rule = is_rule(path)
+        if workflow:
+            upper.update(graph.reach({path}, "upper"))
+            if Path(path).stem.startswith("ref-"):
+                items.append(finding("ref-skill-collision", path, "Workflow names cannot start with ref-."))
+            if not any(CITATION in line for _, line in body_lines(source.text)):
+                items.append(finding("loads-not-cited", path, "Cite " + CITATION + "."))
+        if workflow or rule:
+            for _, line in body_lines(source.text):
+                for span in re.findall(r"`([^`]+)`", line):
+                    cited.update(graph.resolve_span(span))
+        if rule and source.words > 700:
+            items.append(finding("rule-size-exceeded", path, f"Rule has {source.words} words; limit is 700."))
+        if reference and re.fullmatch(rf"rules/reference/{STEM}\.md", path) is None:
+            items.append(finding("reference-name-invalid", path, "Reference must have a lowercase stem and no nested directory."))
+            continue
+        commands = graph.commands(path)
+        if reference:
+            if "**stop**" in source.text:
+                items.append(finding("reference-stop-marker", path, "References cannot contain stop markers."))
+            has_loads = re.search(r"(?m)^loads:", source.text) is not None
+            if has_loads:
+                # The declaration parser may already have emitted this finding.
+                if not any(row["code"] == "reference-loads-forbidden" for row in graph.issues.get(path, [])):
+                    items.append(finding("reference-loads-forbidden", path, "References cannot declare loads."))
+            lines = lines_of(source.text)
+            end = front_matter_end(lines)
+            valid = end == 2 and re.fullmatch(r"description: \S.*", lines[1]) is not None
+            if not valid and not has_loads:
+                items.append(finding("reference-front-matter-invalid", path, "Reference front matter contains only description."))
+            if commands:
+                items.append(finding("reference-load-command", path, "References cannot contain instruction load commands.", commands[0][0]))
+        elif workflow or rule or path.endswith("/always-on.md"):
+            declaration = graph.declarations.get(path)
+            declared = set() if declaration is None else {entry.path for entry in (*declaration.mandatory, *declaration.conditional)}
+            for number, targets in commands:
+                if len(targets) > 1:
+                    items.append(finding("instruction-source-ambiguous", path,
+                                         "Name resolves to both a rule and a principle.", number))
+                elif path.endswith("/always-on.md"):
+                    if targets[0] not in always.get(path.split("/")[1], set()):
+                        items.append(finding("always-on-load-unreachable", path,
+                                             "Target is outside this harness's always-on set: " + targets[0], number))
+                elif targets[0] not in declared and targets[0] not in common:
+                    items.append(finding("textual-load-undeclared", path,
+                                         "Declare instruction target " + targets[0] + ".", number))
+    for path in sources.files:
+        if re.fullmatch(rf"rules/reference/{STEM}\.md", path) and path not in cited:
+            items.append(finding("reference-orphan", path, "No top-level rule or workflow cites this reference."))
+        if graph.modes.get(path) == "on-demand" and path not in upper:
+            items.append(finding("rule-unreachable", path, "Rule is outside every workflow upper bound and always-on set."))
+    for harness, reached in always.items():
+        path = f"harness/{harness}/always-on.md"
+        named = {target for _, targets in graph.commands(path) for target in targets if len(targets) == 1}
+        if path in sources.files:
+            for rule, mode in graph.modes.items():
+                if mode == "always" and rule not in named:
+                    items.append(finding("always-on-rule-not-named", rule, f"Harness {harness} does not name this always-on rule."))
+        words = sum(sources.files[name].words for name in reached if name in sources.files)
+        if words > 6000:
+            items.append(finding("always-on-size-exceeded", path, f"Harness {harness} has {words} always-on words; limit is 6000."))
+    return sorted_findings(items)
+
+
+def source_revision(root: Path) -> tuple[str | None, bool | None]:
+    environment = {key: value for key, value in os.environ.items()
+                   if key not in {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_NAMESPACE"}}
+    environment["GIT_OPTIONAL_LOCKS"] = "0"
+    try:
+        revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=root, env=environment,
+                                  capture_output=True, text=True, check=False)
+        if revision.returncode:
+            return None, None
+        status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--",
+                                 "rules", "workflows", "principles", "harness"], cwd=root, env=environment,
+                                capture_output=True, text=True, check=False)
+        return revision.stdout.strip(), bool(status.stdout) if not status.returncode else None
+    except OSError:
+        return None, None
+
+
+def check_record(graph: InstructionGraph) -> dict:
+    findings = source_findings(graph)
+    revision, _ = source_revision(graph.root)
+    return {
+        "schema_version": 1, "counter_version": 1, "source_revision": revision,
+        "inputs_digest": graph.sources.digest(), "passed": not findings, "findings": findings,
+        "rules": [{"path": path, "load": mode, "words": graph.sources.files[path].words}
+                  for path, mode in sorted(graph.modes.items())],
+        "harnesses": [{"harness": harness, "always_on_words": sum(graph.sources.files[path].words
+                       for path in graph.always(harness) if path in graph.sources.files)}
+                      for harness in graph.sources.harnesses],
+    }
+
+
+def measurement_result(graph: InstructionGraph, workflow: str, harness: str,
+                       features: Mapping[str, str], complete: bool) -> dict:
+    sources = graph.sources
+    always = graph.always(harness)
+    origins = graph.always_origins(harness) | {workflow}
+    sets = {"always_on": always, "mandatory": graph.reach(origins, "mandatory"),
+            "selected": graph.reach(origins, "selected", features), "upper_bound": graph.reach(origins, "upper")}
+    sets["conditional"] = sets["upper_bound"] - sets["mandatory"]
+    result: dict = {"harness": harness}
+    for name, paths in sets.items():
+        result[name + "_words"] = sum(sources.files[path].words for path in paths if path in sources.files) if complete else None
+        result[name + "_bytes"] = sum(len(sources.files[path].raw) for path in paths if path in sources.files) if complete else None
+    reasons: dict[str, list[dict]] = {path: [] for path in sets["upper_bound"]}
+    for path in sorted(always):
+        reasons[path].append({"kind": "always-on", "from": None, "condition_id": None, "backing_lines": []})
+    reasons[workflow].append({"kind": "mandatory", "from": None, "condition_id": None, "backing_lines": []})
+    coverage = graph.coverage(origins)
+    for path in sorted(sets["upper_bound"]):
+        commands = graph.commands(path)
+        for edge in graph.edges.get(path, []):
+            entry = edge.entry
+            if entry.condition is None:
+                kind = "mandatory"
+            else:
+                if edge.regions and regions_cover(coverage.get(entry.path, []), list(edge.regions)):
+                    continue
+                value = evaluate_condition(entry.condition, features)
+                kind = "conditional-unknown" if value is None else "conditional-true" if value else "conditional-false"
+            cause = {"kind": kind, "from": path, "condition_id": entry.condition_id,
+                     "backing_lines": sorted({number for number, targets in commands if targets == [entry.path]})}
+            if cause not in reasons[entry.path]:
+                reasons[entry.path].append(cause)
+    result["files"] = [{"path": path, "sha256": sources.files[path].sha256, "bytes": len(sources.files[path].raw),
+                        "words": sources.files[path].words, "reasons": reasons[path]}
+                       for path in sorted(sets["upper_bound"]) if path in sources.files]
+    return result
+
+
+def measure_record(graph: InstructionGraph, workflow: str, harnesses: list[str], features: dict[str, str],
+                   manifest: Path | None = None) -> dict:
+    path = f"workflows/{workflow}.md"
+    upper = set().union(*(graph.reach(graph.always_origins(harness) | {path}, "upper") for harness in harnesses))
+    findings = graph.graph_findings(upper, harnesses)
+    revision, dirty = source_revision(graph.root)
+    manifest_digest = manifest_revision = None
+    if manifest is not None:
+        raw = graph.sources.extra(manifest)
+        manifest_digest = hashlib.sha256(raw).hexdigest()
+        try:
+            document = json.loads(raw)
+        except (ValueError, UnicodeError):
+            document = None
+        if isinstance(document, dict):
+            manifest_revision = document.get("source_revision")
+            if manifest_revision is None and isinstance(document.get("source"), dict):
+                manifest_revision = document["source"].get("commit")
+            if not isinstance(manifest_revision, str):
+                manifest_revision = None
+    engine_digest = hashlib.sha256(graph.sources.extra(Path(__file__))).hexdigest()
+    return {
+        "schema_version": 1, "counter_version": 1, "engine_sha256": engine_digest, "workflow_id": workflow,
+        "source_revision": revision, "source_dirty": dirty, "deployed_manifest_digest": manifest_digest,
+        "deployed_manifest_revision": manifest_revision, "inputs_digest": graph.sources.digest(),
+        "features": dict(sorted(features.items())), "complete": not findings, "findings": findings,
+        "cycles": [cycle for cycle in graph.cycles if cycle[0] in upper],
+        "results": [measurement_result(graph, path, harness, features, not findings) for harness in harnesses],
+    }
+
+
+COUNT_KEYS = {f"{kind}_{unit}" for kind in ("always_on", "mandatory", "selected", "conditional", "upper_bound")
+              for unit in ("words", "bytes")}
+MEASUREMENT_KEYS = {"schema_version", "counter_version", "engine_sha256", "workflow_id", "source_revision",
+                    "source_dirty", "deployed_manifest_digest", "deployed_manifest_revision", "inputs_digest",
+                    "features", "complete", "findings", "cycles", "results"}
+
+
+def strict_object(pairs: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key: " + key)
+        result[key] = value
+    return result
+
+
+def invalid_constant(value: str) -> None:
+    raise ValueError("Invalid JSON constant: " + value)
+
+
+def read_record(path: Path) -> dict:
+    descriptor = os.open(path.resolve(), os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError("Expected a regular record file.")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            raw = stream.read()
+    finally:
+        os.close(descriptor)
+    try:
+        record = json.loads(raw.decode("utf-8"), object_pairs_hook=strict_object, parse_constant=invalid_constant)
+    except UnicodeError as error:
+        raise ValueError("Record must be UTF-8 JSON.") from error
+    if not isinstance(record, dict) or type(record.get("schema_version")) is not int or record["schema_version"] != 1:
+        raise ValueError("Expected a schema_version 1 measurement record.")
+    validate_record(record)
+    return record
+
+
+def validate_record(record: dict) -> None:
+    """Reject malformed record shapes before evaluating comparability conditions."""
+    def require(valid: bool) -> None:
+        if not valid:
+            raise ValueError("Invalid measurement record shape.")
+
+    def nullable_string(value: object) -> bool:
+        return value is None or isinstance(value, str)
+
+    require(set(record) == MEASUREMENT_KEYS)
+    require(type(record["counter_version"]) is int)
+    require(type(record["complete"]) is bool)
+    require(record["source_dirty"] is None or type(record["source_dirty"]) is bool)
+    for key in ("engine_sha256", "inputs_digest", "workflow_id"):
+        require(isinstance(record[key], str))
+    for key in ("engine_sha256", "inputs_digest"):
+        require(re.fullmatch(r"[0-9a-f]{64}", record[key]) is not None)
+    for key in ("source_revision", "deployed_manifest_digest", "deployed_manifest_revision"):
+        require(nullable_string(record[key]))
+    require(record["deployed_manifest_digest"] is None or
+            re.fullmatch(r"[0-9a-f]{64}", record["deployed_manifest_digest"]) is not None)
+    require(isinstance(record["features"], dict) and all(isinstance(key, str) and isinstance(value, str)
+            for key, value in record["features"].items()))
+    require(isinstance(record["findings"], list))
+    for row in record["findings"]:
+        require(isinstance(row, dict) and set(row) == {"code", "path", "line", "detail"})
+        require(isinstance(row["code"], str) and isinstance(row["detail"], str) and nullable_string(row["path"]))
+        require(row["line"] is None or type(row["line"]) is int)
+    require(isinstance(record["cycles"], list) and all(isinstance(cycle, list) and
+            all(isinstance(path, str) for path in cycle) for cycle in record["cycles"]))
+    require(isinstance(record["results"], list))
+    seen = set()
+    for result in record["results"]:
+        require(isinstance(result, dict) and set(result) == COUNT_KEYS | {"harness", "files"})
+        require(isinstance(result["harness"], str) and result["harness"] not in seen)
+        seen.add(result["harness"])
+        for key in COUNT_KEYS:
+            require(result[key] is None or type(result[key]) is int)
+        require(isinstance(result["files"], list))
+        for file in result["files"]:
+            require(isinstance(file, dict) and set(file) == {"path", "sha256", "bytes", "words", "reasons"})
+            require(isinstance(file["path"], str) and isinstance(file["sha256"], str))
+            require(re.fullmatch(r"[0-9a-f]{64}", file["sha256"]) is not None)
+            require(type(file["words"]) is int and type(file["bytes"]) is int and isinstance(file["reasons"], list))
+            for reason in file["reasons"]:
+                require(isinstance(reason, dict) and set(reason) == {"kind", "from", "condition_id", "backing_lines"})
+                require(reason["kind"] in ("always-on", "mandatory", "conditional-true", "conditional-false", "conditional-unknown"))
+                require(nullable_string(reason["from"]) and nullable_string(reason["condition_id"]))
+                require(isinstance(reason["backing_lines"], list) and
+                        all(type(number) is int and number > 0 for number in reason["backing_lines"]))
+
+
+def compare_records(before: dict, after: dict) -> dict:
+    left = {row["harness"]: row for row in before["results"]}
+    right = {row["harness"]: row for row in after["results"]}
+    global_reasons = []
+    for key, reason in (("engine_sha256", "engine-mismatch"), ("counter_version", "counter-mismatch"),
+                        ("workflow_id", "workflow-mismatch")):
+        if before[key] != after[key]:
+            global_reasons.append(reason)
+    if not before["complete"] or not after["complete"]:
+        global_reasons.append("incomplete-record")
+    revisions = before["source_revision"] is not None and after["source_revision"] is not None
+    manifests = before["deployed_manifest_digest"] is not None and after["deployed_manifest_digest"] is not None
+    if not revisions:
+        global_reasons.append("revision-missing")
+    elif before["source_dirty"] is not False or after["source_dirty"] is not False:
+        global_reasons.append("dirty-source")
+    if not manifests:
+        global_reasons.append("manifest-missing")
+    elif revisions and any(record["deployed_manifest_revision"] != record["source_revision"] for record in (before, after)):
+        global_reasons.append("manifest-revision-mismatch")
+    results = []
+    for harness in sorted(left.keys() | right.keys()):
+        previous, current = left.get(harness), right.get(harness)
+        old = previous["mandatory_words"] if previous else None
+        new = current["mandatory_words"] if current else None
+        reasons = list(global_reasons)
+        if previous is None or current is None:
+            reasons.append("harness-missing")
+        if type(old) is int and old <= 0:
+            reasons.append("baseline-zero")
+        if previous and any(reason["kind"] == "mandatory" and reason["from"] is not None and (
+                reason["from"].startswith("workflows/") or is_rule(reason["from"])) and not reason["backing_lines"]
+                for file in previous["files"] for reason in file["reasons"]):
+            reasons.append("baseline-edge-unbacked")
+        ratio = f"{new}/{old}" if type(old) is int and old > 0 and type(new) is int else None
+        # Complete records emitted by this engine always have integer counts.
+        if not reasons and ratio is None:
+            raise ValueError("Complete comparable records require integer counts.")
+        target = "unknown" if reasons else 2 * new <= old
+        results.append({"harness": harness, "before_mandatory_words": old, "after_mandatory_words": new,
+                        "ratio": ratio, "target_met": target, "reasons": sorted(reasons)})
+    targets = [row["target_met"] for row in results]
+    target = "unknown" if "unknown" in targets else all(targets)
+    return {"schema_version": 1, "workflow_id": before["workflow_id"],
+            "before": {key: before[key] for key in ("source_revision", "inputs_digest")},
+            "after": {key: after[key] for key in ("source_revision", "inputs_digest")},
+            "target_met": target, "results": results}
+
+
+def argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    for name in ("check", "measure", "compare"):
+        command = subcommands.add_parser(name, allow_abbrev=False)
+        command.add_argument("--format", choices=("text", "json"), default="text")
+        if name in ("check", "measure"):
+            command.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+        if name == "measure":
+            command.add_argument("--workflow", required=True)
+            command.add_argument("--harness", action="append", default=[])
+            command.add_argument("--feature", action="append", default=[])
+            command.add_argument("--deployed-manifest", type=Path)
+        if name == "compare":
+            command.add_argument("--before", type=Path, required=True)
+            command.add_argument("--after", type=Path, required=True)
+    return parser
+
+
+def render(record: dict, format_name: str) -> None:
+    if format_name == "json":
+        print(json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+        return
+    if "passed" in record:
+        print("Instruction check: " + ("passed" if record["passed"] else "failed"))
+    elif "target_met" in record:
+        print(f"Comparison {record['workflow_id']}: target_met={record['target_met']}")
+        for row in record["results"]:
+            print(f"  {row['harness']}: ratio={row['ratio']}; target_met={row['target_met']}; reasons={','.join(row['reasons'])}")
+    else:
+        print(f"Measurement {record['workflow_id']}: complete={record['complete']}")
+        for row in record["results"]:
+            print(f"  {row['harness']}: mandatory={row['mandatory_words']}; selected={row['selected_words']}; upper={row['upper_bound_words']} words")
+    for row in record.get("findings", []):
+        print(f"  {row['path'] or '(root)'}:{row['line'] or '-'}: {row['code']}: {row['detail']}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = argument_parser().parse_args(argv)
+    try:
+        if args.command == "compare":
+            record = compare_records(read_record(args.before), read_record(args.after))
+            passed = record["target_met"] is True
+        else:
+            root = args.root.resolve()
+            if not all((root / name).resolve().is_relative_to(root) and (root / name).is_dir()
+                       for name in ("rules", "workflows", "harness")):
+                raise ValueError("Root must contain in-root rules/, workflows/ and harness/ directories.")
+            print(f"root: {root}", file=sys.stderr)
+            graph = InstructionGraph(SourceInputs(root))
+            if args.command == "check":
+                record = check_record(graph)
+                passed = record["passed"]
+            else:
+                if re.fullmatch(STEM, args.workflow) is None or f"workflows/{args.workflow}.md" not in graph.sources.paths:
+                    raise ValueError("Unknown workflow: " + args.workflow)
+                harnesses = sorted(set(args.harness or graph.sources.harnesses))
+                if any(harness not in graph.sources.harnesses for harness in harnesses):
+                    raise ValueError("Unknown harness.")
+                features: dict[str, str] = {}
+                for assignment in args.feature:
+                    name, separator, value = assignment.partition("=")
+                    if not separator or name in features or name not in graph.registry or value not in graph.registry[name]:
+                        raise ValueError("Invalid or repeated feature assignment: " + assignment)
+                    features[name] = value
+                record = measure_record(graph, args.workflow, harnesses, features, args.deployed_manifest)
+                passed = record["complete"]
+        render(record, args.format)
+        return 0 if passed else 1
+    except (ValueError, RecursionError) as error:
+        print(f"invalid-input: {error}", file=sys.stderr)
+        return 2
+    except (OSError, RuntimeError) as error:
+        print(f"io-error: {error}", file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
