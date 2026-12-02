@@ -282,10 +282,36 @@ def parse_load_declaration(text: str, relative: str, *, require_citation: bool =
     return LoadDeclaration(tuple(groups["mandatory"]), tuple(groups["conditional"]), start + 1)
 
 
+def top_level_rule_owner(root: Path, relative: str) -> Path | None:
+    """Resolve ownership before a rule supplies authoritative contract anchors."""
+    try:
+        owner = (root / relative).resolve()
+        resolved_root = root.resolve()
+    except (OSError, RuntimeError) as error:
+        raise LoadError("target-missing", None, "Cannot resolve the rule source.", relative) from error
+    if not owner.is_relative_to(resolved_root):
+        raise LoadError("symlink-escape", None, "Input resolves outside the source root.", relative)
+    if owner.parent != resolved_root / "rules" or re.fullmatch(rf"{STEM}\.md", owner.name) is None:
+        return None
+    return owner
+
+
+def runtime_rule_text(root: Path, code: str) -> str:
+    if top_level_rule_owner(root, RUNTIME_PATH) is None:
+        raise LoadError(code, None, "Runtime contract must resolve to a top-level rule.", RUNTIME_PATH)
+    return read_text(root, RUNTIME_PATH)
+
+
 def status_vocabulary(root: Path, namespace: str) -> set[str]:
     candidates = []
+    owners: set[Path] = set()
     for path in sorted((root / "rules").glob("*.md")):
-        text = read_text(root, path.relative_to(root).as_posix())
+        relative = path.relative_to(root).as_posix()
+        owner = top_level_rule_owner(root, relative)
+        if owner is None or owner in owners:
+            continue
+        owners.add(owner)
+        text = read_text(root, relative)
         regions = resolve_sections(text, "## Canonical Status Formats")
         if regions:
             candidates.append((text, regions))
@@ -306,7 +332,7 @@ def status_vocabulary(root: Path, namespace: str) -> set[str]:
 
 def condition_registry(root: Path) -> dict[str, set[str]]:
     try:
-        text = read_text(root, RUNTIME_PATH)
+        text = runtime_rule_text(root, "feature-registry-invalid")
     except LoadError as error:
         if error.code == "target-missing":
             raise LoadError("feature-registry-invalid", None, "Condition registry is unavailable.", RUNTIME_PATH) from error
@@ -388,7 +414,7 @@ def validate_load_declaration(root: Path, relative: str) -> list[Finding]:
 
 def validate_runtime_contract(root: Path) -> list[Finding]:
     try:
-        text = read_text(root, RUNTIME_PATH)
+        text = runtime_rule_text(root, "loads-contract-anchor-invalid")
         lines = lines_of(text)
         end = front_matter_end(lines)
         regions = resolve_sections(text, "## Runtime resolution")
