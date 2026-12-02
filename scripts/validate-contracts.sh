@@ -1994,7 +1994,7 @@ check "SLICE: pd-decompose records the capability in the plan.md Slice column" \
   "$(tr '\n' ' ' < workflows/discovery-decompose.md 2>/dev/null | tr -s ' ' | grep -q 'Record the capability name in the .Slice. \*\*column\*\*' && echo pass || echo 'discovery-decompose.md no longer says where the Type 3 capability name is recorded — the Slice column would be left empty while the Protected Sections Contract protects its values')"
 
 check "SLICE: the Slice column is still protected in workflow-reference" \
-  "$(grep -qE '^- .Slice. column values' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'contract-state-files Protected Sections Contract no longer protects the Slice column values that discovery-decompose writes')"
+  "$(grep -qE '^- .Slice. column values' rules/contract-spec-phases.md 2>/dev/null && echo pass || echo 'contract-state-files Protected Sections Contract no longer protects the Slice column values that discovery-decompose writes')"
 
 # ── Group 41: run log — the store, the helper, and the five writers ───
 # The log is the only structured evidence about the pipelines themselves. A pipeline that
@@ -2619,7 +2619,7 @@ with tempfile.TemporaryDirectory(prefix='run-log-contract-') as temporary:
     fixture = Path(temporary)
     (fixture/'scripts').mkdir()
     (fixture/'rules').mkdir()
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'rules/contract-run-log-writes.md', 'rules/contract-run-log-values.md', 'rules/procedure-run-log-lint.md'):
         shutil.copy2(root/name, fixture/name)
     helper = fixture/'scripts/log-step.sh'
     rule = fixture/'rules/contract-run-log.md'
@@ -2647,6 +2647,7 @@ with tempfile.TemporaryDirectory(prefix='run-log-contract-') as temporary:
             except json.JSONDecodeError: pass
     assert set(rows) == set(contract), (set(rows),set(contract))
     if scenario == 'tables':
+        original_rule += '\n' + '\n'.join((fixture/name).read_text() for name in ('rules/contract-run-log-writes.md', 'rules/contract-run-log-values.md', 'rules/procedure-run-log-lint.md'))
         for heading in ('## Field vocabulary','### Legacy normalization','## Validation and writes',
                         '## Read-only lint'):
             assert heading in original_rule, heading
@@ -4650,7 +4651,7 @@ with tempfile.TemporaryDirectory(prefix='acceptance meta ') as temporary:
     checkout = fixture / 'checkout with spaces'
     for directory in ('scripts', 'rules', 'workflows', 'tests'):
         (checkout / directory).mkdir(parents=True)
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'tests/log-step.sh'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'rules/contract-run-log-writes.md', 'rules/contract-run-log-values.md', 'rules/procedure-run-log-lint.md', 'tests/log-step.sh'):
         shutil.copy2(root / name, checkout / name)
     for workflow in (root / 'workflows').glob('*.md'):
         shutil.copy2(workflow, checkout / 'workflows' / workflow.name)

@@ -24,7 +24,7 @@ import sys
 source, checkout = map(Path, sys.argv[1:])
 for directory in ('scripts', 'rules', 'workflows'):
     (checkout / directory).mkdir()
-for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md'):
+for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'rules/contract-run-log-writes.md', 'rules/contract-run-log-values.md', 'rules/procedure-run-log-lint.md'):
     shutil.copy2(source / name, checkout / name)
 for workflow in (source / 'workflows').glob('*.md'):
     shutil.copy2(workflow, checkout / 'workflows' / workflow.name)

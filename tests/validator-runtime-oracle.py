@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "f6bb01fbcf11c0d000ceab578240d464ee1e41d4f45de282ec9db4e9568f2c4f"
+AMENDMENT_SHA256 = "b4042d3f2a4e493ca5c30159b7032cb3222e51646aa34de51658bcd6f981ec87"
 APPROVED_PATHS = frozenset({
     "scripts/usage_telemetry_outcomes.py",
     "tests/hook-timing.sh",
@@ -45,6 +45,7 @@ APPROVED_PATHS = frozenset({
     "tests/usage-current-run-snapshot-schema.py", "tests/usage-lifecycle-projection-schema.py",
     "tests/usage-resolution-evidence.py", "tests/usage-source-selection.py",
     "tests/usage-status-input-schema.py",
+    "tests/log-step.sh",
 })
 
 
@@ -96,7 +97,10 @@ def json_object(pairs: list) -> dict:
 
 def amendment_schema(amendment: dict) -> int:
     schema = amendment.get("schema") if isinstance(amendment, dict) else None
-    if type(schema) is not int or set(amendment) != AMENDMENT_FIELDS.get(schema):
+    fields = set(amendment) if isinstance(amendment, dict) else set()
+    if schema == 2:
+        fields -= {"resource_receipts"}
+    if type(schema) is not int or fields != AMENDMENT_FIELDS.get(schema):
         raise ValueError("Invalid amendment fields")
     return schema
 
@@ -287,6 +291,30 @@ def add_named_entries(amended: dict, added: dict) -> None:
         raise ValueError("Added resource path is not approved")
 
 
+def validate_resource_receipts(amendment: dict, root: Path) -> None:
+    """Verify the existing isolated harness without adding a runtime inventory row."""
+    if amendment_schema(amendment) != 2:
+        return
+    expected = {
+        "name": "test_run_log_acceptance_harness_isolated_and_complete",
+        "path": "tests/log-step.sh",
+        "statement": "    command = ['bash', str(checkout / 'tests/log-step.sh')]",
+    }
+    receipts = amendment.get("resource_receipts")
+    if (not isinstance(receipts, list) or len(receipts) != 1
+            or not isinstance(receipts[0], dict) or set(receipts[0]) != {*expected, "sha256"}
+            or any(receipts[0][key] != value for key, value in expected.items())):
+        raise ValueError("Unapproved isolated harness resource receipt")
+    receipt = receipts[0]
+    if receipt["sha256"] != hashlib.sha256((root / receipt["path"]).read_bytes()).hexdigest():
+        raise ValueError("Isolated harness resource digest differs")
+    source = (root / "scripts/validate-contracts.sh").read_text()
+    bodies = re.findall(r"^" + re.escape(receipt["name"]) + r"\(\) \{\n.*?^\}", source, re.M | re.S)
+    if (CHECK_LABEL.findall(source).count(receipt["name"]) != 1 or len(bodies) != 1
+            or bodies[0].splitlines().count(receipt["statement"]) != 1):
+        raise ValueError("Isolated harness resource dependency differs")
+
+
 def apply_amendment(frozen: dict, amendment: dict) -> dict:
     """Apply exact approved test-resource changes to a copy of the frozen inventory."""
     if amendment_schema(amendment) == 2:
@@ -351,7 +379,9 @@ def load_pinned_amendment(path: Path) -> dict:
     data = path.with_name("inventory-amendment.json").read_bytes()
     if hashlib.sha256(data).hexdigest() != AMENDMENT_SHA256:
         raise ValueError("Inventory amendment digest differs")
-    return json.loads(data, object_pairs_hook=json_object)
+    amendment = json.loads(data, object_pairs_hook=json_object)
+    validate_resource_receipts(amendment, ROOT)
+    return amendment
 
 
 def load_frozen_inventory(path: Path) -> dict:
@@ -379,6 +409,32 @@ def amended_source_inventory(source: Path, amendment: dict, include_resources=Tr
         candidate = scripts / "validate-contracts.sh"
         candidate.write_bytes(reconstructed.encode("utf-8"))
         return ORACLE.inventory(candidate, include_resources=include_resources)
+
+
+class IsolatedHarnessReceiptContract(unittest.TestCase):
+    def test_receipt_rejects_harness_and_literal_dependency_drift(self) -> None:
+        amendment = json.loads((ROOT / "tests/fixtures/validator-runtime/inventory-amendment.json").read_bytes())
+        historical = copy.deepcopy(amendment)
+        del historical["resource_receipts"]
+        self.assertEqual(amendment_schema(historical), 2)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in ("scripts/validate-contracts.sh", "tests/log-step.sh"):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT / relative).read_bytes())
+            validate_resource_receipts(amendment, root)
+            harness = root / "tests/log-step.sh"
+            original = harness.read_bytes()
+            harness.write_bytes(original + b"\n# Unreviewed fixture change.\n")
+            with self.assertRaisesRegex(ValueError, "resource digest differs"):
+                validate_resource_receipts(amendment, root)
+            harness.write_bytes(original)
+            validator = root / "scripts/validate-contracts.sh"
+            statement = amendment["resource_receipts"][0]["statement"]
+            validator.write_text(validator.read_text().replace(statement, "    command = []", 1))
+            with self.assertRaisesRegex(ValueError, "resource dependency differs"):
+                validate_resource_receipts(amendment, root)
 
 
 class SecurityContracts(unittest.TestCase):
