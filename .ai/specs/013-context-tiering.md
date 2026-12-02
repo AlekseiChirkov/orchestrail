@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: task-013-context-tiering
+completed_at: 2026-12-03
+---
+
 # 013. Instruction tiers, explicit loads and concise reports without losing obligations
 
 ## Source
@@ -1336,16 +1342,17 @@ fixture below is the MVR plus the stated change.
   `passed: true`, every top-level rule has at most 700 words and each harness's always-on
   set has at most 6,000 words.
 - **AC-09** (REQ-04). Given the MVR plus: a `load: always` rule `x` named in `always-on.md`;
-  workflow `w` (30 words) declaring mandatory rule `a` (40 words, whole), mandatory rule
-  `b` (50 words) with selectors `"## X"` and `"## X → ### Y"` (inside it), a second
+  workflow `w` (70 words, including its complete declaration), mandatory rule `a`
+  (40 words, whole), mandatory rule `b` (50 words) with selectors `"## X"` and
+  `"## X → ### Y"` (inside it), a second
   mandatory entry for `a`, a conditional entry for section `"## Z"` of `b` with condition
   `task.flow == quick`, and a conditional entry for reference `c` (25 words) with condition
   `leaf.type == composite`; and with A0 the word count of this fixture's `claude` always-on
   set, hard-coded in the test from the fixture text — when
   `measure --workflow w --harness claude --format json` runs, then `always_on_words` is A0,
-  `mandatory_words` A0 + 120 (`b` counted whole), `upper_bound_words` A0 + 145 and
-  `conditional_words` 25; `selected_words` is A0 + 120 with `--feature leaf.type=leaf`,
-  A0 + 145 with `--feature leaf.type=composite`, and A0 + 145 without the feature, with a
+  `mandatory_words` A0 + 160 (`b` counted whole), `upper_bound_words` A0 + 185 and
+  `conditional_words` 25; `selected_words` is A0 + 160 with `--feature leaf.type=leaf`,
+  A0 + 185 with `--feature leaf.type=composite`, and A0 + 185 without the feature, with a
   `conditional-unknown` reason on `c`; `b`'s `reasons` hold one `mandatory` and one
   `conditional-unknown` entry and its words count once; byte counts equal the whole-file
   byte lengths computed by the test; the top-level and per-harness key sets equal DM-4
@@ -1841,7 +1848,20 @@ Entries before 2026-12-02 keep the spec numbers in force when they were written 
   stale-name scan; record regeneration with the final engine; AC-26 rows made explicit.
 
 
+### 2026-12-03 — Reconcile the executable measurement fixture
+
+- AC-09 (implemented-differently): the complete declaration and its required citation
+  make the fixture workflow 70 words. The example previously assumed 30 words.
+  The mandatory and upper totals therefore use offsets of 160 and 185 words. The graph,
+  duplicate counting and condition outcomes retain their assertions. Byte counts still
+  use exact whole-file lengths. The output schema is unchanged.
+  Evidence: `scripts/check-context-tiering.py` →
+  `test_overlapping_regions_duplicate_paths_and_features_count_whole_files_once`.
+
+
 ## Readiness Checklist
+
+Rechecked 2026-12-03 after the executable fixture reconciliation.
 
 Result of 2026-12-02 (replaces the result of 2026-11-13, updated 2026-11-14, which described
 the tree before spec 011 was delivered):

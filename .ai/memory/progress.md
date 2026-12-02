@@ -399,3 +399,18 @@ All 28 leaves and eight composite validations passed. The exact source `5f37efb8
 ## 2026-12-02 — Closed the Golden Runs task after integration
 
 The 28-PR delivery stack (#171–#198) was merged into main on 2026-12-01 at `09b8e5ea1856395facdb06e5d083dec02eda99a2`; its branches were already removed on origin. A fresh run at that tip in a clean detached checkout passed all 318 offline tests with pytest available, the shell syntax lint and 739 contract checks with two optional hygiene skips. A first run in the shared checkout is preserved as failed evidence: the suite exited 3 without pytest and one identity check tripped on untracked agent worktrees created during the run. The earlier planning pull request #167 was closed unmerged because main already carried its content in a later form. The task and its specification were archived under `completed/` with a verified recovery pack. Deployment was not part of the delivery and remains unverified.
+
+## 2026-12-03 — Reconciled the instruction measurement example
+
+The complete declaration and citation yield a 70-word test workflow. The
+reconciled example preserves all requirement and criterion IDs and the measured
+counting behavior.
+
+## 2026-12-03 — Validated instruction tiering and reference deployment
+
+Eight branches passed independent review. The clean validator passed 874
+checks, the standalone suites passed 87, 288 and 69 tests, and the offline
+regression suite passed 318 tests. Both providers verified 115 owned objects
+in isolated installs. The four mandatory comparisons meet the half-baseline
+target and the obligation map covers 178 rows across 137 changed sections.
+The stack is prepared for integration and post-merge finalization.
