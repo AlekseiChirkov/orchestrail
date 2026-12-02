@@ -8,7 +8,7 @@
 | T-02 | Build and verify immutable role packets | Freeze tests → implement → independently verify | T-01 | reviewed | | gpt-6-astra |
 | T-03 | Define context packet consumption rules | Freeze tests → implement → independently verify | T-02 | reviewed | | gpt-6-astra |
 | T-04 | Wire context packs into workflow dispatch | Freeze tests → implement → independently verify | T-03 | reviewed | | gpt-6-astra |
-| T-05 | Document and verify context packet delivery | Freeze tests → implement → independently verify | T-04 | done | | gpt-6-astra |
+| T-05 | Document and verify context packet delivery | Freeze tests → implement → independently verify | T-04 | reviewed | | gpt-6-astra |
 
 ## Execution Strategy
 
