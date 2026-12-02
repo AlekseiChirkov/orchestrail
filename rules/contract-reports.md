@@ -12,8 +12,14 @@ Report fields — RED: Boundary | Task | Outcome | Mode | Test level | Acceptanc
 Mode: `ordinary`, `characterize` or `n-a`. Tests names files and test identities or the
 `tdd: red digest` location. Expected/Observed names failure classes and observations per
 group. For characterization use `pins pass on unchanged code` / `<N> passing`.
-For `n-a`, use `not applicable — <justification location>`; for pre-TDD tasks use
-`not applicable — pre-TDD task` in Mode and test fields. Never invent RED.
+For `n-a`, render these explicit field values:
+- `Mode: n-a`
+- `Expected: not applicable — <justification location>`
+- `Observed: not applicable — <justification location>`
+- `Test commit: not applicable — <justification location>`
+
+For pre-TDD tasks, use `not applicable — pre-TDD task` in Mode and test fields.
+Never invent RED or a test commit for either exemption.
 Test commit: SHA, `pending — created by the orchestrator`, or `not applicable — <reason>`.
 
 ## GREEN report

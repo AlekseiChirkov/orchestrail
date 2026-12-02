@@ -117,7 +117,9 @@ for work that is merely hard to specify.
 2. Write the justification line to the leaf's `notes:` field:
    `tdd: none — <which of unit/integration/contract/smoke was considered and why each is inapplicable>`
 3. Set `atomic-tests: n-a` in the leaf block.
-4. Report: "TDD level: none (justified). Next: `/atomic-execution-implement <path>`." **Skip Steps 2–4.**
+4. **Skip Steps 2–4**, then render `contract-reports → ## RED report` through
+   `## Report` below with `Mode: n-a` and the justification location. Continue to
+   `/atomic-execution-implement` without a RED checkpoint or test commit.
 
 For every testable level, a missing/placeholder/unavailable `test:` command → **stop**:
 "Configure a runnable `test:` command before establishing test evidence." Record an
