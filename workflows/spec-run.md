@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-reports.md
+      sections: ["## Consuming reports"]
     - path: rules/contract-git-flow.md
     - path: rules/contract-orchestration.md
 ---
@@ -368,10 +370,12 @@ d. On the GREEN report, the orchestrator commits the implementation paths added 
    `target_files:` as `feat: <what was implemented>`, under the same staging rules, and appends
    that sha to `commits:`.
 
-When the test-level gate returned `none` (`atomic-tests: n-a`), emit no RED report and
-no RED timing row. Leave any provisional checkpoint uncovered: there is no RED checkpoint
-and no `test:` commit — the agent runs straight through and the subtask gets a single
-implementation commit, exactly as `contract-git-flow → ## Commits` specifies for that case.
+When the test-level gate returned `none` (`atomic-tests: n-a`), emit no RED marker and
+no RED timing row. Surface the Implementer’s rendered `contract-reports → ## RED report` for
+`Mode: n-a` and its justification location. Leave any provisional checkpoint uncovered:
+there is no RED checkpoint and no `test:` commit — the agent runs straight through and
+the subtask gets a single implementation commit, exactly as
+`contract-git-flow → ## Commits` specifies for that case.
 
 Follow `contract-git-flow → ## Commits` for explicit staging, repository tracking policy and
 messages. Verify the recorded digest/commits before skipping an interrupted checkpoint.
@@ -420,7 +424,13 @@ repository, its branch and its PR URL (or "local branch"), per
 
 A subtask that is `blocked` or whose validation `failed` gets no PR.
 
-**4.6 Shared state.** Apply returned plan, composite and knowledge deltas per
+**4.6 Shared state.** Before applying changes from any report with a `Boundary:` field,
+apply `contract-reports → ## Consuming reports`: inspect every complete `delta` block,
+reject unterminated or elided blocks, and verify each evidence reference with the worker's
+WORK_DIR and parent task directory. Failed or unavailable verification never proves
+acceptance. Request the complete delta or reload/re-run unavailable evidence; preserve
+existing TDD and review status gates without inferring completion from the report.
+Apply accepted plan, composite and knowledge deltas per
 `contract-orchestration → ## Shared-file discipline`; verify each progress block is intact.
 Compress task state with `/compress-state --auto`. After all leaves are reviewed, run
 `/execution-finalize` once to record Execution completion and collect batched proposals before

@@ -5,6 +5,8 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-reports.md
+      sections: ["## GREEN report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-state-files.md
 ---
@@ -204,4 +206,6 @@ exemption; do not invent a GREEN status/digest for tests that were never establi
 If out-of-scope observations were found during execution, capture them in the `notes:` field (one short line, or a reference to a separate section in parent `state.md`).
 
 Report: "Step 2 (Implementation) complete. Verification: <results>."
+Render `contract-reports → ## GREEN report` and apply
+`contract-reports → ## Consuming reports`.
 This is a progress marker; return to `/atomic-execution-finalize` through the active caller.

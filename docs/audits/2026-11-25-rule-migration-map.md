@@ -190,6 +190,7 @@ The deployment entry point changes were independently reviewed on 2026-11-25 at 
 
 | Path | Line text | Reason |
 | --- | --- | --- |
+| `scripts/check-context-tiering.py` | ``                 "- On **DONE**: do NOT mark `atomic-validation: complete` yet (that happens in `/atomic-validation-close`). Update `last_action: pav-check DONE` and preserve `notes`.", `` | Asserts the preserved recorded last_action marker in the validation workflow. |
 | `scripts/audit-instructions.py` | ` under harness/ plus templates/codex-global-AGENTS.md (adapter), each reached through real ` | Preserves the historical audit adapter grammar and report format. |
 | `scripts/audit-instructions.py` | ` ADAPTER_FILES = ("templates/codex-global-AGENTS.md",) ` | Preserves the historical audit adapter grammar and report format. |
 | `scripts/audit-instructions.py` | `                            r"[A-Za-z0-9_*./-]*[A-Za-z0-9_*]\|templates/codex-global-AGENTS\.md" ` | Preserves the historical audit adapter grammar and report format. |

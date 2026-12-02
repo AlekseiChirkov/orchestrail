@@ -2597,5 +2597,150 @@ class DeliveredInstructionLoadingTests(unittest.TestCase):
         self.assert_complete_workflow_measurement("atomic-execution-implement")
 
 
+class DeliveredReportContractTests(unittest.TestCase):
+    """Apply the existing checker to shipped reports, preserving lifecycle gates."""
+
+    source_document = DeliveredInstructionLoadingTests.source_document
+
+    def report_lines(self, heading: str) -> list[str]:
+        path = SOURCE / "rules/contract-reports.md"
+        self.assertTrue(path.is_file(), "The delivered canonical report rule is missing.")
+        text = path.read_text(encoding="utf-8")
+        engine = runpy.run_path(str(ENGINE))
+        regions = engine["resolve_sections"](text, heading)
+        self.assertEqual(len(regions), 1, f"Expected one canonical section: {heading}")
+        return [line for number, line in engine["body_lines"](text)
+                if regions[0].start < number <= regions[0].end]
+
+    def test_delivered_report_forms_have_exact_ordered_field_anchors(self) -> None:
+        for boundary, fields in REPORT_FORMS.items():
+            with self.subTest(boundary=boundary):
+                lines = self.report_lines(f"## {boundary} report")
+                self.assertEqual([line for line in lines if line.startswith("Report fields — ")],
+                                 [f"Report fields — {boundary}: {fields}"])
+        _, document = self.source_document("check")
+        self.assertEqual([item for item in document["findings"]
+                          if item["code"] == "report-form-anchor-invalid"], [])
+
+    def test_delivered_boundaries_and_coordinator_mandatorily_load_assigned_sections(self) -> None:
+        engine = runpy.run_path(str(ENGINE))
+        consumers = {identifier: [f"## {boundary} report", "## Consuming reports"]
+                     for identifier, boundary in BOUNDARY_FORMS.items()}
+        consumers["spec-run"] = ["## Consuming reports"]
+        for identifier, headings in consumers.items():
+            with self.subTest(workflow=identifier):
+                relative = f"workflows/{identifier}.md"
+                declaration = engine["parse_load_declaration"](
+                    (SOURCE / relative).read_text(encoding="utf-8"), relative)
+                entries = [entry for entry in declaration.mandatory
+                           if entry.path == "rules/contract-reports.md"]
+                self.assertTrue(entries, f"{relative} must declare mandatory report loading.")
+                if not any(entry.sections is None for entry in entries):
+                    covered = {heading for entry in entries for heading in entry.sections}
+                    self.assertTrue(set(headings) <= covered, (relative, headings, covered))
+                code, document = self.source_document("measure", "--workflow", identifier)
+                self.assertEqual((code, document["complete"], document["findings"]), (0, True, []))
+                self.assertTrue(document["results"])
+                for result in document["results"]:
+                    records = [row for row in result["files"] if row["path"] == "rules/contract-reports.md"]
+                    self.assertEqual(len(records), 1, (identifier, result["harness"]))
+                    self.assertIn("mandatory", [reason["kind"] for reason in records[0]["reasons"]])
+        _, document = self.source_document("check")
+        self.assertEqual([item for item in document["findings"]
+                          if item["code"] == "report-form-missing"], [])
+
+    def test_delivered_form_citations_preserve_tdd_review_and_handoff_markers(self) -> None:
+        markers = {
+            "atomic-execution-tests": (
+                "T-XX | <name> | atomic-tests: red | atomic-execution: <current> | atomic-validation: <current>",
+                "T-XX | <name> | atomic-tests: pinned | atomic-execution: <current> | atomic-validation: <current>",
+                "Batch display suppression never bypasses these gates.",
+            ),
+            "atomic-execution-implement": (
+                "T-XX | <name> | atomic-tests: green | atomic-execution: complete | atomic-validation: <current>",
+                'Report: "Step 2 (Implementation) complete. Verification: <results>."',
+                "Any failure → preserve the entry test status, set `atomic-execution: blocked` and",
+            ),
+            "atomic-validation-check": (
+                "- On **DONE**: do NOT mark `atomic-validation: complete` yet (that happens in `/atomic-validation-close`). Update `last_action: pav-check DONE` and preserve `notes`.",
+                "**If NEEDS WORK** → present the list of unmet criteria and bugs to the user. **Stop.** Do not proceed to Step 2.",
+                'Report: "Step 1 (Final Check) complete. Verdict: DONE / NEEDS WORK."',
+            ),
+            "atomic-validation-close": (
+                'If `atomic-validation: failed` → **stop**: "Cannot close: verdict is NEEDS WORK."',
+                "   - Set `atomic-validation: complete`.",
+                "   - Preserve `atomic-tests:` (`green` or `n-a`). Never remove or downgrade it.",
+                '6. Report: "Task T-XX closed. Status: reviewed. Parent `plan.md` and `## Subtask Progress` updated (or returned as deltas)."',
+            ),
+            "spec-run": (
+                '   final response. Use the exact retained tuple with `"outcome":"ok","tests":"red"`,',
+                "   The GREEN batch must never reuse the RED marker or envelope for its return; retain",
+            ),
+        }
+        engine = runpy.run_path(str(ENGINE))
+        for identifier, required in markers.items():
+            with self.subTest(workflow=identifier):
+                text = (SOURCE / f"workflows/{identifier}.md").read_text(encoding="utf-8")
+                for marker in required:
+                    self.assertIn(marker, text.splitlines())
+                heading = (f"## {BOUNDARY_FORMS[identifier]} report" if identifier in BOUNDARY_FORMS
+                           else "## Consuming reports")
+                citation = f"`contract-reports → {heading}`"
+                self.assertTrue(any(citation in line for _, line in engine["body_lines"](text)), citation)
+        _, document = self.source_document("check")
+        self.assertEqual([item for item in document["findings"]
+                          if item["code"] == "report-form-not-cited"], [])
+
+    def test_delivered_consumer_contract_rejects_truncated_deltas_and_unverified_evidence(self) -> None:
+        lines = self.report_lines("## Consuming reports")
+        for anchor in REPORT_SHARED:
+            with self.subTest(anchor=anchor):
+                self.assertEqual(lines.count(anchor), 1)
+
+    def test_delivered_coordinator_checks_reports_before_applying_shared_deltas(self) -> None:
+        text = (SOURCE / "workflows/spec-run.md").read_text(encoding="utf-8")
+        shared_step = text.split("**4.6 Shared state.**", 1)[1].split("\n---", 1)[0]
+        self.assertIn("`contract-reports → ## Consuming reports`", shared_step)
+        self.assertIn("Boundary:", shared_step)
+        self.assertIn("delta", shared_step)
+        self.assertRegex(shared_step.lower(), r"reject|rejection")
+
+
+    def test_exempt_test_level_renders_the_form_after_skipping_red_steps(self) -> None:
+        text = (SOURCE / "workflows/atomic-execution-tests.md").read_text(encoding="utf-8")
+        exempt = text.split("**If the gate returns `none`:**", 1)[1].split(
+            "For every testable level", 1)[0]
+        self.assertIn("atomic-tests: n-a", exempt)
+        self.assertIn("Skip Steps 2–4", exempt)
+        self.assertTrue("`contract-reports → ## RED report`" in exempt or "## Report" in exempt,
+                        "The exempt path must reach the canonical report after skipping RED steps.")
+
+    def test_exempt_coordinator_keeps_the_form_without_red_checkpoint_side_effects(self) -> None:
+        text = (SOURCE / "workflows/spec-run.md").read_text(encoding="utf-8")
+        exempt = text.split("When the test-level gate returned `none`", 1)[1].split(
+            "Follow `contract-git-flow → ## Commits`", 1)[0]
+        prose = " ".join(exempt.split())
+        self.assertIn("no RED timing row", prose)
+        self.assertIn("no RED checkpoint", prose)
+        self.assertIn("no `test:` commit", prose)
+        self.assertIn("single implementation commit", prose)
+        self.assertNotIn("emit no RED report", prose)
+        self.assertIn("`contract-reports → ## RED report`", prose)
+        self.assertIn("no RED marker", prose)
+
+    def test_exempt_report_values_explicitly_distinguish_legacy_test_fields(self) -> None:
+        lines = self.report_lines("## RED report")
+        prose = " ".join(lines)
+        for value in (
+            "Mode: n-a",
+            "Expected: not applicable — <justification location>",
+            "Observed: not applicable — <justification location>",
+            "Test commit: not applicable — <justification location>",
+        ):
+            with self.subTest(value=value):
+                self.assertIn(value, prose)
+        self.assertIn("not applicable — pre-TDD task", prose)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
