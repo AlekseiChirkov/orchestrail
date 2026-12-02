@@ -101,7 +101,7 @@ proven integrated. Ordinary invocation authorizes mandatory task-scoped safe cle
 there are no children or other public flags. Required deterministic helpers preserve
 original snapshots, command failures/retries, recovery packs and locked revision-checked
 journals outside moving artifacts. Git mutations stay explicit under
-`contract-git-flow → ## Finalization Git ownership`.
+`contract-git-finalization → ## Finalization Git ownership`.
 
 Report Validation, integration, checkout, cleanup, knowledge, archival, audit and deployment
 separately. Archive the task losslessly and only an eligible whole spec; unfinished phases
@@ -189,7 +189,7 @@ The workflow never merges; the human chooses integration timing and strategy.
 With `--repo` flags a shared spec in a project root that is not a git repository runs
 across the declared repositories: per-repository preflight, one stack per repository,
 one shared sequential order and explicit cross-repository dependencies
-(`contract-git-flow → ## Multi-repository runs`).
+(`contract-git-repositories → ## Multi-repository runs`).
 
 `/restack <task-directory> [--repo <directory>] [--allow-pr]` repairs the remaining stack using recorded
 branch points after integration. Missing branches alone do not prove a merge.

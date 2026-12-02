@@ -26,7 +26,13 @@
       "kind": "rule",
       "old": "git-flow",
       "new": [
-        "contract-git-flow"
+        "contract-git-flow",
+        "contract-git-branches",
+        "contract-git-commits",
+        "contract-git-enforcement",
+        "contract-git-finalization",
+        "contract-git-publication",
+        "contract-git-repositories"
       ]
     },
     {
@@ -101,7 +107,15 @@
       "kind": "rule",
       "old": "run-log",
       "new": [
-        "contract-run-log"
+        "contract-run-log",
+        "contract-hook-evidence",
+        "contract-hook-ownership",
+        "contract-run-log-intervals",
+        "contract-run-log-routing",
+        "contract-run-log-values",
+        "contract-run-log-writes",
+        "procedure-run-log",
+        "procedure-run-log-lint"
       ]
     },
     {
@@ -115,7 +129,15 @@
       "kind": "rule",
       "old": "workflow-globals",
       "new": [
-        "contract-phases"
+        "contract-phases",
+        "contract-phase-control",
+        "contract-execution-control",
+        "contract-workflow-context",
+        "contract-flow-tiers",
+        "contract-finalization-state",
+        "contract-state-layout",
+        "contract-state-receipts",
+        "contract-state-fixes"
       ]
     },
     {
@@ -124,7 +146,16 @@
       "new": [
         "contract-state-files",
         "protocol-autonomous-decision",
-        "protocol-subtask-classifier"
+        "protocol-subtask-classifier",
+        "contract-task-description",
+        "contract-model-selection",
+        "contract-model-guidance",
+        "contract-model-reasoning",
+        "contract-task-plan",
+        "contract-state-progress",
+        "contract-spec-phases",
+        "contract-project-state",
+        "contract-project-files"
       ]
     },
     {

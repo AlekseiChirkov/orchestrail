@@ -5,6 +5,13 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-model-selection.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
     - path: rules/protocol-subtask-classifier.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
@@ -159,7 +166,7 @@ use applies the `bootstrap-discovery` bootstrap.
 
    Preserve optional model columns and their values, including `Model (Claude)`,
    `Model (Codex)` and legacy `Model`, under
-   `contract-state-files → ### Model columns and resolution`; do not assign models
+   `contract-model-selection → ### Model columns and resolution`; do not assign models
    here or migrate populated legacy cells implicitly. Preserve composite model
    cells as blank. Preserve row Status on a confirmed rerun. Do not remove,
    rename or change the type of a subtask with recorded progress; report a

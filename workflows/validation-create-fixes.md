@@ -5,6 +5,15 @@ step: 4
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-git-flow.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-fixes.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-validation.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.

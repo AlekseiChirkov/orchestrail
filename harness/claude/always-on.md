@@ -127,7 +127,7 @@ replace unless explicitly stated. Local principles must note what they override 
 
 Use `/finalization <task-directory|spec-path> [--dry-run]` only by separate invocation
 after owner integration. Ordinary invocation authorizes mandatory proven task cleanup;
-load `rule-bootstrap-finalization`, `rule-contract-phases` and `rule-contract-git-flow` before operations.
+The `/finalization` workflow declares the rules required before operations.
 Required finalization helpers fail closed on missing evidence; dry-run writes nothing.
 Preserve original Git/TDD/history and repository tracking policy. Current integration,
 cleanup, archival and deployment remain independent outcomes; deployment needs dated
@@ -137,7 +137,7 @@ Load `rule-contract-git-flow` at session start.
 Load `rule-contract-language` at session start.
 Load `rule-contract-loads` at session start.
 Load `rule-contract-orchestration` at session start.
-Load `rule-contract-phases` at session start.
+Load `rule-contract-phase-control` at session start.
 Load `rule-contract-quick-flow` at session start.
 Load `rule-contract-run-log` at session start.
 Load `rule-contract-tdd` at session start.

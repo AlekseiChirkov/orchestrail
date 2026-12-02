@@ -4,7 +4,14 @@ phase: entry
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-project-files.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-project-state.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -157,7 +164,7 @@ For a new state file retain the canonical sections:
 <Known deferred items, or None.>
 ```
 
-Use `contract-state-files → ## .ai/memory/state.md Entry Format` for task entries; blocked
+Use `contract-project-state → ## .ai/memory/state.md Entry Format` for task entries; blocked
 work remains in Active Tasks with `status: blocked`. Mark Phase 2 complete only after every
 target has a recorded written/skipped outcome.
 

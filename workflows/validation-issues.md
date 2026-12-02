@@ -4,7 +4,13 @@ phase: validation
 step: 3
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
   conditional:
     - condition_id: standalone
       condition: "invocation.mode == standalone"

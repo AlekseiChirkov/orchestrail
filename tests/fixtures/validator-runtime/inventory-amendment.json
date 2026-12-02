@@ -4419,7 +4419,7 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "sha256": "a1f78a64967b0ede43f15fc73935b56bf02f886684c2f6b535c1371b28a2b02f",
+              "sha256": "e16558158aa302e6c9c939f646a3371fc65db54891d80c3a316b1618f6649ede",
               "provenance": "direct lexical reference"
             }
           ],
@@ -10295,8 +10295,8 @@
           "after": [
             {
               "path": "tests/workflow-instructions.py",
-              "provenance": "direct lexical reference",
-              "sha256": "92beeeae5fc3af81dd99672de7f81d2be08a689e08b09a879fc1468055a2ec53"
+              "sha256": "71c3b9dcfce4ab26413e38ae06d6fdff453c0c2703eec033fcd2b012f04cd7ee",
+              "provenance": "direct lexical reference"
             }
           ],
           "before": [
@@ -10318,8 +10318,8 @@
           "after": [
             {
               "path": "tests/hook-workflow-contract.sh",
-              "provenance": "direct lexical reference",
-              "sha256": "02a99c8dba737185fb36a230f4550b8d9f5ddcaaf35b19edb1719f1f6906e961"
+              "sha256": "23bdb07a447da0915fa02d4cf32a2ec0c1fd872f34fed9c69a006b8cf13c3158",
+              "provenance": "direct lexical reference"
             }
           ],
           "before": [
@@ -10360,7 +10360,7 @@
     }
   ],
   "schema": 2,
-  "name_map_sha256": "62b538429a611ab49738a040e23dbe3b78ee8de95caa443f53515c308026c9ee",
+  "name_map_sha256": "2eea180b07131e4c6cbf4a4e8281dc89e0edb112f1b98d0c9da5301922077856",
   "path_changes": [
     {
       "after": "\"$(grep -q 'Decomposition Decisions' rules/protocol-subtask-classifier.md 2>/dev/null && echo pass || echo 'protocol-subtask-classifier.md missing Decomposition Decisions format')\"",
@@ -10393,7 +10393,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-phases.md 2>/dev/null | tr -s ' ' | grep -q 'record every proposal, prompt for nothing, apply nothing' && echo pass || echo 'contract-phases does not define --batch, so each caller is free to invent its own meaning')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-phase-control.md 2>/dev/null | tr -s ' ' | grep -q 'record every proposal, prompt for nothing, apply nothing' && echo pass || echo 'contract-phases does not define --batch, so each caller is free to invent its own meaning')\"",
       "before": "\"$(tr '\\n' ' ' < rules/workflow-globals.md 2>/dev/null | tr -s ' ' | grep -q 'record every proposal, prompt for nothing, apply nothing' && echo pass || echo 'workflow-globals does not define --batch, so each caller is free to invent its own meaning')\"",
       "key": "BATCH: workflow-globals fixes the single meaning of --batch",
       "target": "result"
@@ -10453,13 +10453,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'Status values for .atomic-tests.:.*[|] .pinned. [|]' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'contract-state-files atomic-tests vocabulary line does not list pinned')\"",
+      "after": "\"$(grep -qE 'Status values for .atomic-tests.:.*[|] .pinned. [|]' rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'contract-state-files atomic-tests vocabulary line does not list pinned')\"",
       "before": "\"$(grep -qE 'Status values for .atomic-tests.:.*[|] .pinned. [|]' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'workflow-reference atomic-tests vocabulary line does not list pinned')\"",
       "key": "CHAR: workflow-reference lists pinned in the atomic-tests vocabulary",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^[|] .red. / .pinned. / .n-a.' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'the Status Translation Table has no row covering pinned \u2014 atomic-execution-finalize could not map it to a plan.md status')\"",
+      "after": "\"$(grep -qE '^[|] .red. / .pinned. / .n-a.' rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'the Status Translation Table has no row covering pinned \u2014 atomic-execution-finalize could not map it to a plan.md status')\"",
       "before": "\"$(grep -qE '^[|] .red. / .pinned. / .n-a.' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'the Status Translation Table has no row covering pinned \u2014 pae-finalize could not map it to a plan.md status')\"",
       "key": "CHAR: workflow-reference translates pinned to a plan.md status",
       "target": "result"
@@ -10471,13 +10471,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'confirmed the pack fresh' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases allows reading the context pack without requiring a freshness check \u2014 a stale pack would let an agent work against a superseded principle')\"",
+      "after": "\"$(grep -qi 'confirmed the pack fresh' rules/contract-workflow-context.md 2>/dev/null && echo pass || echo 'contract-phases allows reading the context pack without requiring a freshness check \u2014 a stale pack would let an agent work against a superseded principle')\"",
       "before": "\"$(grep -qi 'confirmed the pack fresh' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals allows reading the context pack without requiring a freshness check \u2014 a stale pack would let an agent work against a superseded principle')\"",
       "key": "CTXPACK: workflow-globals permits the substitution only when fresh",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-phases.md 2>/dev/null | tr -s ' ' | grep -q 'A skill is model-invoked, not always-on' && echo pass || echo 'contract-phases does not record that deploying an always_on rule as a skill changes its trigger semantics \u2014 the reason the always-on essentials stay in global-claude/AGENTS.md')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-workflow-context.md 2>/dev/null | tr -s ' ' | grep -q 'A skill is model-invoked, not always-on' && echo pass || echo 'contract-phases does not record that deploying an always_on rule as a skill changes its trigger semantics \u2014 the reason the always-on essentials stay in global-claude/AGENTS.md')\"",
       "before": "\"$(tr '\\n' ' ' < rules/workflow-globals.md 2>/dev/null | tr -s ' ' | grep -q 'A skill is model-invoked, not always-on' && echo pass || echo 'workflow-globals does not record that deploying an always_on rule as a skill changes its trigger semantics \u2014 the reason the always-on essentials stay in global-claude/AGENTS.md')\"",
       "key": "DEPLOY: workflow-globals states that a skill is model-invoked, not always-on",
       "target": "result"
@@ -10489,7 +10489,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^Created: T-XX-fix-<slug>' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases ## Fix-Tasks Created: format no longer uses the T-XX-fix-<slug> shape that validation-execute-fixes globs for')\"",
+      "after": "\"$(grep -qE '^Created: T-XX-fix-<slug>' rules/contract-state-fixes.md 2>/dev/null && echo pass || echo 'contract-phases ## Fix-Tasks Created: format no longer uses the T-XX-fix-<slug> shape that validation-execute-fixes globs for')\"",
       "before": "\"$(grep -qE '^Created: T-XX-fix-<slug>' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals ## Fix-Tasks Created: format no longer uses the T-XX-fix-<slug> shape that pv-execute-fixes globs for')\"",
       "key": "FIXNAME: workflow-globals Created: format uses the same shape",
       "target": "result"
@@ -10519,13 +10519,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'never hand-write' rules/contract-run-log.md 2>/dev/null && echo pass || echo 'rules/contract-run-log.md no longer forbids hand-written log lines \u2014 durations would become model guesses and the metrics store worthless')\"",
+      "after": "\"$(grep -qi 'never hand-write' rules/procedure-run-log.md 2>/dev/null && echo pass || echo 'rules/procedure-run-log.md no longer forbids hand-written log lines \u2014 durations would become model guesses and the metrics store worthless')\"",
       "before": "\"$(grep -qi 'never hand-write' rules/run-log.md 2>/dev/null && echo pass || echo 'rules/run-log.md no longer forbids hand-written log lines \u2014 durations would become model guesses and the metrics store worthless')\"",
       "key": "LOG: run-log forbids model-written log lines",
       "target": "result"
     },
     {
-      "after": "\"$(for c in run-start step run-end; do grep -q \"scripts/log-step.sh $c\" rules/contract-run-log.md || exit 1; done && echo pass || echo 'rules/contract-run-log.md does not document all three of run-start / step / run-end')\"",
+      "after": "\"$(for c in run-start step run-end; do grep -q \"scripts/log-step.sh $c\" rules/procedure-run-log.md || exit 1; done && echo pass || echo 'rules/procedure-run-log.md does not document all three of run-start / step / run-end')\"",
       "before": "\"$(for c in run-start step run-end; do grep -q \"scripts/log-step.sh $c\" rules/run-log.md || exit 1; done && echo pass || echo 'rules/run-log.md does not document all three of run-start / step / run-end')\"",
       "key": "LOG: run-log names the three helper calls",
       "target": "result"
@@ -10567,13 +10567,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'Co-Authored-By' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must name Co-Authored-By trailers as forbidden')\"",
+      "after": "\"$(grep -q 'Co-Authored-By' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must name Co-Authored-By trailers as forbidden')\"",
       "before": "\"$(grep -q 'Co-Authored-By' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must name Co-Authored-By trailers as forbidden')\"",
       "key": "ORCH: Co-Authored-By named as forbidden",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'Fix Classification' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases.md ## Fix-Tasks format does not permit the ### Fix Classification subsection')\"",
+      "after": "\"$(grep -q 'Fix Classification' rules/contract-state-fixes.md 2>/dev/null && echo pass || echo 'contract-phases.md ## Fix-Tasks format does not permit the ### Fix Classification subsection')\"",
       "before": "\"$(grep -q 'Fix Classification' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md ## Fix-Tasks format does not permit the ### Fix Classification subsection')\"",
       "key": "ORCH: Fix Classification subsection permitted in workflow-globals",
       "target": "result"
@@ -10585,25 +10585,25 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'named by branch, never by subtask identifier' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md PR stack-position line must name predecessors by branch name')\"",
+      "after": "\"$(grep -qi 'named by branch, never by subtask identifier' rules/contract-git-publication.md 2>/dev/null && echo pass || echo 'contract-git-flow.md PR stack-position line must name predecessors by branch name')\"",
       "before": "\"$(grep -qi 'named by branch, never by subtask identifier' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md PR stack-position line must name predecessors by branch name')\"",
       "key": "ORCH: PR stack line names predecessors by branch",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-git-flow.md 2>/dev/null | tr -s ' ' | grep -qE 'State during the run\\*\\* = draft' && echo pass || echo 'contract-git-flow.md no longer states that a PR is a draft for the duration of the run \u2014 the stack could shift under the run while later subtasks are still being built')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-git-publication.md 2>/dev/null | tr -s ' ' | grep -qE 'State during the run\\*\\* = draft' && echo pass || echo 'contract-git-flow.md no longer states that a PR is a draft for the duration of the run \u2014 the stack could shift under the run while later subtasks are still being built')\"",
       "before": "\"$(tr '\\n' ' ' < rules/git-flow.md 2>/dev/null | tr -s ' ' | grep -qE 'State during the run\\*\\* = draft' && echo pass || echo 'git-flow.md no longer states that a PR is a draft for the duration of the run \u2014 the stack could shift under the run while later subtasks are still being built')\"",
       "key": "ORCH: PRs are draft during the run",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'ready for review' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing ready-for-review promotion step')\"",
+      "after": "\"$(grep -qi 'ready for review' rules/contract-git-publication.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing ready-for-review promotion step')\"",
       "before": "\"$(grep -qi 'ready for review' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md missing ready-for-review promotion step')\"",
       "key": "ORCH: PRs are promoted to ready after validation",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^\\| .test: ' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the separate RED commit row \u2014 the evidence tests came first')\"",
+      "after": "\"$(grep -qE '^\\| .test: ' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the separate RED commit row \u2014 the evidence tests came first')\"",
       "before": "\"$(grep -qE '^\\| .test: ' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md missing the separate RED commit row \u2014 the evidence tests came first')\"",
       "key": "ORCH: RED gets its own commit",
       "target": "result"
@@ -10615,7 +10615,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'never encodes the subtask identifier' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md branch naming must be feature-based and exclude subtask/spec identifiers')\"",
+      "after": "\"$(grep -q 'never encodes the subtask identifier' rules/contract-git-branches.md 2>/dev/null && echo pass || echo 'contract-git-flow.md branch naming must be feature-based and exclude subtask/spec identifiers')\"",
       "before": "\"$(grep -q 'never encodes the subtask identifier' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md branch naming must be feature-based and exclude subtask/spec identifiers')\"",
       "key": "ORCH: branch names are feature-based, not identifier-based",
       "target": "result"
@@ -10627,13 +10627,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'never a subtask, spec, or task identifier' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must forbid work-item ids as commit scope')\"",
+      "after": "\"$(grep -qi 'never a subtask, spec, or task identifier' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must forbid work-item ids as commit scope')\"",
       "before": "\"$(grep -qi 'never a subtask, spec, or task identifier' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must forbid work-item ids as commit scope')\"",
       "key": "ORCH: commit scope is a feature name, never a work-item id",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'No authorship attribution' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the no-attribution commit rule')\"",
+      "after": "\"$(grep -q 'No authorship attribution' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the no-attribution commit rule')\"",
       "before": "\"$(grep -q 'No authorship attribution' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md missing the no-attribution commit rule')\"",
       "key": "ORCH: commits carry no AI authorship attribution",
       "target": "result"
@@ -10657,7 +10657,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'Pipeline identifiers stay out of the repository' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the section forbidding T-XX / spec / ADR / .ai references in committed content')\"",
+      "after": "\"$(grep -q 'Pipeline identifiers stay out of the repository' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the section forbidding T-XX / spec / ADR / .ai references in committed content')\"",
       "before": "\"$(grep -q 'Pipeline identifiers stay out of the repository' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md missing the section forbidding T-XX / spec / ADR / .ai references in committed content')\"",
       "key": "ORCH: git-flow forbids pipeline identifiers in the repository",
       "target": "result"
@@ -10669,19 +10669,19 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^base_commit:' rules/contract-git-flow.md 2>/dev/null && grep -qi 'never\\*\\* recomputed\\|never recomputed' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must both record base_commit in the state block and state it is never recomputed')\"",
+      "after": "\"$(grep -qE '^base_commit:' rules/contract-git-publication.md 2>/dev/null && grep -qi 'never\\*\\* recomputed\\|never recomputed' rules/contract-git-publication.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must both record base_commit in the state block and state it is never recomputed')\"",
       "before": "\"$(grep -qE '^base_commit:' rules/git-flow.md 2>/dev/null && grep -qi 'never\\*\\* recomputed\\|never recomputed' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must both record base_commit in the state block and state it is never recomputed')\"",
       "key": "ORCH: git-flow records base_commit and forbids recomputing it",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'task/<NN>|/T-XX-' rules/contract-git-flow.md 2>/dev/null && echo 'contract-git-flow.md still shows an identifier-based branch template \u2014 regression' || echo pass)\"",
+      "after": "\"$(grep -qE 'task/<NN>|/T-XX-' rules/contract-git-branches.md 2>/dev/null && echo 'contract-git-flow.md still shows an identifier-based branch template \u2014 regression' || echo pass)\"",
       "before": "\"$(grep -qE 'task/<NN>|/T-XX-' rules/git-flow.md 2>/dev/null && echo 'git-flow.md still shows an identifier-based branch template \u2014 regression' || echo pass)\"",
       "key": "ORCH: no T-XX-shaped branch template survives in git-flow",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'overrides any tool default' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must state the no-attribution rule overrides harness defaults that append a trailer')\"",
+      "after": "\"$(grep -qi 'overrides any tool default' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must state the no-attribution rule overrides harness defaults that append a trailer')\"",
       "before": "\"$(grep -qi 'overrides any tool default' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must state the no-attribution rule overrides harness defaults that append a trailer')\"",
       "key": "ORCH: no-attribution rule overrides harness defaults",
       "target": "result"
@@ -10693,19 +10693,19 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qF 'Tracked knowledge and state are accepted' rules/contract-git-flow.md 2>/dev/null && grep -qF 'Keep untracked consumer state excluded' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must accept tracked knowledge while keeping untracked consumer state local by default')\"",
+      "after": "\"$(grep -qF 'Tracked knowledge and state are accepted' rules/contract-git-branches.md 2>/dev/null && grep -qF 'Keep untracked consumer state excluded' rules/contract-git-branches.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must accept tracked knowledge while keeping untracked consumer state local by default')\"",
       "before": "\"$(grep -qF 'Tracked knowledge and state are accepted' rules/git-flow.md 2>/dev/null && grep -qF 'Keep untracked consumer state excluded' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must accept tracked knowledge while keeping untracked consumer state local by default')\"",
       "key": "ORCH: preflight accepts repository-owned tracked knowledge",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'dangling reference\\|file that does not exist in the repository' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must explain why product content cannot depend on internal planning references')\"",
+      "after": "\"$(grep -qi 'dangling reference\\|file that does not exist in the repository' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must explain why product content cannot depend on internal planning references')\"",
       "before": "\"$(grep -qi 'dangling reference\\|file that does not exist in the repository' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must explain why product content cannot depend on internal planning references')\"",
       "key": "ORCH: product content remains independent of planning records",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'cannot be merged into' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must state plainly that a PR cannot be merged without its predecessors')\"",
+      "after": "\"$(grep -qi 'cannot be merged into' rules/contract-git-branches.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must state plainly that a PR cannot be merged without its predecessors')\"",
       "before": "\"$(grep -qi 'cannot be merged into' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must state plainly that a PR cannot be merged without its predecessors')\"",
       "key": "ORCH: stack merge dependency is stated, not hidden",
       "target": "result"
@@ -10717,7 +10717,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'tip of branch N-1\\|tip of subtask N-1' rules/contract-git-flow.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must define branches as cut from the previous subtask tip')\"",
+      "after": "\"$(grep -qi 'tip of branch N-1\\|tip of subtask N-1' rules/contract-git-branches.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must define branches as cut from the previous subtask tip')\"",
       "before": "\"$(grep -qi 'tip of branch N-1\\|tip of subtask N-1' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must define branches as cut from the previous subtask tip')\"",
       "key": "ORCH: subtask branches stack on the previous subtask",
       "target": "result"
@@ -10939,7 +10939,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-state-files.md 2>/dev/null | tr -s ' ' | grep -q 'There is no .## Blocked. section' && echo pass || echo 'contract-state-files Entry Format does not say where a blocked task is recorded, so dropping ## Blocked from the seed is undocumented')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-project-state.md 2>/dev/null | tr -s ' ' | grep -q 'There is no .## Blocked. section' && echo pass || echo 'contract-state-files Entry Format does not say where a blocked task is recorded, so dropping ## Blocked from the seed is undocumented')\"",
       "before": "\"$(tr '\\n' ' ' < rules/workflow-reference.md 2>/dev/null | tr -s ' ' | grep -q 'There is no .## Blocked. section' && echo pass || echo 'workflow-reference Entry Format does not say where a blocked task is recorded, so dropping ## Blocked from the seed is undocumented')\"",
       "key": "SEED: the Entry Format documents where a blocked task lives",
       "target": "result"
@@ -10999,7 +10999,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'immutable' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'contract-state-files no longer states that the spec is immutable, which is the rule spec-sync deliberately does not weaken')\"",
+      "after": "\"$(grep -qi 'immutable' rules/contract-task-description.md 2>/dev/null && echo pass || echo 'contract-state-files no longer states that the spec is immutable, which is the rule spec-sync deliberately does not weaken')\"",
       "before": "\"$(grep -qi 'immutable' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'workflow-reference no longer states that the spec is immutable, which is the rule spec-sync deliberately does not weaken')\"",
       "key": "SPECSYNC: spec immutability during a task is still stated",
       "target": "result"
@@ -11059,7 +11059,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'atomic-tests:' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'contract-state-files.md missing atomic-tests: field in Subtask Progress format')\"",
+      "after": "\"$(grep -q 'atomic-tests:' rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'contract-state-files.md missing atomic-tests: field in Subtask Progress format')\"",
       "before": "\"$(grep -q 'atomic-tests:' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'workflow-reference.md missing atomic-tests: field in Subtask Progress format')\"",
       "key": "TDD: atomic-tests field defined in workflow-reference",
       "target": "result"
@@ -11101,37 +11101,37 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'Test-first execution' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases.md missing Test-first execution global principle')\"",
+      "after": "\"$(grep -qi 'Test-first execution' rules/contract-execution-control.md 2>/dev/null && echo pass || echo 'contract-phases.md missing Test-first execution global principle')\"",
       "before": "\"$(grep -qi 'Test-first execution' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md missing Test-first execution global principle')\"",
       "key": "TDD: workflow-globals has Test-first execution principle",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE \"^\\| \\`blocked\\` +\\| +\\`blocked\\`\" rules/contract-state-files.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the blocked \u2192 blocked row')\"",
+      "after": "\"$(grep -qE \"^\\| \\`blocked\\` +\\| +\\`blocked\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the blocked \u2192 blocked row')\"",
       "before": "\"$(grep -qE \"^\\| \\`blocked\\` +\\| +\\`blocked\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the blocked \u2192 blocked row')\"",
       "key": "Translation table: blocked \u2192 blocked row",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'complete.*atomic-execution' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'Status Translation Table missing: complete (atomic-execution)')\"",
+      "after": "\"$(grep -q 'complete.*atomic-execution' rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing: complete (atomic-execution)')\"",
       "before": "\"$(grep -q 'complete.*atomic-execution' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing: complete (atomic-execution)')\"",
       "key": "Translation table: complete (atomic-execution)",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'complete.*atomic-validation' rules/contract-state-files.md 2>/dev/null && echo pass || echo 'Status Translation Table missing: complete (atomic-validation)')\"",
+      "after": "\"$(grep -q 'complete.*atomic-validation' rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing: complete (atomic-validation)')\"",
       "before": "\"$(grep -q 'complete.*atomic-validation' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing: complete (atomic-validation)')\"",
       "key": "Translation table: complete (atomic-validation)",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE \"^\\| \\`failed\\` +\\| +\\`blocked\\`\" rules/contract-state-files.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the failed \u2192 blocked row')\"",
+      "after": "\"$(grep -qE \"^\\| \\`failed\\` +\\| +\\`blocked\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the failed \u2192 blocked row')\"",
       "before": "\"$(grep -qE \"^\\| \\`failed\\` +\\| +\\`blocked\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the failed \u2192 blocked row')\"",
       "key": "Translation table: failed \u2192 blocked row",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE \"^\\| \\`skipped\\` +\\| +\\`not-reached\\`\" rules/contract-state-files.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the skipped \u2192 not-reached row')\"",
+      "after": "\"$(grep -qE \"^\\| \\`skipped\\` +\\| +\\`not-reached\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the skipped \u2192 not-reached row')\"",
       "before": "\"$(grep -qE \"^\\| \\`skipped\\` +\\| +\\`not-reached\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the skipped \u2192 not-reached row')\"",
       "key": "Translation table: skipped \u2192 not-reached row",
       "target": "result"
@@ -11143,7 +11143,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE \"^\\| \\`$status\\` \\|\" rules/contract-phases.md 2>/dev/null && echo pass || echo \"contract-phases.md plan.md status table is missing a row for: $status\")\"",
+      "after": "\"$(grep -qE \"^\\| \\`$status\\` \\|\" rules/contract-state-fixes.md 2>/dev/null && echo pass || echo \"contract-phases.md plan.md status table is missing a row for: $status\")\"",
       "before": "\"$(grep -qE \"^\\| \\`$status\\` \\|\" rules/workflow-globals.md 2>/dev/null && echo pass || echo \"workflow-globals.md plan.md status table is missing a row for: $status\")\"",
       "key": "plan.md status '$status' has a row in the workflow-globals status table",
       "target": "result"

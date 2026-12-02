@@ -4,7 +4,13 @@ phase: discovery
 step: 3
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-model-selection.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -76,7 +82,7 @@ use applies the `bootstrap-discovery` bootstrap.
    in Decomposition Decisions. If the design requires a different decomposition,
    run `/discovery-decompose` with this decision as input and its overwrite Guard; then
    recheck alignment. Preserve optional/legacy columns under
-   `contract-state-files → ### Model columns and resolution`. A scope change in a
+   `contract-model-selection → ### Model columns and resolution`. A scope change in a
    subtask with any populated provider model cell/column or legacy `Model` cell
    makes its recommendation stale and needs a fresh bulk `/discovery-select-model`
    before discovery finalization; mark the selection checkpoint incomplete and report the stale recommendation without

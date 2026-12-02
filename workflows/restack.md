@@ -5,6 +5,14 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-git-branches.md
+    - path: rules/contract-git-commits.md
+    - path: rules/contract-git-enforcement.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
     - path: rules/contract-git-flow.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
@@ -25,7 +33,7 @@ untouched. Without `--repo` on such a task → **stop** and list the recorded re
    `<common-dir>/orchestrail-restack/<sha256-of-canonical-task-path>.json`, keyed by
    canonical repository and task paths (schema: `## Recovery journal`). Inspect it before
    clean-tree/replay checks.
-3. Apply `contract-git-flow → ## Preflight (mandatory, before any branch is created)` as relevant
+3. Apply `contract-git-branches → ## Preflight (mandatory, before any branch is created)` as relevant
    to replay: require a clean tracked tree, no unresolved git operation, and a resolvable
    target base. Resolve `--onto` or the repository's configured default branch; do not
    guess `main` or silently fetch a different revision.

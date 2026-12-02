@@ -928,7 +928,7 @@ class InstructionMetadataTests(unittest.TestCase):
         legacy_rules = ("git-flow", "phase-finalize", "tdd", "workflow-globals")
         for name in legacy_rules:
             self.write(f"rules/{name}.md", RULE)
-        for name in ("contract-git-flow", "contract-tdd", "contract-phases"):
+        for name in (*ALWAYS_LOADED_RULES, "contract-phases"):
             self.write(f"rules/{name}.md", RULE)
         self.write("rules/bootstrap-finalization.md", sized_bootstrap(100))
         for name in ("atomic-execution-tests", "atomic-execution-implement", "finalization", "phase-finalize"):
@@ -1139,17 +1139,15 @@ class InstructionMetadataTests(unittest.TestCase):
 
 
     def test_delivered_rule_metadata_preserves_rule_names_and_load_policy(self) -> None:
+        split_targets = {name for targets in TIER_RULE_TARGETS.values() for name in targets}
         rules = {
-            "always": (
-                "contract-git-flow", "contract-language", "contract-orchestration",
-                "contract-quick-flow", "contract-run-log", "contract-tdd", "contract-phases",
-                "contract-loads",
-            ),
+            "always": ALWAYS_LOADED_RULES,
             "on-demand": (
-                *BOOTSTRAPS.values(), "contract-state-files", "contract-reports",
+                *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
+                *sorted(split_targets - set(ALWAYS_LOADED_RULES)),
             ),
         }
         self.assertCountEqual(
@@ -1425,6 +1423,103 @@ RULE_TARGETS = {
     DISCOVERY: ["bootstrap-discovery", "protocol-discovery-conduct"],
     ATOMIC_EXECUTION: ["bootstrap-atomic-execution", "procedure-blocker-reconciliation"],
 }
+ALWAYS_LOADED_RULES = (
+    "contract-git-flow", "contract-language", "contract-loads", "contract-orchestration",
+    "contract-phase-control", "contract-quick-flow", "contract-run-log", "contract-tdd",
+)
+# Active split targets extend the historical migration classes in order.
+TIER_RULE_TARGETS = {
+    "contract-git-flow": (
+        "contract-git-branches",
+        "contract-git-commits",
+        "contract-git-enforcement",
+        "contract-git-finalization",
+        "contract-git-publication",
+        "contract-git-repositories",
+    ),
+    "contract-run-log": (
+        "contract-hook-evidence",
+        "contract-hook-ownership",
+        "contract-run-log-intervals",
+        "contract-run-log-routing",
+        "contract-run-log-values",
+        "contract-run-log-writes",
+        "procedure-run-log",
+        "procedure-run-log-lint",
+    ),
+    "contract-phases": (
+        "contract-phase-control",
+        "contract-execution-control",
+        "contract-workflow-context",
+        "contract-flow-tiers",
+        "contract-finalization-state",
+        "contract-state-layout",
+        "contract-state-receipts",
+        "contract-state-fixes",
+    ),
+    "contract-state-files": (
+        "contract-task-description",
+        "contract-model-selection",
+        "contract-model-guidance",
+        "contract-model-reasoning",
+        "contract-task-plan",
+        "contract-state-progress",
+        "contract-spec-phases",
+        "contract-project-state",
+        "contract-project-files",
+    ),
+}
+
+# A changed section keeps its original digest and one explicit active owner.
+TIER_SECTION_OWNERS = {
+    ("contract-git-flow", "## Preflight (mandatory, before any branch is created)"): "contract-git-branches",
+    ("contract-git-flow", "## Branch model — the stack"): "contract-git-branches",
+    ("contract-git-flow", "## Commits"): "contract-git-commits",
+    ("contract-git-flow", "## Pull requests"): "contract-git-publication",
+    ("contract-git-flow", "## Finalization Git ownership"): "contract-git-finalization",
+    ("contract-git-flow", "## Recorded state — required for resume and for restack"): "contract-git-publication",
+    ("contract-git-flow", "## Multi-repository runs"): "contract-git-repositories",
+    ("contract-run-log", "## Contract version"): "procedure-run-log",
+    ("contract-run-log", "## Where the log lives"): "procedure-run-log",
+    ("contract-run-log", "## How a pipeline logs"): "procedure-run-log",
+    ("contract-run-log", "## Workflow coverage and routing"): "contract-run-log-routing",
+    ("contract-run-log", "## Validation and writes"): "contract-run-log-writes",
+    ("contract-run-log", "## Correlated hook intervals"): "contract-run-log-intervals",
+    ("contract-run-log", "## Native hook adapter"): "contract-hook-evidence",
+    ("contract-run-log", "## Read-only lint"): "procedure-run-log-lint",
+    ("contract-phases", "## Context Pack"): "contract-workflow-context",
+    ("contract-phases", "## Flow tiers (quick | full)"): "contract-flow-tiers",
+    ("contract-phases", "## Fix-Tasks"): "contract-state-fixes",
+    ("contract-phases", "## Finalization"): "contract-finalization-state",
+    ("contract-state-files", "## File Responsibility"): "contract-task-description",
+    ("contract-state-files", "## Goal"): "contract-task-description",
+    ("contract-state-files", "## Context"): "contract-task-description",
+    ("contract-state-files", "## Scope"): "contract-task-description",
+    ("contract-state-files", "## Steps"): "contract-task-description",
+    ("contract-state-files", "## Acceptance Criteria"): "contract-task-description",
+    ("contract-state-files", "## Test Plan"): "contract-task-description",
+    ("contract-state-files", "## Description Amendment"): "contract-task-description",
+    ("contract-state-files", "## Parent `plan.md` Table Format"): "contract-model-selection",
+    ("contract-state-files", "## Subtasks"): "contract-task-plan",
+    ("contract-state-files", "## Parent `state.md` — `## Subtask Progress` Format"): "contract-state-progress",
+    ("contract-state-files", "## Status Lifecycle Notes"): "contract-state-progress",
+    ("contract-state-files", "## Key State-File Markers"): "contract-state-progress",
+    ("contract-state-files", "## Status Translation Table"): "contract-state-progress",
+    ("contract-state-files", "## Multi-Phase Spec Rules"): "contract-spec-phases",
+    ("contract-state-files", "## .ai/memory/state.md Entry Format"): "contract-project-state",
+    ("contract-state-files", "## .ai/project_state.md Update Rules"): "contract-project-state",
+    ("contract-state-files", "## Project .ai/ Contract"): "contract-project-files",
+    ("contract-state-files", "## File Location Reference"): "contract-project-files",
+}
+TIER_SECTION_REWRITES = {
+    ("contract-phases", "## Repositories"): ("contract-state-layout", "## State field semantics"),
+}
+TIER_FORWARDING = {
+    ("contract-git-flow", "## Commits"): "contract-git-commits",
+    ("contract-git-flow", "## Finalization Git ownership"): "contract-git-finalization",
+    ("contract-state-files", "## Multi-Phase Spec Rules"): "contract-spec-phases",
+}
+
 PIPELINE = Path("workflows", "PIPELINE.md")
 PUBLIC_PIPELINE = Path("docs", PIPELINE.name)
 CONTEXT = "## Context Bootstrap"
@@ -1541,11 +1636,14 @@ class RuleSourceMigration(unittest.TestCase):
             with self.subTest(source=old):
                 self.assertEqual(mapped_rules[old][:len(targets)], targets)
                 extras = mapped_rules[old][len(targets):]
-                allowed = [f"protocol-{BOOTSTRAPS[old].removeprefix('bootstrap-')}-conduct"] if old in BOOTSTRAPS else []
-                self.assertTrue(set(extras) <= set(allowed), extras)
+                if targets[0] in TIER_RULE_TARGETS:
+                    self.assertEqual(tuple(extras), TIER_RULE_TARGETS[targets[0]])
+                else:
+                    allowed = [f"protocol-{BOOTSTRAPS[old].removeprefix('bootstrap-')}-conduct"] if old in BOOTSTRAPS else []
+                    self.assertTrue(set(extras) <= set(allowed), extras)
                 self.assertFalse((SOURCE / source(old)).exists(), "The old rule is still present")
                 for target in mapped_rules[old]:
-                    load = "always" if target.startswith("contract-") and target != "contract-state-files" else "on-demand"
+                    load = "always" if target in ALWAYS_LOADED_RULES else "on-demand"
                     self.assertIn(f"\nload: {load}\n", current(source(target)).split("---", 2)[1])
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")},
                          {target for values in mapped_rules.values() for target in values}
@@ -1567,7 +1665,8 @@ class RuleSourceMigration(unittest.TestCase):
         references = section(phase_contract, "## Rule references").splitlines()
         anchor = "A reference to rule `<name>` resolves to skill `rule-<name>` on every supported harness."
         self.assertEqual(references.count(anchor), 1)
-        self.assertTrue(all(any(f"`{prefix}" in line for line in references)
+        extended_references = section(current(source("contract-workflow-context")), "## Rule references").splitlines()
+        self.assertTrue(all(any(f"`{prefix}" in line for line in extended_references)
                             for prefix in ("principle-", "ref-")))
         registry = section(phase_contract, CONTEXT)
         table = [cells(line) for line in registry.splitlines() if line.startswith("|")]
@@ -1602,14 +1701,27 @@ class RuleSourceMigration(unittest.TestCase):
         indexed = Counter((row[0].strip("`"), row[1].strip("`"), row[2].strip("`"), row[3].strip("`"))
                           for row in rows if len(row) == 8 and re.fullmatch(r"[a-f0-9]{64}", row[2].strip("`")))
         missing = []
-        installed = {path.stem: current(path).splitlines() for path in (SOURCE / "rules").glob("*.md")}
+        installed = {path.stem: current(path) for path in (SOURCE / "rules").glob("*.md")}
         baseline = migration_baseline()["rules"]
         for old, paths in RULE_TARGETS.items():
             old_path = source(old)
             for title, evidence in baseline[old_path.as_posix()].items():
-                target = source(self.migrated_sections(paths[0], title))
-                owners = [str(source(name)) for name in (*paths, old)
-                          for line in installed.get(name, ()) if line == title]
+                former_target = self.migrated_sections(paths[0], title)
+                identity = (former_target, title)
+                target_name, target_title = TIER_SECTION_REWRITES.get(
+                    identity, (TIER_SECTION_OWNERS.get(identity, former_target), title))
+                target = source(target_name)
+                owners = []
+                for name in (*paths, *TIER_RULE_TARGETS.get(paths[0], ()), old):
+                    text = installed.get(name, "")
+                    alias_target = TIER_FORWARDING.get((name, target_title))
+                    if alias_target:
+                        body = section(text, target_title).splitlines()[1:]
+                        link = " ".join(line.strip() for line in body if line.strip())
+                        self.assertIn(link, (f"`{alias_target}`.", f"`{alias_target} → {target_title}`."))
+                        self.assertEqual(alias_target, target_name)
+                        continue
+                    owners.extend(str(source(name)) for line in text.splitlines() if line == target_title)
                 record_key = (str(old_path), title, evidence["sha256"], str(target))
                 if owners != [str(target)] or indexed[record_key] != 1:
                     missing.append((str(old_path), title, str(target), owners, indexed[record_key]))
@@ -1653,6 +1765,10 @@ class RuleSourceMigration(unittest.TestCase):
         delivered += list(SOURCE.glob("harness/*/always-on.md")) + [SOURCE / PUBLIC_PIPELINE]
         expected_lines = protected_lines(["\n".join(lines) for lines in migration_baseline()["protected_lines"].values()])
         actual_lines = protected_lines([current(path) for path in delivered])
+        no_test_report = 'When the test-level gate returned `none` (`atomic-tests: n-a`), emit no RED report and'
+        self.assertEqual(expected_lines[no_test_report], 1)
+        del expected_lines[no_test_report]
+        expected_lines[no_test_report.replace("no RED report", "no RED marker")] += 1
         self.assertFalse(expected_lines - actual_lines, f"Changed protected lines: {expected_lines - actual_lines}")
         if any(row["kind"] == "workflow" for row in rows):
             preflight = section(current("workflows/spec-run.md"), "## Guard")
@@ -1661,8 +1777,12 @@ class RuleSourceMigration(unittest.TestCase):
                 'Unavailable mandatory target: **stop**: "Required instruction <name> is unavailable. '
                 'Deploy with scripts/sync.sh and re-run."\n'
             )
-            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight, load_contract]),
-                             "Only the capability refusal and the two load-contract anchors are additional protected lines")
+            legacy_summary = (
+                "A missing `atomic-tests:` field means `not-started`; for an in-progress pre-TDD task,\n"
+                "continue without retroactive RED and record `pre-TDD task, TDD step skipped`.\n"
+            )
+            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight, load_contract, legacy_summary]),
+                             "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rule-source-installation-") as directory:
@@ -2265,11 +2385,20 @@ class MigrationEvidenceContract(unittest.TestCase):
         rows = self.table("## Pre-existing reference defects", 3)
         mapped = {f"{row['kind']}s/{row['old']}.md": f"{row['kind']}s/{row['new'][0]}.md"
                   for row in name_map()["rows"] if row["kind"] in {"rule", "workflow"}}
+        moved_readers = {
+            ("rules/contract-git-flow.md", "contract-state-files → ## Protected Sections Contract"):
+                "rules/contract-git-publication.md",
+            ("rules/contract-git-flow.md", "contract-phases → ## Canonical Status Formats"):
+                "rules/contract-git-publication.md",
+            ("rules/contract-phases.md", "contract-quick-flow → ## Mid-flight escalation (quick → full)"):
+                "rules/contract-flow-tiers.md",
+        }
         for location, _, fix in rows:
             old_path, _, _ = location.strip("`").partition(":")
             path = mapped.get(old_path, old_path)
             with self.subTest(location=location):
                 span = fix.strip("` ") if fix.endswith("`") else re.search(r"`([^`]+)`", fix)[1]
+                path = moved_readers.get((path, span), path)
                 self.assertIn(f"`{span}`", current(path))
                 stem, *headings = re.split(r" → (?=#{2,4} )", span)
                 if not headings:

@@ -98,10 +98,10 @@ with explicit state on disk. The AI assistant is constrained by:
 │   └── validate-task.sh             check one task directory
 │
 ├── rules/                           policies installed as rule-prefixed skills
-│   ├── contract-phases.md          phase contract, canonical status formats, flow tiers
-│   ├── contract-state-files.md        process reference and examples (load: on-demand)
+│   ├── contract-phases.md          canonical status formats and capability table
+│   ├── contract-state-files.md     protected state and relocated-contract index
 │   ├── contract-tdd.md                       TDD contract: RED→GREEN, test-level gate, frozen test set
-│   ├── contract-git-flow.md                  branch stack, commits, PR policy, git safety rails
+│   ├── contract-git-flow.md        Git safety rails and owner approval
 │   ├── contract-orchestration.md             agent roles, context boundaries, class A/B escalation
 │   ├── contract-quick-flow.md                quick vs full tier, escalation gate
 │   └── contract-language.md                English in every project file (chat language is user-specific)
@@ -605,7 +605,7 @@ migration and complete offline helper examples are in [MODEL-CATALOG.md](MODEL-C
 
 ### Rules every workflow obeys
 
-(Defined in `rules/contract-phases.md` — loaded into every conversation.)
+(Defined in `rules/contract-phase-control.md` — loaded into every conversation.)
 
 - **Never auto-advance between phases** — `/pipeline` and `/spec-run` advance only through their authorized delivery phases; finalization remains separately invoked.
 - **Test-first execution** — every leaf subtask goes through `/atomic-execution-tests` (RED) before
@@ -776,19 +776,30 @@ files are clean. Logs and local machine settings stay ignored in this repository
 
 | File                       | Role                                                                              |
 |----------------------------|-----------------------------------------------------------------------------------|
-| `contract-phases`      | `load: always`. Phase contract, never-auto-advance, canonical status formats, flow tiers, fix-task format. Decomposition limits and the reference tables live in `contract-state-files`. |
-| `contract-state-files`    | `load: on-demand`. Extended file-role reference, state-file marker list, status lifecycle. |
+| `contract-phases` | `load: on-demand`. Canonical status templates, receipt anchor, bootstrap and capability tables. |
+| `contract-state-files` | `load: on-demand`. Protected task state, relocation constraints, legacy tasks and the file-contract index. |
 | `contract-language`              | `load: always`. Every project file in English. Set chat language preferences in the project-local `CLAUDE.md` or `AGENTS.md`. |
-| `contract-git-flow`              | `load: always`. Branch stack, commit granularity, the no-attribution commit rule, PR policy (draft → ready), preflight, and every git safety rail with its Enforcement (what the Claude Code git-rails hook denies, asks the owner about, or allows only with the restack journal), the owner-approval protocol, and the rule never to rephrase a denied command. |
+| `contract-git-flow` | `load: always`. Every Git safety rail, its Enforcement, owner approval and refusal handling. Commit and finalization anchors point to their full contracts. |
 | `contract-orchestration`         | `load: always`. Roles (Orchestrator / Arbiter / Implementer / Validator), context boundaries, shared-file discipline, class A/B escalation, the Discovery batch gate. |
 | `contract-tdd`                   | `load: always`. TDD contract: RED→GREEN cycle, test-level gate (unit/integration/contract/smoke/none), what counts as RED, frozen-test-set rule during GREEN, characterization mode (`pinned`) for behaviour-preserving work, `atomic-tests:` status vocabulary. |
-| `contract-run-log`               | `load: always`. Run log contract: the central store, the three `scripts/log-step.sh` calls, the field vocabulary, what must never be logged, and the rule that logging never blocks a run. |
+| `contract-run-log` | `load: always`. Nonblocking telemetry, exact runtime and legacy vocabulary, privacy and the sole historical reader. |
 | `contract-quick-flow`            | `load: always`. Quick vs full tier: four-condition escalation gate, what the quick path skips and still mandates (inline contract + inline TDD step), mid-flight promotion to full. |
 | `bootstrap-*.md` | `load: on-demand`. Phase context, load order and behaviour. |
 | `protocol-autonomous-decision`, `protocol-subtask-classifier` | `load: on-demand`. Decision criteria and escalation, subtask classification and decomposition. |
 | `protocol-*-conduct` | `load: on-demand`. Phase conduct cited by the corresponding bootstrap. |
 | `procedure-blocker-reconciliation` | `load: on-demand`. Atomic execution blocker classification and resumption. |
 | `harness/<name>/always-on.md` | Source of the global instruction file for each harness. |
+
+Specialized contracts are loaded by their declared consumers. Normative content remains
+in top-level rules; no historical or optional reference substitutes for these obligations.
+
+| Family | Scoped owners |
+|---|---|
+| Phase control | `contract-phase-control` remains always-on. `contract-workflow-context`, `contract-execution-control`, `contract-flow-tiers` and `contract-finalization-state` apply at their declared workflow boundaries. |
+| Git operations | `contract-git-branches`, `contract-git-commits`, `contract-git-publication`, `contract-git-repositories`, `contract-git-finalization` and `contract-git-enforcement` define the unchanged operation contracts. |
+| Logging | `procedure-run-log`, `contract-run-log-routing`, `contract-run-log-values`, `contract-run-log-writes`, `contract-run-log-intervals` and `procedure-run-log-lint` separate caller routing from producer and historical-reader behavior. `contract-hook-evidence` and `contract-hook-ownership` preserve native evidence and checkpoint ownership. |
+| Task state | `contract-task-description`, `contract-task-plan`, `contract-state-progress`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` and `contract-spec-phases` define descriptions, plans and progress. `contract-project-files` and `contract-project-state` cover project knowledge. |
+| Model requests | `contract-model-selection` loads `contract-model-guidance`, `contract-model-reasoning` and `contract-task-plan` before resolving supported requests. |
 
 ### `principles/`
 
@@ -881,7 +892,7 @@ Finalization adds `- finalization: not-started | in-progress | complete`; a miss
 means `not-started` and never invalidates prior Validation. Its stable journal keeps independent
 outcomes and operation checkpoints (`pending`, `prepared`, `applied`, `verified`, `blocked`,
 `preserved`) plus immutable failed/recovered execution observations. Canonical definition:
-`contract-phases → ## Finalization`; schema authority: `scripts/phase-finalize.py` header.
+`contract-finalization-state → ## Finalization`; schema authority: `scripts/phase-finalize.py` header.
 
 ### `## Subtask Progress` block (one per T-XX)
 
@@ -1132,7 +1143,7 @@ printed in its report line.
 | file | `rules/global-claude.md` | `harness/claude/always-on.md` |
 | file | `templates/codex-global-AGENTS.md` | `harness/codex/always-on.md` |
 | file | `workflows/PIPELINE.md` | `docs/PIPELINE.md` |
-| rule | `git-flow` | `contract-git-flow` |
+| rule | `git-flow` | `contract-git-flow`, `contract-git-branches`, `contract-git-commits`, `contract-git-enforcement`, `contract-git-finalization`, `contract-git-publication`, `contract-git-repositories` |
 | rule | `language` | `contract-language` |
 | rule | `orchestration` | `contract-orchestration` |
 | rule | `phase-atomic-execution` | `bootstrap-atomic-execution`, `procedure-blocker-reconciliation`, `protocol-atomic-execution-conduct` |
@@ -1142,10 +1153,10 @@ printed in its report line.
 | rule | `phase-finalize` | `bootstrap-finalization`, `protocol-finalization-conduct` |
 | rule | `phase-validation` | `bootstrap-validation` |
 | rule | `quick-flow` | `contract-quick-flow` |
-| rule | `run-log` | `contract-run-log` |
+| rule | `run-log` | `contract-run-log`, `contract-hook-evidence`, `contract-hook-ownership`, `contract-run-log-intervals`, `contract-run-log-routing`, `contract-run-log-values`, `contract-run-log-writes`, `procedure-run-log`, `procedure-run-log-lint` |
 | rule | `tdd` | `contract-tdd` |
-| rule | `workflow-globals` | `contract-phases` |
-| rule | `workflow-reference` | `contract-state-files`, `protocol-autonomous-decision`, `protocol-subtask-classifier` |
+| rule | `workflow-globals` | `contract-phases`, `contract-phase-control`, `contract-execution-control`, `contract-workflow-context`, `contract-flow-tiers`, `contract-finalization-state`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` |
+| rule | `workflow-reference` | `contract-state-files`, `protocol-autonomous-decision`, `protocol-subtask-classifier`, `contract-task-description`, `contract-model-selection`, `contract-model-guidance`, `contract-model-reasoning`, `contract-task-plan`, `contract-state-progress`, `contract-spec-phases`, `contract-project-state`, `contract-project-files` |
 | workflow | `pae-finalize` | `atomic-execution-finalize` |
 | workflow | `pae-implement` | `atomic-execution-implement` |
 | workflow | `pae-tests` | `atomic-execution-tests` |

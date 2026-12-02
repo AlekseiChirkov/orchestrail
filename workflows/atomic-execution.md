@@ -5,6 +5,14 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-model-selection.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-tdd.md
 ---
@@ -84,7 +92,7 @@ legacy pre-TDD resume. Preserve all existing test evidence and git fields.
 Do not execute descriptions marked `type: composite`; run their leaf children instead.
 
 Before requesting a model, spawning a worker or executing a child, apply
-`contract-state-files → ### Model columns and resolution` to the parent plan row.
+`contract-model-selection → ### Model columns and resolution` to the parent plan row.
 Read its active optional `Model (Claude)` / `Model (Codex)` column with legacy `Model`
 and session-default compatibility. Resolve the configured or already-verified source root
 through the canonical read-only guidance preflight. Use the same source root for the helper

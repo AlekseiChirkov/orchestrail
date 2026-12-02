@@ -637,7 +637,7 @@ class InstructionContractTests(unittest.TestCase):
         for command in ("repo-set.py mode", "repo-set.py preflight", "repo-set.py route",
                         "repo-set.py reconcile"):
             self.contains(command, text)
-        self.contains("`contract-git-flow → ## Multi-repository runs`", text)
+        self.contains("`contract-git-repositories → ## Multi-repository runs`", text)
         flat = " ".join(text.split())
         for kept in ("subtask N branches from the tip of subtask N-1",
                      "Never start N+1 before N is `reviewed`",
@@ -652,7 +652,7 @@ class InstructionContractTests(unittest.TestCase):
                       "commands", flat)
 
     def test_git_flow_defines_multi_repository_runs(self) -> None:
-        text = self.read("rules/contract-git-flow.md")
+        text = self.read("rules/contract-git-repositories.md")
         self.lacks("Single-repo only.", text)
         body = " ".join(section(text, "## Multi-repository runs").split())
         self.assertTrue(body, "contract-git-flow.md has no ## Multi-repository runs section")

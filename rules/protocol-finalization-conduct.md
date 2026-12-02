@@ -7,8 +7,8 @@ load: on-demand
 
 ## Conduct after bootstrap
 
-Canonical state, checkpoints and authorization: `contract-phases → ## Finalization`.
-Git authority: `contract-git-flow → ## Finalization Git ownership`. Preservation and relocation:
+Canonical state, checkpoints and authorization: `contract-finalization-state → ## Finalization`.
+Git authority: `contract-git-finalization → ## Finalization Git ownership`. Preservation and relocation:
 `contract-state-files → ## Protected Sections Contract`. Logging remains best effort;
 its failure cannot become a successful test or deployment measurement.
 

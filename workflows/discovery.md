@@ -4,7 +4,18 @@ phase: discovery
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-project-files.md
+    - path: rules/contract-flow-tiers.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-run-log-routing.md
+    - path: rules/contract-run-log-values.md
+    - path: rules/contract-spec-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-workflow-context.md
+    - path: rules/procedure-run-log.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -69,7 +80,7 @@ overwrite confirmation and returns before state changes, logging or child execut
    **stop** with the invalid path or missing-title reason.
 2. Read the spec. Without `## Acceptance Criteria`, derive criteria in autonomous
    mode; in step-by-step mode, ask whether to continue with interactive clarification.
-3. Resolve phase scope using `contract-state-files → ## Multi-Phase Spec Rules`:
+3. Resolve phase scope using `contract-spec-phases → ## Multi-Phase Spec Rules`:
    - Use a `## Phases` manifest when present; every listed phase must map to one
      `## Phase N` or `### Phase N` section. Otherwise detect distinct phase numbers
      from those headings. Two or more phases means multi-phase.
@@ -139,7 +150,7 @@ overwrite confirmation and returns before state changes, logging or child execut
 
 ## Run Logging
 
-Follow `contract-run-log → ## Workflow coverage and routing`. Resolve the helper from
+Follow `contract-run-log-routing → ## Workflow coverage and routing`. Resolve the helper from
 `ORCHESTRAIL_HOME` and issue `scripts/log-step.sh run-start --pipeline discovery`
 with project, resolved task, spec, current flow and flags. Keep `LOG_HELPER` and
 `RUN_ID`; on a later-session resume start a new run. A parent-owned run uses the

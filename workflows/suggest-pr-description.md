@@ -4,7 +4,10 @@ phase: utility
 step: "-"
 loads:
   schema_version: 1
-  mandatory: []
+  mandatory:
+    - path: rules/contract-git-commits.md
+    - path: rules/contract-git-publication.md
+    - path: rules/contract-workflow-context.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -34,8 +37,8 @@ never invent commands or passing results. Read relevant code only when context i
 
 ## Step 3 — Draft PR Description
 
-Follow `contract-git-flow → ## Pull requests` and
-`contract-git-flow → ## Commits → ### Pipeline identifiers stay out of the repository` for text hygiene.
+Follow `contract-git-publication → ## Pull requests` and
+`contract-git-commits → ## Commits → ### Pipeline identifiers stay out of the repository` for text hygiene.
 Describe the final change for a reviewer without conversation context. Lead with the
 concrete problem and resulting behavior. Scale detail to complexity; preserve a repository
 PR template when present. Otherwise use this copy-ready Markdown block:

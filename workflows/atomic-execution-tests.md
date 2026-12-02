@@ -5,6 +5,13 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-execution-control.md
+    - path: rules/contract-phases.md
+    - path: rules/contract-state-files.md
+    - path: rules/contract-state-layout.md
+    - path: rules/contract-state-receipts.md
+    - path: rules/contract-task-description.md
+    - path: rules/contract-workflow-context.md
     - path: rules/contract-reports.md
       sections: ["## RED report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-execution.md

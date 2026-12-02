@@ -7,7 +7,7 @@ The workflow researches; helper `--refresh CANDIDATE` only validates and install
 already complete candidate. It never browses or builds a partial catalog.
 
 The canonical plan contract is
-[`contract-state-files → ### Model columns and resolution`](../rules/contract-state-files.md#model-columns-and-resolution).
+[`contract-model-selection → ### Model columns and resolution`](../rules/contract-state-files.md#model-columns-and-resolution).
 The public implementations are [the CLI/cache](../scripts/model-catalog.py),
 [selection policy](../scripts/model_selection.py) and [plan compatibility](../scripts/model_plan.py).
 Python 3.11+ is required for full-flow selection: missing Python, helper or siblings reports selection unavailable

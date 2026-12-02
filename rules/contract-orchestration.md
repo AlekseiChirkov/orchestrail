@@ -63,18 +63,18 @@ pay the `.ai/` context bootstrap twice for no isolation gain.
 
 It **pauses once, at RED**: after `/atomic-execution-tests` it reports the RED digest and the test files it
 wrote, and waits. That pause exists so the orchestrator can create the test-only commit
-`contract-git-flow → ## Commits` requires — the Implementer never runs `git` itself. One message resumes
+`contract-git-commits → ## Commits` requires — the Implementer never runs `git` itself. One message resumes
 it, in the same context, for `/atomic-execution-implement` → `/atomic-execution-finalize`. Sequence:
 `/spec-run → ## Step 4 — Subtask loop`, step 4.2.
 
 Receives: the path to one `T-XX/description.md`, the resolved `WORK_DIR` (in a
-multi-repository run, the leaf's repository — `contract-git-flow → ## Multi-repository runs`), and the
+multi-repository run, the leaf's repository — `contract-git-repositories → ## Multi-repository runs`), and the
 branch it is on. Loads `.ai/` context itself per the standalone-invocation rule. Receives **no**
 transcript from previous subtasks — the parent `state.md` is the handoff.
 
 The existing RED return may carry the provisional dispatch envelope supplied by
 `/spec-run → ## Step 4 — Subtask loop`, step 4.2. Return the canonical final marker only for an actual
-RED return, following `contract-run-log → ## Workflow coverage and routing` and its native
+RED return, following `contract-run-log-routing → ## Workflow coverage and routing` and its native
 evidence contract. The Orchestrator resolves that checkpoint before its git handoff;
 the worker still owns no producer call. This adds no worker, pause or skill batch.
 Apply the same canonical rule to GREEN and validation returns and to Arbiter work.
@@ -196,7 +196,7 @@ decisions the pipeline has deliberately reserved for a human.
 `/finalization` is invoked separately after owner integration and requires independent
 review of delivery evidence, recovery, knowledge and archival. It retains original Git/TDD
 field ownership; its helper owns only the additive finalization marker, current spec location
-and journaled mechanical relocation. Canonical contract: `contract-phases → ## Finalization`.
+and journaled mechanical relocation. Canonical contract: `contract-finalization-state → ## Finalization`.
 When an active parent owns shared files, workers return exact deltas for architecture, memory,
 domain, runbook/environment and current indexes; the parent applies them once. Standalone
 finalization owns those surgical updates, preserving unrelated work and tracking policy.

@@ -233,7 +233,7 @@ scripts/log-step.sh ──▶ logs/runs/*.jsonl ──▶ read-only lint ──�
   `## Improvement Proposals`, `### Fix Classification`).
 - **Cross-reference syntax** — `<file> → ## <Section>`; offline instruction checks
   validate canonical workflow/rule section targets, alongside the existing contract checks.
-- **Mode overrides registry** (`contract-phases → ## Context Pack`) —
+- **Mode overrides registry** (`contract-phase-control → ## Phase control`) —
   the only place a workflow may declare autonomy; `/pipeline → ## Pipeline Overrides` is the detail.
 - **`--batch`** — proposal callers record, prompt for nothing, apply nothing.
   `/atomic-execution-tests --batch` only suppresses duplicate digest display; it grants no authority.
