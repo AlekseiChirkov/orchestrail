@@ -1567,5 +1567,24 @@ class SourceBoundaryRepairTests(LauncherFixture):
         self.assertEqual(json.loads(output.getvalue())["engine_sha256"], hashlib.sha256(original).hexdigest())
 
 
+# Non-instruction entries do not participate in the source inventory.
+class NonInstructionInventoryTests(LauncherFixture):
+    def test_non_markdown_external_file_links_are_ignored_in_each_instruction_directory(self) -> None:
+        outside = self.directory / "outside.txt"
+        os.mkfifo(outside)
+        for directory in ("workflows", "rules", "principles", "rules/reference"):
+            link = self.root / directory / "auxiliary.txt"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(outside)
+            with self.subTest(directory=directory, command="check"):
+                self.check_codes([])
+            with self.subTest(directory=directory, command="measure"):
+                document = self.measure("spec-run")
+                self.assertTrue(document["complete"])
+                self.assertEqual(document["findings"], [])
+                self.file_record(document, "workflows/spec-run.md")
+            link.unlink()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
