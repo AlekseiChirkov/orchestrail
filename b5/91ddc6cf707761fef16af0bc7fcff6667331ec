@@ -1,0 +1,21 @@
+scripts/check-context-tiering.py
+  s_35f42c55b2b274::t_cd9ee92eb5c140 158-174
+scripts/check-lint-instructions.py
+  s_35f42c55b2b274::t_31920f405b76ab 190-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b591ddc6cf707761fef16af0bc7fcff6667331ec",
+  "prompts": {},
+  "sessions": {
+    "s_35f42c55b2b274": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a236d6-7634-7960-ab2a-5c10bccc57f0",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
