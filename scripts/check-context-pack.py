@@ -2266,5 +2266,214 @@ class ContextRuleContractTests(unittest.TestCase):
         self.assertLessEqual(len(self.read_rule("bootstrap-atomic-validation").split()), 300)
 
 
+class ContextWorkflowContractTests(unittest.TestCase):
+    """Verify the public pack, dispatch, continuation and design instructions."""
+
+    HELPER = 'CONTEXT_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/context-pack.sh}"'
+    CHECK = 'bash "$CONTEXT_HELPER" check --work "$WORK_DIR"'
+    BUILD = 'bash "$CONTEXT_HELPER" build --work "$WORK_DIR"'
+    PACKET = ('bash "$CONTEXT_HELPER" packet --work "$WORK_DIR" --task <task-directory> '
+              '--leaf <T-XX> --description <path> --role {role} --base-commit <base_commit>')
+    VERIFY = 'bash "$CONTEXT_HELPER" verify --packet <path> --parts stable,contract'
+    BASIS = 'bash "$CONTEXT_HELPER" basis --work <project directory> --task <task-directory>'
+
+    def workflow(self, name: str) -> str:
+        return (SOURCE / "workflows" / f"{name}.md").read_text(encoding="utf-8")
+
+    def between(self, text: str, start: str, end: str | None = None) -> str:
+        self.assertIn(start, text)
+        offset = text.index(start)
+        if end is None:
+            return text[offset:]
+        self.assertIn(end, text[offset + len(start):])
+        return text[offset:text.index(end, offset + len(start))]
+
+    def flat(self, text: str) -> str:
+        return " ".join(text.split())
+
+    def implementer(self) -> str:
+        return self.between(self.workflow("spec-run"), "**4.2 Implementer", "**4.3 Validator")
+
+    def continuation(self) -> str:
+        return self.between(self.implementer(), "\nc. ", "\nd. ")
+
+    def assert_preserved(self, text: str, start: str, end: str | None, digest: str) -> None:
+        self.assertEqual(sha256(self.between(text, start, end).encode("utf-8")), digest)
+
+    def test_helper_check_build_and_check_precedence(self) -> None:
+        text = self.workflow("context-pack")
+        check = self.flat(self.between(text, "## Step 1 — Check freshness", "## Step 2 — Build"))
+        build = self.flat(self.between(text, "## Step 2 — Build", "## Step 3 — Report"))
+        self.assertIn(self.CHECK, check)
+        self.assertIn(self.HELPER, check)
+        self.assertIn(self.BUILD, build)
+        self.assertRegex(check, r"--check.{0,160}--refresh.{0,180}\*\*stop\*\*")
+        self.assertRegex(check, r"(?i)report.{0,80}\*\*stop\*\*.{0,80}without writ")
+        self.assertRegex(build, r"(?i)(?:append|add).{0,50}--refresh.{0,80}(?:given|requested)")
+        self.assertRegex(build, r"(?i)(?:only.{0,30}`build`|`build`.{0,30}only).{0,80}writ")
+        self.assertIn("Invocation: `/context-pack [--refresh] [--check] [--task <task-directory>]`", text)
+        self.assertIn(
+            "Resolve `WORK_DIR` from the supplied task's `working_dir:` or the owning project root;\n"
+            "set `AI_DIR=<WORK_DIR>/.ai`. Read existing task state before writing. Without `--task`,\n"
+            "use the current project. Load `<WORK_DIR>/../.ai` before local context when present;\n"
+            "local overrides umbrella. Require the local knowledge base; never create one implicitly.", text)
+        self.assertIn("Ignore the derived cache through `.gitignore` only\n"
+                      "when it is not already covered; preserve repository tracking policy for source knowledge.", text)
+
+    def test_unavailable_disabled_helper_stops_pack_without_writes(self) -> None:
+        text = self.flat(self.workflow("context-pack"))
+        self.assertIn("verdict: unknown — <reason>", text)
+        for cause in ("ORCHESTRAIL_HOME", "empty", "unreadable", "unavailable", "disabled"):
+            self.assertIn(cause, text)
+        self.assertRegex(text, r"(?i)exit (?:code )?3.{0,100}exit (?:code )?4")
+        self.assertRegex(text, r"verdict: unknown — <reason>.{0,140}\*\*stop\*\*.{0,80}without writ")
+        self.assertNotRegex(text, r"(?i)mtime|Condense|path=<source-path>|built=<UTC-timestamp>")
+
+    def test_pack_keeps_only_six_verbatim_stable_sources(self) -> None:
+        text = self.workflow("context-pack")
+        sources = self.between(text, "## Sources", "## Step 1 —")
+        rows = re.findall(r"(?m)^\| `([^`]+)` \|", sources)
+        self.assertEqual(rows, ["principles/architecture.md", "principles/coding.md",
+                                "principles/domain.md", "memory/architecture.md",
+                                "adr/index.md", "context/runbook.md"])
+        self.assertRegex(self.flat(sources), r"(?i)(?:all|every|six).{0,80}verbatim")
+        exclusions = self.flat(self.between(sources, "**Never packed:**"))
+        self.assertIn("`memory/state.md`", exclusions)
+        self.assertIn("read directly; it changes with every task", exclusions)
+        for source in ("integrations.md", "environment.md", "full ADR bodies", "progress.md"):
+            self.assertIn(source, exclusions)
+        self.assertIn("manifest", text)
+        self.assertNotRegex(text, r"(?i)Condense|mtime")
+
+    def test_stable_report_ordering_and_sizes_end_in_stop(self) -> None:
+        report = self.flat(self.between(self.workflow("context-pack"), "## Step 3 — Report"))
+        self.assertIn("ordering: stable-first (cache-compatible); provider cache reads/writes: "
+                      "not measured here — see usage telemetry", report)
+        for field in ("verdict", "action", "source count", "source_bytes", "bytes", "path"):
+            self.assertIn(field, report)
+        self.assertIn("size diagnostics, not measured token or cost savings", report)
+        self.assertIn("**stop**", report)
+        self.assertRegex(report, r"(?i)do not advance a phase or read implementation source")
+
+    def test_dispatch_helper_resolution_keeps_context_ownership_and_protected_steps(self) -> None:
+        text = self.workflow("spec-run")
+        prelude = self.flat(self.between(text, "## Step 4 — Subtask loop", "**4.1 Branch."))
+        self.assertIn(self.HELPER, prelude)
+        self.assertRegex(prelude, r"(?i)empty.{0,60}unreadable.{0,80}unavailable")
+        self.assertRegex(prelude, r"(?i)(?:do not|never) read.{0,40}packet (?:content|body)")
+        self.assertRegex(prelude, r"(?i)(?:only|pass).{0,50}packet path")
+        self.assertIn("`contract-context → ## Receipts and expansion`", prelude)
+        self.assert_preserved(text, "## Step 0 —", "## Step 1 —",
+                              "973ada53da235a57fe7f464762c3653ca196aa1f06a0db7c49aa34aa3156725f")
+        self.assert_preserved(text, "## Step 5 —", None,
+                              "9393f3bdb491d5122612fac390b9482509fd67155579a86c225d2dabb9dbc59c")
+        self.assert_preserved(text, "**4.6 Shared state.", "\n---\n",
+                              "a0b15c41df0e010684ee3a0c59c4c4ed4e257f2a9bfa69952c1c33a88743f894")
+
+    def test_implementer_packet_and_notes_precede_spawn_without_changing_red_checkpoint(self) -> None:
+        section = self.implementer()
+        pre_spawn = self.flat(self.between(section, "**4.2 Implementer", "Give the fresh sub-agent:"))
+        self.assertIn(self.PACKET.format(role="implementer"), pre_spawn)
+        self.assertIn("context-packet: implementer sha256:<hex>", pre_spawn)
+        self.assertIn("context-packet: implementer none — <code>", pre_spawn)
+        self.assertRegex(pre_spawn, r"(?i)exit 0.{0,200}(?:path|packet)")
+        self.assertRegex(pre_spawn, r"(?i)(?:non-zero|otherwise).{0,100}without (?:a )?packet")
+        self.assertIn("the context packet path", self.flat(section))
+        self.assertIn("It loads `.ai/` context itself from the packet when one is supplied", self.flat(section))
+        self.assert_preserved(section, "**4.2 Implementer —", "Immediately before spawning",
+                              "76a2c6d54519a74db3b1b43638ac5d8701aa29b18cd82b81641750b90abebfa6")
+        self.assert_preserved(section, "a. The agent runs", "c. ",
+                              "aa7925c82654fd86cddebc1a291c1cc9de73e8fce6fb1b3e9e9f7fc5171a4990")
+
+    def test_validator_packet_follows_accepted_green_deltas_and_precedes_spawn(self) -> None:
+        section = self.between(self.workflow("spec-run"), "**4.3 Validator.", "**4.4 Composite")
+        pre_spawn = self.flat(self.between(section, "**4.3 Validator.", "Spawn a **separate** sub-agent"))
+        command = self.PACKET.format(role="validator")
+        self.assertIn(command, pre_spawn)
+        evidence = pre_spawn[:pre_spawn.index(command)]
+        for phrase in ("GREEN", "Step 4.6", "`contract-reports → ## Consuming reports`",
+                       "evidence", "delta", "apply", "accepted", "plan", "knowledge"):
+            self.assertIn(phrase, evidence)
+        self.assertRegex(evidence, r"(?i)(?:failed|unavailable).{0,180}(?:stop|reload|re-run|reject)")
+        self.assertIn("context-packet: validator sha256:<hex>", pre_spawn)
+        self.assertIn("context-packet: validator none — <code>", pre_spawn)
+        self.assertRegex(pre_spawn, r"(?i)exit 0.{0,200}(?:path|packet)")
+        self.assertRegex(pre_spawn, r"(?i)(?:non-zero|otherwise).{0,100}without (?:a )?packet")
+        self.assertIn("the context packet path", self.flat(section))
+        self.assertIn("Do **not** give it the Implementer's reasoning or report.", section)
+        self.assertIn("Keep the three-skill validation batch and its internal prompt steps approximate", section)
+
+    def test_continuation_verifies_stable_contract_before_same_worker_message(self) -> None:
+        text = self.continuation()
+        prose = self.flat(text)
+        self.assertIn(self.VERIFY, prose)
+        message = "sends the **same** agent one message to continue"
+        self.assertIn(message, prose)
+        self.assertLess(prose.index(self.VERIFY), prose.index(message))
+        self.assertRegex(prose, r"(?i)fresh.{0,180}(?:retain|keep|original|same).{0,60}(?:packet|path)")
+        self.assertNotRegex(prose, r"--parts [^`\s]*view")
+        self.assertIn("the GREEN step still reads the RED set it is satisfying", prose)
+        self.assertIn("The GREEN batch must never reuse the RED marker or envelope for its return", prose)
+        self.assert_preserved(self.implementer(), "d. On the GREEN report", "Follow `contract-git-flow",
+                              "89454f271fcc254465e4679df10b7ca09f4461514d148bf672805690c0427583")
+
+    def test_nonfresh_continuation_builds_successor_and_records_ordered_reasons(self) -> None:
+        prose = self.flat(self.continuation())
+        command = self.PACKET.format(role="implementer") + " --predecessor sha256:<hex>"
+        self.assertIn(command, prose)
+        self.assertRegex(prose, r"(?i)(?:not `?fresh`?|non-fresh|exit 1)")
+        self.assertIn("context-packet: implementer successor sha256:<hex> — <reasons>", prose)
+        for phrase in ("deduplicated", "order", "verify", "missing"):
+            self.assertIn(phrase, prose)
+        self.assertRegex(prose, r"(?i)(?:comma|`,`)")
+        self.assertRegex(prose, r"(?i)(?:message|send).{0,180}(?:path|packet).{0,100}reasons|(?:path|packet).{0,100}reasons.{0,180}message")
+        self.assertRegex(prose, r"(?i)(?:no reasons|without reasons|no reason)")
+
+    def test_continuation_failure_or_no_initial_packet_requires_direct_source_fallback(self) -> None:
+        prose = self.flat(self.continuation())
+        self.assertIn("context-packet: implementer successor none — <code>", prose)
+        self.assertIn("unavailable", prose)
+        self.assertIn("disabled", prose)
+        self.assertRegex(prose, r"(?i)(?:exits?|codes?) `?2`?, `?3`?(?:,? or|,? and) `?4`?")
+        self.assertRegex(prose, r"(?i)successor.{0,120}(?:non-zero|fail)")
+        self.assertRegex(prose, r"(?i)(?:initial|original|spawn).{0,100}(?:no packet|without a packet)|(?:no packet|without a packet).{0,100}(?:initial|original|spawn)")
+        self.assertRegex(prose, r"(?i)message without a packet")
+        self.assertRegex(prose, r"(?i)reread.{0,80}leaf description.{0,150}(?:Solution Design|solution design).{0,50}directly")
+        self.assertIn("no-packet", prose)
+
+    def test_multi_repository_packet_uses_leaf_work_without_knowledge_override(self) -> None:
+        section = self.flat(self.implementer())
+        self.assertIn(self.PACKET.format(role="implementer"), section)
+        self.assertRegex(section, r"(?i)multi-repository.{0,160}leaf's repository.{0,160}--work")
+        self.assertRegex(section, r"(?i)(?:without|no|never pass).{0,20}`?--ai-dir")
+        self.assertIn("knowledge-base-missing", section)
+        self.assertRegex(section, r"(?i)knowledge-base-missing.{0,160}without (?:a )?packet")
+        commands = re.findall(r'\bbash "\$CONTEXT_HELPER" packet[^`\n]*', self.workflow("spec-run"))
+        self.assertGreaterEqual(len(commands), 3)
+        for command in commands:
+            self.assertIn('--work "$WORK_DIR"', command)
+            self.assertNotIn("--ai-dir", command)
+
+    def test_design_basis_follows_adr_and_precedes_report(self) -> None:
+        prose = self.flat(self.workflow("discovery-design"))
+        self.assertIn(self.BASIS, prose)
+        self.assertLess(prose.index("invoke `/adr-new"), prose.index(self.BASIS))
+        self.assertLess(prose.index(self.BASIS), prose.index("Report: `Step 3"))
+        self.assertIn(self.HELPER, prose)
+        self.assertRegex(prose, r"(?i)project directory.{0,100}parent.{0,80}\.ai.{0,100}task directory")
+        self.assertRegex(prose, r"(?i)exit 0.{0,120}append.{0,80}`line`.{0,80}last line.{0,60}`### Decision`")
+        self.assertRegex(prose, r"(?i)adr/index\.md.{0,160}(?:basis|included)")
+
+    def test_design_basis_skips_multirepository_and_unavailable_then_refreshes_on_rerun(self) -> None:
+        prose = self.flat(self.workflow("discovery-design"))
+        self.assertIn("## Repositories", prose)
+        self.assertRegex(prose, r"(?i)(?:unless|skip).{0,120}state\.md.{0,80}## Repositories")
+        self.assertRegex(prose, r"(?i)readable file.{0,140}" + re.escape(self.BASIS))
+        self.assertRegex(prose, r"(?i)otherwise write no design-basis line")
+        self.assertRegex(prose, r"(?i)confirmed rerun.{0,120}(?:rewrites|replaces).{0,80}`### Decision`.{0,100}fresh line")
+        self.assertIn("**stop** for explicit overwrite confirmation unless already confirmed", prose)
+        self.assertIn("Preserve execution/validation progress.", prose)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
