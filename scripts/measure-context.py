@@ -523,7 +523,7 @@ class SourceFile:
 class SourceInputs:
     """Bound every traversal to the root and snapshot physical file bytes once."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, baseline: bool = False) -> None:
         self.root = root
         self.paths: list[str] = []
         self.names: list[str] = []
@@ -540,7 +540,7 @@ class SourceInputs:
         self.engine_owner = self.engine_location.resolve()
         self.engine_digest = hashlib.sha256(self.extra(self.engine_location)).hexdigest()
         self.provenance = source_revision(root, inputs=self)
-        self.scan()
+        self.scan(baseline=baseline)
 
     def identity(self, relative: str) -> str:
         return self.aliases.get(relative, relative)
@@ -578,7 +578,7 @@ class SourceInputs:
         finally:
             os.close(descriptor)
 
-    def scan(self) -> None:
+    def scan(self, *, baseline: bool = False) -> None:
         candidates: set[str] = set()
 
         def collect(relative: str, recursive: bool = False, ancestors: frozenset[Path] = frozenset()) -> None:
@@ -614,7 +614,7 @@ class SourceInputs:
             collect(directory)
         collect("rules/reference", True)
         for name, directory in self.entries("harness"):
-            if name.startswith("."):
+            if name.startswith(".") and not baseline:
                 continue
             relative = f"harness/{name}"
             try:
@@ -622,7 +622,10 @@ class SourceInputs:
                 if not directory and not target.is_dir():
                     continue
                 names = {item for item, _ in self.entries(relative)}
-                if not {"deploy.env", "capabilities.md"} & names:
+                # Baseline obligations include session files even without a registered adapter.
+                if baseline and "always-on.md" in names:
+                    candidates.add(f"{relative}/always-on.md")
+                if name.startswith(".") or not {"deploy.env", "capabilities.md"} & names:
                     continue
                 self.harnesses.append(name)
                 if "always-on.md" not in names:
@@ -1689,10 +1692,10 @@ def run_log_path(path: Path, relative: str) -> bool:
         roots.append(Path(location).resolve() / "logs")
     for candidate in (Path(relative), path):
         parts = candidate.parts
-        if candidate.suffix == ".jsonl" and any(parts[index:index + 2] == ("logs", "runs")
+        if candidate.suffix in {".jsonl", ".md"} and any(parts[index:index + 2] == ("logs", "runs")
                                                 for index in range(len(parts) - 1)):
             return True
-    return path.suffix == ".jsonl" and any(path.is_relative_to(root / "runs") for root in roots)
+    return path.suffix in {".jsonl", ".md"} and any(path.is_relative_to(root / "runs") for root in roots)
 
 
 def evidence_scope(path_text: str, scope: str, work: Path | None, task: Path | None) -> bytes:
@@ -1920,10 +1923,11 @@ class ObligationReach:
                         continue
                     # A conditional entry seeds only its declared regions, not its whole target.
                     coverage: dict[str, list[Region]] = {edge.entry.path: list(edge.regions)}
-                    reached = self.graph.reach({edge.entry.path}, "mandatory", condition=condition)
+                    # Other conditional edges remain separate candidates, even with identical text.
+                    reached = self.graph.reach({edge.entry.path}, "mandatory")
                     for path in sorted(reached):
                         for child in self.graph.edges.get(path, []):
-                            if self.graph.allowed(child, "mandatory", {}, condition):
+                            if self.graph.allowed(child, "mandatory", {}):
                                 coverage.setdefault(child.entry.path, []).extend(child.regions)
                     result.append({path: merge_regions(regions) for path, regions in coverage.items()})
             self.conditional[key] = result
@@ -1958,7 +1962,6 @@ class ObligationReach:
 def obligations_record(graph: InstructionGraph, baseline: SourceInputs, record: dict) -> dict:
     findings: list[Finding] = []
     changed: list[tuple[str, Section]] = []
-    previous: dict[str, SourceFile] = {}
     for relative in baseline.names:
         if not baseline_path(relative):
             continue
@@ -1967,10 +1970,9 @@ def obligations_record(graph: InstructionGraph, baseline: SourceInputs, record: 
         except LoadError as error:
             findings.append(error.finding(relative))
             continue
-        path = baseline.identity(relative)
-        if path in previous:
-            continue
-        previous[path] = source
+        # A removed or replaced name loses obligations even if its old owner survives.
+        # SourceInputs still shares the physical snapshot across these lexical names.
+        path = relative
         try:
             delivered = graph.sources.read(path)
         except LoadError as error:
@@ -2006,13 +2008,13 @@ def obligations_record(graph: InstructionGraph, baseline: SourceInputs, record: 
         source = row.get("source") if isinstance(row, dict) else None
         path = source["path"] if map_location(source, source=True) else None
         if path is not None:
-            mapped.add((baseline.identity(path), source["section"]))
+            mapped.add((path, source["section"]))
         errors = row_errors(row, seen, baseline, graph)
         if errors:
             findings.append(finding("map-invalid", path, f"Row {index + 1}: " + "; ".join(errors)))
             continue
         identifier = row["id"]
-        source_path = baseline.identity(source["path"])
+        source_path = source["path"]
         global_source = (source_path.startswith("harness/") and source_path.endswith("/always-on.md") or
                          is_rule(source_path) and source_load(baseline.read(source_path)) == "always")
         obligation = row["kind"] in OBLIGATION_KINDS
@@ -2138,7 +2140,7 @@ def main(argv: list[str] | None = None) -> int:
                 record = check_record(graph)
                 passed = record["passed"]
             elif args.command == "obligations":
-                record = obligations_record(graph, SourceInputs(instruction_root(args.baseline)), read_obligation_map(args.map))
+                record = obligations_record(graph, SourceInputs(instruction_root(args.baseline), baseline=True), read_obligation_map(args.map))
                 passed = record["passed"]
             else:
                 if re.fullmatch(STEM, args.workflow) is None or f"workflows/{args.workflow}.md" not in graph.sources.names:
