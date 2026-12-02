@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -179,33 +179,50 @@ def condition_terms(condition: str, line: int | None = None) -> list[tuple[str, 
     return terms
 
 
-def make_entry(values: dict[str, str | list[str]], number: int, conditional: bool) -> LoadEntry:
+def make_entry(values: dict[str, str | list[str]], number: int, conditional: bool,
+               *, errors: list[LoadError] | None = None) -> LoadEntry | None:
+    def report(error: LoadError) -> None:
+        if errors is None:
+            raise error
+        errors.append(error)
+
     required = {"path", "condition_id", "condition", "on_unknown"} if conditional else {"path"}
     missing = sorted(required - values.keys())
     if missing:
-        raise LoadError("required-key-missing", number, "Missing entry fields: " + ", ".join(missing))
-    path = values["path"]
-    if not isinstance(path, str) or LOAD_PATH.fullmatch(path) is None:
-        raise LoadError("invalid-path", number, "Path must name a rule, reference or principle.")
+        report(LoadError("required-key-missing", number, "Missing entry fields: " + ", ".join(missing)))
+    path = values.get("path")
+    valid_path = isinstance(path, str) and LOAD_PATH.fullmatch(path) is not None
+    if path is not None and not valid_path:
+        report(LoadError("invalid-path", number, "Path must name a rule, reference or principle."))
     sections = values.get("sections")
     if sections == []:
-        raise LoadError("sections-empty", number, "A sections selector cannot be empty.")
+        report(LoadError("sections-empty", number, "A sections selector cannot be empty."))
     condition_id, condition, on_unknown = (values.get(key) for key in ("condition_id", "condition", "on_unknown"))
+    valid_condition = True
     if conditional:
-        if not isinstance(condition_id, str) or re.fullmatch(r"[a-z][a-z0-9_]*", condition_id) is None:
-            raise LoadError("yaml-subset-invalid", number, "Invalid condition_id scalar.")
-        if on_unknown != "load":
-            raise LoadError("on-unknown-invalid", number, "on_unknown must be load.")
-        if not isinstance(condition, str):
-            raise LoadError("condition-invalid", number, "Expected a condition string.")
-        condition_terms(condition, number)
+        if condition_id is not None and (not isinstance(condition_id, str) or re.fullmatch(r"[a-z][a-z0-9_]*", condition_id) is None):
+            report(LoadError("yaml-subset-invalid", number, "Invalid condition_id scalar."))
+        if on_unknown is not None and on_unknown != "load":
+            report(LoadError("on-unknown-invalid", number, "on_unknown must be load."))
+        valid_condition = isinstance(condition, str)
+        if condition is not None and not valid_condition:
+            report(LoadError("condition-invalid", number, "Expected a condition string."))
+        if valid_condition:
+            try:
+                condition_terms(condition, number)
+            except LoadError as error:
+                valid_condition = False
+                report(error)
+    if not valid_path or not valid_condition:
+        return None
     return LoadEntry(path, tuple(sections) if isinstance(sections, list) else None, number,
                      condition_id if isinstance(condition_id, str) else None,
                      condition if isinstance(condition, str) else None,
                      on_unknown if isinstance(on_unknown, str) else None)
 
 
-def parse_load_declaration(text: str, relative: str, *, require_citation: bool = True) -> LoadDeclaration | None:
+def parse_load_declaration(text: str, relative: str, *, require_citation: bool = True,
+                           errors: list[LoadError] | None = None) -> LoadDeclaration | None:
     """Parse the closed load grammar; unrelated metadata remains opaque."""
     lines = lines_of(text)
     end = front_matter_end(lines)
@@ -228,13 +245,21 @@ def parse_load_declaration(text: str, relative: str, *, require_citation: bool =
     stop = block_extent(lines, start, end)
     top: dict[str, str] = {}
     groups: dict[str, list[LoadEntry]] = {"mandatory": [], "conditional": []}
+    item_counts = {"mandatory": 0, "conditional": 0}
     group: str | None = None
     item: dict[str, str | list[str]] | None = None
     item_line = start + 1
 
+    def report(error: LoadError) -> None:
+        if errors is None:
+            raise error
+        errors.append(error)
+
     def finish_item() -> None:
         if item is not None and group is not None:
-            groups[group].append(make_entry(item, item_line, group == "conditional"))
+            entry = make_entry(item, item_line, group == "conditional", errors=errors)
+            if entry is not None:
+                groups[group].append(entry)
 
     for index in range(start + 1, stop):
         line, number = lines[index], index + 1
@@ -257,7 +282,7 @@ def parse_load_declaration(text: str, relative: str, *, require_citation: bool =
             if key == "schema_version":
                 parse_scalar(key, value, number)
                 if value != "1":
-                    raise LoadError("schema-version-unsupported", number, "Only schema version 1 is supported.")
+                    report(LoadError("schema-version-unsupported", number, "Only schema version 1 is supported."))
             elif value not in {"", "[]"}:
                 raise LoadError("yaml-subset-invalid", number, "Expected a block list or [].")
             continue
@@ -266,6 +291,7 @@ def parse_load_declaration(text: str, relative: str, *, require_citation: bool =
         if indent == "    - ":
             finish_item()
             item, item_line = {}, number
+            item_counts[group] += 1
         if item is None:
             raise LoadError("yaml-subset-invalid", number, "Entry continuation has no list item.")
         allowed = {"path", "sections"} | ({"condition_id", "condition", "on_unknown"} if group == "conditional" else set())
@@ -276,16 +302,18 @@ def parse_load_declaration(text: str, relative: str, *, require_citation: bool =
         item[key] = parse_scalar(key, value, number)
     finish_item()
     if "schema_version" not in top:
-        raise LoadError("schema-version-unsupported", start + 1, "Missing schema version 1.")
+        report(LoadError("schema-version-unsupported", start + 1, "Missing schema version 1."))
     if "mandatory" not in top:
-        raise LoadError("required-key-missing", start + 1, "Missing mandatory list.")
+        report(LoadError("required-key-missing", start + 1, "Missing mandatory list."))
     for name in groups:
-        if top.get(name) == "" and not groups[name]:
+        if top.get(name) == "" and not item_counts[name]:
             raise LoadError("yaml-subset-invalid", start + 1, f"Empty {name} must be written as [].")
     identifiers: set[str | None] = set()
     for entry in groups["conditional"]:
+        if entry.condition_id is None:
+            continue
         if entry.condition_id in identifiers:
-            raise LoadError("condition-id-duplicate", entry.line, "Repeated condition_id.")
+            report(LoadError("condition-id-duplicate", entry.line, "Repeated condition_id."))
         identifiers.add(entry.condition_id)
     if workflow and require_citation and not any(CITATION in line for _, line in body_lines(text)):
         raise LoadError("loads-not-cited", end + 2, "Cite contract-loads → ## Runtime resolution.")
@@ -341,37 +369,61 @@ def status_vocabulary(root: Path, namespace: str, *, sources: SourceInputs | Non
     return values[0]
 
 
-def condition_registry(root: Path, *, sources: SourceInputs | None = None) -> dict[str, set[str]]:
+def condition_registry(root: Path, *, sources: SourceInputs | None = None,
+                       errors: dict[str | None, list[LoadError]] | None = None) -> dict[str, set[str]]:
+    def report(feature: str | None, error: LoadError) -> None:
+        if errors is None:
+            raise error
+        errors.setdefault(feature, []).append(error)
+
     try:
         text = runtime_rule_text(root, "feature-registry-invalid", sources=sources)
     except LoadError as error:
         if error.code == "target-missing":
-            raise LoadError("feature-registry-invalid", None, "Condition registry is unavailable.", RUNTIME_PATH) from error
-        raise
+            error = LoadError("feature-registry-invalid", None, "Condition registry is unavailable.", RUNTIME_PATH)
+        report(None, error)
+        return {}
     sections = resolve_sections(text, "## Condition features")
     if len(sections) != 1:
-        raise LoadError("feature-registry-invalid", None, "Expected one Condition features section.", RUNTIME_PATH)
+        report(None, LoadError("feature-registry-invalid", None, "Expected one Condition features section.", RUNTIME_PATH))
+        return {}
     section = sections[0]
     registry: dict[str, set[str]] = {}
+    seen: set[str] = set()
     for number, line in body_lines(text):
         if not (section.start < number <= section.end and line.startswith("Condition feature ")):
             continue
         match = re.fullmatch(rf"Condition feature ({FEATURE}): (.+)", line)
-        if not match or match[1] in registry:
-            raise LoadError("feature-registry-invalid", number, "Malformed or repeated feature anchor.", RUNTIME_PATH)
+        if not match:
+            named = re.match(rf"Condition feature ({FEATURE})(?:\s|:|$)", line)
+            report(named[1] if named else None, LoadError("feature-registry-invalid", number,
+                                                        "Malformed feature anchor.", RUNTIME_PATH))
+            continue
+        if match[1] in seen:
+            registry.pop(match[1], None)
+            report(match[1], LoadError("feature-registry-invalid", number, "Repeated feature anchor.", RUNTIME_PATH))
+            continue
+        seen.add(match[1])
         values: set[str] = set()
+        valid = True
         for item in match[2].split(" | "):
-            if re.fullmatch(r"`[a-z0-9-]+`", item):
-                values.add(item[1:-1])
-            elif item.startswith("status values for "):
-                values.update(status_vocabulary(root, item.removeprefix("status values for ").replace("`", ""), sources=sources))
-            else:
-                raise LoadError("feature-registry-invalid", number, "Invalid registry value item.", RUNTIME_PATH)
-        registry[match[1]] = values
+            try:
+                if re.fullmatch(r"`[a-z0-9-]+`", item):
+                    values.add(item[1:-1])
+                elif item.startswith("status values for "):
+                    values.update(status_vocabulary(root, item.removeprefix("status values for ").replace("`", ""), sources=sources))
+                else:
+                    raise LoadError("feature-registry-invalid", number, "Invalid registry value item.", RUNTIME_PATH)
+            except LoadError as error:
+                valid = False
+                report(match[1], error)
+        if valid:
+            registry[match[1]] = values
     required = {"task.flow", "leaf.type", "leaf.atomic-tests", "leaf.atomic-execution", "invocation.mode",
                 "run.orchestrator", "flag.characterize"}
-    if not required.issubset(registry):
-        raise LoadError("feature-registry-invalid", section.start, "Missing required feature anchors.", RUNTIME_PATH)
+    for name in sorted(required - seen):
+        if errors is None or name not in errors:
+            report(name, LoadError("feature-registry-invalid", section.start, f"Missing feature anchor: {name}.", RUNTIME_PATH))
     return registry
 
 
@@ -474,13 +526,25 @@ class SourceInputs:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.paths: list[str] = []
+        self.names: list[str] = []
+        self.aliases: dict[str, str] = {}
         self.harnesses: list[str] = []
         self.files: dict[str, SourceFile] = {}
         self.errors: dict[str, LoadError] = {}
         self.raw: dict[Path, bytes] = {}
         self.digests: dict[str, str] = {}
+        self.file_states: dict[Path, tuple[int, ...]] = {}
+        self.directory_states: dict[str, list[tuple[str, bool]]] = {}
         self.scan_findings: list[Finding] = []
+        self.provenance = source_revision(root, inputs=self)
         self.scan()
+
+    def identity(self, relative: str) -> str:
+        return self.aliases.get(relative, relative)
+
+    @staticmethod
+    def file_state(info: os.stat_result) -> tuple[int, ...]:
+        return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
     def resolve(self, relative: str) -> Path:
         if Path(relative).is_absolute() or ".." in Path(relative).parts:
@@ -518,7 +582,9 @@ class SourceInputs:
             return []
         try:
             with os.scandir(descriptor) as entries:
-                return sorted((entry.name, entry.is_dir(follow_symlinks=False)) for entry in entries)
+                result = sorted((entry.name, entry.is_dir(follow_symlinks=False)) for entry in entries)
+                self.directory_states.setdefault(relative, result)
+                return result
         finally:
             os.close(descriptor)
 
@@ -532,15 +598,15 @@ class SourceInputs:
                     raise LoadError("symlink-escape", None, "Directory link forms a loop.", relative)
                 for name, directory in self.entries(relative):
                     child = f"{relative}/{name}"
-                    if name.endswith(".md"):
-                        candidates.add(child)
-                    elif recursive and directory:
-                        collect(child, True, ancestors | {owner})
-                    elif recursive and (self.root / child).is_symlink():
+                    if (self.root / child).is_symlink():
                         # Resolve before asking whether a linked directory exists.
                         target = self.resolve(child)
-                        if target.is_dir():
+                        directory = target.is_dir()
+                    if directory:
+                        if recursive:
                             collect(child, True, ancestors | {owner})
+                    elif name.endswith(".md"):
+                        candidates.add(child)
             except LoadError as error:
                 self.scan_findings.append(error.finding(relative))
 
@@ -567,12 +633,13 @@ class SourceInputs:
                         candidates.add(f"{relative}/{filename}")
             except LoadError as error:
                 self.scan_findings.append(error.finding(relative))
-        self.paths = sorted(candidates)
-        for relative in self.paths:
+        self.names = sorted(candidates)
+        for relative in self.names:
             try:
                 self.read(relative)
             except LoadError:
                 pass
+        self.paths = sorted({self.identity(path) for path in self.names})
 
     def read(self, relative: str) -> SourceFile:
         if relative in self.errors:
@@ -589,15 +656,22 @@ class SourceInputs:
                 except FileNotFoundError as error:
                     raise LoadError("target-missing", None, "Expected an existing regular file.", relative) from error
                 try:
-                    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    before = os.fstat(descriptor)
+                    if not stat.S_ISREG(before.st_mode):
                         raise LoadError("target-missing", None, "Expected a regular instruction file.", relative)
                     with os.fdopen(descriptor, "rb", closefd=False) as stream:
                         self.raw[path] = stream.read()
+                    after = os.fstat(descriptor)
+                    if self.file_state(before) != self.file_state(after):
+                        raise OSError("Instruction source changed while being read.")
+                    self.file_states[path] = self.file_state(after)
                 finally:
                     os.close(descriptor)
             raw = self.raw[path]
             digest = hashlib.sha256(raw).hexdigest()
-            self.digests[relative] = digest
+            canonical = path.relative_to(self.root).as_posix()
+            self.aliases[relative] = canonical
+            self.digests[canonical] = digest
             try:
                 text = raw.decode("utf-8")
             except UnicodeDecodeError as error:
@@ -607,9 +681,11 @@ class SourceInputs:
                                 "Forbidden text separator U+001C–U+001F.", relative)
             source = SourceFile(raw, text, digest)
             self.files[relative] = source
+            self.files[canonical] = source
             return source
         except LoadError as error:
             self.errors[relative] = error
+            self.errors[self.identity(relative)] = error
             raise
 
     def extra(self, path: Path) -> bytes:
@@ -618,16 +694,33 @@ class SourceInputs:
         if owner not in self.raw:
             descriptor = os.open(owner, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
             try:
-                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                before = os.fstat(descriptor)
+                if not stat.S_ISREG(before.st_mode):
                     raise OSError("Expected a regular input file.")
                 with os.fdopen(descriptor, "rb", closefd=False) as stream:
                     self.raw[owner] = stream.read()
+                after = os.fstat(descriptor)
+                if self.file_state(before) != self.file_state(after):
+                    raise OSError("Input changed while being read.")
+                self.file_states[owner] = self.file_state(after)
             finally:
                 os.close(descriptor)
         raw = self.raw[owner]
         label = owner.relative_to(self.root).as_posix() if owner.is_relative_to(self.root) else owner.as_posix()
         self.digests[label] = hashlib.sha256(raw).hexdigest()
         return raw
+
+    def verify_stable(self) -> None:
+        """Refuse mixed observations without rereading instruction bytes or retrying."""
+        for path, expected in self.file_states.items():
+            if self.file_state(path.stat()) != expected:
+                raise OSError("Input changed during measurement: " + str(path))
+        for path, owner in self.aliases.items():
+            if self.resolve(path) != self.root / owner:
+                raise OSError("Instruction link changed during measurement: " + path)
+        for path, expected in list(self.directory_states.items()):
+            if self.entries(path) != expected:
+                raise OSError("Instruction inventory changed during measurement: " + path)
 
     def digest(self) -> str:
         contents = "".join(f"{path}\t{digest}\n" for path, digest in sorted(self.digests.items()))
@@ -667,12 +760,8 @@ class InstructionGraph:
         self.declarations: dict[str, LoadDeclaration] = {}
         self.issues: dict[str, list[Finding]] = {}
         self.modes: dict[str, str | None] = {}
-        self.registry: dict[str, set[str]] = {}
-        self.registry_error: LoadError | None = None
-        try:
-            self.registry = condition_registry(self.root, sources=sources)
-        except LoadError as error:
-            self.registry_error = error
+        self.registry_errors: dict[str | None, list[LoadError]] = {}
+        self.registry = condition_registry(self.root, sources=sources, errors=self.registry_errors)
         self.parse()
         self.cycles, self.cycle_findings = self.find_cycles()
 
@@ -702,12 +791,27 @@ class InstructionGraph:
             if relative.startswith("harness/"):
                 continue
             try:
-                declaration = parse_load_declaration(source.text, relative, require_citation=False)
+                semantic_errors: list[LoadError] = []
+                declaration = parse_load_declaration(source.text, relative, require_citation=False, errors=semantic_errors)
+                for error in semantic_errors:
+                    self.add(relative, error.finding(relative))
                 if declaration is None:
                     continue
+                declaration = replace(declaration,
+                    mandatory=tuple(replace(entry, path=self.sources.identity(entry.path)) for entry in declaration.mandatory),
+                    conditional=tuple(replace(entry, path=self.sources.identity(entry.path)) for entry in declaration.conditional))
                 self.declarations[relative] = declaration
-                if declaration.conditional and self.registry_error is None:
-                    validate_conditions(declaration, self.root, registry=self.registry)
+                for entry in declaration.conditional:
+                    for feature, _, value in condition_terms(entry.condition, entry.line):
+                        errors = self.registry_errors.get(None, []) + self.registry_errors.get(feature, [])
+                        if errors:
+                            for error in errors:
+                                self.add(relative, error.finding(relative))
+                        elif feature not in self.registry:
+                            self.add(relative, finding("condition-feature-unknown", relative, f"Unknown feature {feature}.", entry.line))
+                        elif value not in self.registry[feature]:
+                            self.add(relative, finding("condition-value-unknown", relative,
+                                                       f"Unknown value {value} for {feature}.", entry.line))
                 if not (is_rule(relative) or relative.startswith("workflows/")):
                     continue
                 self.edges[relative] = []
@@ -721,9 +825,10 @@ class InstructionGraph:
                             for selector in entry.sections:
                                 matches = resolve_sections(target.text, selector)
                                 if len(matches) != 1:
-                                    raise LoadError("section-ambiguous" if matches else "section-missing", entry.line,
-                                                    f"Expected one target section: {selector}.")
-                                regions.append((matches[0].start, matches[0].end))
+                                    self.add(relative, finding("section-ambiguous" if matches else "section-missing", relative,
+                                                              f"Expected one target section: {selector}.", entry.line))
+                                else:
+                                    regions.append((matches[0].start, matches[0].end))
                     except LoadError as error:
                         if error.code == "target-missing" and entry.path not in self.sources.paths:
                             error = LoadError(error.code, entry.line, f"Target {entry.path} is unavailable.")
@@ -735,6 +840,7 @@ class InstructionGraph:
     def find_cycles(self) -> tuple[list[list[str]], list[Finding]]:
         states: dict[str, int] = {}
         cycles: list[list[str]] = []
+        found: set[tuple[str, ...]] = set()
         issues: list[Finding] = []
         for origin in sorted(self.sources.paths):
             if states.get(origin):
@@ -753,8 +859,10 @@ class InstructionGraph:
                 target = edge.entry.path
                 if states.get(target) == 1:
                     cycle = stack[positions[target]:] + [target]
-                    cycles.append(cycle)
-                    issues.append(finding("cycle", stack[-1], " → ".join(cycle), edge.entry.line))
+                    if tuple(cycle) not in found:
+                        found.add(tuple(cycle))
+                        cycles.append(cycle)
+                        issues.append(finding("cycle", stack[-1], " → ".join(cycle), edge.entry.line))
                 elif not states.get(target):
                     states[target] = 1
                     positions[target] = len(stack)
@@ -773,6 +881,7 @@ class InstructionGraph:
 
     def reach(self, origins: set[str], mode: str, features: Mapping[str, str] | None = None,
               condition: str | None = None) -> set[str]:
+        origins = {self.sources.identity(path) for path in origins}
         seen = set(origins)
         pending = list(sorted(origins, reverse=True))
         while pending:
@@ -784,6 +893,7 @@ class InstructionGraph:
         return seen
 
     def coverage(self, origins: set[str], *, condition: str | None = None) -> dict[str, list[Region]]:
+        origins = {self.sources.identity(path) for path in origins}
         reached = self.reach(origins, "mandatory", condition=condition)
         regions = {path: [(1, len(lines_of(self.sources.files[path].text)))]
                    for path in origins if path in self.sources.files}
@@ -813,7 +923,8 @@ class InstructionGraph:
             candidates = [f"principles/{name[10:]}.md"]
         elif re.fullmatch(STEM, name):
             candidates = [f"rules/{name}.md", f"principles/{name}.md"]
-        return [path for path in candidates if path in self.sources.paths]
+        return list(dict.fromkeys(self.sources.identity(path) for path in candidates
+                                  if path in self.sources.names or path in self.sources.paths))
 
     def commands(self, relative: str) -> list[tuple[int, list[str]]]:
         source = self.sources.files.get(relative)
@@ -840,8 +951,6 @@ class InstructionGraph:
         for cycle, row in zip(self.cycles, self.cycle_findings):
             if cycle[0] in upper:
                 items.append(row)
-        if self.registry_error and any(self.declarations[path].conditional for path in upper if path in self.declarations):
-            items.append(self.registry_error.finding(RUNTIME_PATH))
         return sorted_findings(items)
 
 
@@ -874,13 +983,13 @@ def report_findings(graph: InstructionGraph) -> list[Finding]:
     if source is None:
         if REPORT_PATH not in graph.sources.errors:
             items.append(finding("report-form-anchor-invalid", REPORT_PATH, "Canonical report forms are unavailable."))
-        return items
+    source_text = source.text if source else ""
     anchors = {f"## {boundary} report": (f"Report fields — {boundary}: {fields}",)
                for boundary, fields in REPORT_FIELDS.items()}
     anchors["## Consuming reports"] = REPORT_SHARED
-    for heading, lines in anchors.items():
-        regions = resolve_sections(source.text, heading)
-        present = {line for number, line in body_lines(source.text)
+    for heading, lines in anchors.items() if source else ():
+        regions = resolve_sections(source_text, heading)
+        present = {line for number, line in body_lines(source_text)
                    if len(regions) == 1 and regions[0].start < number <= regions[0].end}
         for line in lines:
             if line not in present:
@@ -895,12 +1004,11 @@ def report_findings(graph: InstructionGraph) -> list[Finding]:
             continue
         needed = [f"## {boundary} report", "## Consuming reports"]
         uncovered = []
-        for harness in graph.sources.harnesses:
-            cover = graph.coverage(graph.always_origins(harness) | {path}).get(REPORT_PATH, [])
-            for heading in needed:
-                regions = resolve_sections(source.text, heading)
-                if len(regions) == 1 and not regions_cover(cover, [(regions[0].start, regions[0].end)]):
-                    uncovered.append(heading)
+        cover = graph.coverage({path}).get(graph.sources.identity(REPORT_PATH), [])
+        for heading in needed:
+            regions = resolve_sections(source_text, heading)
+            if len(regions) == 1 and not regions_cover(cover, [(regions[0].start, regions[0].end)]):
+                uncovered.append(heading)
         if uncovered:
             items.append(finding("report-form-missing", path,
                                  "Mandatory coverage required for " + ", ".join(sorted(set(uncovered)))))
@@ -921,19 +1029,22 @@ def source_findings(graph: InstructionGraph) -> list[Finding]:
     items = [row for rows in graph.issues.values() for row in rows]
     items.extend(sources.scan_findings)
     items.extend(graph.cycle_findings)
-    if graph.registry_error:
-        items.append(graph.registry_error.finding(RUNTIME_PATH))
+    for errors in graph.registry_errors.values():
+        items.extend(error.finding(RUNTIME_PATH) for error in errors)
     if RUNTIME_PATH not in sources.errors:
         items.extend(validate_runtime_contract(graph.root, sources=sources))
     items.extend(report_findings(graph))
     always = {harness: graph.always(harness) for harness in sources.harnesses}
     common = set.intersection(*always.values()) if always else set()
-    upper: set[str] = set().union(*always.values())
+    upper: set[str] = set().union(*(graph.reach(graph.always_origins(harness), "upper") for harness in sources.harnesses))
     cited: set[str] = set()
     for path, declaration in graph.declarations.items():
         if is_rule(path) or path.startswith("workflows/"):
             cited.update(entry.path for entry in (*declaration.mandatory, *declaration.conditional))
-    for path, source in sources.files.items():
+    for path in sources.paths:
+        source = sources.files.get(path)
+        if source is None:
+            continue
         reference = path.startswith("rules/reference/")
         workflow = path.startswith("workflows/")
         rule = is_rule(path)
@@ -963,11 +1074,19 @@ def source_findings(graph: InstructionGraph) -> list[Finding]:
                     items.append(finding("reference-loads-forbidden", path, "References cannot declare loads."))
             lines = lines_of(source.text)
             end = front_matter_end(lines)
-            valid = end == 2 and re.fullmatch(r"description: \S.*", lines[1]) is not None
-            if not valid and not has_loads:
+            metadata = [] if end is None else lines[1:end]
+            if end is not None and has_loads:
+                excluded = {index for start in range(1, end) if lines[start].startswith("loads:")
+                            for index in range(start, block_extent(lines, start, end))}
+                metadata = [line for index, line in enumerate(lines[1:end], 1) if index not in excluded]
+            valid = len(metadata) == 1 and re.fullmatch(r"description: \S.*", metadata[0]) is not None
+            if not valid:
                 items.append(finding("reference-front-matter-invalid", path, "Reference front matter contains only description."))
             if commands:
                 items.append(finding("reference-load-command", path, "References cannot contain instruction load commands.", commands[0][0]))
+                items.extend(finding("instruction-source-ambiguous", path,
+                                     "Name resolves to both a rule and a principle.", number)
+                             for number, targets in commands if len(targets) > 1)
         elif workflow or rule or path.endswith("/always-on.md"):
             declaration = graph.declarations.get(path)
             declared = set() if declaration is None else {entry.path for entry in (*declaration.mandatory, *declaration.conditional)}
@@ -982,7 +1101,7 @@ def source_findings(graph: InstructionGraph) -> list[Finding]:
                 elif targets[0] not in declared and targets[0] not in common:
                     items.append(finding("textual-load-undeclared", path,
                                          "Declare instruction target " + targets[0] + ".", number))
-    for path in sources.files:
+    for path in sources.paths:
         if re.fullmatch(rf"rules/reference/{STEM}\.md", path) and path not in cited:
             items.append(finding("reference-orphan", path, "No top-level rule or workflow cites this reference."))
         if graph.modes.get(path) == "on-demand" and path not in upper:
@@ -1000,17 +1119,263 @@ def source_findings(graph: InstructionGraph) -> list[Finding]:
     return sorted_findings(items)
 
 
-def source_revision(root: Path) -> tuple[str | None, bool | None]:
-    environment = {key: value for key, value in os.environ.items()
-                   if key not in {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_NAMESPACE"}}
-    environment["GIT_OPTIONAL_LOCKS"] = "0"
+# Keep Git reads aligned with the isolation contract in audit-instructions.py.
+# The empty tree of each object format, keyed by the value of extensions.objectFormat.
+EMPTY_TREES = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+               "sha256": "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
+# Every setting below is one that a git too old to know it ignores instead of rejecting,
+# so an older git still answers; only the guarantee the setting adds is lost. The
+# attribute source (GIT_ATTR_SOURCE) is added per repository, because its empty tree
+# depends on the object format.
+GIT_READ_ENVIRONMENT = {"LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_PAGER": "cat",
+                        "PAGER": "cat", "GIT_NO_LAZY_FETCH": "1", "GIT_ATTR_NOSYSTEM": "1"}
+# Configuration that would otherwise let git start a program the repository names, read
+# attributes that select a filter driver, or need an object a partial clone lacks.
+GIT_INERT_CONFIGURATION = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                           "-c", "core.attributesFile=/dev/null",
+                           "-c", "status.renames=false")
+# Settings that make a filter driver run nothing, applied to each driver that the
+# repository's info/attributes file names, because git reads that file in any case.
+BLANK_FILTER_SETTINGS = (("clean", ""), ("process", ""), ("required", "false"))
+# git separates attribute tokens by space, tab, CR and LF only.
+FILTER_ATTRIBUTE_RE = re.compile(r"(?<![^ \t\r\n])filter=([^ \t\r\n\x00]+)")
+# git ignores an attributes line of 2048 bytes or more and an attributes file of 100 MiB
+# or more; a line of exactly 2048 bytes is still read here, which only blanks more.
+ATTRIBUTE_LINE_LIMIT = 2048
+ATTRIBUTE_FILE_LIMIT = 100 * 1024 * 1024
+# Bounds on the blanked names that keep the environment of every git read small.
+BLANKED_NAME_LIMIT = 1000
+BLANKED_BYTES_LIMIT = 64 * 1024
+# Bound on the `.git` file, `commondir`, HEAD and the repository configuration read here.
+GIT_METADATA_LIMIT = 1024 * 1024
+# The start of a detached HEAD as git accepts it: the hexadecimal digits of the shortest
+# object name.
+HEAD_OBJECT_RE = re.compile(r"[0-9a-fA-F]{40}")
+CONFIG_SECTION_RE = re.compile(r'\[\s*([A-Za-z0-9.-]+)\s*("(?:[^"\\]|\\.)*")?\s*\]')
+CONFIG_ENTRY_RE = re.compile(r"([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?")
+
+
+def read_git_metadata(path: Path, limit: int, inputs: SourceInputs | None = None) -> bytes | None:
+    """A regular file of fewer than limit bytes, links followed as git follows them; None
+    when it is absent, not a regular file, too large or unreadable. Anything that is not a
+    regular file before it is opened, such as a device node or a first-in first-out entry,
+    is never opened, and the opened file is checked again."""
     try:
-        revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=root, env=environment,
+        owner = path.resolve()
+        current = os.stat(owner)
+        if not stat.S_ISREG(current.st_mode) or current.st_size >= limit:
+            return None
+        if inputs is not None and owner in inputs.raw:
+            if inputs.file_states[owner] != inputs.file_state(current):
+                raise RuntimeError("Git provenance input changed during measurement.")
+            return inputs.raw[owner]
+        descriptor = os.open(owner, os.O_RDONLY | os.O_NONBLOCK)
+    except (OSError, ValueError):
+        return None
+    with os.fdopen(descriptor, "rb") as handle:
+        try:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size >= limit:
+                return None
+            data = handle.read(limit)
+            after = os.fstat(handle.fileno())
+            if SourceInputs.file_state(info) != SourceInputs.file_state(after):
+                raise RuntimeError("Git provenance input changed while being read.")
+            if inputs is not None:
+                inputs.raw[owner] = data
+                inputs.file_states[owner] = inputs.file_state(after)
+                label = owner.relative_to(inputs.root).as_posix() if owner.is_relative_to(inputs.root) else owner.as_posix()
+                inputs.digests[label] = hashlib.sha256(data).hexdigest()
+            return data
+        except OSError:
+            return None
+
+
+
+def metadata_text(data: bytes) -> str:
+    """The text git takes from a one-line metadata file: up to a NUL, without trailing CR
+    and LF characters; other trailing white space belongs to the text."""
+    return data.split(b"\0", 1)[0].decode("utf-8", "surrogateescape").rstrip("\r\n")
+
+
+
+def git_common_directory(root: Path, inputs: SourceInputs | None = None) -> Path | None:
+    """The repository directory that holds info/ and the configuration for the root's
+    `.git` directory or file; None when there is none or it cannot be read."""
+    dot_git = root / ".git"
+    try:
+        is_directory = stat.S_ISDIR(os.stat(dot_git).st_mode)
+    except (OSError, ValueError):
+        return None
+    if is_directory:
+        git_directory = dot_git
+    else:
+        data = read_git_metadata(dot_git, GIT_METADATA_LIMIT, inputs)
+        if data is None or not data.startswith(b"gitdir: "):
+            return None
+        target = metadata_text(data[len(b"gitdir: "):])
+        if not target:
+            return None
+        git_directory = root / target
+    common = read_git_metadata(git_directory / "commondir", GIT_METADATA_LIMIT, inputs)
+    target = metadata_text(common) if common is not None else ""
+    return git_directory / target if target else git_directory
+
+
+
+def head_names_a_commit(git_directory: Path, inputs: SourceInputs | None = None) -> bool:
+    """Whether HEAD is a regular file, links followed, that names a ref below refs/ or an
+    object name, as git requires of a repository."""
+    data = read_git_metadata(git_directory / "HEAD", GIT_METADATA_LIMIT, inputs)
+    if data is None:
+        return False
+    text = metadata_text(data)
+    if text.startswith("ref:"):
+        return text[len("ref:"):].lstrip().startswith("refs/")
+    return HEAD_OBJECT_RE.match(text) is not None
+
+
+
+def root_holds_repository(root: Path, inputs: SourceInputs | None = None) -> bool:
+    """Whether git takes the root's own `.git` entry as its repository: a `.git` file, which
+    git reads or rejects without looking further, or a `.git` directory with a HEAD that
+    git accepts and a common directory holding `objects` and `refs` directories. For any
+    other root git would look for a repository above it."""
+    dot_git = root / ".git"
+    try:
+        mode = os.stat(dot_git).st_mode
+    except (OSError, ValueError):
+        return False
+    if stat.S_ISREG(mode):
+        return True
+    if not stat.S_ISDIR(mode) or not head_names_a_commit(dot_git, inputs):
+        return False
+    common = git_common_directory(root, inputs)
+    return common is not None and all(is_directory(common / name)
+                                      for name in ("objects", "refs"))
+
+
+
+def is_directory(path: Path) -> bool:
+    """Whether path is a directory, links followed."""
+    try:
+        return stat.S_ISDIR(os.stat(path).st_mode)
+    except (OSError, ValueError):
+        return False
+
+
+
+def config_value(text: str) -> str:
+    """A configuration value without its quotes and its trailing comment."""
+    kept: list[str] = []
+    quoted = False
+    for character in text:
+        if character == '"':
+            quoted = not quoted
+        elif character in "#;" and not quoted:
+            break
+        else:
+            kept.append(character)
+    return "".join(kept).strip()
+
+
+
+def object_format(common: Path, inputs: SourceInputs | None = None) -> str | None:
+    """The repository's extensions.objectFormat, `sha1` when it is unset or there is no
+    configuration file; None when the configuration cannot be read or names a format
+    without a known empty tree."""
+    config = common / "config"
+    if not os.path.lexists(config):
+        return "sha1"
+    data = read_git_metadata(config, GIT_METADATA_LIMIT, inputs)
+    if data is None:
+        return None
+    value = "sha1"
+    section: str | None = None
+    for raw in data.decode("utf-8", "surrogateescape").splitlines():
+        line = raw.strip()
+        header = CONFIG_SECTION_RE.match(line)
+        if header is not None:
+            section = header.group(1).lower() if header.group(2) is None else None
+            line = line[header.end():].strip()
+        if section != "extensions" or not line or line[0] in "#;":
+            continue
+        entry = CONFIG_ENTRY_RE.fullmatch(line)
+        if entry is not None and entry.group(1).lower() == "objectformat":
+            value = config_value(entry.group(2) or "")
+    return value if value in EMPTY_TREES else None
+
+
+
+def information_attribute_filters(common: Path, inputs: SourceInputs | None = None) -> list[str]:
+    """The filter driver names that the repository's info/attributes file sets, macros
+    included, each line read up to its first NUL as git reads it, within git's own line
+    and file limits, and kept within the blanking bounds in name order; empty when the
+    file is absent or cannot be read."""
+    data = read_git_metadata(common / "info" / "attributes", ATTRIBUTE_FILE_LIMIT, inputs)
+    if data is None:
+        return []
+    names: set[str] = set()
+    for raw in data.split(b"\n"):
+        line = raw.split(b"\0", 1)[0]
+        if len(line.rstrip(b"\r")) <= ATTRIBUTE_LINE_LIMIT:
+            text = line.decode("utf-8", "surrogateescape")
+            names.update(found.group(1) for found in FILTER_ATTRIBUTE_RE.finditer(text))
+    kept: list[str] = []
+    used = 0
+    for name in sorted(names):
+        size = len(os.fsencode(name))
+        if len(kept) == BLANKED_NAME_LIMIT or used + size > BLANKED_BYTES_LIMIT:
+            break
+        kept.append(name)
+        used += size
+    return kept
+
+
+
+def blank_filter_environment(names: Sequence[str]) -> dict[str, str]:
+    """Command-line scope configuration, by environment so that no name is parsed, that
+    gives each named filter driver no clean or process program and makes it optional."""
+    pairs = [(f"filter.{name}.{key}", value) for name in names
+             for key, value in BLANK_FILTER_SETTINGS]
+    if not pairs:
+        return {}
+    environment = {"GIT_CONFIG_COUNT": str(len(pairs))}
+    for index, (key, value) in enumerate(pairs):
+        environment[f"GIT_CONFIG_KEY_{index}"] = key
+        environment[f"GIT_CONFIG_VALUE_{index}"] = value
+    return environment
+
+
+
+def git_environment(root: Path, inputs: SourceInputs | None = None) -> dict[str, str]:
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.startswith("GIT_")}
+    environment.update(GIT_READ_ENVIRONMENT)
+    common = git_common_directory(root, inputs)
+    if common is not None:
+        found_format = object_format(common, inputs)
+        if found_format is not None:
+            environment["GIT_ATTR_SOURCE"] = EMPTY_TREES[found_format]
+        environment.update(blank_filter_environment(information_attribute_filters(common, inputs)))
+    return environment
+
+
+
+def source_revision(root: Path, *, inputs: SourceInputs | None = None) -> tuple[str | None, bool | None]:
+    if not root_holds_repository(root, inputs):
+        return None, None
+    environment = git_environment(root, inputs)
+    prefix = ["git", "--no-pager", *GIT_INERT_CONFIGURATION, "-C", str(root)]
+    try:
+        revision = subprocess.run([*prefix, "rev-parse", "--verify", "HEAD"], cwd=root, env=environment,
+                                  stdin=subprocess.DEVNULL,
                                   capture_output=True, text=True, check=False)
         if revision.returncode:
             return None, None
-        status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--",
+        status = subprocess.run([*prefix, "status", "--porcelain", "--untracked-files=all", "--",
                                  "rules", "workflows", "principles", "harness"], cwd=root, env=environment,
+                                stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, check=False)
         return revision.stdout.strip(), bool(status.stdout) if not status.returncode else None
     except OSError:
@@ -1019,7 +1384,10 @@ def source_revision(root: Path) -> tuple[str | None, bool | None]:
 
 def check_record(graph: InstructionGraph) -> dict:
     findings = source_findings(graph)
-    revision, _ = source_revision(graph.root)
+    revision, dirty = source_revision(graph.root, inputs=graph.sources)
+    if (revision, dirty) != graph.sources.provenance:
+        raise OSError("Source provenance changed during measurement.")
+    graph.sources.verify_stable()
     return {
         "schema_version": 1, "counter_version": 1, "source_revision": revision,
         "inputs_digest": graph.sources.digest(), "passed": not findings, "findings": findings,
@@ -1034,6 +1402,7 @@ def check_record(graph: InstructionGraph) -> dict:
 def measurement_result(graph: InstructionGraph, workflow: str, harness: str,
                        features: Mapping[str, str], complete: bool) -> dict:
     sources = graph.sources
+    workflow = sources.identity(workflow)
     always = graph.always(harness)
     origins = graph.always_origins(harness) | {workflow}
     sets = {"always_on": always, "mandatory": graph.reach(origins, "mandatory"),
@@ -1072,9 +1441,12 @@ def measurement_result(graph: InstructionGraph, workflow: str, harness: str,
 def measure_record(graph: InstructionGraph, workflow: str, harnesses: list[str], features: dict[str, str],
                    manifest: Path | None = None) -> dict:
     path = f"workflows/{workflow}.md"
-    upper = set().union(*(graph.reach(graph.always_origins(harness) | {path}, "upper") for harness in harnesses))
+    upper = graph.reach({path}, "upper") | set().union(*(
+        graph.reach(graph.always_origins(harness) | {path}, "upper") for harness in harnesses))
     findings = graph.graph_findings(upper, harnesses)
-    revision, dirty = source_revision(graph.root)
+    revision, dirty = source_revision(graph.root, inputs=graph.sources)
+    if (revision, dirty) != graph.sources.provenance:
+        raise OSError("Source provenance changed during measurement.")
     manifest_digest = manifest_revision = None
     if manifest is not None:
         raw = graph.sources.extra(manifest)
@@ -1090,6 +1462,7 @@ def measure_record(graph: InstructionGraph, workflow: str, harnesses: list[str],
             if not isinstance(manifest_revision, str):
                 manifest_revision = None
     engine_digest = hashlib.sha256(graph.sources.extra(Path(__file__))).hexdigest()
+    graph.sources.verify_stable()
     return {
         "schema_version": 1, "counter_version": 1, "engine_sha256": engine_digest, "workflow_id": workflow,
         "source_revision": revision, "source_dirty": dirty, "deployed_manifest_digest": manifest_digest,
@@ -1176,13 +1549,14 @@ def validate_record(record: dict) -> None:
         require(isinstance(result["harness"], str) and result["harness"] not in seen)
         seen.add(result["harness"])
         for key in COUNT_KEYS:
-            require(result[key] is None or type(result[key]) is int)
+            require(result[key] is None or type(result[key]) is int and result[key] >= 0)
         require(isinstance(result["files"], list))
         for file in result["files"]:
             require(isinstance(file, dict) and set(file) == {"path", "sha256", "bytes", "words", "reasons"})
             require(isinstance(file["path"], str) and isinstance(file["sha256"], str))
             require(re.fullmatch(r"[0-9a-f]{64}", file["sha256"]) is not None)
-            require(type(file["words"]) is int and type(file["bytes"]) is int and isinstance(file["reasons"], list))
+            require(type(file["words"]) is int and file["words"] >= 0 and type(file["bytes"]) is int and file["bytes"] >= 0
+                    and isinstance(file["reasons"], list))
             for reason in file["reasons"]:
                 require(isinstance(reason, dict) and set(reason) == {"kind", "from", "condition_id", "backing_lines"})
                 require(reason["kind"] in ("always-on", "mandatory", "conditional-true", "conditional-false", "conditional-unknown"))
@@ -1294,7 +1668,7 @@ def main(argv: list[str] | None = None) -> int:
                 record = check_record(graph)
                 passed = record["passed"]
             else:
-                if re.fullmatch(STEM, args.workflow) is None or f"workflows/{args.workflow}.md" not in graph.sources.paths:
+                if re.fullmatch(STEM, args.workflow) is None or f"workflows/{args.workflow}.md" not in graph.sources.names:
                     raise ValueError("Unknown workflow: " + args.workflow)
                 harnesses = sorted(set(args.harness or graph.sources.harnesses))
                 if any(harness not in graph.sources.harnesses for harness in harnesses):
