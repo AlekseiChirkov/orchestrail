@@ -1,0 +1,39 @@
+.ai/adr/index.md
+  s_d60382accbbbca::t_1e9c635d7b79d6 46
+.ai/tasks/todo/task-014-task-context-and-reuse/plan.md
+  s_d60382accbbbca::t_84ba9cad5880ed 10-11
+.ai/tasks/todo/task-014-task-context-and-reuse/state.md
+  s_d60382accbbbca::t_1e72be072eacea 93-95,98-99,103-104,106-108,110-115,142
+.ai/adr/0034-task-014-reusable-context-packets.md
+  s_d60382accbbbca::t_b17aead0e5fe80 5,28,56-58
+.ai/context/environment.md
+  s_d60382accbbbca::t_7b9020f0d05db2 57,80-82
+.ai/context/runbook.md
+  s_d60382accbbbca::t_757677d04a471c 46-48,105-120
+.ai/memory/architecture.md
+  s_d60382accbbbca::t_262ef99c679a40 24-27,40,121-123,270-289
+.ai/principles/domain.md
+  s_d60382accbbbca::t_8140c138f52764 82-90
+docs/PIPELINE.md
+  s_d60382accbbbca::t_192258c01dac1e 200-205
+docs/USAGE.md
+  s_d60382accbbbca::t_d3a778ced7ff4e 605-705,920,969
+scripts/README.md
+  s_d60382accbbbca::t_a4c2e4590142fe 23-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0c0e0a2ea2d649ff7f444f08f6da12e33c44b324",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
