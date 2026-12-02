@@ -371,8 +371,8 @@ d. On the GREEN report, the orchestrator commits the implementation paths added 
    that sha to `commits:`.
 
 When the test-level gate returned `none` (`atomic-tests: n-a`), emit no RED marker and
-no RED timing row. Render the user-visible `contract-reports → ## RED report` with
-`Mode: n-a` and the justification location. Leave any provisional checkpoint uncovered:
+no RED timing row. Surface the Implementer’s rendered `contract-reports → ## RED report` for
+`Mode: n-a` and its justification location. Leave any provisional checkpoint uncovered:
 there is no RED checkpoint and no `test:` commit — the agent runs straight through and
 the subtask gets a single implementation commit, exactly as
 `contract-git-flow → ## Commits` specifies for that case.
