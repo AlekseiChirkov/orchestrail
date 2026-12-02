@@ -1,0 +1,35 @@
+.ai/memory/progress.md
+  s_d60382accbbbca::t_74f61d1bd591c2 402-416
+.ai/memory/state.md
+  s_d60382accbbbca::t_0f1ce781b9a9f3 30
+.ai/specs/013-context-tiering.md
+  s_d60382accbbbca::t_612559e55272fb 1-6,1345-1347,1353-1355,1851-1861,1864-1865
+.ai/tasks/todo/task-013-context-tiering/state.md
+  s_d60382accbbbca::t_b8fbc80aed0ada 1-397
+.ai/tasks/todo/task-013-context-tiering/plan.md
+  s_41e4c21893eb66::t_e2c3194e97ba96 1-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a76ad9db04eaf00b565fcccdb16c2b3a68e41c93",
+  "prompts": {},
+  "sessions": {
+    "s_41e4c21893eb66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23816-b607-7781-922c-ac015169b2d8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
