@@ -2043,6 +2043,8 @@ class ObligationCoverageTests(ObligationFixture):
 
     def test_unrelated_check_only_defects_do_not_fail_obligation_validation(self) -> None:
         self.append("workflows/spec-run.md", "Load `contract-unreachable`.\n")
+        with (self.baseline / "workflows/spec-run.md").open("a") as stream:
+            stream.write("Load `contract-unreachable`.\n")
         self.write_rule("contract-unreachable", body="## Policy\n" + "word " * 500)
         self.obligations()
 
