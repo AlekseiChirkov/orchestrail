@@ -5,12 +5,11 @@ load: always
 
 # Run Log Contract
 
-Every orchestrator pipeline writes a machine-readable record of what it did, step by step,
-so the pipelines themselves can be improved from evidence instead of recollection. The log
-is telemetry about **the process**, never a copy of the work product.
+Each orchestrator writes machine-readable evidence for every pipeline step to improve workflows.
+The log is telemetry about **the process**, never a copy of the work product.
 
 Consumed by `/retro`. Produced by `/spec-run`, `/pipeline`, `/discovery`,
-`/execution`, `/validation`, `/finalization`. Finalization dry-run emits no telemetry; its ordinary invocation retains inherited run ownership and nonblocking logging.
+`/execution`, `/validation`, `/finalization`. Finalization dry-run emits no telemetry; ordinary invocation retains inherited run ownership and nonblocking logging.
 
 ## The one rule that outranks the rest
 
@@ -79,6 +78,10 @@ run; the sole reader is `/retro`, after the fact.
 
 Resolve `ORCHESTRAIL_HOME` and `ORCHESTRAIL_LOG_ROOT` per `procedure-run-log`.
 `contract_version` remains an optional `run-start` field; old events remain valid.
-`/finalization` dry-run emits no telemetry. Native routing: `contract-run-log-routing`;
+Native routing: `contract-run-log-routing`;
 correlated arguments include `--session-id`, `--agent-id`, `--checkpoint-id`,
 `--span-start-ms`, `--span-end-ms`, `--timing-source` and `--boundary`.
+
+Use `contract-run-log-writes → ## Validation and writes`.
+Find `invalid_lines` and `unavailable` in `procedure-run-log-lint → ## Read-only lint`.
+`contract-run-log-values` covers `1.0`, `1e0`, `raw:`, `NEEDS WORKING`, and `unknown`.

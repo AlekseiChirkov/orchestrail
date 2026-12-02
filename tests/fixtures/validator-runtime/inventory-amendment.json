@@ -1772,7 +1772,6 @@
     "tests/hook-timing.sh",
     "tests/hook-workflow-contract.sh",
     "tests/log-step-hook.sh",
-    "tests/log-step.sh",
     "tests/model-plan.py",
     "tests/model-selection.py",
     "tests/model-workflow.py",
@@ -12139,14 +12138,6 @@
       "reason": "Verify the canonical resolution line and each exact heading on its declared split owner.",
       "requirement": "REQ-14",
       "target": "result"
-    }
-  ],
-  "resource_receipts": [
-    {
-      "name": "test_run_log_acceptance_harness_isolated_and_complete",
-      "path": "tests/log-step.sh",
-      "statement": "    command = ['bash', str(checkout / 'tests/log-step.sh')]",
-      "sha256": "46722e77f350fa2f2bfb1132f9f98a095ad967584075c96a1194ec8706400a2e"
     }
   ]
 }

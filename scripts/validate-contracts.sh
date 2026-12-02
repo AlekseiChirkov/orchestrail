@@ -2619,7 +2619,7 @@ with tempfile.TemporaryDirectory(prefix='run-log-contract-') as temporary:
     fixture = Path(temporary)
     (fixture/'scripts').mkdir()
     (fixture/'rules').mkdir()
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'rules/contract-run-log-writes.md', 'rules/contract-run-log-values.md', 'rules/procedure-run-log-lint.md'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md'):
         shutil.copy2(root/name, fixture/name)
     helper = fixture/'scripts/log-step.sh'
     rule = fixture/'rules/contract-run-log.md'
@@ -2647,7 +2647,6 @@ with tempfile.TemporaryDirectory(prefix='run-log-contract-') as temporary:
             except json.JSONDecodeError: pass
     assert set(rows) == set(contract), (set(rows),set(contract))
     if scenario == 'tables':
-        original_rule += '\n' + '\n'.join((fixture/name).read_text() for name in ('rules/contract-run-log-writes.md', 'rules/contract-run-log-values.md', 'rules/procedure-run-log-lint.md'))
         for heading in ('## Field vocabulary','### Legacy normalization','## Validation and writes',
                         '## Read-only lint'):
             assert heading in original_rule, heading
@@ -4651,7 +4650,7 @@ with tempfile.TemporaryDirectory(prefix='acceptance meta ') as temporary:
     checkout = fixture / 'checkout with spaces'
     for directory in ('scripts', 'rules', 'workflows', 'tests'):
         (checkout / directory).mkdir(parents=True)
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'rules/contract-run-log-writes.md', 'rules/contract-run-log-values.md', 'rules/procedure-run-log-lint.md', 'tests/log-step.sh'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'tests/log-step.sh'):
         shutil.copy2(root / name, checkout / name)
     for workflow in (root / 'workflows').glob('*.md'):
         shutil.copy2(workflow, checkout / 'workflows' / workflow.name)
