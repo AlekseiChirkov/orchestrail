@@ -1,0 +1,21 @@
+.ai/tasks/todo/task-014-task-context-and-reuse/plan.md
+  s_ef1d60942300ff::t_4147b22258aee6 8
+.ai/tasks/todo/task-014-task-context-and-reuse/state.md
+  s_ef1d60942300ff::t_ce1c3214036dbc 55-56,58,72-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8da4d4e19011cda8fe92740f6829a971b7c865e5",
+  "prompts": {},
+  "sessions": {
+    "s_ef1d60942300ff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a238c3-a549-7393-b72b-1a104eb5a38b",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
