@@ -1,0 +1,69 @@
+.ai/tasks/todo/task-013-context-tiering/T-01-load-declarations/description.md
+  s_d60382accbbbca::t_a4638bd0fd6ccb 1-38
+.ai/tasks/todo/task-013-context-tiering/T-02-instruction-graph/description.md
+  s_d60382accbbbca::t_fdb36290ef9368 1-38
+.ai/tasks/todo/task-013-context-tiering/T-03-evidence-and-obligations/description.md
+  s_d60382accbbbca::t_9cf9b1958e0cb0 1-38
+.ai/tasks/todo/task-013-context-tiering/T-04-instruction-baseline/description.md
+  s_d60382accbbbca::t_960eef80174c7b 1-38
+.ai/tasks/todo/task-013-context-tiering/T-05-atomic-report-contracts/description.md
+  s_d60382accbbbca::t_1ba6e7347b8d3e 1-38
+.ai/tasks/todo/task-013-context-tiering/T-06-git-logging-and-state/description.md
+  s_d60382accbbbca::t_153bb1da582c42 1-38
+.ai/tasks/todo/task-013-context-tiering/T-07-instruction-tiers/description.md
+  s_d60382accbbbca::t_dbf15c0215ad05 1-38
+.ai/tasks/todo/task-013-context-tiering/T-08-reference-deployment-and-proof/description.md
+  s_d60382accbbbca::t_b66bb6d6314b40 1-38
+docs/analysis/2026-12-02-context-tiering-atomic-execution-implement-after.json
+  s_d60382accbbbca::t_3be002eee39f4b 1
+docs/analysis/2026-12-02-context-tiering-atomic-execution-implement-before.json
+  s_d60382accbbbca::t_dc93a1a1401612 1
+docs/analysis/2026-12-02-context-tiering-atomic-execution-tests-after.json
+  s_d60382accbbbca::t_4e15255f99e97d 1
+docs/analysis/2026-12-02-context-tiering-atomic-execution-tests-before.json
+  s_d60382accbbbca::t_00812e22bc0ed4 1
+docs/analysis/2026-12-02-context-tiering-measurement.md
+  s_d60382accbbbca::t_0e6b291b765f83 5-49,52-53,123-136
+.ai/context/runbook.md
+  s_76b6a00e04168d::t_4c40e069a05060 41-45,198-205
+.ai/memory/architecture.md
+  s_41e4c21893eb66::t_cb60d36b345eeb 36-37,39-43,48-54
+.ai/principles/domain.md
+  s_76b6a00e04168d::t_9e10b5c383105f 39-44
+docs/USAGE.md
+  s_76b6a00e04168d::t_90cb2484946026 712-730,746
+scripts/README.md
+  s_76b6a00e04168d::t_2a0af3e203759d 20-22,191-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c94925dec8084a89208688487b674b817ed6b38",
+  "prompts": {},
+  "sessions": {
+    "s_41e4c21893eb66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23816-b607-7781-922c-ac015169b2d8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_76b6a00e04168d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a237f9-b49d-7340-ba03-be04f4923ba3",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
