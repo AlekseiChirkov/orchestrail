@@ -3066,5 +3066,78 @@ class DeliveredInstructionTierTests(unittest.TestCase):
                     self.assertRegex(entry, r"[A-Za-z0-9_./-]+\.(?:md|py|sh|json):[1-9][0-9]*")
 
 
+class DeliveredValidationScopeRecoveryTests(unittest.TestCase):
+    """Preserve completed characterization audits and delegated completion fields."""
+
+    source_document = DeliveredInstructionLoadingTests.source_document
+
+    def test_validation_selects_characterization_for_pinned_and_completed_tests(self) -> None:
+        documents = {}
+        for status in ("green", "pinned"):
+            code, document = self.source_document(
+                "measure", "--workflow", "atomic-validation-check",
+                "--feature", f"leaf.atomic-tests={status}", "--feature", "task.flow=full",
+                "--feature", "leaf.type=leaf", "--feature", "leaf.atomic-execution=complete",
+                "--feature", "invocation.mode=standalone", "--feature", "run.orchestrator=none",
+                "--feature", "flag.characterize=no",
+            )
+            self.assertEqual((code, document["complete"], document["findings"]), (0, True, []))
+            self.assertGreater(len(document["results"]), 0)
+            documents[status] = {row["harness"]: row for row in document["results"]}
+            for result in document["results"]:
+                with self.subTest(status=status, harness=result["harness"]):
+                    rows = [row for row in result["files"]
+                            if row["path"] == "rules/contract-tdd-characterization.md"]
+                    self.assertEqual(len(rows), 1)
+                    self.assertTrue(any(reason["kind"] in {"always-on", "mandatory", "conditional-true"}
+                                        for reason in rows[0]["reasons"]), rows[0]["reasons"])
+        self.assertEqual(set(documents["green"]), set(documents["pinned"]))
+        for harness in documents["green"]:
+            with self.subTest(harness=harness):
+                self.assertEqual(
+                    (documents["green"][harness]["selected_words"], documents["green"][harness]["selected_bytes"]),
+                    (documents["pinned"][harness]["selected_words"], documents["pinned"][harness]["selected_bytes"]),
+                    "Finishing characterization must not remove its audit contract from selected context.",
+                )
+
+    def test_green_validation_audits_recorded_characterization_and_amendments(self) -> None:
+        import re
+
+        text = (SOURCE / "workflows/atomic-validation-check.md").read_text(encoding="utf-8")
+        branches = re.split(r"(?m)^- `([^`]+)`", text)
+        green_branches = [branches[index + 1] for index in range(1, len(branches) - 1, 2)
+                          if branches[index] == "green"]
+        self.assertEqual(len(green_branches), 1)
+        green = " ".join(green_branches[0].split())
+        self.assertRegex(green, r"(?i)\b(?:if|when)\b[^.]*`tdd: characterize`")
+        for evidence in ("tdd: red digest", "preserved behaviour", "tdd: test amended",
+                         "accepted behaviour change"):
+            self.assertIn(evidence, green)
+        self.assertRegex(green, r"(?i)amend[^.]*no recorded behaviour change[^.]*critical")
+        parent = "contract-tdd-characterization → ## Characterization mode — behaviour-preserving work"
+        citations = re.findall(r"`([^`\n]+)`", green_branches[0])
+        self.assertTrue(any(citation in {parent, parent + " → ### During the change"}
+                            for citation in citations), citations)
+        engine = runpy.run_path(str(ENGINE))
+        rule = (SOURCE / "rules/contract-tdd-characterization.md").read_text(encoding="utf-8")
+        self.assertEqual(len(engine["resolve_sections"](
+            rule, "## Characterization mode — behaviour-preserving work → ### During the change")), 1)
+
+    def test_validation_finalizer_owns_final_status_once_and_parent_reuses_it(self) -> None:
+        import re
+
+        child = (SOURCE / "workflows/validation-finalize.md").read_text(encoding="utf-8")
+        parent = (SOURCE / "workflows/validation.md").read_text(encoding="utf-8")
+        child_reports = [match.group() for match in re.finditer(r"\bReport\b[^.]*\.", child)
+                         if re.search(r"\bfinal status\b", match.group(), re.IGNORECASE)]
+        self.assertEqual(len(child_reports), 1,
+                         "The finalizer must explicitly report final status once before its parent reuses that report.")
+        parent_flat = " ".join(parent.split())
+        self.assertRegex(parent_flat, r"Reuse `/validation-finalize`[^.]*\bfinal status\b")
+        parent_reports = [match.group() for match in re.finditer(r"\bReport\b[^.]*\.", parent)
+                          if re.search(r"\bfinal status\b", match.group(), re.IGNORECASE)]
+        self.assertEqual(parent_reports, [], "The parent reuses final status instead of requiring a duplicate report.")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
