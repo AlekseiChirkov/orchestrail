@@ -1,0 +1,31 @@
+.ai/tasks/todo/task-014-task-context-and-reuse/plan.md
+  s_d60382accbbbca::t_ab375c9f0bdec4 8
+.ai/tasks/todo/task-014-task-context-and-reuse/state.md
+  s_d60382accbbbca::t_5ae8c6197bebd3 51-53,55-57,59-63
+scripts/context-pack.sh
+  s_67d050f1625cbf::t_4ccf24d3d0db42 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c600538b0a83a19bbb4243c97d159f389ba27fd",
+  "prompts": {},
+  "sessions": {
+    "s_67d050f1625cbf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2389f-00e9-7793-9ec8-d9a90efc1ab8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
