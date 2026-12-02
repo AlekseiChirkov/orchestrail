@@ -936,7 +936,18 @@ def parse_artifact(path: str, data: bytes) -> tuple[Artifact, list[Root]]:
             raise ValueError("Manifest JSON is not canonical")
     except (ValueError, UnicodeError, RecursionError) as error:
         raise ContextError("manifest-malformed", detail=str(error)) from error
-    manifest, roots = validate_manifest(value)
+    kind = value.get("kind") if isinstance(value, dict) else None
+    recognized_kind = kind if isinstance(kind, str) and kind in {"stable-pack", "role-packet"} else None
+    try:
+        manifest, roots = validate_manifest(value)
+        return validate_artifact_body(path, data, body, raw_manifest, manifest, roots), roots
+    except ContextError as error:
+        error.kind = recognized_kind
+        raise
+
+
+def validate_artifact_body(path: str, data: bytes, body: bytes, raw_manifest: bytes,
+                           manifest: dict, roots: list[Root]) -> Artifact:
     if digest(body) != manifest["body_sha256"] or not body.startswith(HEADER):
         raise ContextError("body-digest-mismatch")
     role_packet = manifest["kind"] == "role-packet"
@@ -964,8 +975,8 @@ def parse_artifact(path: str, data: bytes) -> tuple[Artifact, list[Root]]:
     elif not parts["stable"].startswith(b"## Stable Context\n") or body[offset:] != stable_footer(roots):
         raise ContextError("body-digest-mismatch")
     if role_packet and Path(path).name != digest(raw_manifest) + ".md":
-        raise ContextError("name-digest-mismatch", kind="role-packet")
-    return Artifact(path, data, body, manifest, parts), roots
+        raise ContextError("name-digest-mismatch")
+    return Artifact(path, data, body, manifest, parts)
 
 
 def reason_records(pairs: list[tuple[str, str | None]]) -> list[dict]:
@@ -1016,8 +1027,40 @@ def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str],
     return changes
 
 
+def complete_current_sources(context: TaskContext, part: str) -> None:
+    """Read the requested topology after refusal, independently of recorded source paths."""
+    sources = context.sources
+    task = Path(context.roots["task"].path)
+    state = sources.read("task:state.md", task / "state.md", part)
+    if part == "view":
+        sources.read("task:plan.md", task / "plan.md", part)
+        for root in sources.roots:
+            if root.name in {"local", "umbrella"} and root.present:
+                sources.read(f"{root.name}:memory/state.md", Path(root.path) / "memory/state.md", part)
+        return
+    try:
+        context.leaf_description()
+    except ContextError:
+        # The original refusal and any source-read error are already retained.
+        pass
+    if state.data is None or state.error is not None:
+        return
+    try:
+        parent = composite_parent(state.data, context.leaf)
+    except ContextError:
+        parent = None
+    if parent is not None:
+        matches = sorted(set(task.glob(f"{parent}-*/description.md")) | set(task.glob(f"{parent}/description.md")))
+        if len(matches) == 1:
+            label = "task:" + matches[0].relative_to(task).as_posix()
+            sources.read(label, matches[0], part)
+    spec = specification_path(state.data, sources.roots)
+    if spec is not None:
+        sources.read(f"spec:{spec.name}", spec, part)
+
+
 def unresolved_presence(context: TaskContext, manifest: dict, part: str) -> list[tuple[str, str | None]]:
-    """Complete missing-file reasons from known task topology, without reading records."""
+    """Check disappeared known identities without opening an old recorded file."""
     task = Path(context.roots["task"].path)
     known = {"task:state.md": task / "state.md"}
     if part == "view":
@@ -1108,6 +1151,7 @@ def evaluate(path: str, invocation_roots: list[Root] | None = None,
                     specific[part].append(("contract-unresolvable", None))
                     conditions.append(error)
                     try:
+                        complete_current_sources(context, part)
                         specific[part].extend(unresolved_presence(context, manifest, part))
                     except ContextError as failure:
                         failures.append(failure)

@@ -55,7 +55,7 @@ T-01 | Build and verify stable context packs | atomic-tests: green | atomic-exec
 T-02 | Build and verify immutable role packets | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
   last_action: Implementation checkpoint ready for independent validation.
   target_files: scripts/context-pack.py, scripts/context-pack.sh, scripts/check-context-pack.py
-  blocker: correct four exact packet interface and verification cases
+  blocker: preserve all applicable selected-part reasons and manifest-derived kind
   notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 7b2d3da145cebdc08b8a918d8750775a214146613f90718bbdfd89272111e5bd. All 36 stable tests pass. 43 added tests fail as expected because the unchanged parser does not recognize packet or basis. Role-test digest 11d54ee86c22a426f615baa1ce71344c169b7a755e42ab5f9cdab924f31c1db0.
   notes: GREEN — all 79 tests pass, including the network namespace case and all 36 preserved stable tests. Stderr SHA-256 f2d7bad212b5100a7e90f3beb64821805ac2a8d907a2206bdfa36fd7ad0d45c7. Standalone syntax and compilation checks pass.
   notes: Independent review confirmed all 79 tests and exact checkpoint bytes. It requires four documented corrections before publication: missing-parent source reasons, description input type, kind on invalid packet names, and selected specification source containment. Retain the original history and repair on this branch.
@@ -63,7 +63,10 @@ T-02 | Build and verify immutable role packets | atomic-tests: green | atomic-ex
   base_branch: feat/stable-context-packs
   base_commit: e57e8e9125f956151b5e3668ab7c7831dfb6fd91
   notes: tdd: recovery red — 79 prior tests pass. Four exact packet interface cases fail. Test file SHA-256 fc498daca956c2e8442e0acadd2960d309506fc7c203163a9e7ba41036558397. Stderr SHA-256 5a9ac25e8ccc44265e54fb2273256e2a2a1f93f7aea4d20a053140d04806b1bd.
-  commits: 78253b930f950f3091a64874ee6b708033726a39, 3c600538b0a83a19bbb4243c97d159f389ba27fd, 23a909956de0915058cf96a40446733bdab174a1
+  notes: tdd: recovery green — All 83 tests pass, including the four explicit diagnostic and metadata checks. Stderr SHA-256 487cd0845bead03aefb0671813b46ef35eea0c3dc73c9757fbddf76122100976.
+  notes: Independent recheck at 5599d726486e076ceb8a48e28dd18131df6071cc passed all 83 tests. It found two broader cases to cover: report other applicable source changes after an incomplete requested part, and keep the recognized role kind when body verification fails. Preserve all earlier checkpoints.
+  notes: tdd: recovery red — 83 prior tests pass. Three additional cases fail at the exact unresolved-part reasons and parsed role kind boundaries. Test file SHA-256 5218682a957947a30cfa2abfbd3b17226ad5385ecf6cb639100d17f104ebcb03. Stderr SHA-256 687570d6bdc4701074fb6e801e64b118a0503500b0b53d5137ac18eaa42a39ca.
+  commits: 78253b930f950f3091a64874ee6b708033726a39, 3c600538b0a83a19bbb4243c97d159f389ba27fd, 23a909956de0915058cf96a40446733bdab174a1, 5599d726486e076ceb8a48e28dd18131df6071cc, be121f401f573a32b653d9e8808727431d3a890a
 
 T-03 | Define context packet consumption rules | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed and ready for execution.
