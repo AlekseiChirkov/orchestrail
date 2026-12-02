@@ -15,7 +15,7 @@ These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation
 
 **Wait for user decisions.** Architectural / technical / ambiguous choice → present 2–3 options with trade-offs, wait for user decision. Never decide independently in ambiguous situations.
 
-**Workflow-declared mode overrides.** A workflow may declare an autonomous mode that overrides "Wait for user decisions" and the Trust-mechanism stop rule below, for the duration of that workflow only. When it does, the workflow decides independently via `protocol-autonomous-decision → ## Autonomous Decision Protocol` and records the rationale in `state.md`. Currently declared by:
+**Workflow-declared mode overrides.** A workflow may declare an autonomous mode that overrides "Wait for user decisions" and, during execution, the Trust-mechanism stop rule in `contract-execution-control → ## Execution control`, for the duration of that workflow only. When it does, the workflow decides independently via `protocol-autonomous-decision → ## Autonomous Decision Protocol` and records the rationale in `state.md`. Currently declared by:
 
 | Workflow | Autonomous when | Interactive when |
 |---|---|---|

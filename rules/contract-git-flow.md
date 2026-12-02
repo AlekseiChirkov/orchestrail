@@ -1,11 +1,11 @@
 ---
-description: Git safety.
+description: Safety.
 load: always
 ---
 
 ## Commits
 
-`contract-git-commits → ## Commits`.
+`contract-git-commits`.
 
 ## Safety rails
 
@@ -40,16 +40,16 @@ Protected branches for the safety rails: the target remote's default branch, `ma
 | Other local rewrites of a pushed branch: `git reset --soft`/`--mixed`/`--keep`/`--merge` on any branch, protected ones included; unprotected `git branch -f <b> <rev>`, `git checkout -B <b> <rev>`, `switch -C`, `update-ref`, `git pull --rebase` | Only inside `/restack`; publication needs gated forced push | `text only` |
 | PRs; attribution beyond hook patterns | `--allow-pr`; no attribution | `text only` |
 
-Humans delete when merging; finalization below overrides.
+Humans delete when merging; finalization overrides.
 The rules check no read-only or unlisted operation; the hook still denies any git or gh command it cannot verify and relevant commands while the project registry or the hook runtime is unusable. See harness capability record.
 `contract-git-enforcement → ## Enforcement scope`.
 
 ### Owner approval protocol
 
-The hook asks, or denies it with `owner-approval-unavailable` where no person can be prompted.
-A `hook: ask` row grants no right; explain in chat: the exact command, which rail it crosses, why it is needed, what can be lost, and how to undo it.
+Hook asks, or denies it with `owner-approval-unavailable` where no person can be prompted.
+A `hook: ask` row grants no right. Before issuing a command, explain in chat: the exact command, which rail it crosses, why it is needed, what can be lost, and how to undo it.
 Approval covers that one execution only. A rejection is final for that operation:
-stop; do not retry or rephrase the command.
+stop and report; do not retry or rephrase the command.
 On `owner-approval-unavailable`, stop; give the owner the explanation and the exact command.
 Owner: (`! <command>`) or gives other instructions.
 Never wrap or rephrase a denied command to evade the check.

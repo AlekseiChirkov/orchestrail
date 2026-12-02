@@ -5,7 +5,7 @@ load: on-demand
 
 # Workflow Process Reference
 
-Canonical status formats (`## Phases`, subtask statuses) live in `contract-phases` (always-on). This file owns file responsibilities, protection, amendments and decision protocols; it also provides extended examples.
+Canonical status formats live in `contract-phases` (on-demand). This contract protects state. File responsibilities and description amendments belong to `contract-task-description`; decision protocols belong to `protocol-autonomous-decision` and `protocol-subtask-classifier`. The index below points to other scoped contracts.
 
 ## Protected Sections Contract
 
