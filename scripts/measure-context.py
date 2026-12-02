@@ -600,6 +600,8 @@ class SourceInputs:
                 if owner in ancestors:
                     raise LoadError("symlink-escape", None, "Directory link forms a loop.", relative)
                 for name, directory in self.entries(relative):
+                    if not directory and not name.endswith(".md"):
+                        continue
                     child = f"{relative}/{name}"
                     try:
                         if (self.root / child).is_symlink():
