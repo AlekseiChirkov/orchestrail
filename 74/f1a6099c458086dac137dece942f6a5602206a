@@ -1,0 +1,31 @@
+tests/fixtures/validator-runtime/source_guard.py
+  s_d60382accbbbca::t_f988128f239cb0 966
+scripts/deploy-skills.py
+  s_371a5dc721fe4a::t_b26500c3383dd5 24-26,527-528
+scripts/sync.sh
+  s_371a5dc721fe4a::t_2fc98b5c27cb44 71-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74f1a6099c458086dac137dece942f6a5602206a",
+  "prompts": {},
+  "sessions": {
+    "s_371a5dc721fe4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a237fc-ce08-7d20-b0b2-ed3092ea97b8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
