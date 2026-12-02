@@ -2061,7 +2061,8 @@ class CanonicalWorkflowMigration(unittest.TestCase):
     def test_isolated_export_installation_matches_all_resolved_sources(self) -> None:
         commands = {new for _, new, *_ in COMMANDS} | {name for names in UNCHANGED_WORKFLOWS.values() for name in names}
         paths = {name: source(name, "workflows") for name in commands}
-        for directory, prefix in (("rules", "rule-"), ("principles", "principle-")):
+        for directory, prefix in (("rules", "rule-"), ("principles", "principle-"),
+                                  ("rules/reference", "ref-")):
             paths.update({prefix + path.stem: path.relative_to(SOURCE)
                           for path in (SOURCE / directory).glob("*.md")})
         with tempfile.TemporaryDirectory(prefix="command-installation-") as directory:
