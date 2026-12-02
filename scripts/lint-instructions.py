@@ -5,11 +5,14 @@ import argparse
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 import json
 import os
 from pathlib import Path
 import re
 import stat
+import sys
+from types import ModuleType
 
 
 RULE_FIELDS = ("description", "load")
@@ -112,6 +115,18 @@ class NameRow:
     kind: str
     old: str
     new: tuple[str, ...]
+
+
+@cache
+def load_contract_module() -> ModuleType:
+    """Load the shared grammar by path, including under Python isolated mode."""
+    path = Path(__file__).with_name("measure-context.py")
+    module = ModuleType("instruction_load_contract")
+    module.__file__ = str(path)
+    sys.modules[module.__name__] = module
+    # Compile source directly: import loaders may write bytecode even in isolated mode.
+    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+    return module
 
 
 class InstructionLint:
@@ -442,7 +457,16 @@ def headings_in_order(reference: str, headings: list[str]) -> bool:
 
 def reference_findings(
     lint: InstructionLint, span: str, after: str, rules: dict[str, list[str]], workflows: dict[str, list[str]],
+    references: dict[str, str],
 ) -> Iterator[tuple[str, str]]:
+    reference = re.fullmatch(r"ref-([a-z0-9]+(?:-[a-z0-9]+)*)(?: → (.+))?", span)
+    if reference:
+        stem, selector = reference.groups()
+        if stem not in references:
+            yield "reference-missing", f"Reference ref-{stem} does not exist."
+        elif selector and not load_contract_module().resolve_sections(references[stem], selector):
+            yield "reference-missing", f"Could not find {selector} in ref-{stem}."
+        return
     if " → " in span:
         section = SECTION.fullmatch(span)
         if section is None:
@@ -491,6 +515,13 @@ def check_executable_references(lint: InstructionLint) -> dict[Path, list[str]]:
         for path in installed_source_paths(lint.root, ("rules", "workflows"))
         if (text := lint.read_text(path, regular=True)) is not None
     }
+    references = {
+        path.stem: text
+        for path in source_paths(lint.root, ("rules/reference/*.md",))
+        if (text := lint.read_text(path, regular=True)) is not None
+    }
+    sources.update({lint.root / "rules/reference" / f"{stem}.md": input_lines(text)
+                    for stem, text in references.items()})
     sources.update(instruction_lines)
     visible = {path: list(outside_fences(lines)) for path, lines in sources.items()}
 
@@ -502,7 +533,7 @@ def check_executable_references(lint: InstructionLint) -> dict[Path, list[str]]:
     for path, lines in visible.items():
         for number, line in lines:
             for span, after in inline_references(line):
-                for code, message in reference_findings(lint, span, after, rules, workflows):
+                for code, message in reference_findings(lint, span, after, rules, workflows, references):
                     lint.report(code, path, number, message)
     return instruction_lines
 
@@ -717,8 +748,23 @@ def check_metadata(lint: InstructionLint, path: Path, lines: list[str], fields: 
         return None
 
     seen: set[str] = set()
+    block_until = 0
     for number, line in enumerate(lines[1:end], 2):
-        if not line:
+        if not line or number < block_until:
+            continue
+        if line.startswith("loads:"):
+            grammar = load_contract_module()
+            block_until = grammar.block_extent(lines, number - 1, end) + 1
+            if "loads" not in seen:
+                seen.add("loads")
+                try:
+                    declaration = grammar.parse_load_declaration(
+                        "\n".join(lines), path.relative_to(lint.root).as_posix(), require_citation=False,
+                    )
+                    if declaration is not None:
+                        grammar.validate_conditions(declaration, lint.root)
+                except grammar.LoadError as error:
+                    lint.report("metadata-invalid-value", path, error.line or number, f"{error.code}: {error}")
             continue
         field = FIELD.fullmatch(line)
         if field is None or "\t" in line:

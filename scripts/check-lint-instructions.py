@@ -157,6 +157,143 @@ class InstructionMetadataTests(unittest.TestCase):
         scoped = ("metadata-", "trigger-present ", "invocation-")
         self.assertFalse(any(line.startswith(scoped) for line in result.stdout.splitlines()), result.stdout)
 
+    def test_loads_extension_accepts_multiline_rule_metadata(self) -> None:
+        self.write("rules/contract-demo.md", (
+            "---\nload: on-demand\nloads:\n  schema_version: 1\n  mandatory: []\n"
+            "  conditional: []\ndescription: Check loading\n---\n"
+        ))
+
+        result = self.run_checker()
+
+        self.assertFalse(any(line.startswith("metadata-") for line in result.stdout.splitlines()), result.stdout)
+
+    def test_loads_extension_accepts_workflow_metadata_after_block(self) -> None:
+        self.write("workflows/demo.md", workflow("1").replace(
+            "step: 1", "loads:\n  schema_version: 1\n  mandatory: []\nstep: 1"
+        ))
+
+        result = self.run_checker()
+
+        self.assertFalse(any(line.startswith("metadata-") for line in result.stdout.splitlines()), result.stdout)
+
+    def test_loads_extension_reports_invalid_value_for_unsupported_schema(self) -> None:
+        self.write("rules/contract-demo.md", RULE.replace(
+            "load: on-demand\n", "load: on-demand\nloads:\n  schema_version: 2\n  mandatory: []\n"
+        ))
+
+        result = self.run_checker()
+
+        self.assert_finding(result, "metadata-invalid-value", "rules/contract-demo.md")
+        metadata = [line for line in result.stdout.splitlines() if line.startswith("metadata-")]
+        self.assertEqual(len(metadata), 1, result.stdout)
+
+    def test_loads_extension_owns_compact_invalid_header_and_body(self) -> None:
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\nloads:[]\n"
+            "  schema_version: 1\n  mandatory: []\nload: on-demand\n---\n"
+        ))
+
+        result = self.run_checker()
+
+        metadata = [line.split(" ", 1)[0] for line in result.stdout.splitlines()
+                    if line.startswith("metadata-")]
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(metadata, ["metadata-invalid-value"], result.stdout)
+
+    def test_loads_extension_owns_tabbed_invalid_header_and_body(self) -> None:
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\nloads:\t[]\n"
+            "  schema_version: 1\n  mandatory: []\nload: on-demand\n---\n"
+        ))
+
+        result = self.run_checker()
+
+        metadata = [line.split(" ", 1)[0] for line in result.stdout.splitlines()
+                    if line.startswith("metadata-")]
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(metadata, ["metadata-invalid-value"], result.stdout)
+
+    def test_loads_extension_reports_duplicate_blocks_once(self) -> None:
+        block = "loads:\n  schema_version: 1\n  mandatory: []\n"
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\n" + block + "load: on-demand\n" + block + "---\n"
+        ))
+
+        result = self.run_checker()
+
+        metadata = [line.split(" ", 1)[0] for line in result.stdout.splitlines()
+                    if line.startswith("metadata-")]
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(metadata, ["metadata-invalid-value"], result.stdout)
+
+    def test_loads_extension_does_not_generate_bytecode_in_source_package(self) -> None:
+        self.write_phase_contract_fixture()
+        self.write("rules/contract-demo.md", (
+            "---\ndescription: Check loading\nload: on-demand\n"
+            "loads:\n  schema_version: 1\n  mandatory: []\n---\n"
+        ))
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        for name in ("lint-instructions.py", "measure-context.py"):
+            shutil.copyfile(SOURCE / "scripts" / name, scripts / name)
+        before = {path.relative_to(self.workspace) for path in self.workspace.rglob("*")}
+
+        result = subprocess.run(
+            [sys.executable, "-I", str(scripts / "lint-instructions.py"), "--root", str(self.root)],
+            cwd=self.workspace, env=self.environment, capture_output=True, text=True, check=False, timeout=15,
+        )
+
+        self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+        after = {path.relative_to(self.workspace) for path in self.workspace.rglob("*")}
+        self.assertEqual(after - before, set(), "Instruction lint must not create files or cache directories.")
+
+    def test_reference_namespace_resolves_file_then_reports_missing_file(self) -> None:
+        self.write("rules/reference/alpha.md", "---\ndescription: Explain policy\n---\n## Why\nRationale.\n")
+        self.write("workflows/demo.md", workflow("1") + "Consult `ref-alpha`.\n")
+        result = self.run_checker()
+        self.assertFalse(any(line.startswith("reference-missing ") for line in result.stdout.splitlines()), result.stdout)
+
+        (self.root / "rules/reference/alpha.md").unlink()
+        result = self.run_checker()
+
+        self.assert_finding(result, "reference-missing", "workflows/demo.md")
+        findings = [line for line in result.stdout.splitlines() if line.startswith("reference-missing ")]
+        self.assertEqual(len(findings), 1, result.stdout)
+        self.assertTrue(findings[0].startswith("reference-missing workflows/demo.md:8 "), result.stdout)
+
+    def test_reference_namespace_resolves_heading_then_reports_renamed_heading(self) -> None:
+        self.write("rules/reference/alpha.md", "---\ndescription: Explain policy\n---\n## Why\nRationale.\n")
+        self.write("workflows/demo.md", workflow("1") + "Consult `ref-alpha → ## Why`.\n")
+        result = self.run_checker()
+        self.assertFalse(any(line.startswith(("reference-missing ", "heading-missing "))
+                             for line in result.stdout.splitlines()), result.stdout)
+
+        self.write("rules/reference/alpha.md", "---\ndescription: Explain policy\n---\n## Rationale\nExplanation.\n")
+        result = self.run_checker()
+
+        self.assert_finding(result, "reference-missing", "workflows/demo.md")
+        findings = [line for line in result.stdout.splitlines() if line.startswith(("reference-missing ", "heading-missing "))]
+        self.assertEqual(len(findings), 1, result.stdout)
+        self.assertTrue(findings[0].startswith("reference-missing workflows/demo.md:8 "), result.stdout)
+
+    def test_reference_namespace_requires_exact_nested_heading_path(self) -> None:
+        reference = "---\ndescription: Explain policy\n---\n## Why\n### Detail\nExplanation.\n## Other\n"
+        self.write("rules/reference/alpha.md", reference)
+        self.write("workflows/demo.md", workflow("1") + "Consult `ref-alpha → ## Why → ### Detail`.\n")
+        result = self.run_checker()
+        self.assertFalse(any(line.startswith(("reference-missing ", "heading-missing "))
+                             for line in result.stdout.splitlines()), result.stdout)
+
+        for body in (
+            reference.replace("### Detail", "### Detail — extended"),
+            reference.replace("## Why\n### Detail", "## Why\n## Peer\n### Detail"),
+            reference.replace("### Detail\n", "```text\n### Detail\n```\n"),
+        ):
+            with self.subTest(body=body):
+                self.write("rules/reference/alpha.md", body)
+                result = self.run_checker()
+                self.assert_finding(result, "reference-missing", "workflows/demo.md")
+
     def test_rejects_missing_duplicate_unknown_and_malformed_metadata(self) -> None:
         fixtures = {
             "missing-load": (RULE.replace("load: on-demand\n", ""), "metadata-missing-field"),
@@ -1006,6 +1143,7 @@ class InstructionMetadataTests(unittest.TestCase):
             "always": (
                 "contract-git-flow", "contract-language", "contract-orchestration",
                 "contract-quick-flow", "contract-run-log", "contract-tdd", "contract-phases",
+                "contract-loads",
             ),
             "on-demand": (
                 *BOOTSTRAPS.values(), "contract-state-files",
@@ -1410,7 +1548,7 @@ class RuleSourceMigration(unittest.TestCase):
                     load = "always" if target.startswith("contract-") and target != "contract-state-files" else "on-demand"
                     self.assertIn(f"\nload: {load}\n", current(source(target)).split("---", 2)[1])
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")},
-                         {target for values in mapped_rules.values() for target in values})
+                         {target for values in mapped_rules.values() for target in values} | {"contract-loads"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
@@ -1517,8 +1655,13 @@ class RuleSourceMigration(unittest.TestCase):
         self.assertFalse(expected_lines - actual_lines, f"Changed protected lines: {expected_lines - actual_lines}")
         if any(row["kind"] == "workflow" for row in rows):
             preflight = section(current("workflows/spec-run.md"), "## Guard")
-            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight]),
-                             "The capability refusal is the only additional protected line")
+            load_contract = (
+                "Condition feature leaf.atomic-tests: status values for `atomic-tests` | `absent`\n"
+                'Unavailable mandatory target: **stop**: "Required instruction <name> is unavailable. '
+                'Deploy with scripts/sync.sh and re-run."\n'
+            )
+            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight, load_contract]),
+                             "Only the capability refusal and the two load-contract anchors are additional protected lines")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rule-source-installation-") as directory:
