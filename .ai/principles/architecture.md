@@ -45,11 +45,12 @@ and no undeclared stop.
 *Rationale:* an operator must be able to predict where a run will wait.
 
 ### P6 — Rules govern, workflows execute, reference explains
-A `rules/` file states a contract in the fewest words that make it unambiguous. A
-`workflows/` file is an executable sequence that cites rules by `file → ## Section`. Rationale,
-worked examples, and incident history belong in `contract-state-files` or in the rule's own
-"why" paragraph — never spread across workflows. A statement that exists in two places is
-a defect (see the 2026-07 audit: ten dangling references).
+A top-level `rules/` file states a contract in the fewest words that make it unambiguous.
+A `workflows/` file is an executable sequence that cites rules by `file → ## Section`.
+Reference files under `rules/reference/` hold rationale, worked examples and incident
+history. Keep each obligation at one canonical location and cite it from its consumers.
+A statement that exists in two places is a defect (see the 2026-07 audit: ten dangling
+references).
 *Rationale:* the always-on context budget is finite; duplication drifts.
 
 ### P7 — Test-first is not suspended by any mode
