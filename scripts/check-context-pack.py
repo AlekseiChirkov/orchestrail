@@ -2008,5 +2008,44 @@ class RoleRefusalRegressionTests(ContextFixture):
         self.assert_unchanged(before)
 
 
+class RoleRootLossRegressionTests(ContextFixture):
+    def test_absent_standalone_task_root_reports_scoped_disappearances(self) -> None:
+        self.maxDiff = None
+        standalone = self.fixture.root / "standalone-task"
+        description = standalone / self.fixture.descriptions["T-01"].relative_to(self.fixture.task)
+        self.fixture.task.rename(standalone)
+        args = self.fixture.packet_args()
+        args[args.index("--task") + 1] = str(standalone)
+        args[args.index("--description") + 1] = str(description)
+        packet = self.invoke(*args)
+        _, manifest, _ = split_pack(Path(packet["path"]).read_bytes())
+        for root in manifest["roots"]:
+            if root["name"] != "task" and root["present"]:
+                self.assertFalse(standalone.is_relative_to(root["real_path"]))
+        for path in sorted(standalone.rglob("*"), key=lambda value: len(value.parts), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        standalone.rmdir()
+        write(self.fixture.ai / "memory/state.md", "# Current state\nThe surviving view source changed.\n")
+        before = snapshot(self.fixture.root)
+        observed = {}
+        for parts in ("stable", "contract", "view"):
+            result = self.invoke("verify", "--packet", packet["path"], "--parts", parts, code=1)
+            observed[parts] = {"verdict": result["verdict"], "reasons": result["reasons"]}
+        expected_pairs = {
+            "stable": [("root-set-changed", None)],
+            "contract": [("contract-unresolvable", None), ("root-set-changed", None),
+                         ("source-disappeared", "task:T-01-alpha/description.md"),
+                         ("source-disappeared", "task:state.md")],
+            "view": [("contract-unresolvable", None), ("root-set-changed", None),
+                     ("source-changed", "local:memory/state.md"),
+                     ("source-disappeared", "task:plan.md"), ("source-disappeared", "task:state.md")],
+        }
+        expected = {part: {"verdict": "stale", "reasons": [
+            {"reason": reason, "label": label} for reason, label in pairs]}
+            for part, pairs in expected_pairs.items()}
+        self.assertEqual(observed, expected)
+        self.assert_unchanged(before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
