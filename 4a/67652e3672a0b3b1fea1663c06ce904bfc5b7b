@@ -1,0 +1,21 @@
+scripts/lint-instructions.py
+  s_35f42c55b2b274::t_f8c7b5a9c96e3f 124-128,755-768,778
+scripts/measure-context.py
+  s_35f42c55b2b274::t_2ed842753dbd85 126-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4a67652e3672a0b3b1fea1663c06ce904bfc5b7b",
+  "prompts": {},
+  "sessions": {
+    "s_35f42c55b2b274": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a236d6-7634-7960-ab2a-5c10bccc57f0",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
