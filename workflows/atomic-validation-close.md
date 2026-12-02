@@ -5,6 +5,7 @@ step: 3
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-state-progress.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-state-layout.md
