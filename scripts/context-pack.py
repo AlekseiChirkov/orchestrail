@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and verify verbatim context packs without modifying canonical sources.
 
-Usage: context-pack.py check|build --work DIR; verify --packet FILE.
+Usage: context-pack.py check|build|packet|basis --work DIR; verify --packet FILE.
 Only the standard library is required. Exit codes: 0 success, 1 non-fresh or
 refused publication, 2 invalid input, 3 I/O failure, 4 explicitly disabled.
 """
@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 
 
@@ -38,6 +39,12 @@ MANIFEST_FIELDS = {
     "body_sha256", "role", "task", "git", "design_basis", "predecessor",
 }
 HEX = re.compile(r"[0-9a-f]{64}\Z")
+LEAF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+BASIS_PATHS = (*STABLE_PATHS[:3], "adr/index.md")
+UNRESOLVABLE = {
+    "contract-incomplete", "working-dir-mismatch", "description-missing",
+    "description-outside-task", "task-missing",
+}
 
 
 class ContextError(Exception):
@@ -47,14 +54,16 @@ class ContextError(Exception):
     exit_code: int
     detail: str
     label: str | None
+    kind: str | None
 
     def __init__(self, code: str, exit_code: int = 1, detail: str = "",
-                 label: str | None = None) -> None:
+                 label: str | None = None, kind: str | None = None) -> None:
         super().__init__(detail or code)
         self.code = code
         self.exit_code = exit_code
         self.detail = detail or code
         self.label = label
+        self.kind = kind
 
 
 def canonical(value: object) -> bytes:
@@ -144,7 +153,9 @@ def stable_roots(ai_dir: str | Path, allowed: list[str], required: bool = True) 
 def refresh_roots(roots: list[Root]) -> list[Root]:
     local = next(root.path for root in roots if root.name == "local")
     allowed = [root.path for root in roots if root.name.startswith("allowed-")]
-    return stable_roots(local, allowed, required=False)
+    current = stable_roots(local, allowed, required=False)
+    current.extend(Root.current(root.name, root.path) for root in roots if root.name in {"task", "work"})
+    return sorted(current, key=lambda root: root.name)
 
 
 def ensure_contained(path: str | Path, roots: list[Root], label: str | None = None) -> str:
@@ -176,6 +187,12 @@ class SourceSet:
     roots: list[Root]
     sources: dict[tuple[str, str], Source] = field(default_factory=dict)
 
+    def allowed_roots(self, label: str) -> list[Root]:
+        if label.startswith("spec:"):
+            return [root for root in self.roots if root.name in {"local", "umbrella"}
+                    or root.name.startswith("allowed-")]
+        return self.roots
+
     def read(self, label: str, path: str | Path, part: str) -> Source:
         key = (part, label)
         if key in self.sources:
@@ -183,8 +200,16 @@ class SourceSet:
         source = Source(label, absolute(path), part, None)
         self.sources[key] = source
         try:
-            canonical_path = ensure_contained(source.path, self.roots, label)
-            source.data = read_source(canonical_path)
+            canonical_path = ensure_contained(source.path, self.allowed_roots(label), label)
+            previous = next((item for item in self.sources.values()
+                             if item is not source and item.path == source.path), None)
+            if previous is not None:
+                source.data = previous.data
+                if previous.error is not None:
+                    raise ContextError(previous.error.code, previous.error.exit_code,
+                                       previous.error.detail, label)
+            else:
+                source.data = read_source(canonical_path)
             if source.data is not None:
                 source.data.decode("utf-8", errors="strict")
         except ContextError as error:
@@ -213,8 +238,12 @@ class SourceSet:
     def confirm_unchanged(self) -> None:
         if refresh_roots(self.roots) != self.roots:
             raise ContextError("sources-changed-during-build", detail="The root set changed")
+        checked = set()
         for source in self.sources.values():
-            canonical_path = ensure_contained(source.path, self.roots, source.label)
+            canonical_path = ensure_contained(source.path, self.allowed_roots(source.label), source.label)
+            if source.path in checked:
+                continue
+            checked.add(source.path)
             try:
                 current = read_source(canonical_path)
             except OSError as error:
@@ -223,8 +252,8 @@ class SourceSet:
                 raise ContextError("sources-changed-during-build", detail=source.label, label=source.label)
 
 
-def section_regions(data: bytes, selector: str) -> list[bytes]:
-    """Match headings on decoded lines, then slice the original bytes by LF offsets."""
+def heading_regions(data: bytes) -> list[tuple[int, int, str]]:
+    """Locate ATX extents outside front matter and fences using raw byte offsets."""
     raw_lines = data.split(b"\n")
     lines = [line.decode("utf-8").removesuffix("\r") for line in raw_lines]
     front_end = next((i for i in range(1, len(lines)) if lines[i] == "---"), None) \
@@ -248,14 +277,25 @@ def section_regions(data: bytes, selector: str) -> list[bytes]:
         end = next((other_start for other_start, _, other_level in headings[position + 1:]
                     if other_level <= level), len(lines))
         regions.append((start, end, heading))
-    matches = [(-1, len(lines), "")]
-    for heading in selector.split(" → "):
-        matches = [region for parent in matches for region in regions
-                   if region[2] == heading and parent[0] < region[0] < parent[1]]
     offsets = [0]
     for line in raw_lines:
         offsets.append(offsets[-1] + len(line) + 1)
-    return [data[offsets[start]:min(offsets[end], len(data))] for start, end, _ in matches]
+    return [(offsets[start], min(offsets[end], len(data)), heading) for start, end, heading in regions]
+
+
+def section_regions(data: bytes, selector: str) -> list[bytes]:
+    regions = heading_regions(data)
+    matches = [(-1, len(data) + 1, "")]
+    for heading in selector.split(" → "):
+        matches = [region for parent in matches for region in regions
+                   if region[2] == heading and parent[0] < region[0] < parent[1]]
+    return [data[start:end] for start, end, _ in matches]
+
+
+def render_fragment(label: str, selected: bytes) -> bytes:
+    return (f"<!-- source {label} -->\n".encode() + selected
+            + (b"" if selected.endswith(b"\n") else b"\n")
+            + f"<!-- end source {label} -->\n".encode())
 
 
 def render_source(source: Source, selector: str | None = None) -> bytes:
@@ -270,9 +310,7 @@ def render_source(source: Source, selector: str | None = None) -> bytes:
             kind = "ambiguous" if regions else "absent"
             return f"<!-- {kind} section {label} -->\n".encode()
         selected = regions[0]
-    return (f"<!-- source {label} -->\n".encode() + selected
-            + (b"" if selected.endswith(b"\n") else b"\n")
-            + f"<!-- end source {label} -->\n".encode())
+    return render_fragment(label, selected)
 
 
 def derive_stable(sources: SourceSet) -> bytes:
@@ -339,6 +377,369 @@ def make_stable(path: str, roots: list[Root]) -> tuple[Artifact, SourceSet]:
     return Artifact(path, data, body, manifest, {"stable": stable}), sources
 
 
+def one_section(data: bytes, selector: str) -> bytes:
+    regions = section_regions(data, selector)
+    return regions[0] if len(regions) == 1 else b""
+
+
+def require_source(sources: SourceSet, label: str, path: str | Path,
+                   part: str, missing: str = "task-missing") -> Source:
+    source = sources.read(label, path, part)
+    if source.error is not None:
+        raise source.error
+    if source.data is None:
+        raise ContextError(missing, 2, label, label)
+    return source
+
+
+def specification_path(state: bytes, roots: list[Root]) -> Path | None:
+    match = re.search(r"^spec_path: (.+)$", state.decode("utf-8"), re.M)
+    if match is None:
+        return None
+    path = Path(match[1].strip())
+    if path.is_absolute():
+        return Path(absolute(path))
+    by_name = {root.name: root for root in roots}
+    task = Path(by_name["task"].path)
+    knowledge_ancestor = next((parent for parent in (task, *task.parents) if parent.name == ".ai"), None)
+    project = knowledge_ancestor.parent if knowledge_ancestor else Path(by_name["local"].path).parent
+    return Path(absolute(project / path))
+
+
+def basis_values(sources: SourceSet, state: bytes) -> tuple[dict[str, str], Path | None]:
+    values = {}
+    for root in sources.roots:
+        if root.name not in {"local", "umbrella"} or not root.present:
+            continue
+        for relative in BASIS_PATHS:
+            source = sources.read(f"{root.name}:{relative}", Path(root.path) / relative, "stable")
+            if source.error is not None:
+                raise source.error
+            values[source.label] = digest(source.data) if source.data is not None else "absent"
+    spec = specification_path(state, sources.roots)
+    if spec is None:
+        values["spec"] = "absent"
+    else:
+        source = sources.read(f"spec:{spec.name}", spec, "contract")
+        if source.error is not None:
+            raise source.error
+        values[source.label] = digest(source.data) if source.data is not None else "absent"
+    return values, spec
+
+
+def basis_line(values: dict[str, str]) -> str:
+    return "design-basis: v1 " + "; ".join(f"{label}={values[label]}" for label in sorted(values))
+
+
+def basis_status(state: bytes, values: dict[str, str]) -> tuple[str, str]:
+    if section_regions(state, "## Repositories"):
+        return "unrecorded", "unrecorded"
+    decision = one_section(state, "## Solution Design → ### Decision").decode("utf-8")
+    match = re.search(r"^design-basis: (.*)$", decision, re.M)
+    if match is None:
+        return "unrecorded", "unrecorded"
+    if not match[1].startswith("v1 "):
+        return "malformed", "malformed"
+    recorded = {}
+    labels = []
+    for entry in match[1][3:].split("; "):
+        label, separator, value = entry.partition("=")
+        layer, colon, relative = label.partition(":")
+        valid_label = ((layer in {"local", "umbrella"} and relative in BASIS_PATHS and colon == ":")
+                       or (layer == "spec" and colon == ":" and bool(relative)
+                           and Path(relative).name == relative)
+                       or label == "spec")
+        if (not separator or not valid_label or label in recorded
+                or (value != "absent" and not is_hash(value))):
+            return "malformed", "malformed"
+        recorded[label] = value
+        labels.append(label)
+    if labels != sorted(labels):
+        return "malformed", "malformed"
+    changed = [label for label in sorted(set(recorded) | set(values)) if recorded.get(label) != values.get(label)]
+    return ("changed", "changed: " + ", ".join(changed)) if changed else ("current", "current")
+
+
+def progress_blocks(state: bytes) -> list[tuple[str, bool, bytes]]:
+    regions = section_regions(state, "## Subtask Progress")
+    if len(regions) > 1:
+        raise ContextError("contract-incomplete", detail="Ambiguous Subtask Progress")
+    extent = regions[0] if regions else b""
+    pattern = rb"^(\[composite\] )?([A-Za-z0-9][A-Za-z0-9._-]*) \| [^\n]*(?:\n|$)(?:  [^\n]*(?:\n|$))*"
+    return [(match[2].decode(), bool(match[1]), match[0]) for match in re.finditer(pattern, extent, re.M)]
+
+
+def composite_parent(state: bytes, leaf: str) -> str | None:
+    parents = []
+    for name, composite, block in progress_blocks(state):
+        if not composite:
+            continue
+        children = re.search(rb"^  children: (.*)$", block, re.M)
+        if children and leaf in [item.strip() for item in children[1].decode().split(",")]:
+            parents.append(name)
+    if len(parents) > 1:
+        raise ContextError("contract-incomplete", detail=f"Ambiguous parent of {leaf}")
+    return parents[0] if parents else None
+
+
+@dataclass
+class TaskContext:
+    sources: SourceSet
+    leaf: str
+    description: str
+    role: str
+    base_commit: str | None
+
+    @property
+    def roots(self) -> dict[str, Root]:
+        return {root.name: root for root in self.sources.roots}
+
+    def state(self, part: str) -> Source:
+        root = self.roots["task"]
+        if not root.present:
+            raise ContextError("task-missing", 2, root.path)
+        return require_source(self.sources, "task:state.md", Path(root.path) / "state.md", part)
+
+    def leaf_description(self) -> Source:
+        root = self.roots["task"]
+        if not root.present:
+            raise ContextError("task-missing", 2, root.path)
+        path = Path(root.path) / self.description.removeprefix("task:")
+        if (not Path(absolute(path)).is_relative_to(root.path)
+                or not Path(os.path.realpath(path)).is_relative_to(root.real_path)):
+            raise ContextError("description-outside-task", 2, str(path), self.description)
+        if path.is_dir():
+            self.sources.sources[("contract", self.description)] = Source(
+                self.description, absolute(path), "contract", None)
+            raise ContextError("description-missing", 2, str(path), self.description)
+        source = require_source(self.sources, self.description, path, "contract", "description-missing")
+        context = one_section(source.data, "## Context").decode("utf-8")
+        match = re.search(r"^- working_dir: (.+)$", context, re.M)
+        if match is not None:
+            working = Path(match[1].strip())
+            if not working.is_absolute():
+                working = path.parent / working
+            if os.path.realpath(working) != self.roots["work"].real_path:
+                raise ContextError("working-dir-mismatch", 2, str(working), self.description)
+        return source
+
+
+def derive_contract(context: TaskContext) -> tuple[bytes, str, Path | None]:
+    description = context.leaf_description()
+    state = context.state("contract")
+    pieces = [b"## Task Contract\n", render_source(description)]
+    parent = composite_parent(state.data, context.leaf)
+    if parent is not None:
+        task = Path(context.roots["task"].path)
+        matches = sorted(set(task.glob(f"{parent}-*/description.md")) | set(task.glob(f"{parent}/description.md")))
+        if len(matches) != 1:
+            raise ContextError("contract-incomplete", detail=f"Parent description {parent}: expected one file")
+        label = "task:" + matches[0].relative_to(task).as_posix()
+        source = require_source(context.sources, label, matches[0], "contract", "contract-incomplete")
+        for heading in ("## Context", "## Scope", "## Acceptance Criteria"):
+            pieces.append(render_source(source, heading))
+    values, spec = basis_values(context.sources, state.data)
+    status, rendered_status = basis_status(state.data, values)
+    selectors = ["## Task Analysis → ### Assumptions", "## Solution Design → ### Decision"]
+    selectors.extend("## Solution Design → ### " + heading for heading in (
+        "Scope", "Rejected", "Off-limits", "Invariants", "Acceptance Criteria"))
+    selectors.append("### Description Amendments")
+    for selector in selectors:
+        pieces.append(render_source(state, selector))
+        if selector.endswith("### Decision"):
+            pieces.append(f"design-basis-status: {rendered_status}\n".encode())
+    pieces.append(b"\n")
+    return b"".join(pieces), status, spec
+
+
+def git_output(work: str, arguments: list[str], verifying: bool = False,
+               optional: bool = False, base: bool = False) -> bytes:
+    code = "git-unavailable" if verifying else "base-commit-invalid" if base else "not-a-git-repository"
+    try:
+        result = subprocess.run(["git", "-C", work, *arguments], capture_output=True, timeout=10,
+                                env=os.environ | {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ContextError(code, 1 if verifying else 2, str(error)) from error
+    if result.returncode and not optional:
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        raise ContextError(code, 1 if verifying else 2, detail or "Git read failed")
+    return result.stdout if result.returncode == 0 else b""
+
+
+def git_snapshot(context: TaskContext, verifying: bool = False) -> tuple[dict, str]:
+    work = context.roots["work"].path
+    code = "git-unavailable" if verifying else "not-a-git-repository"
+    try:
+        common = git_output(work, ["rev-parse", "--path-format=absolute", "--git-common-dir"], verifying).decode("utf-8").rstrip("\n")
+        head = git_output(work, ["rev-parse", "--verify", "HEAD"], verifying).decode("ascii").strip()
+        branch = git_output(work, ["symbolic-ref", "--short", "-q", "HEAD"], verifying, optional=True).decode("utf-8").rstrip("\n") or None
+        base = context.base_commit
+        if base is not None:
+            base = git_output(work, ["rev-parse", "--verify", base + "^{commit}"], verifying, base=True).decode("ascii").strip()
+        changes = None
+        if context.role == "validator":
+            raw = git_output(work, ["diff", "--name-status", "--no-renames", "--no-ext-diff", "--no-textconv", "-z",
+                                    base + "..HEAD"], verifying)
+            fields = raw.decode("utf-8").split("\x00") if raw else [""]
+            if fields[-1] != "" or len(fields) % 2 != 1:
+                raise ValueError("Malformed name-status output")
+            changes = [{"status": fields[index], "path": fields[index + 1]}
+                       for index in range(0, len(fields) - 1, 2)]
+        if not os.path.isabs(common) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head):
+            raise ValueError("Malformed Git revision or common directory")
+    except (UnicodeError, ValueError) as error:
+        raise ContextError(code, 1 if verifying else 2, str(error)) from error
+    return {"head": head, "branch": branch, "base_commit": base, "changed_paths": changes}, absolute(common)
+
+
+def table_cells(line: bytes) -> list[str]:
+    return [cell.strip() for cell in line.decode("utf-8").strip().strip("|").split("|")]
+
+
+def selected_plan(context: TaskContext, parent: str | None) -> tuple[bytes, list[str]]:
+    source = require_source(context.sources, "task:plan.md", Path(context.roots["task"].path) / "plan.md", "view")
+    extent = one_section(source.data, "## Subtasks")
+    lines = [line for line in extent.splitlines(keepends=True) if line.lstrip().startswith(b"|")]
+    if len(lines) < 2:
+        raise ContextError("contract-incomplete", detail=f"Plan row {context.leaf}: missing Subtasks table")
+    header = table_cells(lines[0])
+    if header.count("ID") != 1 or header.count("Depends On") != 1:
+        raise ContextError("contract-incomplete", detail=f"Plan row {context.leaf}: invalid table columns")
+    id_column, dependency_column = header.index("ID"), header.index("Depends On")
+    rows = [(table_cells(line), line) for line in lines[2:]]
+
+    def row_for(name: str) -> list[str]:
+        matches = [row for row, _ in rows if len(row) == len(header) and row[id_column] == name]
+        if len(matches) != 1:
+            raise ContextError("contract-incomplete", detail=f"Plan row {name}: expected one row")
+        return matches[0]
+
+    leaf_row = row_for(context.leaf)
+    dependencies = [name.strip() for name in leaf_row[dependency_column].split(",")
+                    if name.strip() not in {"", "-", "—"}]
+    names = list(dict.fromkeys([context.leaf] + ([parent] if parent else []) + dependencies))
+    for name in names:
+        row_for(name)
+    selected = b"".join([*lines[:2], *(raw for row, raw in rows if len(row) == len(header) and row[id_column] in names)])
+    return b"<!-- rows task:plan.md -->\n" + selected + b"<!-- end rows task:plan.md -->\n", names
+
+
+def derive_view(context: TaskContext, git: dict | None = None,
+                verifying: bool = False) -> tuple[bytes, dict, str | None]:
+    state = context.state("view")
+    parent = composite_parent(state.data, context.leaf)
+    rows, names = selected_plan(context, parent)
+    common = None
+    if git is None:
+        git, common = git_snapshot(context, verifying)
+    pieces = [(f"## Execution View\nLeaf: {context.leaf}; role: {context.role}; work: {context.roots['work'].path}; "
+               f"branch: {git['branch'] or 'detached'}; base_commit: {git['base_commit'] or 'none'}; head: {git['head']}\n").encode()]
+    headings = heading_regions(state.data)
+    front = state.data[:headings[0][0]] if headings else state.data
+    pieces.append(render_fragment("task:state.md → (front)", front))
+    for heading in ("## Phases", "## Open Questions (batch)"):
+        pieces.append(render_source(state, heading))
+    blocks = progress_blocks(state.data)
+    for name in names:
+        block = next((data for identifier, _, data in blocks if identifier == name), None)
+        if block is None:
+            pieces.append(f"<!-- absent block task:state.md {name} -->\n".encode())
+        else:
+            pieces.extend([f"<!-- block task:state.md {name} -->\n".encode(), block,
+                           b"" if block.endswith(b"\n") else b"\n", f"<!-- end block task:state.md {name} -->\n".encode()])
+    pieces.append(rows)
+    for name in ("umbrella", "local"):
+        root = context.roots[name]
+        if root.present:
+            pieces.append(render_source(context.sources.read(f"{name}:memory/state.md", Path(root.path) / "memory/state.md", "view")))
+    if context.role == "validator":
+        pieces.append(f"Reviewed revision: {git['head']}\n".encode())
+        changes = git["changed_paths"]
+        pieces.append(b"Changed paths:\n" if changes else b"Changed paths: none\n")
+        pieces.extend(f"{change['status']}\t{change['path']}\n".encode() for change in changes)
+    pieces.append(b"\n")
+    return b"".join(pieces), git, common
+
+
+def relevant_files(context: TaskContext, git: dict) -> bytes:
+    source = context.sources.sources[("contract", context.description)]
+    lines = one_section(source.data, "## Scope").decode("utf-8").splitlines()
+    pattern = r"^(?:[-*] )?(?:\*\*Target files:\*\*|Target files:)[ \t]*(.*)$"
+    entries = []
+    dropped = False
+    found = False
+    for index, line in enumerate(lines):
+        match = re.match(pattern, line)
+        if match is None:
+            continue
+        found = True
+        content = match[1]
+        for continuation in lines[index + 1:]:
+            if not continuation.startswith("  ") or not continuation.strip():
+                break
+            content += " " + continuation
+        content = content.split(". ", 1)[0].removesuffix(".")
+        for entry in content.split(","):
+            entry = entry.strip().strip("`").strip()
+            if (not entry or re.search(r"\s", entry) or Path(entry).is_absolute()
+                    or ".." in Path(entry).parts):
+                dropped = True
+            else:
+                entries.append(entry)
+        break
+    note = ""
+    if not found or not entries:
+        note = "Target files: unknown — read ## Scope of the description\n"
+    elif dropped:
+        note = "Target files: partly unparsed — read ## Scope of the description\n"
+    for change in git["changed_paths"] or []:
+        if change["path"] not in entries:
+            entries.append(change["path"])
+    work = context.roots["work"]
+    pieces = [b"## Relevant Files\n"]
+    for entry in entries:
+        path = Path(work.path) / entry
+        if not Path(os.path.realpath(path)).is_relative_to(work.real_path):
+            present = "outside"
+        else:
+            present = "present" if path.exists() else "absent"
+        pieces.append(f"- work:{entry} {present}\n".encode())
+    pieces.extend([note.encode(), b"\n"])
+    return b"".join(pieces)
+
+
+def packet_footer(roots: list[Root], spec_label: str | None) -> bytes:
+    labels = ([spec_label] if spec_label is not None else []) + ["task:plan.md", "task:state.md", "task:"]
+    for name in ("local", "umbrella"):
+        if any(root.name == name and root.present for root in roots):
+            labels.extend(f"{name}:{relative}" for relative in (
+                "memory/progress.md", "context/integrations.md", "context/environment.md", "context/runbook.md", "adr/"))
+    return ("## Not In This Packet\n" + "".join(f"Roots: {root.name}={root.path}\n" for root in roots)
+            + "Read directly when needed:\n" + "".join(f"- {label}\n" for label in labels)).encode()
+
+
+def make_packet(context: TaskContext, predecessor: str | None) -> tuple[Artifact, str]:
+    stable = derive_stable(context.sources)
+    contract, status, spec = derive_contract(context)
+    view, git, common = derive_view(context)
+    if context.sources.errors():
+        raise context.sources.errors()[0]
+    parts = {"stable": stable, "contract": contract, "view": view}
+    body = (HEADER + stable + b"\n" + contract + view + relevant_files(context, git)
+            + packet_footer(context.sources.roots, f"spec:{spec.name}" if spec else None))
+    manifest = {
+        "schema_version": 1, "kind": "role-packet", "derivation": "verbatim-sections@1", "hash": "sha256",
+        "roots": [root.record() for root in context.sources.roots], "sources": context.sources.records(),
+        "parts": {name: part_record(data) for name, data in parts.items()}, "body_sha256": digest(body),
+        "role": context.role, "task": {"leaf": context.leaf, "description": context.description},
+        "git": git, "design_basis": status, "predecessor": predecessor,
+    }
+    raw = canonical(manifest)
+    store = str(Path(common) / "orchestrail-context/packets")
+    path = str(Path(store) / (digest(raw) + ".md"))
+    return Artifact(path, body + b"<!-- manifest\n" + raw + b"\n-->\n", body, manifest, parts), store
+
+
 def exact_fields(value: object, fields: set[str]) -> bool:
     return isinstance(value, dict) and set(value) == fields
 
@@ -356,7 +757,7 @@ def malformed(condition: bool, detail: str) -> None:
         raise ContextError("manifest-malformed", detail=detail)
 
 
-def validate_roots(records: object) -> list[Root]:
+def validate_roots(records: object, role_packet: bool = False) -> list[Root]:
     malformed(isinstance(records, list), "roots must be a list")
     roots = []
     for record in records:
@@ -368,11 +769,14 @@ def validate_roots(records: object) -> list[Root]:
         roots.append(Root(**record))
     names = [root.name for root in roots]
     malformed(names == sorted(set(names)), "Root names must be unique and sorted")
-    malformed({"local", "umbrella"}.issubset(names), "Missing stable roots")
-    extra = [name for name in names if name not in {"local", "umbrella"}]
+    required = {"local", "umbrella", "task", "work"} if role_packet else {"local", "umbrella"}
+    malformed(required.issubset(names), "Missing required roots")
+    extra = [name for name in names if name not in required]
     malformed(set(extra) == {f"allowed-{number}" for number in range(1, len(extra) + 1)}, "Invalid allowed roots")
     by_name = {root.name: root for root in roots}
     malformed(by_name["local"].present, "The recorded local root must be present")
+    if role_packet:
+        malformed(by_name["task"].present and by_name["work"].present, "The recorded task and work roots must be present")
     malformed(by_name["umbrella"].path == absolute(Path(by_name["local"].path) / "../../.ai"),
               "The umbrella must be derived from the knowledge root")
     allowed = [by_name[f"allowed-{number}"] for number in range(1, len(extra) + 1)]
@@ -380,6 +784,48 @@ def validate_roots(records: object) -> list[Root]:
     malformed(allowed == sorted(allowed, key=lambda root: (root.real_path, root.path)),
               "Allowed root labels must follow real-path order")
     return roots
+
+
+def is_revision(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
+
+
+def is_relative(value: object) -> bool:
+    return (isinstance(value, str) and bool(value) and "\x00" not in value
+            and not Path(value).is_absolute() and ".." not in Path(value).parts
+            and Path(value).as_posix() == value and value != ".")
+
+
+def validate_role_metadata(value: dict) -> None:
+    malformed(isinstance(value["role"], str) and value["role"] in {"implementer", "validator"}, "Invalid role")
+    task = value["task"]
+    malformed(exact_fields(task, {"leaf", "description"}), "Invalid task fields")
+    malformed(isinstance(task["leaf"], str) and LEAF.fullmatch(task["leaf"]) is not None, "Invalid leaf")
+    label = task["description"]
+    malformed(isinstance(label, str) and label.startswith("task:") and is_relative(label[5:]), "Invalid description label")
+    malformed(isinstance(value["design_basis"], str)
+              and value["design_basis"] in {"current", "changed", "unrecorded", "malformed"}, "Invalid design basis")
+    predecessor = value["predecessor"]
+    malformed(predecessor is None or (isinstance(predecessor, str) and predecessor.startswith("sha256:")
+                                     and is_hash(predecessor[7:])), "Invalid predecessor")
+    git = value["git"]
+    malformed(exact_fields(git, {"head", "branch", "base_commit", "changed_paths"}), "Invalid Git fields")
+    malformed(is_revision(git["head"]), "Invalid reviewed revision")
+    malformed(git["branch"] is None or (isinstance(git["branch"], str) and bool(git["branch"])
+                                       and not re.search(r"[\x00\r\n]", git["branch"])), "Invalid branch")
+    malformed(git["base_commit"] is None or is_revision(git["base_commit"]), "Invalid base revision")
+    if value["role"] == "implementer":
+        malformed(git["changed_paths"] is None, "Implementer packets cannot carry a diff")
+    else:
+        malformed(git["base_commit"] is not None and isinstance(git["changed_paths"], list), "Invalid validator diff")
+        paths = []
+        for change in git["changed_paths"]:
+            malformed(exact_fields(change, {"status", "path"}), "Invalid changed-path fields")
+            malformed(isinstance(change["status"], str) and re.fullmatch(r"[ADMTUXB][0-9]*", change["status"]) is not None,
+                      "Invalid name-status value")
+            malformed(is_relative(change["path"]), "Invalid changed path")
+            paths.append(change["path"])
+        malformed(len(paths) == len(set(paths)), "Duplicate changed path")
 
 
 def validate_manifest(value: object) -> tuple[dict, list[Root]]:
@@ -390,16 +836,22 @@ def validate_manifest(value: object) -> tuple[dict, list[Root]]:
     malformed(isinstance(value["derivation"], str), "Invalid derivation type")
     if value["derivation"] != "verbatim-sections@1":
         raise ContextError("unsupported-derivation")
-    malformed(value["kind"] == "stable-pack" and value["hash"] == "sha256", "Invalid kind or hash algorithm")
-    malformed(all(value[name] is None for name in ("role", "task", "git", "design_basis", "predecessor")),
-              "Stable packs cannot carry role metadata")
+    malformed(isinstance(value["kind"], str) and value["kind"] in {"stable-pack", "role-packet"}
+              and value["hash"] == "sha256", "Invalid kind or hash algorithm")
+    role_packet = value["kind"] == "role-packet"
+    if role_packet:
+        validate_role_metadata(value)
+    else:
+        malformed(all(value[name] is None for name in ("role", "task", "git", "design_basis", "predecessor")),
+                  "Stable packs cannot carry role metadata")
     malformed(is_hash(value["body_sha256"]), "Invalid body hash")
-    roots = validate_roots(value["roots"])
+    roots = validate_roots(value["roots"], role_packet)
     parts = value["parts"]
     malformed(exact_fields(parts, set(PART_NAMES)), "Invalid part fields")
-    malformed(parts["contract"] is None and parts["view"] is None, "Invalid stable pack parts")
+    if not role_packet:
+        malformed(parts["contract"] is None and parts["view"] is None, "Invalid stable pack parts")
     for name, record in parts.items():
-        if record is None and name != "stable":
+        if record is None and name != "stable" and not role_packet:
             continue
         malformed(exact_fields(record, {"sha256", "bytes"}), "Invalid part record")
         malformed(is_hash(record["sha256"]) and type(record["bytes"]) is int and record["bytes"] > 0,
@@ -411,17 +863,40 @@ def validate_manifest(value: object) -> tuple[dict, list[Root]]:
         for root in roots if root.name in {"local", "umbrella"} and root.present
         for relative in STABLE_PATHS
     }
+    if role_packet:
+        by_name = {root.name: root for root in roots}
+        task = Path(by_name["task"].path)
+        expected.update({("contract", value["task"]["description"]): absolute(task / value["task"]["description"][5:]),
+                         ("contract", "task:state.md"): str(task / "state.md"),
+                         ("view", "task:state.md"): str(task / "state.md"),
+                         ("view", "task:plan.md"): str(task / "plan.md")})
+        expected.update({("view", f"{root.name}:memory/state.md"): str(Path(root.path) / "memory/state.md")
+                         for root in roots if root.name in {"local", "umbrella"} and root.present})
+    optional_counts = {"spec": 0, "parent": 0}
     identities = []
     for record in records:
         malformed(exact_fields(record, {"label", "path", "part", "present", "sha256"}), "Invalid source fields")
         malformed(isinstance(record["label"], str) and isinstance(record["part"], str), "Invalid source identity")
         key = (record["part"], record["label"])
         identities.append(key)
+        if role_packet and key not in expected and record["part"] == "contract":
+            label, path = record["label"], record["path"]
+            if label.startswith("spec:"):
+                malformed(is_absolute(path) and label == "spec:" + Path(path).name, "Invalid specification path")
+                optional_counts["spec"] += 1
+                expected[key] = path
+            elif label.startswith("task:"):
+                relative = label[5:]
+                malformed(is_relative(relative) and len(Path(relative).parts) == 2
+                          and Path(relative).name == "description.md", "Unexpected contract source")
+                optional_counts["parent"] += 1
+                expected[key] = absolute(task / relative)
         malformed(key in expected and record["path"] == expected[key], "Unexpected source path")
         malformed(type(record["present"]) is bool, "Invalid source presence")
         malformed(is_hash(record["sha256"]) if record["present"] else record["sha256"] is None,
                   "Invalid source hash")
     malformed(identities == sorted(expected), "Source inventory must be exact and sorted")
+    malformed(all(count <= 1 for count in optional_counts.values()), "Unexpected optional contract sources")
     return value, roots
 
 
@@ -461,10 +936,22 @@ def parse_artifact(path: str, data: bytes) -> tuple[Artifact, list[Root]]:
             raise ValueError("Manifest JSON is not canonical")
     except (ValueError, UnicodeError, RecursionError) as error:
         raise ContextError("manifest-malformed", detail=str(error)) from error
-    manifest, roots = validate_manifest(value)
+    kind = value.get("kind") if isinstance(value, dict) else None
+    recognized_kind = kind if isinstance(kind, str) and kind in {"stable-pack", "role-packet"} else None
+    try:
+        manifest, roots = validate_manifest(value)
+        return validate_artifact_body(path, data, body, raw_manifest, manifest, roots), roots
+    except ContextError as error:
+        error.kind = recognized_kind
+        raise
+
+
+def validate_artifact_body(path: str, data: bytes, body: bytes, raw_manifest: bytes,
+                           manifest: dict, roots: list[Root]) -> Artifact:
     if digest(body) != manifest["body_sha256"] or not body.startswith(HEADER):
         raise ContextError("body-digest-mismatch")
-    # Recorded lengths locate trusted part boundaries; source bytes may contain markers.
+    role_packet = manifest["kind"] == "role-packet"
+    # Recorded lengths locate part boundaries; source bytes may contain headings or markers.
     offset = len(HEADER)
     parts = {}
     for name in PART_NAMES:
@@ -473,13 +960,23 @@ def parse_artifact(path: str, data: bytes) -> tuple[Artifact, list[Root]]:
             continue
         end = offset + record["bytes"]
         part = body[offset:end]
+        if role_packet:
+            heading = {"stable": b"## Stable Context\n", "contract": b"## Task Contract\n", "view": b"## Execution View\n"}[name]
+            following = {"stable": b"\n## Task Contract\n", "contract": b"## Execution View\n", "view": b"## Relevant Files\n"}[name]
+            malformed(part.startswith(heading) and body[end:].startswith(following), "Inexact part byte count")
         if end > len(body) or digest(part) != record["sha256"]:
             raise ContextError("body-digest-mismatch")
         parts[name] = part
-        offset = end
-    if not parts["stable"].startswith(b"## Stable Context\n") or body[offset:] != stable_footer(roots):
+        offset = end + (1 if role_packet and name == "stable" else 0)
+    if role_packet:
+        spec_labels = [source["label"] for source in manifest["sources"] if source["label"].startswith("spec:")]
+        footer = packet_footer(roots, spec_labels[0] if spec_labels else None)
+        malformed(body[offset:].startswith(b"## Relevant Files\n") and body.endswith(b"\n" + footer), "Invalid packet footer")
+    elif not parts["stable"].startswith(b"## Stable Context\n") or body[offset:] != stable_footer(roots):
         raise ContextError("body-digest-mismatch")
-    return Artifact(path, data, body, manifest, parts), roots
+    if role_packet and Path(path).name != digest(raw_manifest) + ".md":
+        raise ContextError("name-digest-mismatch")
+    return Artifact(path, data, body, manifest, parts)
 
 
 def reason_records(pairs: list[tuple[str, str | None]]) -> list[dict]:
@@ -494,6 +991,7 @@ class Evaluation:
     artifact: Artifact | None = None
     sources: SourceSet | None = None
     size: int | None = None
+    kind: str | None = None
 
 
 def requested_parts(artifact: Artifact, requested: list[str] | None) -> list[str]:
@@ -505,7 +1003,8 @@ def requested_parts(artifact: Artifact, requested: list[str] | None) -> list[str
     return names
 
 
-def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str]) -> list[tuple[str, str | None]]:
+def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str],
+                   complete: bool = True) -> list[tuple[str, str | None]]:
     previous = {(record["part"], record["label"]): record for record in artifact.manifest["sources"]}
     changes = []
     for key in sorted(set(previous) | set(sources.sources)):
@@ -513,6 +1012,8 @@ def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str]) -> 
             continue
         old = previous.get(key)
         current = sources.sources.get(key)
+        if current is None and not complete:
+            continue
         if current is not None and current.error is not None and current.data is None:
             continue
         present_before = old is not None and old["present"]
@@ -526,6 +1027,96 @@ def source_changes(artifact: Artifact, sources: SourceSet, parts: list[str]) -> 
     return changes
 
 
+def complete_current_sources(context: TaskContext, part: str) -> None:
+    """Read the requested topology after refusal, independently of recorded source paths."""
+    sources = context.sources
+    task_root = context.roots["task"]
+    task = Path(task_root.path)
+    state = sources.read("task:state.md", task / "state.md", part) if task_root.present else None
+    if part == "view":
+        if task_root.present:
+            sources.read("task:plan.md", task / "plan.md", part)
+        for root in sources.roots:
+            if root.name in {"local", "umbrella"} and root.present:
+                sources.read(f"{root.name}:memory/state.md", Path(root.path) / "memory/state.md", part)
+        return
+    if state is None:
+        return
+    try:
+        context.leaf_description()
+    except ContextError:
+        # The original refusal and any source-read error are already retained.
+        pass
+    if state.data is None or state.error is not None:
+        return
+    try:
+        parent = composite_parent(state.data, context.leaf)
+    except ContextError:
+        parent = None
+    if parent is not None:
+        matches = sorted(set(task.glob(f"{parent}-*/description.md")) | set(task.glob(f"{parent}/description.md")))
+        if len(matches) == 1:
+            label = "task:" + matches[0].relative_to(task).as_posix()
+            sources.read(label, matches[0], part)
+    spec = specification_path(state.data, sources.roots)
+    if spec is not None:
+        sources.read(f"spec:{spec.name}", spec, part)
+
+
+def unresolved_presence(context: TaskContext, manifest: dict, part: str) -> list[tuple[str, str | None]]:
+    """Check disappeared known identities without opening an old recorded file."""
+    if not context.roots["task"].present:
+        # Validation already binds each task label to the now-absent owning root.
+        return [("source-disappeared", record["label"]) for record in manifest["sources"]
+                if record["part"] == part and record["present"] and record["label"].startswith("task:")]
+    task = Path(context.roots["task"].path)
+    known = {"task:state.md": task / "state.md"}
+    if part == "view":
+        known["task:plan.md"] = task / "plan.md"
+        known.update({f"{root.name}:memory/state.md": Path(root.path) / "memory/state.md"
+                      for root in context.sources.roots if root.name in {"local", "umbrella"} and root.present})
+    else:
+        known[context.description] = task / context.description.removeprefix("task:")
+        state = context.sources.sources.get(("contract", "task:state.md"))
+        if state is not None and state.data is not None and state.error is None:
+            try:
+                parent = composite_parent(state.data, context.leaf)
+            except ContextError:
+                parent = None
+            if parent is not None:
+                for record in manifest["sources"]:
+                    label = record["label"]
+                    relative = Path(label.removeprefix("task:"))
+                    if (record["part"] == "contract" and label.startswith("task:")
+                            and len(relative.parts) == 2 and relative.name == "description.md"
+                            and (relative.parent.name == parent or relative.parent.name.startswith(parent + "-"))):
+                        known[label] = task / relative
+    missing = []
+    for record in manifest["sources"]:
+        label = record["label"]
+        if (record["part"] != part or not record["present"] or label not in known
+                or (part, label) in context.sources.sources):
+            continue
+        path = known[label]
+        if os.path.realpath(path) != os.path.realpath(record["path"]):
+            continue
+        canonical_path = ensure_contained(path, context.sources.allowed_roots(label), label)
+        try:
+            os.stat(canonical_path, follow_symlinks=False)
+        except (FileNotFoundError, NotADirectoryError):
+            missing.append(("source-disappeared", label))
+        except OSError as error:
+            raise ContextError("source-unreadable", detail=str(error), label=label) from error
+    return missing
+
+
+def check_recorded_spec_containment(manifest: dict, sources: SourceSet) -> None:
+    """Check metadata for the requested contract; never open a recorded spec path."""
+    for record in manifest["sources"]:
+        if record["part"] == "contract" and record["label"].startswith("spec:"):
+            ensure_contained(record["path"], sources.allowed_roots(record["label"]), record["label"])
+
+
 def evaluate(path: str, invocation_roots: list[Root] | None = None,
              requested: list[str] | None = None) -> Evaluation:
     canonical_path = (ensure_contained(path, invocation_roots) if invocation_roots is not None
@@ -537,22 +1128,55 @@ def evaluate(path: str, invocation_roots: list[Root] | None = None,
         artifact, recorded_roots = parse_artifact(path, data)
     except ContextError as error:
         return Evaluation("stale" if error.code == "legacy-manifest" else "invalid",
-                          reason_records([(error.code, error.label)]), size=len(data))
+                          reason_records([(error.code, error.label)]), size=len(data), kind=error.kind)
     parts = requested_parts(artifact, requested)
     roots = invocation_roots if invocation_roots is not None else refresh_roots(recorded_roots)
     sources = SourceSet(roots)
     derived = {"stable": derive_stable(sources)} if "stable" in parts else {}
-    reasons = []
-    if roots != recorded_roots:
-        reasons.append(("root-set-changed", None))
-    differing = [name for name in parts if digest(derived[name]) != artifact.manifest["parts"][name]["sha256"]]
-    changes = source_changes(artifact, sources, differing)
-    reasons.extend(changes)
-    errors = sources.errors()
-    reasons.extend((error.code, error.label) for error in errors)
+    reasons = [("root-set-changed", None)] if roots != recorded_roots else []
+    specific: dict[str, list[tuple[str, str | None]]] = {name: [] for name in parts}
+    failures = []
+    conditions = []
+    if artifact.manifest["kind"] == "role-packet":
+        manifest = artifact.manifest
+        context = TaskContext(sources, manifest["task"]["leaf"], manifest["task"]["description"],
+                              manifest["role"], manifest["git"]["base_commit"])
+        for part in ("contract", "view"):
+            if part not in parts:
+                continue
+            try:
+                if part == "contract":
+                    check_recorded_spec_containment(manifest, sources)
+                    derived[part], status, _ = derive_contract(context)
+                    if status != manifest["design_basis"]:
+                        specific[part].append(("design-basis-changed", None))
+                else:
+                    derived[part], git, _ = derive_view(context, verifying=True)
+                    if any(git[name] != manifest["git"][name] for name in ("head", "branch", "changed_paths")):
+                        specific[part].append(("git-state-changed", None))
+            except ContextError as error:
+                if error.code in UNRESOLVABLE:
+                    specific[part].append(("contract-unresolvable", None))
+                    conditions.append(error)
+                    try:
+                        complete_current_sources(context, part)
+                        specific[part].extend(unresolved_presence(context, manifest, part))
+                    except ContextError as failure:
+                        failures.append(failure)
+                else:
+                    failures.append(error)
+    differing = [name for name in parts if name not in derived
+                 or digest(derived[name]) != artifact.manifest["parts"][name]["sha256"]]
+    errors = sources.errors() + failures
     for name in differing:
-        if not changes and not reasons:
+        changes = source_changes(artifact, sources, [name], complete=name in derived)
+        reasons.extend(changes)
+        reasons.extend(specific[name])
+        if not changes and not specific[name] and roots == recorded_roots and not errors:
             reasons.append(("part-changed", None))
+    reasons.extend((error.code, error.label) for error in errors)
+    if conditions:
+        diagnostic(conditions[0])
     if any(error.code == "source-outside-roots" for error in errors):
         verdict = "invalid"
     elif errors:
@@ -560,6 +1184,80 @@ def evaluate(path: str, invocation_roots: list[Root] | None = None,
     else:
         verdict = "stale" if reasons else "fresh"
     return Evaluation(verdict, reason_records(reasons), artifact, sources, len(data))
+
+
+def open_store(path: str) -> int:
+    """Walk the existing Git directory; create only the two owned store components."""
+    common = os.path.realpath(Path(path).parents[1])
+    components = Path(common).parts
+    access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    flags = access | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory = os.open(components[0], flags)
+    try:
+        for component in components[1:]:
+            child = os.open(component, flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        for component in ("orchestrail-context", "packets"):
+            previous_umask = os.umask(0)
+            try:
+                try:
+                    os.mkdir(component, 0o700, dir_fd=directory)
+                except FileExistsError:
+                    pass
+            finally:
+                os.umask(previous_umask)
+            child = os.open(component, flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        readable = os.open(".", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+    except BaseException:
+        os.close(directory)
+        raise
+    os.close(directory)
+    return readable
+
+
+def existing_packet(directory: int, name: str) -> bytes:
+    try:
+        descriptor = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise OSError("Packet target is not a regular file")
+            return stream.read()
+    except OSError as error:
+        raise ContextError("packet-store-corrupt", 3, name) from error
+
+
+def publish_packet(artifact: Artifact, store: str) -> str:
+    directory = open_store(store)
+    temporary = f".tmp-{os.getpid()}-{secrets.token_hex(8)}"
+    created = False
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             0o600, dir_fd=directory)
+        created = True
+        with os.fdopen(descriptor, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(artifact.data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        name = Path(artifact.path).name
+        try:
+            os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+            action = "built"
+        except FileExistsError:
+            if existing_packet(directory, name) != artifact.data:
+                raise ContextError("packet-store-corrupt", 3, artifact.path)
+            action = "reused"
+        return action
+    finally:
+        try:
+            if created:
+                os.unlink(temporary, dir_fd=directory)
+                os.fsync(directory)
+        finally:
+            os.close(directory)
 
 
 def publish_stable(artifact: Artifact) -> None:
@@ -605,7 +1303,7 @@ def evaluation_fields(result: dict, evaluation: Evaluation) -> None:
     if evaluation.artifact is not None:
         result.update(evaluation.artifact.result_fields(evaluation.sources))
     elif evaluation.size is not None:
-        result.update(bytes=evaluation.size, kind="stable-pack", ordering="stable-first")
+        result.update(bytes=evaluation.size, kind=evaluation.kind or "stable-pack", ordering="stable-first")
 
 
 class Parser(argparse.ArgumentParser):
@@ -616,13 +1314,21 @@ class Parser(argparse.ArgumentParser):
 def arguments(argv: list[str]) -> argparse.Namespace:
     parser = Parser(add_help=False, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("check", "build"):
+    for command in ("check", "build", "packet", "basis"):
         sub = commands.add_parser(command, add_help=False, allow_abbrev=False)
         sub.add_argument("--work", required=True)
         sub.add_argument("--ai-dir")
         sub.add_argument("--allow-root", action="append", default=[])
         if command == "build":
             sub.add_argument("--refresh", action="store_true")
+        if command in {"packet", "basis"}:
+            sub.add_argument("--task", required=True)
+        if command == "packet":
+            sub.add_argument("--leaf", required=True)
+            sub.add_argument("--description", required=True)
+            sub.add_argument("--role", choices=("implementer", "validator"), required=True)
+            sub.add_argument("--base-commit")
+            sub.add_argument("--predecessor")
     verify = commands.add_parser("verify", add_help=False, allow_abbrev=False)
     verify.add_argument("--packet", required=True)
     verify.add_argument("--parts", action="append")
@@ -631,7 +1337,41 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         names = [name for group in args.parts for name in group.split(",")]
         if len(names) != len(set(names)) or any(name not in PART_NAMES for name in names):
             raise ContextError("usage", 2, "Select distinct stable, contract or view parts")
+    if args.command == "packet":
+        if LEAF.fullmatch(args.leaf) is None:
+            raise ContextError("usage", 2, "Invalid leaf identifier")
+        if args.role == "validator" and args.base_commit is None:
+            raise ContextError("usage", 2, "Validator packets require a base commit")
+        if args.predecessor is not None and (not args.predecessor.startswith("sha256:") or not is_hash(args.predecessor[7:])):
+            raise ContextError("usage", 2, "Invalid predecessor digest")
     return args
+
+
+def execute_task(args: argparse.Namespace, result: dict, roots: list[Root]) -> int:
+    task = Root.current("task", args.task)
+    if not task.present or any(not os.path.lexists(Path(task.path) / name) for name in ("state.md", "plan.md")):
+        raise ContextError("task-missing", 2, task.path)
+    roots.append(task)
+    if args.command == "packet":
+        roots.append(Root.current("work", args.work))
+    roots.sort(key=lambda root: root.name)
+    sources = SourceSet(roots)
+    if args.command == "basis":
+        state = require_source(sources, "task:state.md", Path(task.path) / "state.md", "contract")
+        values, _ = basis_values(sources, state.data)
+        result["line"] = basis_line(values)
+        return 0
+    description = Path(absolute(args.description))
+    if (not description.is_relative_to(task.path)
+            or not Path(os.path.realpath(description)).is_relative_to(task.real_path)):
+        raise ContextError("description-outside-task", 2, str(description))
+    label = "task:" + description.relative_to(task.path).as_posix()
+    context = TaskContext(sources, args.leaf, label, args.role, args.base_commit)
+    artifact, store = make_packet(context, args.predecessor)
+    sources.confirm_unchanged()
+    action = publish_packet(artifact, store)
+    result.update(artifact.result_fields(sources), action=action)
+    return 0
 
 
 def execute(args: argparse.Namespace, result: dict) -> int:
@@ -644,6 +1384,8 @@ def execute(args: argparse.Namespace, result: dict) -> int:
     if not os.path.isdir(args.work):
         raise ContextError("usage", 2, "Working directory is not a directory")
     roots = stable_roots(args.ai_dir or Path(absolute(args.work)) / ".ai", args.allow_root)
+    if args.command in {"packet", "basis"}:
+        return execute_task(args, result, roots)
     local = next(root for root in roots if root.name == "local")
     path = str(Path(local.path) / "context-pack.md")
     result["path"] = path

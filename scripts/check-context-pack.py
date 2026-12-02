@@ -174,7 +174,7 @@ class ProjectFixture:
             kind = "composite" if leaf == "T-02" else "leaf"
             dependencies = "T-01, T-02a" if leaf == "T-02b" else "—"
             rows.append(f"| {leaf} | {kind} | {name} | Verify interface | {dependencies} | pending |")
-        write(self.task / "plan.md", "# Plan\n\n" + "\n".join(rows) + "\n")
+        write(self.task / "plan.md", "# Plan\n\n## Subtasks\n\n" + "\n".join(rows) + "\n")
         self.git("init", "-q", "-b", "main")
         self.git("add", "--", ".")
         self.git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "test: Initialize context fixture")
@@ -1020,6 +1020,1031 @@ sys.exit(module.main(["build", "--work", work, "--refresh"]))
             self.assert_reasons(result)
         finally:
             directory.chmod(original_mode)
+
+
+def packet_parts(data: bytes) -> dict[str, bytes]:
+    """Slice the public part boundaries, including contract/view separators."""
+    stable_start = data.index(b"## Stable Context\n")
+    contract_start = data.index(b"## Task Contract\n", stable_start)
+    view_start = data.index(b"## Execution View\n", contract_start)
+    relevant_start = data.index(b"## Relevant Files\n", view_start)
+    return {"stable": data[stable_start:contract_start - 1],
+            "contract": data[contract_start:view_start],
+            "view": data[view_start:relevant_start]}
+
+
+def marked_source(label: str, data: bytes) -> bytes:
+    return (f"<!-- source {label} -->\n".encode() + data
+            + (b"" if data.endswith(b"\n") else b"\n")
+            + f"<!-- end source {label} -->\n".encode())
+
+
+def fixture_section(data: bytes, *headings: str) -> bytes:
+    """Select a known fixture section independently of the production parser."""
+    selected = data
+    for heading in headings:
+        lines = selected.splitlines(keepends=True)
+        start = next(index for index, line in enumerate(lines)
+                     if line.rstrip(b"\r\n") == heading.encode())
+        level = len(heading) - len(heading.lstrip("#"))
+        end = next((index for index in range(start + 1, len(lines))
+                    if re.match(rb"#{1," + str(level).encode() + rb"} ", lines[index])), len(lines))
+        selected = b"".join(lines[start:end])
+    return selected
+
+
+class RolePacketTests(ContextFixture):
+    def packet(self, leaf: str = "T-01", role: str = "implementer", *extra: str,
+               **kwargs: object) -> dict:
+        return self.invoke(*self.fixture.packet_args(leaf, role), *extra, **kwargs)
+
+    def basis(self, *extra: str, **kwargs: object) -> dict:
+        return self.invoke("basis", "--work", str(self.fixture.work),
+                           "--task", str(self.fixture.task), *extra, **kwargs)
+
+    def verify(self, packet: dict, parts: str | None = None, **kwargs: object) -> dict:
+        extra = ["--parts", parts] if parts is not None else []
+        return self.invoke("verify", "--packet", packet["path"], *extra, **kwargs)
+
+    def assert_result(self, output: bytes, diagnostics: bytes,
+                      command: str | None, code: int) -> dict:
+        result = super().assert_result(output, diagnostics, command, code)
+        if (result["kind"] == "role-packet" and result["parts"] is not None
+                and result["path"] and Path(result["path"]).is_file()
+                and result["verdict"] not in {"invalid", "missing"}):
+            data = Path(result["path"]).read_bytes()
+            self.assertEqual(result["parts"], {
+                name: {"sha256": sha256(value), "bytes": len(value)}
+                for name, value in packet_parts(data).items()
+            })
+            self.assertEqual(result["bytes"], len(data))
+            self.assertEqual(result["ordering"], "stable-first")
+        return result
+
+    def record_basis(self, line: str) -> None:
+        path = self.fixture.task / "state.md"
+        data = path.read_text()
+        data = re.sub(r"^design-basis: .*\n", "", data, flags=re.M)
+        write(path, data.replace("Decision evidence.\n", "Decision evidence.\n" + line + "\n", 1))
+
+    def expected_basis(self, spec: Path | None = None) -> str:
+        values = {}
+        for name, root in (("local", self.fixture.ai), ("umbrella", self.fixture.umbrella)):
+            if root.is_dir():
+                for relative in (*STABLE_PATHS[:3], "adr/index.md"):
+                    path = root / relative
+                    values[f"{name}:{relative}"] = sha256(path.read_bytes()) if path.is_file() else "absent"
+        spec = spec or self.fixture.ai / "specs/01-demo.md"
+        values[f"spec:{spec.name}"] = sha256(spec.read_bytes()) if spec.is_file() else "absent"
+        return "design-basis: v1 " + "; ".join(f"{label}={values[label]}" for label in sorted(values))
+
+    def packet_data(self, result: dict) -> tuple[bytes, dict, bytes]:
+        data = Path(result["path"]).read_bytes()
+        body, manifest, raw = split_pack(data)
+        self.assertEqual(raw, canonical(manifest))
+        self.assertEqual(set(manifest), MANIFEST_FIELDS)
+        self.assertEqual(result["digest"], "sha256:" + sha256(raw))
+        self.assertEqual(Path(result["path"]).name, sha256(raw) + ".md")
+        self.assertEqual(manifest["body_sha256"], sha256(body))
+        self.assertEqual(manifest["parts"], result["parts"])
+        self.assertEqual(manifest["kind"], "role-packet")
+        self.assertEqual(result["sources"], len(manifest["sources"]))
+        self.assertEqual(manifest["sources"], sorted(manifest["sources"],
+                                                    key=lambda item: (item["part"], item["label"])))
+        keys = [(item["part"], item["label"]) for item in manifest["sources"]]
+        self.assertEqual(len(keys), len(set(keys)))
+        for source in manifest["sources"]:
+            self.assertEqual(set(source), {"label", "path", "part", "present", "sha256"})
+            path = Path(source["path"])
+            self.assertTrue(path.is_absolute())
+            self.assertEqual(source["present"], path.is_file())
+            self.assertEqual(source["sha256"], sha256(path.read_bytes()) if path.is_file() else None)
+        self.assertEqual(result["source_bytes"], sum(Path(source["path"]).stat().st_size
+                                                   for source in manifest["sources"] if source["present"]))
+        return body, manifest, raw
+
+    def test_composite_packet_renders_exact_contract_and_dependency_view(self) -> None:
+        result = self.packet("T-02b")
+        body, manifest, _ = self.packet_data(result)
+        fixture = self.fixture
+        state = (fixture.task / "state.md").read_bytes()
+        parent = fixture.descriptions["T-02"].read_bytes()
+        expected = b"## Task Contract\n" + marked_source(
+            "task:T-02b-gamma/description.md", fixture.descriptions["T-02b"].read_bytes())
+        for heading in ("## Context", "## Scope", "## Acceptance Criteria"):
+            expected += marked_source("task:T-02-group/description.md → " + heading,
+                                      fixture_section(parent, heading))
+        selectors = [("## Task Analysis", "### Assumptions"), ("## Solution Design", "### Decision")]
+        selectors += [("## Solution Design", "### " + heading) for heading in (
+            "Scope", "Rejected", "Off-limits", "Invariants", "Acceptance Criteria")]
+        selectors.append(("### Description Amendments",))
+        for selector in selectors:
+            expected += marked_source("task:state.md → " + " → ".join(selector),
+                                      fixture_section(state, *selector))
+            if selector[-1] == "### Decision":
+                expected += b"design-basis-status: unrecorded\n"
+        expected += b"\n"
+        parts = packet_parts(body)
+        self.assertEqual(parts["contract"], expected)
+        self.assertNotIn(b"Variants evidence.", parts["contract"])
+        self.assertNotIn(b"Autonomous Decision evidence.", parts["contract"])
+        self.assertNotIn(b"Decoy invariant", parts["contract"])
+        view = (f"## Execution View\nLeaf: T-02b; role: implementer; work: {fixture.work}; "
+                f"branch: main; base_commit: none; head: {fixture.base_commit}\n").encode()
+        view += marked_source("task:state.md → (front)", state.split(b"## Phases", 1)[0])
+        for heading in ("## Phases", "## Open Questions (batch)"):
+            view += marked_source("task:state.md → " + heading, fixture_section(state, heading))
+        progress = fixture_section(state, "## Subtask Progress")
+        for leaf in ("T-02b", "T-02", "T-01", "T-02a"):
+            block = re.search(rb"^(?:\[composite\] )?" + leaf.encode()
+                              + rb" \| [^\n]*\n(?:  [^\n]*\n)*", progress, re.M)
+            self.assertIsNotNone(block)
+            view += (f"<!-- block task:state.md {leaf} -->\n".encode() + block.group()
+                     + f"<!-- end block task:state.md {leaf} -->\n".encode())
+        plan_lines = (fixture.task / "plan.md").read_bytes().splitlines(keepends=True)
+        rows = [line for line in plan_lines if line.startswith((b"| ID |", b"| --- |"))
+                or re.match(rb"\| (?:T-01|T-02|T-02a|T-02b) \|", line)]
+        view += b"<!-- rows task:plan.md -->\n" + b"".join(rows) + b"<!-- end rows task:plan.md -->\n"
+        view += marked_source("local:memory/state.md", (fixture.ai / "memory/state.md").read_bytes()) + b"\n"
+        self.assertEqual(parts["view"], view)
+        self.assertEqual(manifest["task"], {"leaf": "T-02b", "description": "task:T-02b-gamma/description.md"})
+        self.assertEqual(manifest["git"], {"head": fixture.base_commit, "branch": "main",
+                                          "base_commit": None, "changed_paths": None})
+
+    def test_missing_and_ambiguous_contract_sections_render_markers(self) -> None:
+        self.packet()
+        path = self.fixture.task / "state.md"
+        data = path.read_text().replace("### Rejected\nRejected evidence.\n", "")
+        data = data.replace("### Invariants\nInvariants evidence.\n",
+                            "### Invariants\nFirst constraint.\n### Invariants\nSecond constraint.\n")
+        write(path, data)
+        contract = packet_parts(Path(self.packet()["path"]).read_bytes())["contract"]
+        self.assertIn("<!-- absent section task:state.md → ## Solution Design → ### Rejected -->\n".encode(), contract)
+        self.assertIn("<!-- ambiguous section task:state.md → ## Solution Design → ### Invariants -->\n".encode(), contract)
+        self.assertNotIn(b"First constraint.", contract)
+        self.assertNotIn(b"Second constraint.", contract)
+
+    def test_stable_prefix_survives_leaf_and_progress_changes(self) -> None:
+        self.stable("build")
+        first, other = self.packet(), self.packet("T-03")
+        prefix = HEADER + stable_block(self.fixture.pack.read_bytes())
+        self.assertTrue(Path(first["path"]).read_bytes().startswith(prefix + b"\n## Task Contract\n"))
+        self.assertTrue(Path(other["path"]).read_bytes().startswith(prefix + b"\n## Task Contract\n"))
+        state = self.fixture.task / "state.md"
+        write(state, state.read_bytes().replace(b"Prepare alpha.", b"Deliver alpha."))
+        changed = self.packet()
+        self.assertNotEqual(first["digest"], changed["digest"])
+        self.assertEqual(first["parts"]["stable"], changed["parts"]["stable"])
+        self.assertTrue(Path(changed["path"]).read_bytes().startswith(prefix + b"\n## Task Contract\n"))
+
+    def test_layered_packet_manifest_has_exact_roots_sources_and_counts(self) -> None:
+        fixture = self.fixture
+        fixture.add_layer(fixture.umbrella, "umbrella")
+        write(fixture.umbrella / "memory/state.md", "# Umbrella state\nShared blocker.\n")
+        (fixture.ai / "principles/domain.md").unlink()
+        write(fixture.ai / "context/runbook.md", "# Runbook\n## Recovery\nRecover directly.\n")
+        result = self.packet()
+        _, manifest, _ = self.packet_data(result)
+        expected_roots = [("local", fixture.ai), ("task", fixture.task),
+                          ("umbrella", fixture.umbrella), ("work", fixture.work)]
+        self.assertEqual(manifest["roots"], [
+            {"name": name, "path": str(path), "real_path": str(path.resolve()), "present": True}
+            for name, path in expected_roots])
+        expected_sources = [("stable", f"{layer}:{relative}") for layer in ("local", "umbrella")
+                            for relative in STABLE_PATHS]
+        expected_sources += [("contract", label) for label in (
+            "task:T-01-alpha/description.md", "task:state.md", "spec:01-demo.md")]
+        expected_sources += [("view", label) for label in (
+            "task:state.md", "task:plan.md", "local:memory/state.md", "umbrella:memory/state.md")]
+        self.assertEqual([(source["part"], source["label"]) for source in manifest["sources"]],
+                         sorted(expected_sources))
+        self.assertEqual(manifest["design_basis"], "unrecorded")
+        self.assertIsNone(manifest["predecessor"])
+        self.assertEqual(manifest["role"], "implementer")
+        self.assertEqual(manifest["derivation"], "verbatim-sections@1")
+        self.assertEqual(manifest["hash"], "sha256")
+        self.assertEqual(manifest["schema_version"], 1)
+
+    def test_identical_packet_reuse_preserves_file_and_result(self) -> None:
+        first = self.packet()
+        before = snapshot(self.fixture.root)
+        second = self.packet()
+        self.assertEqual((first["action"], second["action"]), ("built", "reused"))
+        self.assertEqual(first | {"action": None}, second | {"action": None})
+        self.assert_unchanged(before)
+        path = Path(first["path"])
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_successor_names_predecessor_and_preserves_original_packet(self) -> None:
+        first = self.packet()
+        old = Path(first["path"]).read_bytes()
+        successor = self.packet("T-01", "implementer", "--predecessor", first["digest"])
+        _, manifest, _ = self.packet_data(successor)
+        self.assertEqual(manifest["predecessor"], first["digest"])
+        self.assertNotEqual(successor["digest"], first["digest"])
+        self.assertEqual(successor["parts"], first["parts"])
+        self.assertEqual(Path(first["path"]).read_bytes(), old)
+        self.assertEqual(self.verify(first)["verdict"], "fresh")
+
+    def test_packet_basis_and_verification_write_only_the_packet_store(self) -> None:
+        before = snapshot(self.fixture.root)
+        result = self.packet()
+        self.assert_unchanged(before, (Path(result["path"]),))
+        before = snapshot(self.fixture.root)
+        self.assertEqual(self.basis()["line"], self.expected_basis())
+        self.assertEqual(self.verify(result, cwd=self.fixture.home)["verdict"], "fresh")
+        self.assertEqual(self.verify(result, "stable,contract")["verdict"], "fresh")
+        self.assert_unchanged(before)
+        self.assertFalse(self.fixture.pack.exists())
+
+    def test_concurrent_packets_publish_one_complete_immutable_file(self) -> None:
+        before = snapshot(self.fixture.root)
+        processes = [subprocess.Popen(
+            ["/bin/bash", str(self.launcher()), *self.fixture.packet_args()],
+            cwd=self.fixture.work, env=self.fixture.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) for _ in range(8)]
+        results = []
+        try:
+            for process in processes:
+                output, diagnostics = process.communicate(timeout=20)
+                self.assertEqual(process.returncode, 0, (output, diagnostics))
+                results.append(self.assert_result(output, diagnostics, "packet", 0))
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+        self.assertEqual(len({result["digest"] for result in results}), 1)
+        self.assertEqual(sum(result["action"] == "built" for result in results), 1)
+        self.assertEqual(sum(result["action"] == "reused" for result in results), 7)
+        path = Path(results[0]["path"])
+        self.assertEqual(list(path.parent.iterdir()), [path])
+        self.packet_data(results[0])
+        self.assertEqual(self.verify(results[0])["verdict"], "fresh")
+        self.assert_unchanged(before, (path,))
+
+    def test_corrupt_packet_store_file_is_never_replaced(self) -> None:
+        result = self.packet()
+        path = Path(result["path"])
+        write(path, b"Owner bytes at the content address.\n")
+        before = snapshot(self.fixture.root)
+        refused = self.packet(code=3)
+        self.assertEqual(refused["error"], "packet-store-corrupt")
+        self.assert_unchanged(before)
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_packet_source_races_publish_nothing(self) -> None:
+        packet = self.packet()
+        self.stable("build")
+        module_spec = importlib.util.spec_from_file_location("context_role_race_fixture", ENGINE)
+        self.assertIsNotNone(module_spec)
+        self.assertIsNotNone(module_spec.loader)
+        module = importlib.util.module_from_spec(module_spec)
+        self.addCleanup(sys.modules.pop, module_spec.name, None)
+        sys.modules[module_spec.name] = module
+        with chdir(self.fixture.work), patch.dict(os.environ, self.fixture.env, clear=True), \
+                patch.object(sys, "dont_write_bytecode", True):
+            module_spec.loader.exec_module(module)
+        original_reader = module.read_source
+        paths = [self.fixture.ai / "principles/domain.md", self.fixture.task / "state.md",
+                 self.fixture.task / "plan.md", self.fixture.ai / "specs/01-demo.md"]
+        for raced_path in paths:
+            for replacement in (b"# Changed during publication\n", None):
+                with self.subTest(source=raced_path.name, replacement=replacement):
+                    calls = 0
+
+                    def changed_source(path: Path | str) -> bytes | None:
+                        nonlocal calls
+                        data = original_reader(path)
+                        if Path(path) == raced_path:
+                            calls += 1
+                            if calls == 2:
+                                return replacement
+                        return data
+
+                    before = snapshot(self.fixture.root)
+                    output, diagnostics = io.StringIO(), io.StringIO()
+                    with chdir(self.fixture.work), patch.dict(os.environ, self.fixture.env, clear=True), \
+                            patch.object(module, "read_source", changed_source), \
+                            redirect_stdout(output), redirect_stderr(diagnostics):
+                        code = module.main(self.fixture.packet_args())
+                    self.assertEqual(code, 1, (output.getvalue(), diagnostics.getvalue()))
+                    result = self.assert_result(output.getvalue().encode(), diagnostics.getvalue().encode(), "packet", 1)
+                    self.assertEqual(result["error"], "sources-changed-during-build")
+                    self.assertGreaterEqual(calls, 2)
+                    self.assert_unchanged(before)
+                    self.assertEqual(list(Path(packet["path"]).parent.iterdir()), [Path(packet["path"])])
+
+    def test_validator_packet_records_revision_and_rename_as_delete_add(self) -> None:
+        self.packet()
+        fixture = self.fixture
+        source = fixture.work / "src/a.py"
+        source.rename(source.with_name("renamed.py"))
+        write(fixture.ai / "memory/progress.md", "# Progress\nUpdated separately.\n")
+        fixture.git("add", "--", "src", ".ai/memory/progress.md")
+        fixture.git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "test: Change fixture paths")
+        head = fixture.git("rev-parse", "HEAD").strip()
+        result = self.packet("T-01", "validator", "--base-commit", fixture.base_commit)
+        body, manifest, _ = self.packet_data(result)
+        view = packet_parts(body)["view"]
+        changes = fixture.git("diff", "--name-status", "--no-renames", fixture.base_commit + "..HEAD")
+        self.assertIn(("Reviewed revision: " + head + "\nChanged paths:\n" + changes).encode(), view)
+        self.assertIn("D\tsrc/a.py\n", changes)
+        self.assertIn("A\tsrc/renamed.py\n", changes)
+        self.assertEqual(manifest["git"]["head"], head)
+        self.assertEqual(manifest["git"]["base_commit"], fixture.base_commit)
+        self.assertIsNotNone(manifest["git"]["changed_paths"])
+        relevant = body.split(b"## Relevant Files\n", 1)[1].split(b"\n## Not In This Packet\n", 1)[0]
+        self.assertEqual(relevant, b"- work:src/a.py absent\n- work:tests/test_a.py absent\n"
+                         b"- work:.ai/memory/progress.md present\n- work:src/renamed.py present\n")
+        self.assertEqual(self.packet("T-01", "validator", code=2)["error"], "usage")
+        self.assertEqual(self.packet("T-01", "validator", "--base-commit", "invalid-revision", code=2)["error"],
+                         "base-commit-invalid")
+
+    def test_detached_head_and_empty_validator_diff_are_explicit(self) -> None:
+        self.packet()
+        self.fixture.git("checkout", "--detach", "-q", self.fixture.base_commit)
+        result = self.packet("T-01", "validator", "--base-commit", self.fixture.base_commit)
+        body, manifest, _ = self.packet_data(result)
+        self.assertIsNone(manifest["git"]["branch"])
+        self.assertIn(b"; branch: detached;", packet_parts(body)["view"])
+        self.assertIn(b"Changed paths: none\n", packet_parts(body)["view"])
+
+    def test_git_calls_use_only_documented_argv_and_environment(self) -> None:
+        self.packet()
+        fixture = self.fixture
+        record = fixture.root / "git-calls.jsonl"
+        wrapper = write(fixture.root / "bin/git", (
+            "#!/usr/bin/python3\nimport json, os, sys\n"
+            "with open(os.environ['CONTEXT_GIT_RECORD'], 'a') as stream:\n"
+            "    stream.write(json.dumps({'argv': sys.argv[1:], 'locks': os.environ.get('GIT_OPTIONAL_LOCKS'), "
+            "'locale': os.environ.get('LC_ALL')}) + '\\n')\n"
+            "os.execv('/usr/bin/git', ['git', *sys.argv[1:]])\n"
+        ))
+        wrapper.chmod(0o755)
+        env = {"PATH": str(wrapper.parent) + ":/usr/bin:/bin", "CONTEXT_GIT_RECORD": str(record)}
+        packet = self.packet("T-01", "validator", "--base-commit", fixture.base_commit, env=env)
+        self.assertEqual(self.verify(packet, env=env)["verdict"], "fresh")
+        calls = [json.loads(line) for line in record.read_text().splitlines()]
+        permitted = {
+            ("rev-parse", "--path-format=absolute", "--git-common-dir"),
+            ("rev-parse", "--verify", "HEAD"), ("symbolic-ref", "--short", "-q", "HEAD"),
+            ("rev-parse", "--verify", fixture.base_commit + "^{commit}"),
+            ("diff", "--name-status", "--no-renames", "--no-ext-diff", "--no-textconv", "-z",
+             fixture.base_commit + "..HEAD"),
+        }
+        self.assertGreaterEqual(len(calls), len(permitted))
+        observed = set()
+        for call in calls:
+            self.assertEqual(call["argv"][:2], ["-C", str(fixture.work)])
+            form = tuple(call["argv"][2:])
+            self.assertIn(form, permitted)
+            observed.add(form)
+            self.assertEqual((call["locks"], call["locale"]), ("0", "C"))
+        self.assertEqual(observed, permitted)
+
+    def test_packet_succeeds_without_network_when_namespace_is_available(self) -> None:
+        packet = self.packet()
+        self.assertEqual(self.verify(packet)["verdict"], "fresh")
+        if not Path("/usr/bin/unshare").is_file():
+            print("Network namespace case skipped: unshare is unavailable.", file=sys.stderr)
+            return
+        probe = subprocess.run(["/usr/bin/unshare", "--user", "--net", "/usr/bin/true"],
+                               env=self.fixture.env, capture_output=True, timeout=5)
+        if probe.returncode:
+            print("Network namespace case skipped: host rejects unshare --user --net.", file=sys.stderr)
+            return
+        result = subprocess.run(
+            ["/usr/bin/unshare", "--user", "--net", "/bin/bash", str(self.launcher()),
+             *self.fixture.packet_args()], cwd=self.fixture.work, env=self.fixture.env,
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.assert_result(result.stdout, result.stderr, "packet", 0)["digest"], packet["digest"])
+
+    def test_progress_and_receipt_changes_affect_only_view(self) -> None:
+        packet = self.packet()
+        state = self.fixture.task / "state.md"
+        write(state, state.read_bytes().replace(b"Prepare alpha.", b"Deliver alpha.").replace(
+            b"  notes: Pending interface checks.\n",
+            ("  notes: Pending interface checks.; context-packet: implementer " + packet["digest"] + "\n").encode(), 1))
+        fresh = self.verify(packet, "stable,contract")
+        self.assertEqual(fresh["verdict"], "fresh")
+        self.assert_reasons(fresh)
+        stale = self.verify(packet, code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("source-changed", "task:state.md"))
+
+    def test_scoped_contract_does_not_resolve_plan_or_view_sources(self) -> None:
+        packet = self.packet("T-02b")
+        plan = self.fixture.task / "plan.md"
+        write(plan, b"".join(line for line in plan.read_bytes().splitlines(keepends=True)
+                             if not line.startswith(b"| T-02a |")))
+        fresh = self.verify(packet, "stable,contract")
+        self.assertEqual(fresh["verdict"], "fresh")
+        stale = self.verify(packet, code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("contract-unresolvable", None), ("source-changed", "task:plan.md"))
+        plan.unlink()
+        os.mkfifo(plan)
+        memory = self.fixture.ai / "memory/state.md"
+        memory.unlink()
+        os.mkfifo(memory)
+        self.assertEqual(self.verify(packet, "contract")["verdict"], "fresh")
+
+    def test_scoped_view_never_reads_or_requires_leaf_description(self) -> None:
+        packet = self.packet()
+        description = self.fixture.descriptions["T-01"]
+        description.unlink()
+        fresh = self.verify(packet, "view")
+        self.assertEqual(fresh["verdict"], "fresh")
+        stale = self.verify(packet, "contract", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("contract-unresolvable", None),
+                            ("source-disappeared", "task:T-01-alpha/description.md"))
+        os.mkfifo(description)
+        self.assertEqual(self.verify(packet, "view")["verdict"], "fresh")
+
+    def test_scoped_source_byte_count_is_null_until_all_sources_are_read(self) -> None:
+        packet = self.packet()
+        for parts in ("stable", "contract", "view", "stable,contract", "stable,view"):
+            with self.subTest(parts=parts):
+                result = self.verify(packet, parts)
+                self.assertEqual(result["verdict"], "fresh")
+                self.assertIsNone(result["source_bytes"])
+        full = self.verify(packet)
+        self.assertEqual(full["source_bytes"], packet["source_bytes"])
+
+    def test_target_presence_is_snapshot_only_and_does_not_invalidate_view(self) -> None:
+        packet = self.packet()
+        write(self.fixture.work / "tests/test_a.py", "# Newly present target.\n")
+        self.assertEqual(self.verify(packet, "view")["verdict"], "fresh")
+        self.assertEqual(self.verify(packet)["verdict"], "fresh")
+        newer = self.packet()
+        self.assertEqual(newer["parts"], packet["parts"])
+        self.assertNotEqual(newer["digest"], packet["digest"])
+
+    def test_description_changes_stale_contract_without_changing_view(self) -> None:
+        packet = self.packet()
+        description = self.fixture.descriptions["T-01"]
+        write(description, description.read_bytes().replace(b"Deliver alpha.", b"Deliver revised alpha."))
+        result = self.verify(packet, "contract", code=1)
+        self.assertEqual(result["verdict"], "stale")
+        self.assert_reasons(result, ("source-changed", "task:T-01-alpha/description.md"))
+        self.assertEqual(self.verify(packet, "view")["verdict"], "fresh")
+
+    def test_missing_task_state_invalidates_contract_and_view_only(self) -> None:
+        packet = self.packet()
+        (self.fixture.task / "state.md").unlink()
+        self.assertEqual(self.verify(packet, "stable")["verdict"], "fresh")
+        for parts in ("contract", "view"):
+            with self.subTest(parts=parts):
+                result = self.verify(packet, parts, code=1)
+                self.assertEqual(result["verdict"], "stale")
+                self.assert_reasons(result, ("contract-unresolvable", None), ("source-disappeared", "task:state.md"))
+
+    def test_git_state_changes_and_failures_are_confined_to_view(self) -> None:
+        packet = self.packet()
+        self.fixture.git("checkout", "-q", "-b", "changed-branch")
+        stale = self.verify(packet, "view", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("git-state-changed", None))
+        self.assertEqual(self.verify(packet, "stable,contract")["verdict"], "fresh")
+        wrapper = write(self.fixture.root / "bin/git", "#!/bin/sh\nexit 42\n")
+        wrapper.chmod(0o755)
+        env = {"PATH": str(wrapper.parent) + ":/usr/bin:/bin"}
+        self.assertEqual(self.verify(packet, "stable,contract", env=env)["verdict"], "fresh")
+        unknown = self.verify(packet, "view", code=1, env=env)
+        self.assertEqual(unknown["verdict"], "unknown")
+        self.assertIn({"reason": "git-unavailable", "label": None}, unknown["reasons"])
+        self.assertEqual(self.packet(code=2, env=env)["error"], "not-a-git-repository")
+
+    def test_unknown_source_keeps_stale_reasons_and_null_byte_count(self) -> None:
+        packet = self.packet()
+        state = self.fixture.task / "state.md"
+        write(state, state.read_bytes().replace(b"Prepare alpha.", b"Deliver alpha."))
+        source = self.fixture.ai / "memory/state.md"
+        source.unlink()
+        os.mkfifo(source)
+        result = self.verify(packet, code=1)
+        self.assertEqual(result["verdict"], "unknown")
+        self.assertIn({"reason": "source-unreadable", "label": "local:memory/state.md"}, result["reasons"])
+        self.assertIn({"reason": "source-changed", "label": "task:state.md"}, result["reasons"])
+        self.assertIsNone(result["source_bytes"])
+        self.assertEqual(self.verify(packet, "stable,contract")["verdict"], "fresh")
+
+    def test_packet_rename_is_invalid_without_any_writes(self) -> None:
+        packet = self.packet()
+        path = Path(packet["path"])
+        renamed = path.with_name("renamed.md")
+        path.rename(renamed)
+        before = snapshot(self.fixture.root)
+        result = self.invoke("verify", "--packet", str(renamed), code=1)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assert_reasons(result, ("name-digest-mismatch", None))
+        self.assert_unchanged(before)
+
+    def test_invalid_packet_inputs_return_precise_errors_without_writes(self) -> None:
+        self.packet()
+        fixture = self.fixture
+        outside = write(fixture.work / "outside-description.md", "# Outside description\n")
+        cases = [
+            ("--leaf", "invalid/leaf", "usage"),
+            ("--role", "unknown", "usage"),
+            ("--description", str(fixture.task / "absent.md"), "description-missing"),
+            ("--description", str(outside), "description-outside-task"),
+            ("--task", str(fixture.root / "absent-task"), "task-missing"),
+        ]
+        before = snapshot(fixture.root)
+        for option, value, error in cases:
+            with self.subTest(option=option, error=error):
+                args = fixture.packet_args()
+                args[args.index(option) + 1] = value
+                self.assertEqual(self.invoke(*args, code=2)["error"], error)
+                self.assert_unchanged(before)
+        self.assertEqual(self.packet("T-01", "implementer", "--predecessor", "invalid", code=2)["error"], "usage")
+        self.assert_unchanged(before)
+        for name in ("state.md", "plan.md"):
+            path = fixture.task / name
+            data = path.read_bytes()
+            path.unlink()
+            before_missing = snapshot(fixture.root)
+            self.assertEqual(self.packet(code=2)["error"], "task-missing")
+            self.assert_unchanged(before_missing)
+            write(path, data)
+
+    def test_role_manifest_rejects_extra_fields_and_inexact_declared_bytes(self) -> None:
+        packet = self.packet()
+        body, original, _ = self.packet_data(packet)
+        mutations = []
+        for field in ("task", "git", "parts"):
+            changed = json.loads(canonical(original))
+            changed[field]["unexpected"] = "extra"
+            mutations.append(changed)
+        for part in ("stable", "contract", "view"):
+            changed = json.loads(canonical(original))
+            changed["parts"][part]["bytes"] += 1
+            mutations.append(changed)
+        changed = json.loads(canonical(original))
+        changed["sources"].append(dict(changed["sources"][0]))
+        mutations.append(changed)
+        changed = json.loads(canonical(original))
+        changed["roots"][0]["extra"] = True
+        mutations.append(changed)
+        for index, manifest in enumerate(mutations):
+            with self.subTest(mutation=index):
+                raw = canonical(manifest)
+                path = Path(packet["path"]).with_name(sha256(raw) + ".md")
+                write(path, body + b"<!-- manifest\n" + raw + b"\n-->\n")
+                result = self.invoke("verify", "--packet", str(path), "--parts", "stable", code=1)
+                self.assertEqual(result["verdict"], "invalid")
+                self.assert_reasons(result, ("manifest-malformed", None))
+
+    def test_basis_line_has_exact_sorted_labels_and_no_side_effects(self) -> None:
+        before = snapshot(self.fixture.root)
+        result = self.basis()
+        self.assertEqual(result["line"], self.expected_basis())
+        self.assert_unchanged(before)
+        self.fixture.add_layer(self.fixture.umbrella, "umbrella")
+        (self.fixture.umbrella / "principles/domain.md").unlink()
+        result = self.basis()
+        self.assertEqual(result["line"], self.expected_basis())
+        self.assertIn("umbrella:principles/domain.md=absent", result["line"])
+        self.assertNotIn("memory/architecture", result["line"])
+        self.assertNotIn("runbook", result["line"])
+
+    def test_basis_current_changed_unrecorded_and_malformed_are_distinct(self) -> None:
+        self.record_basis(self.basis()["line"])
+        current = self.packet()
+        body, manifest, _ = self.packet_data(current)
+        self.assertIn(b"design-basis-status: current\n", body)
+        self.assertEqual(manifest["design_basis"], "current")
+        architecture = self.fixture.ai / "principles/architecture.md"
+        write(architecture, architecture.read_bytes() + b"A changed design constraint.\n")
+        changed = self.packet()
+        body, manifest, _ = self.packet_data(changed)
+        self.assertIn(b"design-basis-status: changed: local:principles/architecture.md\n", body)
+        self.assertEqual(manifest["design_basis"], "changed")
+        stale = self.verify(current, "contract", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("design-basis-changed", None))
+        self.record_basis("design-basis: v1 x")
+        body, manifest, _ = self.packet_data(self.packet())
+        self.assertIn(b"design-basis-status: malformed\n", body)
+        self.assertEqual(manifest["design_basis"], "malformed")
+        self.record_basis("")
+        body, manifest, _ = self.packet_data(self.packet())
+        self.assertIn(b"design-basis-status: unrecorded\n", body)
+        self.assertEqual(manifest["design_basis"], "unrecorded")
+
+    def test_new_basis_after_decision_record_change_is_current(self) -> None:
+        first = self.basis()["line"]
+        index = self.fixture.ai / "adr/index.md"
+        write(index, index.read_bytes() + b"Accepted another interface decision.\n")
+        second = self.basis()["line"]
+        self.assertNotEqual(first, second)
+        self.record_basis(second)
+        body, manifest, _ = self.packet_data(self.packet())
+        self.assertIn(b"design-basis-status: current\n", body)
+        self.assertEqual(manifest["design_basis"], "current")
+
+    def test_specification_rename_changes_both_basis_labels(self) -> None:
+        self.record_basis(self.basis()["line"])
+        self.packet()
+        spec = self.fixture.ai / "specs/01-demo.md"
+        spec.rename(spec.with_name("renamed.md"))
+        state = self.fixture.task / "state.md"
+        write(state, state.read_bytes().replace(b"spec_path: .ai/specs/01-demo.md", b"spec_path: .ai/specs/renamed.md"))
+        body, manifest, _ = self.packet_data(self.packet())
+        self.assertIn(b"design-basis-status: changed: spec:01-demo.md, spec:renamed.md\n", body)
+        self.assertEqual(manifest["design_basis"], "changed")
+
+    def test_missing_specification_path_uses_absent_sentinel_without_source(self) -> None:
+        self.basis()
+        state = self.fixture.task / "state.md"
+        write(state, state.read_bytes().replace(b"spec_path: .ai/specs/01-demo.md\n", b""))
+        result = self.basis()
+        expected = self.expected_basis().rsplit("; spec:", 1)[0] + "; spec=absent"
+        self.assertEqual(result["line"], expected)
+        self.record_basis(result["line"])
+        body, manifest, _ = self.packet_data(self.packet())
+        self.assertIn(b"design-basis-status: current\n", body)
+        self.assertFalse(any(source["label"].startswith("spec") for source in manifest["sources"]))
+        self.assertNotIn(b"spec:None", body)
+        self.assertNotIn(b"spec:absent", body)
+
+    def test_missing_named_specification_is_negative_dependency(self) -> None:
+        self.basis()
+        spec = self.fixture.ai / "specs/01-demo.md"
+        data = spec.read_bytes()
+        spec.unlink()
+        self.record_basis(self.basis()["line"])
+        packet = self.packet()
+        _, manifest, _ = self.packet_data(packet)
+        source = next(item for item in manifest["sources"] if item["label"] == "spec:01-demo.md")
+        self.assertEqual(source, {"label": "spec:01-demo.md", "path": str(spec), "part": "contract",
+                                  "present": False, "sha256": None})
+        write(spec, data)
+        result = self.verify(packet, "contract", code=1)
+        self.assertEqual(result["verdict"], "stale")
+        self.assert_reasons(result, ("design-basis-changed", None), ("source-appeared", "spec:01-demo.md"))
+
+    def test_multi_repository_task_without_basis_is_unrecorded(self) -> None:
+        self.packet()
+        state = self.fixture.task / "state.md"
+        write(state, state.read_bytes() + b"\n## Repositories\n| Path | Base |\n| --- | --- |\n| service | main |\n")
+        body, manifest, _ = self.packet_data(self.packet())
+        self.assertIn(b"design-basis-status: unrecorded\n", body)
+        self.assertEqual(manifest["design_basis"], "unrecorded")
+
+    def test_specification_uses_task_project_root_and_first_path_field(self) -> None:
+        self.basis()
+        alternate = self.fixture.root / "knowledge"
+        self.fixture.add_layer(alternate, "alternate")
+        state = self.fixture.task / "state.md"
+        write(state, state.read_bytes() + b"\nspec_path: missing-second-spec.md\n")
+        result = self.basis("--ai-dir", str(alternate), "--allow-root", str(self.fixture.ai))
+        spec = self.fixture.ai / "specs/01-demo.md"
+        self.assertIn("spec:01-demo.md=" + sha256(spec.read_bytes()), result["line"])
+        self.assertNotIn("missing-second-spec", result["line"])
+        write(state, state.read_bytes().replace(b"spec_path: .ai/specs/01-demo.md", ("spec_path: " + str(spec)).encode()))
+        self.assertEqual(self.basis("--ai-dir", str(alternate), "--allow-root", str(self.fixture.ai))["line"], result["line"])
+
+    def test_task_without_knowledge_ancestor_resolves_spec_from_knowledge_parent(self) -> None:
+        self.basis()
+        outside_task = self.fixture.work / "detached-task"
+        outside_task.mkdir()
+        write(outside_task / "state.md", "spec_path: .ai/specs/01-demo.md\n")
+        write(outside_task / "plan.md", "# Plan\n")
+        result = self.invoke("basis", "--work", str(self.fixture.work), "--task", str(outside_task))
+        self.assertEqual(result["line"], self.expected_basis())
+
+    def test_specification_requires_knowledge_or_explicit_allowed_root(self) -> None:
+        self.basis()
+        state = self.fixture.task / "state.md"
+        for root in (self.fixture.root / "external", self.fixture.work / "documents"):
+            with self.subTest(root=root.name):
+                spec = write(root / "outside-spec.md", "# Outside specification\nExplicit authorization required.\n")
+                write(state, re.sub(rb"^spec_path: .*", ("spec_path: " + str(spec)).encode(), state.read_bytes(), flags=re.M))
+                before = snapshot(self.fixture.root)
+                refused = self.basis(code=1)
+                self.assertEqual(refused["error"], "source-outside-roots")
+                self.assert_unchanged(before)
+                self.assertIn("spec:outside-spec.md=" + sha256(spec.read_bytes()), self.basis("--allow-root", str(root))["line"])
+
+    def test_working_directory_mismatch_is_contract_only_and_publishes_nothing(self) -> None:
+        packet = self.packet()
+        other = self.fixture.root / "Q"
+        other.mkdir()
+        description = self.fixture.descriptions["T-01"]
+        original = description.read_bytes()
+        write(description, original.replace(b"## Context\n", b"## Context\n- working_dir: ../../../../../../Q\n"))
+        before = snapshot(self.fixture.root)
+        self.assertEqual(self.packet(code=2)["error"], "working-dir-mismatch")
+        self.assert_unchanged(before)
+        self.assertEqual(self.verify(packet, "view")["verdict"], "fresh")
+        stale = self.verify(packet, "contract", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("contract-unresolvable", None), ("source-changed", "task:T-01-alpha/description.md"))
+        write(description, original.replace(b"## Context\n", b"## Context\n- working_dir: ../../../../..\n"))
+        self.assertEqual(self.packet()["action"], "built")
+        write(description, original.replace(b"## Context\n", ("## Context\n- working_dir: " + str(self.fixture.work)
+                                                               + "\n- working_dir: " + str(other) + "\n").encode()))
+        self.assertEqual(self.packet()["action"], "built")
+
+    def test_unresolved_plan_and_parent_items_refuse_publication(self) -> None:
+        self.packet()
+        fixture = self.fixture
+        plan = fixture.task / "plan.md"
+        original = plan.read_bytes()
+        variants = [
+            ("T-03", b"".join(line for line in original.splitlines(keepends=True)
+                               if not line.startswith(b"| T-03 |")), "T-03"),
+            ("T-02b", original.replace(b"| T-01, T-02a |", b"| T-01, T-09 |"), "T-09"),
+            ("T-03", original + next(line for line in original.splitlines(keepends=True)
+                                     if line.startswith(b"| T-03 |")), "T-03"),
+        ]
+        for leaf, data, item in variants:
+            with self.subTest(item=item, leaf=leaf):
+                write(plan, data)
+                before = snapshot(fixture.root)
+                result = subprocess.run(["/bin/bash", str(self.launcher()), *fixture.packet_args(leaf)],
+                                        cwd=fixture.work, env=fixture.env, capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 1, (result.stdout, result.stderr))
+                self.assertEqual(self.assert_result(result.stdout, result.stderr, "packet", 1)["error"], "contract-incomplete")
+                self.assertIn(item.encode(), result.stderr)
+                self.assert_unchanged(before)
+        write(plan, original)
+        parent = fixture.descriptions["T-02"]
+        duplicate = write(fixture.task / "T-02-other/description.md", parent.read_bytes())
+        for missing in (False, True):
+            with self.subTest(missing=missing):
+                if missing:
+                    duplicate.unlink()
+                    parent.unlink()
+                before = snapshot(fixture.root)
+                result = self.packet("T-02b", code=1)
+                self.assertEqual(result["error"], "contract-incomplete")
+                self.assert_unchanged(before)
+
+    def test_reordered_plan_columns_preserve_dependency_order_and_table_order(self) -> None:
+        self.packet("T-02b")
+        plan = self.fixture.task / "plan.md"
+        rows = ["| Status | Depends On | Name | ID | Type | Key Steps (summary) |",
+                "| --- | --- | --- | --- | --- | --- |",
+                "| done | - | alpha | T-01 | leaf | Check |",
+                "| pending | | group | T-02 | composite | Check |",
+                "| done | — | beta | T-02a | leaf | Check |",
+                "| pending | T-02a, T-01 | gamma | T-02b | leaf | Check |"]
+        write(plan, "# Plan\n\n## Subtasks\n" + "\n".join(rows) + "\n")
+        body, _, _ = self.packet_data(self.packet("T-02b"))
+        view = packet_parts(body)["view"]
+        self.assertEqual(re.findall(rb"^<!-- block task:state.md (\S+) -->$", view, re.M),
+                         [b"T-02b", b"T-02", b"T-02a", b"T-01"])
+        self.assertIn(("<!-- rows task:plan.md -->\n" + "\n".join(rows) + "\n<!-- end rows task:plan.md -->\n").encode(), view)
+
+    def test_target_files_grammar_and_exclusions_are_exact(self) -> None:
+        self.packet()
+        fixture = self.fixture
+        description = fixture.descriptions["T-01"]
+        original = description.read_bytes()
+        target_line = b"- **Target files:** `src/a.py`, `tests/test_a.py`"
+        cases = [
+            (target_line, b"- work:src/a.py present\n- work:tests/test_a.py absent\n"),
+            (target_line + b",\n  `docs/b.md`", b"- work:src/a.py present\n- work:tests/test_a.py absent\n- work:docs/b.md absent\n"),
+            (b"- Target files: src/a.py", b"- work:src/a.py present\n"),
+            (b"Target files: hooks/log-step-hook.sh, tests/log-step-hook.sh, rules/run-log.md. Relevant interfaces follow.",
+             b"- work:hooks/log-step-hook.sh absent\n- work:tests/log-step-hook.sh absent\n- work:rules/run-log.md absent\n"),
+            (b"Target files: a.py, some prose here, ../x.py", b"- work:a.py absent\nTarget files: partly unparsed \xe2\x80\x94 read ## Scope of the description\n"),
+            (b"Target files: ../x.py, /absolute.py,", b"Target files: unknown \xe2\x80\x94 read ## Scope of the description\n"),
+            (b"No target line.", b"Target files: unknown \xe2\x80\x94 read ## Scope of the description\n"),
+            (b"* Target files: src/a.py\nTarget files: ignored.py", b"- work:src/a.py present\n"),
+        ]
+        for target, expected in cases:
+            with self.subTest(target=target):
+                write(description, original.replace(target_line, target))
+                result = self.packet()
+                body, manifest, _ = self.packet_data(result)
+                actual = body.split(b"## Relevant Files\n", 1)[1].split(b"\n## Not In This Packet\n", 1)[0]
+                self.assertEqual(actual, expected)
+                expected_exclusions = "## Not In This Packet\n" + "".join(
+                    f"Roots: {root['name']}={root['path']}\n" for root in manifest["roots"])
+                expected_exclusions += "Read directly when needed:\n" + "".join("- " + label + "\n" for label in (
+                    "spec:01-demo.md", "task:plan.md", "task:state.md", "task:", "local:memory/progress.md",
+                    "local:context/integrations.md", "local:context/environment.md", "local:context/runbook.md", "local:adr/"))
+                self.assertEqual(body[body.index(b"## Not In This Packet\n"):], expected_exclusions.encode())
+
+    def test_target_symlink_outside_work_is_listed_without_reading(self) -> None:
+        self.packet()
+        outside = self.fixture.root / "outside-target"
+        os.mkfifo(outside)
+        (self.fixture.work / "src/outside.py").symlink_to(outside)
+        description = self.fixture.descriptions["T-01"]
+        write(description, description.read_bytes().replace(b"`src/a.py`, `tests/test_a.py`", b"src/outside.py"))
+        body, _, _ = self.packet_data(self.packet())
+        actual = body.split(b"## Relevant Files\n", 1)[1].split(b"\n## Not In This Packet\n", 1)[0]
+        self.assertEqual(actual, b"- work:src/outside.py outside\n")
+
+    def test_worktree_packet_uses_knowledge_umbrella_and_common_store(self) -> None:
+        fixture = self.fixture
+        fixture.add_layer(fixture.umbrella, "umbrella")
+        first = self.packet()
+        worktree = fixture.root / "elsewhere/W"
+        worktree.parent.mkdir()
+        fixture.git("worktree", "add", "--detach", str(worktree), fixture.base_commit)
+        decoy = worktree.parent / ".ai"
+        fixture.add_layer(decoy, "decoy")
+        args = fixture.packet_args()
+        args[args.index("--work") + 1] = str(worktree)
+        result = self.invoke(*args, "--ai-dir", str(fixture.ai), cwd=worktree)
+        _, manifest, _ = self.packet_data(result)
+        umbrella = next(root for root in manifest["roots"] if root["name"] == "umbrella")
+        self.assertEqual(umbrella["path"], str(fixture.umbrella))
+        self.assertNotEqual(umbrella["path"], str(decoy))
+        self.assertEqual(Path(first["path"]).parent, Path(result["path"]).parent)
+        self.assertEqual(self.verify(result, cwd=worktree)["verdict"], "fresh")
+
+    def test_repository_without_local_knowledge_refuses_packet_without_writes(self) -> None:
+        self.packet()
+        fixture = self.fixture
+        old_ai = fixture.ai
+        fixture.ai.rename(fixture.umbrella)
+        task = fixture.umbrella / fixture.task.relative_to(old_ai)
+        description = fixture.umbrella / fixture.descriptions["T-01"].relative_to(old_ai)
+        write(description, description.read_bytes().replace(b"## Context\n", b"## Context\n- working_dir: ../../../../../P\n"))
+        before = snapshot(fixture.root)
+        result = self.invoke("packet", "--work", str(fixture.work), "--task", str(task),
+                             "--leaf", "T-01", "--description", str(description), "--role", "implementer", code=2)
+        self.assertEqual(result["error"], "knowledge-base-missing")
+        self.assertEqual(result["command"], "packet")
+        self.assert_unchanged(before)
+
+
+class RoleBoundaryRegressionTests(ContextFixture):
+    def test_missing_composite_description_reports_canonical_disappearance(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args("T-02b"))
+        self.fixture.descriptions["T-02"].unlink()
+        before = snapshot(self.fixture.root)
+        result = self.invoke("verify", "--packet", packet["path"], "--parts", "contract", code=1)
+        self.assertEqual(result["verdict"], "stale")
+        self.assert_reasons(result, ("contract-unresolvable", None),
+                            ("source-disappeared", "task:T-02-group/description.md"))
+        self.assert_unchanged(before)
+
+    def test_directory_description_is_missing_for_packet_and_verification(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        description = self.fixture.descriptions["T-01"]
+        description.unlink()
+        description.mkdir()
+        before = snapshot(self.fixture.root)
+        observations = []
+        records = []
+        commands = (self.fixture.packet_args(),
+                    ["verify", "--packet", packet["path"], "--parts", "contract"])
+        for args in commands:
+            run = subprocess.run(["/bin/bash", str(self.launcher()), *args], cwd=self.fixture.work,
+                                 env=self.fixture.env, capture_output=True, timeout=20)
+            record = self.assert_result(run.stdout, run.stderr, args[0], run.returncode)
+            records.append(record)
+            observations.append((args[0], run.returncode, record["error"], record["verdict"]))
+        self.assertEqual(observations, [("packet", 2, "description-missing", None),
+                                        ("verify", 1, None, "stale")])
+        self.assertIn({"reason": "contract-unresolvable", "label": None}, records[1]["reasons"])
+        self.assert_unchanged(before)
+
+    def test_renamed_packet_retains_role_kind_in_invalid_result(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        original = Path(packet["path"])
+        renamed = original.with_name("renamed-role-packet.md")
+        original.rename(renamed)
+        before = snapshot(self.fixture.root)
+        result = self.invoke("verify", "--packet", str(renamed), code=1)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assert_reasons(result, ("name-digest-mismatch", None))
+        self.assertEqual(result["kind"], "role-packet")
+        self.assertEqual(result["bytes"], renamed.stat().st_size)
+        self.assert_unchanged(before)
+
+    def test_recorded_spec_containment_is_scoped_and_accepts_real_path_aliases(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        body, original, _ = split_pack(Path(packet["path"]).read_bytes())
+        aliases = self.fixture.root / "spec-alias"
+        aliases.symlink_to(self.fixture.ai / "specs", target_is_directory=True)
+        outside = self.fixture.root / "outside-spec/01-demo.md"
+        outside.parent.mkdir()
+        os.mkfifo(outside)
+
+        def recorded_spec(path: Path) -> Path:
+            manifest = json.loads(canonical(original))
+            source = next(item for item in manifest["sources"] if item["label"] == "spec:01-demo.md")
+            source["path"] = str(path)
+            raw = canonical(manifest)
+            target = Path(packet["path"]).with_name(sha256(raw) + ".md")
+            return write(target, body + b"<!-- manifest\n" + raw + b"\n-->\n")
+
+        alias_packet = recorded_spec(aliases / "01-demo.md")
+        aliased = self.invoke("verify", "--packet", str(alias_packet), "--parts", "contract")
+        self.assertEqual(aliased["verdict"], "fresh")
+        self.assert_reasons(aliased)
+        outside_packet = recorded_spec(outside)
+        before = snapshot(self.fixture.root)
+        for parts in ("stable", "view"):
+            with self.subTest(parts=parts):
+                result = self.invoke("verify", "--packet", str(outside_packet), "--parts", parts)
+                self.assertEqual(result["verdict"], "fresh")
+                self.assert_reasons(result)
+                self.assertIsNone(result["source_bytes"])
+        invalid = self.invoke("verify", "--packet", str(outside_packet), "--parts", "contract", code=1)
+        self.assertEqual(invalid["verdict"], "invalid")
+        self.assert_reasons(invalid, ("source-outside-roots", "spec:01-demo.md"))
+        self.assert_unchanged(before)
+
+
+class RoleRefusalRegressionTests(ContextFixture):
+    def test_unresolved_view_reports_plan_and_current_memory_changes(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args("T-02b"))
+        plan = self.fixture.task / "plan.md"
+        write(plan, b"".join(line for line in plan.read_bytes().splitlines(keepends=True)
+                             if not line.startswith(b"| T-02a |")))
+        write(self.fixture.ai / "memory/state.md", "# Current state\nThe shared blocker changed.\n")
+        before = snapshot(self.fixture.root)
+        fresh = self.invoke("verify", "--packet", packet["path"], "--parts", "stable,contract")
+        self.assertEqual(fresh["verdict"], "fresh")
+        self.assert_reasons(fresh)
+        stale = self.invoke("verify", "--packet", packet["path"], "--parts", "view", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("contract-unresolvable", None),
+                            ("source-changed", "task:plan.md"), ("source-changed", "local:memory/state.md"))
+        self.assert_unchanged(before)
+
+    def test_unresolved_contract_reports_missing_parent_and_current_spec_change(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args("T-02b"))
+        self.fixture.descriptions["T-02"].unlink()
+        specification = self.fixture.ai / "specs/01-demo.md"
+        write(specification, specification.read_bytes() + b"A changed interface constraint.\n")
+        before = snapshot(self.fixture.root)
+        fresh = self.invoke("verify", "--packet", packet["path"], "--parts", "stable,view")
+        self.assertEqual(fresh["verdict"], "fresh")
+        self.assert_reasons(fresh)
+        stale = self.invoke("verify", "--packet", packet["path"], "--parts", "contract", code=1)
+        self.assertEqual(stale["verdict"], "stale")
+        self.assert_reasons(stale, ("contract-unresolvable", None),
+                            ("source-disappeared", "task:T-02-group/description.md"),
+                            ("source-changed", "spec:01-demo.md"))
+        self.assert_unchanged(before)
+
+    def test_body_digest_failure_retains_recognized_role_kind(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        path = Path(packet["path"])
+        write(path, path.read_bytes().replace(b"Canonical sources", b"canonical sources", 1))
+        before = snapshot(self.fixture.root)
+        result = self.invoke("verify", "--packet", str(path), code=1)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assert_reasons(result, ("body-digest-mismatch", None))
+        self.assertEqual(result["kind"], "role-packet")
+        self.assertEqual(result["bytes"], path.stat().st_size)
+        self.assert_unchanged(before)
+
+
+class RoleRootLossRegressionTests(ContextFixture):
+    def test_absent_standalone_task_root_reports_scoped_disappearances(self) -> None:
+        self.maxDiff = None
+        standalone = self.fixture.root / "standalone-task"
+        description = standalone / self.fixture.descriptions["T-01"].relative_to(self.fixture.task)
+        self.fixture.task.rename(standalone)
+        args = self.fixture.packet_args()
+        args[args.index("--task") + 1] = str(standalone)
+        args[args.index("--description") + 1] = str(description)
+        packet = self.invoke(*args)
+        _, manifest, _ = split_pack(Path(packet["path"]).read_bytes())
+        for root in manifest["roots"]:
+            if root["name"] != "task" and root["present"]:
+                self.assertFalse(standalone.is_relative_to(root["real_path"]))
+        for path in sorted(standalone.rglob("*"), key=lambda value: len(value.parts), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        standalone.rmdir()
+        write(self.fixture.ai / "memory/state.md", "# Current state\nThe surviving view source changed.\n")
+        before = snapshot(self.fixture.root)
+        observed = {}
+        for parts in ("stable", "contract", "view"):
+            result = self.invoke("verify", "--packet", packet["path"], "--parts", parts, code=1)
+            observed[parts] = {"verdict": result["verdict"], "reasons": result["reasons"]}
+        expected_pairs = {
+            "stable": [("root-set-changed", None)],
+            "contract": [("contract-unresolvable", None), ("root-set-changed", None),
+                         ("source-disappeared", "task:T-01-alpha/description.md"),
+                         ("source-disappeared", "task:state.md")],
+            "view": [("contract-unresolvable", None), ("root-set-changed", None),
+                     ("source-changed", "local:memory/state.md"),
+                     ("source-disappeared", "task:plan.md"), ("source-disappeared", "task:state.md")],
+        }
+        expected = {part: {"verdict": "stale", "reasons": [
+            {"reason": reason, "label": label} for reason, label in pairs]}
+            for part, pairs in expected_pairs.items()}
+        self.assertEqual(observed, expected)
+        self.assert_unchanged(before)
 
 
 if __name__ == "__main__":
