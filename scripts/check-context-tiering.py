@@ -1514,5 +1514,58 @@ class ProvenanceRepairTests(LauncherFixture):
         self.assertEqual(row["words"], len(target.read_text().split()))
 
 
+# Recheck regressions preserve local diagnostics and exact executing bytes.
+class SourceBoundaryRepairTests(LauncherFixture):
+    def test_invalid_workflow_link_does_not_hide_later_valid_workflows(self) -> None:
+        self.write_workflow("z")
+        outside = self.directory / "outside.md"
+        os.mkfifo(outside)
+        (self.root / "workflows/a.md").symlink_to(outside)
+        with self.subTest(command="check"):
+            self.check_codes(["symlink-escape"], "workflows/a.md")
+        with self.subTest(command="measure"):
+            document = self.measure("z")
+            self.assertTrue(document["complete"])
+            self.assertEqual(document["findings"], [])
+            self.file_record(document, "workflows/z.md")
+
+    def test_visible_invalid_reference_alias_is_rejected_after_canonical_deduplication(self) -> None:
+        self.write("rules/reference/example.md", "---\ndescription: Explain policy\n---\nExample.\n")
+        (self.root / "rules/reference/Alpha_1.md").symlink_to("example.md")
+        self.append("workflows/spec-run.md", "See `ref-example`.\n")
+        self.check_codes(["reference-name-invalid"], "rules/reference/Alpha_1.md")
+
+    def test_engine_replacement_during_inert_provenance_cannot_claim_replacement_digest(self) -> None:
+        self.write(".git/HEAD", "ref: refs/heads/fixture\n")
+        self.write(".git/refs/heads/fixture", "c" * 40 + "\n")
+        self.write(".git/config", "[core]\nrepositoryformatversion = 0\nbare = false\n")
+        (self.root / ".git/objects").mkdir()
+        copied = self.directory / "measure-context.py"
+        original = ENGINE.read_bytes()
+        copied.write_bytes(original)
+        engine = runpy.run_path(str(copied))
+        replaced = False
+
+        def inert_run(arguments, **options):
+            nonlocal replaced
+            if "rev-parse" in arguments:
+                if not replaced:
+                    copied.write_bytes(original + b"\n# Controlled replacement of the disposable engine.\n")
+                    replaced = True
+                return subprocess.CompletedProcess(arguments, 0, "c" * 40 + "\n", "")
+            return subprocess.CompletedProcess(arguments, 0, "", "")
+
+        output = io.StringIO()
+        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+                       "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state")}
+        with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(engine["subprocess"], "run", side_effect=inert_run), contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            status = engine["main"](["measure", "--workflow", "spec-run", "--root", str(self.root), "--format", "json"])
+        self.assertTrue(replaced, "The inert provenance boundary must replace only the disposable engine.")
+        if status != 0:
+            self.assertIn(status, (1, 3))
+            return
+        self.assertEqual(json.loads(output.getvalue())["engine_sha256"], hashlib.sha256(original).hexdigest())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
