@@ -1,0 +1,39 @@
+.ai/tasks/todo/task-014-task-context-and-reuse/plan.md
+  s_d60382accbbbca::t_def27aae1443d8 9-10
+.ai/tasks/todo/task-014-task-context-and-reuse/state.md
+  s_d60382accbbbca::t_ec4ccf0e53afe0 78-80,85-86,90-91,93-95,97-101
+tests/fixtures/validator-runtime/source_guard.py
+  s_d60382accbbbca::t_b98be17aebed10 966
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d60382accbbbca::t_4571e107b6012e 3590,3612,4881
+workflows/context-pack.md
+  s_278106837738b0::t_d21f25e84cbef5 45-47,49-52,56-67,70,74-83,88-93
+workflows/discovery-design.md
+  s_278106837738b0::t_01432b9c627353 104-115
+workflows/spec-run.md
+  s_278106837738b0::t_67243d47b41933 320-332,378-392,395,397,420-449,474-493,501
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4af8e5ee910fa8e55ad0765c0c12921b4cce331",
+  "prompts": {},
+  "sessions": {
+    "s_278106837738b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a238e2-61d3-7122-b6c2-281e9f90bb5e",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
