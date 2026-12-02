@@ -1,0 +1,4328 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "c7c7c8b144cb6912fce3241a1bd0ab0cb3606042",
+  "rows": [
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the finalization evidence, cleanup and stop rules before any scoped mutation.",
+      "source": {
+        "path": "harness/claude/always-on.md",
+        "section": "## Post-merge task closure"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-finalization-state.md",
+        "section": "## Finalization"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "Finalization is the sole invocation that consumes these required inputs. Its declarations now load the detailed policy for that decision. Workflow-free sessions omit the operational instructions.",
+      "id": "OBL-001"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Load the rules declared for the active instruction closure at the required execution boundary.",
+      "source": {
+        "path": "harness/claude/always-on.md",
+        "section": "## Post-merge task closure"
+      },
+      "disposition": "deduplicated",
+      "destination": {
+        "path": "rules/contract-loads.md",
+        "section": "## Runtime resolution"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": "The shared runtime contract governs the closure while each harness names its own startup rules.",
+      "narrowing": null,
+      "id": "OBL-002"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Enter post-merge finalization through its separate authorized invocation.",
+      "source": {
+        "path": "harness/claude/always-on.md",
+        "section": "## Post-merge task closure"
+      },
+      "disposition": "deduplicated",
+      "destination": {
+        "path": "rules/contract-phase-control.md",
+        "section": "## Phase control"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": "The common phase control keeps the same separate activation requirement on both harnesses.",
+      "narrowing": null,
+      "id": "OBL-003"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the finalization evidence, cleanup and stop rules before any scoped mutation.",
+      "source": {
+        "path": "harness/codex/always-on.md",
+        "section": "## Post-merge task closure"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-finalization-state.md",
+        "section": "## Finalization"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "Finalization is the sole invocation that consumes these required inputs. Its declarations now load the detailed policy for that decision. Workflow-free sessions omit the operational instructions.",
+      "id": "OBL-004"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Load the rules declared for the active instruction closure at the required execution boundary.",
+      "source": {
+        "path": "harness/codex/always-on.md",
+        "section": "## Post-merge task closure"
+      },
+      "disposition": "deduplicated",
+      "destination": {
+        "path": "rules/contract-loads.md",
+        "section": "## Runtime resolution"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": "The shared runtime contract governs the closure while each harness names its own startup rules.",
+      "narrowing": null,
+      "id": "OBL-005"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Enter post-merge finalization through its separate authorized invocation.",
+      "source": {
+        "path": "harness/codex/always-on.md",
+        "section": "## Post-merge task closure"
+      },
+      "disposition": "deduplicated",
+      "destination": {
+        "path": "rules/contract-phase-control.md",
+        "section": "## Phase control"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": "The common phase control keeps the same separate activation requirement on both harnesses.",
+      "narrowing": null,
+      "id": "OBL-006"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Load atomic work context in the original order. Start a full bootstrap for standalone and fresh workers, and reuse current same-project inputs in the same session.",
+      "source": {
+        "path": "rules/bootstrap-atomic-execution.md",
+        "section": "## Context Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/bootstrap-atomic-execution.md",
+        "section": "## Context Bootstrap"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-007"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Resolve the selected task and source checkout, preserve phase snapshots and load required current evidence under the scoped finalization contract.",
+      "source": {
+        "path": "rules/bootstrap-finalization.md",
+        "section": "## Context Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/bootstrap-finalization.md",
+        "section": "## Context Bootstrap"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-008"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Cut each leaf from the reviewed predecessor tip and use feature-based branches. Preserve branch ancestry and reviewed dependencies.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Branch model — the stack"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-branches.md",
+        "section": "## Branch model — the stack"
+      },
+      "consumers": [
+        "finalization",
+        "restack",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-009"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Commit the approved frozen test boundary before implementation, stage exact paths, and enforce repository tracking, attribution and identifier restrictions.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Commits"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-commits.md",
+        "section": "## Commits"
+      },
+      "consumers": [
+        "restack",
+        "spec-run",
+        "suggest-commit-message",
+        "suggest-commit-pr",
+        "suggest-pr-description"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-010"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use only exact journal-bound Git recovery actions authorized and independently proved for the selected finalization task.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Finalization Git ownership"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-finalization.md",
+        "section": "## Finalization Git ownership"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-011"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preflight and route each declared repository separately, keep repository-local stacks and preserve explicit dependency order without crossing histories.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Multi-repository runs"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-repositories.md",
+        "section": "## Multi-repository runs"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-012"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Stop before branching unless every repository, tracked-tree, base and collision check passes and the requested publication path has an authenticated origin.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Preflight (mandatory, before any branch is created)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-branches.md",
+        "section": "## Preflight (mandatory, before any branch is created)"
+      },
+      "consumers": [
+        "finalization",
+        "restack",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-013"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Publish only with explicit permission, preserve predecessor branch bases, keep PRs draft through validation, and promote only after it passes.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Pull requests"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-publication.md",
+        "section": "## Pull requests"
+      },
+      "consumers": [
+        "spec-run",
+        "suggest-pr-description"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-014"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Record branch, base, immutable branch-point SHA, ordered commits and reviewed PR provenance without guessing or recomputing the branch point.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Recorded state — required for resume and for restack"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-publication.md",
+        "section": "## Recorded state — required for resume and for restack"
+      },
+      "consumers": [
+        "spec-run",
+        "suggest-pr-description"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-015"
+    },
+    {
+      "kind": "prohibition",
+      "statement": "Apply the distinction between policy and hook enforcement, including opaque forms and the supported legacy table reading.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Safety rails"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-enforcement.md",
+        "section": "## Enforcement scope"
+      },
+      "consumers": [
+        "finalization",
+        "restack",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-016"
+    },
+    {
+      "kind": "prohibition",
+      "statement": "Preserve every operation-specific Git prohibition, protected branch, enforcement mode and exact single-command owner approval gate.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Safety rails"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-git-flow.md",
+        "section": "## Safety rails"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-017"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Confine workflow Git mutations to their branch, commit and publication owners, with the Git rails and test-first contract still governing each action.",
+      "source": {
+        "path": "rules/contract-git-flow.md",
+        "section": "(preamble)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-git-branches.md"
+      },
+      "consumers": [
+        "finalization",
+        "restack",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Git mutations, metadata, branch-stack readers and publication/finalization actors; safety remains always-on.",
+      "id": "OBL-018"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Resolve missing context through the Arbiter with cites and collect class-B choices at the Discovery batch gate. Stop on a hard blocker and preserve exact evidence.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Escalation protocol"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/protocol-orchestration-escalation.md",
+        "section": "## Escalation protocol"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-019"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Resolve missing context through the Arbiter with cites and collect class-B choices at the Discovery batch gate. Stop on a hard blocker and preserve exact evidence.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Escalation protocol"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/protocol-orchestration-escalation.md",
+        "section": "## Escalation protocol"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "composite-validation",
+        "discovery-analyze",
+        "discovery-design",
+        "discovery"
+      ],
+      "load_condition": "run.orchestrator == spec-run",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-020"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep finalization a separate owner-authorized phase and preserve typed proof, current verification and scope limits for all operations.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Finalization ownership"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-orchestration-state.md",
+        "section": "## Finalization ownership"
+      },
+      "consumers": [
+        "finalization",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-021"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep finalization a separate owner-authorized phase and preserve typed proof, current verification and scope limits for all operations.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Finalization ownership"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-orchestration-state.md",
+        "section": "## Finalization ownership"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "composite-validation"
+      ],
+      "load_condition": "run.orchestrator == spec-run",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-022"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Assign the Orchestrator, Arbiter, Implementer and independent Validator distinct authority, context and deliverable boundaries. Preserve the paused test-only handoff and read-only review.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Roles"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-orchestration-roles.md",
+        "section": "## Roles"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-023"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Assign the Orchestrator, Arbiter, Implementer and independent Validator distinct authority, context and deliverable boundaries. Preserve the paused test-only handoff and read-only review.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Roles"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-orchestration-roles.md",
+        "section": "## Roles"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "composite-validation"
+      ],
+      "load_condition": "run.orchestrator == spec-run",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-024"
+    },
+    {
+      "kind": "prohibition",
+      "statement": "Limit workers to their exact scope. Return complete shared-file deltas for the Orchestrator, serialize writers and preserve leaf, composite and parent plan restrictions.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Shared-file discipline"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-orchestration-state.md",
+        "section": "## Shared-file discipline"
+      },
+      "consumers": [
+        "finalization",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-025"
+    },
+    {
+      "kind": "prohibition",
+      "statement": "Limit workers to their exact scope. Return complete shared-file deltas for the Orchestrator, serialize writers and preserve leaf, composite and parent plan restrictions.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "## Shared-file discipline"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-orchestration-state.md",
+        "section": "## Shared-file discipline"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "composite-validation"
+      ],
+      "load_condition": "run.orchestrator == spec-run",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-026"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep role separation and trust boundaries for an orchestrated stack, with the same policy outside and inside its execution.",
+      "source": {
+        "path": "rules/contract-orchestration.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-orchestration.md"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-027"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve status vocabulary, legacy fallbacks, repository-local state, plan and fix templates, protection and receipt marker semantics.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Canonical Status Formats"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-phases.md",
+        "section": "## Canonical Status Formats"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "retro",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-028"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep the exact fix classification, created fix format and plan state meanings protected from ambiguous updates.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Canonical Status Formats"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-state-fixes.md",
+        "section": "## Fix-task and plan formats"
+      },
+      "consumers": [
+        "composite-validation",
+        "validation-classify-fixes",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-029"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve state-field responsibility, positions, legacy reads, repository-local routing and immutable Git evidence.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Canonical Status Formats"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-state-layout.md",
+        "section": "## State field semantics"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-030"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve receipt identity, order and position while treating older blocks without receipts as valid.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Canonical Status Formats"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-state-receipts.md",
+        "section": "## Receipt placement"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-031"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Check declared mechanisms, current invocation access and permissions before side effects, and use the specified fallback or stop.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Capabilities"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-phases.md",
+        "section": "## Capabilities"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "retro",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-032"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Load the phase-specific context before code inspection or writes, and preserve existing phase bootstrap identities.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Context Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-phases.md",
+        "section": "## Context Bootstrap"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "retro",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-033"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Respect the trust stop, strict planned execution, protected task fields, explicit standalone child invocation and test-first boundary.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Context Pack"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-execution-control.md",
+        "section": "## Execution control"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "pipeline",
+        "spec-run",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-034"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve explicit workflow entry, stop rules, wait-for-decision and overrides, including the exact proposal ownership.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Context Pack"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-phase-control.md",
+        "section": "## Phase control"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-035"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use a substituted context pack only with freshness proof, preserve stops and scoped mode overrides, and enforce trust and test-first execution.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Context Pack"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-workflow-context.md",
+        "section": "## Context Pack"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "retro",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "suggest-commit-message",
+        "suggest-commit-pr",
+        "suggest-pr-description",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-036"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Run finalization only as its separate authorized phase and preserve its journal-bound approval, snapshots and independent outcomes.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Finalization"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-finalization-state.md",
+        "section": "## Finalization"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-037"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Choose quick or full using the exact gate and state marker, and preserve automatic escalation semantics.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Flow tiers (quick | full)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-flow-tiers.md",
+        "section": "## Flow tiers (quick | full)"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-analyze",
+        "discovery",
+        "pipeline",
+        "spec-run",
+        "validation-classify-fixes"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-038"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use the canonical rule, principles and reference skill name resolution on supported harnesses.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Rule references"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-phases.md",
+        "section": "## Rule references"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "retro",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-039"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep deployed instruction references resolvable and substitute a context pack only after freshness is proved.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "## Rule references"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-workflow-context.md",
+        "section": "## Rule references"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "retro",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "suggest-commit-message",
+        "suggest-commit-pr",
+        "suggest-pr-description",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on stops and mode overrides; state/status/capability consumers declare their detailed contracts. Bootstrap sources and capability bytes are unchanged.",
+      "id": "OBL-040"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply phase discipline and existing protocol ownership with no extra autonomous transitions outside the registered modes.",
+      "source": {
+        "path": "rules/contract-phases.md",
+        "section": "(preamble)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-phase-control.md"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-041"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Stop and record a scoped full-flow promotion when work exceeds the frozen quick conditions. Preserve existing inline evidence.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Mid-flight escalation (quick → full)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-quick-flow.md"
+      },
+      "consumers": [
+        "discovery-analyze"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-042"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Stop and record a scoped full-flow promotion when work exceeds the frozen quick conditions. Preserve existing inline evidence.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Mid-flight escalation (quick → full)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-quick-flow.md"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution-finalize",
+        "execution",
+        "validation-contract",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-043"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Record the selected tier in the canonical parent state and continue through the corresponding phase sequence.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Setting the flow (Discovery)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-quick-flow.md",
+        "section": "## Setting the flow (Discovery)"
+      },
+      "consumers": [
+        "discovery-analyze"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-044"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Record the selected tier in the canonical parent state and continue through the corresponding phase sequence.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Setting the flow (Discovery)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-quick-flow.md",
+        "section": "## Setting the flow (Discovery)"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution-finalize",
+        "execution",
+        "validation-contract",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-045"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Evaluate every quick gate condition, count test files exactly, and select full flow if any condition fails.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## The escalation gate"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/protocol-quick-flow-gate.md",
+        "section": "## The escalation gate"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-analyze",
+        "validation-classify-fixes",
+        "validation-create-fixes"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-046"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Evaluate every quick gate condition, count test files exactly, and select full flow if any condition fails.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## The escalation gate"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/protocol-quick-flow-gate.md",
+        "section": "## The escalation gate"
+      },
+      "consumers": [
+        "discovery-finalize",
+        "discovery",
+        "execution-finalize",
+        "execution",
+        "validation-contract",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-047"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep inline contract, TDD, review and approval obligations. Omit only the defined full-flow decomposition and separate fix cycle.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## The quick path — what changes"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-quick-execution.md",
+        "section": "## The quick path — what changes"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution-finalize",
+        "execution",
+        "validation-contract",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-048"
+    },
+    {
+      "kind": "example",
+      "statement": "The fictional export change demonstrates full flow when the file count and other conditions exceed the quick gate.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Worked example A — rejected by the gate (export pipeline changes)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Worked example A — rejected by the gate (export pipeline changes)"
+      },
+      "consumers": [],
+      "load_condition": "on-demand",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-049"
+    },
+    {
+      "kind": "example",
+      "statement": "The fictional log-level change shows the narrow one-file gate and recorded no-test justification.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Worked example B — legitimately quick (log-level fix)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "## Worked example B — legitimately quick (log-level fix)"
+      },
+      "consumers": [],
+      "load_condition": "on-demand",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-050"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Choose a quick flow only through the exact eligibility gate. Keep architectural decisions and regression evidence in the inline contract.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-quick-flow.md"
+      },
+      "consumers": [
+        "discovery-analyze"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-051"
+    },
+    {
+      "kind": "rationale",
+      "statement": "The explanatory quick-flow rationale describes the cost and scope of the chosen tier without introducing a gate or required action.",
+      "source": {
+        "path": "rules/contract-quick-flow.md",
+        "section": "(preamble)"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/reference/quick-flow-rationale.md"
+      },
+      "consumers": [],
+      "load_condition": "on-demand",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-052"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep the version field optional and write it only from a valid VERSION at the configured workflow source.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Contract version"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-run-log.md",
+        "section": "## Contract version"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery",
+        "execution",
+        "finalization",
+        "pipeline",
+        "retro",
+        "spec-run",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-053"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use validated native span identity and time bounds, preserve separate wall and active intervals, and keep fallback semantics.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Correlated hook intervals"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-run-log-intervals.md",
+        "section": "## Correlated hook intervals"
+      },
+      "consumers": [
+        "retro",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-054"
+    },
+    {
+      "kind": "vocabulary",
+      "statement": "Use the original field semantics and route timing evidence through its documented owners.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Field vocabulary"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-run-log-values.md",
+        "section": "## Vocabulary semantics"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery",
+        "execution",
+        "finalization",
+        "pipeline",
+        "retro",
+        "spec-run",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-055"
+    },
+    {
+      "kind": "vocabulary",
+      "statement": "Keep every runtime outcome, gate, test, identifier, synthetic label and legacy normalization value exact.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Field vocabulary"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Field vocabulary"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-056"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Run start, step and run end via the logging helper. Do not hand-write events, timestamps or durations.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## How a pipeline logs"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-run-log.md",
+        "section": "## How a pipeline logs"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery",
+        "execution",
+        "finalization",
+        "pipeline",
+        "retro",
+        "spec-run",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-057"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Bind dispatch and evidence to verified native identity and a unique skill boundary, preserve exact marker/private ownership and fail safely to the supported checkpoint route.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Native hook adapter"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-hook-evidence.md",
+        "section": "## Native hook adapter"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-058"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve project activation, private correlation files, delivery ownership and fail-closed retry rules for native checkpoints.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Native hook adapter"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-hook-ownership.md",
+        "section": "## Project activation and private ownership"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-059"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use the logging lint path for read-only diagnostics with canonical result vocabulary and explicit failure handling.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Read-only lint"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-run-log-lint.md",
+        "section": "## Read-only lint"
+      },
+      "consumers": [
+        "retro"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-060"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep workflow status authoritative outside the log. Use the historical log only for retro and never to infer current state or fabricate evidence.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Relationship to the existing state files"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Relationship to the existing state files"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-061"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Continue workflow decisions unchanged when logging is unavailable, and report failure once without polling or retrying for telemetry.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## The one rule that outranks the rest"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-run-log.md",
+        "section": "## The one rule that outranks the rest"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-062"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Validate event arguments, restrict writes to the bounded helper interface, and preserve append-only lifecycle and checked failures.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Validation and writes"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-run-log-writes.md",
+        "section": "## Validation and writes"
+      },
+      "consumers": [
+        "retro"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-063"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Exclude prose, source content, secrets and unverified model claims from the process telemetry store.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## What must never enter the log"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-run-log.md",
+        "section": "## What must never enter the log"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-064"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use the configured centralized local log root and retain its run files, active records and ownership boundaries outside consumer output.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Where the log lives"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-run-log.md",
+        "section": "## Where the log lives"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery",
+        "execution",
+        "finalization",
+        "pipeline",
+        "retro",
+        "spec-run",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-065"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Choose the ordinary prompt or native checkpoint route from support, installation, session identity and the exact matched acceptance receipt.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "## Workflow coverage and routing"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-run-log-routing.md",
+        "section": "## Workflow coverage and routing"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery",
+        "execution",
+        "finalization",
+        "pipeline",
+        "retro",
+        "spec-run",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. Always-on nonblocking/privacy/vocabulary rules; explicit telemetry writers, native adapter consumers and the sole historical reader load their API/routing sections.",
+      "id": "OBL-066"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep telemetry optional and separate from work product, with one historical reader and prompt-owned finalization dry-run behavior.",
+      "source": {
+        "path": "rules/contract-run-log.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-run-log.md"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-067"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use the current knowledge-state entry format with phase and path evidence. Keep blocked tasks in the active section.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## .ai/memory/state.md Entry Format"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-project-state.md",
+        "section": "## .ai/memory/state.md Entry Format"
+      },
+      "consumers": [
+        "bugfix",
+        "compress-state",
+        "discovery-analyze",
+        "discovery-finalize",
+        "execution-finalize",
+        "onboard-legacy-project",
+        "validation-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-068"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Update project-state milestones only when their scope requires it and preserve other plan and history entries.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## .ai/project_state.md Update Rules"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-project-state.md",
+        "section": "## .ai/project_state.md Update Rules"
+      },
+      "consumers": [
+        "bugfix",
+        "compress-state",
+        "discovery-analyze",
+        "discovery-finalize",
+        "execution-finalize",
+        "onboard-legacy-project",
+        "validation-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-069"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Do not edit the source spec during execution except its controlled completion marker. Record any authorized work description amendment permanently in parent state.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Description Amendment"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-task-description.md",
+        "section": "## Description Amendment"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "composite-validation",
+        "discovery-analyze",
+        "discovery-decompose",
+        "discovery-finalize",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "validation-create-fixes"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-070"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Resolve each task or subject file under the original working, task and shared knowledge roots.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## File Location Reference"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-project-files.md",
+        "section": "## File Location Reference"
+      },
+      "consumers": [
+        "discovery-analyze",
+        "discovery",
+        "onboard-legacy-project",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-071"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep fixed ownership for specifications, descriptions, parent plan and state, including the completion marker exception and exact six-section leaf format.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## File Responsibility"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-task-description.md",
+        "section": "## File Responsibility"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "composite-validation",
+        "discovery-analyze",
+        "discovery-decompose",
+        "discovery-finalize",
+        "spec-draft",
+        "spec-run",
+        "spec-sync",
+        "validation-create-fixes"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-072"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep exact work and review status fields and the markers used by existing readers.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Key State-File Markers"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-state-progress.md",
+        "section": "## Key State-File Markers"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-validation-close",
+        "execution-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-073"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve legacy task compatibility and its existing positions and status markers.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Legacy tasks"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Legacy tasks"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-074"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Resolve the active phase without rewriting another phase, and preserve phase counts, status and approved completed work.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Multi-Phase Spec Rules"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-spec-phases.md",
+        "section": "## Multi-Phase Spec Rules"
+      },
+      "consumers": [
+        "discovery-analyze",
+        "discovery",
+        "validation-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-075"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Verify the configured source checkout, helper siblings, guide and rubric before selecting an explicit model.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Parent `plan.md` Table Format"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-model-guidance.md",
+        "section": "## Source guidance"
+      },
+      "consumers": [
+        "atomic-execution",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "execution-execute",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-076"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use an invocation-specific supported effort recommendation and preserve the difference between recommendation and observed execution.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Parent `plan.md` Table Format"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-model-reasoning.md",
+        "section": "## Reasoning effort"
+      },
+      "consumers": [
+        "atomic-execution",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "execution-execute",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-077"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve existing plan structure and optional provider columns. Verify source guidance, actual tool support and eligible model and effort requests before dispatch.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Parent `plan.md` Table Format"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-model-selection.md",
+        "section": "## Parent `plan.md` Table Format"
+      },
+      "consumers": [
+        "atomic-execution",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "execution-execute",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-078"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the parent plan table and existing optional fields, dependency shape and blank composite model cells.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Parent `plan.md` Table Format"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-task-plan.md",
+        "section": "## Parent plan table"
+      },
+      "consumers": [
+        "atomic-execution",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "execution-execute",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-079"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the canonical parent progress block, explicit leaf and test status fields, legacy defaults and branch receipts.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Parent `state.md` — `## Subtask Progress` Format"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-state-progress.md",
+        "section": "## Parent `state.md` — `## Subtask Progress` Format"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-validation-close",
+        "execution-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-080"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Resolve the expected project source artifacts, commands and optional coding standards without overwriting existing knowledge.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Project .ai/ Contract"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-project-files.md",
+        "section": "## Project .ai/ Contract"
+      },
+      "consumers": [
+        "discovery-analyze",
+        "discovery",
+        "onboard-legacy-project",
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-081"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Retain the historical index and locate its operative status and state tables in the declared owners.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Reference Tables (moved from workflow-globals)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Reference Tables (moved from workflow-globals)"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-082"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep progress states and review transitions consistent with leaf execution, validation and dependency evidence.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Status Lifecycle Notes"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-state-progress.md",
+        "section": "## Status Lifecycle Notes"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-validation-close",
+        "execution-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-083"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Translate exact execution and validation statuses to plan statuses without conflating reviewed with done or inventing test evidence.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "## Status Translation Table"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-state-progress.md",
+        "section": "## Status Translation Table"
+      },
+      "consumers": [
+        "atomic-execution-finalize",
+        "atomic-validation-close",
+        "execution-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-084"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the protected state contract and obtain canonical phase status and moved authorship guidance through the declared rule owners.",
+      "source": {
+        "path": "rules/contract-state-files.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-state-files.md"
+      },
+      "consumers": [
+        "adr-new",
+        "atomic-execution-finalize",
+        "atomic-execution-implement",
+        "atomic-execution",
+        "atomic-validation-check",
+        "atomic-validation-close",
+        "atomic-validation-propose",
+        "atomic-validation",
+        "bugfix",
+        "composite-validation",
+        "compress-state",
+        "context-pack",
+        "discovery-analyze",
+        "discovery-archive",
+        "discovery-decompose",
+        "discovery-design",
+        "discovery-finalize",
+        "discovery-select-model",
+        "discovery",
+        "execution-execute",
+        "execution-finalize",
+        "execution",
+        "finalization",
+        "onboard-legacy-project",
+        "pipeline",
+        "restack",
+        "spec-run",
+        "spec-sync",
+        "validation-classify-fixes",
+        "validation-contract",
+        "validation-create-fixes",
+        "validation-execute-fixes",
+        "validation-finalize",
+        "validation-issues",
+        "validation-review",
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-085"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use explicit admission and passing pins before a behavior-preserving change. Preserve frozen pins and treat observed drift as a defect in the change.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Characterization mode — behaviour-preserving work"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-characterization.md",
+        "section": "## Characterization mode — behaviour-preserving work"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "flag.characterize == yes",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-086"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use explicit admission and passing pins before a behavior-preserving change. Preserve frozen pins and treat observed drift as a defect in the change.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Characterization mode — behaviour-preserving work"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-characterization.md",
+        "section": "## Characterization mode — behaviour-preserving work"
+      },
+      "consumers": [
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "validation-review"
+      ],
+      "load_condition": "leaf.atomic-tests == pinned",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-087"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep the frozen tests byte-exact unless their recorded correction is separately authorized and justified. Run verification and stop on genuine contract or tooling failures.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-green.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "consumers": [
+        "atomic-execution-implement",
+        "atomic-validation-check",
+        "execution-finalize",
+        "spec-run",
+        "validation-create-fixes",
+        "validation-review"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-088"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep the frozen tests byte-exact unless their recorded correction is separately authorized and justified. Run verification and stop on genuine contract or tooling failures.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-green.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "flag.characterize == yes",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-089"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep the frozen tests byte-exact unless their recorded correction is separately authorized and justified. Run verification and stop on genuine contract or tooling failures.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-green.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "consumers": [
+        "atomic-execution-tests",
+        "atomic-execution"
+      ],
+      "load_condition": "leaf.atomic-tests == pinned",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-090"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep the frozen tests byte-exact unless their recorded correction is separately authorized and justified. Run verification and stop on genuine contract or tooling failures.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-green.md",
+        "section": "## GREEN — what implementation may and may not do"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution",
+        "validation-contract",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-091"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep TDD binding across orchestration, quick flow, discovery, review, tooling and separate fix tasks without weakening existing gates.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Interaction with existing mechanisms"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-lifecycle.md",
+        "section": "## Interaction with existing mechanisms"
+      },
+      "consumers": [
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "execution-finalize",
+        "spec-run",
+        "validation-create-fixes",
+        "validation-review"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-092"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Keep TDD binding across orchestration, quick flow, discovery, review, tooling and separate fix tasks without weakening existing gates.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Interaction with existing mechanisms"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-lifecycle.md",
+        "section": "## Interaction with existing mechanisms"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution",
+        "validation-contract",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-093"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Observe the exact expected test failure on unchanged implementation. Reject invalid failures, and map the relevant acceptance criteria to tests.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## RED — what counts"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-tests.md",
+        "section": "## RED — what counts"
+      },
+      "consumers": [
+        "atomic-execution-tests",
+        "atomic-validation-check",
+        "discovery-decompose",
+        "execution-finalize",
+        "spec-run",
+        "validation-create-fixes",
+        "validation-review"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-094"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Observe the exact expected test failure on unchanged implementation. Reject invalid failures, and map the relevant acceptance criteria to tests.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## RED — what counts"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-tests.md",
+        "section": "## RED — what counts"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "leaf.atomic-tests == n-a",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-095"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Observe the exact expected test failure on unchanged implementation. Reject invalid failures, and map the relevant acceptance criteria to tests.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## RED — what counts"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-tests.md",
+        "section": "## RED — what counts"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution",
+        "validation-contract",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-096"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Determine applicability from acceptance criteria and supported levels, and require an exact recorded justification for a genuine no-test route.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Test-level gate"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-tests.md",
+        "section": "## Test-level gate"
+      },
+      "consumers": [
+        "atomic-execution-tests",
+        "atomic-validation-check",
+        "discovery-decompose",
+        "execution-finalize",
+        "spec-run",
+        "validation-create-fixes",
+        "validation-review"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-097"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Determine applicability from acceptance criteria and supported levels, and require an exact recorded justification for a genuine no-test route.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Test-level gate"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-tests.md",
+        "section": "## Test-level gate"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "leaf.atomic-tests == n-a",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-098"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Determine applicability from acceptance criteria and supported levels, and require an exact recorded justification for a genuine no-test route.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Test-level gate"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-tests.md",
+        "section": "## Test-level gate"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution",
+        "validation-contract",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-099"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Distinguish ordinary RED, characterization, justified no-test and legacy progress without inventing a test checkpoint.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## The three states"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-tdd.md",
+        "section": "## The three states"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-100"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Perform RED before implementation and validation. Preserve the test level, recorded exemptions and scoped verification sequence.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Where the step sits"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-lifecycle.md",
+        "section": "## Where the step sits"
+      },
+      "consumers": [
+        "atomic-execution-implement",
+        "atomic-execution-tests",
+        "atomic-execution",
+        "atomic-validation-check",
+        "execution-finalize",
+        "spec-run",
+        "validation-create-fixes",
+        "validation-review"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-101"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Perform RED before implementation and validation. Preserve the test level, recorded exemptions and scoped verification sequence.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Where the step sits"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-lifecycle.md",
+        "section": "## Where the step sits"
+      },
+      "consumers": [
+        "bugfix",
+        "discovery-finalize",
+        "discovery",
+        "execution",
+        "validation-contract",
+        "validation"
+      ],
+      "load_condition": "task.flow == quick",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-102"
+    },
+    {
+      "kind": "rationale",
+      "statement": "The separate original failing test gives independent evidence that the green change addressed the intended behavior.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Why the order matters"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/reference/test-first-rationale.md",
+        "section": "## Why the order matters"
+      },
+      "consumers": [],
+      "load_condition": "on-demand",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-103"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Require test-first work under the selected contract and keep frozen acceptance evidence across every role boundary.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/contract-tdd.md"
+      },
+      "consumers": [],
+      "load_condition": "always",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-104"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Check the finalization phase and Git ownership contracts before executing any evidence-bound finalization action.",
+      "source": {
+        "path": "rules/protocol-finalization-conduct.md",
+        "section": "## Conduct after bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/protocol-finalization-conduct.md",
+        "section": "## Conduct after bootstrap"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-105"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Promote a leaf only after the original tripwire and classification gates, preserve evidence already recorded, and delegate parent plan changes to the owner.",
+      "source": {
+        "path": "rules/protocol-subtask-classifier.md",
+        "section": "## Autonomous Subtask Classifier"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/procedure-subtask-promotion.md",
+        "section": "## Runtime self-correction (tripwire)"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-106"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use the ordered discrete signals and classification outcomes, preserve producer and consumer dependency ordering and enforce collision-safe IDs.",
+      "source": {
+        "path": "rules/protocol-subtask-classifier.md",
+        "section": "## Autonomous Subtask Classifier"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/protocol-subtask-classifier.md",
+        "section": "## Autonomous Subtask Classifier"
+      },
+      "consumers": [
+        "discovery-decompose",
+        "discovery-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-107"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Maintain atomic task boundaries, dependency evidence and independently reviewable completion for each leaf.",
+      "source": {
+        "path": "rules/protocol-subtask-classifier.md",
+        "section": "## Decomposition Rules"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-subtask-decomposition.md",
+        "section": "## Decomposition Rules"
+      },
+      "consumers": [
+        "discovery-decompose",
+        "discovery-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-108"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the same exact classifier when planning or detecting a required mid-leaf promotion.",
+      "source": {
+        "path": "rules/protocol-subtask-classifier.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "rules/protocol-subtask-classifier.md"
+      },
+      "consumers": [
+        "discovery-decompose",
+        "discovery-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-109"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Schema — single source with its declared rule closure.",
+      "source": {
+        "path": "workflows/adr-new.md",
+        "section": "## Schema — single source"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/adr-new.md",
+        "section": "## Schema — single source"
+      },
+      "consumers": [
+        "adr-new"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-110"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-orchestration-state → ## Shared-file discipline`.",
+      "source": {
+        "path": "workflows/atomic-execution-finalize.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-finalize.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "atomic-execution-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-111"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Capture out-of-scope observations in notes, report the verification result and return through the active caller.",
+      "source": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Final Verification"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Final Verification"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-112"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-tdd-characterization → ## Characterization mode — behaviour-preserving work`.",
+      "source": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Guard"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Guard"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-113"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Pre-check with its declared rule closure.",
+      "source": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Pre-check"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Pre-check"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-114"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-tdd-green → ## GREEN — what implementation may and may not do`.",
+      "source": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Test Set Discipline (GREEN)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Test Set Discipline (GREEN)"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-115"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `procedure-subtask-promotion → ## Runtime self-correction (tripwire)`.",
+      "source": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Tripwire Check (composite promotion)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "## Tripwire Check (composite promotion)"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-116"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-tdd-green → ## GREEN — what implementation may and may not do`.",
+      "source": {
+        "path": "workflows/atomic-execution-implement.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-implement.md"
+      },
+      "consumers": [
+        "atomic-execution-implement"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-117"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `bootstrap-atomic-execution → ## Context Bootstrap`.",
+      "source": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Pre-check"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Pre-check"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-118"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Report mode, test level, test names, acceptance coverage, files, command and observed result.",
+      "source": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Report"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-reports.md",
+        "section": "## RED report"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-119"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Display the digest unless batch or pipeline suppresses duplicate output. Keep the test set frozen and stop on an unresolved test contract.",
+      "source": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Report"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Report"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-120"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Set `atomic-tests: n-a` on a justified no-test route and skip Steps 2–4 while showing its report.",
+      "source": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Step 1 — Test-level gate"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Step 1 — Test-level gate"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-121"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Step 2 — Derive the test plan with its declared rule closure.",
+      "source": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Step 2 — Derive the test plan"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Step 2 — Derive the test plan"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-122"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-tdd-tests → ## RED — what counts`.",
+      "source": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Step 4 — Observe RED"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "## Step 4 — Observe RED"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-123"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-tdd-characterization → ## Characterization mode — behaviour-preserving work`.",
+      "source": {
+        "path": "workflows/atomic-execution-tests.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution-tests.md"
+      },
+      "consumers": [
+        "atomic-execution-tests"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-124"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-orchestration-state → ## Shared-file discipline`.",
+      "source": {
+        "path": "workflows/atomic-execution.md",
+        "section": "## Context Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution.md",
+        "section": "## Context Bootstrap"
+      },
+      "consumers": [
+        "atomic-execution"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-125"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-model-selection → ### Model columns and resolution`.",
+      "source": {
+        "path": "workflows/atomic-execution.md",
+        "section": "## Execution"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-execution.md",
+        "section": "## Execution"
+      },
+      "consumers": [
+        "atomic-execution"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-126"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Report the verdict and all unmet criteria. A NEEDS WORK verdict stops before closing. A passing report returns to its caller.",
+      "source": {
+        "path": "workflows/atomic-validation-check.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-validation-check.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "atomic-validation-check"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-127"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Close only after the successful verdict, preserving test status and returning complete parent, composite and plan updates.",
+      "source": {
+        "path": "workflows/atomic-validation-close.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-validation-close.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "atomic-validation-close"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-128"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-phase-control → ## Phase control`.",
+      "source": {
+        "path": "workflows/atomic-validation-propose.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-validation-propose.md"
+      },
+      "consumers": [
+        "atomic-validation-propose"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-129"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-orchestration-state → ## Shared-file discipline`.",
+      "source": {
+        "path": "workflows/atomic-validation.md",
+        "section": "## Context Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-validation.md",
+        "section": "## Context Bootstrap"
+      },
+      "consumers": [
+        "atomic-validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-130"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Execution with its declared rule closure.",
+      "source": {
+        "path": "workflows/atomic-validation.md",
+        "section": "## Execution"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-validation.md",
+        "section": "## Execution"
+      },
+      "consumers": [
+        "atomic-validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-131"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-run-log-routing → ## Workflow coverage and routing`.",
+      "source": {
+        "path": "workflows/bugfix.md",
+        "section": "## Run logging"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/bugfix.md",
+        "section": "## Run logging"
+      },
+      "consumers": [
+        "bugfix"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-132"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `protocol-quick-flow-gate → ## The escalation gate`, `procedure-quick-flow → ## Mid-flight escalation (quick → full)`.",
+      "source": {
+        "path": "workflows/bugfix.md",
+        "section": "## Step 2 — Diagnose and write the contract"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/bugfix.md",
+        "section": "## Step 2 — Diagnose and write the contract"
+      },
+      "consumers": [
+        "bugfix"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-133"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-quick-execution → ## The quick path — what changes`.",
+      "source": {
+        "path": "workflows/bugfix.md",
+        "section": "## Step 3 — RED: freeze the reproduction as a test"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/bugfix.md",
+        "section": "## Step 3 — RED: freeze the reproduction as a test"
+      },
+      "consumers": [
+        "bugfix"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-134"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-project-state → ## .ai/memory/state.md Entry Format`.",
+      "source": {
+        "path": "workflows/bugfix.md",
+        "section": "## Step 5 — Verify and record"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/bugfix.md",
+        "section": "## Step 5 — Verify and record"
+      },
+      "consumers": [
+        "bugfix"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-135"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-orchestration-state → ## Shared-file discipline`.",
+      "source": {
+        "path": "workflows/composite-validation.md",
+        "section": "## Context Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/composite-validation.md",
+        "section": "## Context Bootstrap"
+      },
+      "consumers": [
+        "composite-validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-136"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-workflow-context → ## Context Pack`.",
+      "source": {
+        "path": "workflows/context-pack.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/context-pack.md"
+      },
+      "consumers": [
+        "context-pack"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-137"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `protocol-orchestration-escalation → ## Escalation protocol`, `protocol-quick-flow-gate → ## The escalation gate`.",
+      "source": {
+        "path": "workflows/discovery-analyze.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/discovery-analyze.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "discovery-analyze"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-138"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-subtask-decomposition → ## Decomposition Rules`, `contract-model-selection → ### Model columns and resolution`.",
+      "source": {
+        "path": "workflows/discovery-decompose.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/discovery-decompose.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "discovery-decompose"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-139"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-model-selection → ### Model columns and resolution`.",
+      "source": {
+        "path": "workflows/discovery-design.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/discovery-design.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "discovery-design"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-140"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-model-selection → ### Model columns and resolution`.",
+      "source": {
+        "path": "workflows/discovery-finalize.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/discovery-finalize.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "discovery-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-141"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-model-selection → ### Model columns and resolution`.",
+      "source": {
+        "path": "workflows/discovery-select-model.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/discovery-select-model.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "discovery-select-model"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-142"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-run-log-routing → ## Workflow coverage and routing`.",
+      "source": {
+        "path": "workflows/discovery.md",
+        "section": "## Run Logging"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/discovery.md",
+        "section": "## Run Logging"
+      },
+      "consumers": [
+        "discovery"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-143"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-spec-phases → ## Multi-Phase Spec Rules`.",
+      "source": {
+        "path": "workflows/discovery.md",
+        "section": "## Step 0 — Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/discovery.md",
+        "section": "## Step 0 — Bootstrap"
+      },
+      "consumers": [
+        "discovery"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-144"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-model-selection → ### Model columns and resolution`.",
+      "source": {
+        "path": "workflows/execution-execute.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/execution-execute.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "execution-execute"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-145"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-state-progress → ## Status Translation Table`.",
+      "source": {
+        "path": "workflows/execution-finalize.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/execution-finalize.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "execution-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-146"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-quick-execution → ## The quick path — what changes`, `procedure-quick-flow → ## Mid-flight escalation (quick → full)`.",
+      "source": {
+        "path": "workflows/execution.md",
+        "section": "## Execution"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/execution.md",
+        "section": "## Execution"
+      },
+      "consumers": [
+        "execution"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-147"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-run-log-routing → ## Workflow coverage and routing`.",
+      "source": {
+        "path": "workflows/execution.md",
+        "section": "## Run Logging"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/execution.md",
+        "section": "## Run Logging"
+      },
+      "consumers": [
+        "execution"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-148"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-finalization → ## Finalization Git ownership`.",
+      "source": {
+        "path": "workflows/finalization.md",
+        "section": "## Execution"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/finalization.md",
+        "section": "## Execution"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-149"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-run-log-routing → ## Workflow coverage and routing`.",
+      "source": {
+        "path": "workflows/finalization.md",
+        "section": "## Run Logging"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/finalization.md",
+        "section": "## Run Logging"
+      },
+      "consumers": [
+        "finalization"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-150"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-project-state → ## .ai/memory/state.md Entry Format`.",
+      "source": {
+        "path": "workflows/onboard-legacy-project.md",
+        "section": "## Phase 2 — Write Knowledge Base Files"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/onboard-legacy-project.md",
+        "section": "## Phase 2 — Write Knowledge Base Files"
+      },
+      "consumers": [
+        "onboard-legacy-project"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-151"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Phase 1 — Discovery with its declared rule closure.",
+      "source": {
+        "path": "workflows/pipeline.md",
+        "section": "## Phase 1 — Discovery"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/pipeline.md",
+        "section": "## Phase 1 — Discovery"
+      },
+      "consumers": [
+        "pipeline"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-152"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-run-log-routing → ## Workflow coverage and routing`.",
+      "source": {
+        "path": "workflows/pipeline.md",
+        "section": "## Run Logging"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/pipeline.md",
+        "section": "## Run Logging"
+      },
+      "consumers": [
+        "pipeline"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-153"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-branches → ## Preflight (mandatory, before any branch is created)`.",
+      "source": {
+        "path": "workflows/restack.md",
+        "section": "## Guard"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/restack.md",
+        "section": "## Guard"
+      },
+      "consumers": [
+        "restack"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-154"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-task-description → ## File Responsibility`.",
+      "source": {
+        "path": "workflows/spec-draft.md",
+        "section": "## Guard"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-draft.md",
+        "section": "## Guard"
+      },
+      "consumers": [
+        "spec-draft"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-155"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-repositories → ## Multi-repository runs`.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Repository mode"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Repository mode"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-156"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-run-log-routing → ## Workflow coverage and routing`.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Run Logging"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Run Logging"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-157"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-branches → ## Preflight (mandatory, before any branch is created)`.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 0 — Preflight and resume"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 0 — Preflight and resume"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-158"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `protocol-orchestration-escalation → ## Escalation protocol`.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 1 — Discovery, with the batch gate"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 1 — Discovery, with the batch gate"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-159"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-model-selection → ### Model columns and resolution`.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 2 — Model selection"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 2 — Model selection"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-160"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-branches → ## Branch model — the stack`, `contract-git-commits → ### Pipeline identifiers stay out of the repository`.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 3 — Resolve the stack"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 3 — Resolve the stack"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-161"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply validated shared-state deltas before the next dependent checkpoint, preserving lifecycle gates and progress records.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 4 — Subtask loop"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 4 — Subtask loop"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-162"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "On the no-test path omit RED telemetry, the checkpoint and the test commit. Keep the visible justification.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 4 — Subtask loop"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 4 — Subtask loop"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-163"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve separate implementer and validator checkpoints, test-first commits, report requirements and explicit review before draft publication.",
+      "source": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 4 — Subtask loop"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-run.md",
+        "section": "## Step 4 — Subtask loop"
+      },
+      "consumers": [
+        "spec-run"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-164"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-task-description → ## File Responsibility`.",
+      "source": {
+        "path": "workflows/spec-sync.md",
+        "section": "## Guard"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-sync.md",
+        "section": "## Guard"
+      },
+      "consumers": [
+        "spec-sync"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-165"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Step 4 — Record and report with its declared rule closure.",
+      "source": {
+        "path": "workflows/spec-sync.md",
+        "section": "## Step 4 — Record and report"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/spec-sync.md",
+        "section": "## Step 4 — Record and report"
+      },
+      "consumers": [
+        "spec-sync"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-166"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-commits → ## Commits`.",
+      "source": {
+        "path": "workflows/suggest-commit-message.md",
+        "section": "## Step 3 — Draft Commit Message"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/suggest-commit-message.md",
+        "section": "## Step 3 — Draft Commit Message"
+      },
+      "consumers": [
+        "suggest-commit-message"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-167"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-commits → ## Commits`, `contract-git-commits → ## Commits → ### Pipeline identifiers stay out of the repository`.",
+      "source": {
+        "path": "workflows/suggest-commit-message.md",
+        "section": "(preamble)"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/suggest-commit-message.md"
+      },
+      "consumers": [
+        "suggest-commit-message"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-168"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-git-publication → ## Pull requests`, `contract-git-commits → ## Commits → ### Pipeline identifiers stay out of the repository`.",
+      "source": {
+        "path": "workflows/suggest-pr-description.md",
+        "section": "## Step 3 — Draft PR Description"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/suggest-pr-description.md",
+        "section": "## Step 3 — Draft PR Description"
+      },
+      "consumers": [
+        "suggest-pr-description"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-169"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `protocol-quick-flow-gate → ## The escalation gate`.",
+      "source": {
+        "path": "workflows/validation-classify-fixes.md",
+        "section": "## Classification"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/validation-classify-fixes.md",
+        "section": "## Classification"
+      },
+      "consumers": [
+        "validation-classify-fixes"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-170"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-quick-execution → ## The quick path — what changes`.",
+      "source": {
+        "path": "workflows/validation-contract.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/validation-contract.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "validation-contract"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-171"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Context Bootstrap with its declared rule closure.",
+      "source": {
+        "path": "workflows/validation-finalize.md",
+        "section": "## Context Bootstrap"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/validation-finalize.md",
+        "section": "## Context Bootstrap"
+      },
+      "consumers": [
+        "validation-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-172"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Instructions with its declared rule closure.",
+      "source": {
+        "path": "workflows/validation-finalize.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/validation-finalize.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "validation-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-173"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Preserve the execution instructions, required handoff and evidence at Execution with its declared rule closure.",
+      "source": {
+        "path": "workflows/validation.md",
+        "section": "## Execution"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/validation.md",
+        "section": "## Execution"
+      },
+      "consumers": [
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-174"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Apply the existing step requirements under the current canonical instructions `contract-run-log-routing → ## Workflow coverage and routing`.",
+      "source": {
+        "path": "workflows/validation.md",
+        "section": "## Run Logging"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/validation.md",
+        "section": "## Run Logging"
+      },
+      "consumers": [
+        "validation"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-175"
+    }
+  ]
+}

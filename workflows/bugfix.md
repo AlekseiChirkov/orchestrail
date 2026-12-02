@@ -10,10 +10,40 @@ loads:
     - path: rules/contract-phases.md
     - path: rules/contract-project-state.md
     - path: rules/contract-run-log.md
+    - path: rules/contract-run-log-routing.md
+    - path: rules/contract-run-log-values.md
+    - path: rules/procedure-run-log.md
     - path: rules/contract-state-files.md
     - path: rules/contract-state-layout.md
     - path: rules/contract-state-receipts.md
     - path: rules/contract-workflow-context.md
+    - path: rules/protocol-autonomous-decision.md
+    - path: rules/protocol-quick-flow-gate.md
+  conditional:
+    - condition_id: contract_quick_execution
+      condition: "task.flow == quick"
+      path: rules/contract-quick-execution.md
+      on_unknown: load
+    - condition_id: procedure_quick_flow
+      condition: "task.flow == quick"
+      path: rules/procedure-quick-flow.md
+      on_unknown: load
+    - condition_id: protocol_quick_flow_gate
+      condition: "task.flow == quick"
+      path: rules/protocol-quick-flow-gate.md
+      on_unknown: load
+    - condition_id: contract_tdd_tests
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-tests.md
+      on_unknown: load
+    - condition_id: contract_tdd_green
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-green.md
+      on_unknown: load
+    - condition_id: contract_tdd_lifecycle
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-lifecycle.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -42,7 +72,7 @@ contract, validation stops, or confirmations for overwriting completed work.
 
 ## Run logging
 
-Follow `contract-run-log`: open at Step 0 with `--pipeline bugfix`, record completed step boundaries,
+Follow `procedure-run-log` and `contract-run-log-routing → ## Workflow coverage and routing`: open at Step 0 with `--pipeline bugfix`, record completed step boundaries,
 then close on completion or a declared stop. Logging failure never blocks work.
 
 ## Step 0 — Resolve the defect
@@ -87,7 +117,7 @@ licenses skipping because reproduction is difficult or only possible in producti
 1. Identify the cause as `path:line`, affected callers and persisted/cached data. If the
    requested behavior never existed, **stop**: report the missing feature and print
    `/spec-draft "<request>"` for the user.
-2. Evaluate `contract-quick-flow → ## The escalation gate` against the complete affected surface,
+2. Evaluate `protocol-quick-flow-gate → ## The escalation gate` against the complete affected surface,
    including tests and any data correction. Record every result:
 
 ```text
@@ -116,11 +146,11 @@ reproduction and diagnosis, and print `/spec-draft "<defect>" --auto-mode` follo
 
 Only with all four passes, set `flow: quick` and `discovery: complete`, then
 `execution: in-progress`. Recheck the gate when scope grows; on breach follow
-`contract-quick-flow → ## Mid-flight escalation (quick → full)` and stop this quick lifecycle.
+`procedure-quick-flow → ## Mid-flight escalation (quick → full)` and stop this quick lifecycle.
 
 ## Step 3 — RED: freeze the reproduction as a test
 
-Follow `contract-tdd` and `contract-quick-flow → ## The quick path — what changes`: the reproduction *is*
+Follow `contract-tdd` and `contract-quick-execution → ## The quick path — what changes`: the reproduction *is*
 the RED test. Classify the test level, assert expected behavior, run it and observe failure
 for the defect's reason. Record the canonical `## TDD (quick)` fields, test paths and
 command/output summary in state. Preserve the frozen test set through implementation.
@@ -150,7 +180,7 @@ Set `execution: complete` only after verification passes, then `validation: in-p
    items, recording its rationale. Repair approved items inline within the quick gate
    and rerun affected checks. Unresolved failed criteria or critical/important findings prevent
    completion; do not silently treat them as deferred.
-4. Apply the ADR trigger in `/validation-finalize → ## Instructions`, step 3. If triggered, record
+4. Apply the ADR trigger in `/validation-finalize → ## Instructions → ### ADR schema`, step 3. If triggered, record
    the explicit decision in state and run `/adr-new <task-directory>`.
 5. Set `validation: complete`. Update the project-memory entry using
    `contract-project-state → ## .ai/memory/state.md Entry Format` and append one progress entry

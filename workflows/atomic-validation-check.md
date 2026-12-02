@@ -16,6 +16,26 @@ loads:
       sections: ["## Check report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-validation.md
     - path: rules/contract-tdd.md
+    - path: rules/contract-tdd-tests.md
+    - path: rules/contract-tdd-green.md
+    - path: rules/contract-tdd-lifecycle.md
+  conditional:
+    - condition_id: contract_tdd_characterization
+      condition: "leaf.atomic-tests == pinned"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -94,7 +114,7 @@ Read `atomic-tests:` from the leaf block.
   updated — an `important` finding, and the audit below is run regardless. For a subtask that
   went `pinned` → `green`, use `tdd: red digest` for the frozen test identities and the
   `tdd: characterize` note for the preserved behaviour, and a pinned test that was amended must carry
-  both its amendment record and the accepted behaviour change (`contract-tdd → ## Characterization
+  both its amendment record and the accepted behaviour change (`contract-tdd-characterization → ## Characterization
   mode`). An amended pinned test with no recorded behaviour change is a **`critical`**
   finding: it means a refactor changed behaviour and the test was edited to hide it.
 - `n-a` → verify the justification line in `notes:` names which of unit/integration/contract/

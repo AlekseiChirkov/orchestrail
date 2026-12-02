@@ -1145,18 +1145,18 @@ printed in its report line.
 | file | `workflows/PIPELINE.md` | `docs/PIPELINE.md` |
 | rule | `git-flow` | `contract-git-flow`, `contract-git-branches`, `contract-git-commits`, `contract-git-enforcement`, `contract-git-finalization`, `contract-git-publication`, `contract-git-repositories` |
 | rule | `language` | `contract-language` |
-| rule | `orchestration` | `contract-orchestration` |
+| rule | `orchestration` | `contract-orchestration`, `contract-orchestration-roles`, `contract-orchestration-state`, `protocol-orchestration-escalation` |
 | rule | `phase-atomic-execution` | `bootstrap-atomic-execution`, `procedure-blocker-reconciliation`, `protocol-atomic-execution-conduct` |
 | rule | `phase-atomic-validation` | `bootstrap-atomic-validation`, `protocol-atomic-validation-conduct` |
 | rule | `phase-discovery` | `bootstrap-discovery`, `protocol-discovery-conduct` |
 | rule | `phase-execution` | `bootstrap-execution` |
 | rule | `phase-finalize` | `bootstrap-finalization`, `protocol-finalization-conduct` |
 | rule | `phase-validation` | `bootstrap-validation` |
-| rule | `quick-flow` | `contract-quick-flow` |
+| rule | `quick-flow` | `contract-quick-flow`, `protocol-quick-flow-gate`, `contract-quick-execution`, `procedure-quick-flow` |
 | rule | `run-log` | `contract-run-log`, `contract-hook-evidence`, `contract-hook-ownership`, `contract-run-log-intervals`, `contract-run-log-routing`, `contract-run-log-values`, `contract-run-log-writes`, `procedure-run-log`, `procedure-run-log-lint` |
-| rule | `tdd` | `contract-tdd` |
+| rule | `tdd` | `contract-tdd`, `contract-tdd-tests`, `contract-tdd-characterization`, `contract-tdd-green`, `contract-tdd-lifecycle` |
 | rule | `workflow-globals` | `contract-phases`, `contract-phase-control`, `contract-execution-control`, `contract-workflow-context`, `contract-flow-tiers`, `contract-finalization-state`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` |
-| rule | `workflow-reference` | `contract-state-files`, `protocol-autonomous-decision`, `protocol-subtask-classifier`, `contract-task-description`, `contract-model-selection`, `contract-model-guidance`, `contract-model-reasoning`, `contract-task-plan`, `contract-state-progress`, `contract-spec-phases`, `contract-project-state`, `contract-project-files` |
+| rule | `workflow-reference` | `contract-state-files`, `protocol-autonomous-decision`, `protocol-subtask-classifier`, `contract-task-description`, `contract-model-selection`, `contract-model-guidance`, `contract-model-reasoning`, `contract-task-plan`, `contract-state-progress`, `contract-spec-phases`, `contract-project-state`, `contract-project-files`, `contract-subtask-decomposition`, `procedure-subtask-promotion` |
 | workflow | `pae-finalize` | `atomic-execution-finalize` |
 | workflow | `pae-implement` | `atomic-execution-implement` |
 | workflow | `pae-tests` | `atomic-execution-tests` |

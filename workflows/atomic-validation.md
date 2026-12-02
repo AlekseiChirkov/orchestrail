@@ -13,6 +13,19 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-atomic-validation.md
+  conditional:
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -46,7 +59,7 @@ Keep task-artifact paths absolute; run code reads, writes, and commands in `WORK
 
 Under `/spec-run`, write only this leaf's progress block and permitted code/tests.
 Return proposals sections, composite state, plan changes, new sibling descriptions, and
-compression as deltas under `contract-orchestration → ## Shared-file discipline`.
+compression as deltas under `contract-orchestration-state → ## Shared-file discipline`.
 
 ## Guard
 
@@ -96,6 +109,7 @@ A failed/stopped check ends this cycle immediately; do not run proposals or clos
 not overwrite the failure with completion. Surface findings before creating fix-tasks.
 A resumed `failed` record requires repaired implementation and a fresh `/atomic-validation-check`.
 
-After completion, report final verdict and updated status.
+After completion, reuse `/atomic-validation-close`'s complete report for the final verdict
+and updated status. Add only decisions made by this invocation; do not repeat its summary.
 
 This completion is a progress marker for the active caller, not a handoff.

@@ -14,6 +14,19 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-atomic-execution.md
+  conditional:
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -49,7 +62,7 @@ before project writes. Keep description/state/plan paths absolute.
 
 Use the Status Translation Table in contract-state-files before changing plan statuses.
 Under `/spec-run`, write only this leaf's progress block; return all plan, architecture,
-composite, and compression changes as deltas under `contract-orchestration → ## Shared-file discipline`.
+composite, and compression changes as deltas under `contract-orchestration-state → ## Shared-file discipline`.
 
 1. Preserve the successful leaf block: `atomic-execution: complete`, `blocker: none`.
    Preserve `atomic-tests:` as set by `/atomic-execution-tests` / `/atomic-execution-implement` (`green` or `n-a`).

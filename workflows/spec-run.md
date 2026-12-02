@@ -31,6 +31,12 @@ loads:
       sections: ["## Consuming reports"]
     - path: rules/contract-git-flow.md
     - path: rules/contract-orchestration.md
+    - path: rules/contract-tdd-tests.md
+    - path: rules/contract-tdd-green.md
+    - path: rules/contract-tdd-lifecycle.md
+    - path: rules/contract-orchestration-roles.md
+    - path: rules/contract-orchestration-state.md
+    - path: rules/protocol-orchestration-escalation.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -184,7 +190,7 @@ state, plan and relevant project context. Use the session-default role worker wi
 model override after checking current worker capabilities, permissions and restrictions;
 no leaf plan cell governs this spawn. Retain it by message for this session.
 
-`contract-orchestration → ## Escalation protocol` governs Discovery: resolve class A with cited
+`protocol-orchestration-escalation → ## Escalation protocol` governs Discovery: resolve class A with cited
 sources; collect class B in `## Open Questions (batch)`. No worker may infer missing intent.
 
 ### The batch gate — the only planned human stop
@@ -358,14 +364,14 @@ claiming selection, even when default model identity/support is unknown.
 Unavailable worker spawning stops execution; never replace the worker with inline implementation.
 Give the fresh sub-agent: the path to
 `T-XX/description.md`, the resolved `WORK_DIR`, the branch name,
-and the instruction to run `/atomic-execution-tests` → **report RED and wait** → `/atomic-execution-implement` →
+and the instruction to run `/atomic-execution-tests <path> --batch` → **report RED and wait** → `/atomic-execution-implement` →
 `/atomic-execution-finalize`. It loads `.ai/` context itself. Do **not** pass it the transcript of any
 previous subtask.
 
 The Implementer reports before implementation so the Orchestrator can create the
 required test-only commit. Workers never run git:
 
-a. The agent runs `/atomic-execution-tests`, then **stops and reports**: the RED digest and the test files
+a. The agent runs `/atomic-execution-tests <path> --batch`, then **stops and reports**: the RED digest and the test files
    it wrote. At this point `target_files:` holds test files only.
    When a provisional envelope was supplied and RED was actually established, append
    one unindented canonical `ORCHESTRAIL_REPORT_V1` line outside code fences to this
@@ -385,7 +391,7 @@ b. The orchestrator commits exactly those paths as `test: <what the tests assert
 c. The orchestrator sends the **same** agent one message to continue. It runs
    `/atomic-execution-implement` → `/atomic-execution-finalize` in the context it already holds, so the GREEN step still
    reads the RED set it is satisfying — the reason tests and implementation share one agent
-   (`contract-orchestration → ### Implementer`).
+   (`contract-orchestration-roles → ## Roles → ### Implementer`).
    The GREEN batch must never reuse the RED marker or envelope for its return; retain
    approximate logging for `atomic-execution-implement`, `atomic-execution-finalize` and the existing aggregate.
 d. On the GREEN report, the orchestrator commits the implementation paths added to
@@ -453,7 +459,7 @@ WORK_DIR and parent task directory. Failed or unavailable verification never pro
 acceptance. Request the complete delta or reload/re-run unavailable evidence; preserve
 existing TDD and review status gates without inferring completion from the report.
 Apply accepted plan, composite and knowledge deltas per
-`contract-orchestration → ## Shared-file discipline`; verify each progress block is intact.
+`contract-orchestration-state → ## Shared-file discipline`; verify each progress block is intact.
 Compress task state with `/compress-state --auto`. After all leaves are reviewed, run
 `/execution-finalize` once to record Execution completion and collect batched proposals before
 Task-level Validation. In this mode, retain batched proposals pending and report them

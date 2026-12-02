@@ -14,6 +14,7 @@ loads:
     - path: rules/contract-state-layout.md
     - path: rules/contract-state-receipts.md
     - path: rules/contract-workflow-context.md
+    - path: rules/protocol-quick-flow-gate.md
   conditional:
     - condition_id: standalone
       condition: "invocation.mode == standalone"
@@ -44,7 +45,7 @@ Task directory = provided argument (trailing slash optional).
 ## Classification
 
 For each approved issue, evaluate the four conditions in
-`contract-quick-flow → ## The escalation gate`: **3 or fewer files, counting test files**;
+`protocol-quick-flow-gate → ## The escalation gate`: **3 or fewer files, counting test files**;
 no new invariant; no shipped-pipeline behaviour change; no schema/migration change.
 Record each pass/fail with evidence; unknown scope must be resolved before grouping.
 

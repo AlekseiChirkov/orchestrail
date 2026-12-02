@@ -12,6 +12,31 @@ loads:
     - path: rules/contract-state-receipts.md
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-validation.md
+  conditional:
+    - condition_id: contract_quick_execution
+      condition: "task.flow == quick"
+      path: rules/contract-quick-execution.md
+      on_unknown: load
+    - condition_id: procedure_quick_flow
+      condition: "task.flow == quick"
+      path: rules/procedure-quick-flow.md
+      on_unknown: load
+    - condition_id: protocol_quick_flow_gate
+      condition: "task.flow == quick"
+      path: rules/protocol-quick-flow-gate.md
+      on_unknown: load
+    - condition_id: contract_tdd_tests
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-tests.md
+      on_unknown: load
+    - condition_id: contract_tdd_green
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-green.md
+      on_unknown: load
+    - condition_id: contract_tdd_lifecycle
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-lifecycle.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -43,7 +68,7 @@ the load order, umbrella precedence, conditional sources, and reporting.
 1. Read `state.md` — extract `## Solution Design`: `### Invariants`, `### Acceptance Criteria`, `### Off-limits`.
    **`flow: quick`:** there is no `## Solution Design`. Read the same three sub-sections from
    `## Contract (quick)` instead — the quick tier's contract is inline and mandatory
-   (`contract-quick-flow → ## The quick path — what changes`). Everything below is unchanged.
+   (`contract-quick-execution → ## The quick path — what changes`). Everything below is unchanged.
 2. Read all implementation files referenced in parent `state.md → ## Subtask Progress → T-XX → target_files:` for each T-XX subtask.
    Resolve each file relative to its subtask's `working_dir:`. `flow: quick` has no leaf
    blocks: use the cumulative file list recorded alongside `## TDD (quick)`. If absent,

@@ -16,6 +16,19 @@ loads:
       sections: ["## Completion report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-validation.md
     - path: rules/contract-state-files.md
+  conditional:
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -46,7 +59,7 @@ Load the `bootstrap-atomic-validation` rule (`## Context Bootstrap`) before proj
 
 ## Instructions
 
-Before updating plan.md in step 2, load `contract-state-files` for the Status Translation Table.
+Before updating plan.md in step 2, load `contract-state-progress → ## Status Translation Table`.
 
 1. Update parent `state.md → ## Subtask Progress` block for this T-XX:
    - Set `atomic-validation: complete`.
@@ -60,7 +73,7 @@ Before updating plan.md in step 2, load `contract-state-files` for the Status Tr
 
    **Orchestrated mode (`/spec-run`) — do not write the file.** Running as the Validator
    sub-agent, report the transition (`T-XX → reviewed`) as a delta and let the orchestrator
-   apply it; `plan.md` has exactly one writer (`contract-orchestration → ## Shared-file discipline`). In
+   apply it; `plan.md` has exactly one writer (`contract-orchestration-state → ## Shared-file discipline`). In
    every other mode, make the edit here. State which mode applies in the step 6 report.
 
 3. Do NOT write to `T-XX/state.md` — it does not exist in the new structure.

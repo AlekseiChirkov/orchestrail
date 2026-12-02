@@ -43,7 +43,7 @@ Task directory = provided argument (trailing slash optional).
 ## Context Bootstrap
 
 Load the `bootstrap-validation` rule (`## Context Bootstrap`) before writes, including standalone runs.
-Load `contract-state-files` for the memory entry format and project-state update rules.
+Load `contract-project-state` for the memory entry format and project-state update rules.
 Keep `validation: in-progress` until finalization succeeds; do not announce completion early.
 
 ## Instructions
@@ -83,6 +83,8 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    Stage the permitted completion marker for step 5; do not write it before reconciliation.
    Missing `spec_path:` is a legacy task; skip this metadata step. Merge existing frontmatter
    fields rather than assuming any `---` block already means complete.
+
+### ADR schema
 
 3. **Record Architectural Decisions (ADR).** This step owns the canonical trigger and schema
    also consumed by `/adr-new`; do not execute other finalization steps when loading the schema.
@@ -204,6 +206,8 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    ```
    Upsert one matching row, preserving column order and unrelated records:
    `| NNNN | <decision title> | Accepted | YYYY-MM-DD | [<adr-file-name>.md](<adr-file-name>.md) |`
+
+### Complete validation
 
 4. **Reconcile the spec.** Run `/spec-sync <task-directory>` (add `--auto-mode` under
    `/pipeline` or `/spec-run`). Supply the verified finalization context: all validation

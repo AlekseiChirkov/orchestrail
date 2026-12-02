@@ -15,7 +15,7 @@ escalation live in the **`contract-quick-flow`** rule. Summary:
   (3) no behaviour change to an already-shipped pipeline; (4) no DB schema change / no
   migration. Condition 1 is a count, not an estimate — the fourth file sends the task to
   `full`, and a quick task that discovers it mid-flight is promoted
-  (see `contract-quick-flow → ## Mid-flight escalation (quick → full)`).
+  (see `procedure-quick-flow → ## Mid-flight escalation (quick → full)`).
   Condition 3 is the one that would have caught the 2026-07-22
   out-of-pipeline macro fix.
 - The quick path SKIPS `/discovery-decompose`, `/discovery-design`, `/discovery-archive`, T-XX subtasks, and the

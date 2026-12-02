@@ -930,7 +930,7 @@ check "TDD: pae-implement forbids weakening the RED set" \
   "$(grep -qE 'RED test set may not be weakened|may not be weakened' workflows/atomic-execution-implement.md 2>/dev/null && grep -qE 'Do not delete, rename, comment out, or mark' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'atomic-execution-implement.md no longer states that the RED test set may not be weakened, or lost the concrete list of forbidden edits — the frozen-contract rule is then unenforceable')"
 
 check "TDD: tdd rule and pae-implement agree that weakening needs a recorded amendment" \
-  "$(grep -q 'tdd: test amended' rules/contract-tdd.md 2>/dev/null && grep -q 'tdd: test amended' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/contract-tdd.md or workflows/atomic-execution-implement.md — an amendment could then be made with no audit line for /atomic-validation-check to find')"
+  "$(grep -q 'tdd: test amended' rules/contract-tdd-green.md 2>/dev/null && grep -q 'tdd: test amended' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/contract-tdd-green.md or workflows/atomic-execution-implement.md — an amendment could then be made with no audit line for /atomic-validation-check to find')"
 
 # pae-finalize mentions atomic-tests in its Pre-check as well, so a bare mention passed even
 # with the preservation instruction deleted. Match the instruction: preserve, never downgrade.
@@ -941,12 +941,12 @@ check "TDD: pav-check audits the test set" \
   "$(grep -q 'atomic-tests' workflows/atomic-validation-check.md 2>/dev/null && echo pass || echo 'atomic-validation-check.md missing TDD check')"
 
 check "TDD: test-level gate defined in tdd rule" \
-  "$(grep -q 'smoke' rules/contract-tdd.md 2>/dev/null && grep -q 'contract' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md missing test-level gate levels (unit/integration/contract/smoke/none)')"
+  "$(grep -q 'smoke' rules/contract-tdd-tests.md 2>/dev/null && grep -q 'contract' rules/contract-tdd-tests.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-tests.md missing test-level gate levels (unit/integration/contract/smoke/none)')"
 
 # The word "justification" survives in the rejected-reasons prose, so requiring the record must
 # be matched as a mandate plus the literal notes: line /pae-tests writes and /pav-check audits.
 check "TDD: 'none' level requires justification" \
-  "$(grep -qE 'Justification record \(mandatory when .none.\)' rules/contract-tdd.md 2>/dev/null && grep -qE '^tdd: none —' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md no longer mandates the tdd: none — <...> justification record, so an n-a subtask can be closed with no reason for /atomic-validation-check to audit')"
+  "$(grep -qE 'Justification record \(mandatory when .none.\)' rules/contract-tdd-tests.md 2>/dev/null && grep -qE '^tdd: none —' rules/contract-tdd-tests.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-tests.md no longer mandates the tdd: none — <...> justification record, so an n-a subtask can be closed with no reason for /atomic-validation-check to audit')"
 
 check "TDD: the none-justification line has a writer and an auditor" \
   "$(grep -q 'tdd: none —' workflows/atomic-execution-tests.md 2>/dev/null && grep -qE 'n-a. → verify the justification|unjustified' workflows/atomic-validation-check.md 2>/dev/null && echo pass || echo 'the tdd: none justification line is written by no workflow or audited by none — /atomic-execution-tests must write it and /atomic-validation-check must check it')"
@@ -970,7 +970,7 @@ check "TDD: subtask-description template has ## Test Plan" \
   "$(grep -q '## Test Plan' templates/subtask-description.md 2>/dev/null && echo pass || echo 'templates/subtask-description.md missing ## Test Plan section')"
 
 check "TDD: quick-flow mandates inline TDD step" \
-  "$(grep -q '## TDD (quick)' rules/contract-quick-flow.md 2>/dev/null && echo pass || echo 'contract-quick-flow.md missing inline TDD step / ## TDD (quick) section')"
+  "$(grep -q '## TDD (quick)' rules/contract-quick-execution.md 2>/dev/null && echo pass || echo 'contract-quick-flow.md missing inline TDD step / ## TDD (quick) section')"
 
 check "TDD: phase-pipeline registers pae-tests child" \
   "$(grep -q 'atomic-execution-tests' workflows/pipeline.md 2>/dev/null && echo pass || echo 'pipeline.md missing atomic-execution-tests in child workflow list')"
@@ -1186,19 +1186,19 @@ check "ORCH: Co-Authored-By named as forbidden" \
 
 # Role separation (A-prime): implementer and validator are distinct agents
 check "ORCH: orchestration defines the four roles" \
-  "$(grep -q 'Implementer' rules/contract-orchestration.md 2>/dev/null && grep -q 'Validator' rules/contract-orchestration.md 2>/dev/null && grep -q 'Arbiter' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing role definitions')"
+  "$(grep -q 'Implementer' rules/contract-orchestration-roles.md 2>/dev/null && grep -q 'Validator' rules/contract-orchestration-roles.md 2>/dev/null && grep -q 'Arbiter' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing role definitions')"
 
 check "ORCH: validator is a separate agent from the implementer" \
-  "$(grep -q 'separate agent' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must require a separate Validator agent — A-prime collapsed into A')"
+  "$(grep -q 'separate agent' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must require a separate Validator agent — A-prime collapsed into A')"
 
 check "ORCH: spec-run spawns a separate validator" \
   "$(grep -qi 'Spawn a \*\*separate\*\* sub-agent' workflows/spec-run.md 2>/dev/null && echo pass || echo 'spec-run.md does not spawn a separate Validator agent')"
 
 check "ORCH: arbiter answers require a citation" \
-  "$(grep -qi 'without a citation is not an answer' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing the arbiter citation rule')"
+  "$(grep -qi 'without a citation is not an answer' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing the arbiter citation rule')"
 
 check "ORCH: sub-agents do not write shared files" \
-  "$(grep -qi 'Shared-file discipline' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing shared-file discipline section')"
+  "$(grep -qi 'Shared-file discipline' rules/contract-orchestration-state.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing shared-file discipline section')"
 
 # Sequential-only guarantee
 check "ORCH: execution is declared strictly sequential" \
@@ -1211,7 +1211,7 @@ check "ORCH: workflow-globals registers orchestrated mode" \
 SPECRUN_FLAT_GATE="$(tr '\n' ' ' < workflows/spec-run.md 2>/dev/null | tr -s ' ' || true)"
 
 check "ORCH: class A/B escalation protocol defined" \
-  "$(grep -q 'Class A' rules/contract-orchestration.md 2>/dev/null && grep -q 'Class B' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing class A/B escalation protocol')"
+  "$(grep -q 'Class A' rules/protocol-orchestration-escalation.md 2>/dev/null && grep -q 'Class B' rules/protocol-orchestration-escalation.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing class A/B escalation protocol')"
 
 check "ORCH: pd-analyze collects class-B into the batch" \
   "$(grep -q 'Open Questions (batch)' workflows/discovery-analyze.md 2>/dev/null && echo pass || echo 'discovery-analyze.md does not collect class-B ambiguities into ## Open Questions (batch)')"
@@ -1671,16 +1671,16 @@ check "TDD-GIT: the n-a case still yields a single implementation commit" \
   "$(printf '%s' "$SPECRUN_FLAT" | grep -q 'atomic-tests: n-a' && printf '%s' "$SPECRUN_FLAT" | grep -q 'single implementation commit' && echo pass || echo 'spec-run.md step 4.2 does not carry the atomic-tests: n-a exception — contract-git-flow allows a single commit only in that case')"
 
 # Ownership must still be one-sided: the Implementer writes code and tests, never git.
-ORCH_IMPL_ROW="$(grep -E '^\| \*\*Implementer\*\* \|' rules/contract-orchestration.md 2>/dev/null || true)"
+ORCH_IMPL_ROW="$(grep -E '^\| \*\*Implementer\*\* \|' rules/contract-orchestration-roles.md 2>/dev/null || true)"
 check "TDD-GIT: orchestration Roles table still keeps git out of the Implementer" \
   "$([ -n "$ORCH_IMPL_ROW" ] && ! printf '%s' "$ORCH_IMPL_ROW" | grep -qi 'git' && printf '%s' "$ORCH_IMPL_ROW" | grep -q 'code, tests' && echo pass || echo 'contract-orchestration ## Roles Implementer row is missing, or now claims the Implementer writes git — spec-run 4.2 gives every commit to the orchestrator')"
 
-ORCH_ORCH_ROW="$(grep -E '^\| \*\*Orchestrator\*\* \|' rules/contract-orchestration.md 2>/dev/null || true)"
+ORCH_ORCH_ROW="$(grep -E '^\| \*\*Orchestrator\*\* \|' rules/contract-orchestration-roles.md 2>/dev/null || true)"
 check "TDD-GIT: orchestration Roles table gives git operations to the orchestrator" \
   "$(printf '%s' "$ORCH_ORCH_ROW" | grep -q 'git operations' && echo pass || echo 'contract-orchestration ## Roles Orchestrator row no longer owns git operations, contradicting spec-run 4.2')"
 
 check "TDD-GIT: orchestration Implementer section names the RED pause" \
-  "$(tr '\n' ' ' < rules/contract-orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'contract-orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on — the two files disagree on the sequence')"
+  "$(tr '\n' ' ' < rules/contract-orchestration-roles.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'contract-orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on — the two files disagree on the sequence')"
 
 # ── Group 36: shared-file discipline covers every file a sub-agent is told to write ─
 # contract-orchestration listed plan.md among the files sub-agents must not write, while the mitigation
@@ -1688,7 +1688,7 @@ check "TDD-GIT: orchestration Implementer section names the RED pause" \
 # job of /pae-finalize step 2 (Implementer) and /pav-close step 2 (Validator). The check is a
 # mapping, not a mention: for every shared path a sub-agent workflow is instructed to update,
 # that path must appear in the delta-return clause.
-DELTA_CLAUSE="$(awk '/returns the proposed delta in its report/,/^## Escalation protocol/' rules/contract-orchestration.md 2>/dev/null || true)"
+DELTA_CLAUSE="$(awk '/returns the proposed delta in its report/,/^## Escalation protocol/' rules/contract-orchestration-state.md 2>/dev/null || true)"
 check "SHARED: orchestration still has a delta-return clause" \
   "$([ -n "$DELTA_CLAUSE" ] && echo pass || echo 'rules/contract-orchestration.md has no delta-return clause — every shared-file write instruction in a sub-agent workflow is then a flat contradiction')"
 
@@ -1709,7 +1709,7 @@ check "SHARED: pav-close step 2 names its orchestrated-mode behaviour" \
   "$(tr '\n' ' ' < workflows/atomic-validation-close.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) — do not write the file' && echo pass || echo 'atomic-validation-close.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')"
 
 check "SHARED: the progress-block carve-out is not extended to plan.md" \
-  "$(tr '\n' ' ' < rules/contract-orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'does \*\*not\*\* extend to .plan.md.' && echo pass || echo 'contract-orchestration ## Shared-file discipline no longer states that the own-progress-block carve-out excludes plan.md')"
+  "$(tr '\n' ' ' < rules/contract-orchestration-state.md 2>/dev/null | tr -s ' ' | grep -q 'does \*\*not\*\* extend to .plan.md.' && echo pass || echo 'contract-orchestration ## Shared-file discipline no longer states that the own-progress-block carve-out excludes plan.md')"
 
 # ── Group 37: phase-pipeline does not re-derive the task directory name ─
 # phase-pipeline Step 0.2a computed task_dir = .ai/tasks/todo/task- + basename(spec) and then
@@ -1857,10 +1857,10 @@ for f in rules/contract-quick-flow.md rules/contract-phases.md workflows/validat
 done
 
 check "GATE: quick-flow still calls the gate a checklist" \
-  "$(grep -q 'checklist, not a judgement call' rules/contract-quick-flow.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist — the exact bound in condition 1 loses the rule it serves')"
+  "$(grep -q 'checklist, not a judgement call' rules/protocol-quick-flow-gate.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist — the exact bound in condition 1 loses the rule it serves')"
 
 check "GATE: condition 1 points at the promotion path" \
-  "$(tr '\n' ' ' < rules/contract-quick-flow.md 2>/dev/null | tr -s ' ' | grep -qE 'a fourth file fails the condition.*Mid-flight escalation' && echo pass || echo 'quick-flow condition 1 does not cross-reference ## Mid-flight escalation, so the exact bound reads as a trap rather than as the gate working')"
+  "$(tr '\n' ' ' < rules/protocol-quick-flow-gate.md 2>/dev/null | tr -s ' ' | grep -qE 'a fourth file fails the condition.*Mid-flight escalation' && echo pass || echo 'quick-flow condition 1 does not cross-reference ## Mid-flight escalation, so the exact bound reads as a trap rather than as the gate working')"
 
 # ── Group 42: composite integration failures have an approval gate ────
 # Step 3 said "for each approved fix" while nothing in the workflow produced an approval — no
@@ -1955,7 +1955,7 @@ check "SHARED: orchestration names phase-composite-validation in the delta-retur
   "$(printf '%s' "$DELTA_CLAUSE" | grep -q 'composite-validation' && echo pass || echo 'rules/contract-orchestration.md ## Shared-file discipline does not list /composite-validation, although the Validator reaches it and it writes four shared artifacts — the table claims to cover every such case')"
 
 check "SHARED: the composite block is excluded from the own-progress-block carve-out" \
-  "$(tr '\n' ' ' < rules/contract-orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'contract-orchestration no longer states that a composite rollup row is not any single sub-agent own row — the carve-out would then appear to license the Validator writing it')"
+  "$(tr '\n' ' ' < rules/contract-orchestration-state.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'contract-orchestration no longer states that a composite rollup row is not any single sub-agent own row — the carve-out would then appear to license the Validator writing it')"
 
 # ── Group 46: the spec file has controlled completion and reconciliation writes ───────────
 # contract-state-files calls the spec immutable and says "Do NOT edit the spec file directly",
@@ -2088,7 +2088,7 @@ check "ADRNEW: pv-finalize promotes a provisional ADR instead of duplicating it"
 # A new atomic-tests value is only safe if every reader knows it. A writer without readers
 # leaves a status that later steps treat as unrecognised.
 check "CHAR: tdd defines characterization mode" \
-  "$(grep -q '## Characterization mode' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md has no characterization mode section, although atomic-execution-tests offers --characterize')"
+  "$(grep -q '## Characterization mode' rules/contract-tdd-characterization.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-characterization.md has no characterization mode section, although atomic-execution-tests offers --characterize')"
 
 check "CHAR: pae-tests accepts --characterize" \
   "$(grep -q -- '--characterize' workflows/atomic-execution-tests.md 2>/dev/null && echo pass || echo 'atomic-execution-tests.md does not accept --characterize')"
@@ -2117,7 +2117,7 @@ check "CHAR: pav-check handles a subtask arriving still pinned" \
   "$(tr '\n' ' ' < workflows/atomic-validation-check.md 2>/dev/null | tr -s ' ' | grep -qE '.pinned. reaching validation' && echo pass || echo 'atomic-validation-check has no branch for a subtask still marked pinned at validation — an unfinished characterized change would pass unnoticed')"
 
 check "CHAR: a pinned test that turns red blames the change, not the test" \
-  "$(grep -qi 'defect in the change' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md no longer states that a failing pinned test is a defect in the change — editing the test would become the path of least resistance')"
+  "$(grep -qi 'defect in the change' rules/contract-tdd-characterization.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-characterization.md no longer states that a failing pinned test is a defect in the change — editing the test would become the path of least resistance')"
 
 # ── Group 46: context pack is a cache with a freshness precondition ───
 check "CTXPACK: context-pack workflow exists" \

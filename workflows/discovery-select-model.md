@@ -11,6 +11,8 @@ loads:
     - path: rules/contract-state-receipts.md
     - path: rules/contract-workflow-context.md
     - path: rules/contract-state-files.md
+    - path: rules/bootstrap-discovery.md
+    - path: rules/protocol-autonomous-decision.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 

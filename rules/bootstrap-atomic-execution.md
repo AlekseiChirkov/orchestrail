@@ -11,10 +11,10 @@ loads:
 
 ## Context Bootstrap
 
-This phase runs inside a parent context or standalone. Reuse sources already loaded
-in this session for the same resolved project only while their content remains available
+Run within a parent context or standalone. Reuse sources loaded
+in this session for the resolved project only while their content remains available
 and current. Reload changed sources and missing phase-specific context. Standalone and
-fresh sub-agent invocations perform the full bootstrap; another agent's receipt alone
+fresh sub-agents perform the full bootstrap; another agent's receipt
 does not provide context.
 
 **Step 0 — Resolve paths first:**
@@ -29,7 +29,7 @@ Read `T-XX/description.md → ## Context → working_dir:` before loading any co
 
 Report before continuing: "WORK_DIR=<path>, AI_DIR=<path>"
 
-**Then load in order** (skip missing files, report what was loaded):
+**Load in order** (skip missing files, report what was loaded):
 
 | # | File | What to extract |
 |---|------|-----------------|

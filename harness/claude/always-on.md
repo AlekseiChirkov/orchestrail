@@ -138,6 +138,5 @@ Load `rule-contract-language` at session start.
 Load `rule-contract-loads` at session start.
 Load `rule-contract-orchestration` at session start.
 Load `rule-contract-phase-control` at session start.
-Load `rule-contract-quick-flow` at session start.
 Load `rule-contract-run-log` at session start.
 Load `rule-contract-tdd` at session start.

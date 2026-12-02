@@ -14,6 +14,26 @@ loads:
     - path: principles/testing-standards.md
     - path: rules/bootstrap-validation.md
     - path: rules/contract-tdd.md
+    - path: rules/contract-tdd-tests.md
+    - path: rules/contract-tdd-green.md
+    - path: rules/contract-tdd-lifecycle.md
+  conditional:
+    - condition_id: contract_tdd_characterization
+      condition: "leaf.atomic-tests == pinned"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_quick_execution
+      condition: "task.flow == quick"
+      path: rules/contract-quick-execution.md
+      on_unknown: load
+    - condition_id: procedure_quick_flow
+      condition: "task.flow == quick"
+      path: rules/procedure-quick-flow.md
+      on_unknown: load
+    - condition_id: protocol_quick_flow_gate
+      condition: "task.flow == quick"
+      path: rules/protocol-quick-flow-gate.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 

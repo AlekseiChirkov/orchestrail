@@ -15,6 +15,7 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
     - path: rules/contract-phases.md
+    - path: rules/protocol-autonomous-decision.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -131,7 +132,8 @@ Do not separately replay its children:
 - `/discovery-design` (full only)
 - `/discovery-finalize`
 
-After `discovery: complete`, report the chosen approach and advance to Execution.
+After `discovery: complete`, reuse `/discovery-finalize`'s complete report as the Discovery
+progress marker and advance to Execution; add only the transition decision.
 
 ## Phase 2 — Execution
 

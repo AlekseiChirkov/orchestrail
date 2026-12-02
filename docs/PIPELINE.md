@@ -155,7 +155,7 @@ has loaded context. Their Guards detect completed work before overwrite.
 | Atomic execution | `/atomic-execution-tests`, `/atomic-execution-implement`, `/atomic-execution-finalize` |
 | Atomic validation | `/atomic-validation-check`, `/atomic-validation-propose`, `/atomic-validation-close` |
 | Composite integration | `/composite-validation` |
-| Validation | `/validation-contract`, `/validation-review`, `/validation-issues`, `/validation-create-fixes`, `/validation-classify-fixes` (called by fix creation in orchestrated mode), `/validation-execute-fixes`, `/validation-finalize` |
+| Validation | `/validation-contract`, `/validation-review`, `/validation-issues`, `/validation-create-fixes`, `/validation-classify-fixes` (always called by fix creation), `/validation-execute-fixes`, `/validation-finalize` |
 | Automatic phases | `/pipeline` |
 | Context-bounded delivery | `/spec-run`, `/restack` |
 | Entry points | `/spec-draft`, `/bugfix`, `/onboard-legacy-project` |

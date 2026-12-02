@@ -16,6 +16,31 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
     - path: rules/bootstrap-execution.md
+  conditional:
+    - condition_id: contract_quick_execution
+      condition: "task.flow == quick"
+      path: rules/contract-quick-execution.md
+      on_unknown: load
+    - condition_id: procedure_quick_flow
+      condition: "task.flow == quick"
+      path: rules/procedure-quick-flow.md
+      on_unknown: load
+    - condition_id: protocol_quick_flow_gate
+      condition: "task.flow == quick"
+      path: rules/protocol-quick-flow-gate.md
+      on_unknown: load
+    - condition_id: contract_tdd_tests
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-tests.md
+      on_unknown: load
+    - condition_id: contract_tdd_green
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-green.md
+      on_unknown: load
+    - condition_id: contract_tdd_lifecycle
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-lifecycle.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -104,7 +129,7 @@ Open the run only after resolving the flow and prerequisites. Set `execution: in
 1. Call `/execution-execute <task-directory>`.
 2. Call `/execution-finalize <task-directory>` only after the execution loop returns successfully.
 
-**Quick tier:** Run the inline TDD step first; follow `contract-quick-flow → ## The quick path — what changes` and the `contract-tdd` rule.
+**Quick tier:** Run the inline TDD step first; follow `contract-quick-execution → ## The quick path — what changes` and the `contract-tdd` rule.
 Against the inline Acceptance Criteria, classify the test level, observe RED before
 implementation (or record the justified `none` gate), and persist `## TDD (quick)`.
 Implement within the inline contract, keep the test set frozen, run affected regression
@@ -113,11 +138,12 @@ For justified `none` without a suite, record actual manual/AC verification as co
 never infer the exemption from missing tooling.
 Resume existing evidence rather than rewriting tests after code exists. Then call `/execution-finalize`.
 If any quick gate fails, stop implementation and promote per
-`contract-quick-flow → ## Mid-flight escalation (quick → full)` before continuing.
+`procedure-quick-flow → ## Mid-flight escalation (quick → full)` before continuing.
 
 Close the owned run on completion or a stop, with the actual outcome. An inherited run
-remains owned by its caller. Report completed/skipped work, verification, and artifact paths.
-Display: "Execution complete. Run `/validation <task-directory>` to start validation."
+remains owned by its caller. Reuse `/execution-finalize`'s report for completed/skipped work,
+verification, artifact paths and the next-phase command. Add only this invocation's
+run-closing facts; do not print the same summary again.
 
 **STOP. Do not run `/validation` automatically.** A caller with an explicit
 cross-phase override owns its next phase. Child completion messages are progress markers,

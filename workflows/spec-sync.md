@@ -111,7 +111,7 @@ spec: <spec_path>
 
 Append one progress entry for a new reconciliation; a no-op rerun adds none. If new
 architecturally significant delivered scope meets the ADR trigger in
-`/validation-finalize → ## Instructions`, step 3, report the owed ADR and print
+`/validation-finalize → ## Instructions → ### ADR schema`, step 3, report the owed ADR and print
 `/adr-new <task-directory>`; do not invoke it here.
 
 Report path, delta counts, edits, unresolved observations and validation limitations.

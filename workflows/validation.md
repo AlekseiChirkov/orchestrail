@@ -17,6 +17,31 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
     - path: rules/bootstrap-validation.md
+  conditional:
+    - condition_id: contract_quick_execution
+      condition: "task.flow == quick"
+      path: rules/contract-quick-execution.md
+      on_unknown: load
+    - condition_id: procedure_quick_flow
+      condition: "task.flow == quick"
+      path: rules/procedure-quick-flow.md
+      on_unknown: load
+    - condition_id: protocol_quick_flow_gate
+      condition: "task.flow == quick"
+      path: rules/protocol-quick-flow-gate.md
+      on_unknown: load
+    - condition_id: contract_tdd_tests
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-tests.md
+      on_unknown: load
+    - condition_id: contract_tdd_green
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-green.md
+      on_unknown: load
+    - condition_id: contract_tdd_lifecycle
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-lifecycle.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -122,5 +147,6 @@ Any child stop/failure propagates; do not advance using an incomplete result. On
 fix cycle, recheck the affected contract and review findings before finalization without
 recreating already-recorded fix directories. Persist unresolved/deferred results.
 
-Close only the run this invocation owns. Report verification, fixes, deferrals, and final
-status. Child completion is a progress marker, not an extra user handoff.
+Close only the run this invocation owns. Reuse `/validation-finalize`'s complete report for
+verification, fixes, deferrals and final status; add only this invocation's run-closing facts.
+Child completion is a progress marker, not an extra user handoff.
