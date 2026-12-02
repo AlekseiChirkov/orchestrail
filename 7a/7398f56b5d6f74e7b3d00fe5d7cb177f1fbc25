@@ -1,0 +1,19 @@
+scripts/check-lint-instructions.py
+  s_371a5dc721fe4a::t_8e2a7e6d3c8ec6 2064-2065
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a7398f56b5d6f74e7b3d00fe5d7cb177f1fbc25",
+  "prompts": {},
+  "sessions": {
+    "s_371a5dc721fe4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a237fc-ce08-7d20-b0b2-ed3092ea97b8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
