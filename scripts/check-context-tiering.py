@@ -2742,5 +2742,153 @@ class DeliveredReportContractTests(unittest.TestCase):
         self.assertIn("not applicable — pre-TDD task", prose)
 
 
+class DeliveredGitLoggingStateContractTests(unittest.TestCase):
+    """Bound split policy sources while preserving their existing reader contracts."""
+
+    def unique_rule_section(self, heading: str, canonical: str | None = None) -> tuple[Path, str]:
+        engine = runpy.run_path(str(ENGINE))
+        candidates = [SOURCE / canonical] if canonical else sorted((SOURCE / "rules").glob("*.md"))
+        matches = []
+        for path in candidates:
+            text = path.read_text(encoding="utf-8")
+            for section in engine["resolve_sections"](text, heading):
+                body = "\n".join(text.splitlines()[section.start - 1:section.end])
+                matches.append((path, body))
+        self.assertEqual(len(matches), 1, f"Expected one normative section: {heading}")
+        return matches[0]
+
+    def assert_rule_budgets(self, *paths: Path) -> None:
+        oversized = {str(path.relative_to(SOURCE)): len(path.read_text(encoding="utf-8").split())
+                     for path in set(paths) if len(path.read_text(encoding="utf-8").split()) > 700}
+        self.assertEqual(oversized, {}, "Every canonical and split top-level rule must fit 700 words.")
+
+    def test_compact_git_contract_keeps_grouped_safety_and_owner_approval_readers(self) -> None:
+        canonical = SOURCE / "rules/contract-git-flow.md"
+        self.assertIn("load: always", canonical.read_text(encoding="utf-8").splitlines())
+        owner, section = self.unique_rule_section("## Safety rails")
+        lines = section.splitlines()
+        self.assertEqual(lines.count("| Operation | Policy | Enforcement |"), 1)
+        self.assertEqual(lines.count(
+            "Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `text only`."), 1)
+        rows = [line.split("|")[1:-1] for line in lines if line.startswith("| ")
+                and line != "| Operation | Policy | Enforcement |"]
+        self.assertEqual(len(rows), 23, "Preserve every existing operation/policy/enforcement row.")
+        allowed = {"`hook: deny`", "`hook: ask`", "`hook: allow with restack journal`", "`text only`"}
+        for row in rows:
+            self.assertEqual(len(row), 3, row)
+            self.assertTrue(all(cell.strip() for cell in row), row)
+            self.assertIn(row[2].strip(), allowed)
+        expected = {
+            "`git push` to a subtask branch": "`text only`",
+            "any protected branch": "`hook: ask`",
+            "`git push --force`": "`hook: ask`",
+            "git push --force-with-lease=refs/heads/<b>:<sha> origin <b>": "`hook: allow with restack journal`",
+            "Branch deletion": "`hook: ask`",
+            "`gh pr merge`": "`hook: ask`",
+            "`git add -A`": "`hook: deny`",
+            "`git rebase` outside": "`hook: ask`",
+            "git rebase --onto <new-sha> <old-sha> <branch>": "`hook: allow with restack journal`",
+            "`git reset --hard`": "`hook: ask`",
+        }
+        for operation, enforcement in expected.items():
+            matches = [row for row in rows if operation in row[0]]
+            self.assertEqual(len(matches), 1, operation)
+            self.assertEqual(matches[0][2].strip(), enforcement, operation)
+        self.assertIn("owner approval required; a verified temporary child-branch exception is planned",
+                      " ".join(cell for row in rows if "Branch deletion" in row[0]
+                               for cell in row).lower())
+        flat = " ".join(section.split())
+        for phrase in (
+            "### Owner approval protocol", "A `hook: ask` row grants no right",
+            "explain in chat: the exact command, which rail it crosses, why it is needed, what can be lost, and how to undo it",
+            "Approval covers that one execution only", "A rejection is final for that operation",
+            "do not retry or rephrase the command", "`owner-approval-unavailable`",
+            "give the owner the explanation and the exact command", "`! <command>`",
+            "or gives other instructions", "Never wrap or rephrase a denied command to evade the check.",
+        ):
+            self.assertIn(phrase, flat)
+        self.assert_rule_budgets(canonical, owner)
+
+    def test_compact_run_log_contract_keeps_exact_runtime_and_legacy_vocabulary(self) -> None:
+        canonical = SOURCE / "rules/contract-run-log.md"
+        self.assertIn("load: always", canonical.read_text(encoding="utf-8").splitlines())
+        owner, section = self.unique_rule_section("## Field vocabulary", "rules/contract-run-log.md")
+        expected = {
+            "count.fields": ["stops", "escalations", "decisions", "questions", "fix_tasks", "amendments", "files"],
+            "count.maximum": "9007199254740991",
+            "hook.required": ["session_id", "agent_id", "checkpoint_id", "span_start_ms", "span_end_ms", "timing_source", "boundary"],
+            "hook.identity_pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "hook.timing_source": ["hook"], "hook.boundary": ["session", "subagent"],
+            "hook.span_kind": ["work", "waiting"],
+            "run-end.outcome": ["completed", "stopped", "failed", "abandoned"],
+            "step.gate": ["pass", "fail", "n-a", "needs-work", "ready"],
+            "step.outcome": ["ok", "blocked", "failed", "skipped", "deferred"],
+            "step.promoted": ["yes", "no"], "step.synthetic": ["batch-gate", "subtask", "dry-run"],
+            "step.tests": ["red", "green", "n-a", "failed", "not-run", "pinned"],
+            "alias.gate.NEEDS_WORK_EXACT": "needs-work",
+            "alias.gate.NEEDS_WORK_PREFIX": "^NEEDS WORK([[:space:]:-].*)$",
+            "alias.gate.PASS": "pass", "alias.gate.escalated": "fail",
+            "alias.outcome.completed": "ok", "alias.outcome.implemented": "ok",
+            "alias.outcome.needs-work": "failed", "alias.outcome.restarted": "failed",
+        }
+        actual = []
+        for line in section.splitlines():
+            if not line.startswith("| `"):
+                continue
+            cells = line.split("|")
+            key = cells[1].strip().strip("`")
+            if key.startswith(("count.", "hook.", "run-end.", "step.", "alias.")):
+                actual.append((key, json.loads(cells[2].strip())))
+        self.assertEqual(len(actual), len(expected), "Duplicate or missing canonical vocabulary row.")
+        self.assertEqual(dict(actual), expected)
+        self.assert_rule_budgets(canonical, owner)
+
+    def test_compact_state_contract_keeps_protected_fields_and_model_guidance(self) -> None:
+        canonical = SOURCE / "rules/contract-state-files.md"
+        protected_owner, section = self.unique_rule_section("## Protected Sections Contract")
+        for marker in (
+            "`## Phases`", "`## Task Analysis`", "`## Solution Design`", "`## Model Selection`",
+            "`## Repositories`", "`cross_repo_dependencies:`", "`## Subtask Progress`", "`repo:`",
+            "`branch:`", "`pr:`", "`state_receipts:`", "`scripts/state-tool.py`",
+            "`## Contract Check`", "`## Code Review`", "`## Fix-Tasks`", "`## Deferred`",
+            "`## Spec Phases`", "`### Description Amendments`", "`## Contract (quick)`",
+            "`## TDD (quick)`", "`## Flow Escalation`", "`## Improvement Proposals (T-XX)`",
+            "`## Integration Issues (T-XX)`", "`## Open Questions (batch)`", "`spec_path:`",
+            "`flow:`", "`active_phase:`", "`spec_phase_count:`",
+        ):
+            self.assertIn(marker, section)
+        self.assertIn("never be removed, renamed, or summarized", " ".join(section.split()))
+        guidance = []
+        for path in sorted((SOURCE / "rules").glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            for remainder in text.split("```bash model-catalog-guidance\n")[1:]:
+                guidance.append((path, remainder.split("\n```", 1)[0]))
+        self.assertEqual(len(guidance), 1, "Keep one normative model guidance preflight.")
+        self.assertEqual(hashlib.sha256(guidance[0][1].encode("utf-8")).hexdigest(),
+                         "47646b51088b559f883df8a9293d43991478be2c69bcc0fa908b3f0ebdfae339")
+        self.assert_rule_budgets(canonical, protected_owner, guidance[0][0])
+
+    def test_compact_phase_contract_keeps_canonical_status_templates_and_receipts(self) -> None:
+        canonical = SOURCE / "rules/contract-phases.md"
+        owner, section = self.unique_rule_section("## Canonical Status Formats", "rules/contract-phases.md")
+        expected = [
+            "Status values for atomic-execution / atomic-validation: `not-started` | `in-progress` | `complete` | `blocked` | `skipped` | `failed`.",
+            "Status values for `atomic-tests`: `not-started` | `red` | `pinned` | `green` | `n-a` | `failed`.",
+            "Status values for `rollup`: `not-started` | `in-progress` | `done` | `blocked`.",
+            "Status values for `integration-validation`: `not-started` | `in-progress` | `complete` | `failed`.",
+        ]
+        self.assertEqual([line for line in section.splitlines() if line.startswith("Status values for ")], expected)
+        for line in (
+            "T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-validation: <status>",
+            "[composite] T-XX | <name> | rollup: <status> | integration-validation: <status>",
+            "  repo: <participating repository directory name — multi-repository orchestrated mode only>",
+            "Tool-managed field state_receipts: <operation_id>#<16-hex digest>, … — at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.",
+        ):
+            self.assertEqual(section.splitlines().count(line), 1, line)
+        self.assertIn("pre-TDD task, TDD step skipped", section)
+        self.assertIn("a block without a `state_receipts:` line is valid", section)
+        self.assert_rule_budgets(canonical, owner)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
