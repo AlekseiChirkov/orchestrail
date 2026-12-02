@@ -3338,7 +3338,7 @@ class ReferenceDeploymentTests(ReferenceDeploymentFixture):
             with self.subTest(arguments=arguments):
                 result = self.deploy(*arguments)
                 self.assertEqual(result.returncode, 1, "A foreign reference must fail closed even with --force.")
-                self.assertIn("ERROR ownership-conflict:", result.stderr)
+                self.assertIn(f"ERROR ownership-conflict {path}: ", result.stderr)
                 self.assertIn(str(path), result.stderr)
                 self.assertEqual(path.read_bytes(), custom)
                 self.assertEqual(self.snapshot(), before)
@@ -3348,7 +3348,14 @@ class ReferenceDeploymentTests(ReferenceDeploymentFixture):
         result = self.deploy()
         self.assertEqual(result.returncode, 1, "Reference and workflow installed names must share collision checks.")
         self.assertIn("ERROR name-collision:", result.stderr)
-        self.assertEqual(self.snapshot(), {})
+        snapshot = self.snapshot()
+        lock = self.config / "orchestrail/deploy.lock"
+        directories = {self.config, lock.parent}
+        self.assertEqual(set(snapshot), {*directories, lock})
+        self.assertTrue(stat.S_ISREG(snapshot[lock][0]))
+        self.assertEqual(snapshot[lock][2], b"")
+        for directory in directories:
+            self.assertTrue(stat.S_ISDIR(snapshot[directory][0]))
 
 
 class ContextDeploymentGateTests(ReferenceDeploymentFixture):
