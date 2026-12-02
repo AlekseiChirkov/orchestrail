@@ -1882,5 +1882,85 @@ class RolePacketTests(ContextFixture):
         self.assert_unchanged(before)
 
 
+class RoleBoundaryRegressionTests(ContextFixture):
+    def test_missing_composite_description_reports_canonical_disappearance(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args("T-02b"))
+        self.fixture.descriptions["T-02"].unlink()
+        before = snapshot(self.fixture.root)
+        result = self.invoke("verify", "--packet", packet["path"], "--parts", "contract", code=1)
+        self.assertEqual(result["verdict"], "stale")
+        self.assert_reasons(result, ("contract-unresolvable", None),
+                            ("source-disappeared", "task:T-02-group/description.md"))
+        self.assert_unchanged(before)
+
+    def test_directory_description_is_missing_for_packet_and_verification(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        description = self.fixture.descriptions["T-01"]
+        description.unlink()
+        description.mkdir()
+        before = snapshot(self.fixture.root)
+        observations = []
+        records = []
+        commands = (self.fixture.packet_args(),
+                    ["verify", "--packet", packet["path"], "--parts", "contract"])
+        for args in commands:
+            run = subprocess.run(["/bin/bash", str(self.launcher()), *args], cwd=self.fixture.work,
+                                 env=self.fixture.env, capture_output=True, timeout=20)
+            record = self.assert_result(run.stdout, run.stderr, args[0], run.returncode)
+            records.append(record)
+            observations.append((args[0], run.returncode, record["error"], record["verdict"]))
+        self.assertEqual(observations, [("packet", 2, "description-missing", None),
+                                        ("verify", 1, None, "stale")])
+        self.assertIn({"reason": "contract-unresolvable", "label": None}, records[1]["reasons"])
+        self.assert_unchanged(before)
+
+    def test_renamed_packet_retains_role_kind_in_invalid_result(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        original = Path(packet["path"])
+        renamed = original.with_name("renamed-role-packet.md")
+        original.rename(renamed)
+        before = snapshot(self.fixture.root)
+        result = self.invoke("verify", "--packet", str(renamed), code=1)
+        self.assertEqual(result["verdict"], "invalid")
+        self.assert_reasons(result, ("name-digest-mismatch", None))
+        self.assertEqual(result["kind"], "role-packet")
+        self.assertEqual(result["bytes"], renamed.stat().st_size)
+        self.assert_unchanged(before)
+
+    def test_recorded_spec_containment_is_scoped_and_accepts_real_path_aliases(self) -> None:
+        packet = self.invoke(*self.fixture.packet_args())
+        body, original, _ = split_pack(Path(packet["path"]).read_bytes())
+        aliases = self.fixture.root / "spec-alias"
+        aliases.symlink_to(self.fixture.ai / "specs", target_is_directory=True)
+        outside = self.fixture.root / "outside-spec/01-demo.md"
+        outside.parent.mkdir()
+        os.mkfifo(outside)
+
+        def recorded_spec(path: Path) -> Path:
+            manifest = json.loads(canonical(original))
+            source = next(item for item in manifest["sources"] if item["label"] == "spec:01-demo.md")
+            source["path"] = str(path)
+            raw = canonical(manifest)
+            target = Path(packet["path"]).with_name(sha256(raw) + ".md")
+            return write(target, body + b"<!-- manifest\n" + raw + b"\n-->\n")
+
+        alias_packet = recorded_spec(aliases / "01-demo.md")
+        aliased = self.invoke("verify", "--packet", str(alias_packet), "--parts", "contract")
+        self.assertEqual(aliased["verdict"], "fresh")
+        self.assert_reasons(aliased)
+        outside_packet = recorded_spec(outside)
+        before = snapshot(self.fixture.root)
+        for parts in ("stable", "view"):
+            with self.subTest(parts=parts):
+                result = self.invoke("verify", "--packet", str(outside_packet), "--parts", parts)
+                self.assertEqual(result["verdict"], "fresh")
+                self.assert_reasons(result)
+                self.assertIsNone(result["source_bytes"])
+        invalid = self.invoke("verify", "--packet", str(outside_packet), "--parts", "contract", code=1)
+        self.assertEqual(invalid["verdict"], "invalid")
+        self.assert_reasons(invalid, ("source-outside-roots", "spec:01-demo.md"))
+        self.assert_unchanged(before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
