@@ -317,6 +317,19 @@ the pending dependency order after each delta: approved integration siblings are
 work, not entries to leave behind in the originally printed stack. Update remaining stack
 positions and PR totals; preserve already created branch points.
 
+Resolve `CONTEXT_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/context-pack.sh}"`.
+An empty value or an unreadable file means unavailable. The helper is optional: unavailable,
+disabled or failed packet creation never blocks the existing worker bootstrap.
+Use only result records returned by the helper; do not read packet content. Pass only the
+context packet path, never its body. Retain each role's result `path` and `digest` together
+with the command and exit status that produced them, so a continuation's predecessor is
+the digest of the packet actually passed to that Implementer. These results establish
+dispatch provenance, not a worker's read receipt. The worker verifies and records its own
+reads. Append each `context-packet:` entry to the leaf's notes before dispatch, following
+`contract-context → ## Receipts and expansion`; preserve existing entries. Use the returned
+`error` as `<code>`, `disabled` for exit 4, or `unavailable` when no readable launcher or
+usable result exists.
+
 **4.1 Branch.** Derive the branch name from the subtask's `## Goal` as `<type>/<feature-slug>`
 in domain language — never from its identifier (`contract-git-branches → ## Branch model — the stack`). For a new leaf, create it from
 the previous reviewed leaf's tip (default branch for the first) and check it out.
@@ -362,10 +375,26 @@ without eligible resolution or authorized suitable fallback stops the spawn. Mis
 empty intent may use Step 2's ordinary default-worker path without an override and without
 claiming selection, even when default model identity/support is unknown.
 Unavailable worker spawning stops execution; never replace the worker with inline implementation.
+
+Before giving the worker its inputs, use the resolved `WORK_DIR` for this leaf. In
+multi-repository mode use the leaf's repository as `--work`, without `--ai-dir`; never
+substitute the root knowledge base. A repository without its own `.ai/` returns exit 2
+`knowledge-base-missing`: spawn without a packet and let the existing bootstrap load the
+umbrella and its runbook.
+When the launcher is available, run:
+
+`bash "$CONTEXT_HELPER" packet --work "$WORK_DIR" --task <task-directory> --leaf <T-XX> --description <path> --role implementer --base-commit <base_commit>`
+
+On exit 0 retain the result path and digest, add the context packet path to the inputs,
+and append `context-packet: implementer sha256:<hex>` using that digest. On non-zero exit
+spawn without a packet and append `context-packet: implementer none — <code>`; an unavailable
+launcher takes the same fallback without invoking it. Record the entry before spawning.
+
 Give the fresh sub-agent: the path to
 `T-XX/description.md`, the resolved `WORK_DIR`, the branch name,
+the context packet path when available,
 and the instruction to run `/atomic-execution-tests <path> --batch` → **report RED and wait** → `/atomic-execution-implement` →
-`/atomic-execution-finalize`. It loads `.ai/` context itself. Do **not** pass it the transcript of any
+`/atomic-execution-finalize`. It loads `.ai/` context itself from the packet when one is supplied. Do **not** pass it the transcript of any
 previous subtask.
 
 The Implementer reports before implementation so the Orchestrator can create the
@@ -388,7 +417,36 @@ a. The agent runs `/atomic-execution-tests <path> --batch`, then **stops and rep
 b. The orchestrator commits exactly those paths as `test: <what the tests assert>`. Stage
    explicit paths — never `git add -A`. Verify staged paths follow the repository-owned
    tracking policy in `contract-git-commits → ## Commits`. Append the sha to `commits:`.
-c. The orchestrator sends the **same** agent one message to continue. It runs
+c. After the RED commit, prepare context before sending the continuation. If the initial
+   spawn was without a packet, do not verify or attempt a successor: use the fallback below
+   with `no-packet`. If a packet was passed but the launcher is now unavailable, use that
+   fallback with `unavailable`. Otherwise run:
+
+   `bash "$CONTEXT_HELPER" verify --packet <path> --parts stable,contract`
+
+   Here `<path>` is the Implementer's retained packet path. On exit 0 (`fresh`), retain
+   the same packet path; no successor or successor entry is needed. On exit 1 with a
+   non-fresh verdict, build a successor using the same leaf inputs and the retained digest
+   of the packet actually passed as `--predecessor`:
+
+   `bash "$CONTEXT_HELPER" packet --work "$WORK_DIR" --task <task-directory> --leaf <T-XX> --description <path> --role implementer --base-commit <base_commit> --predecessor sha256:<hex>`
+
+   On successor exit 0, retain its result path and digest and append
+   `context-packet: implementer successor sha256:<hex> — <reasons>` before the message.
+   The reasons are deduplicated reason names from `verify`, joined with `,` in the order
+   reported; when there are no reasons, use the verdict name alone (for example `missing`).
+   Include the successor path and those verify reasons in the continuation message.
+   Never infer a predecessor from the current HEAD or read the packet body to obtain it.
+
+   If `verify` exits 2, 3 or 4, do not attempt a successor. If the successor exits non-zero,
+   or the launcher is unavailable, use the same fallback: append
+   `context-packet: implementer successor none — <code>` (`disabled` for exit 4;
+   otherwise the returned error, `unavailable`, or the initial `no-packet` case above).
+   Send the continuation message without a packet, explicitly instructing the worker to
+   reread the leaf description and the task `state.md` Solution Design directly.
+   Clear the packet path from the message; do not silently reuse a failed packet.
+
+   After recording the applicable context result, the orchestrator sends the **same** agent one message to continue. It runs
    `/atomic-execution-implement` → `/atomic-execution-finalize` in the context it already holds, so the GREEN step still
    reads the RED set it is satisfying — the reason tests and implementation share one agent
    (`contract-orchestration-roles → ## Roles → ### Implementer`).
@@ -413,7 +471,26 @@ repository and is never staged.
 A characterization (`pinned`) checkpoint uses the same test-first commit handoff without
 claiming RED or emitting a named RED marker; follow `contract-tdd` for its evidence.
 
-**4.3 Validator.** Spawn a **separate** sub-agent as a session-default role worker
+**4.3 Validator.** Before building its packet, consume the GREEN checkpoint with Step 4.6
+and `contract-reports → ## Consuming reports`: inspect every complete delta, verify its
+evidence using the Implementer's `WORK_DIR` and parent task directory, then apply accepted
+plan, composite and knowledge deltas under the existing shared-file discipline and verify
+the progress block is intact. On failed or unavailable evidence, reload or re-run it, or
+request the complete delta; stop this dispatch until acceptance is established. Preserve
+all TDD and review gates. The packet must observe those applied deltas, never just a
+worker's completion claim. Do not apply this accepted checkpoint again in Step 4.6.
+
+Use the same resolved leaf `WORK_DIR` and recorded `base_commit`, without `--ai-dir`.
+When the launcher is available, run:
+
+`bash "$CONTEXT_HELPER" packet --work "$WORK_DIR" --task <task-directory> --leaf <T-XX> --description <path> --role validator --base-commit <base_commit>`
+
+On exit 0 retain the result path and digest, add the context packet path to the inputs,
+and append `context-packet: validator sha256:<hex>`. On non-zero exit spawn without a
+packet and append `context-packet: validator none — <code>`; an unavailable launcher uses
+the same fallback without invoking it. Record the entry before spawning.
+
+Spawn a **separate** sub-agent as a session-default role worker
 without a model override after checking fresh worker capabilities, permissions and
 restrictions.
 Never inherit the Implementer's model or resolve its leaf plan model for this role.
@@ -421,6 +498,7 @@ Keep unknown default identity unknown; successful spawning does not identify exe
 Unavailable worker spawning stops the run. Give it: the path to the same
 `T-XX/description.md`, the test files, and the subtask diff (`git diff <base_commit>..HEAD`,
 run inside the leaf's repository in multi-repository mode).
+Include the context packet path when available; otherwise retain the full bootstrap.
 Do **not** give it the Implementer's reasoning or report. Instruct it to run `/atomic-validation-check` →
 `/atomic-validation-propose --batch` → `/atomic-validation-close`.
 

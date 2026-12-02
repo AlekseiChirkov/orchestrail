@@ -101,6 +101,17 @@ use applies the `bootstrap-discovery` bootstrap.
    record rather than duplicating it. Otherwise record under `### Decision`:
    `adr: not triggered — <reason>`. Report ADR creation failure and continue;
    preserve the design reasoning in state.
-6. Report: `Step 3 (Architectural Design) complete. Decision recorded.` Mention
+6. Unless task `state.md` has `## Repositories`, resolve
+   `CONTEXT_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/context-pack.sh}"`;
+   when it names a readable file, run
+   `bash "$CONTEXT_HELPER" basis --work <project directory> --task <task-directory>`,
+   where the project directory is the parent of the `.ai` directory that contains the
+   task directory. On exit 0 append the printed `line` as the last line of `### Decision`.
+   Otherwise write no design-basis line. This follows step 5 so an `adr/index.md` row
+   added there is already included in the basis. Multi-repository tasks retain no basis
+   line and their packets report `design-basis-status: unrecorded`.
+   On a confirmed rerun, step 3 rewrites `### Decision` and this step writes a fresh line;
+   never retain a previous basis while replacing its decision.
+7. Report: `Step 3 (Architectural Design) complete. Decision recorded.` Mention
    reconciliation changes or outstanding batch questions. Under an autonomous
    parent this is a progress marker, not a handoff; standalone use ends here.

@@ -75,23 +75,30 @@ T-02 | Build and verify immutable role packets | atomic-tests: green | atomic-ex
   commits: 78253b930f950f3091a64874ee6b708033726a39, 3c600538b0a83a19bbb4243c97d159f389ba27fd, 23a909956de0915058cf96a40446733bdab174a1, 5599d726486e076ceb8a48e28dd18131df6071cc, be121f401f573a32b653d9e8808727431d3a890a, a8f4cd05f406a113fce7f357a63e186c225f144b, 911dc38cf936200075a8b2d66d3e707a08f70063, 3897ac5965ba36ed3b61ee6e42a6976333e1a1d4, 8da4d4e19011cda8fe92740f6829a971b7c865e5
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/208
 
-T-03 | Define context packet consumption rules | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Test-only checkpoint recorded after the expected failing result.
-  target_files: scripts/check-context-pack.py, scripts/check-lint-instructions.py
+T-03 | Define context packet consumption rules | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: rules/contract-context.md, rules/contract-workflow-context.md, rules/bootstrap-atomic-execution.md, rules/bootstrap-atomic-validation.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, docs/audits/2026-11-25-rule-migration-map.md, scripts/check-context-pack.py, scripts/check-lint-instructions.py
   blocker: none
   notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 753199cf20c9ceba5cb9a03c379784db16fda54d898b31450fcd60e6c5b1a756. All 87 earlier tests pass. Thirteen additive rule tests report 14 expected failures while the rule and required citations are absent. Full runner SHA-256 f63d81c76d2e4e6985db8bff921cd4d347e37355c7c322ec5a562d26679c0073.
   notes: All 100 context checks pass at the rule implementation. Separate instruction lint found two historical fixture tokens interpreted as current names. The full standalone instruction suite identified the same issue in three tests and the additional rule missing from two exact inventories. Correct only test data representation and the additive expected name before the production checkpoint.
   notes: Test-only amendment: both closed inventory checks fail solely for the absent new rule in the prior sealed tree. Stderr SHA-256 dd718bdaff5430ac15ce64f8b77983e147c6ad0c14e5b7fc82461944726068ab. The historical fixture input and expected output remain byte-identical with digests 80ee4bc9c32008a680680975cd09533761a0e7b1acc223ad5d4e5cdea9e3261b and 6a3d6e35f74ea912cccf8d244af8ee924a46cf63bec24b1dc8d142bfeb0f66cd. No rule or linter code is in this test commit.
+  notes: GREEN — all 100 tests and direct instruction lint pass. Measurement check and all 288 context-tiering tests pass. Word counts: packet rule 611, roles 692, atomic execution bootstrap 332, atomic validation bootstrap 297. Maintained suite output SHA-256 1934ca07b2208f31512ec9fbdbf0c04a5fb720027ef98d083216784f593f5c20.
+  notes: Independent DONE at a303a03eca6f6a0cc6a2c9c6d236cfb598909221. All 100 tests, declared rule reach, exact anchors and notes patterns, direct lint, measurement and both bootstrap reversals pass. All 87 standalone instruction and 288 context-tiering tests pass. Proposals: none.
   branch: feat/context-packet-rules
   base_branch: feat/role-context-packets
   base_commit: 8da4d4e19011cda8fe92740f6829a971b7c865e5
-  commits: 30761a37937c8a8c52bb4a08620cd586ae0ca245, 7daf5ffeb1c971bfa34f51bafc6df83ec752c5a4
+  commits: 30761a37937c8a8c52bb4a08620cd586ae0ca245, 7daf5ffeb1c971bfa34f51bafc6df83ec752c5a4, a303a03eca6f6a0cc6a2c9c6d236cfb598909221
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/209
 
-T-04 | Wire context packs into workflow dispatch | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed and ready for execution.
-  target_files: workflows/context-pack.md, workflows/spec-run.md, workflows/discovery-design.md, scripts/check-context-pack.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+T-04 | Wire context packs into workflow dispatch | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Test-only checkpoint recorded after the expected failing result.
+  target_files: scripts/check-context-pack.py
   blocker: none
-  notes:
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 5adad00fb3100e2468f64bb1800281cad420b4e6c7a3d24023166c1a08decf8c. All 100 earlier tests pass unchanged. Thirteen appended tests fail because the packet requests, handoff records, stable source list and basis capture are absent. Full runner SHA-256 1097957525ff87bbf992ac3f0da73aebc6741188e7ae6e896bcb71b7696c8455.
+  branch: feat/context-packet-dispatch
+  base_branch: feat/context-packet-rules
+  base_commit: a303a03eca6f6a0cc6a2c9c6d236cfb598909221
+  commits: 34dfd85e8a8688a7c5c6020edbcb9de8ca57a2ce
 
 T-05 | Document and verify context packet delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed and ready for execution.
