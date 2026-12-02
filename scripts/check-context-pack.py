@@ -2475,5 +2475,196 @@ class ContextWorkflowContractTests(unittest.TestCase):
         self.assertIn("Preserve execution/validation progress.", prose)
 
 
+class ContextDeliveryContractTests(unittest.TestCase):
+    """Check delivery documentation without nesting the repository's large gates."""
+
+    SCRIPTS = ("context-pack.sh", "context-pack.py", "check-context-pack.py")
+    TERMS = (
+        "Context pack", "Context packet", "Stable block", "Task Contract",
+        "Execution View", "Context receipt", "Context expansion", "Context epoch",
+        "Design basis",
+    )
+
+    def document(self, relative: str) -> str:
+        return (SOURCE / relative).read_text(encoding="utf-8")
+
+    def require(self, text: str, value: str, location: str) -> None:
+        self.assertTrue(value in text, f"{location}: missing {value!r}")
+
+    def require_pattern(self, text: str, pattern: str, location: str) -> None:
+        self.assertIsNotNone(re.search(pattern, text), f"{location}: missing {pattern!r}")
+
+    def row(self, text: str, term: str, location: str) -> str:
+        rows = []
+        for line in text.splitlines():
+            if line.startswith("|"):
+                cells = line.split("|")
+                if len(cells) > 2 and cells[1].strip().strip("*`") == term:
+                    rows.append(line)
+        self.assertEqual(len(rows), 1, f"{location}: expected one row for {term!r}")
+        return rows[0]
+
+    def context_adr(self) -> tuple[str, str]:
+        index_path = ".ai/adr/index.md"
+        candidates = [line for line in self.document(index_path).splitlines()
+                      if line.startswith("|") and "context" in line.lower()
+                      and "packet" in line.lower()]
+        self.assertEqual(len(candidates), 1, "ADR index: expected one context packet decision")
+        row = candidates[0]
+        cells = [cell.strip() for cell in row.split("|")]
+        self.assertEqual(cells[3], "Accepted", "Context packet ADR must be Accepted")
+        links = re.findall(r"\[[^\]]+\]\(([^)]+)\)", row)
+        self.assertEqual(len(links), 1, "Context packet ADR row must link its record")
+        path = (SOURCE / ".ai/adr" / links[0]).resolve()
+        self.assertTrue(path.is_relative_to(SOURCE / ".ai/adr"), "ADR link must stay in the ADR directory")
+        self.assertTrue(path.is_file(), f"ADR index has a broken link: {links[0]}")
+        return links[0], path.read_text(encoding="utf-8")
+
+    def test_script_index_lists_all_three_context_helpers(self) -> None:
+        location = "scripts/README.md"
+        text = self.document(location)
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                row = self.row(text, script, location)
+                self.assertTrue(row.split("|")[2].strip(), f"{script}: missing purpose")
+
+    def test_usage_cache_row_describes_content_hash_verification(self) -> None:
+        location = "docs/USAGE.md"
+        row = self.row(self.document(location), "context-pack.md", location)
+        self.require(row, "content-hash", location)
+        self.assertNotIn("sources 1–7", row)
+        self.assertNotIn("seven files", row)
+
+    def test_usage_documents_the_public_pack_invocation(self) -> None:
+        text = self.document("docs/USAGE.md")
+        self.require(text, "/context-pack [--refresh] [--check] [--task <task-directory>]",
+                     "docs/USAGE.md command reference")
+
+    def test_usage_documents_each_helper_command_and_its_inputs(self) -> None:
+        text = self.document("docs/USAGE.md")
+        required = {
+            "check": ("--work",),
+            "build": ("--work", "--refresh"),
+            "packet": ("--work", "--task", "--leaf", "--description", "--role",
+                       "--base-commit", "--predecessor"),
+            "verify": ("--packet", "--parts"),
+            "basis": ("--work", "--task"),
+        }
+        for command, flags in required.items():
+            with self.subTest(command=command):
+                match = re.search(r"(?m)^bash scripts/context-pack\.sh +" + command +
+                                  r"\b([^\n]*(?:\n[ \t]+[^\n]+)*)", text)
+                self.assertIsNotNone(match, f"docs/USAGE.md: missing {command} command example")
+                if match:
+                    for flag in flags:
+                        self.require(match[0], flag, f"{command} command example")
+        for flag in ("--ai-dir", "--allow-root"):
+            self.require(text, flag, "docs/USAGE.md helper options")
+
+    def test_usage_documents_part_freshness_and_optional_fallback(self) -> None:
+        text = " ".join(self.document("docs/USAGE.md").split())
+        for value in ("stable,contract", "ORCHESTRAIL_CONTEXT_PACKETS=off",
+                      "fresh", "stale", "missing", "invalid", "unknown"):
+            self.require(text, value, "docs/USAGE.md packet verification")
+        self.require_pattern(text, r"(?i)(?:full|direct).{0,20}bootstrap",
+                             "docs/USAGE.md fallback")
+        self.require_pattern(text, r"(?i)(?:execution view|`view`).{0,100}(?:snapshot|dispatch)",
+                             "docs/USAGE.md view lifetime")
+
+    def test_pipeline_utility_sentence_names_content_hash_verification(self) -> None:
+        text = self.document("docs/PIPELINE.md")
+        sentences = re.findall(r"`/context-pack`[^.]*\.", text)
+        self.assertTrue(any("content-hash" in sentence for sentence in sentences),
+                        "docs/PIPELINE.md: /context-pack sentence must describe content-hash verification")
+
+    def test_domain_has_each_exact_packet_term_and_replaces_old_cache_claim(self) -> None:
+        location = ".ai/principles/domain.md"
+        text = self.document(location)
+        for term in self.TERMS:
+            with self.subTest(term=term):
+                row = self.row(text, term, location)
+                self.assertTrue(row.split("|")[2].strip(), f"{term}: missing definition")
+                if term == "Context pack":
+                    self.assertNotIn("sources 1–7", row)
+                    self.require(row, "content-hash", location)
+
+    def test_architecture_replaces_metadata_freshness_and_lists_helpers(self) -> None:
+        location = ".ai/memory/architecture.md"
+        text = self.document(location)
+        self.assertFalse("metadata, not content hashes" in " ".join(text.split()),
+                         "Architecture still claims metadata-only packet verification")
+        self.require(text, "content-hash", location)
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                self.row(text, "scripts/" + script, location)
+
+    def test_architecture_inventory_counts_match_current_source_files(self) -> None:
+        text = self.document(".ai/memory/architecture.md")
+        match = re.search(r"Current inventory: (\d+) workflows, (\d+) rules, (\d+) principles, "
+                          r"(\d+) shell and (\d+) Python files", " ".join(text.split()))
+        self.assertIsNotNone(match, "Architecture must state the current source inventory")
+        if match:
+            expected = tuple(len(list((SOURCE / directory).glob(pattern)))
+                             for directory, pattern in (
+                                 ("workflows", "*.md"), ("rules", "*.md"),
+                                 ("principles", "*.md"), ("scripts", "*.sh"),
+                                 ("scripts", "*.py")))
+            self.assertEqual(tuple(map(int, match.groups())), expected,
+                             "Architecture inventory must match the delivered files")
+
+    def test_runbook_documents_standalone_suite_disable_and_store_removal(self) -> None:
+        location = ".ai/context/runbook.md"
+        text = " ".join(self.document(location).split())
+        for value in ("python3 -I scripts/check-context-pack.py",
+                      "ORCHESTRAIL_CONTEXT_PACKETS=off", "orchestrail-context/packets"):
+            self.require(text, value, location)
+        self.require_pattern(text, r"(?i)(?:remov|delet)[^.]{0,240}orchestrail-context/packets|"
+                             r"orchestrail-context/packets[^.]{0,240}(?:remov|delet)", location)
+        self.require_pattern(text, r"(?i)(?:manual|manually|operator)", location + " cleanup ownership")
+
+    def test_environment_table_explains_the_disable_switch(self) -> None:
+        location = ".ai/context/environment.md"
+        row = self.row(self.document(location), "ORCHESTRAIL_CONTEXT_PACKETS", location)
+        self.require(row, "off", location)
+        self.require_pattern(row, r"(?i)disabl", location)
+        self.require_pattern(row, r"(?i)bootstrap", location)
+
+    def test_documented_telemetry_requires_receipt_and_keyed_digest_mapping(self) -> None:
+        location = "docs/USAGE.md"
+        text = " ".join(self.document(location).split())
+        for value in ("context.loaded_bytes", "context_hash", "source_bytes",
+                      "packet_digest", "task_contract_hash", "parts.contract.sha256"):
+            self.require(text, value, location + " exposed records")
+        self.require_pattern(text, r"(?i)receipt.{0,160}(?:packet.{0,30})?fresh", location)
+        self.require_pattern(text, r"(?i)context_hash.{0,160}keyed|keyed.{0,160}context_hash", location)
+        self.require_pattern(text, r"(?i)(?:not measured|does not measure|unmeasured).{0,100}"
+                             r"(?:cache|token|cost)|(?:cache|token|cost).{0,100}"
+                             r"(?:not measured|does not measure|unmeasured)", location)
+
+    def test_documented_cross_worktree_contract_binds_git_facts_and_repair_lineage(self) -> None:
+        location = "docs/USAGE.md"
+        text = " ".join(self.document(location).split())
+        self.require_pattern(text, r"(?i)worktree.{0,200}--work|--work.{0,200}worktree", location)
+        self.require_pattern(text, r"(?i)--ai-dir.{0,100}shared|shared.{0,100}--ai-dir", location)
+        for value in ("--base-commit", "--predecessor", "changed paths", "design-basis"):
+            self.require(text, value, location + " consumer contract")
+        self.require_pattern(text, r"(?i)non-zero.{0,100}without (?:a )?packet", location)
+
+    def test_context_decision_is_accepted_and_its_index_link_resolves(self) -> None:
+        name, text = self.context_adr()
+        self.require_pattern(text, r"(?m)^## Status\n\s*Accepted\s*(?:\n|$)", name)
+
+    def test_context_decision_records_required_architectural_choices(self) -> None:
+        name, text = self.context_adr()
+        prose = " ".join(text.split())
+        for value in ("verbatim", "memory/state.md", "stable", "ORCHESTRAIL_CONTEXT_PACKETS=off"):
+            self.require(prose, value, name)
+        for pattern in (r"(?i)(?:git.common.dir|git common directory)",
+                        r"(?i)(?:self-service|workers).{0,100}(?:expand|expansion)",
+                        r"(?i)no new stop|without a new stop",
+                        r"(?i)bootstrap.{0,100}size"):
+            self.require_pattern(prose, pattern, name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
