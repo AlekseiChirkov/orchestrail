@@ -80,7 +80,8 @@ def absolute(path: str | Path) -> str:
 def read_regular(path: str | Path) -> bytes | None:
     """Open a canonical path without following replaced components or blocking on FIFOs."""
     components = Path(absolute(path)).parts
-    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory_access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    directory_flags = directory_access | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     directory = os.open(components[0], directory_flags)
     try:
         for component in components[1:-1]:
