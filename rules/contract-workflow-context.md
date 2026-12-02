@@ -24,15 +24,17 @@ replace required content with an unverified receipt.
 
 ## Context Pack
 
-**Optional optimisation.** `/context-pack` assembles the shared bootstrap sources —
-the three `principles/`, `memory/architecture.md`, `memory/state.md`, `adr/index.md`, and
-`context/runbook.md` — into one verified `.ai/context-pack.md`. A step may read the pack
-**instead of** those seven files, on one precondition: it confirmed the pack fresh against
-its own manifest (path, size, mtime of every source) in the same session. Stale, absent, or
-unverified → read the sources directly. The substitution never covers a conditional load
-(`integrations.md`, `environment.md`), a full ADR body, or `progress.md`; those are read from
-source, packed or not. The pack is a cache with a freshness check, never a source of truth,
-and only `/context-pack` may write to it.
+**Optional optimisation.** `/context-pack` assembles six stable sources —
+`principles/architecture.md`, `principles/coding.md`, `principles/domain.md`,
+`memory/architecture.md`, `adr/index.md`, and `context/runbook.md` — into one verified
+`.ai/context-pack.md`. A step may read the pack **instead of** those sources only after
+`check` confirmed the pack fresh in the same session. Stale, absent, or unverified → read
+the sources directly. Always read `memory/state.md` directly; it changes with every task.
+Conditional loads (`integrations.md`, `environment.md`), full ADR bodies, and `progress.md`
+are always read from source. The pack is a cache, never a source of truth; only
+`/context-pack` writes it.
+
+Supplied role packets: `contract-context → ## Packet consumption` applies.
 
 **Umbrella-first rule:** in multi-repo projects, check if `../.ai/` exists. If yes, load umbrella before local `.ai/` — local overrides umbrella.
 

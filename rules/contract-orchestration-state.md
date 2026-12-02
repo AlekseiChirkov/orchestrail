@@ -5,6 +5,9 @@ load: on-demand
 
 ## Shared-file discipline
 
+Role packets are built only by the Orchestrator, the stable pack only by `/context-pack`;
+workers never write either.
+
 Sub-agents write **only** their own `## Subtask Progress` block and their own code and test
 files. They must not write to:
 

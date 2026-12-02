@@ -1144,7 +1144,7 @@ class InstructionMetadataTests(unittest.TestCase):
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
-                "contract-quick-flow",
+                "contract-quick-flow", "contract-context",
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
@@ -1682,7 +1682,7 @@ class RuleSourceMigration(unittest.TestCase):
                     self.assertIn(f"\nload: {load}\n", current(source(target)).split("---", 2)[1])
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")},
                          {target for values in mapped_rules.values() for target in values}
-                         | {"contract-loads", "contract-reports"})
+                         | {"contract-loads", "contract-reports", "contract-context"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))

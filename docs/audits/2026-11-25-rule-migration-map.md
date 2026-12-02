@@ -342,7 +342,7 @@ The deployment entry point changes were independently reviewed on 2026-11-25 at 
 
 | Rule | Words | Reason |
 | --- | --- | --- |
-| `bootstrap-atomic-execution` | 325 | The front matter, unabridged Context Bootstrap, Phase Behaviors heading and overflow citation exceed 300 words. |
+| `bootstrap-atomic-execution` | 332 | The front matter, unabridged Context Bootstrap, Phase Behaviors heading and overflow citation exceed 300 words. |
 
 ## Pre-existing reference defects
 

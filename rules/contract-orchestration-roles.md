@@ -1,6 +1,10 @@
 ---
 description: Keep orchestration roles and independent worker context boundaries
 load: on-demand
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-context.md
 ---
 
 ## Roles
@@ -11,8 +15,8 @@ Four roles. A role is a context boundary, not a personality.
 |---|---|---|---|
 | **Orchestrator** | whole run | task-level state, `plan.md`, branch/PR state, agent reports | `state.md`, `plan.md`, shared `.ai/` files, git operations |
 | **Arbiter** | whole run | spec, `state.md`, all `.ai/` principles + ADRs + architecture, `plan.md` | nothing — answers only |
-| **Implementer** | one subtask | that `T-XX/description.md`, `.ai/` context, its own RED tests | code, tests, its own `## Subtask Progress` block |
-| **Validator** | one subtask | that `T-XX/description.md`, the tests, the diff | verdict into its own block |
+| **Implementer** | one subtask | that `T-XX/description.md`, `.ai/` context, its own RED tests, its context packet when supplied | code, tests, its own `## Subtask Progress` block |
+| **Validator** | one subtask | that `T-XX/description.md`, the tests, the diff, its context packet when supplied | verdict into its own block |
 
 ### Orchestrator
 
@@ -25,10 +29,9 @@ Never writes code. Never writes tests. Never merges.
 
 ### Arbiter — the context holder
 
-Spawned once, kept alive for the whole run, addressed by message rather than re-spawned so
-its context persists. It exists because Implementer and Validator are given narrow context on
-purpose; without it, every ambiguity would force a full context reload into a sub-agent and
-the token economy this design exists for would evaporate.
+Spawned once, kept alive throughout the run and addressed by message so its context
+persists. Implementer and Validator receive narrow context; the Arbiter resolves ambiguities
+without forcing workers to reload all project context.
 
 **Answers exactly one class of question** — see `protocol-orchestration-escalation → ## Escalation protocol`.
 
@@ -45,8 +48,7 @@ override a Guard, or decide that a test-level gate returns `none`.
 
 One agent per subtask, running the full atomic execution cycle for that subtask:
 `/atomic-execution-tests` → `/atomic-execution-implement` → `/atomic-execution-finalize`. Tests and implementation live in the same
-agent because the GREEN step must read the RED set it is satisfying, and splitting them would
-pay the `.ai/` context bootstrap twice for no isolation gain.
+agent so GREEN retains its RED set without a duplicate `.ai/` bootstrap.
 
 It **pauses once, at RED**: after `/atomic-execution-tests` it reports the RED digest and the test files it
 wrote, and waits. That pause exists so the orchestrator can create the test-only commit
@@ -56,7 +58,9 @@ it, in the same context, for `/atomic-execution-implement` → `/atomic-executio
 
 Receives: the path to one `T-XX/description.md`, the resolved `WORK_DIR` (in a
 multi-repository run, the leaf's repository — `contract-git-repositories → ## Multi-repository runs`), and the
-branch it is on. Loads `.ai/` context itself per the standalone-invocation rule. Receives **no**
+branch it is on. Loads context from a supplied packet per
+`contract-context → ## Packet consumption`, otherwise itself per the standalone-invocation
+rule. Receives **no**
 transcript from previous subtasks — the parent `state.md` is the handoff.
 
 The existing RED return may carry the provisional dispatch envelope supplied by
@@ -68,6 +72,9 @@ Apply the same canonical rule to GREEN and validation returns and to Arbiter wor
 
 ### Validator
 
+Loads context from a supplied packet per `contract-context → ## Packet consumption`,
+otherwise itself per the standalone-invocation rule.
+
 A **separate agent** with no memory of how the implementation was produced. Runs
 `/atomic-validation-check` → `/atomic-validation-propose --batch` → `/atomic-validation-close`.
 
@@ -76,6 +83,5 @@ subtask. Does **not** receive the Implementer's reasoning, its intermediate step
 self-assessment. The point is an independent reading of whether the code satisfies the
 criteria — an agent that watched the code being written cannot supply that.
 
-This separation is what makes the TDD test-set audit in `/atomic-validation-check` meaningful: the
-Validator compares the tests against the RED digest without having been present when either
-was written.
+This separation keeps `/atomic-validation-check` independent: the Validator compares tests
+against the RED digest without witnessing either being written.
