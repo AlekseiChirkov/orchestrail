@@ -1,0 +1,25 @@
+.ai/adr/0033-task-013-instruction-loading-and-evidence.md
+  s_d60382accbbbca::t_707744f3a5379b 13,73
+.ai/specs/017-scoped-verification.md
+  s_d60382accbbbca::t_2c592557f164fb 266,1123,1692
+.ai/specs/021-generated-reference-docs.md
+  s_d60382accbbbca::t_5c66d436f28c03 76,78
+.ai/specs/README.md
+  s_d60382accbbbca::t_b093409fe02667 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0853ab03e6d4c59433390d710af3869adf5cc991",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
