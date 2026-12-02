@@ -2950,5 +2950,194 @@ class DeliveredRuleScopeRecoveryTests(unittest.TestCase):
         self.assertNotIn("Trust-mechanism stop rule below", override)
 
 
+class DeliveredInstructionTierTests(unittest.TestCase):
+    """Require bounded, reachable delivered policy and reviewable scoped evidence."""
+
+    source_document = DeliveredInstructionLoadingTests.source_document
+    obligation_path = SOURCE / "docs/analysis/2026-12-02-context-tiering-obligations.json"
+    summary_path = SOURCE / "docs/analysis/2026-12-02-context-tiering-measurement.md"
+
+    def test_every_delivered_rule_meets_the_hard_word_budget(self) -> None:
+        _, document = self.source_document("check")
+        self.assertGreater(len(document["rules"]), 0)
+        oversized = {row["path"]: row["words"] for row in document["rules"] if row["words"] > 700}
+        self.assertEqual(oversized, {}, "Every top-level rule must fit 700 words.")
+        self.assertFalse(any(row["code"] == "rule-size-exceeded" for row in document["findings"]))
+
+    def test_every_delivered_harness_closure_meets_the_hard_word_budget(self) -> None:
+        _, document = self.source_document("check")
+        harnesses = sorted(path.parent.name for path in (SOURCE / "harness").glob("*/deploy.env"))
+        self.assertGreater(len(harnesses), 0)
+        self.assertEqual([row["harness"] for row in document["harnesses"]], harnesses)
+        oversized = {row["harness"]: row["always_on_words"] for row in document["harnesses"]
+                     if row["always_on_words"] > 6000}
+        self.assertEqual(oversized, {}, "Each harness's complete always-on closure must fit 6000 words.")
+        self.assertFalse(any(row["code"] == "always-on-size-exceeded" for row in document["findings"]))
+
+    def test_delivered_instruction_check_accepts_all_active_rule_and_reference_paths(self) -> None:
+        code, document = self.source_document("check")
+        self.assertEqual((code, document["passed"], document["findings"]), (0, True, []))
+
+    def test_delivered_obligation_map_has_reviewable_scoped_destinations(self) -> None:
+        self.assertTrue(self.obligation_path.is_file(), "Deliver the obligation map for the instruction changes.")
+        engine = runpy.run_path(str(ENGINE))
+        record = engine["read_obligation_map"](self.obligation_path)
+        self.assertEqual(set(record), {"schema_version", "baseline_revision", "rows"})
+        self.assertEqual(record["baseline_revision"], "c7c7c8b144cb6912fce3241a1bd0ab0cb3606042")
+        self.assertIsInstance(record["rows"], list)
+        self.assertGreater(len(record["rows"]), 0)
+        graph = engine["InstructionGraph"](engine["SourceInputs"](SOURCE))
+        reach = engine["ObligationReach"](graph)
+        identifiers = set()
+        narrowed = []
+        for row in record["rows"]:
+            with self.subTest(row=row.get("id")):
+                required = {"id", "kind", "statement", "source", "disposition", "consumers",
+                            "load_condition", "verification", "reason"}
+                self.assertLessEqual(required, set(row))
+                self.assertLessEqual(set(row), required | {"destination", "narrowing"})
+                self.assertRegex(row["id"], r"^OBL-[0-9]{3,}$")
+                self.assertNotIn(row["id"], identifiers)
+                identifiers.add(row["id"])
+                self.assertIn(row["kind"], engine["OBLIGATION_KINDS"] | engine["EXPLANATORY_KINDS"])
+                self.assertTrue(engine["map_location"](row["source"], source=True), row["source"])
+                self.assertIn(row["disposition"], {"rewritten", "moved", "deduplicated", "removed"})
+                for field in ("statement", "verification"):
+                    self.assertIsInstance(row[field], str)
+                    self.assertTrue(row[field].strip())
+                self.assertIsInstance(row["consumers"], list)
+                for consumer in row["consumers"]:
+                    self.assertIn(f"workflows/{consumer}.md", graph.sources.names)
+                condition = row["load_condition"]
+                self.assertIsInstance(condition, str)
+                if condition not in {"always", "mandatory", "on-demand"}:
+                    for feature, _, value in engine["condition_terms"](condition, 0):
+                        self.assertIn(feature, graph.registry)
+                        self.assertIn(value, graph.registry[feature])
+                if condition not in {"always", "on-demand"}:
+                    self.assertGreater(len(row["consumers"]), 0)
+                if condition == "on-demand" or row["disposition"] == "removed":
+                    self.assertIn(row["kind"], engine["EXPLANATORY_KINDS"])
+                if row["disposition"] in {"removed", "deduplicated"}:
+                    self.assertIsInstance(row["reason"], str)
+                    self.assertTrue(row["reason"].strip())
+                else:
+                    self.assertIsNone(row["reason"])
+                if row.get("narrowing") is not None:
+                    self.assertIsInstance(row["narrowing"], str)
+                    self.assertTrue(row["narrowing"].strip())
+                    narrowed.append(row["id"])
+                if row["disposition"] == "removed":
+                    continue
+                destination = row.get("destination")
+                self.assertTrue(engine["map_location"](destination), destination)
+                self.assertIn(destination["path"], graph.sources.files)
+                target = graph.sources.files[destination["path"]]
+                region = (1, len(target.text.splitlines()))
+                if "section" in destination:
+                    matches = engine["resolve_sections"](target.text, destination["section"])
+                    self.assertEqual(len(matches), 1, destination)
+                    region = (matches[0].start, matches[0].end)
+                if row["kind"] in engine["OBLIGATION_KINDS"]:
+                    self.assertFalse(destination["path"].startswith("rules/reference/"))
+                    self.assertEqual(reach.missing(row, destination["path"], region), [], row)
+        self.assertTrue(self.summary_path.is_file(), "Record scoped changes in the measurement summary.")
+        summary = self.summary_path.read_text(encoding="utf-8")
+        for identifier in narrowed:
+            self.assertIn(identifier, summary, "Every narrowed obligation must be disclosed for review.")
+
+    def test_measurement_summary_disposes_of_every_assigned_audit_finding(self) -> None:
+        import re
+
+        self.assertTrue(self.summary_path.is_file(), "Deliver the audit dispositions with the measurement summary.")
+        lines = self.summary_path.read_text(encoding="utf-8").splitlines()
+        assigned = (10, 13, 18, 24, 25, 26, 28, 37, 38, 39, 40, 41, 42, 43, 44, 58, 59, 60, 61)
+        for number in assigned:
+            identifier = f"AUD-08-{number:03d}"
+            with self.subTest(finding=identifier):
+                entries = [line for line in lines if identifier in line and re.search(
+                    r"\b(?:implemented|declined|already resolved)\b", line, re.IGNORECASE)]
+                self.assertEqual(len(entries), 1, f"Record one disposition and its evidence or reason for {identifier}.")
+                entry = entries[0]
+                detail = re.sub(r"\b(?:implemented|declined|already resolved)\b", "", entry,
+                                flags=re.IGNORECASE).replace(identifier, "").strip(" |-*`:. ")
+                self.assertTrue(detail, "A disposition needs supporting evidence or a reason.")
+                if re.search(r"\balready resolved\b", entry, re.IGNORECASE):
+                    self.assertRegex(entry, r"[A-Za-z0-9_./-]+\.(?:md|py|sh|json):[1-9][0-9]*")
+
+
+class DeliveredValidationScopeRecoveryTests(unittest.TestCase):
+    """Preserve completed characterization audits and delegated completion fields."""
+
+    source_document = DeliveredInstructionLoadingTests.source_document
+
+    def test_validation_selects_characterization_for_pinned_and_completed_tests(self) -> None:
+        documents = {}
+        for status in ("green", "pinned"):
+            code, document = self.source_document(
+                "measure", "--workflow", "atomic-validation-check",
+                "--feature", f"leaf.atomic-tests={status}", "--feature", "task.flow=full",
+                "--feature", "leaf.type=leaf", "--feature", "leaf.atomic-execution=complete",
+                "--feature", "invocation.mode=standalone", "--feature", "run.orchestrator=none",
+                "--feature", "flag.characterize=no",
+            )
+            self.assertEqual((code, document["complete"], document["findings"]), (0, True, []))
+            self.assertGreater(len(document["results"]), 0)
+            documents[status] = {row["harness"]: row for row in document["results"]}
+            for result in document["results"]:
+                with self.subTest(status=status, harness=result["harness"]):
+                    rows = [row for row in result["files"]
+                            if row["path"] == "rules/contract-tdd-characterization.md"]
+                    self.assertEqual(len(rows), 1)
+                    self.assertTrue(any(reason["kind"] in {"always-on", "mandatory", "conditional-true"}
+                                        for reason in rows[0]["reasons"]), rows[0]["reasons"])
+        self.assertEqual(set(documents["green"]), set(documents["pinned"]))
+        for harness in documents["green"]:
+            with self.subTest(harness=harness):
+                self.assertEqual(
+                    (documents["green"][harness]["selected_words"], documents["green"][harness]["selected_bytes"]),
+                    (documents["pinned"][harness]["selected_words"], documents["pinned"][harness]["selected_bytes"]),
+                    "Finishing characterization must not remove its audit contract from selected context.",
+                )
+
+    def test_green_validation_audits_recorded_characterization_and_amendments(self) -> None:
+        import re
+
+        text = (SOURCE / "workflows/atomic-validation-check.md").read_text(encoding="utf-8")
+        branches = re.split(r"(?m)^- `([^`]+)`", text)
+        green_branches = [branches[index + 1] for index in range(1, len(branches) - 1, 2)
+                          if branches[index] == "green"]
+        self.assertEqual(len(green_branches), 1)
+        green = " ".join(green_branches[0].split())
+        self.assertRegex(green, r"(?i)\b(?:if|when)\b[^.]*`tdd: characterize`")
+        for evidence in ("tdd: red digest", "preserved behaviour", "tdd: test amended",
+                         "accepted behaviour change"):
+            self.assertIn(evidence, green)
+        self.assertRegex(green, r"(?i)amend[^.]*no recorded behaviour change[^.]*critical")
+        parent = "contract-tdd-characterization → ## Characterization mode — behaviour-preserving work"
+        citations = re.findall(r"`([^`\n]+)`", green_branches[0])
+        self.assertTrue(any(citation in {parent, parent + " → ### During the change"}
+                            for citation in citations), citations)
+        engine = runpy.run_path(str(ENGINE))
+        rule = (SOURCE / "rules/contract-tdd-characterization.md").read_text(encoding="utf-8")
+        self.assertEqual(len(engine["resolve_sections"](
+            rule, "## Characterization mode — behaviour-preserving work → ### During the change")), 1)
+
+    def test_validation_finalizer_owns_final_status_once_and_parent_reuses_it(self) -> None:
+        import re
+
+        child = (SOURCE / "workflows/validation-finalize.md").read_text(encoding="utf-8")
+        parent = (SOURCE / "workflows/validation.md").read_text(encoding="utf-8")
+        child_reports = [match.group() for match in re.finditer(r"\bReport\b[^.]*\.", child)
+                         if re.search(r"\bfinal status\b", match.group(), re.IGNORECASE)]
+        self.assertEqual(len(child_reports), 1,
+                         "The finalizer must explicitly report final status once before its parent reuses that report.")
+        parent_flat = " ".join(parent.split())
+        self.assertRegex(parent_flat, r"Reuse `/validation-finalize`[^.]*\bfinal status\b")
+        parent_reports = [match.group() for match in re.finditer(r"\bReport\b[^.]*\.", parent)
+                          if re.search(r"\bfinal status\b", match.group(), re.IGNORECASE)]
+        self.assertEqual(parent_reports, [], "The parent reuses final status instead of requiring a duplicate report.")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -15,6 +15,10 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-validation.md
+    - path: rules/contract-tdd-tests.md
+    - path: rules/contract-tdd-green.md
+    - path: rules/contract-tdd-lifecycle.md
+    - path: rules/protocol-quick-flow-gate.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 

@@ -7,15 +7,34 @@ loads:
   mandatory:
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
-    - path: rules/contract-state-files.md
-    - path: rules/contract-state-layout.md
-    - path: rules/contract-state-receipts.md
-    - path: rules/contract-task-description.md
-    - path: rules/contract-workflow-context.md
     - path: rules/contract-reports.md
       sections: ["## RED report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-tdd.md
+    - path: rules/contract-tdd-tests.md
+    - path: rules/contract-tdd-lifecycle.md
+    - path: principles/testing-standards.md
+  conditional:
+    - condition_id: recorded_characterization
+      condition: "leaf.atomic-tests == pinned"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_tdd_characterization
+      condition: "flag.characterize == yes"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -24,14 +43,12 @@ Called by: `/atomic-execution` as Step 1, before `/atomic-execution-implement`.
 
 `--batch` suppresses duplicate digest display, never test classification, observation,
 or persistence. It does not authorize applying improvement proposals. `--characterize`
-selects `contract-tdd → ## Characterization mode — behaviour-preserving work` when all admission
+selects `contract-tdd-characterization → ## Characterization mode — behaviour-preserving work` when all admission
 conditions hold; the tests must pass against unchanged code instead of failing.
 
-Atomic task directory = parent directory of the provided `description.md`.
-Parent task directory = one level above.
+Resolve the atomic directory from `description.md`; its parent is the task directory.
 
 This step produces the RED state. It writes **tests only** — never implementation code.
-The governing contract is the `contract-tdd` rule; test style comes from `testing-standards`.
 
 ---
 
@@ -64,22 +81,14 @@ The governing contract is the `contract-tdd` rule; test style comes from `testin
 
 ## Pre-check
 
-0. **Working directory resolution** (identical to `/atomic-execution-implement`).
-   Read `T-XX/description.md → ## Context`. Check for `working_dir:`.
-   - If present: resolve relative to the atomic task directory; set absolute `WORK_DIR` and `AI_DIR = WORK_DIR/.ai`.
-   - If absent: `WORK_DIR = <current directory>`, `AI_DIR = .ai`.
-   Report the resolved `WORK_DIR` before continuing.
-
-1. Load the `bootstrap-atomic-execution` rule (`## Context Bootstrap`) from `AI_DIR` before
-   reading code or writing tests/implementation. Run the full bootstrap even when
-   standalone; the rule owns load order and reporting. Load `WORK_DIR/../.ai` as the
-   umbrella when present, then `AI_DIR`.
+0. Resolve `working_dir:` and bootstrap using `bootstrap-atomic-execution → ## Context Bootstrap`
+   before source reads or writes, including standalone invocations. That rule owns the
+   single working-directory report, umbrella-first order and runbook fallback.
    Preserve absolute task-artifact paths when running commands in `WORK_DIR`.
-
-2. Read the resolved runbook's `## Commands` (`AI_DIR/context/runbook.md`, or the umbrella
-   fallback of `bootstrap-atomic-execution → ## Context Bootstrap`) and capture `test:` if available.
-   Classify the test level before requiring a command. Missing tooling is never evidence
-   for `none`; only the independent gate in Step 1 can justify that exemption.
+1. Read the resolved runbook's `## Commands`; capture `test:` if available.
+   Classify the level before requiring a command. Missing tooling never implies `none`.
+2. Update only the leaf's test progress fields. Preserve all other task sections, fields,
+   notes, Git history and tool-managed receipt lines unchanged.
 
 3. Read `T-XX/description.md` — extract `## Goal`, `## Context`, `## Scope`, `## Steps`,
    `## Acceptance Criteria`, and `## Test Plan` if present.
@@ -90,7 +99,7 @@ The governing contract is the `contract-tdd` rule; test style comes from `testin
 
 ## Step 1 — Test-level gate
 
-Load `contract-tdd → ## Test-level gate`. Evaluate `unit` → `integration` → `contract` → `smoke` →
+Load `contract-tdd-tests → ## Test-level gate`. Evaluate `unit` → `integration` → `contract` → `smoke` →
 `none` in order; the first applicable level is primary. Add other levels only when needed
 for criteria the primary level cannot cover, and record their rationale.
 
@@ -103,7 +112,7 @@ Test command: <test: from runbook>
 ```
 
 **Characterization mode admission check** (when `--characterize` was passed or pins are recorded). Verify all
-three conditions from `contract-tdd → ## Characterization mode — behaviour-preserving work → ### When it applies`: the Acceptance
+three conditions from `contract-tdd-characterization → ## Characterization mode — behaviour-preserving work → ### When it applies`: the Acceptance
 Criteria assert preserved behaviour; that behaviour is observable today; no requirement
 changes. Report the verdict:
 
@@ -118,7 +127,7 @@ the new behaviour gets its own Acceptance Criterion." Characterization is not a 
 for work that is merely hard to specify.
 
 **If the gate returns `none`:**
-1. Verify against the `contract-tdd` rule's list of legitimate and illegitimate reasons. "Hard to
+1. Verify against `contract-tdd-tests → ## Test-level gate`. "Hard to
    test", "no framework", "small change", "will add later", and "existing tests cover it"
    are **not** valid.
 2. Write the justification line to the leaf's `notes:` field:
@@ -144,10 +153,8 @@ criterion has no scenario, add one and note the gap in `notes:`.
 `## Acceptance Criteria` and record it in the parent `state.md` under the leaf's `notes:` as
 a one-line summary. Do not edit `description.md` retroactively.
 
-Map every Acceptance Criterion to at least one test. Then extend the plan with the edge-case
-categories from `testing-standards → Edge Cases Checklist` that apply to this subtask —
-happy path, empty/null inputs, boundary values, duplicate operations, invalid state
-transitions, missing dependencies, concurrency, permission boundaries.
+Map every Acceptance Criterion to at least one test; add every applicable category from
+`testing-standards → Edge Cases Checklist`.
 
 Output the mapping before writing code:
 
@@ -190,7 +197,7 @@ Update the leaf block's `target_files:` as test files are created — not only a
 1. Run the `test:` command from the runbook, scoped to the tests just written, from within
    `WORK_DIR` (from the umbrella root for an umbrella runbook).
 2. Record the actual output — which tests failed and with what error.
-3. Verify RED per the `contract-tdd` rule — `## RED — what counts`:
+3. Verify `contract-tdd-tests → ## RED — what counts`:
    - **Every** new test fails.
    - Each fails for the **expected reason**: missing function, unimplemented branch, wrong
      return value. Not an import error in the test file itself, not a syntax error, not a
@@ -208,8 +215,7 @@ report to the user. Do not continue to `/atomic-execution-implement`.
 
 In `--characterize` mode the expectation is reversed and everything else holds:
 
-1. Run the tests against the **unchanged** code. **Every one must pass.** This is the mode's
-   equivalent of observing RED and it is equally mandatory — an unrun pin is not a pin.
+1. Run the tests against the **unchanged** code. **Every one must pass.** Observe every result; an unrun pin is not a pin.
 2. **If a test fails** → the test does not describe current behaviour. Fix the *test* and
    re-run. Never change the code to satisfy a characterization test: the code is the
    specification in this mode.

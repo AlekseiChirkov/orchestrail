@@ -15,6 +15,28 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-tdd.md
+    - path: rules/contract-tdd-lifecycle.md
+  conditional:
+    - condition_id: procedure_blocker_reconciliation
+      condition: "leaf.atomic-execution == blocked"
+      path: rules/procedure-blocker-reconciliation.md
+      on_unknown: load
+    - condition_id: contract_tdd_characterization
+      condition: "leaf.atomic-tests == pinned"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -49,7 +71,7 @@ Keep task-artifact paths absolute; run code reads, writes, and commands in `WORK
 
 ---
 
-Under `/spec-run`, follow `contract-orchestration → ## Shared-file discipline`: write only this
+Under `/spec-run`, follow `contract-orchestration-state → ## Shared-file discipline`: write only this
 leaf's progress block and code/tests. Return architecture, composite, plan, and compression
 updates as deltas for the orchestrator; this applies to every child in the cycle.
 
@@ -116,7 +138,7 @@ provenance is available; a successful spawn alone is insufficient. Reuse a calle
 resolution only for the same invocation and unchanged support/restrictions.
 
 Run child workflows in order, skipping steps already satisfied per the TDD entry point above:
-1. Call `/atomic-execution-tests <path-to-atomic-description>` — RED: classify test level, write failing tests from `## Acceptance Criteria`, observe them fail
+1. Call `/atomic-execution-tests <path-to-atomic-description> --batch` — RED: classify test level, write failing tests from `## Acceptance Criteria`, observe them fail
 2. Call `/atomic-execution-implement <path-to-atomic-description>` — GREEN: execute steps from `## Steps` until the RED tests pass, then refactor + verify
 3. Call `/atomic-execution-finalize <path-to-atomic-description>` — Update parent state/plan
 
@@ -125,10 +147,8 @@ is a pre-TDD task resumed mid-execution. It is never skipped to save time.
 
 Stop the cycle whenever a child stops or fails; never run the next child on an unresolved gate.
 
-After completion, report:
-- TDD level and RED→GREEN result (tests written, tests passing).
-- Steps completed.
-- Verification result.
-- Next: `/atomic-validation <path>`.
+Reuse the children's complete boundary reports for TDD level, RED→GREEN and verification.
+After completion, add the completed steps and next command: `/atomic-validation <path>`.
+Do not print another copy of the RED digest; preserve its complete recorded evidence.
 
 This is a progress marker for an active caller, not a phase handoff.

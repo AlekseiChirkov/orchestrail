@@ -15,6 +15,34 @@ loads:
       sections: ["## GREEN report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-state-files.md
+    - path: rules/procedure-subtask-promotion.md
+    - path: rules/contract-tdd-green.md
+    - path: rules/contract-tdd-lifecycle.md
+  conditional:
+    - condition_id: procedure_blocker_reconciliation
+      condition: "leaf.atomic-execution == blocked"
+      path: rules/procedure-blocker-reconciliation.md
+      on_unknown: load
+    - condition_id: contract_tdd_characterization
+      condition: "leaf.atomic-tests == pinned"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_tdd_tests
+      condition: "leaf.atomic-tests == n-a"
+      path: rules/contract-tdd-tests.md
+      on_unknown: load
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -25,7 +53,7 @@ Atomic task directory = parent directory of the provided `description.md`.
 Parent task directory = one level above.
 
 This is the GREEN step. The RED test set produced by `/atomic-execution-tests` is a frozen contract —
-see the `contract-tdd` rule, `## GREEN — what implementation may and may not do`.
+see `contract-tdd-green → ## GREEN — what implementation may and may not do`.
 
 ---
 
@@ -39,7 +67,7 @@ see the `contract-tdd` rule, `## GREEN — what implementation may and may not d
    - `pinned` → characterization mode: the tests pin existing behaviour and already pass.
      Continue. The GREEN check below becomes a **preservation check** — the pinned set must
      still pass, unchanged, after the work. A pinned test that turns red is a defect in the
-     change, never in the test (`contract-tdd → ## Characterization mode — behaviour-preserving work`).
+     change, never in the test (`contract-tdd-characterization → ## Characterization mode — behaviour-preserving work`).
    - `n-a` → test-level gate returned `none` with a justification in `notes:`. Continue; the Final Verification test step degrades to running the existing suite for regressions. If no justification line is present in `notes:` → **stop**: "`atomic-tests: n-a` without a recorded justification. Run `/atomic-execution-tests` to classify this subtask."
    - `green` → tests already pass. This is a re-run; confirm before overwriting work.
    - `failed` → **stop**: "RED was never reached for T-XX: <reason from notes>. Resolve before implementing — implementing against a test set that never failed proves nothing."
@@ -64,7 +92,7 @@ see the `contract-tdd` rule, `## GREEN — what implementation may and may not d
    - If `working_dir:` is absent: all paths are relative to the current working directory.
      Set `WORK_DIR = <current directory>`.
      Set `AI_DIR = .ai`.
-   Report the resolved `WORK_DIR` before continuing.
+   The bootstrap below reports the resolved working directory once.
 
 1. Load the `bootstrap-atomic-execution` rule (`## Context Bootstrap`) from `AI_DIR` before
    reading code or writing tests/implementation. Run the full bootstrap even when
@@ -120,7 +148,7 @@ For each planned step, starting from recorded `last_action:`:
 
 ## Test Set Discipline (GREEN)
 
-For `red` and `pinned`, enforce `contract-tdd → ## GREEN — what implementation may and may not do`:
+For `red` and `pinned`, enforce `contract-tdd-green → ## GREEN — what implementation may and may not do`:
 **The RED test set may not be weakened.** Do not delete, rename, comment out, or mark
 `skip`/`xfail` tests; do not weaken assertions or change expected values to fit the code.
 Record a legitimate correction as:
@@ -139,7 +167,7 @@ Record the result in `last_action:`. Refactor only within scope after GREEN, the
 ## Tripwire Check (composite promotion)
 
 Evaluate at the beginning of execution and again at the midpoint of `## Steps` (after
-`ceil(N/2)` of N steps are complete). Load `contract-state-files` for the Autonomous Subtask Classifier (Composite Promotion Protocol) before evaluating.
+`ceil(N/2)` of N steps are complete). Load `procedure-subtask-promotion → ## Runtime self-correction (tripwire)` for the Composite Promotion Protocol before evaluating.
 
 **Tripwire fires if any of the following conditions are true:**
 - Steps balloon: the implementation of this leaf requires substantially more steps than described, and the additional steps constitute a second independently-testable component.
@@ -154,7 +182,7 @@ If either check is true — this is a depth-2 leaf; do NOT promote it. Stop and 
 
 If neither check is true — this is a depth-1 leaf (whether a plain leaf or a Type 3 re-sliced leaf); it MAY be promoted to a composite, within the depth-2 cap.
 
-**If tripwire fires (and this is a depth-1 leaf):** Invoke the Composite Promotion Protocol from `protocol-subtask-classifier → ## Autonomous Subtask Classifier → ### Runtime self-correction (tripwire)`. Do not continue executing the current leaf. Persist the promotion and preserved evidence, then stop/return the replacement children to
+**If tripwire fires (and this is a depth-1 leaf):** Invoke the Composite Promotion Protocol from `procedure-subtask-promotion → ## Runtime self-correction (tripwire)`. Do not continue executing the current leaf. Persist the promotion and preserved evidence, then stop/return the replacement children to
 the caller. Do not execute the first child until the declared tripwire decision is resolved.
 
 **Tests on promotion.** Preserve every frozen test and its original pre-implementation

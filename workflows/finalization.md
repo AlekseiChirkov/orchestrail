@@ -16,6 +16,7 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
     - path: rules/bootstrap-finalization.md
+    - path: rules/contract-orchestration-state.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 

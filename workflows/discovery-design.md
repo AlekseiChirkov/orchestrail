@@ -11,6 +11,13 @@ loads:
     - path: rules/contract-state-layout.md
     - path: rules/contract-state-receipts.md
     - path: rules/contract-workflow-context.md
+    - path: rules/bootstrap-discovery.md
+    - path: rules/protocol-autonomous-decision.md
+  conditional:
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -89,7 +96,7 @@ use applies the `bootstrap-discovery` bootstrap.
    assigning or silently changing models here. Started
    work that conflicts with the decision is a reconciliation blocker, not permission
    to rewrite progress.
-5. Apply `/validation-finalize → ## Instructions`'s architecture-decision trigger. If it fires,
+5. Apply `/validation-finalize → ## Instructions → ### ADR schema`'s architecture-decision trigger. If it fires,
    invoke `/adr-new <task-directory> --provisional`; final validation promotes the
    record rather than duplicating it. Otherwise record under `### Decision`:
    `adr: not triggered — <reason>`. Report ADR creation failure and continue;

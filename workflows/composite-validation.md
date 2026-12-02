@@ -14,6 +14,19 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-atomic-validation.md
+  conditional:
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -38,7 +51,7 @@ and lint from the corresponding service runbooks; report unavailable checks.
 
 **Orchestrated mode (`/spec-run`) — do not write the shared files.** Return the composite
 block, plan rows, Integration Issues, fix-sibling artifacts, and compression as deltas for
-the orchestrator (`contract-orchestration → ## Shared-file discipline`). The Validator's own leaf
+the orchestrator (`contract-orchestration-state → ## Shared-file discipline`). The Validator's own leaf
 block exemption never covers its composite. In other modes apply the edits below.
 
 ## Guard

@@ -13,6 +13,10 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/protocol-subtask-classifier.md
+    - path: rules/bootstrap-discovery.md
+    - path: rules/protocol-autonomous-decision.md
+    - path: rules/contract-subtask-decomposition.md
+    - path: rules/contract-tdd-tests.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -35,7 +39,7 @@ use applies the `bootstrap-discovery` bootstrap.
 ## Instructions
 
 1. Read `## Task Analysis`; for phased tasks this already defines the active scope.
-   Load `protocol-subtask-classifier → ## Decomposition Rules` and
+   Load `contract-subtask-decomposition → ## Decomposition Rules` and
    `protocol-subtask-classifier → ## Autonomous Subtask Classifier` once. Do not reread
    the full spec or decompose deferred phases.
 2. Draft logical domain/module subtasks T-01, T-02, …, each independently verifiable

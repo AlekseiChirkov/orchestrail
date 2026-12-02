@@ -46,7 +46,10 @@
       "kind": "rule",
       "old": "orchestration",
       "new": [
-        "contract-orchestration"
+        "contract-orchestration",
+        "contract-orchestration-roles",
+        "contract-orchestration-state",
+        "protocol-orchestration-escalation"
       ]
     },
     {
@@ -100,7 +103,10 @@
       "kind": "rule",
       "old": "quick-flow",
       "new": [
-        "contract-quick-flow"
+        "contract-quick-flow",
+        "protocol-quick-flow-gate",
+        "contract-quick-execution",
+        "procedure-quick-flow"
       ]
     },
     {
@@ -122,7 +128,11 @@
       "kind": "rule",
       "old": "tdd",
       "new": [
-        "contract-tdd"
+        "contract-tdd",
+        "contract-tdd-tests",
+        "contract-tdd-characterization",
+        "contract-tdd-green",
+        "contract-tdd-lifecycle"
       ]
     },
     {
@@ -155,7 +165,9 @@
         "contract-state-progress",
         "contract-spec-phases",
         "contract-project-state",
-        "contract-project-files"
+        "contract-project-files",
+        "contract-subtask-decomposition",
+        "procedure-subtask-promotion"
       ]
     },
     {

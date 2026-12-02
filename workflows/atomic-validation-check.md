@@ -16,6 +16,30 @@ loads:
       sections: ["## Check report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-validation.md
     - path: rules/contract-tdd.md
+    - path: rules/contract-tdd-tests.md
+    - path: rules/contract-tdd-green.md
+    - path: rules/contract-tdd-lifecycle.md
+  conditional:
+    - condition_id: completed_characterization
+      condition: "leaf.atomic-tests == green"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_tdd_characterization
+      condition: "leaf.atomic-tests == pinned"
+      path: rules/contract-tdd-characterization.md
+      on_unknown: load
+    - condition_id: contract_orchestration_roles
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-roles.md
+      on_unknown: load
+    - condition_id: contract_orchestration_state
+      condition: "run.orchestrator == spec-run"
+      path: rules/contract-orchestration-state.md
+      on_unknown: load
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -87,16 +111,19 @@ Read `atomic-tests:` from the leaf block.
   3. **Quality** — tests conform to `testing-standards`: AAA structure, behaviour not
      implementation, InMemory over `Mock()` for repositories, no `assert True` as the sole
      assertion, no order dependence. Violations are `important` findings.
+  4. **Characterization history** — if `notes:` contains `tdd: characterize`, audit the
+     preserved behaviour after the recorded `pinned` → `green` transition. Use
+     `tdd: red digest` for frozen test identities and `tdd: characterize` for that behaviour.
+     An amended pinned test must carry its `tdd: test amended` record and the accepted behaviour change.
+     Apply `contract-tdd-characterization → ## Characterization mode — behaviour-preserving work → ### During the change`.
+     An amended pinned test with no recorded behaviour change is a **`critical`** finding:
+     it means a refactor changed behaviour and the test was edited to hide it.
 
 - `pinned` reaching validation is itself a finding: characterization tests pin behaviour
   *before* a change and become `green` when `/atomic-execution-implement` completes it. A subtask that
   arrives here still `pinned` means the change was never finished or the status was never
-  updated — an `important` finding, and the audit below is run regardless. For a subtask that
-  went `pinned` → `green`, use `tdd: red digest` for the frozen test identities and the
-  `tdd: characterize` note for the preserved behaviour, and a pinned test that was amended must carry
-  both its amendment record and the accepted behaviour change (`contract-tdd → ## Characterization
-  mode`). An amended pinned test with no recorded behaviour change is a **`critical`**
-  finding: it means a refactor changed behaviour and the test was edited to hide it.
+  updated — an `important` finding. Run the characterization-history audit above regardless,
+  including its frozen-identity, preserved-behaviour and amendment checks.
 - `n-a` → verify the justification line in `notes:` names which of unit/integration/contract/
   smoke was considered and why each is inapplicable. An unjustified or hand-waving `n-a`
   ("hard to test", "small change", "will add later", "existing tests cover it") is an

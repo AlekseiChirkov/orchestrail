@@ -20,7 +20,7 @@ project root; use that project's `.ai/`. Write decision records, their index and
 ## Schema — single source
 
 Load the ADR trigger, body template, numbering, filename and index schema from
-`/validation-finalize → ## Instructions`, step 3. Use that schema unchanged, except for the status
+`/validation-finalize → ## Instructions → ### ADR schema`, step 3. Use that schema unchanged, except for the status
 and supersession handling below. Read only its ADR instructions; do not execute finalization.
 
 ## Guard

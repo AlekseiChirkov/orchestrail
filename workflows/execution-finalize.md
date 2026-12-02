@@ -14,6 +14,22 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-execution.md
     - path: rules/contract-state-files.md
+    - path: rules/contract-tdd-tests.md
+    - path: rules/contract-tdd-green.md
+    - path: rules/contract-tdd-lifecycle.md
+  conditional:
+    - condition_id: contract_quick_execution
+      condition: "task.flow == quick"
+      path: rules/contract-quick-execution.md
+      on_unknown: load
+    - condition_id: procedure_quick_flow
+      condition: "task.flow == quick"
+      path: rules/procedure-quick-flow.md
+      on_unknown: load
+    - condition_id: protocol_quick_flow_gate
+      condition: "task.flow == quick"
+      path: rules/protocol-quick-flow-gate.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -39,8 +55,8 @@ runs. Resolve task paths absolutely; use each description's `working_dir:` for s
 
 ## Instructions
 
-Load `contract-state-files` for the status translations, memory entry format, and project-state
-update rules. Keep `execution: in-progress` until the work and checks below finish.
+Load `contract-state-progress → ## Status Translation Table` and `contract-project-state`
+for the memory entry format and project-state update rules. Keep `execution: in-progress` until the work and checks below finish.
 
 **Quick branch.** If `flow: quick`, there are no T-XX subtasks or required `plan.md` /
 `## Execution Report`. Skip steps 1–2b and subtask/proposal processing. Read the outcome and

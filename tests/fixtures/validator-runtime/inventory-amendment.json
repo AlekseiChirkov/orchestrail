@@ -10360,7 +10360,7 @@
     }
   ],
   "schema": 2,
-  "name_map_sha256": "2eea180b07131e4c6cbf4a4e8281dc89e0edb112f1b98d0c9da5301922077856",
+  "name_map_sha256": "982602fac0b99beb4f1348fe5e040bca48f73b92337168e6498e6c096acf029a",
   "path_changes": [
     {
       "after": "\"$(grep -q 'Decomposition Decisions' rules/protocol-subtask-classifier.md 2>/dev/null && echo pass || echo 'protocol-subtask-classifier.md missing Decomposition Decisions format')\"",
@@ -10435,13 +10435,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'defect in the change' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md no longer states that a failing pinned test is a defect in the change \u2014 editing the test would become the path of least resistance')\"",
+      "after": "\"$(grep -qi 'defect in the change' rules/contract-tdd-characterization.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-characterization.md no longer states that a failing pinned test is a defect in the change \u2014 editing the test would become the path of least resistance')\"",
       "before": "\"$(grep -qi 'defect in the change' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md no longer states that a failing pinned test is a defect in the change \u2014 editing the test would become the path of least resistance')\"",
       "key": "CHAR: a pinned test that turns red blames the change, not the test",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '## Characterization mode' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md has no characterization mode section, although atomic-execution-tests offers --characterize')\"",
+      "after": "\"$(grep -q '## Characterization mode' rules/contract-tdd-characterization.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-characterization.md has no characterization mode section, although atomic-execution-tests offers --characterize')\"",
       "before": "\"$(grep -q '## Characterization mode' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md has no characterization mode section, although pae-tests offers --characterize')\"",
       "key": "CHAR: tdd defines characterization mode",
       "target": "result"
@@ -10495,13 +10495,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-quick-flow.md 2>/dev/null | tr -s ' ' | grep -qE 'a fourth file fails the condition.*Mid-flight escalation' && echo pass || echo 'quick-flow condition 1 does not cross-reference ## Mid-flight escalation, so the exact bound reads as a trap rather than as the gate working')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/protocol-quick-flow-gate.md 2>/dev/null | tr -s ' ' | grep -qE 'a fourth file fails the condition.*Mid-flight escalation' && echo pass || echo 'quick-flow condition 1 does not cross-reference ## Mid-flight escalation, so the exact bound reads as a trap rather than as the gate working')\"",
       "before": "\"$(tr '\\n' ' ' < rules/quick-flow.md 2>/dev/null | tr -s ' ' | grep -qE 'a fourth file fails the condition.*Mid-flight escalation' && echo pass || echo 'quick-flow condition 1 does not cross-reference ## Mid-flight escalation, so the exact bound reads as a trap rather than as the gate working')\"",
       "key": "GATE: condition 1 points at the promotion path",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'checklist, not a judgement call' rules/contract-quick-flow.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist \u2014 the exact bound in condition 1 loses the rule it serves')\"",
+      "after": "\"$(grep -q 'checklist, not a judgement call' rules/protocol-quick-flow-gate.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist \u2014 the exact bound in condition 1 loses the rule it serves')\"",
       "before": "\"$(grep -q 'checklist, not a judgement call' rules/quick-flow.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist \u2014 the exact bound in condition 1 loses the rule it serves')\"",
       "key": "GATE: quick-flow still calls the gate a checklist",
       "target": "result"
@@ -10609,7 +10609,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'without a citation is not an answer' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing the arbiter citation rule')\"",
+      "after": "\"$(grep -qi 'without a citation is not an answer' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing the arbiter citation rule')\"",
       "before": "\"$(grep -qi 'without a citation is not an answer' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md missing the arbiter citation rule')\"",
       "key": "ORCH: arbiter answers require a citation",
       "target": "result"
@@ -10621,7 +10621,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'Class A' rules/contract-orchestration.md 2>/dev/null && grep -q 'Class B' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing class A/B escalation protocol')\"",
+      "after": "\"$(grep -q 'Class A' rules/protocol-orchestration-escalation.md 2>/dev/null && grep -q 'Class B' rules/protocol-orchestration-escalation.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing class A/B escalation protocol')\"",
       "before": "\"$(grep -q 'Class A' rules/orchestration.md 2>/dev/null && grep -q 'Class B' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md missing class A/B escalation protocol')\"",
       "key": "ORCH: class A/B escalation protocol defined",
       "target": "result"
@@ -10687,7 +10687,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'Implementer' rules/contract-orchestration.md 2>/dev/null && grep -q 'Validator' rules/contract-orchestration.md 2>/dev/null && grep -q 'Arbiter' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing role definitions')\"",
+      "after": "\"$(grep -q 'Implementer' rules/contract-orchestration-roles.md 2>/dev/null && grep -q 'Validator' rules/contract-orchestration-roles.md 2>/dev/null && grep -q 'Arbiter' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing role definitions')\"",
       "before": "\"$(grep -q 'Implementer' rules/orchestration.md 2>/dev/null && grep -q 'Validator' rules/orchestration.md 2>/dev/null && grep -q 'Arbiter' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md missing role definitions')\"",
       "key": "ORCH: orchestration defines the four roles",
       "target": "result"
@@ -10711,7 +10711,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'Shared-file discipline' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing shared-file discipline section')\"",
+      "after": "\"$(grep -qi 'Shared-file discipline' rules/contract-orchestration-state.md 2>/dev/null && echo pass || echo 'contract-orchestration.md missing shared-file discipline section')\"",
       "before": "\"$(grep -qi 'Shared-file discipline' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md missing shared-file discipline section')\"",
       "key": "ORCH: sub-agents do not write shared files",
       "target": "result"
@@ -10729,7 +10729,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'separate agent' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must require a separate Validator agent \u2014 A-prime collapsed into A')\"",
+      "after": "\"$(grep -q 'separate agent' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must require a separate Validator agent \u2014 A-prime collapsed into A')\"",
       "before": "\"$(grep -q 'separate agent' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md must require a separate Validator agent \u2014 A-prime collapsed into A')\"",
       "key": "ORCH: validator is a separate agent from the implementer",
       "target": "result"
@@ -10963,13 +10963,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'contract-orchestration no longer states that a composite rollup row is not any single sub-agent own row \u2014 the carve-out would then appear to license the Validator writing it')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration-state.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'contract-orchestration no longer states that a composite rollup row is not any single sub-agent own row \u2014 the carve-out would then appear to license the Validator writing it')\"",
       "before": "\"$(tr '\\n' ' ' < rules/orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'orchestration no longer states that a composite rollup row is not any single sub-agent own row \u2014 the carve-out would then appear to license the Validator writing it')\"",
       "key": "SHARED: the composite block is excluded from the own-progress-block carve-out",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'does \\*\\*not\\*\\* extend to .plan.md.' && echo pass || echo 'contract-orchestration ## Shared-file discipline no longer states that the own-progress-block carve-out excludes plan.md')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration-state.md 2>/dev/null | tr -s ' ' | grep -q 'does \\*\\*not\\*\\* extend to .plan.md.' && echo pass || echo 'contract-orchestration ## Shared-file discipline no longer states that the own-progress-block carve-out excludes plan.md')\"",
       "before": "\"$(tr '\\n' ' ' < rules/orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'does \\*\\*not\\*\\* extend to .plan.md.' && echo pass || echo 'orchestration ## Shared-file discipline no longer states that the own-progress-block carve-out excludes plan.md')\"",
       "key": "SHARED: the progress-block carve-out is not extended to plan.md",
       "target": "result"
@@ -11011,7 +11011,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'contract-orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on \u2014 the two files disagree on the sequence')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration-roles.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'contract-orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on \u2014 the two files disagree on the sequence')\"",
       "before": "\"$(tr '\\n' ' ' < rules/orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on \u2014 the two files disagree on the sequence')\"",
       "key": "TDD-GIT: orchestration Implementer section names the RED pause",
       "target": "result"
@@ -11041,7 +11041,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'Justification record \\(mandatory when .none.\\)' rules/contract-tdd.md 2>/dev/null && grep -qE '^tdd: none \u2014' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md no longer mandates the tdd: none \u2014 <...> justification record, so an n-a subtask can be closed with no reason for /atomic-validation-check to audit')\"",
+      "after": "\"$(grep -qE 'Justification record \\(mandatory when .none.\\)' rules/contract-tdd-tests.md 2>/dev/null && grep -qE '^tdd: none \u2014' rules/contract-tdd-tests.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-tests.md no longer mandates the tdd: none \u2014 <...> justification record, so an n-a subtask can be closed with no reason for /atomic-validation-check to audit')\"",
       "before": "\"$(grep -qE 'Justification record \\(mandatory when .none.\\)' rules/tdd.md 2>/dev/null && grep -qE '^tdd: none \u2014' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md no longer mandates the tdd: none \u2014 <...> justification record, so an n-a subtask can be closed with no reason for /pav-check to audit')\"",
       "key": "TDD: 'none' level requires justification",
       "target": "result"
@@ -11077,7 +11077,7 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '## TDD (quick)' rules/contract-quick-flow.md 2>/dev/null && echo pass || echo 'contract-quick-flow.md missing inline TDD step / ## TDD (quick) section')\"",
+      "after": "\"$(grep -q '## TDD (quick)' rules/contract-quick-execution.md 2>/dev/null && echo pass || echo 'contract-quick-flow.md missing inline TDD step / ## TDD (quick) section')\"",
       "before": "\"$(grep -q '## TDD (quick)' rules/quick-flow.md 2>/dev/null && echo pass || echo 'quick-flow.md missing inline TDD step / ## TDD (quick) section')\"",
       "key": "TDD: quick-flow mandates inline TDD step",
       "target": "result"
@@ -11089,13 +11089,13 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'tdd: test amended' rules/contract-tdd.md 2>/dev/null && grep -q 'tdd: test amended' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/contract-tdd.md or workflows/atomic-execution-implement.md \u2014 an amendment could then be made with no audit line for /atomic-validation-check to find')\"",
+      "after": "\"$(grep -q 'tdd: test amended' rules/contract-tdd-green.md 2>/dev/null && grep -q 'tdd: test amended' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/contract-tdd-green.md or workflows/atomic-execution-implement.md \u2014 an amendment could then be made with no audit line for /atomic-validation-check to find')\"",
       "before": "\"$(grep -q 'tdd: test amended' rules/tdd.md 2>/dev/null && grep -q 'tdd: test amended' workflows/pae-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/tdd.md or workflows/pae-implement.md \u2014 an amendment could then be made with no audit line for /pav-check to find')\"",
       "key": "TDD: tdd rule and pae-implement agree that weakening needs a recorded amendment",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'smoke' rules/contract-tdd.md 2>/dev/null && grep -q 'contract' rules/contract-tdd.md 2>/dev/null && echo pass || echo 'rules/contract-tdd.md missing test-level gate levels (unit/integration/contract/smoke/none)')\"",
+      "after": "\"$(grep -q 'smoke' rules/contract-tdd-tests.md 2>/dev/null && grep -q 'contract' rules/contract-tdd-tests.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-tests.md missing test-level gate levels (unit/integration/contract/smoke/none)')\"",
       "before": "\"$(grep -q 'smoke' rules/tdd.md 2>/dev/null && grep -q 'contract' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md missing test-level gate levels (unit/integration/contract/smoke/none)')\"",
       "key": "TDD: test-level gate defined in tdd rule",
       "target": "result"

@@ -16,6 +16,37 @@ loads:
     - path: rules/contract-state-receipts.md
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
+    - path: rules/bootstrap-discovery.md
+    - path: rules/protocol-autonomous-decision.md
+  conditional:
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
+    - condition_id: contract_quick_execution
+      condition: "task.flow == quick"
+      path: rules/contract-quick-execution.md
+      on_unknown: load
+    - condition_id: procedure_quick_flow
+      condition: "task.flow == quick"
+      path: rules/procedure-quick-flow.md
+      on_unknown: load
+    - condition_id: protocol_quick_flow_gate
+      condition: "task.flow == quick"
+      path: rules/protocol-quick-flow-gate.md
+      on_unknown: load
+    - condition_id: contract_tdd_tests
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-tests.md
+      on_unknown: load
+    - condition_id: contract_tdd_green
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-green.md
+      on_unknown: load
+    - condition_id: contract_tdd_lifecycle
+      condition: "task.flow == quick"
+      path: rules/contract-tdd-lifecycle.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 

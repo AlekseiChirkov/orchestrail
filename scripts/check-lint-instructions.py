@@ -1144,6 +1144,7 @@ class InstructionMetadataTests(unittest.TestCase):
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
+                "contract-quick-flow",
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
@@ -1202,7 +1203,7 @@ class InstructionMetadataTests(unittest.TestCase):
         self.assertEqual(findings, [], "\n".join(findings))
 
     def test_orchestration_implementer_references_keep_the_step_locator(self) -> None:
-        orchestration = (SOURCE / "rules/contract-orchestration.md").read_text(encoding="utf-8")
+        orchestration = (SOURCE / "rules/contract-orchestration-roles.md").read_text(encoding="utf-8")
         implementer = orchestration.split("\n### Implementer\n", 1)[1].split("\n### ", 1)[0]
         loop = "`/spec-run → ## Step 4 — Subtask loop`"
         references = [paragraph for paragraph in implementer.split("\n\n") if loop in paragraph]
@@ -1425,10 +1426,16 @@ RULE_TARGETS = {
 }
 ALWAYS_LOADED_RULES = (
     "contract-git-flow", "contract-language", "contract-loads", "contract-orchestration",
-    "contract-phase-control", "contract-quick-flow", "contract-run-log", "contract-tdd",
+    "contract-phase-control", "contract-run-log", "contract-tdd",
 )
 # Active split targets extend the historical migration classes in order.
 TIER_RULE_TARGETS = {
+    "contract-tdd": (
+        "contract-tdd-tests",
+        "contract-tdd-characterization",
+        "contract-tdd-green",
+        "contract-tdd-lifecycle",
+    ),
     "contract-git-flow": (
         "contract-git-branches",
         "contract-git-commits",
@@ -1436,6 +1443,16 @@ TIER_RULE_TARGETS = {
         "contract-git-finalization",
         "contract-git-publication",
         "contract-git-repositories",
+    ),
+    "contract-orchestration": (
+        "contract-orchestration-roles",
+        "contract-orchestration-state",
+        "protocol-orchestration-escalation",
+    ),
+    "contract-quick-flow": (
+        "protocol-quick-flow-gate",
+        "contract-quick-execution",
+        "procedure-quick-flow",
     ),
     "contract-run-log": (
         "contract-hook-evidence",
@@ -1467,11 +1484,20 @@ TIER_RULE_TARGETS = {
         "contract-spec-phases",
         "contract-project-state",
         "contract-project-files",
+        "contract-subtask-decomposition",
+        "procedure-subtask-promotion",
     ),
 }
 
 # A changed section keeps its original digest and one explicit active owner.
 TIER_SECTION_OWNERS = {
+    ("contract-tdd", "## Where the step sits"): "contract-tdd-lifecycle",
+    ("contract-tdd", "## Test-level gate"): "contract-tdd-tests",
+    ("contract-tdd", "## RED — what counts"): "contract-tdd-tests",
+    ("contract-tdd", "## Characterization mode — behaviour-preserving work"): "contract-tdd-characterization",
+    ("contract-tdd", "## GREEN — what implementation may and may not do"): "contract-tdd-green",
+    ("contract-tdd", "## Interaction with existing mechanisms"): "contract-tdd-lifecycle",
+    ("contract-tdd", "## Why the order matters"): "reference/test-first-rationale",
     ("contract-git-flow", "## Preflight (mandatory, before any branch is created)"): "contract-git-branches",
     ("contract-git-flow", "## Branch model — the stack"): "contract-git-branches",
     ("contract-git-flow", "## Commits"): "contract-git-commits",
@@ -1479,6 +1505,14 @@ TIER_SECTION_OWNERS = {
     ("contract-git-flow", "## Finalization Git ownership"): "contract-git-finalization",
     ("contract-git-flow", "## Recorded state — required for resume and for restack"): "contract-git-publication",
     ("contract-git-flow", "## Multi-repository runs"): "contract-git-repositories",
+    ("contract-orchestration", "## Roles"): "contract-orchestration-roles",
+    ("contract-orchestration", "## Shared-file discipline"): "contract-orchestration-state",
+    ("contract-orchestration", "## Escalation protocol"): "protocol-orchestration-escalation",
+    ("contract-orchestration", "## Finalization ownership"): "contract-orchestration-state",
+    ("contract-quick-flow", "## The escalation gate"): "protocol-quick-flow-gate",
+    ("contract-quick-flow", "## The quick path — what changes"): "contract-quick-execution",
+    ("contract-quick-flow", "## Setting the flow (Discovery)"): "procedure-quick-flow",
+    ("contract-quick-flow", "## Mid-flight escalation (quick → full)"): "procedure-quick-flow",
     ("contract-run-log", "## Contract version"): "procedure-run-log",
     ("contract-run-log", "## Where the log lives"): "procedure-run-log",
     ("contract-run-log", "## How a pipeline logs"): "procedure-run-log",
@@ -1508,6 +1542,7 @@ TIER_SECTION_OWNERS = {
     ("contract-state-files", "## Multi-Phase Spec Rules"): "contract-spec-phases",
     ("contract-state-files", "## .ai/memory/state.md Entry Format"): "contract-project-state",
     ("contract-state-files", "## .ai/project_state.md Update Rules"): "contract-project-state",
+    ("protocol-subtask-classifier", "## Decomposition Rules"): "contract-subtask-decomposition",
     ("contract-state-files", "## Project .ai/ Contract"): "contract-project-files",
     ("contract-state-files", "## File Location Reference"): "contract-project-files",
 }
@@ -1702,6 +1737,8 @@ class RuleSourceMigration(unittest.TestCase):
                           for row in rows if len(row) == 8 and re.fullmatch(r"[a-f0-9]{64}", row[2].strip("`")))
         missing = []
         installed = {path.stem: current(path) for path in (SOURCE / "rules").glob("*.md")}
+        installed.update({f"reference/{path.stem}": current(path)
+                          for path in (SOURCE / "rules/reference").glob("*.md")})
         baseline = migration_baseline()["rules"]
         for old, paths in RULE_TARGETS.items():
             old_path = source(old)
@@ -1712,7 +1749,10 @@ class RuleSourceMigration(unittest.TestCase):
                     identity, (TIER_SECTION_OWNERS.get(identity, former_target), title))
                 target = source(target_name)
                 owners = []
-                for name in (*paths, *TIER_RULE_TARGETS.get(paths[0], ()), old):
+                candidates = [*paths, *TIER_RULE_TARGETS.get(paths[0], ()), old]
+                if target_name.startswith("reference/"):
+                    candidates.extend(name for name in installed if name.startswith("reference/"))
+                for name in candidates:
                     text = installed.get(name, "")
                     alias_target = TIER_FORWARDING.get((name, target_title))
                     if alias_target:
@@ -1781,7 +1821,13 @@ class RuleSourceMigration(unittest.TestCase):
                 "A missing `atomic-tests:` field means `not-started`; for an in-progress pre-TDD task,\n"
                 "continue without retroactive RED and record `pre-TDD task, TDD step skipped`.\n"
             )
-            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight, load_contract, legacy_summary]),
+            tier_conditions = (
+                '      condition: "leaf.atomic-tests == pinned"\n' * 5
+                + '      condition: "leaf.atomic-tests == n-a"\n'
+                + '      condition: "leaf.atomic-tests == green"\n'
+            )
+            self.assertEqual(actual_lines - expected_lines,
+                             protected_lines([preflight, load_contract, legacy_summary, tier_conditions]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
@@ -1865,7 +1911,7 @@ class RuleMigrationRepairTests(unittest.TestCase):
                                     text=True, check=False, timeout=30)
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            target = package / "rules/protocol-subtask-classifier.md"
+            target = package / "rules/contract-subtask-decomposition.md"
             target.write_text(target.read_text().replace("## Decomposition Rules", "## Removed section", 1))
             invalid = subprocess.run([sys.executable, *arguments], cwd=package, env=environment, capture_output=True,
                                      text=True, check=False, timeout=30)
@@ -2346,7 +2392,8 @@ class MigrationEvidenceContract(unittest.TestCase):
         for target, consumers in readers:
             path = target.strip("`")
             stem = re.escape(Path(path).stem)
-            citation = re.compile(rf"(?<![a-z0-9-])(?:rule-)?{stem}(?![a-z0-9-])")
+            prefix = "ref-" if path.startswith("rules/reference/") else "(?:rule-)?"
+            citation = re.compile(rf"(?<![a-z0-9-]){prefix}{stem}(?![a-z0-9-])")
             expected = [file for file, document in guidance.items() if file != path and citation.search(document)]
             with self.subTest(target=target):
                 self.assertTrue(expected, target)
@@ -2386,12 +2433,18 @@ class MigrationEvidenceContract(unittest.TestCase):
         mapped = {f"{row['kind']}s/{row['old']}.md": f"{row['kind']}s/{row['new'][0]}.md"
                   for row in name_map()["rows"] if row["kind"] in {"rule", "workflow"}}
         moved_readers = {
+            ("rules/contract-orchestration.md", "/spec-run → ## Step 4 — Subtask loop"):
+                "rules/contract-orchestration-roles.md",
             ("rules/contract-git-flow.md", "contract-state-files → ## Protected Sections Contract"):
                 "rules/contract-git-publication.md",
             ("rules/contract-git-flow.md", "contract-phases → ## Canonical Status Formats"):
                 "rules/contract-git-publication.md",
-            ("rules/contract-phases.md", "contract-quick-flow → ## Mid-flight escalation (quick → full)"):
+            ("rules/contract-phases.md", "procedure-quick-flow → ## Mid-flight escalation (quick → full)"):
                 "rules/contract-flow-tiers.md",
+            ("rules/contract-tdd.md", "contract-quick-execution → ## The quick path — what changes"):
+                "rules/contract-tdd-lifecycle.md",
+            ("rules/contract-quick-flow.md", "contract-phases → ## Canonical Status Formats"):
+                "rules/procedure-quick-flow.md",
         }
         for location, _, fix in rows:
             old_path, _, _ = location.strip("`").partition(":")

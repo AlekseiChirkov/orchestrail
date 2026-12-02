@@ -9,11 +9,19 @@ These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation
 
 ## Phase control
 
+### Phase transitions
+
 **Never auto-advance between phases.** After completing a phase (`/discovery`, `/execution`, `/validation`, `/finalization`), STOP completely. Do NOT invoke the next phase command. Display the next command as plain text for the user to run manually. Phase transitions are initiated by the user, except `/pipeline` and `/spec-run`, which advance only through the phases authorized by their invocation.
+
+### Resume
 
 **Continue, never restart.** Before any workflow, read state files. If progress exists — continue from stopping point. Never restart from scratch.
 
+### Decisions
+
 **Wait for user decisions.** Architectural / technical / ambiguous choice → present 2–3 options with trade-offs, wait for user decision. Never decide independently in ambiguous situations.
+
+### Workflow-declared mode overrides
 
 **Workflow-declared mode overrides.** A workflow may declare an autonomous mode that overrides "Wait for user decisions" and, during execution, the Trust-mechanism stop rule in `contract-execution-control → ## Execution control`, for the duration of that workflow only. When it does, the workflow decides independently via `protocol-autonomous-decision → ## Autonomous Decision Protocol` and records the rationale in `state.md`. Currently declared by:
 
@@ -39,6 +47,8 @@ lists every step it deliberately does **not** override:
 
 `/spec-run` additionally defers the `/execution-finalize` batched proposal decision without
 prompting: retain pending proposals and report them at delivery; apply none.
+
+### Batch proposals
 
 **`--batch` — proposal behavior.** `--batch` is `/atomic-validation-propose`'s flag, passed down
 unchanged by `/atomic-validation`, `/execution-execute`, `/validation-execute-fixes`, `/spec-run`, and

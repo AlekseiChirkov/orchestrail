@@ -5,6 +5,7 @@ loads:
   schema_version: 1
   mandatory:
     - path: rules/protocol-discovery-conduct.md
+    - path: rules/protocol-autonomous-decision.md
 ---
 
 # Phase: Discovery — Context Rules

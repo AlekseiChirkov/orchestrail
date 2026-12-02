@@ -15,6 +15,16 @@ loads:
     - path: rules/contract-state-receipts.md
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
+    - path: rules/bootstrap-discovery.md
+    - path: rules/protocol-autonomous-decision.md
+    - path: rules/contract-quick-flow.md
+    - path: rules/protocol-quick-flow-gate.md
+    - path: rules/procedure-quick-flow.md
+  conditional:
+    - condition_id: protocol_orchestration_escalation
+      condition: "run.orchestrator == spec-run"
+      path: rules/protocol-orchestration-escalation.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -51,7 +61,7 @@ autonomous; `--step-by-step` waits for requirement clarification. Reuse parent c
      `protocol-autonomous-decision → ## Autonomous Decision Protocol`. Record each resolution
      and evidence in `### Assumptions`. Derive missing Acceptance Criteria from the
      goal; escalate only on the protocol's threshold or a hard blocker.
-   - Under `/spec-run`, apply `contract-orchestration → ## Escalation protocol`: resolve
+   - Under `/spec-run`, apply `protocol-orchestration-escalation → ## Escalation protocol`: resolve
      Class A (missing context) with evidence; collect Class B (missing intent) in
      `## Open Questions (batch)`. Never guess Class B answers. Continue analysis
      that does not depend on them; mark dependent conclusions provisional. The
@@ -115,7 +125,7 @@ contract_version: <valid source VERSION; omit when unavailable>
 
    Write `None` when no Class B question remains; omit this section outside
    orchestrated mode. Preserve previously answered questions as assumptions.
-7. Evaluate `contract-quick-flow → ## The escalation gate` against the established file
+7. Evaluate `protocol-quick-flow-gate → ## The escalation gate` against the established file
    count and impact (3 or fewer files, counting test files). Require all conditions;
    uncertainty means full. Write top-level `flow:` and an assumption line:
    `flow: quick|full — gate: 1<pass/fail> 2<pass/fail> 3<pass/fail> 4<pass/fail>`.
