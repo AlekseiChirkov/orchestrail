@@ -1,0 +1,19 @@
+scripts/check-context-pack.py
+  s_67d050f1625cbf::t_47c8127722d983 1885-1964
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23a909956de0915058cf96a40446733bdab174a1",
+  "prompts": {},
+  "sessions": {
+    "s_67d050f1625cbf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2389f-00e9-7793-9ec8-d9a90efc1ab8",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
