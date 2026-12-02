@@ -1,6 +1,10 @@
 ---
 description: Context loading rules for atomic-validation — load when running /atomic-validation or /atomic-validation-check standalone (without parent /validation)
 load: on-demand
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/protocol-atomic-validation-conduct.md
 ---
 
 # Phase: Atomic Validation — Context Rules

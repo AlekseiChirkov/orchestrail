@@ -2,7 +2,16 @@
 description: Validation Step 4a — Classify approved fix-tasks into shared or dedicated branches using the quick-flow gate
 phase: validation
 step: 4a
+loads:
+  schema_version: 1
+  mandatory: []
+  conditional:
+    - condition_id: standalone
+      condition: "invocation.mode == standalone"
+      path: rules/bootstrap-validation.md
+      on_unknown: load
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/validation-classify-fixes <task-directory>`
 Called by: `/validation-create-fixes` before it creates fix-task directories.

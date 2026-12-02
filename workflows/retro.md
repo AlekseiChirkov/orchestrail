@@ -2,7 +2,11 @@
 description: Analyse the run log across projects and report what to change in the workflows themselves — the only reader of the log store
 phase: utility
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/retro [--since <YYYY-MM-DD>] [--pipeline <name>] [--project <path>] [--limit <N>]`
 Examples:

@@ -2,7 +2,12 @@
 description: Fully autonomous pipeline — run Discovery, Execution and Validation with explicit decision overrides and resumable state
 phase: orchestrated
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-phases.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/pipeline <spec-path|task-directory>`
 

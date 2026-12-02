@@ -2,7 +2,12 @@
 description: Discovery Step 2.5 — Recommend models from an optional local catalog using current capabilities and independent quality evidence
 phase: discovery
 step: 2.5
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-state-files.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/discovery-select-model <path-to-atomic-description | task-directory> [--refresh]`
 Called by: `/discovery` after `/discovery-decompose`, or manually. `/spec-run` verifies the result. Never edit caller wiring during selection.

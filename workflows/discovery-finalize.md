@@ -2,7 +2,12 @@
 description: Discovery Step 4 — Finalize discovery, verify consistency, compress state
 phase: discovery
 step: 4
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-state-files.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/discovery-finalize <task-directory> [--step-by-step]`
 Called by: `/discovery` as Step 4.

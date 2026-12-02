@@ -2,7 +2,13 @@
 description: Atomic Execution Step 1 (TDD RED) — classify test level, write failing tests from Acceptance Criteria, observe them fail; --characterize pins existing behaviour for behaviour-preserving work
 phase: atomic-execution
 step: 1
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-execution.md
+    - path: rules/contract-tdd.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-execution-tests <path-to-atomic-description> [--batch] [--characterize]`
 Called by: `/atomic-execution` as Step 1, before `/atomic-execution-implement`.

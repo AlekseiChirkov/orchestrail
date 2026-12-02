@@ -2,7 +2,12 @@
 description: Atomic Execution Step 3 — Update statuses in atomic and parent state files, compress
 phase: atomic-execution
 step: 3
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-execution.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-execution-finalize <path-to-atomic-description>`
 Called by: `/atomic-execution` as Step 3.

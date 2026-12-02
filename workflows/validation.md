@@ -2,7 +2,12 @@
 description: Phase 3 — Validation orchestrator: verify contract, review code, create and execute fix-tasks
 phase: validation
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-validation.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/validation <task-directory>`
 Example: `/validation .ai/tasks/todo/task-01-add-oauth/`

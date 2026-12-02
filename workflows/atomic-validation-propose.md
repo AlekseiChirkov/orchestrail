@@ -2,7 +2,12 @@
 description: Atomic Validation Step 2 — Propose improvements, categorize; interactive or batch mode
 phase: atomic-validation
 step: 2
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-validation.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-validation-propose <path-to-atomic-description> [--batch]`
 Called by: `/atomic-validation` as Step 2. Only runs if verdict is DONE.

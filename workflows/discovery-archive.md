@@ -2,7 +2,11 @@
 description: Discovery Step 4b — Archive verbose Discovery content to state-archive.md to reduce Execution-phase context load. Called by /discovery-finalize.
 phase: discovery
 step: 4b
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/discovery-archive <task-directory>`
 Called by: `/discovery-finalize` after `/compress-state --auto`.

@@ -2,7 +2,12 @@
 description: Validation Step 4 — Create fix-task subtask directories from approved issues
 phase: validation
 step: 4
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-validation.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/validation-create-fixes <task-directory>`
 Called by: `/validation` as Step 4.

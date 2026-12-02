@@ -2,7 +2,16 @@
 description: Validation Step 3 — Compile numbered issue list with priorities, present to user, wait for decision
 phase: validation
 step: 3
+loads:
+  schema_version: 1
+  mandatory: []
+  conditional:
+    - condition_id: standalone
+      condition: "invocation.mode == standalone"
+      path: rules/bootstrap-validation.md
+      on_unknown: load
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/validation-issues <task-directory>`
 Called by: `/validation` as Step 3.

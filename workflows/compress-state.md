@@ -2,7 +2,12 @@
 description: Clean and compress state files — remove stale content, keep only what is current and accurate
 phase: utility
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-state-files.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/compress-state [path] [--auto]`
 Default target: `.ai/memory/state.md`. Resolve relative paths from the current project root.

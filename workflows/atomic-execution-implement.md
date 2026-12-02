@@ -2,7 +2,13 @@
 description: Atomic Execution Step 2 (TDD GREEN) — Execute implementation steps until the RED tests pass, then refactor and verify
 phase: atomic-execution
 step: 2
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-execution.md
+    - path: rules/contract-state-files.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-execution-implement <path-to-atomic-description>`
 Called by: `/atomic-execution` as Step 2, after `/atomic-execution-tests`.

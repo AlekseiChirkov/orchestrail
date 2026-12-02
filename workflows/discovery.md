@@ -2,7 +2,11 @@
 description: Phase 1 — Discovery orchestrator: analyze task, decompose, design architecture, finalize plan
 phase: discovery
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/discovery <path-to-spec> [--phase N] [--step-by-step]`
 Example: `/discovery .ai/specs/01-add-oauth.md --phase 2`

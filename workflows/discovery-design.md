@@ -2,7 +2,11 @@
 description: Discovery Step 3 — Generate 2-3 architectural variants, decide autonomously by default (--step-by-step to choose yourself), record decision
 phase: discovery
 step: 3
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/discovery-design <task-directory> [--step-by-step]`
 Called by: `/discovery` as Step 3.

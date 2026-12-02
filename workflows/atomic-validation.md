@@ -2,7 +2,12 @@
 description: Atomic Validation orchestrator — Validate a single T-XX subtask: check, propose improvements, close
 phase: atomic-validation
 step: "-"
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/bootstrap-atomic-validation.md
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/atomic-validation <path-to-atomic-description> [--batch]`
 Example: `/atomic-validation .ai/tasks/todo/task_foo/T-01-slug/description.md`

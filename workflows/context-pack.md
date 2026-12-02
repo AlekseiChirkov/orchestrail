@@ -2,7 +2,11 @@
 description: Utility — build or check a manifest-verified cache of shared project context
 phase: utility
 step: "-"
+loads:
+  schema_version: 1
+  mandatory: []
 ---
+Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/context-pack [--refresh] [--check] [--task <task-directory>]`
 

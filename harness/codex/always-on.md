@@ -63,3 +63,12 @@ Required finalization helpers fail closed on missing evidence; dry-run writes no
 Preserve original Git/TDD/history and repository tracking policy. Current integration,
 cleanup, archival and deployment remain independent outcomes; deployment needs dated
 revision/environment proof. Existing delivery parents only suggest this phase.
+
+Load `rule-contract-git-flow` at session start.
+Load `rule-contract-language` at session start.
+Load `rule-contract-loads` at session start.
+Load `rule-contract-orchestration` at session start.
+Load `rule-contract-phases` at session start.
+Load `rule-contract-quick-flow` at session start.
+Load `rule-contract-run-log` at session start.
+Load `rule-contract-tdd` at session start.
