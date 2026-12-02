@@ -5,6 +5,8 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-reports.md
+      sections: ["## RED report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-tdd.md
 ---
@@ -242,9 +244,9 @@ read the digest to verify frozen test identities and AC coverage.
 
 ## Report
 
-Report mode/level, test names, AC coverage, files, command, and observed result:
-ordinary mode: <N> expected failures; characterization: <N> pins passing before code changes;
-`none`: the recorded justification. Do not label passing pins as failing RED tests.
+Report: "Step 1 (Tests) complete. Mode: <mode>. Outcome: <observed result>."
+Render `contract-reports → ## RED report` and apply
+`contract-reports → ## Consuming reports`. Keep passing pins distinct from failing RED tests.
 
 Display the digest unless `--batch` or `/pipeline` suppresses the duplicate output.
 A valid gate returns immediately to the caller; this is a progress marker, not a handoff.

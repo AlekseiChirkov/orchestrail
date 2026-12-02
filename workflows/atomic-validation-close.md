@@ -5,6 +5,8 @@ step: 3
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-reports.md
+      sections: ["## Completion report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-validation.md
     - path: rules/contract-state-files.md
 ---
@@ -76,4 +78,7 @@ Before updating plan.md in step 2, load `contract-state-files` for the Status Tr
 
 
 6. Report: "Task T-XX closed. Status: reviewed. Parent `plan.md` and `## Subtask Progress` updated (or returned as deltas)."
+   Render `contract-reports → ## Completion report` and apply
+   `contract-reports → ## Consuming reports` to every returned plan, compression and
+   composite delta, including results of triggered composite validation.
 This is a progress marker; return composite failures to the caller before continuing.

@@ -5,6 +5,8 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-reports.md
+      sections: ["## Check report", "## Consuming reports"]
     - path: rules/bootstrap-atomic-validation.md
     - path: rules/contract-tdd.md
 ---
@@ -114,7 +116,11 @@ Record the verdict in the parent `state.md → ## Subtask Progress` block for th
 - On **DONE**: do NOT mark `atomic-validation: complete` yet (that happens in `/atomic-validation-close`). Update `last_action: pav-check DONE` and preserve `notes`.
 - On **NEEDS WORK**: set `atomic-validation: failed`, and in `notes:` list the specific Acceptance Criteria that were not met, plus `critical` / `important` bug summary. Do NOT create fix-tasks automatically — surface findings to the user first.
 
+For either verdict, render the report below before returning or stopping.
+
 **If NEEDS WORK** → present the list of unmet criteria and bugs to the user. **Stop.** Do not proceed to Step 2.
 
 Report: "Step 1 (Final Check) complete. Verdict: DONE / NEEDS WORK."
+Render `contract-reports → ## Check report` and apply
+`contract-reports → ## Consuming reports`.
 A passing result is a progress marker; return to the caller.

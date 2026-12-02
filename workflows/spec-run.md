@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-reports.md
+      sections: ["## Consuming reports"]
     - path: rules/contract-git-flow.md
     - path: rules/contract-orchestration.md
 ---
@@ -420,7 +422,13 @@ repository, its branch and its PR URL (or "local branch"), per
 
 A subtask that is `blocked` or whose validation `failed` gets no PR.
 
-**4.6 Shared state.** Apply returned plan, composite and knowledge deltas per
+**4.6 Shared state.** Before applying changes from any report with a `Boundary:` field,
+apply `contract-reports → ## Consuming reports`: inspect every complete `delta` block,
+reject unterminated or elided blocks, and verify each evidence reference with the worker's
+WORK_DIR and parent task directory. Failed or unavailable verification never proves
+acceptance. Request the complete delta or reload/re-run unavailable evidence; preserve
+existing TDD and review status gates without inferring completion from the report.
+Apply accepted plan, composite and knowledge deltas per
 `contract-orchestration → ## Shared-file discipline`; verify each progress block is intact.
 Compress task state with `/compress-state --auto`. After all leaves are reviewed, run
 `/execution-finalize` once to record Execution completion and collect batched proposals before
