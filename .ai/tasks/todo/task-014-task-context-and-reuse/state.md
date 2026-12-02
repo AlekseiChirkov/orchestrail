@@ -48,13 +48,19 @@ T-01 | Build and verify stable context packs | atomic-tests: green | atomic-exec
   notes: tdd: recovery red — A readable stable source is rejected through a search-only ancestor. All 35 earlier tests pass. Test file SHA-256 f645615c71b76224d1b0a3670a032e58899ef35c27d1bda38dcfd3f270848867. Stderr SHA-256 20d5c392693062924fd97ff5b5853405603bab48c6e765aafd908c8c98ad9b1f.
   notes: tdd: recovery green — All 36 tests pass with directory search access and no-follow semantics. Stderr SHA-256 6359cbd5fb7f491096edbf428fc0aa580a10ac2eb51e330f9fff20b8d3ead68f.
   notes: Independent DONE at 9a7ece33e76843cca91f1e707528d57be9cf5242. All 36 checks, launcher syntax and exact test-only parent verification pass. Both original checkpoints and the two recovery pairs are preserved. Proposals: none.
-  commits: ef21e104615e5825957f4aa8464848b7db5655bc, 35675f506200fb5d2686192012d7e0564624c472, b17ff4385d49769ef33300aee74ec8074ff88e85, d8b7a4bdb9f508c6b332d205506b2723d8ab6cbb, c122074792380475fd8b9918233d20894dac78dd, 9a7ece33e76843cca91f1e707528d57be9cf5242
+  notes: review checkpoint — Independent review disposition and final recovered test evidence were committed before draft publication.
+  commits: ef21e104615e5825957f4aa8464848b7db5655bc, 35675f506200fb5d2686192012d7e0564624c472, b17ff4385d49769ef33300aee74ec8074ff88e85, d8b7a4bdb9f508c6b332d205506b2723d8ab6cbb, c122074792380475fd8b9918233d20894dac78dd, 9a7ece33e76843cca91f1e707528d57be9cf5242, e57e8e9125f956151b5e3668ab7c7831dfb6fd91
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/207
 
-T-02 | Build and verify immutable role packets | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed and ready for execution.
-  target_files: scripts/context-pack.py, scripts/check-context-pack.py
+T-02 | Build and verify immutable role packets | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Test-only checkpoint recorded after the expected failing result.
+  target_files: scripts/check-context-pack.py
   blocker: none
-  notes:
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 7b2d3da145cebdc08b8a918d8750775a214146613f90718bbdfd89272111e5bd. All 36 stable tests pass. 43 added tests fail as expected because the unchanged parser does not recognize packet or basis. Role-test digest 11d54ee86c22a426f615baa1ce71344c169b7a755e42ab5f9cdab924f31c1db0.
+  branch: feat/role-context-packets
+  base_branch: feat/stable-context-packs
+  base_commit: e57e8e9125f956151b5e3668ab7c7831dfb6fd91
+  commits: 78253b930f950f3091a64874ee6b708033726a39
 
 T-03 | Define context packet consumption rules | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed and ready for execution.

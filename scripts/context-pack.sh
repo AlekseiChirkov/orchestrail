@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build or verify deterministic context packs through the standard-library engine.
-# Usage: bash scripts/context-pack.sh check|build|verify [arguments].
+# Usage: bash scripts/context-pack.sh check|build|packet|verify|basis [arguments].
 # Exit: 0 success, 1 non-fresh/refused, 2 input, 3 I/O/runtime, 4 disabled.
 set -uo pipefail
 
