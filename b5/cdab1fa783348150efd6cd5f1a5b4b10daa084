@@ -1,0 +1,19 @@
+scripts/measure-context.py
+  s_00788a0425d6d8::t_0d008d6fa3ee38 603-604
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b5cdab1fa783348150efd6cd5f1a5b4b10daa084",
+  "prompts": {},
+  "sessions": {
+    "s_00788a0425d6d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a236f6-009b-7382-bddd-cfb4946f4497",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
