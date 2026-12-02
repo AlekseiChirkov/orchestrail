@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import stat
 import subprocess
 import sys
@@ -1886,11 +1887,6 @@ class DeploymentEntrypointTests(unittest.TestCase):
         "codex": (".codex/skills", ".codex/AGENTS.md"),
         "demo": ("demo/commands", "demo/config/instructions.md"),
     }
-    skill_sources = {
-        "discovery": "workflows/discovery.md",
-        "rule-tdd": "rules/tdd.md",
-        "principle-testing": "principles/testing.md",
-    }
     installed_hook = b'{"status":"installed","events":["PreToolUse"]}'
 
     def setUp(self) -> None:
@@ -1918,7 +1914,8 @@ class DeploymentEntrypointTests(unittest.TestCase):
         self.calls.touch()
         self.executable("git", b"#!/bin/bash\nexit 128\n")
         (self.bin / "python3").symlink_to(sys.executable)
-        for script in (ENGINE, REPORTER, SOURCE / "scripts/setup-new-project.sh"):
+        for script in (ENGINE, REPORTER, SOURCE / "scripts/setup-new-project.sh",
+                       SOURCE / "scripts/measure-context.sh", SOURCE / "scripts/measure-context.py"):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
         self.write(self.source / "scripts/validate-contracts.sh",
                    b'#!/bin/bash\nprintf "%s\\n" validator >> "$FIXTURE_CALLS"\n')
@@ -1929,19 +1926,29 @@ class DeploymentEntrypointTests(unittest.TestCase):
                 f"    calls.write({name!r} + '\\n')\n"
             ).encode())
         self.write(self.source / "templates/.ai/README.md", b"# Project knowledge\n")
-        for path in self.skill_sources.values():
-            self.write(self.source / path, f"# Selected source: {path}\n".encode())
-
-        for name in ("claude", "codex"):
-            for filename in ("deploy.env", "always-on.md", "capabilities.md"):
-                path = Path("harness") / name / filename
-                self.write(self.source / path, (SOURCE / path).read_bytes())
+        for directory in ("rules", "workflows", "principles", "harness"):
+            shutil.copytree(SOURCE / directory, self.source / directory, symlinks=True)
+        self.write(self.source / "rules/tdd.md",
+                   b"---\ndescription: Exercise selected-source deployment\nload: on-demand\n---\n# Testing\n")
+        self.write(self.source / "principles/testing.md", b"# Selected source testing principle\n")
+        discovery = self.source / "workflows/discovery.md"
+        self.write(discovery, discovery.read_bytes().replace(
+            b"  mandatory:\n",
+            b"  mandatory:\n    - path: rules/tdd.md\n    - path: principles/testing.md\n", 1,
+        ))
+        self.skill_sources = {
+            prefix + path.stem: path.relative_to(self.source).as_posix()
+            for directory, prefix in (("workflows", ""), ("rules", "rule-"),
+                                      ("principles", "principle-"), ("rules/reference", "ref-"))
+            for path in sorted((self.source / directory).glob("*.md")) if path.is_file()
+        }
         skills, core = self.adapter_targets["demo"]
         self.write(self.source / "harness/demo/deploy.env", (
             f"skills_dir=$HOME/{skills}\nalways_on_path=$HOME/{core}\n"
             "project_skills_link_dir=.demo/skill-links\n"
         ).encode())
-        self.write(self.source / "harness/demo/always-on.md", b"# Demo instructions\n")
+        self.write(self.source / "harness/demo/always-on.md",
+                   (self.source / "harness/codex/always-on.md").read_bytes())
         capability = (self.source / "harness/codex/capabilities.md").read_bytes()
         self.write(self.source / "harness/demo/capabilities.md",
                    capability.replace(b"$HOME/.codex/AGENTS.md", f"$HOME/{core}".encode()))
