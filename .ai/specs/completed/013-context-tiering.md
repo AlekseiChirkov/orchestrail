@@ -55,7 +55,7 @@ completed_at: 2026-12-03
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** Parent/standalone loading rules and explicit canonical references exist.
 - **Outstanding scope and limits:** Reference tiers, loads metadata, ref-skill deployment, the context-load graph meter, and the required measured reduction are not delivered. Text cleanup is not proof of the numerical acceptance target.
-- **Sources:** `rules/phase-discovery.md` and `rules/phase-atomic-execution.md` at that revision, now [`rules/bootstrap-discovery.md`](../../rules/bootstrap-discovery.md) and [`rules/bootstrap-atomic-execution.md`](../../rules/bootstrap-atomic-execution.md) (`docs/name-map.json`), [`tests/workflow-instructions.py`](../../tests/workflow-instructions.py), [`scripts/sync.sh`](../../scripts/sync.sh).
+- **Sources:** `rules/phase-discovery.md` and `rules/phase-atomic-execution.md` at that revision, now [`rules/bootstrap-discovery.md`](../../../rules/bootstrap-discovery.md) and [`rules/bootstrap-atomic-execution.md`](../../../rules/bootstrap-atomic-execution.md) (`docs/name-map.json`), [`tests/workflow-instructions.py`](../../../tests/workflow-instructions.py), [`scripts/sync.sh`](../../../scripts/sync.sh).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ## Context & Problem

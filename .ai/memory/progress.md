@@ -414,3 +414,12 @@ regression suite passed 318 tests. Both providers verified 115 owned objects
 in isolated installs. The four mandatory comparisons meet the half-baseline
 target and the obligation map covers 178 rows across 137 changed sections.
 The stack is prepared for integration and post-merge finalization.
+
+## 2026-12-03 — Integrated and verified instruction tiering
+
+PRs #199–#206 merged into `main` at `fc7ce91ebda3b3e2233f47b757193feb3e1b0134`
+with their reviewed histories intact. Fresh checks on the integrated revision
+passed all 874 required default checks, all three synchronization preflight
+suites and both isolated provider installations. The verified recovery pack
+retains the original tips for all eight local and eight remote branches, each
+of which was removed after integration.
