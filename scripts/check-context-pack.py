@@ -994,5 +994,33 @@ sys.exit(module.main(["build", "--work", work, "--refresh"]))
         self.assert_unchanged(before, (self.fixture.pack,))
 
 
+    @unittest.skipIf(os.geteuid() == 0 or sys.platform != "linux",
+                     "Requires Linux directory permissions without root bypass")
+    def test_readable_sources_in_search_only_directory_remain_fresh(self) -> None:
+        self.stable("build")
+        directory = self.fixture.ai / "principles"
+        source = directory / "domain.md"
+        expected = source.read_bytes()
+        original_mode = stat.S_IMODE(directory.stat().st_mode)
+        try:
+            directory.chmod(0o111)
+            try:
+                normal_read = source.read_bytes()
+            except PermissionError:
+                self.skipTest("The platform does not permit reading a known file through a search-only directory")
+            self.assertEqual(normal_read, expected)
+            try:
+                list(directory.iterdir())
+            except PermissionError:
+                pass
+            else:
+                self.skipTest("The process bypasses directory read permissions")
+            result = self.stable("check")
+            self.assertEqual(result["verdict"], "fresh")
+            self.assert_reasons(result)
+        finally:
+            directory.chmod(original_mode)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
