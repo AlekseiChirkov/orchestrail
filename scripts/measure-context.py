@@ -123,6 +123,8 @@ def resolve_sections(text: str, selector: str) -> list[Section]:
 def read_text(root: Path, relative: str) -> str:
     try:
         path = root / relative
+        if not path.resolve().is_relative_to(root.resolve()):
+            raise LoadError("symlink-escape", None, "Input resolves outside the source root.", relative)
         if not path.is_file():
             raise LoadError("target-missing", None, "Expected an existing regular file.", relative)
         text = path.read_bytes().decode("utf-8")

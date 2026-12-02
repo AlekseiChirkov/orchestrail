@@ -6,7 +6,6 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from functools import cache
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -122,12 +121,11 @@ class NameRow:
 def load_contract_module() -> ModuleType:
     """Load the shared grammar by path, including under Python isolated mode."""
     path = Path(__file__).with_name("measure-context.py")
-    spec = importlib.util.spec_from_file_location("instruction_load_contract", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Shared instruction load validator is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    module = ModuleType("instruction_load_contract")
+    module.__file__ = str(path)
+    sys.modules[module.__name__] = module
+    # Compile source directly: import loaders may write bytecode even in isolated mode.
+    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
     return module
 
 
@@ -754,6 +752,20 @@ def check_metadata(lint: InstructionLint, path: Path, lines: list[str], fields: 
     for number, line in enumerate(lines[1:end], 2):
         if not line or number < block_until:
             continue
+        if line.startswith("loads:"):
+            grammar = load_contract_module()
+            block_until = grammar.block_extent(lines, number - 1, end) + 1
+            if "loads" not in seen:
+                seen.add("loads")
+                try:
+                    declaration = grammar.parse_load_declaration(
+                        "\n".join(lines), path.relative_to(lint.root).as_posix(), require_citation=False,
+                    )
+                    if declaration is not None:
+                        grammar.validate_conditions(declaration, lint.root)
+                except grammar.LoadError as error:
+                    lint.report("metadata-invalid-value", path, error.line or number, f"{error.code}: {error}")
+            continue
         field = FIELD.fullmatch(line)
         if field is None or "\t" in line:
             lint.report("metadata-syntax", path, number, "Expected a single column-zero key and value.")
@@ -763,18 +775,7 @@ def check_metadata(lint: InstructionLint, path: Path, lines: list[str], fields: 
             lint.report("metadata-duplicate-key", path, number, f"Repeated field {key}.")
             continue
         seen.add(key)
-        if key == "loads":
-            grammar = load_contract_module()
-            block_until = grammar.block_extent(lines, number - 1, end) + 1
-            try:
-                declaration = grammar.parse_load_declaration(
-                    "\n".join(lines), path.relative_to(lint.root).as_posix(), require_citation=False,
-                )
-                if declaration is not None:
-                    grammar.validate_conditions(declaration, lint.root)
-            except grammar.LoadError as error:
-                lint.report("metadata-invalid-value", path, error.line or number, f"{error.code}: {error}")
-        elif key == "trigger":
+        if key == "trigger":
             lint.report("trigger-present", path, number, "The trigger field is obsolete.")
         elif key not in fields:
             lint.report("metadata-unknown-field", path, number, f"Unregistered field {key}.")
