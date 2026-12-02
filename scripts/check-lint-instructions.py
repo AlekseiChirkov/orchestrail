@@ -1083,6 +1083,7 @@ class InstructionMetadataTests(unittest.TestCase):
             "always": (
                 "contract-git-flow", "contract-language", "contract-orchestration",
                 "contract-quick-flow", "contract-run-log", "contract-tdd", "contract-phases",
+                "contract-loads",
             ),
             "on-demand": (
                 *BOOTSTRAPS.values(), "contract-state-files",
@@ -1487,7 +1488,7 @@ class RuleSourceMigration(unittest.TestCase):
                     load = "always" if target.startswith("contract-") and target != "contract-state-files" else "on-demand"
                     self.assertIn(f"\nload: {load}\n", current(source(target)).split("---", 2)[1])
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")},
-                         {target for values in mapped_rules.values() for target in values})
+                         {target for values in mapped_rules.values() for target in values} | {"contract-loads"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
@@ -1594,8 +1595,13 @@ class RuleSourceMigration(unittest.TestCase):
         self.assertFalse(expected_lines - actual_lines, f"Changed protected lines: {expected_lines - actual_lines}")
         if any(row["kind"] == "workflow" for row in rows):
             preflight = section(current("workflows/spec-run.md"), "## Guard")
-            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight]),
-                             "The capability refusal is the only additional protected line")
+            load_contract = (
+                "Condition feature leaf.atomic-tests: status values for `atomic-tests` | `absent`\n"
+                'Unavailable mandatory target: **stop**: "Required instruction <name> is unavailable. '
+                'Deploy with scripts/sync.sh and re-run."\n'
+            )
+            self.assertEqual(actual_lines - expected_lines, protected_lines([preflight, load_contract]),
+                             "Only the capability refusal and the two load-contract anchors are additional protected lines")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rule-source-installation-") as directory:
