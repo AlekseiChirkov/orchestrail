@@ -2,46 +2,55 @@
 
 ## Evidence status
 
-This report separates the delivered instruction structure from final comparison and
-deployment evidence. The instruction changes retain observed RED evidence, the frozen
-acceptance suite, original validator descriptions and assertion meanings, and the
-historical migration classes. The obligation map is
-[`2026-12-02-context-tiering-obligations.json`](2026-12-02-context-tiering-obligations.json).
+The single baseline is `c7c7c8b144cb6912fce3241a1bd0ab0cb3606042`. The delivered instruction tree was measured at
+`cf9b9ef111b467c205ec2d3871016ea23ab0aff5`. The ordinary sync command installed both clean revisions into
+separate disposable provider environments. Each raw record binds the Claude manifest
+from that revision. Both provider manifests and all installed bytes were verified.
+The manifest files bind their own deployment paths and revision.
 
-The single before revision remains `c7c7c8b144cb6912fce3241a1bd0ab0cb3606042`.
-The following working-tree measurements are provisional diagnostics, not the official
-before/after records. Final acceptance still requires the two clean before records,
-two delivered-tree after records, matching engine hashes, isolated deployment manifest
-proof, successful comparisons, and an obligation check against that exact baseline.
-Until those records are committed and verified, the numerical comparison acceptance
-condition is **not yet established**. No token, price, cache-hit or runtime savings are
-claimed. Word counts are maximal runs of non-whitespace characters; bytes are UTF-8 bytes.
+The standalone engine checked the original instruction obligations against the fixed
+baseline. The audit and scope tables below record 19 dispositions and 66 narrower loads.
+[2026-12-02-context-tiering-obligations.json](2026-12-02-context-tiering-obligations.json).
 
-## Provisional measurements
+## Mandatory closure measurements
 
-The delivered engine's `check` reports no source findings. Every top-level rule is at
-most 700 words. The always-on closures contain 5,789 words for Claude and 3,649 for Codex,
-within the 6,000-word limit. The historical atomic-execution bootstrap exception is
-exactly 325 words; finalization has 299 words and needs no size exception.
+Both workflows meet the half-baseline target for both harnesses. Every number in the
+records is a word count or a UTF-8 byte count. The mandatory comparison uses maximal
+non-whitespace runs as words.
 
-| Workflow | Harness | Fixed provisional before words | Current mandatory words | Current / before | At most half |
-|---|---|---:|---:|---:|---|
-| `atomic-execution-tests` | Claude | 23,113 | 11,540 | 0.499286 | yes |
-| `atomic-execution-tests` | Codex | 20,973 | 9,400 | 0.448195 | yes |
-| `atomic-execution-implement` | Claude | 27,207 | 13,226 | 0.486125 | yes |
-| `atomic-execution-implement` | Codex | 25,067 | 11,086 | 0.442255 | yes |
+| Workflow | Harness | Before words | After words | Exact fraction | After / before |
+| --- | --- | ---: | ---: | --- | ---: |
+| `atomic-execution-tests` | Claude | 23,113 | 11,540 | 11540/23113 | 0.499286 |
+| `atomic-execution-tests` | Codex | 20,973 | 9,400 | 9400/20973 | 0.448195 |
+| `atomic-execution-implement` | Claude | 27,207 | 13,226 | 13226/27207 | 0.486125 |
+| `atomic-execution-implement` | Codex | 25,067 | 11,086 | 11086/25067 | 0.442255 |
 
-The table counts each mandatory closure. Each invocation also loads declarations whose
-condition is true or unknown. The two capability declarations and two `deploy.env` files
-have the same SHA-256 digests as the fixed baseline.
+### Raw records and deployment manifests
 
-Reproduce the source checks with:
+- `atomic-execution-tests` [before](2026-12-02-context-tiering-atomic-execution-tests-before.json) and [after](2026-12-02-context-tiering-atomic-execution-tests-after.json).
+- `atomic-execution-implement` [before](2026-12-02-context-tiering-atomic-execution-implement-before.json) and [after](2026-12-02-context-tiering-atomic-execution-implement-after.json).
+
+Engine SHA-256 `8cddaf1954c1b99a4c1e35346228209f57e905e0b29f27e2a6b57d6706b61863`.
+
+| Source | Harness | Verified installed objects | Manifest SHA-256 |
+| --- | --- | ---: | --- |
+| Baseline | Claude | 69 | `0bdcac7a74f4d43555f965711ea4718b6a5c475857b9d081b36cacade13717f7` |
+| Baseline | Codex | 69 | `7eefc2041ec4d3be3604164dcd58e5f2a75be1c16e853fc039fabc18e9a7727c` |
+| Delivery | Claude | 115 | `72e03d275993ed09a0c7b9f98b09f71e17a444f72829f505ea899a1179175d8c` |
+| Delivery | Codex | 115 | `920f4160ccdb3150003d4c5f8c3f6430fe3bc9dc1f30bb874a1ccaf0c1d632bf` |
+
+The delivered instruction check reports all 66 top-level rules within the
+700-word limit. The startup sets contain 5,789 words for Claude and 3,649 for Codex.
+The atomic-execution bootstrap uses its audited 325-word exception. Finalization
+uses 299 words. The capability and deploy declarations match the baseline byte for
+byte. Every feature and value in the measured closures appears in the baseline
+vocabulary.
+
+Run the source check and replay either comparison from the checkout.
 
 ```bash
-python3 -I scripts/lint-instructions.py
-bash scripts/measure-context.sh check --root . --format json
-bash scripts/measure-context.sh measure --root . --workflow atomic-execution-tests --format json
-bash scripts/measure-context.sh measure --root . --workflow atomic-execution-implement --format json
+bash scripts/measure-context.sh check --root .
+bash scripts/measure-context.sh compare --before docs/analysis/2026-12-02-context-tiering-atomic-execution-tests-before.json --after docs/analysis/2026-12-02-context-tiering-atomic-execution-tests-after.json
 ```
 
 ## Instruction ownership and scope
@@ -111,19 +120,20 @@ refresh flag, model column or evaluation payload.
 | AUD-08-060 | declined | `rules/contract-phases.md` remains the canonical status owner. The legacy summary in `rules/contract-state-progress.md` retains the exact status anchor required by the frozen `CHAR: workflow-reference lists pinned in the atomic-tests vocabulary` expression. Re-pointing that state-family assertion to the phase family crosses the original migration mask classes. |
 | AUD-08-061 | declined | The three callers already use `contract-model-selection` and its canonical guidance preflight. Their local dispatch instructions retain current capability/permission verification, supported fallback, unknown actual identity until an execution receipt, and the caller-specific reuse/stop boundaries. This delivery declines further textual consolidation of those checked dispatch obligations; shared lookup or an earlier resolution is not current execution evidence. |
 
-## Verification boundaries
+## Verification
 
-Observed source checks: the instruction linter and the workflow-instruction compatibility
-suite pass, and the context checker reports no findings. The frozen delivery suite has
-five additional tests for rule budgets, harness budgets, the complete source check,
-scoped obligation-map readiness and the nineteen audit dispositions. All prior test bodies
-remain unchanged. The historical reader suite, exact inventory/source-guard amendments,
-full obligation check and final regression evidence are recorded only after their final
-runs complete; provisional diagnostics do not certify them.
-
-Official before/after artifacts, clean manifest proof, final comparison outcomes,
-staged deployment and provider deployment remain separate evidence. A successful source
-check is not a deployment claim, and a staged artifact is not a live installation.
+- The default validator passed 874 checks with 2 optional private-hygiene skips.
+  Ordinary sync also passed the three standalone preflight suites (105, 23 and 83 tests).
+  This isolated invocation took 964.729 seconds.
+- The clean standalone instruction, context and deployment suites passed 87, 288
+  and 69 tests. The offline Golden Runs suite passed all 318 tests with unchanged
+  expectations. Staging and ownership checks use isolated provider directories.
+- The original 514 static validator descriptions remain in their original order.
+  The 52 changed expressions match exact recorded physical path replacements.
+  The source guard and 24 inventory oracle tests passed, including the exact
+  source receipt for the isolated run-log harness.
+- The delivered source check took 0.183 seconds in the observed invocation and
+  reported zero findings. The map verifies 178 rows across 137 changed sections.
 
 ## Narrowed instruction scope
 

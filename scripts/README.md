@@ -17,6 +17,9 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `run-log-timing.sh` | Analyze only explicit run files with exact millisecond interval and coverage results. |
 | `validate-contracts.sh` | Check repository-wide workflow contracts. |
 | `validate-task.sh` | Validate one task directory passed as an argument. |
+| `measure-context.sh` | Run the read-only instruction meter with the adjacent Python engine. |
+| `measure-context.py` | Check instruction loads and budgets, measure or compare workflow closures, and check a baseline-bound obligation map. Uses Python 3.11+ and the standard library. |
+| `check-context-tiering.py` | Run standalone instruction meter, report, obligation and isolated deployment acceptance tests. |
 | `golden-eval.py` | Build and check offline references, run approved experiments, and evaluate and report results. See the [operating manual](../docs/GOLDEN-RUNS.md). |
 | `state-tool.py` | Read and edit one task's subtask-progress section through a structural parser, with a per-task lock, an expected revision and one JSON result per call; optional, Python 3.11+ standard library only. See [the operating manual](../docs/USAGE.md#11-state-tool). |
 | `check-spec-draft.sh` | Check the specification-authoring review contract in milliseconds; standalone, outside the validator inventory. |
@@ -185,8 +188,8 @@ proof blocks closure. Respect repository tracking policy; untracked umbrella sta
 ### Focused checks and staged synchronization
 
 Run the three standalone acceptance suites sequentially with the supported system Python.
-The frozen broad validator remains unchanged. `sync.sh` requires all three suites after its
-complete preflight. For an isolated provider export use:
+`sync.sh` requires all three suites after the broad validator and then runs the instruction
+meter's `check`. For an isolated provider export use:
 
 ```bash
 bash scripts/sync.sh --from /absolute/source --stage /absolute/new-empty-destination

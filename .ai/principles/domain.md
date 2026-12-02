@@ -36,6 +36,12 @@ appears in a rule.
 | **Active reference** | Any occurrence of a name in the stale-name scan set. The migration record identifies individual old-name occurrences allowed to stay. |
 | **Word** | A maximal non-empty run of non-whitespace characters. |
 | **Always-on body** | The text of `harness/<name>/always-on.md`, comprising its provenance line, header and core. The capability declaration and installation record are appended at assembly. |
+| **Always-on set** | The harness adapter's always-on body, capability declaration and every rule declared `load: always`. |
+| **Load declaration** | A workflow or rule's structured `loads` list of required and conditional sources, with optional exact section selectors. |
+| **Reference file** | On-demand background material under `rules/reference/`, installed as a `ref-` skill. Mandatory workflow obligations stay in rules and workflows. |
+| **Obligation map** | The baseline-bound inventory of changed instructions, their dispositions, destinations and workflow consumers. |
+| **Evidence reference** | The project-relative path, exact scope and digest that bind an atomic report to previously written evidence. |
+| **Report form** | The fixed fields and required evidence or deltas at an atomic execution or validation boundary. |
 | **Inventory amendment** | `tests/fixtures/validator-runtime/inventory-amendment.json`, the audited changes to the frozen validator inventory. |
 | **Principle** | An engineering standard in `principles/` installed as a `principle-<name>` skill. |
 | **Spec** | The immutable task statement, `.ai/specs/<NN>-<slug>.md`; H1 title required; only `/spec-sync` may edit it after Discovery starts. |

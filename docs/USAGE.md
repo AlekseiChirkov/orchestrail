@@ -709,10 +709,25 @@ declared destinations:
 bash scripts/sync.sh --from /absolute/source --stage /absolute/new-empty-destination
 ```
 
-Staging runs the complete validator then all three standalone finalization suites and writes
-only generated provider artifacts under the destination. It does not install hooks, write
-live HOME configuration, refresh consumer projects or deploy product code. Missing/failing
-required checks blocks staging. See [repository scripts](../scripts/README.md#focused-checks-and-staged-synchronization).
+Staging runs the complete validator, the three standalone finalization suites and the
+instruction meter. It writes generated provider artifacts under the staged destination.
+A missing or failing check stops staging before provider writes.
+See [repository scripts](../scripts/README.md#focused-checks-and-staged-synchronization).
+
+### Verify instruction loads and size
+
+```bash
+bash scripts/measure-context.sh check --root .
+bash scripts/measure-context.sh measure --root . --workflow atomic-execution-tests --format json
+bash scripts/measure-context.sh compare --before /absolute/before.json --after /absolute/after.json
+python3 -I scripts/check-context-tiering.py
+```
+
+The meter reports word and UTF-8 byte counts for each harness, including the mandatory
+closure and the upper bound with conditional loads. For a revision-bound comparison,
+measure each clean checkout with the same engine and pass `--deployed-manifest` with a
+manifest from its isolated deployment. `check` also runs before provider writes in normal
+sync and staging. The fixture suite is a separate command.
 
 ### What NOT to do
 
@@ -728,6 +743,7 @@ required checks blocks staging. See [repository scripts](../scripts/README.md#fo
 | `workflows/<x>.md`                          | Skill `x/SKILL.md` updated at both declared targets |
 | `harness/<name>/always-on.md`              | The harness global instructions are refreshed with its capability declaration |
 | `rules/<x>.md`                              | Skill `rule-<x>` updated at both declared targets |
+| `rules/reference/<x>.md`                    | Owned on-demand skill `ref-<x>` updated at both declared targets |
 | `principles/<x>.md`                         | Skill `principle-<x>` updated at both declared targets |
 | `templates/AGENTS.md`                       | New projects get the new template; existing projects unaffected      |
 | `scripts/setup-new-project.sh` / `scripts/sync.sh`          | Effective on next invocation                                        |

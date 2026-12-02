@@ -33,17 +33,24 @@ summarizes essential policies. Rule and workflow stems are disjoint. Key files:
 
 | File | Owns |
 |---|---|
-| `contract-phases.md` | phase contract, never-auto-advance, mode overrides registry, `--batch` semantics, flow tiers summary, **Canonical Status Formats** (`state.md`, `## Subtask Progress` leaf/composite blocks, `## Fix-Tasks`, `plan.md` statuses) |
-| `contract-state-files.md` | file responsibilities, Description Amendment, Protected Sections Contract, multi-phase rules and project memory entry format |
+| `contract-phases.md` | Canonical Status Formats and phase vocabulary. Scoped contracts hold phase controls, execution modes and flow tiers. |
+| `contract-state-files.md` | Protected Sections Contract and the index of scoped state, task description, specification phase and memory contracts. |
 | `protocol-autonomous-decision.md` and `protocol-subtask-classifier.md` | decision scoring, subtask classification, tripwire and decomposition rules |
-| `contract-tdd.md` | RED/GREEN/pinned/n-a/failed states, test-level gate, frozen RED set, characterization mode |
-| `contract-git-flow.md` | preflight, stacked branch model, two-commit rule, no-attribution rule, pipeline identifiers out of the repo, safety rails with an Enforcement column (`hook: deny` / `hook: ask` / `hook: allow with restack journal` / `text only`), owner-approval protocol and never-evade rule, recorded git fields |
-| `contract-orchestration.md` | four roles (Orchestrator, Arbiter, Implementer, Validator), shared-file discipline (one writer per shared file), class A/B escalation, Discovery batch gate |
-| `contract-quick-flow.md` | four-condition gate, what quick skips and still mandates, mid-flight promotion |
-| `contract-run-log.md` | log store, three `scripts/log-step.sh` calls, field vocabulary, never-block rule, canonical per-boundary capability/evidence routing and receipt-confirmed suppression; unobserved prompt boundaries remain approximate |
+| `contract-tdd.md` | Test-first core and links to the test-level gate, frozen RED set, GREEN lifecycle and characterization contracts. |
+| `contract-git-flow.md` | Git safety rails and their enforcement values. Scoped Git contracts own preflight, stacked branches, commit requirements, publication and finalization. |
+| `contract-orchestration.md` | Strict sequential execution. `contract-orchestration-roles.md` owns role boundaries and `contract-orchestration-state.md` owns shared writes. |
+| `contract-quick-flow.md` | On-demand quick-flow guidance, with the gate, inline verification and promotion in their own scoped files. |
+| `contract-run-log.md` | Never-block rule, privacy and runtime vocabulary. Scoped rules own write handling, receipt-confirmed routing and exact intervals. Unobserved prompt boundaries remain approximate. |
 | `contract-language.md` | English in every project file |
 | `bootstrap-*.md` | per-phase context and behavior load order |
 | `protocol-*-conduct.md` and `procedure-blocker-reconciliation.md` | relocated phase behavior and atomic blocker reconciliation |
+
+`rules/reference/` holds on-demand background material installed as owned `ref-` skills.
+Top-level rules hold workflow obligations. `scripts/measure-context.sh` launches the
+read-only meter in `scripts/measure-context.py`. It checks declared loads and budgets,
+measures whole-file and exact-section instruction closures for each harness, compares
+clean revision-bound measurements, and checks a migration obligation map against its
+baseline. Sync checks the source after its existing preflight and before provider writes.
 
 ### Layer 2 — `principles/` (engineering standards, 4 files)
 `code-quality.md`, `python-standards.md`, `testing-standards.md`, `infra-standards.md`.

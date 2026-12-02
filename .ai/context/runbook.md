@@ -38,6 +38,11 @@ Notes:
   `python3 -I scripts/check-deploy-skills.py` for their isolated acceptance suites.
   All three are standalone under [ADR-0029](../adr/0029-task-011-instruction-contract-migration.md)
   and run outside the frozen validator and sync preflight.
+- Run `bash scripts/measure-context.sh check --root .` to validate instruction loads,
+  reference reachability, report citations and size budgets. Sync runs this check before
+  writing provider artifacts. Run `python3 -I scripts/check-context-tiering.py` for the
+  separate fixture suite. Use `measure --root . --workflow <name> --format json` with the
+  launcher to inspect a workflow's mandatory and conditional closures by harness.
 - `bash scripts/check-spec-draft.sh` pins the `/spec-draft` review contract (critic, round
   limit, rubric and threshold) in about 30 ms. It runs standalone, outside the frozen validator
   inventory, so run it after every change to `workflows/spec-draft.md`.
@@ -189,6 +194,14 @@ Follow `.ai/principles/coding.md → Changing a contract`. Additionally:
    eligible files, remove nothing, and report leftovers.
 
 Consumer task history stays intact through rollback and re-delivery.
+
+### Instruction-tiering rollback
+
+Revert the delivery with ordinary commits and run sync from the restored source. Its
+ownership manifest allows the deployer to remove unchanged installed `ref-` skills whose
+sources disappeared. Review any edited reference that sync preserves and reports.
+Workflows with missing or invalid load declarations use the full top-level rule and
+principle set when invoked. Preserve task history, state and existing evidence records.
 
 ### Recover a task whose state is corrupt
 1. `bash scripts/validate-task.sh <task-dir>` — read every `[FAIL]`.
