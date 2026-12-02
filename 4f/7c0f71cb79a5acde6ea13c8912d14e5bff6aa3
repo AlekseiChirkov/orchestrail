@@ -1,0 +1,35 @@
+.ai/memory/state.md
+  s_d60382accbbbca::t_87f336710f5cb2 30
+.ai/specs/README.md
+  s_d60382accbbbca::t_68aafc9c06a0f8 56,125,165
+.ai/specs/completed/013-context-tiering.md
+  s_d60382accbbbca::t_1c8f01243d17a7 58
+.ai/tasks/completed/task-013-context-tiering/state.md
+  s_d60382accbbbca::t_20f31352e0a018 1,10
+.ai/memory/progress.md
+  s_72d6ab3268295b::t_01eb82b730a3ef 417-425
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f7c0f71cb79a5acde6ea13c8912d14e5bff6aa3",
+  "prompts": {},
+  "sessions": {
+    "s_72d6ab3268295b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23857-581b-70f1-a18a-05930b130586",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
