@@ -174,72 +174,61 @@ Contracts and Notes below; nothing in them is dropped without an Assumption.
 
 ## Context & Problem
 
-Verified at `060ce6dbc7116002ac5e6cd47981cfd3c13d60ff`:
+Reviewed at `a91f627abecc5044f4e7ad29138c807f7b0d8da7` on 2026-12-02.
 
-**Public materials are minimal.**
-- `README.md` has 26 lines. There is no `LICENSE`, no `CONTRIBUTING.md`, no `.github/`, no
-  `docs/examples/`, no optional-feature or release-checklist document, and no git tag
-  (`git tag -l` is empty). `VERSION` contains `0.9.0`.
-- There is no public installer, no uninstall, no dry run and no profile mechanism;
-  spec 022 delivers them, and this spec documents them (20 → Context & Problem).
-- The Russian analysis records were replaced in place by English translations that keep the
-  `.ru.md` names (`docs/README.md:26`, `:28`); the Russian originals exist only in history:
-  `docs/analysis/2026-09-16-comparative-analysis.ru.md` as blob
-  `a260b0048a2639f0cd2f2e6cbc34953bba1a7742` and
-  `docs/analysis/2026-09-16-comparative-analysis-tldr.ru.md` as blob
-  `522a8a5c7659ca13a94f529554ba5ab384ebd9b7`, both at commit
-  `8c2fa08c18115ffcf38a1798742c41e53a2c7461`. Heading and fence line counts of each translation
-  equal those of its original (24/24 and 7/7 headings; 2/2 fences in the full analysis).
-- The public-hygiene scanner exists: pattern resolution (`scripts/validate-contracts.sh:350-366`),
-  fail-closed tracked-file scan (`:371-426`) and the standalone `--hygiene-only` mode, which
-  exits 1 when no pattern file is configured (`:428-455`).
+- `README.md:1-27` identifies the project, its maintainer sync path and manuals.
+  `VERSION:1` is `0.9.0`. The validator requires a README of at most 60 lines, the
+  deferred release items and the live clone and tag text
+  (`scripts/validate-contracts.sh:4707-4709,4842-4843,4853-4871,4887-4905`).
+  The baseline tree has no `LICENSE`, public installer, profiles, generated reference
+  outputs, example or CI workflow. No tag is present in local Git.
+- Archived [instruction migration](completed/011-model-only-harnesses-and-rule-naming.md)
+  established the canonical `/discovery` command and `contract-*` rule names
+  (`docs/name-map.json:25-44,249-255`). Sync delegates to `deploy-skills.py`; its
+  `--stage` exports files in an isolated home without live hook installation or
+  registered-project refresh (`scripts/sync.sh:48-69,71-103`). Setup links skills via
+  the adapter engine (`scripts/setup-new-project.sh:86-94`). The engine derives
+  prefixed names and bytes from sources (`scripts/deploy-skills.py:24,520-544`).
+  Historical validator labels now check deployed evidence and command seams
+  (`scripts/validate-contracts.sh:1092-1098,1442-1477`;
+  `docs/audits/2026-11-25-rule-migration-map.md:165-187,369-374`).
+  [Spec 022](022-public-installer-and-profiles.md#scope) owns the subsequent installer
+  and profile lifecycle, including the staged export interface.
+- `/spec-run --dry-run` reports preflight, an existing plan and a proposed stack,
+  including local read-only helpers in multi-repository mode and optional telemetry
+  (`workflows/spec-run.md:7-18,101-104`). The `/discovery` and `/bugfix` invocations
+  lack previews (`workflows/discovery.md:7`, `workflows/bugfix.md:7`). Their normal guards
+  can ask questions or initialize state, and the defect resolver can fetch a URL
+  (`workflows/discovery.md:51-67,86-99`, `workflows/bugfix.md:16-28`,
+  `workflows/spec-draft.md:27-33`). Publication preflight can run `gh auth status`
+  in each repository (`workflows/spec-run.md:108-115`, `rules/contract-git-flow.md:19-36`,
+  `scripts/repo-set.py:390-397`). The public
+  installer preview, workflow previews and staged file export have separate contracts.
+- Archived [golden-run specification](completed/012-golden-run-tests.md#contracts--interfaces)
+  supplies the shipped offline suite and reference builder
+  (`docs/GOLDEN-RUNS.md:26-39,60-74`, `scripts/golden-eval.py:42-46,303`,
+  `tests/golden-runs.py:11817-11824`, `.ai/specs/README.md:124`). The `flat` case
+  declares itself public (`tests/golden/cases/flat/case.json:1`).
+  [Spec 021](021-generated-reference-docs.md#command-line) defines the planned
+  generation, freshness check and profile renderer. Its specification readiness is
+  independent of delivery.
+- English translations keep the historical `.ru.md` names (`docs/README.md:35-37`).
+  The Russian originals are at commit `8c2fa08c18115ffcf38a1798742c41e53a2c7461` in blobs
+  `a260b0048a2639f0cd2f2e6cbc34953bba1a7742` (full) and
+  `522a8a5c7659ca13a94f529554ba5ab384ebd9b7` (TL;DR). The identity ledger pins the
+  retired repository token by path, line and count, including those translations
+  and the clone command (`.ai/tasks/completed/task-002-git-source-of-truth/state.md:184-208`).
+- Standalone hygiene mode resolves an explicit file, environment setting, or local
+  configuration source and fails closed when none is configured
+  (`scripts/validate-contracts.sh:356-373,375-460`). The runbook records the standalone
+  migration checks and typical full-validator duration (`.ai/context/runbook.md:28-43`).
+  Inventory amendments use a closed requirement set and a verified schema
+  (`tests/validator-runtime-oracle.py:67-74,189-216`); source guards use the re-pinning
+  procedure in `tests/fixtures/validator-runtime/README.md:9-27`.
 
-**Constraints the delivery must respect.**
-- The validator's check inventory is frozen: names, expressions and order of every
-  registered check are pinned, and check-function bodies are pinned only for checks between
-  the markers `# ── End public identity smoke checks` and `hygiene_tracked_tree_result() {`
-  (`tests/fixtures/validator-runtime/oracle.py:160-252`, markers at `:187-188`; markers at
-  `scripts/validate-contracts.sh:4871` and `:5231`). New checks cannot be registered; ADR-0019
-  Decision 3 (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`) places
-  new contract tests in standalone scripts under `scripts/`.
-- The nested source guard fingerprints `scripts/validate-contracts.sh` and every `.sh`/`.py`
-  file under `tests/` (`tests/fixtures/validator-runtime/source_guard.py:809-822`) and pins the
-  digests of `scripts/sync.sh` and `scripts/setup-new-project.sh`
-  (`tests/fixtures/validator-runtime/source_guard_exceptions.json:308`, `:332`, `:358`). Changing
-  any of them requires the re-pinning procedure of
-  `tests/fixtures/validator-runtime/README.md:9-27` (ADR-0020 Decision 2).
-- Existing checks bind the delivery: `README.md` at most 60 lines with fixed statements and
-  links, no `LICENSE` file, and the two deferral lines in the task-01 record
-  (`scripts/validate-contracts.sh:4615-4633`); `docs/USAGE.md` section 4 keeps the live clone
-  URL, the checkout path and `v0.9.0` (`:4649-4660`); `VERSION` is exactly `0.9.0`
-  (`:4469-4471`); the `.ru.md` files keep the English redaction legend (`:2222-2226`).
-- Frozen checks also pin today's deployment shape: `tdd.md` named in `scripts/sync.sh` and
-  `scripts/setup-new-project.sh` (`scripts/validate-contracts.sh:953-957`); `git-flow.md` and
-  `orchestration.md` named in both (`:1166-1169`); sync's per-project `# 5.` block extracted
-  by `test_sync_preserves_repository_knowledge_policy` (`:1174-1179`); every `rules/*.md`
-  name in both scripts (`:1293-1305`); literal `cp "$file" ~/.claude/skills/…` and
-  `~/.codex/skills/…` loops in sync's sections 3c and 4d (`:1308-1316`); literal
-  `mkdir -p ~/.<root>/skills/$skill_name` (`:1317-1320`). Spec 011 (data-driven sync, no project rule copies)
-  and spec 022 REQ-04 contradict these expressions, which the current inventory cannot amend; spec 011 introduces a schema-2 inventory amendment (its DM-9) for
-  changing existing expressions. REQ-61's new rule file meets the per-rule runtime checks of
-  `:1293-1305` by joining the per-rule deployment lists those checks guard, when they still
-  exist (REQ-86, Q-07).
-- The identity scan compares every occurrence of the former repository name against an
-  exact ledger of `(path, line, count)` rows
-  (`.ai/tasks/completed/task-002-git-source-of-truth/state.md:184-208`), including
-  `docs/USAGE.md:254` (`:204`) and line-pinned rows for both `.ru.md` files (`:200-203`). An
-  edit that adds an occurrence or moves a listed line fails the scan until the ledger row is
-  updated in the same change.
-
-**Precedent for previews.** `/spec-run --dry-run` reports without project writes, branches,
-commits or pull requests, with best-effort telemetry as its only write exception
-(`workflows/spec-run.md:10-11`, `:50-51`). `/phase-discovery` and `/bugfix` have no dry run
-(`workflows/phase-discovery.md:5`, `workflows/bugfix.md:5`).
-
-**Consequence:** an external user has no getting-started path that explains the installer,
-profiles and optional features, no contribution guide and no worked example; agents have no
-preview mode for Discovery and defect fixing; and the owner has no verifiable release
-candidate to authorize.
+External users need an accurate onboarding path, contribution guide and worked example.
+Maintainers need offline checks and a way to record release evidence. Actual deployment,
+hosted CI, branch protection, live onboarding and release results require separate evidence.
 
 ## Goal
 
@@ -274,7 +263,7 @@ remaining items is kept.
 `python3 -I scripts/gen-docs.py --write --root .` after the REQ-61 and REQ-62 edits and
 committed with them (spec 021 REQ-06; the implementer runs it, this spec's scripts never do);
 the root-listing amendment of
-`.ai/principles/coding.md → Document placement` (`:83-85`) adding `.github/` (spec 022 adds
+`.ai/principles/coding.md → Document placement` (`:90-111`) adding `.github/` (spec 022 adds
 `profiles/`), naming its `workflows/` and `ISSUE_TEMPLATE/` subdirectories and the pull-request template, `scripts/README.md` and `docs/README.md` rows,
 `.ai/memory/architecture.md`, `.ai/context/environment.md`, `.ai/context/runbook.md`, the
 re-pinned source-guard records, the identity-ledger rows of every edited file that holds a
@@ -294,14 +283,13 @@ recorded there and the ADR cites it. The record also states that the optional CI
   workflow's job as a required status check in the remote repository is an owner action
   (RC-13).
 - Paid or live model runs of any kind, including spec 012 release golden runs.
-- A documentation site, a third harness, renaming the project or commands (spec 011),
+- A documentation site, a third harness, renaming the project or canonical commands (already migrated by spec 011),
   rewriting history (ADR-0010), packaging (pip, Homebrew, npm), a `curl | sh` bootstrap,
   Windows support.
 - The installer, ownership manifest, uninstall, `sync.sh` delegation, neutral core and
-  profiles: owned by spec 022. This spec documents and tests them only through their public
-  commands.
-- The generator, the always-on composition bytes and `docs/harness-matrix.md`: owned by spec
-  19. This spec consumes `--check` and the generated references.
+  profiles belong to [spec 022](022-public-installer-and-profiles.md#scope). This spec
+  documents and verifies their public interfaces, including staged sync.
+- The generator, the always-on composition bytes and `docs/harness-matrix.md`: owned by [spec 021](021-generated-reference-docs.md#managed-outputs-new). This spec consumes `--check` and the generated references.
 - Registering checks in `scripts/validate-contracts.sh` (frozen inventory).
 - Re-creating the Russian originals in the working tree (A-27; owner-confirmed, D-02).
 
@@ -366,7 +354,7 @@ in each.
 - **REQ-10 [B] Getting-started README.** THE SYSTEM SHALL provide a `README.md` of at most 60
   lines that passes the existing check `test_public_package_overview_and_release_policy` and
   states purpose, audience, prerequisites, installation, project creation, profile choice and
-  the first Discovery command, linking `docs/USAGE.md`, `docs/SPEC-RUN-QUICKSTART.md`,
+  the first Discovery command, `/discovery <path-to-spec>`, linking `docs/USAGE.md`, `docs/SPEC-RUN-QUICKSTART.md`,
   `docs/reference/commands.md`, `.ai/specs/README.md`, `docs/OPTIONAL-FEATURES.md`,
   `docs/CONTRIBUTING.md` and `docs/harness-matrix.md`.
 - **REQ-11 [B] Worked example.** THE SYSTEM SHALL provide `docs/examples/flat-task/` with the
@@ -376,14 +364,13 @@ in each.
 - **REQ-12 [B] Contribution guide.** THE SYSTEM SHALL provide `docs/CONTRIBUTING.md` with the
   six sections under Data Model → Contribution guide, in which every repository path
   token (Data Model → Contribution guide) exists.
-- **REQ-13 [B] Discovery and bug-fix previews.** WHEN the Discovery orchestrator or `/bugfix`
+- **REQ-13 [B] Discovery and bug-fix previews.** WHEN `/discovery` or `/bugfix`
   is invoked with `--dry-run`, THE SYSTEM SHALL follow the dry-run contract (REQ-61) and
   report the workflow-specific items of REQ-62.
 - **REQ-14 [B] Hygiene re-check.** WHEN `scripts/release-check.sh` runs, THE SYSTEM SHALL
   report release item RC-08 as `pass` when the standalone hygiene scan with a resolved local
-  pattern file exits 0, `fail` when it exits non-zero, and `not-verified` when no pattern
-  file is resolved, when the resolved file is missing or unreadable, or when
-  `ORCHESTRAIL_HYGIENE_DENYLIST` is set but empty.
+  pattern file exits 0, `fail` when it exits nonzero, and `not-verified` when the
+  resolution in Contracts → Release check yields no readable regular file.
 - **REQ-15 [B] Contribution templates.** THE SYSTEM SHALL provide
   `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/change_request.md` and
   `.github/PULL_REQUEST_TEMPLATE.md` with the content under Data Model → Contribution
@@ -407,9 +394,10 @@ in each.
 
 - **REQ-19 [B] Release check is read-only and offline (split from REQ-03).** WHEN
   `scripts/release-check.sh` runs, THE script SHALL NOT itself invoke `gh`, `claude`,
-  `codex`, `curl` or `wget`, SHALL NOT create, move or delete any git ref or tag, and SHALL
-  leave every tracked file and every untracked file not matched by `.gitignore` unchanged,
-  running every sub-suite with `PYTHONDONTWRITEBYTECODE=1` and every git command with
+  `codex`, `curl` or `wget`, SHALL leave refs, tags, index, tracked files and nonignored untracked
+  files in the caller checkout unchanged. Only the disposable check repository may
+  create scoped fixture refs and files. The script SHALL run
+  every sub-suite with `PYTHONDONTWRITEBYTECODE=1` and every git command with
   `GIT_OPTIONAL_LOCKS=0`. (Test doubles that a sub-suite
   places on its own `PATH` are part of that suite.)
 
@@ -420,12 +408,8 @@ in each.
   `docs/RELEASE-CHECKLIST.md`, `.github/**/*.md` and `docs/examples/flat-task/*.md` to an
   existing file or directory of the repository, after removing any `#fragment` (fragments
   are not checked).
-- **REQ-55 [B] Example provenance.** THE SYSTEM SHALL record in
-  `docs/examples/flat-task/provenance.json` (Data Model → Example provenance) every example
-  file, and every copied file's bytes SHALL equal the bytes at its `built_path` in a fresh
-  `build-reference` output made with the recorded `date_base` from the current tree. The
-  comparison covers workspace files only; spec 012 REQ-49 makes those byte-identical, whereas the
-  run-log store of the build is not (Data Model → Example layout).
+- **REQ-55 [B] Example provenance.** THE SYSTEM SHALL record every other regular example
+  file in `provenance.json` following Data Model → Example provenance.
 - **REQ-56 [B] Example privacy.** THE SYSTEM SHALL keep `docs/examples/**` free of the
   patterns under Data Model → Example privacy patterns.
 - **REQ-57 [B] Onboarding measurement.** THE SYSTEM SHALL provide one onboarding measurement
@@ -442,72 +426,45 @@ in each.
   all `pass`.
 - **REQ-61 [B] Dry-run contract.** THE SYSTEM SHALL define the dry-run contract once, as the
   section `## Dry-run contract` with the seven numbered clauses under Contracts → Dry-run
-  contract, in the new on-demand rule `rules/contract-dry-run.md`, and SHALL cite it from the
-  Discovery orchestrator, `/bugfix` and `/spec-run`.
-- **REQ-62 [B] Workflow-specific dry-run items.** WHEN the Discovery orchestrator or `/bugfix`
+  contract, in the new on-demand rule `rules/contract-dry-run.md`, and SHALL cite it from `/discovery`, `/bugfix` and `/spec-run`.
+- **REQ-62 [B] Workflow-specific dry-run items.** WHEN `/discovery` or `/bugfix`
   runs with `--dry-run`, THE workflow SHALL report the items listed for it under Contracts →
   Dry-run contract → Workflow items.
 - **REQ-63 [B] Operating manual.** THE SYSTEM SHALL describe in `docs/USAGE.md` section 4 the
   preview, install, adopt and uninstall commands of `scripts/install.sh` and where `--adopt`
-  keeps backups (`install-backups` and `adopted-backups` under the user's state directory, spec
-  20 → Data Model → Locations) and how `--uninstall` restores them, in section 5 the
-  `--profile` option, and in section 8 upgrading by re-running the installer; SHALL state in
-  sections 1, 2, 8 and 9 (today `docs/USAGE.md:20-21`, `:111-113`, `:658`, `:759-761`) that the core
-  principles are `code-quality.md` and `testing-standards.md` and that Python and
-  infrastructure standards come from the `python-fastapi` profile; and SHALL keep the
-  statements `test_public_setup_guide_uses_orchestrail_release_instructions` requires.
+  stores original backups in `install-backups` and adopted edits in `adopted-backups`.
+  Explain automatic restoration of verified originals on removal of unchanged owned
+  targets, preservation of later edits, and manual recovery from retained adopted-edit
+  backups, following [spec 022 → Locations](022-public-installer-and-profiles.md#locations-new)
+  and its [uninstall classification](022-public-installer-and-profiles.md#uninstall-classification-per-entry).
+  Section 5 describes explicit profile selection. Section 8 covers installer upgrades and
+  `scripts/sync.sh --stage <directory>`, with its preflight and isolated output.
+  Sections 1, 2, 8 and 9 identify `code-quality.md` and `testing-standards.md` as universal
+  and put the Python and infrastructure standards under `python-fastapi`. Section 4
+  preserves the current setup guide validator contract.
 ### Requirements added in the 2026-11-13 and 2026-11-14 reviews
 
 - **REQ-72 [B] Release sequence.** WHEN the owner authorizes a specific version and supplies
-  the copyright-holder line of `LICENSE` (D-01), THE SYSTEM SHALL prepare one release-preparation commit that sets `VERSION`, adds `LICENSE`, updates
-  the post-release tag text of `docs/USAGE.md` section 4 and updates, through spec 011's
-  schema-2 inventory amendment where an expression changes, the checks that pin the previous
-  state (`scripts/validate-contracts.sh:4469-4471` and `:4604-4605` for `VERSION`, `:4615-4633`
-  for `LICENSE` and the task-01 deferral lines, `:4649-4667` for the tag text; each
-  `contract_changes` entry names the value `spec-023 REQ-72`, which this commit adds under spec 011
-  REQ-69 with its DM-20 rows), and SHALL
-  treat that commit as a new release candidate verified by a fresh `release-check.sh` and
-  candidate report before any tag. The holder is whoever legally owns the code; by default
-  the owner personally, under the name in the repository's git authorship. Before supplying
-  the line the owner confirms that no employer or other third party holds rights to the code
-  (a precondition the owner alone can meet and that cannot be repaired after publication under
-  a licence). The implementer SHALL NOT choose or invent a holder and SHALL NOT commit a
-  `LICENSE` file, or any file with a placeholder holder line, to a published branch before
-  that gate; a draft with a clearly marked placeholder may exist only outside any committed
-  tree.
-- **REQ-86 [B] Validator stays green with the new rule (new 2026-11-16).** WHEN
-  `rules/contract-dry-run.md` is added, THE SYSTEM SHALL keep `bash scripts/validate-contracts.sh`
-  exiting 0 on the delivering commit: where a still-registered check guards a per-rule
-  deployment list (today the project rule copies of `scripts/setup-new-project.sh` and the
-  refresh of `scripts/sync.sh`, `scripts/validate-contracts.sh:1293-1305`), THE SYSTEM SHALL add
-  the new file to that list so that it is deployed exactly like every other rule, and re-pin
-  those scripts' digests; a comment or string that only satisfies the check is not allowed;
-  where spec 011 retired that deployment and its check, no edit is made. THE SYSTEM SHALL NOT
-  change any check expression for it (Q-07).
-- **REQ-81 [B] Offline CI workflow (new 2026-11-14, D-03).** THE SYSTEM SHALL provide
-  `.github/workflows/offline-checks.yml` whose `on:` block lists `pull_request`, `push` with
-  `branches: [main]` and `schedule` with one weekly cron, with `permissions: contents: read` at
-  workflow level, and two jobs: `offline-checks` with `if: github.event_name != 'schedule'`, and
-  `full-validator` with `if: github.event_name == 'schedule'`, which runs
-  `bash scripts/validate-contracts.sh` (RC-02) alone, so the 34–52 minute full validator never
-  blocks a pull request (D-04). The workflow runs offline and starts no paid model run: no step reads a `secrets.` value or invokes
-  `claude` or `codex`, and the workflow neither uses `pull_request_target` nor offers a
-  credentialed manual dispatch (`.ai/specs/README.md` → "Shared acceptance gates", G6). Each
-  job SHALL set up the same environment, from what the repository states: a full-history checkout (the
-  translation-blob checks of AC-14 and RC-01's `git diff` need history); `bash`, `git`, `jq`
-  and `flock` (`.ai/context/runbook.md → Commands`: native hooks keep Bash/jq/flock
-  dependencies, timing needs jq); Python 3.12 as `python3`, because the installer and timing
-  engines need 3.11 or newer and the runbook names `MISE_PYTHON_VERSION=3.12.16` as the
-  explicit version for isolated-PATH fixtures (the job exports that variable so a mise shim,
-  if ever present, resolves instead of failing with `No version is set for shim: python3`);
-  and `pytest` (spec 012 REQ-35: without it the golden-run suite exits 3). `offline-checks` SHALL then run,
-  in this order and failing the job on any non-zero exit, the commands of RC-03–RC-06 (not RC-02,
-  which only `full-validator` and the release checklist run) and,
-  as the last step, `python3 -I tests/golden-runs.py` (RC-07) only when `tests/golden-runs.py`
-  exists: a shell test `[ -f tests/golden-runs.py ]` guards the step, and when the file is
-  absent the step prints a notice that the suite is absent and exits 0, so the workflow does
-  not fail before spec 012 is delivered; an absent suite is not a pass of RC-07, which stays
-  `not-verified`. When the file exists, every non-zero exit, exit 3 included, fails the job.
+  the copyright-holder wording (D-01), THE RELEASE SEQUENCE SHALL require verification of
+  a new release-preparation candidate before tagging. The owner controls the commit that
+  updates `VERSION`, Apache-2.0 `LICENSE` and the post-release tag text in `docs/USAGE.md`.
+  Update the prior release validator expectations
+  (`scripts/validate-contracts.sh:4707-4709,4842-4843,4853-4871,4887-4905`). Changed
+  registered expressions follow archived spec 011 → DM-9 and DM-20, with
+  `spec-023 REQ-72` admitted to the closed set and re-pinning where required. The
+  owner confirms third-party rights before supplying the holder line. Any placeholder
+  draft stays outside committed trees.
+- **REQ-86 [B] Deployment validation.** WHEN `rules/contract-dry-run.md` is added,
+  THE SYSTEM SHALL pass the existing validator with the new rule deployed as
+  `rule-contract-dry-run` at each global skill target and project link target
+  declared by its adapter (`harness/claude/deploy.env:1-3`, `harness/codex/deploy.env:1-2`).
+  Use the adapter-based contract shipped by 011 and migrated by 022 (its REQ-90).
+  Adding one on-demand source rule needs no hand-maintained deployment list or
+  registered-expression change.
+
+- **REQ-81 [B] Offline CI workflow (D-03, D-04).** THE SYSTEM SHALL provide one
+  read-only CI workflow, `.github/workflows/offline-checks.yml`, with the event,
+  job and failure contract in Contracts → Offline CI workflow.
 
 ## Data Model
 
@@ -525,13 +482,18 @@ references`, `Golden runs`, `State tool`. `State` is one of `delivered`, `partia
 `partial` when it is not but at least one implementing file the row names exists; `planned`
 when no implementing file exists. `Evidence` names the owning specification first, as the path under `.ai/specs/` or
 `.ai/specs/completed/` that exists; an implementing file is any other Evidence path. Owning
-specifications: `Native logging hooks` and `Exact run timing` — 03 (hook-based logging);
-`Git rails hook` — 06; `Model catalog and selection` — 04; `Usage telemetry` — 05; `Stack
-profiles` — 20; `Generated references` — 19; `Golden runs` — 10; `State tool` — 07. A change
+specifications: `Native logging hooks` and `Exact run timing` — 004;
+`Git rails hook` — 007; `Model catalog and selection` — 005; `Usage telemetry` — 006;
+`Stack profiles` — 022; `Generated references` — 021; `Golden runs` — 012; `State tool` — 009.
+Use `profiles/python-fastapi/profile.json` and `docs/reference/manifest.json` as implementing
+evidence for 022 and 021 once integrated. Use the current owner path even before it has been archived. A change
 that archives an owning specification to `.ai/specs/completed/` updates the row's `State` and
 Evidence path in the same change; suite B failing on a stale row is the intended signal. `Evidence` lists backticked
 repository paths; for `delivered` and `partial` every path exists. For `planned`, `Enable`
-is exactly `not available`. The document also has `## Cost and usage figures` defining the
+is exactly `not available`. Each row has nonempty `Prerequisites`, `Enable`, `Without it` and
+`Disable and resume` cells. Include both disable and resume instructions in the
+last cell. For an inapplicable item record `not applicable — <reason>`, except
+where planned enablement has the exact value `not available`. The document also has `## Cost and usage figures` defining the
 five cost basis labels and `## Capability declarations` linking `harness-matrix.md` and
 stating that declared support, installation result and checkpoint coverage are distinct, and
 `## Platform support` stating that Linux local filesystems are verified and that macOS is a
@@ -559,22 +521,39 @@ The example is produced by spec 012's
 `python3 -I scripts/golden-eval.py build-reference --case flat --workflow spec-run --out <dir> --date-base <timestamp>`.
 Copied files are the built bytes (after spec 012's `finalize` has replaced the `{C<n>}`/`{c<n>}`
 placeholders), never the raw overlay; `run-log-summary.md` is derived from the run-log store
-the command builds, taking only the deterministic event fields of spec 012 → Reference build
-determinism (`step`, `subtask`, `outcome`, `tests`, `gate` and their order); the store's bytes,
-times and run ids are never copied, because `scripts/log-step.sh` stamps them anew on every build.
-Spec 012 marks `flat` as `tuning` with `published: true` in its `case.json` (its case field table; REQ-50 rejects a holdout task on it), so the
-example's source case can never be a holdout task. The built workspace must hold exactly one
-file under `.ai/specs/`; with none or more than one, Discovery stops and reports it, because
-spec 012 owns the case content.
+the command builds, taking only the deterministic event fields of [archived spec 012 → Reference build determinism](completed/012-golden-run-tests.md#reference-build-determinism).
+Read the single JSONL file under the build's `run-log/runs/` in file order and select
+`event == "step"`. Use an em dash for an absent subtask or tests field and preserve a
+tests count of zero. Exclude paths, timestamps and run identifiers. A missing or multiple
+JSONL stream or malformed event fails example verification.
+The `flat` case declares `published: true` (`tests/golden/cases/flat/case.json:1`).
+Manifest validation allows this published case for tuning and rejects its use as a
+holdout case (`scripts/golden_manifest.py:662-663`).
 
 ### Example provenance (`provenance.json`, `schema_version` 1)
 
 `{"schema_version":1, "source_kind":"reference workspace", "case":"flat",
-"workflow":"spec-run", "source_commit":40-hex, "version": VERSION or null, "date_base":
-timestamp passed to build-reference, "files":[{"path": example path, "built_path": path
-relative to the build output|null, "sha256": hex, "authored": bool}]}`; `built_path` is null
-exactly when `authored` is true; `files` lists every file in the directory except
-`provenance.json` itself.
+"workflow":"spec-run", "source_commit":40-hex, "version":VERSION or null, "date_base":
+timestamp passed to build-reference, "files":[{"path":example path, "built_path":path
+relative to build output or null, "sha256":hex, "authored":bool}]}`.
+`files` lists every regular example file other than the manifest, sorted by unique
+`path`. Use forward-slash relative paths with no empty, `.` or `..` components and
+no symlink traversal. `built_path` starts with `workspace/` for copied files and
+is null for the three authored files README, pull-request and run-log-summary.
+Map the sole built specification to `spec.md`, the sole built task's plan to
+`discovery/plan.md`, each immediate subtask's description to its matching subtask
+directory under `discovery/`, and that task's final state to `state-after-execution.md`.
+A missing or ambiguous source, unrecognized example path or mismatched file kind
+fails verification.
+
+Build from a clean committed snapshot. Use the builder receipt's `source_revision`
+as `source_commit` and its committed `VERSION` value, or null when absent. Suite B
+verifies that the commit exists in the current source's ancestry and the version
+agrees. Rebuild from the recorded revision and the current committed source with
+the same date base. Compare mapped workspace bytes and summary event projection
+with both rebuilds. Intentionally changed fixture bytes require a reviewed refresh.
+The builder reads overlay files separately from HEAD (`scripts/golden_cases.py:681-697`),
+so dirty case files cannot establish provenance.
 
 ### Example privacy patterns
 
@@ -588,17 +567,12 @@ private patterns.
 Sections, in order: `## Change procedure` (spec → Discovery → test-first execution →
 validation; link `.ai/README.md`), `## File shapes` (link `.ai/principles/coding.md`),
 `## Commits` (format, no attribution trailers, no planning identifiers; link the git-flow
-rule file under the name spec 011 gives it, `rules/git-flow.md` today), `## Offline checks` (each command in backticks: the contract validator,
-`--hygiene-only` with a local pattern file, `gen-docs.py --check`, `check-spec-draft.sh`,
-`check-gen-docs.py`, `check-install.py`, `check-public-readiness.py`, and spec 012's offline
-suite `python3 -I tests/golden-runs.py`, which `scripts/validate-contracts.sh` does not run),
+rule at `rules/contract-git-flow.md`), `## Offline checks` (each command in backticks: the contract validator,
+the remaining commands of RC-03–RC-08 in Release items and statuses, and the private
+local input needed for `--hygiene-only`),
 `## Audit method` (in its own words: an audit is run by a reviewer independent of the change,
 its report is `docs/audits/YYYY-MM-DD-<slug>.md` indexed in `docs/README.md`, and actionable
-findings become specs; it links `.ai/context/runbook.md` for the commands and states that the
-audit-prompt file the runbook names, `docs/audits/AUDIT-PROMPT.md` at
-`.ai/context/runbook.md:103`, is not in the tree, so the auditor writes the request; that one
-file name is written in plain text, not in backticks, so the path-token rule does not apply to
-it), `## Deployment boundary`
+findings become specs; it links `.ai/context/runbook.md` for the audit commands), `## Deployment boundary`
 (never edit deployed copies; `sync.sh` is the maintainer command; contributors use
 `install.sh --dry-run`; tests use disposable homes).
 
@@ -617,8 +591,7 @@ suffix (`:12`, `:12-20`) is removed before the check.
 - `change_request.md`: front matter `name`, `about`; headings `## Problem`,
   `## Proposed change`, `## Affected files`.
 - `PULL_REQUEST_TEMPLATE.md`: headings `## Summary`, `## Checks run`, `## Documentation`; a
-  checklist line stating that commits follow the git-flow rule (linked under its name at
-  delivery) with no attribution trailers and no planning identifiers.
+  checklist line stating that commits follow the git-flow rule (linked as `[Git flow](../rules/contract-git-flow.md)`) with no attribution trailers and no planning identifiers.
 
 ### Translation provenance line
 
@@ -628,7 +601,8 @@ line number unchanged.
 
 ### Onboarding measurement (`docs/audits/<YYYY-MM-DD>-onboarding-measurement.md`)
 
-Fields as a two-column table: `Candidate commit`, `Operating system`, `Shell`, `Python`,
+Fields as a two-column table: `Candidate commit` (full lowercase hash), `Recorded on`
+(the UTC calendar date as `YYYY-MM-DD`), `Operating system`, `Shell`, `Python`,
 `Git`, `Harness and version`, `Environment` (fresh `HOME` and XDG directories, fresh clone),
 `Prerequisites ready (minutes)`, `Install (minutes)`, `Project setup (minutes)`, `Waiting for
 external access (minutes)`, `Total to first Discovery command (minutes)`, `Blocking
@@ -652,11 +626,11 @@ REQ-72).
 | RC-03 | `python3 -I scripts/gen-docs.py --check --root .` exits 0 | automated |
 | RC-04 | `python3 -I scripts/check-install.py` exits 0 | automated |
 | RC-05 | `python3 -I scripts/check-public-readiness.py` exits 0 | automated |
-| RC-06 | `bash scripts/check-spec-draft.sh` and `python3 -I scripts/check-gen-docs.py` exit 0 | automated |
+| RC-06 | `bash scripts/check-spec-draft.sh`, `python3 -I scripts/check-gen-docs.py`, `python3 -I scripts/lint-instructions.py`, `python3 -I scripts/check-lint-instructions.py`, and `python3 -I scripts/check-deploy-skills.py` exit 0 in that order | automated |
 | RC-07 | Spec 012 offline suite `python3 -I tests/golden-runs.py` exits 0 (`not-verified` when `tests/golden-runs.py` is absent or the suite exits 3 because `pytest` is unavailable, 012 REQ-35) | automated |
 | RC-08 | Public hygiene (REQ-14) | automated |
 | RC-09 | Onboarding measurement for this candidate | manual |
-| RC-10 | Release golden runs under an owner-approved manifest (spec 012) | owner |
+| RC-10 | Separate owner-authorized release golden-run evidence under archived spec 012 | owner |
 | RC-11 | Required pull-request review on the default branch | manual |
 | RC-12 | No direct push to the default branch | manual |
 | RC-13 | Required status check `offline-checks` (REQ-81, REQ-16) | manual |
@@ -664,28 +638,84 @@ REQ-72).
 | RC-15 | Authorization of the specific version and tag | owner |
 | RC-16 | Publication | owner |
 
-Candidate report (`docs/audits/<YYYY-MM-DD>-release-candidate-<version>.md`): candidate
-commit — a commit of the default branch `main`, after any pull request that carries the
-candidate's changes is merged (under a squash or rebase merge, the resulting `main` commit) —
-intended version, table `| Item | Status | Evidence |` with RC-01–RC-16, verdict line
-`Verdict: ready` or `Verdict: not ready`, and the list of items that block `ready`. Order:
-(1) `release-check.sh` and the manual items run on the candidate commit; (2) the report is
-added in a following commit that changes only files under `docs/audits/`; (3) for a version
-the owner authorizes, the release-preparation commit of REQ-72 becomes a new candidate and
-steps 1–2 repeat for it; (4) the tag, when authorized, goes on that last report commit. RC-01 passes on a later commit only when
-`git diff --name-only <candidate commit> HEAD` lists only `docs/audits/` paths. Suite B
-validates candidate reports and onboarding records only when at least one exists, so it can
-pass on the candidate commit itself.
+The candidate report basename is `<YYYY-MM-DD>-release-candidate-<version>.md`.
+The onboarding basename is `<YYYY-MM-DD>-onboarding-measurement.md`. For either
+record type, if its base path under `docs/audits/` already belongs to another
+candidate, append `-<candidate hash>` before `.md`. The onboarding collision rule
+is date-only and applies across versions. Never replace a record for a different
+candidate. Each basename date matches the record's `Recorded on`. The report
+version also matches its `Intended version`. Any hash suffix matches its
+`Candidate commit`.
+
+Candidate report fields in order: `Candidate commit: <40 lowercase hex>`,
+`Intended version: <major.minor.patch>`, `Recorded on: <YYYY-MM-DD>`, table
+`| Item | Status | Evidence |` with RC-01–RC-16 in order and one nonempty evidence
+cell per row, `Verdict: ready` or `Verdict: not ready`, and
+`Blocking items: <comma-separated RC IDs or none>`. Blockers are every non-passing
+RC-01–RC-15 item in ascending order. Report and onboarding identity are the candidate
+commit. Reject duplicate records of each type for a commit. Keep records at their original paths. Reject
+renames. Find the first adding commit for the current path. The candidate must be
+on the first-parent history of `refs/remotes/origin/main` when present, otherwise
+`refs/heads/main`, and an ancestor of that adding commit. A missing main ref with
+records present fails. Fixtures create their own main ref. The adding commit differs
+from the candidate only below `docs/audits/`. Subsequent product changes preserve
+historical records. Suite B checks synthetic records and any committed records.
+
+Run the initial checks on candidate C, the integrated `main` commit, then add its
+audit-only report as commit R on `main`. Repeat for REQ-72's new release-preparation
+candidate. The authorized candidate's report must have RC-01–RC-15 all `pass`.
+Before an authorized tag on report commit R, run RC-01–RC-08 on the exact
+R hash and retain the result outside the tagged tree. Missing or failed verification
+blocks tagging R. Manual and owner evidence stays tied to C and carries forward to
+R only across that verified audit-only delta. The owner controls authorization,
+tagging and publication.
+
+RC-09 is `pass` with one complete measurement linked to the candidate, regardless
+of whether the 15-minute target was met. RC-10 is `owner-decision-pending` before
+separate authorization, `not-verified` when evidence is missing after authorization,
+`fail` for a recorded unsuccessful release evaluation, and `pass` with an authorized
+successful evaluation for the candidate. RC-14 and RC-15 are `owner-decision-pending`
+until the applicable owner evidence and candidate artifacts are present. RC-16 stays
+`owner-decision-pending` in the pre-publication report. For RC-14 and RC-15, a
+passing evidence cell holds a single-line JSON object with exact string keys.
+RC-14 uses `decision_ref`, `date`, `version` and `holder_line`. RC-15 uses
+`decision_ref`, `date` and `version`. References are nonempty locators of separately
+retained owner approvals. Use valid UTC calendar dates in `YYYY-MM-DD`. Both versions
+must match the intended version and candidate VERSION. For RC-14 verify the
+complete Apache-2.0 license body from its title through `END OF TERMS AND CONDITIONS`.
+Collapse ASCII whitespace runs to one space, trim leading and trailing whitespace,
+then require SHA-256
+`59d8f0ba87ad9a2f1a431123c8d16646e5b89ba53653e818f16d136d77263c99`.
+After the end marker, the only nonblank line is the exact non-placeholder
+`holder_line` approved by the owner. Suite B uses the pinned digest offline and
+checks artifact and field consistency using synthetic evidence. The owner or
+authorized maintainer confirms authentic approvals.
+[Apache License 2.0 canonical text](https://www.apache.org/licenses/LICENSE-2.0.txt).
+
+For RC-11–RC-13, a maintainer reads the applicable default-branch protection and
+active rules in the authorized GitHub session and records the UTC observation time,
+branch and relevant evidence without secrets. The checklist lists
+`gh api 'repos/{owner}/{repo}/branches/{branch}/protection'` and
+`gh api 'repos/{owner}/{repo}/rules/branches/{branch}'`. When ruleset bypass details
+are needed, use `gh api 'repos/{owner}/{repo}/rulesets/{ruleset_id}'` or an authorized
+read-only settings view. Substitute actual identifiers for placeholders. RC-11 passes
+when at least one approving review is required. RC-12 passes when the pull-request
+requirement disallows direct pushes including administrator and other bypasses.
+RC-13 passes when the workflow exists and `offline-checks` is required. An observed
+missing requirement or prohibited bypass is `blocked`. A permission or service error,
+or any ambiguous policy result, is `not-verified`. A definite missing workflow alone
+blocks RC-13. GitHub documents the [rules endpoints](https://docs.github.com/en/rest/repos/rules)
+and [classic protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches).
 
 ## Contracts & Interfaces
 
 ### Command lines
 
-The installer and setup command lines are in spec 022 → Contracts & Interfaces → Command lines.
+Install, setup and staged sync use [spec 022 → Command lines](022-public-installer-and-profiles.md#command-lines).
 
 ```text
 bash scripts/release-check.sh [--denylist <file>]
-python3 scripts/check-public-readiness.py
+python3 -I scripts/check-public-readiness.py
 ```
 
 ### Dry-run contract
@@ -701,7 +731,7 @@ are kept short. Its section
 
 1. **Reads.** Any project file and read-only git commands (`status`, `log`, `diff`, `show`,
    `rev-parse`, `ls-files`, `for-each-ref`) are allowed.
-2. **No writes.** Project files, `.ai/`, task state, the index, branches, tags, stashes,
+2. **No writes.** Use `GIT_OPTIONAL_LOCKS=0` for read-only Git commands. Project files, `.ai/`, task state, the index, branches, tags, stashes,
    commits, the project registry, deployed files and the model catalog stay unchanged;
    nothing is pushed and no pull request is created.
 3. **Telemetry only.** The only write exception is optional, best-effort run-log telemetry
@@ -716,63 +746,98 @@ are kept short. Its section
    unavailable input is listed under `Uncertain` with its reason; questions are not asked.
 7. **No resume state.** A dry run leaves nothing that a later resume reads.
 
-Workflow items: each of the two workflows gains a `## Dry-run` section citing
-`contract-dry-run → ## Dry-run contract` and naming its items by these labels. Discovery
-orchestrator: `Resolved spec`; `Task directory` (to create, or the resume point of an
-existing one); `Children` (it would run); `Derived analysis` (what it can derive without
-writing). `/bugfix`: `Task directory` (matching or new); `Quick-gate verdict` (when
-determinable, else under `Uncertain`); `Reproduction test` (path and assertion it would
-write); `Reproduction result` (always under `Uncertain`).
-Both Invocation lines gain `[--dry-run]`. `/spec-run`'s `--dry-run` bullet keeps its own
-items and adds the citation. Where spec 013's `loads` metadata exists, the three workflows
-declare the rule in it using spec 013's grammar (DM-1), because spec 013's check reports a
-textual load command with an undeclared target (`textual-load-undeclared`, REQ-12) and an on-demand rule that
-no workflow's loads reach (`rule-unreachable`, REQ-19) and its deployment gate then stops
-sync. Spec 013's condition registry has no `--dry-run` feature, so the declaration is a
-`mandatory` entry with `sections: ["## Dry-run contract"]`; adding a conditional feature is
-spec 013's additive change, not made here.
+Each workflow dispatches to a terminal `## Dry-run` branch after local argument
+parsing and before ordinary guards. The branch ends with
+`**Stop after the dry-run report.**`. Ordinary execution bypasses it.
+
+| Workflow | Required report labels | Preview behavior |
+|---|---|---|
+| `/discovery` | `Resolved spec`, `Task directory`, `Children`, `Derived analysis` | Reuse the read-only parts of resolution-only Step 0. Report missing or invalid input, unresolved phase, duplicate tasks and overwrite confirmations as uncertain. `--step-by-step` asks no preview question. |
+| `/bugfix` | `Task directory`, `Quick-gate verdict`, `Reproduction test`, `Reproduction result` | Read a local defect file or literal report. Report URLs as uncertain without fetching them. Missing input and multiple matching tasks are uncertain. Reproduction result stays uncertain. Include a proposed `--no-repro` decision only if locally determinable. |
+| `/spec-run` | Existing local preflight, current plan and proposed stack for each repository | Preview takes precedence over `--allow-pr` in both modes. Report authentication and publication prerequisites under `Uncertain`. Preserve local read-only helper calls and omit `--allow-pr` from `repo-set.py preflight`. Start no Discovery and ask no batch question. |
+
+Each branch cites `contract-dry-run → ## Dry-run contract`. All three workflows
+declare a mandatory section load under 021 → Workflow metadata and 013 DM-1.
+Report unavailable inputs and concurrent input changes under `Uncertain`.
 
 ### Release check (`scripts/release-check.sh`)
 
-Runs RC-01–RC-08 in order, continuing after failures, with the pattern file resolved as
-`scripts/validate-contracts.sh:350-366` does (`--denylist` overrides); a resolved path that is
-missing or unreadable, and a set but empty `ORCHESTRAIL_HYGIENE_DENYLIST`, give RC-08
-`not-verified` without a scan; otherwise the file is passed to
-`validate-contracts.sh --hygiene-only --denylist <file>`, and its exit 0 or non-zero gives
-`pass` or `fail`. It prints
-`| Item | Status | Evidence |` with RC-01–RC-16; RC-09, RC-11, RC-12 and RC-13 print
-`not-verified` with evidence `manual item; record in the candidate report`, and RC-10 and
-RC-14–RC-16 print `owner-decision-pending` with evidence `owner item`. Evidence for RC-01 is the commit
-hash; for others the command and its exit code. Exit 0 when RC-01–RC-08 are all `pass`, 1
-otherwise, 3 when `git` or Python 3.11 is unavailable. It writes no file (temporary files
-only under `mktemp -d`, removed by an exit trap).
+Run from the repository root. A duplicate option, unknown option or missing nonempty
+value exits 2 with usage. After argument validation, missing Git or Python 3.11+
+exits 3. A directory other than the root of a Git working tree with a resolvable
+`HEAD` exits 2 with usage. No suites run in these cases. Run RC-01–RC-08 in order despite failed items. RC-01 pins `HEAD^{commit}` and
+requires a successful, empty `git status --porcelain=v1 --untracked-files=all`.
+Repeat HEAD and status reads before returning. A Git failure, dirty result or
+changed HEAD fails RC-01. All suite evidence, including hygiene, comes from the
+immutable pinned commit. RC-02–RC-06 are `pass` on exit 0 and `fail` otherwise. An absent RC-07 suite or exit 3 is
+`not-verified`. Other nonzero exits are `fail`.
+
+Resolve RC-08's path by explicit `--denylist`, then set `ORCHESTRAIL_HYGIENE_DENYLIST`,
+then `$XDG_CONFIG_HOME/orchestrail/hygiene-patterns.txt` (HOME's `.config` when XDG
+config is empty). With no explicit option, an empty environment setting disables fallback. A missing,
+nonregular or unreadable file gives `not-verified` without a scan. With a readable file,
+`bash scripts/validate-contracts.sh --hygiene-only --denylist <file>` scans a clean
+copy of the pinned commit under isolated configuration with `GIT_OPTIONAL_LOCKS=0` and scratch.
+Exit 0 gives `pass`; other exits give `fail`. Evidence identifies the hygiene
+command using a redacted path and omits patterns, matching text and raw scan output.
+
+Run RC-02–RC-08 in a fresh independent Git repository populated through read-only
+local object transfer of the pinned commit and required history/refs, including
+the verified main ref. Build its worktree and index from the pinned tree. Exclude
+the original operational config, hooks, filters, alternates, credentials and untracked
+paths. Remove inherited Git overrides before reading the physical source. Disable
+system and user Git config and interactive credential prompts, use only local Git
+protocols and reject source reads that need inherited external commands. Pass a
+trusted local executable path, C locale, UTC, isolated HOME/XDG/TMPDIR,
+`GIT_OPTIONAL_LOCKS=0` and `PYTHONDONTWRITEBYTECODE=1`, excluding inherited provider
+and GitHub credential variables. Expose only the selected hygiene file resolved
+before isolation. Fixtures commit stub files. Each invocation owns fresh scratch
+and cleans it on exit. When the snapshot cannot be built, mark its checks
+`not-verified` and exit 1. An interrupted check cannot produce a passing report.
+Retry from fresh scratch.
+
+Print only the ordered `| Item | Status | Evidence |` table RC-01–RC-16. RC-09 and
+RC-11–RC-13 print `not-verified` with evidence `manual item; record in the candidate report`.
+RC-10 and RC-14–RC-16 print `owner-decision-pending` with evidence `owner item`.
+RC-02–RC-08 evidence gives the command and exit status or absence reason. Exit 0 only
+when RC-01–RC-08 are all `pass`, otherwise 1.
+
+### Offline CI workflow
+
+Use `pull_request`, `push` restricted to `main`, and one weekly schedule. Set workflow
+`permissions: contents: read`. Job id and displayed name `offline-checks` are the
+required check context. Run it when `github.event_name != 'schedule'` and run
+`full-validator` when `github.event_name == 'schedule'`. Both jobs provision a
+full-history checkout without persisted Git credentials and provide Bash, Git, jq,
+flock, Python 3.12 and pytest. A system interpreter keeps isolated-PATH fixtures
+independent of a developer's mise shim (`.ai/context/runbook.md:28-34`). Check commands
+run offline after hosted checkout and dependency provisioning. No configured secret,
+manual dispatch, `pull_request_target` or harness executable is used.
+
+Run literal RC-03–RC-06 commands in order in `offline-checks`, then
+`python3 -I tests/golden-runs.py`. Preserve the historical missing-file guard
+`[ -f tests/golden-runs.py ]`, with notice `Offline golden-run suite absent` in
+an incomplete fixture. The suite is present in a complete checkout. When present,
+any nonzero exit including 3 fails the check. Run only RC-02 after provisioning in
+`full-validator`. Independently verify the remote required-check setting as RC-13.
 
 ### Existing-check obligations
 
-- `README.md` keeps the statements and links that `scripts/validate-contracts.sh:4615-4633`
-  requires: 60 lines or fewer; "Orchestrail"; purpose; the pre-1.0 instability sentence; a
-  sentence naming `sync.sh` before `~/.claude` and `~/.codex`; links `](docs/USAGE.md)`,
-  `](docs/SPEC-RUN-QUICKSTART.md)`, `](.ai/specs/README.md)`. It does not contain the clone
-  URL (identity ledger); it links `docs/USAGE.md#4-initial-setup-new-machine--standalone-project`
-  for cloning.
-- Except in REQ-72's release-preparation commit (which changes check expressions only through
-  spec 011's schema-2 inventory amendment, followed by re-pinning), edits to
-  `scripts/validate-contracts.sh` are allowed only inside function bodies outside the
-  pinned-body region, never in a `check` line or failure message, and never add or
-  remove a line matching `\bcheck\b`; any edit is followed by the source-guard re-pinning
-  procedure. This spec needs none unless REQ-63 forces a body change.
-- REQ-86 adds `rules/contract-dry-run.md` to the per-rule deployment lists of `scripts/sync.sh`
-  and `scripts/setup-new-project.sh` when a still-registered check guards them, then re-pins
-  both digests
-  (`tests/fixtures/validator-runtime/README.md:9-27`); it changes no check.
-- Every edit that moves a ledger-pinned line or adds a ledger token updates the matching
-  row of the identity ledger in the same change.
+- Preserve the README terms and guide links in
+  `scripts/validate-contracts.sh:4853-4865`, including the maintainer sync sentence
+  naming `~/.claude` and `~/.codex`. Keep the clone command in
+  [USAGE §4](../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
+- Preserve prior-release checks until the separate REQ-72 owner sequence. REQ-86
+  uses adapter deployment inherited from 011 and 022; adding the on-demand rule
+  requires neither a new inventory entry nor copies in project rule lists.
+- Update the identity ledger in the same change when a listed line moves or a
+  recorded token is added. Append translation provenance after existing content.
 
 ## Non-Functional Requirements
 
 | Attribute | Target / standard | Verification |
 |---|---|---|
-| Network and models | No network connection, model or harness CLI invocation by `release-check.sh` or suite B | AC-18 (the release check with stubbed suites, and suite B itself under the recording `PATH`) |
+| Network and models | No network connection, model or harness CLI invocation by `release-check.sh` or suite B | AC-18, real network-denied process-tree tracing and recording `PATH` fakes |
 | Isolation of tests | Suite B uses disposable `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, never the real home | AC-18: suite B run under a fake `HOME` leaves the checkout and that `HOME` unchanged outside its temporary directory |
 | Performance | N/A — no owner-given target; the 15-minute onboarding figure is a recorded target, not a gate (A-33) | RC-09 |
 
@@ -781,21 +846,26 @@ only under `mktemp -d`, removed by an exit trap).
 | Case | Expected behaviour | REQ |
 |---|---|---|
 | Release check without a local pattern file | RC-08 `not-verified`, exit 1 | REQ-14 |
-| `--denylist` names a missing or unreadable file | RC-08 `not-verified` with evidence `pattern file unreadable: <path>`, exit 1 | REQ-14 |
-| `ORCHESTRAIL_HYGIENE_DENYLIST` set but empty | RC-08 `not-verified` (explicitly unset, as the validator's resolver returns 1), exit 1 | REQ-14 |
-| `ORCHESTRAIL_HYGIENE_DENYLIST` names a missing file | RC-08 `not-verified` with evidence `pattern file unreadable: <path>` (the scan is not started), exit 1 | REQ-14 |
+| `--denylist` names a missing or unreadable file | RC-08 `not-verified` with evidence `pattern file unreadable`, exit 1 | REQ-14 |
+| `ORCHESTRAIL_HYGIENE_DENYLIST` set but empty | RC-08 `not-verified` (explicitly disabled, as in the validator resolver), exit 1 | REQ-14 |
+| `ORCHESTRAIL_HYGIENE_DENYLIST` names a missing file | RC-08 `not-verified` with evidence `pattern file unreadable` (the scan is not started), exit 1 | REQ-14 |
 | Squash or rebase merge of the candidate's pull request | The default-branch commit that results is the candidate; RC-01 and the report are made on it | REQ-59 |
-| `tests/golden-runs.py` absent (spec 012 not delivered), or the suite exits 3 (012 REQ-35) | RC-07 `not-verified` | REQ-60 |
+| `tests/golden-runs.py` absent (incomplete checkout or fixture), or the suite exits 3 (012 REQ-35) | RC-07 `not-verified` | REQ-60 |
 | Remote setting unreadable (token lacks permission) | Candidate report item `not-verified`; verdict `not ready` | REQ-16, REQ-59 |
-| Concurrency of Discovery dry-run with a real run | Dry run reads only; no lock and no state change | REQ-61 |
+| Concurrent real workflow and preview | Preview writes no workflow state and reports input changes observed during reading under `Uncertain` | REQ-61, REQ-62 |
+| Invalid release arguments or non-Git root | Exit 2 with usage before running suites | REQ-60 |
+| Git or Python 3.11+ unavailable | Exit 3 before running suites | REQ-60 |
+| Dirty checkout, failed Git read or checkout change | Fail RC-01, run independent checks when possible, exit 1 | REQ-60 |
+| Forbidden token added only in audit report commit | Exact tag-target hygiene fails and tagging remains blocked | REQ-14, REQ-72 |
+| URL input, authenticated preflight or confirmation during preview | Report under `Uncertain` before the terminal stop | REQ-13, REQ-61, REQ-62 |
+| Concurrent release checks or interrupted suite | Distinct scratch roots, no pass from partial results, fresh root on retry | REQ-19, REQ-60 |
 
 ## Acceptance Criteria
 
-All suites build fixtures in temporary directories with isolated `HOME` and XDG variables
-and copy the needed source subset; "tree snapshot" means the sorted list of every path under
-the temporary root with type, mode, size, mtime and content hash. Criteria marked
-**release gate** depend on an owner action; they are not part of the implementation's
-acceptance and stay open until the owner acts.
+Suites build fixtures in temporary directories with isolated `HOME` and XDG variables.
+A tree snapshot records path, type, mode, size, mtime and content hash, or symlink
+target text. Criteria marked **release gate** require real release evidence.
+Implementation acceptance exercises their structure and decisions with synthetic inputs.
 
 - **AC-01** (REQ-01, REQ-02) — Given `docs/OPTIONAL-FEATURES.md` and
   `docs/examples/flat-task/`, When suite B runs, Then the header row is exact, the section
@@ -803,76 +873,77 @@ acceptance and stay open until the owner acts.
   required features has exactly one row, every `State` is in the vocabulary and agrees with
   the state rule of Data Model → Optional-feature table, every evidence
   path of a `delivered`/`partial` row exists, every `planned` row's `Enable` is `not
-  available`, every money-figure line in scope has a cost basis label, and every `Duration`,
-  `Tokens` and `Cost` cell of `run-log-summary.md` is `unknown`; and each mutation — a
-  `planned` row with other `Enable` text, an unlabelled `$5` line, a `0` cost cell — makes
-  suite B fail naming the file.
+  available`, each operating cell is nonempty and documents its named behavior or
+  uses the specified inapplicable reason. The last cell explicitly addresses both
+  disable and resume. Each money-figure line has a cost basis label and each summary
+  `Duration`, `Tokens` and `Cost` cell is `unknown`. Independently clear a required
+  operating cell, omit either disable or resume instructions, omit the inapplicability
+  reason, change planned enablement, or introduce an unlabelled `$5` line or a `0` cost
+  cell. Each mutation makes suite B identify the failing file.
 - **AC-09** (REQ-10, REQ-54) — Given the delivered tree, When the existing validator check
   `test_public_package_overview_and_release_policy` and suite B run, Then the check passes,
-  `README.md` has at most 60 lines and the seven links of REQ-10, every relative link target
+  `README.md` has at most 60 lines, the onboarding steps and seven links of REQ-10, every relative link target
   of REQ-54's files exists, and `README.md` contains no occurrence of the former repository
   name.
-- **AC-10** (REQ-11, REQ-55, REQ-56) — Given `docs/examples/flat-task/`, When suite B runs,
-  Then every file of the Example layout exists, `provenance.json` lists every other file once
-  with matching SHA-256, every copied file equals its `built_path` in a `build-reference`
-  output that suite B builds in a temporary directory with the recorded `date_base` (the
-  comparison reads workspace files only, never the run-log store), `run-log-summary.md` rows
-  equal the `step`, `subtask`, `outcome` and `tests` values and order of that build's store
-  events, `README.md` contains the not-a-model-run statement, no privacy pattern matches, and
-  changing one byte of a copied file makes suite B fail naming it.
+- **AC-10** (REQ-11, REQ-55, REQ-56) — Given the example and its committed source
+  snapshots, When suite B runs, Then all expected files exist, their kind, path mapping
+  and SHA-256 match the manifest, and workspace bytes and summary events agree with
+  both rebuilds. The README identifies the hand-authored reference and no privacy
+  pattern matches. Separately mutating a copied byte, swapping a file kind or mapping,
+  substituting an unrelated commit or changing the version fails with a diagnostic.
 - **AC-11** (REQ-12) — Given `docs/CONTRIBUTING.md`, When suite B runs, Then the six headings
-  appear in order, every repository path token
-  (Data Model → Contribution guide) exists, and
-  `gen-docs.py --check` exits 0 (the matrix is current and generated).
-- **AC-12** (REQ-13, REQ-61, REQ-62, REQ-86) — Given the delivered rules and workflows, When suite B
-  runs, Then exactly one file under `rules/` has a `## Dry-run contract` heading, namely
-  `rules/contract-dry-run.md` with `load: on-demand`, kind `contract`, no `docs/name-map.json`
-  row and at most 700 words, whose seven numbered clauses begin, in
-  order, with the bold labels `**Reads.**`, `**No writes.**`, `**Telemetry only.**`,
-  `**No execution.**`, `**Report.**`, `**Uncertain.**`, `**No resume state.**`; the Discovery
-  orchestrator's and `/bugfix`'s Invocation lines contain `[--dry-run]`; each of those two
-  workflows and `workflows/spec-run.md` contain the citation `contract-dry-run → ## Dry-run
-  contract`; the Discovery orchestrator's `## Dry-run` section contains the labels
-  `Resolved spec`, `Task directory`, `Children`, `Derived analysis`, and `/bugfix`'s contains
-  `Task directory`, `Quick-gate verdict`, `Reproduction test`, `Reproduction result`. This
-  criterion is a contract check; agent behaviour under a real dry run is not verified
-  offline. And on the delivering commit `bash scripts/validate-contracts.sh` exits 0 (REQ-86). And, in a disposable
-  fixture project, the surviving setup and sync deployment place `contract-dry-run.md` wherever
-  they place `tdd.md` (skipped, with the reason recorded, when spec 011 retired that deployment).
-- **AC-13** (REQ-14) — Given fixture checkouts (git repositories with the release-check script)
-  where (a) a pattern file is resolved and no tracked file matches, (b) a tracked file matches,
-  (c) no pattern file is resolvable, When `release-check.sh` runs with the other suites stubbed
-  to exit 0 — the fixture's `scripts/validate-contracts.sh` is a wrapper that, when its first
-  argument is `--hygiene-only`, runs the real validator's hygiene mode with `--root` set to the
-  fixture checkout and the same remaining arguments, and otherwise exits 0; the other suites
-  and `tests/golden-runs.py` are stubs exiting 0 — Then RC-08 is `pass`,
-  `fail` and `not-verified` respectively, the exit code is 0, 1 and 1, and in the real tree no
-  tracked path's basename is `hygiene-patterns.txt`.
+  appear in order, their required content and literal offline commands are present, and
+  every repository path token exists. RC-03 independently verifies the generated matrix.
+- **AC-12** (REQ-13, REQ-61, REQ-62, REQ-86) — Given the delivered instructions and
+  an isolated deployment fixture, When suite B and the delivery validator run, Then
+  the single `## Dry-run contract` has the specified rule, clauses and metadata.
+  All three workflows include the flag, labels, rule citation and section load.
+  Preview dispatch precedes ordinary guards and the branch ends with the terminal
+  marker. Moving dispatch after a write or removing the stop fails the source fixture.
+  Drive the offline fixture from the preview branch's ordered decisions and report
+  labels for local, missing and URL input and both repository modes with
+  `--allow-pr`. The fixture exercises only local operations explicitly named in
+  the branch and tests the fail-closed decisions without adding a workflow runtime. The specified uncertainty rows
+  appear, remote or mutating stubs remain unused and project, state, Git and registry
+  snapshots are unchanged. Each global target contains the exact new rule bytes
+  under `rule-contract-dry-run/SKILL.md`. New and refreshed project links work where
+  declared. Staging exports those bytes and preserves consumers and registry.
+  The standalone validator exits 0. These checks establish the offline instruction
+  contract; live agent adherence requires separate evidence.
+
+- **AC-13** (REQ-14) — Given committed fixture suites and candidate files, When the
+  release checker runs, Then RC-08 is `pass` for a readable clean denylist, `fail` for
+  a tracked match or an empty pattern file, and `not-verified` for missing configuration,
+  an empty environment setting, a missing file or a nonregular path. An explicit
+  readable `--denylist` overrides a disabled or conflicting environment setting.
+  The fixture validator delegates its hygiene invocation to the real mode with
+  `--root` set to its pinned scratch checkout. Other suite commands return 0.
+  The aggregate exit is 0 only for passing fixtures. Output excludes the pattern,
+  source path and matching bytes. The delivered tree tracks no private pattern file.
 - **AC-14** (REQ-15, REQ-58) — Given the delivered tree, When suite B runs, Then the three
-  template files have the front matter, headings and lines of Data Model → Contribution
-  templates, and each `docs/analysis/*.ru.md` ends with a provenance line whose blob exists
-  (`git cat-file -e`), contains Cyrillic text, and has the same counts of heading lines
-  (`^#{1,6} `) and fence lines (`^```) as the translation.
+  template files have the required front matter, headings and lines. Both translations end
+  with the declared provenance line. Resolve the recorded `<commit>:<path>` and require
+  the actual object ID and declared blob to match the pinned mapping in Context & Problem.
+  The blob is readable and contains Cyrillic text. Heading and fence line counts agree
+  with the translation. Replacing the declared path or its blob independently fails
+  even if the replacement is a different readable Russian blob.
 - **AC-15** (REQ-16, REQ-57) — Given `docs/RELEASE-CHECKLIST.md`, When suite B runs, Then it
   has a section `## Onboarding procedure` naming every field of Data Model → Onboarding
   measurement, and RC-11, RC-12
-  and RC-13 each have a verification command that uses `gh api` with the `{owner}/{repo}`
-  placeholders and none of `-X`, `--method`, `-f`, `-F`, `--input`, and the document states
-  the `not-verified` and `blocked` rules; and suite B, run on a synthetic candidate report
+  and RC-13 name the read-only commands and status predicates in Data Model → Release
+  items and statuses. The documented `gh api` commands have no method override, field or
+  input flags; and suite B, run on a synthetic candidate report
   fixture, accepts it only when each of them has a status in the vocabulary with evidence
   (the first real report is a **release gate**, Scope item 11).
-- **AC-16** (REQ-17, REQ-59) — Given each candidate report (synthetic fixtures for implementation
-  acceptance; the first real report is a **release gate**, Scope item 11), When suite B runs, Then it lists
-  RC-01–RC-16 once each with a vocabulary status and non-empty evidence; RC-16 is
-  `owner-decision-pending`; RC-14 is `pass` only when `LICENSE` exists at the report's
-  candidate commit and `owner-decision-pending` otherwise; RC-15 is `pass` only when `VERSION`
-  at the candidate commit is not `0.9.0` and its evidence matches
-  `^owner authorization [0-9]{4}-[0-9]{2}-[0-9]{2}: ".+"$` (the date and the owner's words),
-  and `owner-decision-pending` otherwise; and the verdict is `ready` if and only if RC-01–RC-15
-  are `pass`. Given synthetic reports for a `0.9.0` candidate and for a release-preparation
-  candidate, suite B accepts both and rejects each with one rule broken. And Given the tree that
-  delivers this spec (before any REQ-72 commit), the acceptance run finds `VERSION` `0.9.0`, no
-  `LICENSE` and no tag `v1.0.0` (a one-time check, not a suite B rule).
+- **AC-16** (REQ-17, REQ-59) — Given synthetic pending and authorized candidate
+  reports, When suite B validates them, Then report fields, main ancestry,
+  introducing commit, verdict, blockers and RC-14/RC-15 evidence satisfy Data Model
+  → Release items and statuses. Reject each case independently: mismatched authorized
+  version, mismatched holder, valid holder with absent or incompatible license text,
+  malformed evidence, incorrect verdict, duplicate or renamed report, and candidate
+  outside first-parent main history. Later unrelated
+  product commits preserve an established report. The delivering tree still has
+  VERSION `0.9.0`, no LICENSE and no `v1.0.0` tag. The first real report is a **release gate**.
 - **AC-18** (REQ-19) — Given a fixture checkout with stubbed suites that record their
   environment and a `PATH` whose `gh`, `claude`, `codex`, `curl` and `wget` append to a record
   file, When `release-check.sh` runs, Then the record file is empty, every stub saw
@@ -881,25 +952,41 @@ acceptance and stay open until the owner acts.
   unchanged (`.git/` and ignored paths are outside the snapshot), and the printed table has
   rows RC-01–RC-16; and Given the real suite B run once under the same recording `PATH` and a
   fake `HOME`, Then the record file stays empty and the checkout snapshot and the fake `HOME`
-  outside the suite's temporary directory are unchanged.
+  outside the suite's temporary directory are unchanged. Sentinels in inherited
+  `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT`, provider credentials and caller
+  configuration show that suites use none of them, caller hooks, filters or alternates.
+  Run the real release-check subprocess tree, including suite B, under a
+  process-tree syscall trace in a network-denied Linux sandbox. Observe zero
+  outbound network connection attempts. This delivery verification can run outside
+  the required pull-request job.
 - **AC-34** (REQ-57) **release gate** — Given a person who performs the onboarding procedure
   of `docs/RELEASE-CHECKLIST.md` in a fresh environment with a stopwatch, When suite B runs
-  afterwards, Then one onboarding measurement record exists whose `Candidate commit` is an
-  ancestor of `HEAD`, every field is non-empty, and `Target 15 minutes` is `met` or `not met`
-  with a cause. The implementation's part is the procedure text in the checklist (AC-15) and
-  suite B's validator for the record, tested on a synthetic record fixture.
-- **AC-35** (REQ-60) — Given a fixture checkout built as in AC-13 case (a), with every other
+  afterwards, Then one measurement record exists for the pinned `Candidate commit`
+  with all fields populated, the prescribed date and filename, and a `met` or `not met`
+  target result with a cause when missed. AC-15 checks the procedure. Suite B accepts
+  synthetic pending and authorized candidates of different versions on the same
+  date using distinct onboarding paths, and rejects a duplicate for one candidate
+  or a mismatched date or hash suffix.
+- **AC-35** (REQ-60) — Given a fixture checkout built as in AC-13 with the readable clean denylist, with every other
   automated item's command stubbed to exit 0 and `tests/golden-runs.py` a stub exiting 0, When `release-check.sh` runs, Then it exits 0 and prints RC-01–RC-08 as `pass`,
   RC-09 and RC-11–RC-13 as `not-verified`, and RC-10 and RC-14–RC-16 as
   `owner-decision-pending`; with RC-03's command stubbed to exit 1, Then RC-03 is `fail`,
-  the remaining items still run, and the exit code is 1.
+  the remaining items still run, and the exit code is 1. Repeat with a dirty checkout,
+  a failed Git status command or a checkout change during a blocked suite and
+  observe RC-01 `fail`. An absent RC-07 suite or RC-07 exit 3 yields `not-verified`. Invalid CLI arguments return 2 and a missing Python or
+  Git returns 3 before suites start. Two simultaneous fixtures have distinct temporary
+  roots. Force one interrupted check and verify a retry uses a fresh root.
 - **AC-36** (REQ-63) — Given `docs/USAGE.md`, When suite B and the existing check
   `test_public_setup_guide_uses_orchestrail_release_instructions` run, Then the check passes,
   section 4 contains `scripts/install.sh --dry-run`, `--adopt`, `--uninstall`, `install-backups`
   and `adopted-backups`, section 5
-  contains `--profile`, section 8 contains `scripts/install.sh`, and in sections 1, 2, 8 and 9 every line (prose
+  contains `--profile`, section 8 contains `scripts/install.sh` and
+  `scripts/sync.sh --stage` with its preflight and isolated output, and in sections 1, 2, 8 and 9 every line (prose
   line, table row or tree entry) that contains `python-standards.md` or `infra-standards.md`
-  also contains `python-fastapi` or `profiles/`. A section is the text from its `## <n>.`
+  also contains `python-fastapi` or `profiles/`. Each of those sections states that
+  `code-quality.md` and `testing-standards.md` are universal. Section 4 explains
+  verified original restoration for unchanged owned targets, preservation of later
+  edits, and manual recovery from retained adopted-edit backups. A section is the text from its `## <n>.`
   heading to the next `## <m>.` heading, fenced blocks included in the text but headings
   inside fences ignored.
 - **AC-37** (REQ-17, REQ-72) **release gate** — Given the copyright-holder wording the owner
@@ -910,22 +997,19 @@ acceptance and stay open until the owner acts.
   new `VERSION`, the post-release tag text in `docs/USAGE.md` section 4 and the updated bodies
   of the checks listed in REQ-72, `scripts/validate-contracts.sh` passes on it, a fresh
   `release-check.sh` on it reports RC-01–RC-08 `pass`, and its candidate report shows RC-14 and
-  RC-15 `pass`.
+  RC-15 `pass`. In a synthetic authorized candidate fixture, commit a forbidden token
+  solely in the report commit and verify hygiene fails on its exact hash despite the
+  earlier candidate passing. The fixture creates no release tag.
 
-- **AC-43** (REQ-81, REQ-16) — Given the delivered tree, When suite B runs, Then
-  `.github/workflows/offline-checks.yml` exists with the `on:` triggers `pull_request`, `push`
-  and `schedule`, `permissions: contents: read`, the job `offline-checks` with
-  `if: github.event_name != 'schedule'`, the job `full-validator` with
-  `if: github.event_name == 'schedule'` running the literal RC-02 command, none of the strings
-  `secrets.`, `pull_request_target` and `workflow_dispatch`, and no line matching
-  `(^|run:|[;&|])\s*(claude|codex)\b`; the steps of `offline-checks` contain, in order, the
-  literal commands of RC-03–RC-06 from Data Model → Release items and a `golden-runs.py` step guarded by
-  `[ -f tests/golden-runs.py ]`, a full-history checkout, `MISE_PYTHON_VERSION=3.12.16` and a
-  `pytest` install; and `docs/RELEASE-CHECKLIST.md` states the RC-13 rule of REQ-16 naming the
-  check `offline-checks`. Given a fixture checkout without `tests/golden-runs.py`, When the
-  guarded step's shell text runs, Then it exits 0 and prints the notice; Given a fixture whose
-  stubbed suite exits 3, Then the step exits non-zero. The checks are textual (the standard
-  library has no YAML parser); a hosted run of the workflow is not required for acceptance.
+- **AC-43** (REQ-81, REQ-16) — Given the delivered workflow, When suite B checks
+  the YAML source and runs the extracted golden-suite step in disposable fixtures,
+  Then the triggers, schedule, permissions, provisioning, job names, conditions,
+  command order and prohibited invocations match Contracts → Offline CI workflow.
+  The absent fixture prints the specified notice and exits 0. The present fixture
+  returning 3 fails the step. Replacing the expected main branch, a job condition or a
+  command with a conflicting value makes the checker fail. The release checklist names `offline-checks` as the
+  required context and defines the missing and unreadable cases. A hosted run
+  or a remote policy update remains outside implementation acceptance.
 
 ## Traceability
 
@@ -965,29 +1049,39 @@ Every AC names at least one REQ; AC-34 and AC-37 are release gates outside imple
 | Frozen validator and source guard | Implementation blocked by fingerprint failures | High | Standalone suites; re-pinning procedure; no new `check` lines |
 | Identity ledger line pins | Validator fails after USAGE or analysis edits | High | Append-only provenance lines; ledger rows updated in the same change |
 | Publishing the `flat` reference result | Later experiments on `flat` may be contaminated | Low | Spec 012 treats `flat` as `tuning` (`published: true`; a holdout task on it is rejected, its REQ-50) |
-| Full validator takes 34–52 minutes (`.ai/context/runbook.md:26`) | Slow release check | High | Accepted; release check runs once per candidate |
+| Full validator takes 34–52 minutes (`.ai/context/runbook.md:28`) | Slow release check | High | Accepted; release check runs once per candidate |
 | Dry-run behaviour of agents is untestable offline | A workflow could still write | Medium | Contract check (AC-12); a golden case can cover it later (spec 012) |
 
 ## Assumptions
 
-- A-01 | Language | Resolved: English spec; the Russian text stays in history at `060ce6d`, translated under Source | Source: `rules/language.md`; `.ai/principles/coding.md:11` | Reversible: yes
-- A-24 | README length | Resolved: at most 60 lines | Source: `scripts/validate-contracts.sh:4618` (existing, frozen expression) is stricter than and satisfies original REQ-10's 120 | Reversible: yes
+- A-01 | Language | Resolved: English spec; the Russian text stays in history at `060ce6d`, translated under Source | Source: `rules/contract-language.md`; `.ai/principles/coding.md:11` | Reversible: yes
+- A-24 | README length | Resolved: at most 60 lines | Source: `scripts/validate-contracts.sh:4855-4856` (existing, frozen expression) is stricter than and satisfies original REQ-10's 120 | Reversible: yes
 - A-25 | Clone URL in README | Resolved: not in README; link to USAGE section 4 | Source: identity ledger (`.ai/tasks/completed/task-002-git-source-of-truth/state.md:184-208`) | Reversible: yes
-- A-26 | `CONTRIBUTING.md` location | Resolved: `docs/CONTRIBUTING.md` | Source: `.ai/principles/coding.md:80` (guides in `docs/`), `:83-85` (root holds only listed files) | Reversible: yes
-- A-27 | Russian originals (ADR-0009 Decision 6 "kept alongside" vs `rules/language.md`) | Resolved: originals stay byte-exact in history at pinned blobs; each translation names its blob; no Russian text is written to the tree; names keep `.ru.md` | Source: `rules/language.md` and `.ai/principles/coding.md:11` (principles precede ADRs); delivered state `docs/README.md:26`, `:28`; ledger and legend checks pin the names | Reversible: yes (Q-02 resolved 2026-11-14: owner accepted, D-02; ADR at delivery)
+- A-26 | `CONTRIBUTING.md` location | Resolved: `docs/CONTRIBUTING.md` | Source: `.ai/principles/coding.md:90-111` | Reversible: yes
+- A-27 | Russian originals (ADR-0009 Decision 6 "kept alongside" vs `rules/contract-language.md`) | Resolved: originals stay byte-exact in history at pinned blobs; each translation names its blob; no Russian text is written to the tree; names keep `.ru.md` | Source: `rules/contract-language.md` and `.ai/principles/coding.md:11` (principles precede ADRs); delivered state `docs/README.md:35-37`; ledger and legend checks pin the names | Reversible: yes (Q-02 resolved 2026-11-14: owner accepted, D-02; ADR at delivery)
 - A-28 | CI for required status checks | Resolved 2026-11-14 (supersedes the earlier "not created"): this spec creates one offline workflow, REQ-81; RC-13 is `blocked` only while the workflow or the required-check setting is missing | Source: owner decision D-03 (Q-03); spec 012 Out of Scope and A-24 (that spec creates none); G6 | Reversible: yes
 - A-29 | Example source | Resolved: spec 012 `flat` reference workspace for `spec-run`, labelled as not a model run | Source: original REQ-11; spec 012 DM-1; `.ai/specs/README.md` → "Shared acceptance gates" (G6, no paid runs) | Reversible: yes
 - A-30 | Test location | Resolved: standalone `scripts/check-install.py` and `scripts/check-public-readiness.py`, not registered in the validator | Source: ADR-0019 Decision 3; spec 021 Scope item 8 | Reversible: yes
-- A-31 | Validator edits | Resolved: bodies only, outside the pinned region, expressions untouched, then re-pin | Source: `tests/fixtures/validator-runtime/oracle.py:160-252`; ADR-0020 Decision 2 | Reversible: yes
+- A-31 | Validator edits | Resolved: bodies only, outside the pinned region, expressions untouched, then re-pin | Source: `tests/fixtures/validator-runtime/oracle.py:160-252`; ADR-0020 Decision 2 | Superseded for the separate release-preparation commit by REQ-72 | Reversible: yes
 - A-32 | Remote-setting verification | Resolved: manual items with read-only commands; `release-check.sh` stays offline | Source: original REQ-03, REQ-16; G6 | Reversible: yes
 - A-33 | 15-minute onboarding target | Resolved: measured and recorded as `met`/`not met`; not a pass/fail gate of this spec | Source: original §1 ("target") and §6 (record blocking dependencies) | Reversible: yes
-- A-34 | Optional-feature document | Resolved: `docs/OPTIONAL-FEATURES.md` with nine required rows | Source: `.ai/principles/coding.md:80`; original §6 paragraph 3 | Reversible: yes
+- A-34 | Optional-feature document | Resolved: `docs/OPTIONAL-FEATURES.md` with nine required rows | Source: `.ai/principles/coding.md:90-100`; original §6 paragraph 3 | Reversible: yes
 - A-35 | Cost vocabulary | Resolved: five labels | Source: original REQ-02; `.ai/specs/README.md` → "Shared acceptance gates" (G8) | Reversible: yes
-- A-36 | Where the dry-run contract lives | Resolved: a new on-demand rule `rules/contract-dry-run.md`, not an always-on rule; telemetry exception as in `/spec-run` | Source: P6 (`.ai/principles/architecture.md`, one canonical statement; finite always-on budget); spec 011 rule kinds (ADR-0009 Decision 3); `workflows/spec-run.md:10-11`, `:50-51` | Reversible: yes
+- A-36 | Where the dry-run contract lives | Resolved: a new on-demand rule `rules/contract-dry-run.md`, not an always-on rule; telemetry exception as in `/spec-run` | Source: P6 (`.ai/principles/architecture.md`, one canonical statement; finite always-on budget); spec 011 rule kinds (ADR-0009 Decision 3); `workflows/spec-run.md:14-18,101-104` | Reversible: yes
 - A-37 | Feature size | Resolved: two parts with an explicit boundary; superseded 2026-11-16 by the split into spec 022 and this spec | Source: readiness check 13; original §8 order | Reversible: yes
 - A-41 | Old repository URLs in this spec | Resolved: replaced by repository paths and the pinned commit; the identity-ledger row for this file was removed at `e3ba41a` (done) | Source: precedent of the 2026-11-13 state-tool refinement (`.ai/memory/progress.md:128`) | Reversible: yes
 - A-43 | Copyright holder and third-party rights (2026-11-14) | Resolved: the implementer never chooses a holder; the holder line is supplied by the owner at the REQ-72 gate, after the owner confirms no third party holds rights (D-01) | Source: owner decision D-01 (Q-01); ADR-0009 Decision 1 | Reversible: no once published under a licence
-- A-44 | What the CI workflow must set up (2026-11-14) | Resolved: REQ-81 lists it from the repository's runbook and spec 012 REQ-35 (the validator is run with bash); no matrix, cache or numeric time limit is specified, and the full validator's long runtime (runbook → Commands) is handled by D-04: it runs in a scheduled job, not in the required check | Source: `.ai/context/runbook.md → Commands`; `scripts/validate-contracts.sh` (run with bash); spec 012 REQ-35 | Reversible: yes
+- A-44 | What CI provisions (2026-11-14) | Resolved: Bash, Git, jq, flock, Python 3.12 and pytest under the scheduled full-validator and pull-request job split | Source: `.ai/context/runbook.md:28-43`; `docs/GOLDEN-RUNS.md:26-44`; D-04 | Reversible: yes
+- A-53 | Canonical preview placement | Resolved: apply the rule to `/discovery` and exercise adapter-discovered `rule-contract-dry-run` globally and in linked projects | Source: migration audit → Superseded checks; 022 → Relationship to spec 011's deployment engine | Reversible: yes
+- A-54 | Offline CI baseline | Resolved: the shipped 012 suite runs in PR CI with the historical absence guard; standalone migration checks join RC-06; keep the full validator scheduled | Source: D-03, D-04; `.ai/context/runbook.md:28-43`; `docs/GOLDEN-RUNS.md:26-39` | Reversible: yes
+- A-55 | Isolation and retry | Resolved: run all suites against a pinned clean Git snapshot with caller configuration and credentials excluded | Source: REQ-19; `scripts/validate-contracts.sh:375-460`; smallest reversible isolation | Reversible: yes
+- A-56 | Prerequisite contracts | Resolved: consume 021's outputs and 022's installed/profile interfaces after integration; document staged sync separately | Source: 021 → Contracts & Interfaces; 022 → Command lines | Reversible: yes
+
+- A-57 | Record identity and collisions | Resolved: key evidence by candidate commit and preserve older reports when date/version repeats | Source: architecture P1 and P2; REQ-57 and REQ-59 | Reversible: yes
+
+- A-58 | Preview precedence | Resolved: use a terminal pre-guard branch; record authenticated and other unavailable evidence as uncertain | Source: REQ-13; `workflows/spec-run.md:108-115`; `workflows/discovery.md:51-67`; `workflows/bugfix.md:16-28` | Reversible: yes
+- A-59 | Release evidence | Resolved: bind owner evidence to version and holder, require main provenance and recheck the exact tag target | Source: D-01; REQ-17, REQ-59 and REQ-72; architecture P1 and P2 | Reversible: yes
+- A-60 | Rebuild provenance | Resolved: compare precise example paths and bytes at recorded and current source revisions | Source: REQ-55; `scripts/golden_cases.py:681-697` | Reversible: yes
 
 ## Decisions
 
@@ -1013,6 +1107,11 @@ Autonomous refinement: no questions were asked before 2026-11-14.
 - N/A — autonomous refinement after the split; no question was asked. Resolved gaps are folded
   into REQ-14, REQ-19, REQ-81, REQ-86 (new), Q-07 and the Data Model rules.
 
+### Session 2026-12-02
+
+- N/A — autonomous in-place reconciliation. No question was asked. A-53–A-60
+  record decisions derived from current and planned interfaces.
+
 ## Open Questions
 
 - Q-01 | non-blocker | What exact copyright-holder wording does the owner want in `LICENSE`?
@@ -1033,38 +1132,28 @@ Autonomous refinement: no questions were asked before 2026-11-14.
 - Q-05 | resolved 2026-11-16 | Should the roadmap index list Part A and Part B as separate entries
   (21 and 21b)? Impact: Discovery runs two tasks either way. Resolved: the owner split the
   specification; the roadmap lists spec 022 and this spec as separate entries.
-- Q-07 | non-blocker (resolved by a Discovery procedure) | REQ-61 adds
-  `rules/contract-dry-run.md`. At `e3ba41a` the validator's per-rule loop
-  (`scripts/validate-contracts.sh:1293-1305`) runs, for every `rules/*.md` file, runtime checks
-  that the file name appears in `scripts/sync.sh` and `scripts/setup-new-project.sh`; a new
-  rule file adds no registered check (the oracle pins source text, not names generated at run
-  time), but those runtime checks fail unless both scripts name it. Spec 011, a precondition,
-  replaces those checks (011 REQ-52). Procedure (REQ-86): Discovery runs the validator on the
-  delivered default branch with the new rule file added; when a check fails only because a
-  script does not name the new file, the delivery adds it to the deployment list that
-  check guards, so it is deployed like every other rule, and re-pins the script's digest; no check expression is changed and no inventory entry is added, because
-  naming the file weakens no check and REQ-61 supersedes no contract. Impact: none on the
-  specification.
+- Q-07 | resolved | The adapter-based checks expand over rules and verify
+  installed and linked bytes. REQ-86 adds a canonical on-demand file without
+  changing their expressions. Spec 022 owns the installer-entry-point migration.
+  See the audit's [Superseded checks](../../docs/audits/2026-11-25-rule-migration-map.md#superseded-checks).
+
+No open implementation question remains. Owner wording, release authorization, remote
+settings, onboarding measurements and any live golden-run evidence are release inputs.
 
 ## Notes
 
-- **Preconditions (checked at Discovery):** spec 022 delivered, that is merged into the default
-  branch (the installer, profiles and suite A that this spec documents and runs); spec 011's schema-2 inventory mechanism, needed
-  only for REQ-72's release-preparation commit; spec 021 (`docs/reference/`, `docs/harness-matrix.md`); spec 012 (`flat` reference
-  workspace, offline suite, `docs/GOLDEN-RUNS.md`). Missing → Discovery stops.
-- Hint (nonbinding): subtasks — (1) README, USAGE, OPTIONAL-FEATURES, CONTRIBUTING, templates,
-  translations; (2) example; (3) dry-run contract; (4) release checklist, release check,
-  onboarding measurement and candidate report; (5) offline CI workflow.
-- Shared acceptance gates G1–G8 apply (`.ai/specs/README.md` → "Shared acceptance gates"); G6
-  is met by the standalone suites; no paid run is needed.
-- Rejected alternatives: restoring Russian files in the tree (A-27); a separate spec for CI
-  (D-03 puts the one offline workflow in this spec, REQ-81).
-- **ADR for D-02.** Delivery adds an ADR (or a note appended through the ADR process)
-  recording that ADR-0009 Decision 6's "originals kept alongside" is replaced by originals kept
-  only in history at pinned blobs; it is listed with the other delivery records in Scope.
-- **Follow-up for other specs (not changed here):** spec 012's offline command
-  `python3 -I tests/golden-runs.py` is consumed by REQ-81 only when the file exists; spec 012 marks `flat` as `tuning` with `published: true` (its
-  `published` case field, REQ-50, AC-38) because its reference result becomes public.
+- **Delivery prerequisites.** 011 and 012 are archived and their instruction and
+  offline contracts are shipped. Integrate [021's generator](021-generated-reference-docs.md#contracts--interfaces)
+  and [022's installer and staged sync](022-public-installer-and-profiles.md#command-lines)
+  before verifying 023's implementation. Their integration is a roadmap dependency.
+- Nonbinding subtask grouping: (1) public materials and translation provenance,
+  (2) fixture example, (3) workflow preview and reference refresh, (4) offline
+  release verification and record validators, (5) offline CI.
+- Apply shared acceptance gates G1–G8 ([roadmap](README.md#shared-acceptance-gates)).
+  Deterministic fixtures establish implementation acceptance. Actual onboarding,
+  remote protection, separately authorized golden-run evidence and the first
+  candidate report remain release gates.
+- Record D-02 through the ADR process. The pinned originals remain in history.
 
 ## Change Log
 
@@ -1134,26 +1223,34 @@ Autonomous refinement: no questions were asked before 2026-11-14.
   specifications, repository path-token rule, `## Platform support` and the USAGE backup text
   added; the first real candidate report placed after merge as a release gate.
 
+### 2026-12-02 — public readiness reconciliation
+
+- Reconciled canonical instruction and deployed skill names, independent golden-run
+  fixtures and CI, and the 021 and 022 prerequisite interfaces. Preserved legacy
+  requirement, acceptance and decision identifiers and the original Source.
+
 ## Readiness Checklist
 
-Result of 2026-11-16 (first review after the split).
+Reviewed on 2026-12-02 in autonomous refinement mode.
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Goal is one domain-language paragraph | PASS — public materials, preview, CI and release readiness on top of spec 022 |
-| 2 | Out of Scope names concrete exclusions | PASS — owner actions, further CI, paid runs, spec 022, 09 and 19 ownership named |
-| 3 | Each REQ has a stable id and one EARS behaviour | PASS — 24 requirements; new REQ-86 |
-| 4 | Every REQ maps to an AC and every AC names a REQ | PASS — Traceability complete both ways |
-| 5 | Every AC is binary and testable before implementation | PASS — fixtures, literals and regexes; AC-34 and AC-37 and the first real candidate report are release gates |
-| 6 | Non-functional targets measurable or N/A | PASS — verified by AC-18; performance N/A with reason |
-| 7 | Data model and contracts specified | PASS — optional-feature table with state rule, example layout and provenance, contribution guide and templates, release items with literal commands, candidate report, dry-run contract, release check |
-| 8 | Error, empty, boundary and concurrency cases covered | PASS — Edge Cases table including pattern resolution and merge strategies |
-| 9 | Every ambiguity recorded | PASS — A-01, A-24–A-37, A-41, A-43, A-44; Q-01–Q-03, Q-05 and Q-07 resolved |
-| 10 | No blocker question remains | PASS — none open |
-| 11 | Every existing-code claim cited and verified | PASS — citations checked by the critic against `e3ba41a` |
-| 12 | Terminology matches domain definitions | PASS — installer terms referenced from spec 022 |
-| 13 | Scope is feature-sized (1–8 subtasks) | PASS — about five subtasks (Notes hint) |
-| 14 | Devil's Advocate review passed | PASS — Review: 4 rounds, score 99/100, critic: sub-agent, open: none (minor F-33 applied after the final round) |
+| 1 | Goal is one domain-language outcome paragraph | PASS — describes onboarding, public materials, offline CI and release verification |
+| 2 | Out of Scope names concrete exclusions | PASS — identifies the owner actions, paid runs, installer and reference boundaries |
+| 3 | Stable EARS requirement identities | PASS — 24 preserved requirement IDs with observable behaviors |
+| 4 | Requirements and acceptance criteria trace both ways | PASS — all 24 requirements and 15 criteria map in both directions |
+| 5 | Acceptance criteria are observable before implementation | PASS — deterministic fixtures exercise each implementation contract and release-record validator |
+| 6 | Non-functional targets are measurable or justified N/A | PASS — verifies offline subprocesses and isolation; onboarding time is a recorded target |
+| 7 | Data and interface contracts are specified | PASS — defines output, paths, provenance, evidence, statuses, exit codes and preview decisions |
+| 8 | Errors, boundaries and concurrency are addressed | PASS — covers missing inputs, concurrent checkout changes, interruption and record collisions |
+| 9 | Ambiguities are resolved or recorded | PASS — preserves prior resolutions and records current assumptions A-53–A-60 |
+| 10 | No blocker question remains | PASS — implementation prerequisites and genuine release inputs are identified |
+| 11 | Existing-code claims have verified citations | PASS — checked the shipped entry points, migration evidence and offline fixture anchors at `a91f627` |
+| 12 | Terminology matches the project domain | PASS — uses the migrated command and adapter names and the installer and generator peer contracts |
+| 13 | Scope is feature-sized | PASS — five plausible implementation subtasks in Notes |
+| 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none |
 
-**Verdict: READY FOR DEVELOPMENT.** Release gates AC-34, AC-37 and the first real candidate
-report stay open until the owner acts. Automated readiness is not sign-off.
+**Verdict: READY FOR DEVELOPMENT (14/14).** Implementation depends on delivery of
+specs 021 and 022. Actual onboarding, remote policy verification, owner authorization,
+tagging and publication remain release activities. Review the specification before
+implementation. Automated readiness does not constitute sign-off.

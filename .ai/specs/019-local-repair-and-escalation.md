@@ -1,10 +1,8 @@
 # 019. Bounded local repair after NEEDS WORK and explicit escalation
 
-> **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
-> [the parallel execution specification](027-parallel-execution-program.md). References
-> below to its numbered requirements or data models describe a historical design preserved
-> at Git revision `42325d2` and require reconciliation before implementation.
-
+This revision defines repair for the sequential `/spec-run` path. Archived designs
+in the Source and dated records are retained as provenance. C-10 defines current
+interfaces with the sequential composite and parallel execution specifications.
 
 ## Source
 
@@ -276,80 +274,62 @@ an explicit decision and a separate evaluation, not a technical restart.
 
 ## Context & Problem
 
-Facts verified at `060ce6dbc7116002ac5e6cd47981cfd3c13d60ff`:
+Current source was inspected at `a91f627`. The roadmap calls for optional bounded repair of
+one leaf while preserving verified work, with an independent recheck and explicit escalation
+(`.ai/specs/README.md:61`).
 
-1. **NEEDS WORK stops the orchestrated run.** `/spec-run` step 4.3: "If the verdict is NEEDS
-   WORK → the subtask does not close. Record the findings, leave the branch and commits intact,
-   and **stop the run**" (`workflows/spec-run.md:297-299`); no leaf N+1 starts before N is
-   `reviewed` (`:190`), and the workflow never runs subtasks in parallel (`:378`). Resume
-   re-runs the Validator on a `done` leaf (`:190-194`), and a resumed `failed` record "requires
-   repaired implementation and a fresh `/pav-check`" (`workflows/phase-atomic-validation.md:80-83`).
-2. **The leaf verdict.** `/pav-check` returns NEEDS WORK on `[INCOMPLETE]`, `critical` or
-   `important` findings, sets `atomic-validation: failed`, lists unmet criteria in `notes:`,
-   creates no fix-task and stops (`workflows/pav-check.md:99-108`). Weakened tests and closing
-   without GREEN are `critical` findings (`:63-68`, `:86-87`).
-3. **Fix paths exist only at other levels.** Task-level validation creates fix-task leaves from
-   approved issues (`workflows/pv-create-fixes.md:50-129`) and executes them through ordinary
-   atomic cycles (`workflows/pv-execute-fixes.md:31-49`); a composite integration failure
-   creates D8 fix siblings (`workflows/phase-composite-validation.md:89-143`); `/bugfix` repairs
-   inline under the quick gate (`workflows/bugfix.md:128-135`). None of them repairs a leaf
-   inside the `/spec-run` step 4 loop, limits attempts or escalates.
-4. **Roles and stops.** The Orchestrator owns git and every shared file and never writes code
-   (`rules/orchestration.md:22-36`); the Validator is a separate agent without the Implementer's
-   reasoning (`:80-92`); sub-agents write only their own block, code and tests and return
-   deltas (`:96-132`). Class B intent is the human's (`:148-153`); a class-B leak during
-   Execution stops the run (`:173-178`). The always-stop list (`:180-187`) does not name NEEDS
-   WORK; spec 015 adds one bullet for checkpoint stops
-   (`.ai/specs/015-orchestrator-overhead.md` C-6, row `stop`).
-5. **Test-first and the frozen set.** RED requires an observed failure for the expected reason
-   (`rules/tdd.md:86-100`); the RED set is frozen during GREEN, amendments need a
-   `tdd: test amended` record, and adding new tests is always allowed (`:169-189`);
-   characterization pins transition only to `green` and a refactor that also fixes a bug must be
-   split (`:119-165`); a missing dependency is a blocker, never a downgrade to `none`
-   (`:208-210`). `/pae-tests` writes the `tdd: red digest` in every mode (`workflows/pae-tests.md:205-230`).
-   Commits: at least `test:` then `feat:` per subtask, `fix:` for fix work, and additional
-   commits are allowed when independently meaningful (`rules/git-flow.md:85-96`).
-6. **Autonomy is registered.** `/spec-run` is autonomous except at the batch gate, and its
-   extra overrides are listed in `rules/workflow-globals.md:62-85`; every stop must be declared
-   (`.ai/principles/architecture.md:39-44`, P5) and a format, stop or mode-override change needs
-   an ADR (`.ai/principles/coding.md:53-60`).
-7. **Model and effort resolution exist and are conservative.** Leaf Implementer models resolve
-   through `model-catalog.py --resolve-plan` against a plan row; an unsupported explicit request
-   needs an authorized eligible fallback or a stop, and actual identity stays unknown without a
-   separate receipt (`rules/workflow-reference.md:156-188`, `workflows/spec-run.md:139-156`).
-   The plan reader requires a `## Subtasks` table with `ID` and `Status` columns
-   (`scripts/model_plan.py:167-180`). Spec 018 owns effort; its resolver request has an
-   `escalation` input and spec 019 owns when to escalate
-   (`.ai/specs/018-reasoning-effort-policy.md` REQ-29 and C-6 row 019).
-8. **Neighbouring contracts this spec builds on.** Spec 017 records findings `<scope key>/F<n>`
-   with `same_as`, severities, per-finding outcomes, verdicts and recheck plans, and makes a
-   repair attempt's recheck a review under 017 (`.ai/specs/017-scoped-verification.md` DM-5, DM-7 and its Terminology entry
-   "Finding-led recheck"); a defined check exiting non-zero is a finding of at least `important`, and one that
-   cannot complete is a blocker (spec 017 REQ-55). Spec 015 offers attempt lineage (`supersedes`),
-   `attempt-superseded` and duplicate handling by `event_id` and leaves limits to 17
-   (`.ai/specs/015-orchestrator-overhead.md` DM-2 and C-10 row 019). Spec 014 gives a repair attempt a
-   fresh implementer packet built with `--predecessor`
-   (`.ai/specs/014-task-context-and-reuse.md` C-8 row 019 and C-1 `--predecessor`). Spec 016 separates infrastructure outcomes
-   from failing tests (`.ai/specs/016-bounded-tool-output.md` DM-3 and C-7 row 019). Specs 024 and 23 keep a
-   failed child unintegrated (`.ai/specs/024-composite-branch-model.md` REQ-51 and
-   `.ai/specs/027-parallel-execution-program.md` REQ-24) and, only when the policy
-   is active, send it into this spec's repair loop (spec 024 REQ-54 and DM-3 `repair_episode`,
-   spec 23 REQ-63 and DM-6 stage `repair`).
-9. **The validator inventory is frozen.** New checks go into standalone scripts outside
-   `scripts/validate-contracts.sh` and outside `tests/`
-   (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`). Per-file loops of
-   the validator still run on new files: every workflow must appear in `docs/USAGE.md`
-   (`scripts/validate-contracts.sh:1354-1358`) and every rule must be named by
-   `scripts/setup-new-project.sh` and `scripts/sync.sh` (`:1293-1305`); a write verb before
-   `plan.md`, `architecture.md`, `.ai/memory/state.md` or `.ai/project_state.md` in
-   `/pav-check` and other sub-agent workflows needs the delta clause (`:1541-1548`).
+1. **Default stop and resume.** Sequential `/spec-run` keeps a failed leaf open, records
+   findings, preserves the branch and commits, and stops at step 4.3
+   (`workflows/spec-run.md:378-394`). It bars N+1 before N is `reviewed` and sends a resumed
+   `done` leaf back to validation (`workflows/spec-run.md:272-279`). A resumed failed
+   atomic validation requires repaired implementation and a fresh `/atomic-validation-check`
+   (`workflows/atomic-validation.md:78-85`). A standalone NEEDS WORK records
+   `atomic-validation: failed`, reports findings and stops before proposals or close
+   (`workflows/atomic-validation-check.md:102-113`).
+2. **Other fix paths.** Composite integration failures use D8 fix siblings
+   (`workflows/composite-validation.md:91-139`). Task-level validation creates and executes
+   approved fix-task leaves (`workflows/validation-create-fixes.md:45-105`,
+   `workflows/validation-execute-fixes.md:31-49`). Quick `/bugfix` reproduces and fixes inline
+   (`workflows/bugfix.md:108-135`). These entry points have distinct contracts.
+3. **Authority.** The Orchestrator owns Git, sequencing and shared-file writes. The Validator
+   receives task, tests and diff independently. Workers write only their own progress block,
+   code and tests, and return shared-file deltas
+   (`rules/contract-orchestration.md:30-37`, `:82-110`). The Arbiter supplies cited context,
+   and the owner decides missing intent. Existing class-B, guard, git-rail and worker-blocker
+   stops still apply (`rules/contract-orchestration.md:138-192`). Git preflight stops on
+   tracked changes and allows untracked files (`rules/contract-git-flow.md:17-30`).
+4. **Test evidence.** RED requires observed failure for the expected reason. The rules govern
+   characterization, GREEN freeze, permitted additions and missing dependencies
+   (`rules/contract-tdd.md:87-103`, `:120-167`, `:170-217`). The test step writes a RED
+   digest in every mode (`workflows/atomic-execution-tests.md:214-233`). Git separates
+   test and implementation commits and restricts staging to intended paths and permitted
+   bookkeeping (`rules/contract-git-flow.md:87-99`, `:158-168`).
+5. **Permission and identity.** The existing resolver evaluates actual invocation support
+   and restrictions. It stops on unavailable spawning, requires authorization and eligibility
+   for a fallback from an explicit model, and keeps actual identity unknown until matching
+   execution evidence exists (`workflows/spec-run.md:188-218`,
+   `rules/contract-state-files.md:163-193`). Independent Validators use ordinary default-role
+   dispatch under current permissions (`workflows/spec-run.md:378-387`).
+6. **Instruction delivery.** The integrated naming evidence records the rule owners and
+   moved headings (`docs/audits/2026-11-25-rule-migration-map.md:13-34`, `:55-79`,
+   `:340-357`). Active files include the `/spec-run` autonomy and limited overrides
+   (`rules/contract-phases.md:62-91`) and protected section contract
+   (`rules/contract-state-files.md:285-337`). The engine discovers canonical rule and workflow
+   files (`scripts/deploy-skills.py:23-24`, `:520-544`). The frozen validator checks workflow
+   discoverability and shared-write discipline (`scripts/validate-contracts.sh:1506-1517`,
+   `:1691-1702`). New feature checks use a standalone suite under ADR-0019 Decision 3
+   (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`).
+7. **Peer contracts.** Spec 015 supplies write-once persistence and dispatch lineage.
+   Spec 014 supplies fresh role packets. Spec 016 owns bounded output and integrity.
+   Spec 017 owns publication, independent recheck, finding identity and outcomes. Spec 005
+   owns model eligibility, spec 018 owns effort decisions, and archived spec 012 owns
+   offline evaluation and economics. C-10 pins each consumed or exposed interface.
+   Spec 024 owns its sequential composite integration and spec 027 owns any future
+   concurrent adaptation, as specified in C-10.
 
-**Consequence.** One correctable local defect found by the independent Validator stops the whole
-stacked run and waits for the owner, even when the defect is reproducible, inside the leaf's
-files and fixable without touching its tests. Nothing records repair attempts, so a manual
-retry has no limit, no lineage and no defined escalation. The roadmap states that no saving
-has been measured (`.ai/specs/README.md`, ownership-map note); this spec makes bounded repair possible and
-attributable and leaves every claim about quality or cost to spec 012.
+A reproducible local defect can stop the stack even when its correction fits entirely within
+the leaf's permitted files. Existing dispatch and review evidence does not decide whether that
+correction is eligible, how many attempts remain, or whether escalation was authorized.
 
 ## Goal
 
@@ -374,7 +354,7 @@ the opt-in, behaviour is exactly today's.
    `state.md` (DM-3) and write-once records under `<task>/repairs/` (DM-1).
 4. The repair contract as the durable reservation of an attempt (DM-8), attempt limits, and
    reset protection.
-5. A new atomic workflow for one repair attempt (`/pae-repair`, C-6) and its stage checks (DM-9).
+5. A new atomic workflow for one repair attempt (`/atomic-execution-repair`, C-6) and its stage checks (DM-9).
 6. Outcome and progress judgement after the independent recheck (DM-10, DM-16) and the next
    permitted step.
 7. Escalation resolution through spec 005's model resolution and spec 018's effort escalation
@@ -382,20 +362,22 @@ the opt-in, behaviour is exactly today's.
 8. Resume and recovery (`status`, DM-11), cancellation, owner decisions to reopen or cancel
    (DM-4).
 9. A read-only standard-library helper `scripts/repair-episode.py` (C-1), an on-demand rule
-   `rules/contract-repair.md` (C-4), edits to `/spec-run`, `/pav-check`, the orchestration,
+   `rules/contract-repair.md` (C-4), edits to `/spec-run`, `/atomic-validation-check`, the orchestration,
    TDD, globals and reference rules (C-7), the standalone acceptance suite
    `scripts/check-repair-episode.py` (C-11), documentation, an ignore rule, vocabulary and an ADR.
-10. The contracts exposed to specs 006, 012, 23 and 020 and consumed from 005, 12, 13, 15, 14 and 16
+10. The contracts exposed to specs 006, 012, 024, 027 and 020 and consumed from 005 and 013–018
     (C-10).
 
 ## Out of Scope
 
 - Repair of composite integration failures (D8 fix siblings stay as they are), of task-level
   validation issues (fix-tasks stay as they are), of quick-tier tasks and of `/bugfix`.
-- Repair outside `/spec-run`: standalone `/phase-atomic-validation`, `/pav-check`,
-  `/phase-execution`, `/pe-execute` and `/phase-pipeline` keep today's NEEDS WORK stop.
-- Wiring repair into the scheduler of specs 024 and 23 (N = 1 and N > 1): spec 024 REQ-54 and spec 23 REQ-63 own its journal, its
-  handoff stage `repair` and its stops, and calls this spec's C-5 (C-10 row 23).
+- Repair outside `/spec-run`: standalone `/atomic-validation`, `/atomic-validation-check`,
+  `/execution`, `/execution-execute` and `/pipeline` keep today's NEEDS WORK stop.
+- Parallel admission, isolation, capacity, claims, scheduling, broad-stop orchestration,
+  candidate integration and scheduler recovery (spec 027). This delivery covers the
+  existing sequential `/spec-run` path. Spec 024 owns its separate sequential composite
+  caller and its integration rules.
 - Defining review coverage, evidence reuse, finding identity, review records or the recheck
   scope (spec 017); closing a finding (only a spec 017 review gives outcomes).
 - The effort policy itself and model eligibility (specs 018 and 005); a model or effort that the
@@ -418,7 +400,7 @@ the opt-in, behaviour is exactly today's.
 | Owner | Passes `--repair-policy bounded-local`; sets `ORCHESTRAIL_REPAIR_POLICY=off`; writes the policy file (DM-5); writes reopen and cancel decision lines (DM-4); resolves stops | — |
 | Orchestrator (`/spec-run`) | Runs the helper; saves its records; appends ledger lines; resolves model and effort; asks the Arbiter; builds packets; spawns repair Implementers and Validators; commits; writes git fields and plan rows; decides stops | Writing code or tests; editing records; reserving beyond the helper's output; dispatching without a saved reservation |
 | Validator | Runs the spec 017 review as today; under an active policy writes the classification draft (DM-6) in `<task>/repairs/drafts/` | Reading the Implementer's reasoning or report; writing ledger lines or records |
-| Repair Implementer | Runs `/pae-repair` with one contract; writes new test files, edits allowed paths, writes its own leaf block | Running git; editing frozen tests, the description, `state.md` outside its block, `plan.md`, other leaves; creating non-test files |
+| Repair Implementer | Runs `/atomic-execution-repair` with one contract; writes new test files, edits allowed paths, returns its leaf-block writes as DM-23 deltas when tracked | Running git; editing frozen tests, the description, `state.md` outside its block, `plan.md`, other leaves; creating non-test files |
 | Arbiter | Answers class-A questions of `missing-context` findings with a citation | Deciding eligibility, intent or a test-basis change |
 | `scripts/repair-episode.py` | Reads the task directory, the knowledge root, spec 017 records and the repository through read-only git; prints one JSON document | Writing any file; starting a model or a network connection |
 | `scripts/check-repair-episode.py` | Acceptance suite in disposable fixtures | Touching the real home or this repository's `.git` |
@@ -428,10 +410,10 @@ the opt-in, behaviour is exactly today's.
 | Term | Definition | Source |
 |---|---|---|
 | Repair policy | The opt-in behaviour `bounded-local`, version 1, active for one `/spec-run` invocation (REQ-10) | Original REQ-01 |
-| Active policy | The flag is given, the disable switch is not `off`, and the helper's `version` exits 0 | This spec |
+| Active policy | The flag is given, the switch is unset, empty or `on`, `version` succeeds, and an existing policy file passes validation | This spec |
 | Policy file | The optional owner file DM-5; it authorizes escalation and chooses the start slot | Original REQ-05, REQ-06 |
 | Episode | The record of repairing one leaf from one initial NEEDS WORK review record under one contract digest, with all its attempts; id `<leaf_id>.E<n>` (DM-2) | Original §3 |
-| Repair attempt | One reserved dispatch of a fresh repair Implementer with one contract; id `<episode_id>.A<m>`. Its `attempt_id` is not a spec 015 `attempt_id` (`<leaf>.<role>.<n>`), but the spawn of the repair Implementer is a spec 015 attempt, recorded as spec 015 specifies (role `implementer`, `supersedes` lineage through its `attempt` number), and it is not a spec-23 attempt (a child execution) | Original §7; `.ai/specs/015-orchestrator-overhead.md` DM-2 |
+| Repair attempt | One reserved dispatch of a fresh repair Implementer with one contract; id `<episode_id>.A<m>`. Its `attempt_id` is not a spec 015 `attempt_id` (`<leaf>.<role>.<n>`), but the spawn of the repair Implementer is a spec 015 attempt, recorded as spec 015 specifies (role `implementer`, `supersedes` lineage through its `attempt` number), and is separate from a spec 027 candidate execution | Original §7; `.ai/specs/015-orchestrator-overhead.md` DM-2 |
 | Slot | `local` (the model and effort the leaf's Implementer resolves today) or `escalated` (the owner-declared escalation); limit 1 each per episode | Original REQ-04 |
 | Reservation | Saving an attempt's repair contract and appending its `reserved` ledger line, both before the spawn | Original §7 step 5 |
 | Repair contract | The write-once record DM-8 given to the repair Implementer | Original §6 |
@@ -439,7 +421,7 @@ the opt-in, behaviour is exactly today's.
 | Repair class | `local-defect`, `test-missing`, `missing-context`, `test-basis`, `infrastructure`, `contract-divergence`, `hard-stop` (DM-6) | Original §5 |
 | Eligible | Every open finding has an eligible class and a valid reproduction, and no episode-level reason applies (DM-7) | Original §5 |
 | Repair escalation | A repair attempt in the `escalated` slot, with the owner-declared model and/or effort applied exactly; or, when that is impossible, the stop that hands the decision to the owner | Original §3 |
-| Frozen test set | The paths of every `test`-type commit recorded for the leaf, with their current digests (DM-14) | `rules/tdd.md:169-189` |
+| Frozen test set | The paths of every `test`-type commit recorded for the leaf, with their current digests (DM-14) | `rules/contract-tdd.md:170-196` |
 | Allowed paths | The paths a repair may modify (DM-15) | Original REQ-03 |
 | Outcome | The result of one attempt (DM-10) | This spec |
 | Progress | `resolved`, `progress`, `no-progress` or `regression` from the recheck record (DM-16) | Original §7 |
@@ -451,23 +433,23 @@ the opt-in, behaviour is exactly today's.
 
 Rejected synonyms: "retry" for a repair attempt (a retry suggests unbounded repetition);
 "fix-task" for a repair (fix-tasks are separate leaves); "attempt" alone where a spec 015 or
-spec-23 attempt could be meant; "stronger model" as a proven property (the owner declares the
+spec 027 candidate execution could be meant; "stronger model" as a proven property (the owner declares the
 escalation; strength is not established here); "budget" for slots.
 
 ## Requirements
 
-Names follow today's files; once spec 011 is delivered (it precedes this spec,
-`.ai/specs/README.md` dependency table), every workflow and rule path follows 011's maps (`## Notes → Name
-mapping`). Spec 013's `loads:` declarations and its 700-word limit for rules apply to every file
-this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repair-episode.py`.
+The implementation uses the canonical names shipped by archived spec 011. Applicable
+spec 013 `loads:` metadata and rule limits follow C-4 and C-7. "THE helper" is
+`scripts/repair-episode.py`.
 
 ### Previous identifiers, restated
 
 - **REQ-01 Default stop.** IF `/spec-run` runs without `--repair-policy bounded-local`, or with
   `ORCHESTRAIL_REPAIR_POLICY` disabling it (REQ-11), or the helper's `version` does not exit 0, THEN THE
-  Orchestrator SHALL handle a leaf NEEDS WORK exactly as `workflows/spec-run.md:297-299` does
-  today and SHALL run no helper subcommand other than `version`, append no ledger line and
-  instruct no Validator to classify.
+  Orchestrator SHALL handle a leaf NEEDS WORK exactly as `workflows/spec-run.md:392-394` does
+  today and SHALL invoke only the optional `version` and the REQ-83 recovery probe, append no ledger line and
+  instruct no Validator to classify. The read-only recovery fence in REQ-83 applies to
+  repair checkpoints that already exist.
 - **REQ-02 Classification.** WHILE the policy is active, WHEN a leaf review publishes a spec 017
   record with verdict NEEDS WORK, THE Validator SHALL write a DM-6 draft that gives every finding
   of that record with status `open` exactly one repair class and one reproduction.
@@ -478,7 +460,7 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
 - **REQ-04 Attempt limits.** IF a reservation would give an episode a second non-cancelled
   attempt in the same slot, or a `local` attempt after a non-cancelled `escalated` attempt, or if
   the episode has an attempt with a `RESERVED` line and neither an `OUTCOME` nor a `CANCELLED`
-  line, THEN `reserve` SHALL exit 1 with `slot-exhausted`, `slot-order` or `attempt-pending`.
+  line, THEN `reserve` SHALL refuse under C-5's slot-selection rules.
 - **REQ-05 Start without invented numbers.** THE helper SHALL take the first slot of an episode
   from the policy file's `start` value, or `local` when no policy file is given (an invalid file
   stops the run, REQ-13), and SHALL
@@ -563,7 +545,7 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
   reserving, and pass every cited answer to `reserve` in a DM-8 `context_answers` file.
 - **REQ-28 Uncited answer.** IF the Arbiter's answer to a `missing-context` question has no
   citation, THEN THE Orchestrator SHALL record the question in `## Open Questions (batch)` under
-  `rules/orchestration.md:173-178`, close the episode `ineligible` with detail
+  `rules/contract-orchestration.md:175-180`, close the episode `ineligible` with detail
   `intent-unresolved`, and stop.
 
 ### Reservation and dispatch
@@ -576,19 +558,20 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
 - **REQ-31 Save failure.** IF saving a helper record ends with `conflict` or `link-failed`, THEN
   THE Orchestrator SHALL append no line for it, spawn nothing, and stop with the C-9
   `repair-save-failed` message.
-- **REQ-32 Dispatched line.** WHEN the spawn call for a reserved attempt returns without a harness
-  refusal, THE Orchestrator SHALL append the attempt's `dispatched` line before any other action.
-- **REQ-33 Refused spawn.** IF the harness refuses the spawn of a reserved attempt for a reason
-  other than a provider limit, THEN THE Orchestrator SHALL run `cancel --reason spawn-refused`,
+- **REQ-32 Dispatched line.** WHEN the spawn call for a reserved attempt returns an affirmative acknowledgement that one worker started, THE Orchestrator SHALL append
+  the helper's `dispatched` line before processing that worker's output.
+- **REQ-33 Refused spawn.** IF the harness gives definite evidence it started no worker and reports an ordinary dispatch
+  refusal (excluding permission denials and provider limits), THEN THE Orchestrator SHALL run `cancel --reason spawn-refused`,
   append its line, and IF the slot then holds two `spawn-refused` cancellations, SHALL run `close`
   (terminal `stopped`, detail `dispatch-refused`) instead of reserving again. WHEN the refusal
-  names spec 018's effort parameter or value, THE Orchestrator SHALL also append 018's DM-5
-  rejection line, and the spec 018 request of the next reservation SHALL set
-  `session.parameter: "absent"` (018 REQ-10).
+  names spec 018's effort parameter or value, THE Orchestrator SHALL use the full spec
+  018 C-4 step 7 transition for the effort side of that refusal and admit any retry
+  only through this spec's cancellation and slot gates.
 - **REQ-34 Unknown dispatch.** IF `status` finds an attempt with a `reserved` line and neither a
   `dispatched` nor a `cancelled` line, THEN THE helper SHALL report next action `stop` with detail
   `dispatch-unknown` unless a DM-4 `repair-cancel` line names that attempt, in which case it SHALL
-  report next action `cancel`.
+  report next action `cancel`. The Orchestrator may reconstruct the dispatch line only
+  from a positive matching launch acknowledgement, under C-5 and DM-19.
 - **REQ-35 Plan row.** WHEN an attempt's `reserved` line has been appended and the leaf's plan row
   status is `blocked`, THE Orchestrator SHALL set it to `done` before saving the spec 015 attempt
   record for the repair Implementer and before the spawn.
@@ -599,18 +582,18 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
 
 ### The repair attempt
 
-- **REQ-37 Guard.** IF `/pae-repair` is invoked when the leaf block is not
+- **REQ-37 Guard.** IF `/atomic-execution-repair` is invoked when the leaf block is not
   `atomic-execution: complete` with `atomic-validation: failed`, or the contract is missing, of
   another leaf, or its `description.sha256` differs from the description's current SHA-256, THEN
   THE workflow SHALL stop with blocker `contract-mismatch` and change nothing.
-- **REQ-38 Reproduce first.** WHEN `/pae-repair` starts, THE workflow SHALL observe every
+- **REQ-38 Reproduce first.** WHEN `/atomic-execution-repair` starts, THE workflow SHALL observe every
   finding's reproduction (C-6 step 2) before editing any allowed path.
-- **REQ-39 RED pause.** WHEN `/pae-repair` wrote new test files, THE workflow SHALL report the RED
+- **REQ-39 RED pause.** WHEN `/atomic-execution-repair` wrote new test files, THE workflow SHALL report the RED
   form and wait; WHEN it wrote none, THE workflow SHALL continue without a RED report.
 - **REQ-40 Stage check.** WHEN a repair Implementer returns a RED or GREEN report, THE Orchestrator
   SHALL run `check --stage red` or `check --stage green` and, only when it exits 0 with no violation,
   commit its `stage_paths` plus the tracked bookkeeping paths inside the task directory or `AI_DIR`
-  that the repository's tracking policy allows (`rules/git-flow.md:156-165`), and no other path.
+  that the repository's tracking policy allows (`rules/contract-git-flow.md:158-168`), and no other path.
 - **REQ-41 Scope.** IF at stage `green` a dirty path lies outside the contract's allowed paths or
   is a new file, or at stage `red` a dirty path is a tracked file or a frozen test path, THEN
   `check` SHALL report violation `scope-exceeded`.
@@ -628,19 +611,18 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
   check, never an infrastructure blocker), or without a known outcome, THEN THE
   workflow SHALL report blocker `infrastructure` or `evidence-gap` and SHALL change no code to make
   the command pass.
-- **REQ-46 Notes entries.** WHEN `/pae-repair` observes its reproduction and when it completes
+- **REQ-46 Notes entries.** WHEN `/atomic-execution-repair` observes its reproduction and when it completes
   verification, THE workflow SHALL append the DM-13 `tdd: repair red` and `tdd: repair green`
-  entries to its own leaf block with spec 014's append rule, keeping `atomic-tests:`,
+  entries to its own leaf block with spec 014's append rule (return it as a delta in the
+  tracked DM-23 route), keeping `atomic-tests:`,
   `atomic-execution: complete` and `atomic-validation: failed` unchanged.
 
 ### Recheck, outcome and next step
 
-- **REQ-47 Recheck.** WHEN an attempt's `fix:` commit is made, or `outcome` exits 1
-  `review-required` for a lost attempt that left commits, THE Orchestrator SHALL spawn a fresh
-  Validator exactly as step 4.3 does, with the repair-active instruction of C-5 step 1, and then
-  run `outcome` with the new record. The recheck is an ordinary spec 017 leaf review (spec 017
-  C-6 row 019): its prior is the newest valid record of step `check`, which is the record the
-  attempt answered, finding-led eligibility and outcomes follow spec 017 DM-5 and R-05, and spec 017
+- **REQ-47 Recheck.** WHEN a completed attempt produced any `test:` or `fix:` commit and passes its applicable
+  stage checks, or `outcome` exits 1 `review-required` for confirmed ended work that left commits, THE Orchestrator SHALL run the independent
+  check through the durable validation handoff in C-5 and DM-20. The recheck is an ordinary spec 017 leaf review (spec 017
+  C-6 row 019): its prior is the record the attempt answered, finding-led eligibility and outcomes follow spec 017 DM-5 and R-05, and spec 017
   neither ends nor removes the NEEDS WORK stop that this loop defers (REQ-56).
 - **REQ-48 Outcome record.** WHEN `outcome` runs, THE helper SHALL print a DM-10 record, its
   `outcome` line and, when the episode ends, its `closed` line, and SHALL exit 1 with
@@ -649,7 +631,8 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
   answered; a `--review` record that fails DM-7's review checks gives exit 1 `review-invalid`.
 - **REQ-49 Foreign change.** IF a commit between the attempt's start head and `HEAD` is absent from
   the leaf's `commits:`, `HEAD` does not descend from the start head, or a commit of the attempt
-  has another type than `test` or `fix`, THEN `outcome` SHALL report outcome `foreign-change`.
+  has another type than `test` or `fix`, or the branch or worktree identity differs
+  from DM-8, THEN `outcome` SHALL report outcome `foreign-change`.
 - **REQ-50 Unchanged tree.** IF a lost or `no-change` attempt left no commit and the tree is clean,
   THEN `outcome` SHALL take the review record the attempt answered as its verdict (source
   `unchanged-tree`) without a new review.
@@ -667,11 +650,11 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
   `foreign-change`, `contract-changed`, `worker-blocked`, `provider-stopped`, `recheck-blocked`,
   `recheck-unrecorded` or `worker-lost` with a dirty tree, THE helper SHALL close the episode with
   the DM-10 terminal and report next action `stop`.
-- **REQ-55 Acceptance.** WHEN the recheck record's verdict is `DONE`, THE helper SHALL report
+- **REQ-55 Acceptance.** WHEN the recheck passes REQ-79 and its verdict is `DONE`, THE helper SHALL report
   outcome `accepted`, close the episode `accepted` and report next action `continue`, and THE
-  Orchestrator SHALL continue the run at step 4.4.
+  Orchestrator SHALL complete the gated proposal and close phase under REQ-82 before step 4.4.
 - **REQ-56 Stop at the end.** WHEN an episode closes with any terminal other than `accepted` or
-  `resolved-outside`, THE Orchestrator SHALL stop the run with today's NEEDS WORK stop, keeping the
+  `resolved-outside`, THE Orchestrator SHALL stop the run with the step 4.3 NEEDS WORK stop, keeping the
   branch, commits, findings, ledger and records, and SHALL report the C-5 lines.
 - **REQ-57 Provider limits.** IF the harness reports that a dispatched repair worker ended because of
   a usage limit, quota, rate limit or account restriction, THEN THE Orchestrator SHALL run
@@ -681,23 +664,22 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
 
 ### Resume and owner decisions
 
-- **REQ-58 Resume first.** WHEN `/spec-run` resumes with an active policy, THE Orchestrator SHALL run
-  `status` for each unreviewed leaf before Step 0 item 3's clean-tree decision and follow the C-5
-  resume table before any other mutation of that leaf.
-- **REQ-59 Resolved outside.** IF an episode is open, the leaf block records
-  `atomic-validation: complete`, and every dispatched attempt of the episode has an `OUTCOME`
-  line, THEN `status` SHALL report next action `close` with terminal `resolved-outside`; a
-  dispatched attempt without an `OUTCOME` line is handled first by `outcome` or `recheck`.
-- **REQ-60 Inactive policy with an open episode.** WHILE the policy is inactive, THE Orchestrator
-  SHALL leave any open episode and its ledger unchanged and start no attempt; WHEN the policy is
-  active again, `status` SHALL continue that episode with its recorded slots.
+- **REQ-58 Resume first.** WHEN `/spec-run` resumes with an active policy, THE Orchestrator SHALL reconcile the task-wide
+  repair checkpoints through C-5 after the existing preflight and owner gates, before
+  selecting a leaf or starting normal sequential dispatch.
+- **REQ-59 Resolved outside.** WHEN an open episode has the DM-4 explicit outside resolution
+  and its exact canonical evidence passes DM-7, THE helper SHALL close it as `resolved-outside`
+  only after all outstanding repair writers and dispatched outcomes are reconciled.
+- **REQ-60 Inactive policy with an open episode.** WHILE the policy is inactive, THE Orchestrator SHALL preserve any open episode and its slot
+  history and stop at an unfinished repair checkpoint under REQ-83. Re-enable the policy
+  to continue the same episode with its recorded slots.
 - **REQ-61 Ledger integrity.** IF a line inside `## Repair Episodes` does not match DM-3, a
   record named by a line is missing for an open episode or has a different SHA-256, or the lines
   violate DM-3's order rules, THEN every helper subcommand except `version` and `check-policy`
   SHALL exit 1 with `ledger-invalid`.
 - **REQ-62 Orphan records.** WHEN the helper computes the next attempt or classification number, THE
   helper SHALL use one more than the greatest number among the episode's lines and its record
-  files under `classifications/`, `contracts/` and `outcomes/` (not `context/`), so that a record
+  files under `classifications/`, `contracts/` and `outcomes/` and `effort/` (not `context/`), so that a record
   saved without its line is never reused.
 
 ### Rule, workflows and delivery
@@ -706,10 +688,10 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
   anchored lines of C-4, and `version` SHALL print the same registries.
 - **REQ-64 Workflow edits.** THE files of C-7 SHALL contain the C-7 text, and every phrase that an
   existing frozen check reads in them SHALL stay byte-identical.
-- **REQ-65 New workflow.** THE workflow `workflows/pae-repair.md` SHALL implement C-6 and be named
+- **REQ-65 New workflow.** THE workflow `workflows/atomic-execution-repair.md` SHALL implement C-6 and be named
   in `docs/USAGE.md` and the pipeline reference.
 - **REQ-66 Protected ledger.** THE `## Repair Episodes` section SHALL be listed in
-  `rules/workflow-reference.md → ## Protected Sections Contract` under task-level `state.md`.
+  `rules/contract-state-files.md → ## Protected Sections Contract` under task-level `state.md`.
 - **REQ-67 Ignore rule.** THE repository's `.gitignore` SHALL contain `/.ai/tasks/*/*/repairs/`, and
   the consumer entry list of `scripts/setup-new-project.sh` and `docs/USAGE.md` SHALL contain
   `.ai/tasks/*/*/repairs/`.
@@ -721,15 +703,16 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
 - **REQ-70 Standalone suite.** THE acceptance suite SHALL be `scripts/check-repair-episode.py`, run
   directly and called by neither `scripts/validate-contracts.sh` nor `scripts/sync.sh`.
 - **REQ-71 Rule deployment.** THE delivered change SHALL register `rules/contract-repair.md` in the
-  rule deployment mechanism current at delivery (today `scripts/setup-new-project.sh` and
-  `scripts/sync.sh`, `scripts/validate-contracts.sh:1293-1305`).
+  canonical source inventory consumed by `scripts/deploy-skills.py:520-544`. The new rule
+  installs as `rule-contract-repair` (or with C-4 sibling rules); the new workflow installs as
+  `atomic-execution-repair`.
 - **REQ-72 Decision record and knowledge.** THE delivered change SHALL add an Accepted ADR indexed in
   `.ai/adr/index.md` recording the stop change, the ledger, the slots, the classification and
   escalation rules and the opt-in, and SHALL update the files listed in C-12.
 - **REQ-73 Vocabulary.** THE delivered change SHALL add the terms Repair episode, Repair attempt,
   Repair contract, Repair classification and Repair escalation to `.ai/principles/domain.md` before
   the rule uses them (Repair escalation is distinct from the class-A/B escalation protocol,
-  `rules/orchestration.md:136`).
+  `rules/contract-orchestration.md:138-155`).
 - **REQ-74 No saving claim.** THE delivered documentation, ADR and reports SHALL state that no
   quality, token, cost or time effect of the repair policy has been measured and that comparison
   belongs to spec 012.
@@ -737,6 +720,49 @@ this spec adds or edits when spec 013 is in force. "THE helper" is `scripts/repa
   4 with a reason that C-5 does not map, or `outcome` exits 1 `review-required` a second time for
   one attempt, THEN THE Orchestrator SHALL stop with the C-9 `repair-state` message, leaving the
   episode open and appending no line.
+
+### Dispatch authority and evidence checks
+
+- **REQ-76 Dispatch permission.** WHEN preparing any repair Implementer spawn,
+  RED continuation or Validator dispatch, THE Orchestrator SHALL apply C-5's current
+  capability and permission gate to that exact action.
+- **REQ-77 Recovery of worker ownership.** WHEN resuming a dispatched repair or interrupted
+  recheck, THE Orchestrator SHALL apply DM-19 and allow a replacement or new phase only when
+  it has affirmative evidence that the prior worker can no longer write to the leaf.
+- **REQ-78 Policy identity.** IF `status`, `reserve` or `outcome` is given a valid policy
+  file with a different identity or digest from the open episode, or if one side has no
+  file, THEN THE helper SHALL exit 1 with `policy-changed`.
+- **REQ-79 Candidate review.** WHEN `outcome` consumes a recheck record, THE helper SHALL
+  validate it against the current candidate and the answered review as defined in DM-7.
+- **REQ-80 Scheduler boundary.** IF a leaf is running under concurrent scheduling, THEN its
+  caller SHALL retain the spec 027 REQ-16 NEEDS WORK stop and skip this repair loop until
+  that spec's replacement contract is separately authorized and delivered.
+
+- **REQ-81 Durable validation dispatch.** WHEN preparing a repair recheck or its
+  accepted finalization for dispatch, THE Orchestrator SHALL persist the DM-20 phase
+  intent for that exact candidate before any call.
+- **REQ-82 Gated close.** WHEN the accepted outcome and episode close lines are durable,
+  THE Orchestrator SHALL run atomic proposal and close on that exact accepted candidate
+  through C-5 and DM-20. Entry to step 4.4 requires canonical atomic close.
+
+- **REQ-83 Inactive recovery fence.** IF repair is inactive and the target leaf has
+  existing repair evidence anywhere in its task, THEN THE Orchestrator SHALL use the
+  task-wide read-only C-5 recovery fence before selecting a leaf, dispatch or continuation.
+- **REQ-84 RED continuation evidence.** WHEN the Orchestrator continues an attempt
+  after its RED commit, THE Orchestrator SHALL follow the one-message DM-21 checkpoint.
+- **REQ-85 Validator result binding.** WHEN `outcome` consumes a published recheck,
+  THE helper SHALL require the DM-20 result receipt from the exact dispatched Validator.
+- **REQ-86 Migrated instruction assertions.** WHEN the change adds the repair
+  instructions, THE standalone 011 instruction suite SHALL accept exactly the
+  additive repair expectations in C-12 while preserving its historical assertions.
+
+- **REQ-87 Observable dispatch decision.** WHEN preparing a repair worker action
+  or recovering its acknowledgement, THE Orchestrator SHALL apply the read-only
+  `next-action` gate in C-1 to the actual session observation and durable checkpoint.
+
+- **REQ-88 Tracked repair checkpoints.** WHEN resuming an active repair whose
+  tracked task files are dirty, THE Orchestrator SHALL pass the exact DM-23
+  checkpoint preflight before accepting those bytes as repair bookkeeping.
 
 ## Data Model
 
@@ -763,8 +789,11 @@ Records are saved with spec 015's `checkpoint_save TMP FINAL no`
 to `<final>.tmp`, then linked; `saved` and `duplicate` proceed, `conflict` and `link-failed` stop
 (REQ-31). Directories are created with `mkdir -p` on the first save. `<task>/repairs/` is ignored
 (REQ-67) and moves with the task directory; `/compress-state` does not touch it. Deleting it while
-an episode is open makes the ledger invalid (REQ-61); deleting it after every episode closed loses
-only detail, not limits, because limits come from the ledger lines. Migration: none; a task
+an episode is open or an accepted episode lacks FINALIZED makes the ledger invalid
+(REQ-61). Retain all validation, continuation and effort evidence through FINALIZED, and
+retain DM-23 evidence while the exact tracked repair transition is still dirty.
+After every nonaccepted episode closes and every accepted episode is finalized, removal
+loses detail only; limits and release checkpoints remain in the ledger. Migration: none; a task
 without the section has no episodes.
 
 ### DM-2 Identifiers
@@ -785,27 +814,50 @@ has its own spec 015 `attempt_id` (REQ-35, C-5 step 8).
 
 Each line is a full-line match of one form (`EP` = episode id, `AT` = attempt id, `HEX` =
 64 lowercase hex, `MODEL` = `(anthropic|openai)/[^\s|;]{1,256}|session-default`, `KEY` = a spec 018
-DM-5 key or `none`):
+DM-5 key or `none`, `OID` = the full Git object name for the current repository,
+`BRANCH` = an attached branch name without whitespace, pipe or semicolon,
+`PARENT` = a composite's actual plan ID in DM-2's ID grammar or `none`):
 
 ```text
-OPENED     ^- (EP) \| opened \| contract sha256:(HEX) \| review #([1-9][0-9]*) sha256:(HEX) \| policy bounded-local@1 file (none|[a-z0-9][a-z0-9-]{0,63}@[0-9]+(\.[0-9]+){0,3} sha256:HEX) \| prior (none|EP(,EP)*)$
+OPENED     ^- (EP) \| opened \| contract sha256:(HEX) \| review #([1-9][0-9]*) sha256:(HEX) \| policy bounded-local@1 file (none|[a-z0-9][a-z0-9-]{0,63}@[0-9]+(\.[0-9]+){0,3} sha256:HEX) \| branch (BRANCH) \| worktree sha256:(HEX) \| prior (none|EP(,EP)*)$
 CLASSIFIED ^- (EP) \| classified \| C([1-9][0-9]*) record sha256:(HEX) \| review #([1-9][0-9]*) \| eligible (yes|no) \| reasons (none|[a-z-]+(,[a-z-]+)*)$
 RESERVED   ^- (AT) \| reserved \| slot (local|escalated) \| model (MODEL) \| effort (KEY) \| record sha256:(HEX)$
-DISPATCHED ^- (AT) \| dispatched$
-CANCELLED  ^- (AT) \| cancelled \| (spawn-refused|provider-limit|owner-confirmed-undispatched)$
+DISPATCHED ^- (AT) \| dispatched( \| worker ([A-Za-z0-9._:-]{1,128}))?$
+CANCELLED  ^- (AT) \| cancelled \| (spawn-refused|provider-limit|owner-confirmed-undispatched|permission-denied)$
 OUTCOME    ^- (AT) \| outcome (OUTCOME) \| review (none|#[1-9][0-9]*) \| source (review|unchanged-tree|none) \| progress (resolved|progress|no-progress|regression|not-assessed) \| record sha256:(HEX)$
 CLOSED     ^- (EP) \| closed \| (TERMINAL) \| ([a-z-]+)$
+FINALIZED  ^- (EP) \| finalized \| head (OID) \| release (ready|composite-stop) \| composite (PARENT) \| evidence sha256:(HEX)$
 ```
 
 `OUTCOME` and `TERMINAL` are the registries of C-4. Order rules: an episode's lines follow
 `OPENED`, then repeating groups of `CLASSIFIED` and attempts; an attempt has exactly one
 `RESERVED`, then at most one of `DISPATCHED`/`CANCELLED`, then (only after `DISPATCHED`) at most one
-`OUTCOME`; `CLOSED` is last; at most one episode per leaf is open (no `CLOSED`). Lines of different
+`OUTCOME`; `CLOSED` ends the attempt series; only an accepted episode allows
+a subsequent single `FINALIZED` line. At most one episode per leaf is open (no `CLOSED`). Lines of different
 leaves may interleave. The `contract` digest of `OPENED` is the record's `contract.contract_digest`.
 Every `record sha256:` value is the SHA-256 of the saved record file's bytes (not its
 `record_digest`); the `contract sha256:` of `OPENED` is spec 017's `contract_digest`. A line never
 contains `; `. Reader tolerance: a task without the section has no episodes; blank
 lines inside the section are ignored.
+
+The `OPENED` line binds the checked leaf branch and worktree at the opening
+review, even when the episode never reserves an attempt. Use the current attached
+branch and spec 015's worktree digest (DM-8). A missing, unexpected or detached
+location stops `tree-changed`. The stored opening location governs later repair
+reservation and DM-4 outside resolution. For an accepted episode, `FINALIZED`
+identifies the exact accepted head and digest of the DM-20 applied receipt and
+records whether canonical composite return stopped delivery and its parent
+identity. A composite stop requires the exact parent ID, even if details are
+later removed. It is appended only
+after all close effects have been reconciled. A missing FINALIZED line leaves
+the accepted episode pending for the task-wide fence.
+
+`DISPATCHED` optionally records an opaque, non-secret harness worker identifier. Omit it
+when the harness supplies no safe identifier with that grammar. An identifier is a lookup
+key, never evidence on its own that the worker started, ended or used a selected model.
+
+DM-20 validation dispatch records are separate write-once records. They do not change
+the slot count or form an alternate episode ledger.
 
 ### DM-4 Owner decision lines
 
@@ -814,13 +866,29 @@ In `## Task Analysis → ### Assumptions`, full-line matches:
 ```text
 REOPEN ^- repair-reopen: (EP) — .+ \(source: user\)$
 CANCEL ^- repair-cancel: (AT) — not dispatched \(source: user\)$
+RESOLVE ^- repair-resolved-outside: (EP) — (HEAD) — review #([1-9][0-9]*) sha256:(HEX) \(source: user\)$
 ```
 
 `REOPEN` permits one new episode of the leaf after episode `EP` (REQ-19); it is valid while no
 `OPENED` line of a later episode lists `EP` in its `prior` (every later episode lists all earlier
 episodes of the leaf, so a reopen is used once). `CANCEL`
 permits `cancel --reason owner-confirmed-undispatched` for `AT` (REQ-34). The Orchestrator writes
-these lines only when the owner states the decision in the session.
+these lines only when the owner states the decision in the session. An owner cancellation
+is usable only when the owner positively confirms no worker started and the Orchestrator
+has no contradictory evidence. A live or possibly live dispatched worker is never canceled
+by this line.
+
+`RESOLVE` is recorded from an explicit owner resolution of the episode and
+names the exact candidate commit and canonical external spec 017 leaf review (DM-2
+file digest). `HEAD` is a full Git object ID; `HEX` is a SHA-256 digest. The reader
+requires the branch and worktree from `OPENED`, matching current HEAD,
+branch and clean tree, the episode's contract digest, a valid published
+DONE review later than the opening and all answered reviews, leaf status
+`atomic-validation: complete` and its plan row `reviewed`. The review must have
+come through ordinary independent validation with existing permissions. It is
+not consumed for an attempt's accepted outcome. The Orchestrator applies DM-19
+to every pending writer and completes any dispatched outcome or open finalization
+before using the owner record. State fields alone cannot authorize outside resolution.
 
 ### DM-5 Policy file (owner configuration)
 
@@ -844,6 +912,12 @@ At most 1,048,576 bytes; duplicate keys, unknown keys, `NaN`/`Infinity` are inva
 Escalation is authorized for a harness exactly when `escalation` has its key. `start: escalated`
 without an entry for the current harness is reported by `reserve` as `escalation-unauthorized`
 (terminal `escalation-unavailable`). The file never authorizes a model the owner did not name.
+
+On opening, record the validated policy's ID, version and byte SHA-256 (or `none`) in
+`OPENED`. The comparison uses that triple in every later policy-dependent helper call.
+Editing, adding or removing the file during an open episode yields `policy-changed`.
+Restore the recorded file or its recorded absence to proceed. Turning the flag off pauses
+the open episode and preserves the ledger.
 
 ### DM-6 Classification draft (`repair_classification_draft`)
 
@@ -888,7 +962,16 @@ Permitted reproduction kinds by class and test mode (DM-17):
 under `<task>/verification/`, at most 1,048,576 bytes, parses as JSON with `schema_version` 1,
 `kind` `review_record`, `level` `leaf`, `step` `check`, `scope_key` equal to the leaf, a
 self-digest `record_digest` that verifies, and a SHA-256 equal to the leaf's last spec 017 DM-8
-entry for step `check` (`.ai/specs/017-scoped-verification.md` DM-8).
+entry for step `check` (`.ai/specs/017-scoped-verification.md` DM-8). For an initial or
+classification review require `subject.head` to equal current `HEAD` and the re-read
+contract digest to equal the open episode's when it exists. A recheck supplied to
+`outcome` must also have a sequence strictly greater than the answered review, match the
+current `HEAD`, and have `recheck.prior.seq` and `recheck.prior.record_digest` equal to
+the answered review's sequence and self-digest. Only use the record published by the
+independent review route in C-5. Return `review-invalid` for any mismatch except a
+changed contract digest, which yields `contract-changed` under REQ-43. Require the DM-20 receipt and check that it binds these exact record bytes to the
+Validator for this attempt. A candidate whose clean branch or worktree identity does
+not match DM-8 cannot be accepted.
 
 **Overrides**, per open finding: `critical` severity → `hard-stop` (`critical-severity`); any
 obligation id `INV-*` or `OFF-*` → `hard-stop` (`invariant-or-off-limits`); any listed obligation
@@ -929,7 +1012,7 @@ does not trigger it, because the stage checks still confine every change to `all
 | `required_checks` | Defined checks of the runbook by spec 017 DM-9, in the order `test`, `lint`, `typecheck` |
 | `findings` | Per open finding: the record's `findings[].id` (copied as `finding`) and `severity`, `title`, `obligations` (each `{"id", "kind", "state"}`), `locations`, `evidence`, `check`, `same_as`; classification fields `class`, `reproduction`, `expected`; `context_answer` (`null` or `{"question", "answer", "source"}`) |
 | `evidence_refs` | `{"tdd_output": [...], "checks": [...]}`. `tdd_output`: the leaf's `tdd: red output` and `tdd: green output` notes lines copied verbatim (spec 016 DM-9; the lines are never reworded or re-derived). `checks`: for each distinct non-null `check` of the open findings, the answered record's `checks[]` entry of that name, as `{"check", "receipt_id", "mode", "stdout_sha256", "stderr_sha256", "reference", "artifact_id", "manifest_sha256"}` read from the referenced spec 017 DM-4 receipt (found as `receipts/*/<hex of receipt_id>.json` under `<git common dir>/orchestrail-verification/`, searching the `<inputs hex>` subdirectories, spec 017 DM-1). By `output.mode`: `direct` fills `stdout_sha256` and `stderr_sha256` from `output.stdout.sha256` and `output.stderr.sha256` (each `null` when capture failed) and leaves `reference`, `artifact_id` and `manifest_sha256` `null`; `capture-output` fills `reference`, `artifact_id` and `manifest_sha256` from `output.reference`, `output.artifact_id` and `output.manifest_sha256` and leaves both stream digests `null`, because spec 017 stores no stream digests in that mode (spec 017 DM-4a, spec 016 helper). A receipt that is missing, unreadable or of another shape gives `mode` `null` and every other field after `receipt_id` `null`: an evidence gap, never an error. The helper copies references only; it does not read captured bytes, run `verify`, or judge them. Empty lists when absent |
-| `dispatch` | `{"role": "implementer", "model": {"requested", "resolved", "actual": null, "status"}, "effort": {"decision_key", "outcome", "resolved"} or null, "escalation": null or {"model", "effort"}}` from the command-line inputs |
+| `dispatch` | `{"role": "implementer", "model": {"requested", "resolved", "actual": null, "status"}, "effort": {"decision_key", "envelope_sha256", "outcome", "resolved"} or null, "escalation": null or {"model", "effort"}}` from the command-line inputs |
 | `slots` | `{"local": {"used", "limit": 1}, "escalated": {"used", "limit": 1}}` counting non-cancelled attempts including this one |
 | `previous_attempts` | `{"attempt_id", "slot", "outcome", "progress", "record_sha256"}` in order |
 | `blocker_codes` | The C-4 `Repair blockers:` registry |
@@ -949,7 +1032,11 @@ directory and `AI_DIR`; `stage_paths` are `dirty` relative to `WORK_DIR` when `v
 else `[]`; `violations` ⊆ `scope-exceeded`, `frozen-tests-changed`, `contract-changed`,
 `nothing-to-stage`. Stage `red`: every dirty path must be untracked and none may be in the frozen
 set. Stage `green`: every dirty path must be tracked and in `allowed_paths`. An empty `dirty`
-reports `nothing-to-stage`.
+reports `nothing-to-stage`. The RED report lists the exact new test paths. The
+Orchestrator verifies their content and test-only role before staging and checks their
+complete set equals `stage_paths`. Unexpected files or test paths that cannot be
+verified produce `scope-exceeded`; no offending path is staged. The repair review
+audits the new test commit and the unchanged original freeze.
 
 ### DM-10 Outcome record (`repair_outcome`)
 
@@ -973,13 +1060,13 @@ reports `nothing-to-stage`.
 |---|---|---|
 | `foreign-change` | REQ-49 | `violation` / `foreign-change` |
 | `frozen-tests-changed` | REQ-42 | `violation` / `frozen-tests-changed` |
-| `scope-exceeded` | A commit of the attempt fails DM-9's stage rule for its type (`test` → stage `red`, `fix` → stage `green`), ignoring bookkeeping paths inside the task directory or `AI_DIR` (`rules/git-flow.md:156-164`); or the tree is dirty with `worker: reported` | `violation` / `scope-exceeded` |
+| `scope-exceeded` | A commit of the attempt fails DM-9's stage rule for its type (`test` → stage `red`, `fix` → stage `green`), ignoring bookkeeping paths inside the task directory or `AI_DIR` (`rules/contract-git-flow.md:158-168`); or the tree is dirty with `worker: reported` | `violation` / `scope-exceeded` |
 | `contract-changed` | REQ-43 | `contract-changed` / `contract-changed` |
 | `provider-stopped` | `worker: provider-stopped` | `stopped` / `provider-stopped` |
 | `worker-blocked` | `worker: blocked` | `stopped` / `worker-blocked-<code>` |
 | `worker-lost` | `worker: lost` and the tree is dirty | `stopped` / `worker-lost-dirty` |
 | `recheck-blocked` | The leaf's last DM-8 entry for step `check` is `none — blocked` written after the answered record's entry, or the leaf block's `blocker:` starts with `verification check ` (spec 017 DM-8 reason `blocked` and REQ-56) | `stopped` / `recheck-blocked` |
-| `recheck-unrecorded` | Commits exist and the leaf's last DM-8 entry for step `check` is any other `none` entry written after the answered record's entry | `stopped` / `recheck-unrecorded` |
+| `recheck-unrecorded` | Commits exist and the leaf's last DM-8 entry for step `check` is another `none` entry written after the answered record's entry, or `--recheck-unrecorded` is valid under C-1 | `stopped` / `recheck-unrecorded` |
 | `accepted` | Review verdict `DONE` | `accepted` / `recheck-done` |
 | `rejected` | Review verdict `NEEDS WORK` | per REQ-52/REQ-53 |
 | `no-change` | No commit, clean tree, `worker: reported` | per REQ-52/REQ-53 |
@@ -992,31 +1079,40 @@ When the policy file authorizes no escalation, REQ-52 yields terminal `exhausted
 
 `{"schema_version": 1, "kind": "repair_status", "leaf_id", "episode": null | {"episode_id",
 "slots": {...}, "last_line"}, "next_action", "detail", "next_attempt_id"}`. `next_action` (first
-matching rule): `none` (no open episode, and either the leaf is not `atomic-validation: failed` or its
-newest record has no NEEDS WORK verdict); `open` (no open episode, leaf failed with a NEEDS WORK record); `stop` with detail
+matching rule): `none` (no open episode, and either the leaf is not `atomic-validation: failed`); `open` (no open episode and leaf failed, with review availability decided by `open`); `stop` with detail
 `dispatch-unknown` (REQ-34 without a `CANCEL` line); `cancel` (REQ-34 with a `CANCEL` line);
 `outcome` (dispatched attempt without outcome and a newer DM-8 entry for step `check`);
-`recheck` (dispatched attempt without outcome, attempt commits exist, clean tree, no newer entry);
-`dispatched-pending` (dispatched attempt without outcome, no attempt commit); `close` (open episode
-whose leaf is `atomic-validation: complete` → `resolved-outside`; a missing `CLOSED` after an
-ineligible classification, a terminal outcome or a `provider-limit` cancellation; or a slot holding
+`red-checkpoint` (dispatched attempt without outcome, a clean tree with an
+attempt `test:` commit, no `fix:` commit, no repair GREEN note and no newer review);
+`recheck` (any other dispatched attempt without outcome, attempt commits exist,
+clean tree, no newer entry);
+`dispatched-pending` (any other dispatched attempt without outcome); `close` (open episode
+with an explicitly evidenced outside resolution meeting REQ-59 → `resolved-outside`; a missing `CLOSED` after an
+ineligible classification, a terminal outcome, a `provider-limit` cancellation or a `permission-denied` cancellation; or a slot holding
 two `spawn-refused` cancellations → `stopped` / `dispatch-refused`); `classify` (last line `OPENED`, or last outcome
 `rejected` whose review is not yet classified); `reserve-local` /
 `reserve-escalated` (eligible classification and no pending attempt, by DM-5 `start` and REQ-04,
 REQ-52). `next_attempt_id` is the id `reserve` would assign.
 
+Before a normal continuation, if the latest episode has a durable `accepted` terminal
+and the leaf has not reached canonical close as evidenced by DM-20, `status` reports `finalize` for C-5 step
+13. Re-validate the accepted record and candidate under DM-7 before any finalization
+dispatch. A stale accepted candidate stops `repair-state`; ordinary execution cannot
+continue on it. The Orchestrator reconciles every outstanding DM-20 intent before
+using a `status` action that would let another writer start.
+
 ### DM-12 Result line and errors
 
 Every subcommand prints exactly one canonical JSON line on stdout: `{"ok": true|false,
 "subcommand", …}`. Subcommands that produce a ledger line add `line` (the exact text to append);
-those that produce a record add `record` (the object) and `record_path` (task-relative). `reserve`
-adds `dispatch_line`; `classify` and `outcome` add `close_line` (or `null`). Refusals (exit 1) add `reasons` (C-2);
+those that produce a record add `record` (the object) and `record_path` (task-relative).
+`classify` and `outcome` add `close_line` (or `null`). Refusals (exit 1) add `reasons` (C-2);
 exits 2–4 add `error` and `detail`. stderr carries one line `<code>: <detail>` per reason, without
 file contents.
 
 ### DM-13 Notes entries
 
-Appended by `/pae-repair` to its own leaf block's notes with spec 014's append rule
+Appended by `/atomic-execution-repair` to its own leaf block's notes with spec 014's append rule
 (`.ai/specs/014-task-context-and-reuse.md` DM-11); never edited or removed; protected like other
 `tdd:` lines:
 
@@ -1036,8 +1132,8 @@ the paths of `git diff-tree -r -z --no-commit-id --name-only --no-renames <sha>`
 task directory and `AI_DIR`. Their union, sorted, each with the SHA-256 of its current bytes
 (`null` when deleted), is the frozen set — including a RED test file that a later commit also
 touched (an added test or a recorded amendment) and a collection-only stub committed with the
-tests (`workflows/pae-tests.md:151-155`), which has no machine-readable marker. Test files that the
-implementation commit added are not frozen, as `rules/tdd.md:171` and `:189` define the frozen set; the
+tests (`workflows/atomic-execution-tests.md:148-167`), which has no machine-readable marker. Test files that the
+implementation commit added are not frozen, as `rules/contract-tdd.md:170-196` define the frozen set; the
 recheck judges changes to them. It includes the `test:` commits of earlier repair attempts. A leaf
 with test mode `n-a` or `pre-tdd` and no `test` commit has an empty set.
 
@@ -1045,7 +1141,7 @@ with test mode `n-a` or `pre-tdd` and no `test` commit has an empty set.
 
 The value is split on `, `; a piece starts a new entry only when it matches
 `^[0-9a-f]{7,40} [a-z]+(\([^)]*\))?: `, otherwise it is joined to the previous piece with `, `
-(summaries may contain commas, `rules/workflow-reference.md:218`). A leading piece that matches
+(summaries may contain commas, `rules/contract-state-files.md:210-225`). A leading piece that matches
 nothing, or an entry whose sha does not resolve to exactly one commit through
 `git rev-parse --verify --quiet <sha>^{commit}`, makes every subcommand that reads the frozen set
 or the attempt's commits exit 1 `commits-invalid`. Entries are matched to commits by full object
@@ -1076,6 +1172,299 @@ finding; `progress` when `resolved` is non-empty; `no-progress` otherwise; `not-
 `n-a` when `atomic-tests: n-a`; `pre-tdd` when the field is absent; `characterize` when a notes entry
 starts with `tdd: characterize — `; otherwise `ordinary`.
 
+### DM-19 Worker ownership on recovery
+
+The Orchestrator's observation for an Implementer or an interrupted Validator is one of
+`live`, `ended` or `unknown`. An affirmative response from the exact harness worker
+or a harness lifecycle record matching its worker identity and invocation is evidence.
+A terminal response or lifecycle record must establish the worker cannot write again.
+An empty worker listing, a missing handle or a new session alone gives `unknown`. The
+owner can resolve an unknown only by recording affirmative evidence of termination or
+confirming no worker started, consistent with DM-4. A changed branch, newly written
+review or clean tree is evidence about the candidate only.
+
+If a reservation lacks its `DISPATCHED` line, the Orchestrator may recover it
+from a harness launch acknowledgement or lifecycle record positively correlated to
+that exact reservation and its original invocation. Correlate by the attempted spawn
+identity and immutable repair contract reference recorded in the current tool result
+or a recoverable host event. A supplied ID or candidate SHA alone cannot identify a
+launch. Pass the recovered identity to `dispatch`, append its line and rerun
+`status`; record it even if that worker later ended. Without affirmative evidence
+leave the reservation pending for DM-4's proven no-spawn cancellation or owner
+resolution. Never call spawn to resolve ambiguity.
+
+For a confirmed `live` worker, wait for its current event without spawning another.
+Resume that same worker at a known RED checkpoint only after the permission gate and
+exact commit check. For `unknown`, stop `repair-worker-unknown`, preserve all evidence
+and leave the episode open. For a confirmed `ended` worker, use the existing record
+only if it passes DM-7 and the C-5 provenance rule. Otherwise apply the resume table:
+record the ended Implementer without recreating it, or run a fresh independent recheck
+if the candidate qualifies and no Validator can still write to it. Existing session
+permission and owner gates apply to every next action.
+
+### DM-20 Independent check and close dispatch evidence
+
+The Orchestrator uses DM-1's write-once save procedure for
+`<task>/repairs/validation/<attempt_id>.<phase>.<n>.intent.json` plus its `.dispatch.json` and `.result.json` siblings.
+Phase is `check`, `propose` or `close`; positive sequence `n` starts at 1 per phase. An
+existing intent uses its sequence until the phase is reconciled. Each replacement
+after confirmed worker termination uses the next sequence, while a proven non-dispatch
+can reuse the same intent. A check that actually started is never dispatched again.
+Both are canonical JSON. Intent fields are `schema_version: 1`, `attempt_id`, `phase`,
+`seq` (the same integer as the filename), `branch`, `worktree_id`, `head` and `review` (DM-2 reference to the answered review
+for `check` or the accepted recheck for `propose` and `close`). Dispatch fields are
+`schema_version: 1`, `intent_sha256` (exact intent file bytes) and `worker_ref`
+(DM-3 worker reference or null). The only writer is the Orchestrator. An
+acknowledged dispatch is saved before the Orchestrator acts on worker output.
+Its digest is the SHA-256 of the canonical dispatch file bytes. The Orchestrator
+saves the result receipt only after receiving or recovering a matching terminal
+harness response for that dispatched worker, never from an unbound review file
+or progress marker. Result fields are `schema_version: 1`, `dispatch_sha256`,
+`review` (DM-2 reference or null), `leaf_delta` (the canonical phase-specific
+leaf-block delta, or null when none), `proposal` (the canonical proposal/workflow
+delta for `propose`, otherwise null), and `close` (null or
+`{"reviewed_delta": <canonical plan status delta>, "composite": <canonical composite return or null>}`).
+A successful check returns its exact published review reference and, for tracked
+state, the matching verdict and notes delta. A blocked check returns no review
+reference and uses its exact DM-8 blocker marker. A normal proposal returns the original review reference and canonical proposal
+and marker deltas. The Orchestrator applies these once before preparing close.
+A normal close returns the same review reference, its canonical close delta,
+and its composite return when
+the existing close workflow invokes one. The Orchestrator stores only canonical
+delta/outcome fields already authorized by those workflows. Worker transcripts and
+reasoning never enter these files.
+A save conflict or diagnostic write failure stops using C-9; the Orchestrator
+reconciles worker ownership before acting on the saved intent again. Files
+follow DM-1's retention through dispatch, outcome and canonical close. A missing
+or inconsistent record of a phase already known to have started stops `repair-state`.
+
+A persisted intent with missing dispatch evidence is not permission to send again.
+Under DM-19, once positive evidence confirms the phase was never dispatched, it may
+be sent under that same intent. If the worker ended, consume its canonical output
+only after checking candidate and phase identity. A confirmed-ended check that
+published no valid recheck is a `recheck-unrecorded` stop. When an ended close is incomplete with no unresolved shared delta, resume on the same
+candidate under current permissions at the canonical proposal or close marker with
+the next close sequence. When `atomic-validation: complete` is present, never restart
+the close step. Require the bound close receipt. Under C-5 step 13, apply or
+recognize its exact reviewed delta, then apply or recognize the canonical composite
+return and its shared effects. This is the existing 4.4 result handling performed
+before releasing the repair fence; never invoke composite validation again just to
+recover its return. Save `<attempt_id>.close.<n>.applied.json` as DM-1 canonical
+JSON with `schema_version: 1`, `result_sha256` (SHA-256 of the bound close receipt
+bytes), `plan_sha256`, `task_state_sha256` (current exact file hashes after
+effects), `release` (`ready` or `composite-stop`) and `composite_id` (DM-3 PARENT). Save,
+then append FINALIZED
+for the accepted head. On resume, reconcile the effects against the existing
+result or applied receipt before writing FINALIZED. The ordinary 4.4 path consumes
+that recorded result without applying effects or invoking integration again.
+A composite stop remains a canonical stop, including after resume; FINALIZED
+records that outcome rather than treating it as permission to continue. A crash after the worker changed the progress block but before its return
+was captured stops `repair-close-recovery-required` until the bound terminal response
+is recovered. If that terminal response cannot be recovered, this repair route
+remains stopped. An owner statement about inferred effects cannot authorize this
+`finalize` call; independently authorized work outside this route uses its own
+canonical evidence and does not mark this checkpoint FINALIZED.
+Unknown worker ownership stops first under DM-19. Explicit owner-approved outside
+resolution under REQ-59 is a separate path and cannot be consumed as the repair review.
+
+### DM-21 RED continuation evidence
+
+The Orchestrator saves one write-once intent
+`<task>/repairs/continuations/<attempt_id>.intent.json` with
+`schema_version: 1`, `attempt_id`, the attempt's original `worker_ref` (DM-3 or
+the still-live invocation handle), and exact `test_commit` Git object ID, before
+sending the single RED continuation. The writer then saves a write-once
+`<attempt_id>.sent.json` with `schema_version: 1` and `intent_sha256` only
+after affirmative harness delivery acknowledgement. Both are canonical JSON, saved
+as DM-1 records. A sent marker bars another message. Missing sent evidence after
+the intent stops `repair-continuation-unknown` unless the harness positively proves
+no delivery and the same worker is confirmed live at that exact RED checkpoint.
+If it did receive the message, record acknowledgement recovery and await it.
+If the worker is confirmed ended, do not send again; follow DM-19 and the outcome
+route for the existing commit.
+
+
+### DM-22 Exact effort request and outcome binding
+
+Use the normal spec 018 C-4 preparation. When the Orchestrator materializes the
+decision key before reservation, it captures its canonical resolver request and
+exact returned decision together as a temporary immutable input to `reserve`.
+On successful reserve output, save those same bytes as the write-once DM-1 file
+`<task>/repairs/effort/<attempt_id>.json` before the contract and ledger line.
+The object is
+`{"schema_version": 1, "request": <018 DM-6>, "decision": <018 DM-7>, "key": <018 DM-5 key>}`.
+The sole writer captures the request actually passed and the response actually
+returned by that same local resolver call. A later substituted or stand-alone
+response cannot become this receipt. The durable file is named for the proposed repair attempt. Its temporary input
+is outside the numbered repair directory, so it cannot progress the attempt
+sequence before reservation. If durable save succeeds but a later reservation
+write does not, the orphan number is skipped under REQ-62; it cannot be rebound
+or overwritten.
+
+For the proposed attempt validate that the request and decision have identical
+harness, resolved spawn model or `session-default`, role `implementer`, stage
+`execution`, leaf scope and leaf kind. Match the key to the newest persisted
+spec 018 DM-5 DECISION line for that scope and role, require it unused by every
+earlier repair envelope or reservation, and compare its complete mapping,
+including current decision audit fields, to the embedded decision.
+Require request `escalation: null` unless this is an escalated slot with an
+owner-declared effort. In that case the request's `escalation.value` must equal
+the value in the pinned owner policy file and its `escalation.reference` must
+equal this exact repair attempt ID. The current authorized parameter and the
+018 bound-decision check must still match before dispatch. Store the envelope's
+SHA-256 with the key in DM-8 so a resume verifies the same evidence rather
+than recomputing a different resolution. The helper verifies these stored
+bindings. It does not re-invoke the resolver or infer tool permission.
+
+### DM-23 Tracked repair bookkeeping
+
+This exception applies to an already-started active repair in a single
+repository that tracks the task files. In the supported multi-repository
+layout the shared task state is outside each declared worktree
+(`workflows/spec-run.md:372-374`, `scripts/repo-set.py:308-320`), so each
+repository uses its existing preflight without this exception. It permits no Git mutation. The Orchestrator
+remains the sole writer of tracked state for this route. At the repair and
+validation handoffs, workers return the changes to their own leaf block,
+verification notes, and any canonical proposals/composite effects as deltas,
+instead of editing those files directly. For an atomic close that triggers composite
+validation, use the exact projected state formed by the accepted leaf's canonical
+close delta plus the unchanged recorded sibling blocks. The composite guard takes
+that projected leaf status only through the active repair-close handoff, after the
+exact outcome is accepted. Every other sibling and the recorded composite
+membership use the existing checks (`workflows/atomic-validation-close.md:55-69`,
+`workflows/composite-validation.md:33-49`). No projected state is written by the
+Validator. Apply the verified leaf delta before applying the composite return.
+Continue to publish the existing
+spec 017 immutable review records through its helper. Its notes delta is
+applied by the Orchestrator only after canonical publication. A worker write
+outside that handoff cannot be accepted as authorized bookkeeping.
+
+**Tracked check initialization.** At active tracked 4.3 entry and before
+any repair recheck, the Orchestrator performs the existing atomic-check guard
+with its usual authorization and stop conditions. After that guard and before
+the Validator can launch a check, the Orchestrator saves a `source.kind:
+"check-init"` bookkeeping intent and applies the exact spec 017 C-5
+initialization, `atomic-validation: in-progress`. On a rerun include
+`last_action: verification check pending` in the same update. Reset only an
+existing `blocker:` beginning `verification check `. The intent binds this
+leaf, branch, HEAD, worktree and the current or proposed episode. A recheck
+also names the reserved attempt. Persist this exact state after the guard and
+before dispatch; the Validator verifies it before launching any check.
+Do not run the generic check's initialization write a second time in this
+route. The Orchestrator still supplies the standard independent review inputs.
+
+For the initial Validator, retain a write-once dispatch intent and acknowledgement
+for the `check-init` candidate and leaf using DM-20's `check` envelope.
+Use the prospective `episode_id` in place of an `attempt_id` in the file names
+and identity field solely for this pre-episode phase. The initial check has
+no repair attempt or slot. The DM-20 identity and candidate rules otherwise
+apply and the bound review field is null until publication. Distinguish
+no launch, live, ended and unknown under DM-19 before any resume dispatch.
+An acknowledged first check is never duplicated. Use its bound original
+terminal response and immutable review, or the existing blocker/unknown
+stop, as dictated by current evidence. For NEEDS WORK, the durable OPENED line transfers ownership of this prospective
+checkpoint to the new episode when the bound NEEDS WORK review is usable. For DONE, a
+canonical blocker, or NEEDS WORK without a usable review, retire it after
+applying the exact canonical terminal state and its marker through DM-23. A
+NEEDS WORK without a usable review uses the corresponding spec 017 DM-8
+no-record marker and keeps the existing NEEDS WORK stop. Retire by saving `<episode_id>.check.<n>.retired.json` with `schema_version: 1`,
+`result_sha256` (the bound terminal receipt bytes), and `applied_sha256` (the
+last applicable DM-23 state intent after digest), after the canonical status
+and marker have been applied. Keep the retired intent and its evidence
+readable as history. `pending` ignores a verified retired initial check; if an
+ordinary rerun is authorized by the existing guard, a new initial check uses
+the next `n` without consuming a repair slot. A DONE result follows the
+ordinary proposal and close path without opening an episode.
+
+**Tracked opening.** On NEEDS WORK the Validator publishes the immutable
+spec 017 record, writes its classification draft and returns the exact canonical
+failure/status and notes delta instead of writing tracked state. It cannot enter
+proposal or close. Once that worker is confirmed ended, the Orchestrator supplies
+the bound initial verdict to `open --initial-verdict`. The helper evaluates the
+canonical note for that exact published NEEDS WORK review in a projected state,
+validates the review as DM-7 requires and returns its exact `OPENED` line. Combine
+the failure and notes delta with the OPENED append into one tracked `state.md`
+replacement, saved before the write as the DM-23 `source.kind: "opening"`
+intent. Its before digest must equal the applied `check-init` after digest.
+The bound source is that exact initializer, the original terminal response
+from the prospective DM-20 dispatch, the immutable review and the helper output. If no valid
+review can open an episode, apply the bound failed-status and exact DM-8
+no-record marker through DM-23, retire the prospective check, then use the
+existing NEEDS WORK stop. This path writes no opening intent or episode.
+On resume the retired receipt suppresses replay of that result or dispatch
+of a duplicate check for that same invocation. A later ordinary rerun needs
+its separately satisfied existing guard and new invocation evidence.
+
+The `check-init` intent validates from the tracked state bytes at current HEAD. Accept
+an existing ordinary append of the exact current implementation commit to the
+same leaf's `commits:` only when that is the sole difference from those bytes,
+the full SHA equals HEAD and its type and staged scope are verified under the
+existing test/implementation commit contract (`workflows/spec-run.md:352-372`).
+Record the exact canonical commit entry in the initializer and verify that
+deterministic prefix before accepting its before digest. From then on the
+only accepted pre-opening state is the exact persisted initialization from
+that intent, plus any already proven later intent. Any other dirty bytes
+take the ordinary clean-tree stop.
+
+Before OPENED, `pending` recognizes the prospective `check-init` and
+optional `opening` intents for the next unused episode, selects that leaf,
+and performs only a structural check. Reconcile the initial check owner as
+well as any pending write. A crash before the initialization reaches disk
+replays its exact after image before a proven not-started check can dispatch.
+A completed check initialization is never replayed onto newer state. A
+prepared opening intent takes precedence once the check owner is reconciled
+and its exact terminal response is bound. `recover-bookkeeping` validates its recorded branch,
+worktree, HEAD, before/after bytes, exact bound review and normalized published
+notes before replay. Apply the combined write once under the single writer.
+If it already happened, match the after digest and OPENED line and advance
+without appending again. A malformed intent cannot enter ordinary dispatch.
+Disabled repair does not replay it.
+
+Before any repair-driven write to a tracked task record, save a write-once intent
+`<task>/repairs/bookkeeping/<leaf_id>/<n>.json` using DM-1. This includes an
+`OUTCOME`, `CLOSED` or `FINALIZED` ledger append, canonical atomic or composite
+status writes, and allowed plan or task description deltas. Use one record
+per file replacement and monotonically increasing positive `n` for that leaf.
+Fields are `schema_version: 1`, `leaf_id`, `episode_id`, `attempt_id` (or null
+before reservation), `branch`, `worktree_id`, `head`, `path` (task-relative),
+`source` (object with `kind`, exact bound helper output or canonical worker
+delta, and any role, checkpoint, observed response and receipt references needed
+to re-verify that update), `before_sha256`, `after_sha256`
+and `after_base64` (exact replacement bytes, bounded by NFR-04, RFC 4648 standard
+base64 with padding). State and plan paths must be the existing task files.
+A tracked composite description must be the exact parent description named by
+the canonical close result. Recompute `after_sha256` and verify that applying
+the recorded source change to the verified before bytes yields exactly the
+after bytes. Review notes and verdict changes require the matching published
+record or canonical blocker output. Plan and composite changes require the
+canonical return under DM-20. The helper never trusts arbitrary replacement
+bytes or changes to unrelated task sections. Preserve file modes. Actual
+file replacement uses compare-before plus atomic rename. Read-only recovery
+recognizes exact before or after bytes and applies only a still-pending
+authorized write, once, under the existing single writer.
+
+The special preflight checks the exact pinned candidate branch, worktree and
+HEAD before considering dirty task files. Require an unchanged index, no staged
+changes, no conflicts, and every changed tracked path to be an unstaged
+regular-file content edit in the exact currently bound task. For each path,
+its ordered applicable intent chain starts at its bytes in current HEAD,
+with only the explicit first-transition commit suffix above where applicable,
+and each next before digest equals the prior after digest. Disk bytes must
+match a verified prefix of that chain. A completed write's source also must
+match its durable repair checkpoint. A saved but unapplied intent may still
+match its before digest and is replayed only after worker ownership and
+normal permission gates. A bookkept test or fix commit starts a new base
+from its own exact committed tree; prior recorded effects remain history.
+The proof tolerates no change to the tracked code or tests, file modes,
+file names, deletions, unknown bookkeeping bytes, unrelated repositories or
+unexpected Git tips. Normal untracked behavior and every other preflight
+condition continue to apply. A missing, mismatched or unreadable proof
+produces the existing clean-tree stop. No stash, metadata commit, restore
+or reset is used to clear the gate, and HEAD stays the reviewed object.
+If a validated repair bookkeeping file is still dirty after FINALIZED, the
+same proof may be used on active resume on that unchanged candidate before
+the next ordinary leaf is selected.
+
 ## Contracts & Interfaces
 
 ### C-1 Command line
@@ -1084,16 +1473,23 @@ starts with `tdd: characterize — `; otherwise `ordinary`.
 python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" version
 python3 -I … check-policy --policy FILE [--harness claude|codex]
 python3 -I … status   --work W --task T --leaf L [--policy FILE | --no-policy] --harness H
+python3 -I … status   --work W --task T --leaf L --recovery-only
+python3 -I … pending --task T
+python3 -I … recover-bookkeeping --work W --task T --leaf L
+python3 -I … finalize --work W --task T --episode E
+python3 -I … next-action --work W --task T --leaf L --event EVENT.json
 python3 -I … open     --work W --task T --leaf L --review R [--policy FILE | --no-policy]
+                      [--initial-verdict FILE]
 python3 -I … classify --work W --task T --episode E --review R --draft D
 python3 -I … reserve  --work W --task T --episode E --slot local|escalated --harness H
                       [--policy FILE | --no-policy] --model MODEL.json [--local-model LOCAL.json]
                       [--effort DECISION.json] [--context-answers A.json] [--packet-digest D]
                       [--task-contract-hash H]
+python3 -I … dispatch --work W --task T --attempt A [--worker-ref ID]
 python3 -I … check    --work W --task T --attempt A --stage red|green
 python3 -I … outcome  --work W --task T --attempt A [--worker reported|blocked|lost|provider-stopped]
-                      [--blocker CODE] [--review R] [--policy FILE | --no-policy] --harness H
-python3 -I … cancel   --work W --task T --attempt A --reason spawn-refused|provider-limit|owner-confirmed-undispatched
+                      [--blocker CODE] [--review R | --recheck-unrecorded] [--policy FILE | --no-policy] --harness H
+python3 -I … cancel   --work W --task T --attempt A --reason spawn-refused|provider-limit|owner-confirmed-undispatched|permission-denied
 python3 -I … close    --work W --task T --episode E [--terminal CODE --detail CODE]
 ```
 
@@ -1103,21 +1499,114 @@ python3 -I … close    --work W --task T --episode E [--terminal CODE --detail 
 - `MODEL.json` is spec 005's resolution report for the spawn (`status`, `requested`, `resolved`), or
   `{"status": "session-default", "requested": null, "resolved": null}`; `--local-model` (required
   for `--slot escalated`, forbidden otherwise) is the same for the local resolution;
-  `DECISION.json` is `{"decision": <spec 018 DM-7 object>, "key": <spec 018 DM-5 key>}`; a file of
-  any other shape (extra or missing key, `key` not matching 018 DM-5 `KEY`, `decision.kind` not
-  `effort_decision`) → exit 2 `json-invalid`. For `--slot escalated`, `reserve`
+  `DECISION.json` is the write-once bound effort envelope of DM-22. An extra or
+  missing field, malformed DM-5 key or invalid embedded request or decision gives
+  exit 2 `json-invalid`; a valid envelope that is mismatched for this dispatch gives
+  exit 1 `effort-not-applied`. For `--slot escalated`, `reserve`
   applies C-8 steps 1–4 to these inputs and exits 1 with `escalation-unauthorized`,
   `model-unresolved` (a declared model whose `MODEL.json` status is not `resolved`),
   `effort-not-applied` (a declared effort whose decision does not resolve, or a missing
   `--effort`) or `escalation-identical`. `--worker` defaults to `reported` when the leaf notes hold
   a `tdd: repair green — <attempt_id>` entry and to `lost` otherwise; `--blocker` is required iff
-  `--worker blocked`.
+  `--worker blocked`. `--recheck-unrecorded` requires a DM-20 check intent
+  matching the current attempt and candidate, with no published post-attempt review or
+  blocker entry. Only the Orchestrator may request it, after confirming worker end under
+  DM-19. It emits the `recheck-unrecorded` outcome rather than `review-required`.
+- `dispatch` prints the `DISPATCHED` line only for an outstanding reservation, using
+  the optional DM-3 worker reference. The Orchestrator calls it only on affirmative
+  dispatch acknowledgement. `cancel --reason permission-denied` is used only when a
+  harness refusal confirms no spawn; it derives the close pair `stopped` /
+  `permission-denied`. A failed call that may have dispatched is an uncertainty stop.
+- `status --recovery-only` is allowed with the disable switch set and never needs a
+  policy file or harness. It inspects DM-3 and the selected leaf's DM-20 and DM-21 files
+  and returns next action `none` (no pending repair checkpoint) or `stop` with
+  `repair-recovery-required` (open episode, any unresolved worker or an accepted
+  episode lacking a valid FINALIZED line). Invalid or unreadable evidence refuses normally
+  and the Orchestrator treats it as a recovery stop.
+- `open --initial-verdict` is limited to DM-23's tracked opening. FILE is canonical
+  JSON with `schema_version: 1`, `leaf_id`, `branch`, `worktree_id`, `head`,
+  `review` (DM-2 reference), `verdict_delta` (canonical `atomic-validation: failed`
+  and exact published review notes delta), `validator_ref` (bound original
+  terminal response reference) and `initialization_sha256` (exact bytes of the
+  DM-23 `check-init` intent). Verify the confirmed applied initializer, FILE
+  and actual publication, then trial-apply its verdict delta in memory. Use that projected notes entry
+  for DM-7 instead of requiring a prior tracked write. Apply the opening
+  `leaf-state` predicate to that verified projection. It must have
+  `atomic-execution: complete` and `atomic-validation: failed`; the persisted
+  leaf remains `in-progress` until the combined write. Ordinary `open` and
+  all `reserve` calls use the persisted block. Only an exact valid
+  projection can produce an OPENED line. This option is unavailable for a
+  later review and all ordinary finding and contract checks still apply.
+- `pending` reads the task ledger across all leaves without Git or a policy file,
+  including when disabled. It returns `pending_leaves` (sorted leaf identifiers
+  from DM-23's eligible prospective check/init or opening intents, an open episode,
+  an accepted episode lacking FINALIZED, or an unfinished validation/continuation
+  intent). It detects named missing evidence for
+  a pending episode as `ledger-invalid`. Also return `composite_stops` (sorted
+  leaf IDs with FINALIZED `composite-stop` whose matching parent has no later
+  canonical resolution). Match the parent from the FINALIZED line to the actual
+  plan. A reviewed parent with
+  `integration-validation: complete`, or an already recorded approved D8 route
+  whose effects match current state, delegates onward to the existing composite
+  flow (`workflows/composite-validation.md:74-89`, `:91-138`). Until then preserve
+  the recorded stop, including where resolution is uncertain. Unknown repair
+  files outside a known episode fail closed. The sequential Orchestrator routes a pending leaf to
+  its recorded repository before resume. More than one pending leaf is
+  `repair-state` under the single sequential writer.
+- `recover-bookkeeping` is a read-only DM-23 proof command. It exits 0 with
+  `branch`, `head`, `worktree_id`, `authorized_paths` (sorted task-relative paths)
+  and `pending_writes` (record paths in replay order) only if the examined candidate
+  and every dirty tracked path pass DM-23. It never replays a write. A mismatch
+  exits 1 `tree-changed` and names the failing paths. It requires an active
+  policy at the call site and is unavailable with the disable switch set.
+- `finalize` emits the DM-3 FINALIZED line after re-reading the accepted candidate,
+  the exact matched DM-20 close result and applied receipt and their corresponding
+  current shared state. It is allowed only after CLOSED accepted, emits no duplicate
+  once FINALIZED exists, and refuses `attempt-state` for absent/mismatched proof.
+- `next-action` is the deterministic pre-effect gate used from C-5 for every
+  repair-related Implementer or Validator spawn, RED continuation, recovered dispatch,
+  and inactive recovery decision. EVENT is canonical JSON with exact fields
+  `schema_version: 1`, `action` (`prepare-implementer`, `prepare-check`, `prepare-propose`, `prepare-close`,
+  `spawn-implementer`, `continue-red`, `spawn-check`, `spawn-propose`, `spawn-close`,
+  `recover-dispatch` or `inactive-resume`),
+  `attempt_id` (DM-2, including the proposed ID for `prepare-implementer`, or null
+  only for `inactive-resume`), `permission` (`allowed`,
+  `denied` or `unknown`), `ownership` (`not-started`, `live`, `ended` or
+  `unknown`), `delivery` (`not-sent`, `acknowledged`, `unknown` or null if
+  inapplicable) and `worker_ref` (DM-3 form or null). The Orchestrator supplies
+  affirmative evidence from the actual matched harness action for any state other
+  than unknown. The helper cannot authenticate that observation or make a call.
+  It re-reads the candidate and relevant DM-3, DM-19–DM-21 checkpoints.
+  Malformed events exit 2 `json-invalid`; otherwise exit 0 with the standard envelope,
+  `decision` (`permit`, `wait`, `record` or `stop`), `reason` (named C-9 stop or
+  null), and `phase` (`check`, `propose`, `close` or null). Act on the first matching rule:
+
+  | Condition | Decision |
+  |---|---|
+  | Inactive recovery | C-1 recovery-only result, `permit` for ordinary flow only if none, else `stop` |
+  | Candidate or persisted checkpoint malformed or mismatched | `stop` with the specific C-9 stop, or `repair-state` |
+  | Recover-dispatch backed by an affirmative matching started worker | `record` to append only a missing dispatch line |
+  | Recover-dispatch without that evidence | `stop` with `repair-dispatch-unknown` |
+  | Prior could still write and action would create another writer | `wait` for a confirmed live identity; `stop` on unknown |
+  | RED intent exists, delivery acknowledged | `record` a missing delivery receipt; if present, `wait` |
+  | RED intent exists, delivery unknown | `stop` with `repair-continuation-unknown` |
+  | Current permission denied or unknown for the contemplated tool call | `stop` with `repair-permission-unavailable` |
+  | `prepare-implementer` with the next eligible ID and no pending reservation, `prepare-check` with an ended qualifying attempt, or `prepare-propose` / `prepare-close` with the exact accepted current candidate and preceding durable phase results | `permit` to save the matching reservation or phase intent only |
+  | External `spawn-implementer` lacks its durable reservation, `spawn-check`, `spawn-propose` or `spawn-close` lacks its exact intent, or `continue-red` lacks its matching intent | `stop` with `repair-state` |
+  | Other required phase, proof or reservation absent | `stop` with `repair-state` |
+  | Fresh permission and the exact armed C-5/DM-19–DM-21 preconditions pass | `permit` for the exact external action only |
+
+  `next-action` remains read-only. Its inactive-resume action remains available
+  when the switch is off; every other action respects the switch. A caller must
+  stop or wait on any non-permit result before invoking an external tool. It may
+  save existing acknowledged evidence on `record` without another external call.
+
 - `close` without `--terminal` derives the closing line from the ledger when the last outcome
   record or classification record names a terminal and no `CLOSED` line follows (recovery after an
   interruption), or when REQ-59 applies (`resolved-outside` / `leaf-complete`), or when the second
   `spawn-refused` cancellation of a slot exists (`stopped` / `dispatch-refused`); otherwise it exits
   1 `attempt-state`. Also derivable: a `provider-limit` cancellation → `stopped` /
-  `provider-stopped`. `--terminal` with `--detail` is accepted only for the pairs the Orchestrator
+  `provider-stopped`, or a `permission-denied` cancellation → `stopped` / `permission-denied`. `--terminal` with `--detail` is accepted only for the pairs the Orchestrator
   decides: `ineligible` / `intent-unresolved`, `escalation-unavailable` with `escalation-unauthorized`,
   `escalation-identical`, `model-unresolved`, `effort-not-applied` or `resolver-unusable`, and
   `stopped` / `tree-changed`; any other pair → exit 2 `usage`.
@@ -1133,10 +1622,10 @@ python3 -I … close    --work W --task T --episode E [--terminal CODE --detail 
 | Exit | Meaning | Codes |
 |---|---|---|
 | 0 | Completed; the printed result may report `eligible: false`, violations or a terminal | — |
-| 1 | Refused | `ledger-invalid`, `commits-invalid`, `episode-open`, `reopen-required`, `review-unavailable`, `review-invalid`, `leaf-state` (`open` or `reserve` while the leaf is not `atomic-execution: complete` with `atomic-validation: failed`), `slot-exhausted`, `slot-order`, `attempt-pending`, `escalation-unauthorized`, `model-unresolved`, `effort-not-applied`, `escalation-identical`, `context-answer-missing`, `tree-changed`, `attempt-unknown` (no such attempt), `attempt-state` (the subcommand does not fit the attempt's or episode's last line), `review-required`, `policy-invalid` (`open`, `status`, `reserve`, `outcome` given an invalid policy file), `cancel-unauthorized` |
+| 1 | Refused | `ledger-invalid`, `commits-invalid`, `episode-open`, `reopen-required`, `review-unavailable`, `review-invalid`, `leaf-state` (the leaf is not `atomic-execution: complete` with `atomic-validation: failed`; use the verified projection only for `open --initial-verdict`, otherwise use the persisted block), `slot-exhausted`, `slot-order`, `attempt-pending`, `escalation-unauthorized`, `model-unresolved`, `effort-not-applied`, `escalation-identical`, `context-answer-missing`, `tree-changed`, `attempt-unknown` (no such attempt), `attempt-state` (the subcommand does not fit the attempt's or episode's last line), `review-required`, `policy-invalid` (`open`, `status`, `reserve`, `outcome` given an invalid policy file), `policy-changed` (REQ-78), `cancel-unauthorized` |
 | 2 | Invalid invocation | `usage`, `path-invalid`, `input-too-large`, `json-invalid` |
 | 3 | Unavailable | `runtime-unavailable` (Python < 3.11; the entry file as a whole uses only syntax older Python 3 interpreters parse and loads 3.11-only code after the check, so this code, not a syntax error, results, as spec 020 A-26), `git-unavailable`, `not-a-repository` |
-| 4 | Disabled | `disabled` (`ORCHESTRAIL_REPAIR_POLICY` disabling per REQ-11, e.g. `=off`; every subcommand except `version` and `check-policy`) |
+| 4 | Disabled | `disabled` (`ORCHESTRAIL_REPAIR_POLICY` disabling per REQ-11, e.g. `=off`; every subcommand except `version`, `check-policy` and `pending`, `status --recovery-only` and `next-action` for `inactive-resume`) |
 
 ### C-3 Parsing rules
 
@@ -1175,54 +1664,138 @@ keeping its heading and anchored lines.
 
 ### C-5 Repair loop (`contract-repair → ## Repair loop`, performed by the Orchestrator)
 
-0. **Step 0.** Resolve the policy state per REQ-10–REQ-14. On resume with an active policy, run
-   `status` for each unreviewed leaf before Step 0 item 3's clean-tree decision
-   (`workflows/spec-run.md:64-69`) and follow it per the resume table below (REQ-58).
-1. **Validator spawn (4.3).** With an active policy add to the Validator's instruction: "Repair
-   policy active: on NEEDS WORK, write the classification draft per
+0. **Step 0.** Resolve the policy state per REQ-10–REQ-14. On potential active
+   repair resume only, resolve the existing task and repository read-only ahead of
+   the clean-tree decision, without starting Discovery. Run every existing preflight
+   and owner gate (`workflows/spec-run.md:108-129`). A sole clean-tree failure
+   due to documented task bookkeeping may be satisfied by `recover-bookkeeping`
+   for that exact leaf and pinned candidate (DM-23). This exception is only for
+   a single repository with tracked task state. In multi-repository mode every
+   declared repository retains its existing preflight, including its clean-tree
+   check (`scripts/repo-set.py:308-320`, `:336-365`). Every other check still stops.
+   Before selecting any leaf, scan the entire task with `pending` when its repair heading or files
+   exist. This includes leaves already marked reviewed. Route a reported
+   `composite_stops` item to its existing composite stop before any normal
+   dispatch. With one pending leaf and
+   active policy, route it to its recorded repository, then run `status` and
+   reconcile DM-19–DM-21 before any later dispatch. A pre-OPENED intent requires
+   the DM-23 first transition before `status` can choose another action.
+   Re-read DM-23 after ownership
+   and permission gates and apply only its still-pending exact deltas before
+   advancing, without moving HEAD. If the only remaining repair data is a
+   finalized dirty transition, use the same proof before ordinary leaf
+   selection; it cannot reopen or repeat a completed phase. With no pending leaf the active
+   flow may use ordinary `status` for the chosen sequential leaf. With inactive
+   policy a pending checkpoint, invalid evidence or unavailable helper stops
+   `repair-recovery-required` without any worker call or mutation, even when the
+   pending leaf is already reviewed. A legacy task without repair evidence uses
+   the existing default. Re-enable the policy to reconcile outstanding work or
+   use the existing owner authority and independent verification.
+   On dry-run, perform only `version` and, when applicable, `check-policy`; report the
+   state even if there is no plan or further work cannot start. Existing best-effort
+   run telemetry is unaffected.
+1. **Validator spawn (4.3).** For the active tracked route, journal and apply
+   DM-23's check initialization after the guard and before dispatch. Under any
+   active policy add to the Validator's instruction: "Repair policy active:
+   on NEEDS WORK, write the classification draft per
    `contract-repair → ## Classification` before stopping."
-2. **NEEDS WORK.** `status` → `open`: run `open`; append `line`. Refusal → stop (C-9).
+2. **NEEDS WORK.** For tracked task state, use DM-23's first-transition
+   `open --initial-verdict` to prepare and apply the combined landing of the
+   initial verdict and OPENED line. For a pending first intent, validate and replay
+   it before calling `status`. Otherwise `status` → `open`: run `open`; append
+   `line`. Refusal → stop (C-9).
 3. **Classify.** `classify` with `--draft <task>/repairs/drafts/<leaf_id>.classification.json`;
    save `record`; append `line`. `eligible: false` → append its `close_line` and stop (REQ-26).
 4. **Context.** For `missing-context` findings, ask the Arbiter (REQ-27, REQ-28); write
    `<task>/repairs/context/<next_attempt_id>.json`.
 5. **Resolve.** Slot from `status`. Always compute the leaf's ordinary model resolution
-   (`workflows/spec-run.md:139-156`), called the *local resolution*. Local slot: use it and a
+   (`workflows/spec-run.md:188-218`), called the *local resolution*. Local slot: use it and a
    spec 018 decision with `escalation: null`. Escalated slot: C-8 steps 2–3. A spec 018 `stop`, or a
    local resolution that stops, is that existing stop (no repair ledger line; the episode stays
-   open). Spec 018 resolver unusable while an escalation declares `effort` → `close --terminal
+   open). Use spec 018 C-4 steps 1–4 to prepare before admission and its bound-decision checks before dispatch. Record a usable effort stop before stopping and never swap a booked decision. Spec 018 resolver unusable while an escalation declares `effort` → `close --terminal
    escalation-unavailable --detail resolver-unusable`, append, stop.
-6. **Packet.** Spec 014 `packet --role implementer --predecessor <digest of the leaf's latest
+6. **Pre-dispatch and packet.** Use `next-action prepare-implementer` to check the
+   exact prospective permissions before saving any reservation. A permission denial stops before saving a
+   reservation. A prepared 018 effort decision is materialized with its key only after
+   admission and before reservation, as specified by 018 C-4. Then use spec 014 `packet --role implementer --predecessor <digest of the leaf's latest
    implementer context-packet entry>` with its DM-11 entry.
-7. **Reserve.** `reserve`; on exit 0 save `record` (`saved` proceeds; `duplicate` proceeds only when
-   no `RESERVED` line names the attempt yet) and append `line` (REQ-30, REQ-31). On exit 1 follow
+7. **Reserve.** `reserve`; on exit 0 save the DM-22 envelope when present, then save
+   `record` (`saved` proceeds; `duplicate` proceeds only when no `RESERVED` line names
+   the attempt yet), and append `line` (REQ-30, REQ-31). Any failed save bars dispatch.
+   On exit 1 follow
    the reserve-refusal table below.
 8. **Plan row and spec 015 record.** Set the plan row per REQ-35; on the spec 015 helper route run
    `attempt --role implementer` and save it.
-9. **Spawn.** A fresh Implementer with the REQ-36 inputs and the instruction: "Run `/pae-repair
+9. **Spawn.** A fresh Implementer with the REQ-36 inputs and the instruction: "Run `/atomic-execution-repair
    <description> --contract <contract path>`; when it reports RED, stop and wait; one message
-   resumes you." Append `dispatch_line` (REQ-32), or on refusal `cancel` per REQ-33 / REQ-57; when the refusal names spec 018's effort parameter or value, also append 018's DM-5 rejection line, and the next reservation's step 5 uses `session.parameter: "absent"`.
+   resumes you." Immediately before invoking the spawn,
+   require the armed `next-action spawn-implementer` against the saved reservation. If it is now
+   denied, cancel as `permission-denied`, close and stop. Other post-reservation
+   effort capability or field drift stops without a call or replacement decision; preserve
+   the reservation and use the dispatch uncertainty recovery path (018 C-4). On an affirmative acknowledgement
+   append the line from `dispatch` (REQ-32). A proven non-dispatch refusal goes to
+   `cancel` per REQ-33, REQ-57 or REQ-76; an ambiguous response stops
+   `repair-dispatch-unknown` with the reservation intact. When an ordinary refusal
+   names spec 018's effort parameter or value, apply 018 C-4 step 7 in full.
+   Record and report the keyed rejection only on explicit pre-worker refusal.
+   An authorized retry omits all effort arguments, with `session.parameter: "absent"`,
+   `parameter_name: null`, `values: null` and the prior `baseline_resolved` token as
+   `retry_floor` when it differed from the refused value. An absent or unreadable
+   audit suffix for a refused policy or escalation value stops automatic retry;
+   an enforced minimum or prior floor can also stop it. A required effort component
+   still has to pass C-8. No retry advances before ordinary 019 slot admission.
 10. **RED.** On a RED report: `check --stage red`; no violation → commit `stage_paths` (plus allowed
     bookkeeping, REQ-40) as
-    `test: <what the tests assert>` under `git-flow → ## Commits`, append the sha to `commits:`,
-    send the same worker one continuation message. Any violation → `outcome --worker reported`.
+    `test: <what the tests assert>` under `contract-git-flow → ## Commits`, append the SHA to `commits:`,
+    check the continuation's current permission, save the DM-21 intent and require
+    the armed `continue-red` gate to continue the same worker once.
+    A denial or ambiguous delivery preserves the test commit, worker identity and episode. Any violation → `outcome --worker reported`.
 11. **GREEN.** On a GREEN report: `check --stage green`; no violation → commit `stage_paths` (plus
     allowed bookkeeping) as
     `fix: <what was repaired>`, append the sha. `nothing-to-stage` as the only violation → no
     commit (a `coverage` repair whose new tests pass, or no change at all). Any other violation →
     `outcome --worker reported`. Blocker report → `outcome --worker blocked --blocker <code>`.
-    Harness reports the worker finished, failed or unknown without a final response →
-    `outcome --worker lost` (REQ-57 for provider limits).
+    Harness confirms the worker ended without a final response →
+    `outcome --worker lost` (REQ-57 for provider limits). Ambiguous worker state stops
+    `repair-worker-unknown`.
 12. **Recheck.** After a GREEN report whose `check` passed or reported only `nothing-to-stage`:
     an attempt with at least one commit → recheck; none → `outcome --worker reported` (outcome
     `no-change`). Also when `outcome` exits 1 `review-required` for the first time for the attempt;
     a second `review-required` for the same attempt → stop with `repair-state`. Steps that already
-    ran `outcome` (blocker, lost, violation) do not reach this step. Recheck: set the plan row to `done` if it is `blocked`, build the validator
-    packet (spec 014 REQ-41), spawn a fresh Validator exactly as 4.3 with step 1's addition (an ordinary spec 017 leaf review
-    whose prior is the record the attempt answered; REQ-47); then
-    `outcome --review <record>`.
-13. **Outcome.** Save `record`; append `line`, then `close_line` when present. `continue` → step
-    4.4. `classify` → step 3 with the new draft. `reserve-escalated` → step 5 (escalated).
+    ran `outcome` (blocker, lost, violation) do not reach this step. Before recheck set the plan row to `done` if it is `blocked`, then build the Validator
+    packet (spec 014 REQ-41). Use the default Validator role and independent inputs of
+    4.3 with step 1's addition, but the instruction runs only `/atomic-validation-check`
+    and returns. The only prior review is the one the attempt answered. Use the same
+    task, frozen tests and candidate diff with no Implementer transcript, report,
+    reasoning or model override. Require `prepare-check`, save the DM-20 `check`
+    intent and, for tracked state, apply the DM-23 `check-init` transition after
+    its guard. Require the armed `spawn-check` gate before calling the harness.
+    Record its dispatch. Reconcile that worker
+    via DM-19. Once it cannot write again, save its bound DM-20 result receipt.
+    Apply the exact leaf notes and verdict delta under DM-23 when tracked. Then
+    run `outcome --review <record>` if the canonical review published that record. A blocked check follows DM-10. A
+    confirmed-ended check with no published record or blocker input goes to
+    `outcome --recheck-unrecorded`. Recursively retrying a failed recheck is excluded.
+    The check alone cannot propose, close, integrate or update the plan to reviewed.
+13. **Outcome and finalization.** Save `record`, append `line`, then append
+    `close_line` when present. On `continue` re-verify the accepted candidate under DM-7,
+    including current branch, HEAD, worktree and the exact accepted record.
+    Use separate DM-20 `propose` and `close` stages. For each, require the exact
+    prepare gate, save the new phase intent and require its armed spawn gate.
+    Dispatch `/atomic-validation-propose --batch` in the default Validator role,
+    record its terminal result and apply its exact delta through the
+    `pav-propose done` marker. Only then prepare and dispatch
+    `/atomic-validation-close` on that verified checkpoint, using the same
+    independent inputs and the exact accepted proof. On resume, reuse the
+    persisted proposal result if already applied. A bare marker cannot prove
+    the preceding phase.
+    Preserve canonical atomic close, including its existing composite trigger. Use
+    DM-20 to apply its reviewed delta and consume its composite return once,
+    then save the applied receipt and append the line from `finalize`. Release
+    dependent work only when that line is durable and its release is `ready`.
+    A `composite-stop` follows existing composite stop rules. Step 4.4 uses the
+    reconciled return and does not rerun integration or reapply the result.
+    `classify` → step 3 with the new draft. `reserve-escalated` → step 5 (escalated).
     `stop` → stop (REQ-56).
 14. **Report.** One line per attempt: `repair <attempt_id> slot <slot> model <requested> resolved
     <resolved|none> actual unknown effort <key|none> outcome <outcome> progress <progress> review
@@ -1233,6 +1806,20 @@ repair Implementer edits no allowed path before its RED report (C-6 steps 2–3)
 running worker (spec 015 C-7 triggers apply). A git command never shares a Bash call with a write
 of another step.
 
+**Permission gate.** Invoke `next-action` with the current harness observation before
+any gated call or recovery. Treat refusal as a stop and apply only its allowed action.
+Use the live capability and session-permission observations for the
+exact harness action, requested model, effort and role, including the accepted proposal and close phase. The owner flag and policy file
+provide feature intent only. A missing tool, unknown support or denied permission stops
+with `repair-permission-unavailable` and the action and reason. Keep the existing
+authorization protocol if approval is required. Do not send the call while approval is
+pending or denied, switch harnesses, accounts or models to get around it, implement
+inline, or let a different worker satisfy the independent recheck. Preserve an already
+dispatched attempt and its evidence. A harness denial confirmed before any dispatch
+may be recorded using C-1 `cancel --reason permission-denied`. If approval status or a
+post-call response is ambiguous about whether work started, route to the uncertainty
+stop instead. Existing class-B, provider and git-rail stops take priority.
+
 **Resume table** (`status` next action → Orchestrator action):
 
 | Next action | Action |
@@ -1242,23 +1829,32 @@ of another step.
 | `classify` | Step 3 |
 | `reserve-local`, `reserve-escalated` | Step 4 when the classification has `missing-context` findings, else step 5 |
 | `cancel` | `cancel --reason owner-confirmed-undispatched`; append; continue with the new `status` |
-| `dispatched-pending` | In the session that spawned the worker: wait for a C-7 trigger of spec 015. In any later session (the worker is gone): `outcome --worker lost` |
-| `recheck` | Step 12 |
+| `dispatched-pending` | Confirmed live → wait for the spec 015 trigger; confirmed ended with no final report → `outcome --worker lost`; unknown → stop under DM-19 |
+| `red-checkpoint` | For a matching live worker positively attributable to this attempt and waiting at RED, verify the exact committed tests, keep the saved checkpoint, save a missing DM-21 intent and apply its delivery gate. A sent receipt only waits. If confirmed ended, use the existing ended-worker outcome path, including a fresh review of any qualifying commit. Unknown ownership stops; no recheck while a worker can still write. |
+| `recheck` | Step 12, after DM-19 and DM-20 reconciliation |
+| `finalize` | Step 13 finalization, after DM-19 and DM-20 reconciliation |
 | `outcome` | `outcome --review <newest record>` when the newer DM-8 entry names a record, else `outcome` without `--review` (a `none` entry); worker defaulted by C-1; step 13 |
-| `close` | `close --episode E`; append; `resolved-outside` → continue the ordinary flow, else stop (REQ-56) |
-| `stop` | Stop with the C-9 message for its detail |
+| `close` | `close --episode E`; append; `accepted` → `finalize` under DM-20; `resolved-outside` → continue only after its canonical outside close evidence; otherwise stop (REQ-56) |
+| `stop` | On `dispatch-unknown`, apply DM-19's positive launch reconciliation before giving the C-9 stop. Other reasons use C-9. |
 
-A lost worker's uncommitted changes to tracked files stop the resumed run at Step 0 item 1, whose
-git-flow preflight refuses any tracked change before the task is resolved
-(`rules/git-flow.md:16-22`); `status` cannot run there, and this spec does not change the
-preflight. The owner reconciles the tree; afterwards `status` decides: a commit absent from
-`commits:` → `foreign-change`; a clean tree without attempt commits → `dispatched-pending`, then
-`outcome --worker lost` (`worker-lost`, `unchanged-tree`); attempt commits and a clean tree →
-`recheck`. Untracked leftovers pass the preflight and reach `outcome --worker lost` as
-`worker-lost-dirty`. In a repository that tracks `.ai/`, ledger lines and notes written after the
-last repair commit are uncommitted tracked changes too; the same preflight stop applies, and the
-owner commits or reconciles them before resuming (the Orchestrator commits bookkeeping only with
-repair commits, REQ-40).
+Uncommitted tracked code or unexpected task changes still stop at the ordinary
+clean-tree preflight (`rules/contract-git-flow.md:17-30`, `workflows/spec-run.md:119-126`).
+The exception at step 0 is only for verified DM-23 bookkeeping. After the worker
+is confirmed ended, a commit absent from `commits:` is `foreign-change`. A clean
+unchanged candidate goes to `outcome --worker lost` with source `unchanged-tree`.
+Qualifying attempt commits go to independent recheck. Untracked leftovers outside
+task bookkeeping still give `worker-lost-dirty` and are preserved.
+
+**Slot selection.** Both `status` and `reserve` derive the same slot from the
+episode policy, classified review and ledger. Before a non-cancelled attempt it
+is the owner's `start`, defaulting to `local`; a confirmed cancel consumes no
+slot. After a non-cancelled local attempt only the permitted escalation of REQ-52
+remains. Confirm the episode and pending attempt first (`attempt-pending`), then
+refuse used slots (`slot-exhausted`), a local slot after a non-cancelled escalation
+(`slot-order`), and an explicit slot other than the sole next slot
+(`slot-order`). Apply declared escalation authorization and model/effort checks
+only after that order. Canceling twice for `spawn-refused` closes the episode
+and offers no next slot.
 
 **Reserve-refusal table** (`reserve` exit 1 reason → action):
 
@@ -1267,6 +1863,7 @@ repair commits, REQ-40).
 | `escalation-unauthorized`, `escalation-identical`, `model-unresolved`, `effort-not-applied` | `close --terminal escalation-unavailable --detail <reason>`; append; stop |
 | `tree-changed` | `close --terminal stopped --detail tree-changed`; append; stop |
 | `context-answer-missing` | Repeat step 4 once, replacing the context file; a second refusal → stop with the episode open (`repair-state`) |
+| `policy-changed` | Stop with the C-9 `repair-policy-changed` message; leave the episode open |
 | `policy-invalid` | Stop with the C-9 `repair-policy-invalid` message (the file changed after Step 0) |
 | `slot-exhausted`, `slot-order`, `attempt-pending`, `leaf-state`, `ledger-invalid`, `commits-invalid` | Stop with the episode open (`repair-state`); these mean the ledger, the state or `status` disagree |
 
@@ -1286,21 +1883,24 @@ Dry run: with --dry-run, report the repair policy as active, inactive with its c
 Unlisted: any other helper refusal or failure stops the run with repair-state and leaves the episode open.
 ```
 
-### C-6 `/pae-repair` (workflow contract)
+### C-6 `/atomic-execution-repair` (workflow contract)
 
 Front matter `description: Atomic Execution Step 4 (Repair) — apply one bounded repair attempt from
-a repair contract, test-first` (after spec 011: file `atomic-execution-repair.md` with `phase:
-atomic-execution` and `step: 4`, its DM-3 and DM-11); `Invocation: /pae-repair <path-to-atomic-description> --contract
+a repair contract, test-first` (file `atomic-execution-repair.md` with `phase:
+atomic-execution` and `step: 4`, archived spec 011 DM-3 and DM-11); `Invocation: /atomic-execution-repair <path-to-atomic-description> --contract
 <path>`.
 
-**Metadata for the generated reference docs (spec 021).** The new workflow also carries the three
-keys that spec 021 requires of every workflow (`.ai/specs/021-generated-reference-docs.md` REQ-05 and
+**Metadata for the generated reference docs (spec 021).** Where that front-matter extension
+is registered, the new workflow also carries the three keys that spec 021 specifies (`.ai/specs/021-generated-reference-docs.md` REQ-05 and
 Data Model → Workflow metadata; a missing key is `metadata-missing-field`, and spec 021 A-54 records
 that no other spec prescribes them for this file): `reads`, `writes` and `called_by`. `called_by` is
 `[spec-run]` (spec 021 REQ-23: each item names an existing workflow). The file has a `Called by:` line
 whose text begins with the backticked command, the form `Called by: ` followed by the backticked
 `/spec-run` and the words `(repair loop)`, so that its leading caller list is `spec-run` and agrees
-with `called_by` (spec 021 REQ-35, Data Model → Leading caller list). `reads` and `writes` use spec
+with `called_by` (spec 021 REQ-35, Data Model → Leading caller list). Before registration only the
+shipped `description`, `phase` and `step` keys are emitted
+(`scripts/lint-instructions.py:15-16`, `:730-735`); keep the `Called by:` line in both modes.
+`reads` and `writes` use spec
 021's Location grammar (REQ-46) and list only what steps 1–5 below already read and write; nothing is
 added for the generator's sake: `reads` holds the atomic description (`<subtask-dir>/description.md`),
 the repair contract (`<task-dir>/repairs/contracts/*.json`), the parent `state.md` sections the
@@ -1312,29 +1912,33 @@ constraints). Sections:
 
 1. **Guard** — REQ-37; a `tdd: repair green — <attempt_id>` entry already present → **stop**:
    "Repair attempt <attempt_id> already completed."
-2. **Reproduce** — working directory and bootstrap as `/pae-implement` (packet per spec 014 when
+2. **Reproduce** — working directory and bootstrap as `/atomic-execution-implement` (packet per spec 014 when
    supplied); read the contract, frozen tests, description and Solution Design. Per finding:
    `frozen-test` → run that test, it must fail; `failing-check` → run that check, it must exit
    non-zero (spec 016 kind `exit`); `new-test` → write tests in new files, run them, each must fail
-   for the expected reason (`rules/tdd.md:86-100`); `coverage` → write tests in new files and record
-   pass or fail; `inspection` → inspect and record. A reproduction that passes → blocker
-   `not-reproduced`; a new test that passes before the fix → `red-not-established`; DM-3 kinds
+   for the expected reason (`rules/contract-tdd.md:87-103`); `coverage` → write tests in new files and record
+   pass or fail; `inspection` → inspect and record. A `frozen-test` or `failing-check` reproduction that passes → blocker
+   `not-reproduced`; a `new-test` that passes before the fix → `red-not-established`.
+   An inspection must identify the listed defect. A `coverage` test may pass or fail
+   initially; if it passes and no implementation change is needed, commit the new
+   test and proceed to independent recheck after GREEN without a `fix:` commit.
+   DM-3 kinds
    other than `exit` → `infrastructure`; no known outcome → `evidence-gap`. Append DM-13
    `tdd: repair red` entries. With new test files: report the RED form (`Mode: ordinary`, `Test
    commit: pending — created by the orchestrator`) and wait.
 3. **Fix** — change only allowed paths, the minimal sufficient change for the listed findings; never
    create a file; a needed change elsewhere → `repair-scope`; a frozen test that would have to
-   change → `test-basis`; a class-A question → the Arbiter as `rules/orchestration.md:140-146`
+   change → `test-basis`; a class-A question → the Arbiter as `rules/contract-orchestration.md:140-148`
    states; missing intent → `contract-question`.
 4. **Verify** — run the whole frozen set, this attempt's new tests and every required check; each
    finding's reproduction must now show the expected behaviour; iterate within step 3 until all pass
    or a blocker applies. Write `last_action: repair <attempt_id> complete — <summary>`, the union in
-   `target_files:`, the DM-13 `tdd: repair green` entry; keep the status fields (REQ-46). Report the
-   GREEN form with `Frozen tests: intact`.
+   `target_files:`, the DM-13 `tdd: repair green` entry; keep the status fields (REQ-46).
+   Deliver these as a tracked-file delta when DM-23 applies. Report the GREEN form with `Frozen tests: intact`.
 5. **Blockers** — report the code in the form's `Blockers` field and stop; write no `blocker:` field
    and revert nothing.
 
-Verbatim lines of `/pae-repair` (each exactly once):
+Verbatim lines of `/atomic-execution-repair` (each exactly once):
 
 ```text
 RED wait: report RED and wait only when this attempt wrote new test files; otherwise continue to the fix without a RED report.
@@ -1347,19 +1951,22 @@ Order: observe every reproduction before editing any allowed path.
 
 | File | Edit |
 |---|---|
-| `workflows/spec-run.md` | Invocation gains `[--repair-policy bounded-local]` with one bullet; `## Guard` gains REQ-10; Step 0 gains "Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume run its `status` for each unreviewed leaf before item 3's clean-tree decision."; 4.3 keeps verbatim its NEEDS WORK stop paragraph (from "If the verdict is NEEDS WORK" to "failing base.", today `:297-299`) and gains, after it, "With an active repair policy, follow `contract-repair → ## Repair loop` first; the run stops here only when that loop ends without acceptance."; `## What this workflow never does` gains "Never starts a repair attempt without an active repair policy, or beyond the slots `contract-repair` permits."; a `loads:` entry for `contract-repair` (spec 013) |
-| `workflows/pav-check.md` | After the NEEDS WORK bullet of the verdict writes and before the paragraph beginning `**If NEEDS WORK**` (today the bullet is `:106` and the paragraph `:108`): "Under `/spec-run` with an active repair policy (the spawn instruction says so), after the NEEDS WORK writes and before stopping, write the repair classification draft per `contract-repair → ## Classification`." No other change |
-| `workflows/pae-repair.md` (new) | C-6 |
-| `rules/orchestration.md` | `### Conditions that always stop the run` gains "- A repair outcome classified stop by `contract-repair → ## Stop classes`."; `## Shared-file discipline` gains "Repair classification drafts are written by the Validator under `<task>/repairs/drafts/`; repair records and `## Repair Episodes` lines are written only by the Orchestrator."; `### Implementer` gains "A repair attempt is a fresh Implementer running `/pae-repair` under `contract-repair → ## Repair attempt`." |
-| `rules/tdd.md` | `## Interaction with existing mechanisms` gains "**Repair attempts.** A repair after NEEDS WORK keeps the frozen set and adds reproducing tests in new files before any fix; see `contract-repair → ## Repair attempt`." |
-| `rules/workflow-globals.md` | After the paragraph beginning "`/spec-run` additionally defers the `/pe-finalize` batched proposal decision" (today `:84-85`): "`/spec-run --repair-policy bounded-local` defers the step 4.3 NEEDS WORK stop for the bounded repair loop of `contract-repair`; the stop applies when the loop ends without acceptance." |
-| `rules/workflow-reference.md` | `## Protected Sections Contract` lists `## Repair Episodes`; `## Key State-File Markers` gains "`## Repair Episodes` — repair ledger lines, written only by `/spec-run`." |
-| `docs/USAGE.md`, `workflows/PIPELINE.md`, `docs/SPEC-RUN-QUICKSTART.md` | The flag, the switch, the policy file, `/pae-repair`, the ignore entry, REQ-74's statement |
+| `workflows/spec-run.md` | Invocation gains `[--repair-policy bounded-local]` with one bullet; `## Guard` gains REQ-10; Step 0 gains "Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume scan task-wide repair checkpoints before choosing any leaf, then reconcile the pending leaf under the recovery fence after existing preflight and owner gates."; 4.3 inserts before its verbatim NEEDS WORK stop paragraph (from "If the verdict is NEEDS WORK" to "failing base.", `workflows/spec-run.md:392-394`) the instruction "On NEEDS WORK with an active repair policy on this sequential path, follow `contract-repair → ## Repair loop` before the stop below. Only its accepted or owner-resolved continuation skips that stop."; `## What this workflow never does` gains "Never starts a repair attempt without an active repair policy, or beyond the slots `contract-repair` permits."; a `loads:` entry for `contract-repair` when spec 013's extension is registered |
+| `workflows/atomic-validation-check.md` | Under the active tracked repair handoff, verify that the Orchestrator persisted the spec 017 C-5 check initialization after the guard and before any checks. Publish the immutable record as usual and return the leaf's notes and verdict delta under DM-23 for the first NEEDS WORK and for an admitted recheck. An initial DONE still follows ordinary atomic validation without creating a repair episode. After the NEEDS WORK bullet of the verdict writes and before the paragraph beginning `**If NEEDS WORK**` (`workflows/atomic-validation-check.md:109-111`): "Under `/spec-run` with an active repair policy (the spawn instruction says so), after the NEEDS WORK writes and before stopping, write the repair classification draft per `contract-repair → ## Classification`." No standalone change |
+| `workflows/atomic-execution-repair.md` (new) | C-6 |
+| `rules/contract-orchestration.md` | `### Conditions that always stop the run` gains "- A repair outcome classified stop by `contract-repair → ## Stop classes`."; `## Shared-file discipline` gains "Repair classification drafts are written by the Validator under `<task>/repairs/drafts/`; repair records and `## Repair Episodes` lines are written only by the Orchestrator."; `### Implementer` gains "A repair attempt is a fresh Implementer running `/atomic-execution-repair` under `contract-repair → ## Repair attempt`." |
+| `rules/contract-tdd.md` | `## Interaction with existing mechanisms` gains "**Repair attempts.** A repair after NEEDS WORK keeps the frozen set and adds reproducing tests in new files before any fix; see `contract-repair → ## Repair attempt`." |
+| `rules/contract-phases.md` | After the paragraph beginning "`/spec-run` additionally defers the `/execution-finalize` batched proposal decision" (`rules/contract-phases.md:85-86`): "`/spec-run --repair-policy bounded-local` defers the step 4.3 NEEDS WORK stop for the bounded repair loop of `contract-repair`; the stop applies when the loop ends without acceptance." |
+| `rules/contract-state-files.md` | `## Protected Sections Contract` lists `## Repair Episodes`; `## Key State-File Markers` gains "`## Repair Episodes` — repair ledger lines, written only by `/spec-run`." |
+| `workflows/atomic-validation-propose.md`, `workflows/atomic-validation-close.md`, `workflows/composite-validation.md` | When invoked through the active repair finalization handoff, return the existing canonical state, plan and composite effects to the Orchestrator as DM-23 deltas, using the existing result fields first. Keep standalone semantics. |
+| `docs/USAGE.md`, `docs/PIPELINE.md`, `docs/SPEC-RUN-QUICKSTART.md` | The flag, the switch, the policy file, `/atomic-execution-repair`, the ignore entry, REQ-74's statement |
 
-Constraints from frozen checks: keep every phrase quoted in Context fact 9 and those of
-`scripts/validate-contracts.sh:900-912`, `:1047`, `:1261-1262`, `:1506-1517`; add no line matching
-`call ./phase-composite-validation`; in `/pav-check` and `/pae-repair` add no line in which a write
-verb precedes `plan.md`, `architecture.md`, `.ai/memory/state.md` or `.ai/project_state.md`.
+Constraints from the frozen and standalone checks: keep existing protected branch, stop,
+and TDD marker text intact. Keep the existing no-write/shared-delta boundary
+(`scripts/validate-contracts.sh:1691-1702`). Document the new workflow in
+`docs/USAGE.md` (`scripts/validate-contracts.sh:1506-1517`). Add feature acceptance
+to C-11 and run the existing instruction-lint and deploy suites. Keep implementation-specific
+tests and goldens under their existing owners.
 
 ### C-8 Escalation resolution
 
@@ -1370,12 +1977,15 @@ verb precedes `plan.md`, `architecture.md`, `.ai/memory/state.md` or `.ai/projec
    the separator `|---|---|---|` and one row `| <leaf_id> | done | <id> |`; run `model-catalog.py --catalog <catalog> --today
    <date> --resolve-plan <temp> --provider <provider> --row <leaf_id> --resolution <input>` with the
    same `selection` the leaf's step 2 resolution uses, `fallback: {"authorized": false, "model":
-   null}` and `execution: null` (`rules/workflow-reference.md:166-176`). Status `resolved` → use it;
-   any other status → `model-unresolved`. When `model` is null, the leaf's ordinary resolution is
+   null}` and `execution: null` (`rules/contract-state-files.md:163-193`). Use the report only if status is `resolved` and both its requested and resolved
+   provider/ID equal the exact authorized policy model. Any other status or identity,
+   including a fallback, gives `model-unresolved`. When `model` is null, the leaf's ordinary resolution is
    used.
 3. **Effort.** When `effort` is non-null: spec 018 C-4 with `escalation: {"value": <effort>,
    "reference": <next_attempt_id>}`. The component *resolves* iff the decision's `outcome` is
-   `requested` and its `reasons` lack `escalation-unverifiable`; it is *effective* iff it resolves
+   `requested`, its `reasons` lack `escalation-unverifiable`, and both spec 018 DM-7
+   `escalation_check.declared_supported` and `escalation_check.resolved_at_least_declared`
+   are true. It is *effective* iff it resolves
    and the decision's `source` is `escalation` (spec 018 raised the effort to the declared value).
    `not-requested`, or `escalation-unverifiable` (which every harness yields while its
    `## sub-agent-effort` capability is `unknown`) → `effort-not-applied`; resolver unusable (spec 018
@@ -1402,6 +2012,12 @@ No partial escalation: a declared component that is not applied ends the episode
 | `repair-save-failed` | REQ-31 | "Repair record <path> could not be saved (<result>). Inspect <task>/repairs/ and resume." |
 | `repair-ledger-invalid` | REQ-61 | "Repair ledger of <leaf> is invalid: <reasons>. Restore the section or records and resume." |
 | `repair-dispatch-unknown` | REQ-34 | "Repair attempt <attempt_id> may have been dispatched. Confirm with a repair-cancel line if it was not, and resume." |
+| `repair-permission-unavailable` | REQ-76 | "Repair action <action> is unavailable for <leaf> (<reason>). Preserve the checkpoint and resume when the action is authorized and supported." |
+| `repair-worker-unknown` | REQ-77 | "Worker for <attempt_id> may still write to <leaf>. Reconcile positive lifecycle evidence before resuming." |
+| `repair-policy-changed` | REQ-78 | "Policy identity differs from the open episode <episode_id>. Restore the recorded policy or its recorded absence to continue." |
+| `repair-recovery-required` | REQ-83 | "Leaf <leaf> has an unfinished repair checkpoint. Re-enable repair to reconcile it or use existing owner recovery." |
+| `repair-continuation-unknown` | REQ-84 | "Delivery of the RED continuation for <attempt_id> is uncertain. Reconcile that delivery before proceeding." |
+| `repair-close-recovery-required` | REQ-82 | "Canonical close effects for <attempt_id> cannot be established. Recover the bound original worker response to resume this repair route." |
 | `repair-reopen-required` | REQ-19 | "Leaf <leaf> already used episode <episode_id>. Record a repair-reopen decision to allow a new episode." |
 | `repair-state` | C-5 general rule (REQ-75) | "Repair helper <subcommand> refused for <leaf>: <exit code> <reasons>. The episode stays open; correct the cause named and resume." |
 | NEEDS WORK with repair | REQ-17, REQ-26, REQ-56 | Today's 4.3 stop, followed by the C-5 report lines and the terminal |
@@ -1412,15 +2028,16 @@ No partial escalation: a declared component that is not applied ends the episode
 |---|---|
 | 005 (completed) | Consumed: `--resolve-plan` with its resolution input and statuses (C-8 step 2); no change |
 | 006 (completed) | Exposed: `episode_id`, `attempt_id`, slot, terminal and the ledger as plain identifiers; a 006 producer maps them to its `attempt` dimension with its keyed mapping (`scripts/usage_telemetry_adapter.py:20-24`, `scripts/usage_telemetry_contract.py:2911`). No 006 record is written; unknown counts stay unknown |
-| 012 | Exposed: ledger and records inside captured task directories; the flag's absence or the switch gives the no-repair arm (variant strategy details `repair_policy`, `escalation_limits`, `.ai/specs/012-golden-run-tests.md` DM-6). The two switches are expressible as spec 012 REQ-52 `switches` (its `Variant switches`): the candidate variant declares `prompt_args: ["--repair-policy", "bounded-local"]`, and a control that must disable repair even where the flag could be inherited declares `env: {"ORCHESTRAIL_REPAIR_POLICY": "off"}` (`ORCHESTRAIL_REPAIR_POLICY` matches spec 012's `ORCHESTRAIL_*` rule and is neither `ORCHESTRAIL_HOME` nor `ORCHESTRAIL_LOG_ROOT`); the control normally omits both. No overlay is needed, but the owner policy file (DM-5) is read from the runner's `HOME` or `XDG_CONFIG_HOME`, which spec 012 passes through to the executor: a comparison run must have no policy file there (then it starts `local` with no escalation, REQ-05), or its candidate arm may escalate; `ORCHESTRAIL_REPAIR_POLICY=off` disables the policy, and so escalation, only in an arm that sets it. Consumed: offline suite (REQ-69). Every quality and cost claim, and the chain arithmetic, belong to 012's calculator (spec 012 REQ-11 and DM-13) |
-| 23 | Wired by spec 024 REQ-54 and spec 23 REQ-63 (with 024 DM-3 `repair_episode`, 23 DM-6 stage `repair` and C-6 row 7 of spec 23), which runs C-5 for a failed child while the policy is active, instead of its REQ-24 or REQ-51 stop. What this spec guarantees to it: spec 23's episode key is the `episode_id` (DM-2); an episode is keyed by leaf and, in its `opened` line, the contract digest, and survives serialization, worktree change and new workers, so when spec 23 REQ-14 supersedes an attempt with an open episode, copying that key into the next attempt's `repair_episode` is enough: `status` continues the same episode with its recorded slots, and every limit comes from the ledger alone, never from a spec 23 attempt count. The child keeps spec 23's own concurrency slot, its reservation and its claim on its files while the episode is open; spec 23's slot is unrelated to this spec's `local` and `escalated` slots (DM-8 `slots`). A repair runs only on the leaf's own unmerged branch in its recorded location; a child whose attempt is `merged`, `accepted` or `cleaned` is never repaired here (integration failures use spec 024's REQ-35 and REQ-45 and the D8 fix siblings); a partially merged composite keeps its merged siblings untouched; an accepted repair (`accepted` outcome, `continue`) leaves spec 23 to set the attempt `validated` and to apply its merge rules, check-merge, abort and serialization unchanged. A spec 23 REQ-04 broad stop is stated by spec 23 itself (23 REQ-04, REQ-54 and C-6 row 8): a repair worker already dispatched is not interrupted and finishes, no further attempt, repair attempt or recheck starts, its result is recorded through this spec's `outcome` step as usual, and the open episode stays open; this spec reserves no new attempt after such a stop and adds nothing to it. At most one attempt per leaf is reserved at any moment. With N > 1 one `/pae-repair` invocation is one workflow invocation performed by one fresh agent that spec 23's root spawns; the agent returns its leaf-block writes as deltas, the root commits the repair checkpoints (REQ-40) and builds a spec 23 DM-6 handoff with stage `repair`, and the repair Validator recheck is a fresh validation phase (this spec's REQ-47; requested under spec 23 C-6 row 6); ledger lines and records are still written only by the Orchestrator, which is spec 23's root in that mode (A-34). A loop that ends without acceptance (REQ-56) returns to spec 23's REQ-24 or REQ-51 stop; without the active policy those stops apply as written (REQ-01) |
+| 012 | Exposed: ledger and records inside captured task directories; the flag's absence or the switch gives the no-repair arm (variant strategy details `repair_policy`, `escalation_limits`, `.ai/specs/completed/012-golden-run-tests.md` DM-6). The two switches are expressible as spec 012 REQ-52 `switches` (its `Variant switches`): the candidate variant declares `prompt_args: ["--repair-policy", "bounded-local"]`, and a control that must disable repair even where the flag could be inherited declares `env: {"ORCHESTRAIL_REPAIR_POLICY": "off"}` (`ORCHESTRAIL_REPAIR_POLICY` matches spec 012's `ORCHESTRAIL_*` rule and is neither `ORCHESTRAIL_HOME` nor `ORCHESTRAIL_LOG_ROOT`); the control normally omits both. No overlay is needed, but the owner policy file (DM-5) is read from the runner's `HOME` or `XDG_CONFIG_HOME`, which spec 012 passes through to the executor: a comparison run must have no policy file there (then it starts `local` with no escalation, REQ-05), or its candidate arm may escalate; `ORCHESTRAIL_REPAIR_POLICY=off` disables the policy, and so escalation, only in an arm that sets it. Consumed: offline suite (REQ-69). Every quality and cost claim, and the chain arithmetic, belong to 012's calculator (spec 012 REQ-11 and DM-13) |
+| 024 | The sequential composite caller owns its journal (024 DM-3), child eligibility and integration. Its REQ-54 may call C-5 only with the active policy for an unmerged failed leaf, on its existing branch and before integration. It keeps the `episode_id` in its own journal and consumes `continue` only after this spec's accepted, independently rechecked result or an owner-resolved leaf. An unaccepted result applies its existing stop. A merged, accepted or cleaned child goes through its composite integration and D8 rules. |
+| 027 | Parallel ownership boundary and future caller interface. Spec 027 owns admission, capacity and reservations, enforced workspace isolation, affected or broad stops, reconciliation of workers and workspaces, and integration (027 REQ-06–REQ-09 and REQ-11–REQ-17). This delivery never invokes repair from concurrent scheduling. Spec 027 REQ-16 retains its existing NEEDS WORK stop pending its explicit replacement contract for both entry points. A later authorized adapter can use C-5 with one Orchestrator as sole ledger writer, the stable `episode_id`, the exact unintegrated leaf candidate, and the `continue` or stop result. Its candidate identities, workspace, claims, stops and integration stay with 027. A scheduler change cannot reset this spec's slots or change the reviewed tree, authorize a dispatch or adopt an earlier candidate's review. No historical spec 23 field, stage, stop or handoff is required by this delivery. |
 | 014 | Consumed: role packets; the repair Implementer gets a fresh `implementer` packet with `--predecessor` (`.ai/specs/014-task-context-and-reuse.md` C-8 row 019 and C-1 `--predecessor`); digests recorded in the contract |
 | 015 | Consumed: `checkpoint_save` (C-5), canonical JSON, note-entry parsing, `attempt` lineage through `supersedes`; the spawn of a repair Implementer is a spec 015 attempt (REQ-35, C-5 step 8: role `implementer`, `supersedes` lineage through `attempt`), while this spec's `attempt_id` is not a spec 015 `attempt_id`; repair resume is governed by this spec's `status` alone, repair boundaries are not spec 015 checkpoint kinds, and `compose`, `render` and `receipt` are not used for repair; 015's `reconcile` classifies a repair Implementer's due `green` event as complete (`manual-route`, `none`) from the leaf's original `test:`/`feat:` commits and the `done` plan row even before the repair runs (`.ai/specs/015-orchestrator-overhead.md` DM-9, canonical completion predicates and row `manual-route`); therefore `reconcile`'s entries for repair attempts are ignored. The `blocked` to `done` plan-row rewrite (REQ-35, C-5 steps 8 and 12; A-18) is a manual write that spec 015's helper neither performs nor verifies (015 DM-5 has no such transition; 015 C-10 row 019). No new attempt-record field, so no amendment of 13 |
-| 017 | Consumed, under the names of spec 017 C-6 row 019 (the subset read here): the leaf record `reviews/<leaf>/<seq>.json` with `schema_version`, `kind`, `level`, `step`, `scope_key`, `seq`, `record_digest`, `verdict`, `contract.contract_digest`, `subject.head`, `scope`, `minimum_scope`, `findings[]` (`id`, `severity`, `title`, `evidence`, `status`, `obligations`, `locations`, `check`, `same_as`), `obligations[]` (`id`, `kind`, `state`, `risks`), `outcomes[]` (`finding`, `outcome`) and `checks[]` (`check`, `receipt_id`); in the referenced DM-4 receipt the `output` object by mode (DM-8 `evidence_refs`); the DM-8 notes entries including `none — blocked`; the spec 017 REQ-56 `verification check ` blocker prefix; the DM-7a decision sections; the C-3 parsing rules. Spec 017's own `subject.clean` is not read (A-29). The recheck is an ordinary spec 017 leaf review by a fresh Validator whose prior is the record the attempt answered (REQ-47); spec 017 neither ends nor removes the NEEDS WORK stop that this loop defers. 017's decision sections keep `owner-accepted` decisions; this spec never gives outcomes |
-| 016 | Consumed, as spec 016 C-7 row 019 states: DM-9 `tdd: red output` and `tdd: green output` lines copied verbatim as `Evidence` items (DM-8 `evidence_refs`; not spec 013 DM-7 evidence references, 013 Q-06); DM-3 kinds `launch-error`, `timeout`, `interrupted` and `signal` separate infrastructure blockers from failing tests (kind `exit`, REQ-45, C-6 step 2); an unknown outcome is an evidence gap; DM-5 records for locating a failure (hint); a command is never re-run by the helper. A spec 017 capture-mode receipt carries no stream digests, only its OUTPUT reference, `artifact_id` and `manifest_sha256` (DM-8) |
-| 018 | Consumed: DM-6 `escalation`, C-3 steps 5–7 and their codes (`escalation-raised`, `escalation-unverifiable`), DM-5 keys; C-8 step 3 defines the handling of `escalation-unverifiable` and `not-requested` (`effort-not-applied`, no substitution) and leaves a spec 018 `stop` as spec 018's own stop. While every harness declares the sub-agent effort capability `unknown`, an effort escalation ends `escalation-unavailable` / `effort-not-applied` (A-27) |
+| 017 | Consumed, under the names of spec 017 C-6 row 019 (the subset read here): the leaf record `reviews/<leaf>/<seq>.json` with `schema_version`, `kind`, `level`, `step`, `scope_key`, `seq`, `record_digest`, `verdict`, `contract.contract_digest`, `subject.head`, `recheck.prior.seq`, `recheck.prior.record_digest`, `scope`, `minimum_scope`, `findings[]` (`id`, `severity`, `title`, `evidence`, `status`, `obligations`, `locations`, `check`, `same_as`), `obligations[]` (`id`, `kind`, `state`, `risks`), `outcomes[]` (`finding`, `outcome`) and `checks[]` (`check`, `receipt_id`); in the referenced DM-4 receipt the `output` object by mode (DM-8 `evidence_refs`); the DM-8 notes entries including `none — blocked`; the spec 017 REQ-56 `verification check ` blocker prefix; the DM-7a decision sections; the C-3 parsing rules. Spec 017's own `subject.clean` is not read (A-29). The recheck is an ordinary spec 017 leaf review by a fresh Validator whose prior is the record the attempt answered (REQ-47); spec 017 neither ends nor removes the NEEDS WORK stop that this loop defers. 017's decision sections keep `owner-accepted` decisions; this spec never gives outcomes |
+| 016 | Consumed, as spec 016 C-7 row 019 states: DM-9 `tdd: red output` and `tdd: green output` lines copied verbatim as `Evidence` items (DM-8 `evidence_refs`; not spec 013 DM-7 evidence references, 013 Q-06); DM-3 kinds `launch-error`, `timeout`, `interrupted` and `signal` separate infrastructure blockers from failing tests (kind `exit`, REQ-45, C-6 step 2); an unknown outcome is an evidence gap; DM-5 records for locating a failure (hint); a command is never re-run by the helper. The Validator verifies captured artifacts through spec 016 `verify` as delegated by spec 017 DM-4a; missing or damaged evidence never becomes proof of a failing test. A spec 017 capture-mode receipt carries no stream digests, only its OUTPUT reference, `artifact_id` and `manifest_sha256` (DM-8) |
+| 018 | Consumed: DM-6 `escalation`, DM-7 `escalation_check`, C-3 steps 5–7 and their codes (`escalation-raised`, `escalation-unverifiable`), DM-5 keys; C-8 step 3 defines the handling of `escalation-unverifiable` and `not-requested` (`effort-not-applied`, no substitution) and leaves a spec 018 `stop` as spec 018's own stop. While every harness declares the sub-agent effort capability `unknown`, an effort escalation ends `escalation-unavailable` / `effort-not-applied` (A-27) |
 | 020 | Exposed: per-leaf `## Repair Episodes` ledger lines (DM-3: `opened`, `reserved` with `slot (local\|escalated)`, `outcome`, `closed`; the section is created on the first line, DM-1, so its absence cannot tell an inactive policy from no repair) as read-only rework evidence for spec 020's per-leaf `repairs` counts (episodes, attempts per slot, closed). Read-only contract: spec 020 may read the section and the records, and never writes, reorders, validates (ledger validity stays `ledger-invalid`, REQ-61) or reinterprets a line, and never changes a slot or a limit |
-| 011, 013 | Consumed: rename maps and kind prefixes; `loads:` and rule size |
+| 011, 013 | Consumed: the canonical names from archived 011 and the active deployment and lint contracts. Apply spec 013's registered `loads:` and sizing on delivery, as specified in C-4 and C-7. |
 | 009 | None |
 
 ### C-11 Acceptance suite
@@ -1429,7 +2046,20 @@ No partial escalation: a declared component that is not applied ends the episode
 It builds fixtures under a temporary directory with isolated `HOME`, `XDG_CONFIG_HOME` and
 `GIT_CONFIG_NOSYSTEM=1`, runs the helper as a subprocess, reads this repository's rules, workflows
 and docs read-only for text cases, never touches the real home or this repository's `.git`, starts
-no model and exits 0 only when every case passes.
+no model and exits 0 only when every case passes. For behavioral cases use a fake
+harness driver that calls the same `next-action`, `status`, reservation and outcome
+commands used by C-5 on disposable R1 variants. The driver supplies closed
+permission, lifecycle and delivery observations, records each allowed attempted
+tool action, applies only the checkpoint or intent writes prescribed for that action,
+and can stop execution before and after each journal write or simulated external call.
+Restart it with the same fixture and a new session token. Compare the tool-action trace,
+exact ledger and file bytes, current candidate and next action. A denied, stale or
+uncertain decision causes zero fake spawns, messages or Git writes. The fixture
+tests deterministic gates; workflow text tests pin the calls and their order.
+Instrumentation with a Python audit hook observes every helper-side process launch:
+a launch is allowed only for a listed read-only Git command from C-1. Run the hook for
+all helper subcommands against R1 and fail on an unrecognized process event.
+
 
 **Fixture R1.** `git init R`; commit C0 holds `src/a.py` (`def f():\n    return 1\n`), `src/b.py`,
 `.gitignore` with `/.ai/tasks/*/*/repairs/` and `/.ai/tasks/*/*/verification/`,
@@ -1468,18 +2098,36 @@ synthetic spec 018 decisions.
 ### C-12 Files created or changed
 
 New: `scripts/repair-episode.py`, `scripts/check-repair-episode.py`, `rules/contract-repair.md`,
-`workflows/pae-repair.md`, `.ai/adr/<NNNN>-*.md`. Changed: the files of C-7, `.gitignore`,
-`scripts/setup-new-project.sh` (rule list, `GITIGNORE_ENTRIES`), `scripts/sync.sh` (rule list) or
-011's replacement, `scripts/README.md`, `.ai/principles/domain.md` (REQ-73),
+`workflows/atomic-execution-repair.md`, `.ai/adr/<NNNN>-*.md`. Changed: the files of C-7, `.gitignore`,
+`scripts/setup-new-project.sh` (`GITIGNORE_ENTRIES` only),
+`scripts/check-lint-instructions.py` (the additive existing suite below), `scripts/README.md`, `.ai/principles/domain.md` (REQ-73),
 `.ai/memory/architecture.md` (scripts table, inventory counts, workflow list),
 `.ai/context/runbook.md` (suite command, switch), `.ai/adr/index.md`.
+
+Update the existing standalone instruction suite in the bounded assertions at
+`scripts/check-lint-instructions.py:1004-1040`, `:1398-1422`, `:1500-1521` and
+`:1751-1784`. Preserve the historical name map, audit baseline, and every prior
+normalized protected line. Add the exact new on-demand rule inventory entry
+and its C-4 siblings if split to the source metadata assertions. Add the exact
+workflow to the source metadata inventory with phase `atomic-execution` and
+step `4`. Compare the rule inventory with the mapped rule set plus exactly
+the added repair rule and named C-4 sibling rules, if split. Assert that each added
+repair rule is on-demand. Compare the Protected Sections body with the old normalized
+body plus the exact REQ-66 ledger line at its named task-level location. Preserve the
+existing protected-line multiset and require exactly the path-qualified protected
+markers added by C-4, C-6 and C-7 in an explicit expected-additions table. Add the
+one exact `atomic-execution-repair` entry to the installed workflow set and compare
+its bytes as for existing workflows. Removing or changing an old protected line,
+adding an undeclared skill, or adding any unlisted protected marker still fails.
+Keep `scripts/validate-contracts.sh`, all `tests/` files, the migration audit and
+the migration baseline fixture byte-identical.
 
 ## Non-Functional Requirements
 
 | Id | Attribute | Target or standard | Verification |
 |---|---|---|---|
 | NFR-01 | Determinism | Byte-identical stdout for identical files, repository state and arguments (C-1 inputs only) | AC-24 |
-| NFR-02 | Read-only, no model, no network | The helper writes no file, imports no network module, starts no process other than `git` | AC-24 (fixture tree identity; static import scan) |
+| NFR-02 | Read-only, no model, no network | The helper writes no file, imports no network module, starts no process other than allowed read-only `git` | AC-24 and AC-56 (tree identity, static import scan and audited subprocess calls) |
 | NFR-03 | Portability | Python 3.11+ standard library; `git`, `bash`, `ln`, `cmp` and `sha256sum` or `shasum` for the save procedure | AC-25 |
 | NFR-04 | Bounded input | 1,048,576 bytes per file read (matching spec 015 REQ-43); larger → exit 2 `input-too-large` | AC-25 |
 | NFR-05 | Privacy | stderr and ledger lines carry no finding text or file contents; records stay in the ignored task directory | AC-24, AC-30 |
@@ -1490,6 +2138,13 @@ New: `scripts/repair-episode.py`, `scripts/check-repair-episode.py`, `rules/cont
 
 | Case | Expected behaviour | Requirement |
 |---|---|---|
+| Repair spawn or recheck is unsupported, permission denied or unknown | Stop with `repair-permission-unavailable`; no substitute worker or model | REQ-76 |
+| Resumed worker cannot be accounted for | Stop with `repair-worker-unknown`; retain the reservation and tree | REQ-77 |
+| Policy bytes or file presence changed | Stop with `repair-policy-changed`; same episode and slots remain | REQ-78 |
+| Recheck has stale head, sequence or prior | `review-invalid`; never accept | REQ-79 |
+| Concurrent scheduler returns NEEDS WORK | Scheduler stop under spec 027; no repair episode | REQ-80 |
+| Crash after check intent, before worker acknowledgement | Treat dispatch as unknown until positive reconcile evidence | REQ-81 |
+| Check publishes DONE but closure is interrupted | Persist the accepted outcome and episode close; resume canonical proposal and close on that candidate via `finalize` | REQ-82 |
 | Flag absent, switch `off`, or helper missing | Today's stop; no ledger, no classification instruction | REQ-01, REQ-11, REQ-12 |
 | Unknown flag value | Guard stop before writes | REQ-10 |
 | Invalid policy file | Stop before writes | REQ-13 |
@@ -1529,15 +2184,15 @@ New: `scripts/repair-episode.py`, `scripts/check-repair-episode.py`, `rules/cont
 | Escalation effort with capability `unknown` | `effort-not-applied`; `escalation-unavailable`; stop | C-8 |
 | Escalation model not eligible | `model-unresolved`; stop | C-8 |
 | Escalation identical to local | `escalation-identical`; stop | C-8 |
-| Policy disabled mid-episode, then re-enabled | Episode untouched while off; continues with its slots | REQ-60 |
-| Owner fixes the leaf and the review passes | `resolved-outside` | REQ-59 |
+| Policy disabled, flag omitted or helper unavailable mid-episode | Read-only recovery fence preserves the writer and slot; no ordinary dispatch until the checkpoint is reconciled | REQ-60, REQ-83 |
+| Owner resolves the leaf outside the loop | `resolved-outside` only with DM-4's exact reviewed candidate and no outstanding writer | REQ-59 |
 | Closed failed episode, new NEEDS WORK, same contract | `reopen-required` unless a reopen line exists | REQ-19 |
 | Contract amended, new NEEDS WORK | New episode allowed; `prior` lists earlier episodes | REQ-19, DM-3 |
 | Deleted `repairs/` with an open episode | `ledger-invalid`; stop | REQ-61 |
 | Malformed or hand-edited ledger line | `ledger-invalid`; stop | REQ-61 |
 | `reserve` refused with an escalation reason | `escalation-unavailable`; stop | C-5 reserve-refusal table |
 | `coverage` repair whose new tests pass | `test:` commit, `nothing-to-stage` at GREEN, recheck | C-5 step 11 |
-| Interruption after the recheck closed the leaf, before `outcome` | `status` reports `outcome`, not `resolved-outside` | REQ-59 |
+| Interruption after recheck publication or before accepted close | Recover the exact worker result and finish the accepted ledger and canonical close in order | REQ-59, REQ-81, REQ-82, REQ-85 |
 | Stub file committed with the tests and implemented later | Frozen; a finding located only there is ineligible (`frozen-location`) | DM-14, DM-7 |
 | RED test file also touched by the implementation commit | Stays frozen | DM-14 |
 | Commit summary containing commas | Parsed by DM-18 | DM-18 |
@@ -1552,11 +2207,13 @@ New: `scripts/repair-episode.py`, `scripts/check-repair-episode.py`, `rules/cont
 Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 
 - **AC-01** (REQ-01, REQ-02, REQ-11, REQ-12) — Given `workflows/spec-run.md`, then 4.3 still contains
-  `:297-299` verbatim, its added sentence conditions the repair loop on an active policy, and C-5
+  the current stop paragraph verbatim (`workflows/spec-run.md:392-394`), its added sentence conditions the repair loop on an active policy, and C-5
   step 1's Validator instruction is given only with an active policy; given R1 and
-  `ORCHESTRAIL_REPAIR_POLICY=off` (and separately `=yes`), every subcommand except `version` and
-  `check-policy` exits 4 `disabled` and writes nothing; with it empty or `on`, `status` does not
-  exit 4.
+  `ORCHESTRAIL_REPAIR_POLICY=off` (and separately `=yes`), every subcommand except `version`,
+  `check-policy` and the two read-only recovery routes exits 4 `disabled` and writes
+  nothing. With the switch empty or `on`, `status` does not exit 4. Given an absent
+  helper or nonzero `version` and no pending repair work, the ordinary stop occurs
+  with no classification request or ledger write.
 - **AC-02** (REQ-03, REQ-07, REQ-40, REQ-41) — Given R1 after `open`, a valid draft, `classify`
   (which reports `eligible: true` although one location is the frozen `tests/test_a.py`) and
   `reserve --slot local`, then the contract has every DM-8 field, `allowed_paths` is `["src/a.py"]`,
@@ -1579,7 +2236,8 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   `repair-policy-invalid` and holds the C-5 `Dry run:` verbatim line; given a policy file with
   an unknown key, `check-policy` exits 1.
 - **AC-07** (REQ-15) — Given the rule, then it holds the C-5 `Scope:` verbatim line exactly once,
-  and `workflows/phase-composite-validation.md` is byte-identical to its parent revision.
+  and the composite workflow adds only its C-7 repair-handoff delta route while all existing
+  invocation paths retain the current D8 behavior.
 - **AC-08** (REQ-16, REQ-17) — Given R1, `open` exits 0 with an `OPENED` line naming `#1` and the
   record digest; given the DM-8 entry replaced by `verification: review T-01 check none —
   unavailable`, `open` exits 1 `review-unavailable`; given one byte of the record changed, exit 1
@@ -1606,15 +2264,15 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 - **AC-14** (REQ-27) — Given a `missing-context` finding, `reserve` without `--context-answers`
   exits 1 `context-answer-missing`; with an answer whose `source` is empty, the same; with a cited
   answer, the contract's `context_answer` equals it.
-- **AC-15** (REQ-07, REQ-29, REQ-30, REQ-35, REQ-36) — Given the rule's repair loop, then the
-  numbered steps titled Resolve, Packet, Reserve, Plan row and spec 015 record, Spawn, RED and GREEN
-  appear in that order; Packet names `--predecessor`; Spawn names `description path`, `WORK_DIR`,
+- **AC-15** (REQ-04, REQ-07, REQ-29, REQ-30, REQ-35, REQ-36) — Given the rule's repair loop, then the
+  numbered steps titled Resolve, Pre-dispatch and packet, Reserve, Plan row and spec 015 record,
+  Spawn, RED and GREEN appear in that order; the packet step names `--predecessor`; Spawn names `description path`, `WORK_DIR`,
   `branch`, `contract path` and `packet path`; the reserve-refusal table names
   `escalation-unauthorized`, `escalation-identical`, `model-unresolved`, `effort-not-applied`,
   `tree-changed`, `context-answer-missing`, `policy-invalid`, `slot-exhausted`, `slot-order`,
   `attempt-pending`, `leaf-state`, `ledger-invalid` and `commits-invalid`; the resume table names
   `none`, `open`, `classify`, `reserve-local`, `reserve-escalated`, `cancel`,
-  `dispatched-pending`, `recheck`, `outcome`, `close` and `stop`; given R1 with a dirty `src/a.py`, `reserve` exits 1 `tree-changed`; given a second `reserve`
+  `dispatched-pending`, `red-checkpoint`, `recheck`, `finalize`, `outcome`, `close` and `stop`; given R1 with a dirty `src/a.py`, `reserve` exits 1 `tree-changed`; given a second `reserve`
   after a `RESERVED` line without follow-up, exit 1 `attempt-pending`.
 - **AC-16** (REQ-31) — Given the save function of spec 015 run on a contract whose final file exists
   with other bytes, the result is `conflict`; and the rule holds the C-5 `Saving:` verbatim line.
@@ -1624,9 +2282,9 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   exits 0 with a `CANCELLED` line; without that line the same `cancel` exits 1 `cancel-unauthorized`;
   given two `spawn-refused` cancellations in the local slot, `status` reports `close` and `close`
   prints `- T-01.E1 | closed | stopped | dispatch-refused`; and the rule's step 9 appends the
-  `dispatched` line immediately after a spawn that was not refused and, for an effort refusal,
+  `dispatched` line immediately after an affirmative worker-start acknowledgement and, for an effort refusal,
   states the DM-5 rejection line and `session.parameter: "absent"`.
-- **AC-18** (REQ-07, REQ-37, REQ-38, REQ-39, REQ-44, REQ-45) — Given `workflows/pae-repair.md`, then
+- **AC-18** (REQ-07, REQ-37, REQ-38, REQ-39, REQ-44, REQ-45) — Given `workflows/atomic-execution-repair.md`, then
   its Guard names `contract-mismatch` and the three REQ-37 conditions, its `Reproduce` heading
   precedes its `Fix` heading, it holds the four C-6 verbatim lines, and every code of the
   `Repair blockers:` line appears in it.
@@ -1637,7 +2295,7 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 - **AC-20** (REQ-43) — Given an edited description after reservation, `check` reports
   `contract-changed`; given a recheck record with another `contract_digest`, `outcome` reports
   outcome `contract-changed`.
-- **AC-21** (REQ-46) — Given `workflows/pae-repair.md`, then it contains the literal prefixes
+- **AC-21** (REQ-46) — Given `workflows/atomic-execution-repair.md`, then it contains the literal prefixes
   `tdd: repair red — ` and `tdd: repair green — ` and the C-6 `Status fields:` verbatim line.
 - **AC-22** (REQ-47, REQ-48, REQ-50) — Given a dispatched attempt with a `fix:` commit and no newer
   record, `outcome` exits 1 `review-required`; given no commit, a clean tree and `--worker lost`,
@@ -1663,16 +2321,17 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   `recheck-blocked`; given a `none — helper-error` entry instead, `recheck-unrecorded`; given a
   `provider-limit` cancellation, `close` prints `- T-01.E1 | closed | stopped | provider-stopped`;
   and the rule holds the C-5 `Provider:` verbatim line.
-- **AC-27** (REQ-55) — Given a recheck record with verdict `DONE`, `outcome` reports `accepted`,
+- **AC-27** (REQ-55) — Given the exact DONE recheck and its matching DM-20 result receipt, `outcome` reports `accepted`,
   progress `resolved` and `close_line` `- T-01.E1 | closed | accepted | recheck-done`.
-- **AC-28** (REQ-58, REQ-59, REQ-60) — Given an open episode whose attempts all have `OUTCOME`
-  lines and the leaf block changed to `atomic-validation: complete`, `status` reports
-  `close`/`resolved-outside`; given instead a dispatched attempt with a `fix:` commit, no `OUTCOME`
+- **AC-28** (REQ-58, REQ-59, REQ-60) — Given an open episode with every dispatched outcome recorded and matching
+  DM-4 outside resolution and canonical close evidence, `status` reports
+  `close`/`resolved-outside`; a bare status change does not; given instead a dispatched attempt with a `fix:` commit, no `OUTCOME`
   and a newer DONE record, `status` reports `outcome`; given a dispatched attempt without commits,
   `dispatched-pending`; with
   `ORCHESTRAIL_REPAIR_POLICY=off`, `status` exits 4 and the state file is unchanged, and after
-  unsetting it `status` reports the same slots as before; the rule's step 0 names Step 0 item 3, and
-  the resume table maps `dispatched-pending` in a later session to `outcome --worker lost`.
+  unsetting it `status` reports the same slots as before; the rule's step 0 names Step 0 items 1–4, and
+  the resume table maps confirmed-ended `dispatched-pending` to
+  `outcome --worker lost` and stops if ownership is unknown.
 - **AC-29** (REQ-61) — Given a ledger line with an extra field, two `## Repair Episodes` headings, a
   `DISPATCHED` line before its `RESERVED`, or a contract file whose SHA-256 differs from its line,
   every subcommand except `version` and `check-policy` exits 1 `ledger-invalid`.
@@ -1681,15 +2340,16 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   `/.ai/tasks/*/*/repairs/`; `scripts/setup-new-project.sh` and `docs/USAGE.md` contain
   `.ai/tasks/*/*/repairs/`.
 - **AC-31** (REQ-64, REQ-65, REQ-66) — Given the delivered files, each C-7 sentence is present
-  verbatim, `## Repair Episodes` appears in the Protected Sections Contract, `pae-repair` appears in
+  verbatim, `## Repair Episodes` appears in the Protected Sections Contract, `atomic-execution-repair` appears in
   `docs/USAGE.md` and the pipeline reference, every phrase listed in C-7's constraints is
-  unchanged, and the front matter of the workflow file holds `reads`, `writes` and `called_by` with
-  `called_by` naming `spec-run`, and its `Called by:` line begins with the backticked `/spec-run`
-  (C-6, metadata for the generated reference docs).
+  unchanged. With the spec 021 extension registered, the front matter holds `reads`, `writes`
+  and `called_by` naming `spec-run`. Without it, only the shipped three keys are emitted. In
+  both modes the `Called by:` line begins with the backticked `/spec-run`.
 - **AC-32** (REQ-68, REQ-69, REQ-71) — Given the delivered tree, `bash scripts/validate-contracts.sh`
   and `python3 -I tests/golden-runs.py` finish with zero failures, no file under `tests/` and no
-  check expression differs from the parent revision, and both rule deployment lists name
-  `contract-repair.md`.
+  byte of the validator differs from the parent revision, and a staged deployment discovers `rule-contract-repair` and
+  `atomic-execution-repair` through the canonical source inventory. The existing instruction-lint
+  and deployment suites finish with exit 0.
 - **AC-33** (REQ-70) — Given `scripts/validate-contracts.sh` and `scripts/sync.sh`, neither contains
   `check-repair-episode`, and `python3 -I scripts/check-repair-episode.py` exits 0 on the delivered
   tree.
@@ -1718,10 +2378,10 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   the frozen set contains `tests/test_a.py` and `allowed_paths` does not; given a variant whose C1
   also adds the stub `src/c.py` that C2 implements and a finding located only in `src/c.py`, the
   frozen set contains `src/c.py` and `classify` reports `eligible: false` with `frozen-location`.
-- **AC-40** (REQ-04, REQ-33, REQ-57, C-8) — Given a `spawn-refused` cancellation of the escalated
+- **AC-40** (REQ-04, REQ-06, REQ-33, C-8) — Given a `spawn-refused` cancellation of the escalated
   attempt `A2`, `reserve --slot escalated` exits 0 with `A3`; given a policy whose `claude` entry
-  has only `effort: high` and a decision with `outcome: requested`, `source: recommendation` (no
-  raise) and a model equal to the local resolution, `reserve --slot escalated` exits 1
+  has only `effort: high` and an effort decision with both DM-7 `escalation_check` booleans true,
+  `outcome: requested` and `source: recommendation` (no raise) and a model equal to the local resolution, `reserve --slot escalated` exits 1
   `escalation-identical`; given the same with `source: escalation`, exit 0.
 
 - **AC-41** (REQ-75, REQ-48) — Given the rule, then C-9 has the `repair-state` row and the rule holds
@@ -1732,27 +2392,168 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   `local-defect` finding with an empty `locations` list, `eligible: true`; given a `local-defect`
   finding located only at `tests/test_a.py`, `eligible: false` with `frozen-location`.
 
+- **AC-43** (REQ-32, REQ-33, REQ-76) — Given simulated sequential repair at reservation, RED
+  continuation and recheck dispatch, when the current action is denied, THEN the workflow
+  reports `repair-permission-unavailable` and issues zero unauthorized calls. Given a confirmed
+  permission refusal during the reserved spawn call, THEN it records one cancellation and
+  `closed | stopped | permission-denied`, with no retry. Given a call with ambiguous dispatch,
+  THEN it appends neither `DISPATCHED` nor `CANCELLED` and stops `repair-dispatch-unknown`.
+- **AC-44** (REQ-58, REQ-77) — Given a dispatched attempt and current harness evidence of the
+  original worker, WHEN a new session resumes, THEN a live worker is awaited, an unproven
+  state stops with `repair-worker-unknown`, and a confirmed-ended worker with no commits
+  reaches `outcome --worker lost`. With a live or unidentified prior Validator, there is
+  no replacement Validator. In each stop case the saved attempt and tree are intact.
+- **AC-45** (REQ-78) — Given an opened episode, WHEN `status`, `reserve` or `outcome` receives
+  a different valid file digest or the opposite file presence, THEN the command exits 1
+  `policy-changed` with no new ledger line; restoring the recorded file or its absence
+  reinstates the same episode and slot counts.
+- **AC-46** (REQ-47, REQ-55, REQ-79) — Given a valid, newly published DONE recheck from the durable check handoff of a repaired
+  candidate with the answered review as its prior, WHEN `outcome` runs, THEN it emits
+  `accepted`. Change only the recheck's head, sequence or prior and recompute its record and
+  notes digests, THEN `outcome` refuses `review-invalid` and emits no accepted terminal.
+- **AC-47** (REQ-15, REQ-80) — Given concurrent scheduling and the opt-in flag, WHEN the
+  scheduler returns NEEDS WORK, THEN no repair classification or episode is requested, and
+  C-10 routes to the spec 027 REQ-16 stop. The sequential fixture with its active policy
+  enters C-5 on the same verdict.
+
+- **AC-48** (REQ-47, REQ-55, REQ-77, REQ-81, REQ-82) — Given a saved check intent,
+  when the process stops before a dispatch acknowledgement, THEN no second Validator
+  is sent without positive evidence that none started. On a confirmed-ended check
+  with DONE and matching evidence, THEN proposal and close remain undispatched until
+  both accepted ledger lines exist, and 4.4 is barred until canonical close. A resume
+  from accepted outcome without atomic close reports `finalize`. A confirmed-ended
+  check without a review reports `recheck-unrecorded`; stale candidate evidence forbids
+  both acceptance and close.
+
+- **AC-49** (REQ-01, REQ-60, REQ-83) — Given inactive policy on a legacy task with no
+  repair evidence, WHEN the leaf returns NEEDS WORK, THEN the old stop applies
+  without a repair helper call. With an existing open episode or an accepted but
+  incompletely closed episode, repeat with flag absent, switch off and helper
+  unavailable. THEN the available recovery-only probe writes zero bytes, and
+  every case issues no worker action and stops `repair-recovery-required`.
+- **AC-50** (REQ-07, REQ-77, REQ-84) — Given a live RED worker and committed test files,
+  WHEN an interruption occurs before or after continuation acknowledgement, THEN a
+  sent receipt forbids resend and an unacknowledged intent stops unless the original
+  harness confirms non-delivery to that same worker. An ended worker is never contacted.
+- **AC-51** (REQ-55, REQ-79, REQ-82, REQ-85) — Given two valid same-head review records
+  with an equal prior, WHEN only one matches the durable receipt of the dispatched
+  Validator, THEN only that one may be accepted. Given atomic state complete but
+  the original shared return missing, THEN status does not allow step 4.4 until
+  the bound original terminal response is recovered and its exact shared effects
+  are reconciled. If that response is permanently unavailable, there is no release. Given a known-ended
+  partial close with a canonical retry marker, THEN the replacement is journaled
+  under the next close sequence, with prior dispatch files intact.
+- **AC-52** (REQ-68, REQ-71, REQ-86) — Given the delivered tree, WHEN the standalone
+  instruction suite runs, THEN the exact additive C-12 fixtures pass, and removing
+  an old protected marker, adding an undeclared one or introducing an unlisted
+  deployed skill still fails that suite. The audit and baseline fixture hashes match
+  their parent revision.
+
+- **AC-53** (REQ-32, REQ-34, REQ-77, REQ-87) — Given a reserved Implementer and a stop
+  after spawn but before `DISPATCHED`, WHEN the fake harness returns a positive
+  matching launch acknowledgement, THEN the next action records one `DISPATCHED` line
+  and makes zero new spawns. A different identity or absent acknowledgement stops.
+- **AC-54** (REQ-04, REQ-05, REQ-06) — Given an authorized escalation with
+  `start: local`, an initial direct escalated reservation refuses `slot-order`;
+  with `start: escalated` an initial local reservation does likewise. An existing
+  pending attempt takes precedence as `attempt-pending`; an already used slot
+  refuses `slot-exhausted`.
+- **AC-55** (REQ-07, REQ-38, REQ-47, REQ-59, REQ-82) — Given a coverage-only finding
+  with a new test that passes, THEN RED produces one test commit, GREEN reports no
+  fix change and an independent check follows. Given a bare `atomic-validation:
+  complete` marker outside the loop, THEN no outside terminal is emitted. With
+  valid DM-4 evidence and complete ownership reconciliation the helper reports
+  `resolved-outside`. An accepted outcome lacking its `CLOSED` line is completed
+  before finalization, and a pending close receipt never duplicates composite work.
+- **AC-56** (REQ-87, NFR-02) — Given the C-11 instrumented helper cases and fake harness
+  with the eligibility, permission and checkpoint observations of AC-43–AC-62 except this instrumentation assertion, THEN
+  the allowed next actions produce the named trace and every additional process
+  event is limited to a listed read-only Git invocation.
+
+- **AC-57** (REQ-08, REQ-58, REQ-81, REQ-82, REQ-83) — Given the first leaf marked
+  reviewed while its accepted close result has an unapplied composite return,
+  WHEN the task resumes with or without opt-in, THEN `pending` selects that earlier
+  leaf before a later one can dispatch. An active resume applies the saved effects
+  once and writes FINALIZED before dependent release. An inactive resume stops
+  without calls or writes. If the recorded effect is a composite stop, that stop
+  remains after re-entry; the composite check is never dispatched again here.
+- **AC-58** (REQ-59, REQ-77, REQ-84) — Given a clean committed RED checkpoint and
+  the matching live original worker awaiting continuation, WHEN the process
+  resumes before intent creation, THEN it saves one intent and sends one message,
+  without starting a Validator. Given an opened episode with no reservation,
+  the owner's outside resolution is valid on the recorded opening branch and
+  worktree only; a different location refuses it.
+- **AC-59** (REQ-06, REQ-29, REQ-30, REQ-76, REQ-87) — Given an eligible candidate
+  without the next reservation or phase intent, the appropriate preparation
+  permits only saving that checkpoint. The armed dispatch refuses until that
+  exact checkpoint is present. With an eligible effort decision and matching
+  key, request and envelope, reservation succeeds. Change the request to name a
+  different attempt, harness, role, model, leaf or declared effort, or refer to
+  another valid key, THEN no reservation or tool call is permitted.
+
+- **AC-60** (REQ-33, REQ-76) — Given an explicit pre-worker refusal of the effort
+  field or value, THEN the dispatcher records one keyed rejection and, where
+  allowed, prepares one omitted-effort retry with the full spec 018 C-4 step 7
+  fields. With a distinct prior `baseline_resolved` token the retry request
+  carries the exact `retry_floor`; if omission would lower it, or a refused policy
+  or escalation value lacks its audit suffix, there is no new worker call.
+- **AC-61** (REQ-58, REQ-82, REQ-86, REQ-88) — Given tracked R1 task files and a
+  validated repair candidate, inject interruptions after each intent save and
+  after the tracked writes for `OUTCOME`, `CLOSED`, the proposal marker, canonical leaf close,
+  recognized composite deltas and `FINALIZED`. On active resume the proof
+  accepts only matching bytes and replays only incomplete effects. THEN the
+  exact reviewed HEAD, prior test/fix history and task state are preserved, the
+  canonical close response is used once, and no metadata commit, stash or
+  reset occurs. Repeat with a changed tracked product path, changed task bytes,
+  staged task bytes, different branch or missing intent; each stops before
+  any write or worker call. In a separate supported multi-repository fixture,
+  place shared task bookkeeping outside both participating repositories. A dirty
+  tracked application path in either declared repository still triggers its
+  ordinary preflight stop; the shared task state cannot override that check.
+
+- **AC-62** (REQ-16, REQ-17, REQ-58, REQ-88) — Given an ordinary 4.3 Validator dispatch with active repair in a single
+  repository with tracked task state, start before the guard. THEN its exact
+  initialization is journaled and applied before any checks launch, including
+  `last_action: verification check pending` on a rerun and only the permitted
+  blocker reset. Simulate interruption both before and after that initialization
+  write. Resume at the same HEAD with no duplicate launch. Once the same
+  Validator returns NEEDS WORK and publishes a valid review, interrupt after
+  saving the opening intent and before changing the ledger. THEN the task-wide
+  scan chooses that leaf
+  and exact resume applies the failure/notes and OPENED together once. An
+  interruption immediately after replacement is recognized from the postimage
+  and creates no duplicate OPENED. HEAD remains the same in both cases. With
+  only the verified ordinary implementation `commits:` append the proof still
+  passes; unrelated dirty task bytes, source substitution, an unmatched review
+  marker or a different HEAD stops. On a persisted `in-progress` block, normal
+  `open` and `reserve` refuse `leaf-state`, while `open --initial-verdict`
+  with the verified failed projection can produce OPENED. An unavailable
+  initial record applies the failed state and exact no-record marker, retires
+  that prospective check and takes the default stop with no opening intent.
+  Resume then reports no pending repair checkpoint and neither dispatches
+  that check again nor creates an episode.
+
 ## Traceability
 
 | REQ | AC |
 |---|---|
-| REQ-01 | AC-01 |
+| REQ-01 | AC-01, AC-49 |
 | REQ-02 | AC-01 |
 | REQ-03 | AC-02 |
-| REQ-04 | AC-03, AC-15, AC-40 |
-| REQ-05 | AC-04 |
-| REQ-06 | AC-04, AC-36, AC-40 |
-| REQ-07 | AC-02, AC-15, AC-18 |
-| REQ-08 | AC-03, AC-37 |
+| REQ-04 | AC-03, AC-15, AC-40, AC-54 |
+| REQ-05 | AC-04, AC-54 |
+| REQ-06 | AC-04, AC-36, AC-40, AC-54, AC-59 |
+| REQ-07 | AC-02, AC-15, AC-18, AC-50, AC-55 |
+| REQ-08 | AC-03, AC-37, AC-57 |
 | REQ-09 | AC-05 |
 | REQ-10 | AC-06 |
 | REQ-11 | AC-01 |
 | REQ-12 | AC-01 |
 | REQ-13 | AC-06 |
 | REQ-14 | AC-06 |
-| REQ-15 | AC-07 |
-| REQ-16 | AC-08 |
-| REQ-17 | AC-08 |
+| REQ-15 | AC-07, AC-47 |
+| REQ-16 | AC-08, AC-62 |
+| REQ-17 | AC-08, AC-62 |
 | REQ-18 | AC-09 |
 | REQ-19 | AC-09 |
 | REQ-20 | AC-10, AC-42 |
@@ -1764,16 +2565,16 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 | REQ-26 | AC-13 |
 | REQ-27 | AC-14 |
 | REQ-28 | AC-13 |
-| REQ-29 | AC-15 |
-| REQ-30 | AC-15 |
+| REQ-29 | AC-15, AC-59 |
+| REQ-30 | AC-15, AC-59 |
 | REQ-31 | AC-16 |
-| REQ-32 | AC-17 |
-| REQ-33 | AC-17, AC-40 |
-| REQ-34 | AC-17 |
+| REQ-32 | AC-17, AC-43, AC-53 |
+| REQ-33 | AC-17, AC-40, AC-43, AC-60 |
+| REQ-34 | AC-17, AC-53 |
 | REQ-35 | AC-15 |
 | REQ-36 | AC-15 |
 | REQ-37 | AC-18 |
-| REQ-38 | AC-18 |
+| REQ-38 | AC-18, AC-55 |
 | REQ-39 | AC-18 |
 | REQ-40 | AC-02 |
 | REQ-41 | AC-02, AC-39 |
@@ -1782,7 +2583,7 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 | REQ-44 | AC-18 |
 | REQ-45 | AC-18 |
 | REQ-46 | AC-21 |
-| REQ-47 | AC-22 |
+| REQ-47 | AC-22, AC-46, AC-48, AC-55 |
 | REQ-48 | AC-22, AC-41 |
 | REQ-49 | AC-23, AC-38 |
 | REQ-50 | AC-22 |
@@ -1790,12 +2591,12 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 | REQ-52 | AC-25 |
 | REQ-53 | AC-26 |
 | REQ-54 | AC-26 |
-| REQ-55 | AC-27 |
+| REQ-55 | AC-27, AC-46, AC-48, AC-51 |
 | REQ-56 | AC-05 |
-| REQ-57 | AC-26, AC-40 |
-| REQ-58 | AC-28 |
-| REQ-59 | AC-28 |
-| REQ-60 | AC-28 |
+| REQ-57 | AC-26 |
+| REQ-58 | AC-28, AC-44, AC-57, AC-61, AC-62 |
+| REQ-59 | AC-28, AC-55, AC-58 |
+| REQ-60 | AC-28, AC-49 |
 | REQ-61 | AC-29 |
 | REQ-62 | AC-03 |
 | REQ-63 | AC-30, AC-35 |
@@ -1803,14 +2604,27 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 | REQ-65 | AC-31 |
 | REQ-66 | AC-31 |
 | REQ-67 | AC-30 |
-| REQ-68 | AC-32 |
+| REQ-68 | AC-32, AC-52 |
 | REQ-69 | AC-32 |
 | REQ-70 | AC-33 |
-| REQ-71 | AC-32 |
+| REQ-71 | AC-32, AC-52 |
 | REQ-72 | AC-34 |
 | REQ-73 | AC-34 |
 | REQ-74 | AC-34 |
 | REQ-75 | AC-41 |
+| REQ-76 | AC-43, AC-59, AC-60 |
+| REQ-77 | AC-44, AC-48, AC-50, AC-53, AC-58 |
+| REQ-78 | AC-45 |
+| REQ-79 | AC-46, AC-51 |
+| REQ-80 | AC-47 |
+| REQ-81 | AC-48, AC-57 |
+| REQ-82 | AC-48, AC-51, AC-55, AC-57, AC-61 |
+| REQ-83 | AC-49, AC-57 |
+| REQ-84 | AC-50, AC-58 |
+| REQ-85 | AC-51 |
+| REQ-86 | AC-52, AC-61 |
+| REQ-87 | AC-53, AC-56, AC-59 |
+| REQ-88 | AC-61, AC-62 |
 
 Every AC names at least one REQ above. Shared gates: G1 — REQ-09, C-5 step 14, C-10 row 006
 (identities, requested/resolved/actual, unknown stays unknown); G2 — C-10 row 012 (no-repair arm,
@@ -1828,46 +2642,64 @@ DM-1 (disable, resume, preserved evidence); G8 — REQ-05, REQ-74 (no invented e
 | The new-file-only rule for tests forces an existing test file to stay incomplete | More `repair-scope` stops | Medium | Conservative by design (A-12); spec 012 can justify relaxing it |
 | Effort escalation is never applicable while both harnesses declare `unknown` | Effort-only policies always stop | High | Documented (C-8); owner declares a model escalation or none |
 | A forged decision line in `### Assumptions` | Episode reopened without the owner | Low | Text rule (P10 limitation); lines are reviewed with the state file; reopen keeps earlier episodes visible |
-| Orphan records accumulate | Clutter in an ignored directory | Low | Never reused (REQ-62); deletion after closure is safe |
-| Spec 024 REQ-54 or spec 23 REQ-63 and this spec drift apart | A parallel child repairs under another episode key or limit | Medium | C-10 row 23 and A-34 fix the shared names; limits come from the ledger only |
+| Orphan records accumulate | Clutter in an ignored directory | Low | Never reused (REQ-62); deletion after required close and finalization is safe |
+| A composite or future parallel caller diverges from the repair contract | A leaf repairs against another episode or candidate | Medium | C-10 defines the sequential interface and preserves 027's existing stop until its adapter is explicit |
 | Workflow edits break a frozen phrase | Validator red | Low | C-7 constraints; AC-31, AC-32 |
 
 ## Assumptions
 
-- A-01 | File names | Resolved: today's names in text; spec 011's maps at implementation, with `/pae-repair` becoming `atomic-execution-repair` (phase `atomic-execution`, step `4`) | Source: `.ai/specs/README.md` (dependency table); `.ai/specs/011-model-only-harnesses-and-rule-naming.md` Notes → Files and sections created after this spec, DM-3, DM-11 | Reversible: yes
+- A-01 | File names | Resolved: canonical workflow `/atomic-execution-repair` (phase `atomic-execution`, step `4`) and current rule names | Source: `.ai/specs/README.md` (dependency table); `.ai/specs/completed/011-model-only-harnesses-and-rule-naming.md` Notes → Files and sections created after this spec, DM-3, DM-11 | Reversible: yes
 - A-02 | Opt-in form | Resolved: per-invocation `/spec-run` flag `--repair-policy bounded-local`; the owner's flag is the per-run authorization, the ADR records the stop change | Source: original REQ-01 and §1; README workstream 8 (`.ai/specs/README.md`, roadmap workstream 8); G3 owner-stop rule | Reversible: yes
 - A-03 | Disable switch | Resolved: `ORCHESTRAIL_REPAIR_POLICY=off`; any value other than unset, empty or `on` disables | Source: spec 014 REQ-32 rule, shared by specs 015, 017, 016, 018 | Reversible: yes
-- A-04 | Where the tooling lives | Resolved: helper and suite under `scripts/`, outside the validator inventory and `tests/` | Source: ADR-0019 Decision 3 (`.ai/adr/0019-…:68-80`) | Reversible: yes
-- A-05 | Who classifies | Resolved: the Validator (independent, already holds the findings) writes a draft; the helper applies deterministic, more restrictive overrides | Source: original §3 roles; G3; spec 017 C-6 leaves classification to 17 | Reversible: yes
-- A-06 | Critical findings | Resolved: any `critical` finding makes the episode ineligible | Source: original §7 step 10 and REQ-02; `workflows/pav-check.md:63-68`, `:86-87` (weakened tests and missing GREEN are critical) | Reversible: yes
+- A-04 | Where the tooling lives | Resolved: helper and suite under `scripts/`, outside the validator inventory and `tests/` | Source: ADR-0019 Decision 3 (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`) | Reversible: yes
+- A-05 | Who classifies | Resolved: the Validator (independent, already holds the findings) writes a draft; the helper applies deterministic, more restrictive overrides | Source: original §3 roles; G3; spec 017 C-6 row 019 leaves classification to this spec | Reversible: yes
+- A-06 | Critical findings | Resolved: any `critical` finding makes the episode ineligible | Source: original §7 step 10 and REQ-02; `workflows/atomic-validation-check.md:64-90` (weakened tests and missing GREEN are critical) | Reversible: yes
 - A-07 | Repair requires a spec 017 record | Resolved: no record → today's stop | Source: spec 017 C-6 (finding ids, outcomes); G4 conservative path | Reversible: yes
 - A-08 | Ledger location | Resolved: protected append-only lines in task `state.md` as the authority on limits, write-once JSON under the ignored `<task>/repairs/` for detail | Source: original §6 (protected from compression); spec 018 DM-5 precedent; spec 015 REQ-37 ignore precedent | Reversible: yes
-- A-09 | Economic choice | Resolved: the owner's `start` value; no probability or cost in this spec; arithmetic belongs to spec 012's calculator | Source: original REQ-05 and §10; `.ai/specs/012-golden-run-tests.md` `## Source` (original text, break-even example), REQ-11, DM-13 | Reversible: yes
+- A-09 | Economic choice | Resolved: the owner's `start` value; no probability or cost in this spec; arithmetic belongs to spec 012's calculator | Source: original REQ-05 and §10; `.ai/specs/completed/012-golden-run-tests.md` `## Source` (original text, break-even example), REQ-11, DM-13 | Reversible: yes
 - A-10 | Escalation authorization | Resolved: only an owner policy file naming a model and/or effort per harness; without it no escalation | Source: original REQ-06 ("no permitted candidate means an explicit stop") | Reversible: yes
-- A-11 | Partial escalation | Resolved: every declared component must be applied, else `escalation-unavailable` | Source: G4 no hidden substitution; spec 018 C-6 row 019 leaves the handling to 17 | Reversible: yes
-- A-12 | New files in a repair | Resolved: only new test files, only at stage `red`; no edits to existing test files outside allowed paths | Source: `rules/tdd.md:169-189` (frozen set; added tests allowed); best practice, smallest reversible choice for deterministic frozen-file checks | Reversible: yes
-- A-13 | Characterization and `n-a` leaves | Resolved: no new tests in either; repairs there rely on frozen pins or failing checks (or inspection for `n-a`) | Source: `rules/tdd.md:119-131` (a fix in a refactor must be split), original §9 | Reversible: yes
+- A-11 | Partial escalation | Resolved: every declared component must be applied, else `escalation-unavailable` | Source: G4 no hidden substitution; spec 018 C-6 row 019 leaves the handling to this spec | Reversible: yes
+- A-12 | New files in a repair | Resolved: only new test files, only at stage `red`; no edits to existing test files outside allowed paths | Source: `rules/contract-tdd.md:170-196` (frozen set; added tests allowed); best practice, smallest reversible choice for deterministic frozen-file checks | Reversible: yes
+- A-13 | Characterization and `n-a` leaves | Resolved: no new tests in either; repairs there rely on frozen pins or failing checks (or inspection for `n-a`) | Source: `rules/contract-tdd.md:120-131` (a fix in a refactor must be split), original §9 | Reversible: yes
 - A-14 | Lost repair worker | Resolved: never recreated within the attempt; its commits get a recheck, an unchanged tree keeps the prior verdict | Source: original §7 "a failure/timeout does not return the slot"; spec 015 C-7 | Reversible: yes
-- A-15 | Blocked attempts | Resolved: end the episode `stopped` without a further review | Source: `rules/orchestration.md:187` (a blocker stops the run) | Reversible: yes
-- A-16 | Missing context | Resolved: the Orchestrator asks the Arbiter; a cited answer enters the contract; an uncited answer is class B and stops | Source: `rules/orchestration.md:47-50`, `:140-153`, `:173-178` | Reversible: yes
-- A-17 | Model escalation mechanics | Resolved: a temporary one-row plan resolved through the existing `--resolve-plan` CLI, no fallback | Source: `scripts/model_plan.py:167-180`, `scripts/model-catalog.py:330-345`; `rules/workflow-reference.md:166-176` | Reversible: yes
+- A-15 | Blocked attempts | Resolved: end the episode `stopped` without a further review | Source: `rules/contract-orchestration.md:182-192` (a blocker stops the run) | Reversible: yes
+- A-16 | Missing context | Resolved: the Orchestrator asks the Arbiter; a cited answer enters the contract; an uncited answer is class B and stops | Source: `rules/contract-orchestration.md:46-50`, `:140-153`, `:173-178` | Reversible: yes
+- A-17 | Model escalation mechanics | Resolved: a temporary one-row plan resolved through the existing `--resolve-plan` CLI, no fallback | Source: `scripts/model_plan.py:167-180`, `scripts/model-catalog.py:330-345`; `rules/contract-state-files.md:163-193` | Reversible: yes
 - A-18 | Plan row during repair | Resolved: the Orchestrator writes `done` over `blocked` at reservation and before the recheck | Source: spec 015 DM-5 validator transitions and DM-9 predicates (`.ai/specs/015-orchestrator-overhead.md` DM-5 and DM-9) | Reversible: yes
 - A-19 | Spawn refusal | Resolved: one cancellation per slot, then stop | Source: spec 018 REQ-10 (one new spawn after a refusal); P5 | Reversible: yes
 - A-20 | Reopening and unknown dispatch | Resolved: only by owner decision lines in `### Assumptions` | Source: original §8; spec 017 DM-7a decision-section precedent | Reversible: yes
-- A-21 | Parallel mode | Resolved: wired by spec 024 REQ-54 and spec 23 REQ-63, which call C-5 (C-10 row 23); this spec's files stay sequential and carry no spec 23 state | Source: `.ai/specs/README.md` (dependency table: spec 23 lists 17 as a prerequisite); spec 23 REQ-54 | Reversible: yes
+- A-21 | Sequential and concurrent callers | Superseded by A-35 | Source: earlier reconciliation with the pre-consolidation spec 23 | Reversible: yes
 - A-22 | Policy disabled mid-episode | Resolved: episode paused, not closed; re-enabling continues it with its slots | Source: original §11 row "policy disabled"; reset protection §8 | Reversible: yes
-- A-23 | Commit types | Resolved: repair commits are `test:` (new tests) and `fix:` | Source: `rules/git-flow.md:94-96` | Reversible: yes
-- A-24 | Run log | Resolved: no new events or fields; `pae-repair` steps logged with existing vocabulary as step names derive from workflow files | Source: `rules/run-log.md:220-229`; spec 015 REQ-31 precedent | Reversible: yes
+- A-23 | Commit types | Resolved: repair commits are `test:` (new tests) and `fix:` | Source: `rules/contract-git-flow.md:87-99` | Reversible: yes
+- A-24 | Run log | Resolved: no new events or fields; `atomic-execution-repair` steps logged with existing vocabulary as step names derive from workflow files | Source: `rules/contract-run-log.md:220-229`; spec 015 REQ-31 precedent | Reversible: yes
 - A-25 | Timeouts and caps | Resolved: none | Source: ADR-0020; G8 | Reversible: yes
-- A-26 | Fix leaves and composite children | Resolved: covered when validated through step 4.3; composite integration excluded | Source: `workflows/spec-run.md:333-340` (step 6 reuses step 4 handoffs); `workflows/phase-composite-validation.md:89-143` | Reversible: yes
+- A-26 | Fix leaves and composite children | Resolved: covered when validated through step 4.3; composite integration excluded | Source: `workflows/spec-run.md:440-449` (step 6 reuses step 4 handoffs); `workflows/composite-validation.md:91-139` | Reversible: yes
 - A-27 | Escalation with unknown effort capability | Resolved: `effort-not-applied`, stop | Source: coordinator note (both harnesses declare `unknown`); spec 018 C-3 step 6 | Reversible: yes
 - A-28 | Spec 016 evidence lines | Resolved: copied verbatim as `Evidence` items (DM-8 `evidence_refs`; not spec 013 DM-7 evidence references); the repair's own captured runs append OUTPUT lines inside DM-13 entries | Source: `.ai/specs/016-bounded-tool-output.md` DM-9, C-7 row 019 | Reversible: yes
 - A-29 | Tree cleanliness at reservation | Resolved: this spec's own definition (outside the task directory and `AI_DIR`); spec 017's `subject.clean` is not read | Source: `.ai/specs/017-scoped-verification.md` DM-3 `clean` (counts `AI_DIR` paths); ADR-0012 (tracked `.ai/` here) | Reversible: yes
-- A-30 | Collection stubs and touched test files | Resolved: every path of a `test` commit stays frozen (stubs have no machine-readable marker); findings located in a frozen path are ineligible; test files added by GREEN follow `rules/tdd.md:189` and are not frozen | Source: `workflows/pae-tests.md:151-155`; `rules/tdd.md:179-189`; G3 | Reversible: yes
+- A-30 | Collection stubs and touched test files | Resolved: every path of a `test` commit stays frozen (stubs have no machine-readable marker); findings located in a frozen path are ineligible; test files added by GREEN follow `rules/contract-tdd.md:189-196` and are not frozen | Source: `workflows/atomic-execution-tests.md:148-167`; `rules/contract-tdd.md:179-196`; G3 | Reversible: yes
 - A-31 | Effective escalation | Resolved: every declared component must resolve and at least one must change the dispatch (model differs from the local resolution, or spec 018 raised effort with source `escalation`) | Source: G4; spec 018 C-3 step 5 (`.ai/specs/018-reasoning-effort-policy.md` C-3 step 5) | Reversible: yes
-- A-34 | Spec 23 naming and writer | Resolved: spec 23's "episode key" is `episode_id` (DM-2); its "slot" is its concurrency slot, never the `local`/`escalated` slots; in parallel mode spec 23's root is the Orchestrator for ledger and record writes (this spec's REQ-08); the spec 23 wiring of REQ-54 is accepted as written, including its statement of the broad-stop case (a dispatched repair worker finishes, no further attempt, repair attempt or recheck starts, the result is recorded through `outcome`, the episode stays open), which spec 23 now states in its own requirements and which this spec only follows | Source: spec 23 REQ-04, REQ-54, C-6 row 8 and A-29; Terminology rows "Episode key" and "Slot"; DM-3 `repair_episode`, DM-6 stage `repair`; spec 23 Notes (follow-up for spec 019: none) | Reversible: yes
-- A-33 | Dirty tree on resume | Resolved: the existing git-flow preflight stop stays first; the owner reconciles, then `status` decides | Source: `rules/git-flow.md:16-22`; G4 (ambiguous state stops before mutation) | Reversible: yes
+- A-34 | Former spec 23 naming and writer | Superseded by A-35 | Source: historical spec 23 at `42325d2` | Reversible: yes
+- A-33 | Dirty tree on resume | Superseded by A-46 for narrowly verified tracked repair bookkeeping; ordinary dirty changes keep the same preflight stop | Source: `rules/contract-git-flow.md:17-30`; G4 (ambiguous state stops before mutation) | Reversible: yes
 - A-32 | Concurrent Orchestrators | Resolved: unsupported, no lock; sequential re-reservation refused `attempt-pending` | Source: `.ai/specs/015-orchestrator-overhead.md` Out of Scope | Reversible: yes
+
+- A-35 | Scheduler ownership | Resolved: 019 delivers the sequential loop and stable episode handoff. 027 owns later concurrent admission, stop mapping and recovery; 024 owns its sequential composite caller | Source: spec 027 REQ-06–REQ-09 and REQ-11–REQ-17, spec 024 REQ-54 | Reversible: yes
+- A-36 | Permission and live writer evidence | Resolved: verify current permission for each affected action; ambiguous dispatch or worker state leaves the reservation intact for reconciliation | Source: `.ai/principles/architecture.md:82-89`, `workflows/spec-run.md:194-218`, original §7 and §8 | Reversible: yes
+- A-37 | Owner file changes during an episode | Resolved: pin validated policy identity and exact bytes to the opened episode, including absence | Source: original §8 reset protection and C-8 exact owner authorization | Reversible: yes
+- A-38 | Recheck binding | Resolved: require new publication for the current branch, worktree, head, contract and exact answered record; current evidence governs continuation | Source: spec 017 DM-5 and DM-7, original REQ-07–REQ-08 | Reversible: yes
+- A-39 | Delivery and regression | Resolved: use the current automated inventory, standalone lint and deployment tests, and the archived 012 offline regression suite | Source: `scripts/deploy-skills.py:520-544`, archived specs 011 DM-3 and 012 REQ-81 | Reversible: yes
+
+- A-40 | Validation handoff durability | Resolved: durable intent per phase and candidate, independent check before acceptance, ordinary atomic proposal and close after its durable accepted terminal | Source: `workflows/atomic-validation-propose.md:33-39`, `workflows/atomic-validation-close.md:20-47`, spec 017 DM-7 and original REQ-08 | Reversible: yes
+
+- A-41 | Existing partial repair with opt-in off | Resolved: a read-only recovery fence preserves any already-open checkpoint and blocks overlapping writers | Source: `.ai/principles/architecture.md:29-44`, original §8 and DM-19 | Reversible: yes
+- A-42 | Additive lint and deploy assertions | Resolved: append exact named repair cases in the standalone instruction suite; keep historical evidence and official validator unchanged | Source: `scripts/check-lint-instructions.py:1398-1422`, `:1500-1521`, `:1751-1784` and archived 011 | Reversible: yes
+
+- A-44 | Task-wide recovery order | Resolved: scan all repair episodes before selecting a leaf, even with repair inactive or a reviewed plan row | Source: `workflows/spec-run.md:118-135`, DM-3 and DM-20 | Reversible: yes
+- A-45 | Exact effort evidence | Resolved: bind the current request, resolver result and persisted decision key to the reserved attempt and pinned owner policy | Source: spec 018 DM-5–DM-7 and C-4 | Reversible: yes
+- A-43 | Offline behavioral tests | Resolved: drive production helper gates with synthetic events in R1 and assert actual fake calls, resulting records and helper process events | Source: C-11 and archived 012's offline discipline | Reversible: yes
+
+- A-46 | Tracked repair resume | Resolved: only the exact active repair branch and candidate may resume through saved, proven tracked bookkeeping deltas; the normal clean-tree stop continues for every other tracked change | Source: `workflows/spec-run.md:108-129`, `rules/contract-git-flow.md:17-30`, DM-23 | Reversible: yes
+- A-47 | Unrecoverable canonical close response | Resolved: retain the accepted checkpoint and stop until its bound original response is recovered; inferred owner reconciliation cannot fabricate a repair close receipt | Source: spec 017 publication and C-5 / DM-20 | Reversible: yes
 
 ## Decisions
 
@@ -1881,6 +2713,12 @@ N/A — auto mode; every resolution is recorded under Assumptions.
   reported the finished state of specs 016 and 018 (effort capability `unknown` on both harnesses;
   016's notes lines and outcome kinds); folded into C-8, A-27 and A-28.
 
+### Session 2026-12-02
+
+- The in-place refinement was authorized in auto mode. Current naming, peer ownership, exact
+  authorization and recovery were reconciled from the sources named in A-35–A-40. No new
+  owner question was required.
+
 ## Open Questions
 
 - Q-01 | non-blocker | Should this repository track `<task>/repairs/` as knowledge (ADR-0012)
@@ -1889,22 +2727,20 @@ N/A — auto mode; every resolution is recorded under Assumptions.
 - Q-02 | non-blocker | Should a repair be allowed to add tests to an existing test file when every
   test named in the RED digest stays byte-identical? Impact: fewer `repair-scope` stops.
   Recommended: no until spec 012 shows misses do not rise.
-- Q-03 | non-blocker | Should repair apply in `/phase-pipeline` single-session runs? Impact: a second
+- Q-03 | non-blocker | Should repair apply in `/pipeline` single-session runs? Impact: a second
   integration point. Recommended: later spec; today's stop kept.
 
 ## Notes
 
-### Name mapping (spec 011)
+### Current names and deployment
 
-| Today | After 09 |
-|---|---|
-| `workflows/pav-check.md` | `workflows/atomic-validation-check.md` |
-| `workflows/pae-implement.md`; new `workflows/pae-repair.md` | `workflows/atomic-execution-implement.md`; `workflows/atomic-execution-repair.md` |
-| `workflows/phase-atomic-validation.md`, `phase-composite-validation.md` | `atomic-validation`, `composite-validation` |
-| `rules/orchestration.md`, `rules/tdd.md`, `rules/workflow-globals.md`, `rules/workflow-reference.md` | `contract-orchestration`, `contract-tdd`, `contract-phases`, `contract-state-files` |
-| `workflows/spec-run.md` | unchanged |
-
-Name map (spec 011 REQ-68): `rules/contract-repair.md` receives no text moved out of a rule that has a row in `docs/name-map.json`, so it gets no row, no `docs/USAGE.md` row change and no `path_changes` entry, and the edits of existing files in C-7 (the always-stop bullet of `### Conditions that always stop the run`, the `rules/workflow-globals.md` sentence, the `loads:` entry of `workflows/spec-run.md`) are added sentences, section entries or `loads:` entries located by heading or sentence, which survive 011's file renames.
+Archived [spec 011](completed/011-model-only-harnesses-and-rule-naming.md) DM-3, DM-11
+and Notes → Files and sections created after this spec define `atomic-execution-repair`,
+phase `atomic-execution`, step `4`. The migration record locates `contract-phases`,
+`contract-state-files`, `contract-orchestration`, `contract-tdd` and
+`/atomic-validation-check` (`docs/audits/2026-11-25-rule-migration-map.md:13-34`,
+`:55-79`, `:340-357`). The added rule and workflow declare new identities. C-7 adds
+references to canonical sections. Historic source and changelog names remain provenance.
 
 ### Implementation hints (nonbinding)
 
@@ -1918,6 +2754,10 @@ Name map (spec 011 REQ-68): `rules/contract-repair.md` receives no text moved ou
 
 ### Change record
 
+- 2026-12-02 — reconciled canonical names, the current sequential stop, archived delivery
+  and regression evidence, concurrent ownership, and the 016–018 evidence and dispatch
+  interfaces. Added and traced exact policy identity, permission and ownership checks,
+  and the two-phase independent validation handoff. Historical Source and IDs retained.
 - 2026-11-14 — reconciliation with refined peer specs. Targeted edits against specs 012, 23, 011, 014, 015, 017, 016, 018 and 020 in their refined state; no id renumbered, no Q answered. (1) DM-8 `evidence_refs` reads the spec 017 receipt `output` object by mode (`direct`: stream digests; `capture-output`: `reference`, `artifact_id`, `manifest_sha256`) and `findings` come from `findings[].id`. (2) Every spec 017 field this spec reads was checked against spec 017 C-6 row 019; C-10 row 017 now lists them by name. (3) REQ-47, C-5 step 12 and C-10 row 017 state that a recheck is an ordinary spec 017 leaf review whose prior is the answered record and that spec 017 neither ends nor removes the deferred stop. (4) and (5) Every citation of specs 012, 23, 011, 014, 015, 017, 016 and 018 by line number is replaced by a requirement, data-model, contract or section id; REQ-45 and C-10 row 016 follow spec 016 DM-3, DM-9 and C-7 row 019. (6) Spec 23 REQ-54 now wires repair: the Source, Out of Scope, A-21, the spec 23 follow-up and C-10 row 23 state the carry-over of the episode key, the handoff stage `repair` and the no-repair cases; A-34 added. (7) C-4 and C-6 state spec 011's kind, `load`, `phase` and `step`. (8) C-8 step 3 and C-10 row 018 state that an `escalation-unverifiable` effort is never substituted and that a spec 018 stop stays spec 018's own. (9) C-10 row 020 states the read-only contract and the ledger fields spec 020 reads. (10) C-10 row 012 maps the two switches onto spec 012 REQ-52 `switches`.
 - 2026-11-14 — second reconciliation pass. Targeted edits against specs 021, 23, 011 and 015; no id renumbered, no Q answered, no requirement or acceptance criterion added (AC-31 gains one clause). (1) Terminology "Repair attempt", DM-2 and C-10 row 015 state that the repair `attempt_id` is not a spec 015 `attempt_id` while the spawn of the repair Implementer is a spec 015 attempt with `supersedes` lineage through `attempt`, that repair resume is governed by `status` alone, that `compose`, `render` and `receipt` are not used for repair, that `reconcile` entries for repair attempts are ignored, and that the `blocked` to `done` plan-row rewrite is a manual write the spec 015 helper neither performs nor verifies. (2) C-6 gains the metadata paragraph: front matter keys `reads`, `writes` and `called_by` (`spec-run`) and a `Called by:` line that begins with the backticked command (spec 021 REQ-05, REQ-23, REQ-35, REQ-46 and A-54); AC-31 asserts it. (3) C-10 row 23 and A-34 say that spec 23 states the broad-stop case itself (23 REQ-04, REQ-54, C-6 row 8, A-29) and its Terminology rows "Episode key" and "Slot" match A-34; the Notes follow-up is updated. (4) A Notes sentence records that `rules/contract-repair.md` moves no text out of a mapped rule, so no name-map row under 011 REQ-68, and the C-7 anchors of the `pav-check`, `spec-run` and `workflow-globals` edits are given by sentence first, with today's line numbers only as a locator. (5) to (7) Checked and unchanged: the spec 017 fields read are those of 017 C-6 row 019 only; C-8 step 3 and C-10 row 018 agree with 018 C-6 row 019, REQ-29 and C-3 step 5; no citation of specs 012, 016 or 020 by line number remains.
 - 2026-11-14 — independent final review: spec 016 lines are `Evidence` items, not 013 DM-7 evidence references; REQ-33 sets 018's `session.parameter: "absent"` after an effort refusal; `DECISION.json` shape fixed; disable switch follows spec 014 REQ-32; `/pav-check` insertion anchor corrected; neutral provenance wording; citations corrected.
@@ -1926,7 +2766,7 @@ Name map (spec 011 REQ-68): `rules/contract-repair.md` receives no text moved ou
 
 - Creating a fix-task leaf for every leaf NEEDS WORK — rejected: new branches, plan rows and full
   cycles redo correct work (original REQ-03).
-- Reusing `/pae-implement` with a flag — rejected: its Guard asks before overwriting a completed
+- Reusing `/atomic-execution-implement` with a flag — rejected: its Guard asks before overwriting a completed
   execution, and its GREEN flow assumes the original RED set.
 - Classification by the Orchestrator or the Arbiter — rejected: the Orchestrator is context-bounded
   and the Arbiter answers only class A with citations.
@@ -1936,8 +2776,8 @@ Name map (spec 011 REQ-68): `rules/contract-repair.md` receives no text moved ou
 
 ### Follow-ups outside this spec (not edited here)
 
-- Specs 024 and 23: none — 23 REQ-04, 024 REQ-54 with 23 REQ-63, 024 DM-3 `repair_episode` and 23 DM-6 stage `repair` already call C-5,
-  keep the reservation while an episode is open and state the broad-stop case (C-10 row 23, A-34).
+- Spec 024 owns its sequential composite caller through its REQ-54. Spec 027 owns any
+  parallel adapter and the replacement contract required by its REQ-16.
 - Spec 018: its C-4 step 2 "Escalation: `null` unless supplied by spec 019" is satisfied by C-8 step 3.
 - `.ai/specs/README.md`: no change required; the workstream row already names this spec.
 
@@ -1945,24 +2785,19 @@ Name map (spec 011 REQ-68): `rules/contract-repair.md` receives no text moved ou
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Goal is one domain-language paragraph | PASS — one paragraph on opt-in bounded repair, preserved code and RED evidence, recorded attempts and explicit escalation |
-| 2 | Out of Scope names concrete exclusions | PASS — D8 and fix-task repair, non-`/spec-run` paths, spec 23 wiring, review contracts (15), effort and models (16, 04), economics (10), frozen-test amendment, validator inventory |
-| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-75; original REQ-01–REQ-09 restated |
-| 4 | REQ ↔ AC both ways | PASS — Traceability covers REQ-01–REQ-75 and AC-01–AC-42 |
-| 5 | Every AC binary and test-first | PASS — fixture R1 specified; text ACs assert verbatim lines and named tokens |
-| 6 | Non-functional targets measurable or N/A | PASS — NFR-01–NFR-06 verifiable; NFR-07 N/A with reason |
-| 7 | Data model and contracts specified | PASS — DM-1–DM-18, C-1–C-12 |
-| 8 | Error, empty, boundary and concurrency cases | PASS — Edge Cases table; interruption, duplicate save, refused spawn, provider limit, dirty resume; concurrent Orchestrators declared unsupported (A-32) |
-| 9 | Every Step 3 ambiguity recorded | PASS — A-01–A-34; Q-01–Q-03 open non-blockers |
-| 10 | No blocker question | PASS — none |
-| 11 | Existing-code claims cited and verified | PASS — path:line citations checked at `060ce6d`; the critic re-verified them in every round |
-| 12 | Terminology matches project definitions | PASS — domain terms reused; new terms defined; rejected synonyms listed; "Repair escalation" distinct from the class-A/B escalation protocol |
-| 13 | Feature-sized (1–8 subtasks) | PASS — about seven: ledger and status/open; classification; reserve/check/cancel; outcome/close; rule and workflow text; `/pae-repair`; docs, ignore rule, ADR |
-| 14 | Devil's Advocate review | PASS — Review: 5 rounds, score 99/100, critic: sub-agent, open: none critical or major; minor F-41 was applied after round 5 and not re-scored |
+| 1 | Goal describes the outcome in one paragraph | PASS — optional bounded repair, frozen RED, fresh independent check and explicit escalation |
+| 2 | Out of Scope names concrete exclusions | PASS — concurrent scheduling, composite integration, review coverage, model eligibility and economics stay with their owners |
+| 3 | Stable requirements name observable behavior | PASS — original identifiers retained and REQ-76–REQ-88 appended |
+| 4 | REQ and AC trace in both directions | PASS — Traceability covers REQ-01–REQ-88 and AC-01–AC-62 |
+| 5 | Acceptance criteria are binary and test-first | PASS — synthetic R1 and named acceptance variants define observable helper outcomes, tree preservation and workflow gates |
+| 6 | Non-functional targets are measurable or N/A | PASS — NFR-01–NFR-06 have checks and NFR-07 delegates evaluation |
+| 7 | Model and interfaces are defined | PASS — DM-1–DM-23 and C-1–C-12 define the records and caller contracts |
+| 8 | Boundary, failure and concurrency cases are covered | PASS — malformed evidence, lost permission, interrupted dispatch, stale candidate and sequential fallback cases |
+| 9 | Ambiguities are recorded | PASS — A-01–A-47 and Q-01–Q-03 |
+| 10 | No blocker question remains | PASS — Q-01–Q-03 are non-blockers |
+| 11 | Current-code claims cite verified anchors | PASS — canonical anchors inspected at `a91f627`; historical Source stays pinned |
+| 12 | Terminology follows the domain | PASS — separate repair slots, episode, escalation and independent review |
+| 13 | Feature is sized for 1–8 subtasks | PASS — ledger and recovery, classification, reservation, repair workflow, outcome and validation, rule integration, and docs |
+| 14 | Devil's Advocate review | PASS — Review: 7 rounds, score 100/100, critic: sub-agent, open: none. |
 
-Note 2026-11-14 (reconciliation): checks 7, 9 and 11 were re-confirmed against the refined peers after the targeted edits of the Change record; the verdict is unchanged.
-
-Note 2026-11-14 (second reconciliation pass): the points settled with specs 021, 23, 011 and 015 are listed in the Change record; no check result changes and the verdict is unchanged.
-
-Verdict: **READY FOR DEVELOPMENT**, once its roadmap prerequisites (04, 06, 10, 13, 15 and 16; 09
-and 11 for names and `loads:`) are delivered. Automated readiness is not owner sign-off.
+Verdict: **READY FOR DEVELOPMENT**. Owner review remains required before implementation.

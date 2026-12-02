@@ -32,74 +32,61 @@
 
 ## Context & Problem
 
-Verified at `060ce6dbc7116002ac5e6cd47981cfd3c13d60ff`:
+Verified at `a91f627` on 2026-12-02. The dependency numbers preserved under Source
+predate renumbering. The current roadmap names 011 and 013 (`.ai/specs/README.md:133`).
 
-- No generator exists: there is no `bin/` directory and no `scripts/gen-docs.py`
-  (`scripts/README.md:8-20` lists every shell helper). Python helpers live in `scripts/`
-  (for example `scripts/model-catalog.py`); ADR-0021 Decision 3
-  (`.ai/adr/0021-task-07-schedule-state-tool.md:74-86`) rejected a new `bin/` directory for
-  the same kind of tool.
-- Always-on files are assembled at deploy time. `scripts/sync.sh:58-67` defines
-  `append_logging_capabilities`, which appends a marker, the whole
-  `harness/<name>/capabilities.md` and a `## Current hook installation` section with the
-  installer's JSON result. It is applied to `rules/global-claude.md` → `~/.claude/CLAUDE.md`
-  (`scripts/sync.sh:98-101`) and to `templates/codex-global-AGENTS.md` → `~/.codex/AGENTS.md`
-  (`scripts/sync.sh:153-158`). `tests/hook-install.sh:783-795` asserts that the deployed file
-  starts with the body file and contains the capability declaration exactly once.
-- Agents read the installation result from the deployed always-on file:
-  `rules/run-log.md:117-121` ("Read the harness capability declaration and current
-  installation result").
-- Capability declarations are semi-structured text, not a table: `hooks: yes`,
-  `profile:`, `verified:`, `runtime:` lines plus prose and a `## git-rails` section
-  (`harness/claude/capabilities.md:1-90`); Codex declares `hooks: no` and
-  `git-rails: none (textual rules only)` (`harness/codex/capabilities.md:3,12`).
-- Sizes today: `rules/global-claude.md` has 985 words and `harness/claude/capabilities.md`
-  1,607 words (`wc -w`). Spec 011 REQ-54 limits the always-on body — the always-on file
-  without an embedded capability declaration and without the installation record — to
-  1,200 words (counted per its DM-19).
-- Workflow metadata is only `description:` (every `workflows/*.md` front matter);
-  `workflows/pd-archive.md:2-3` spans two lines. Rules still use `trigger:`
-  (`rules/tdd.md:2`). Spec 011 REQ-12/REQ-13 introduce `phase`, `step` and `load`; spec 013
-  DM-1 introduces `loads`; spec 011 DM-3 registers `reads`, `writes`, `called_by` as this
-  spec's extension keys.
-- Each of the 41 executable workflows has exactly one line `` Invocation: `/<command> …` ``
-  (line 5, `workflows/pd-archive.md:6`). 25 workflows have a prose `Called by:` line, for
-  example `workflows/pv-issues.md:6`.
-- Status vocabularies are anchored lines inside `## Canonical Status Formats`
-  (`rules/workflow-globals.md:156`): `:195` (atomic-execution / atomic-validation), `:197`
-  (`atomic-tests`), `:218` (`rollup`), `:219` (`integration-validation`). Phase statuses
-  exist only inside a code block (`:165-169`); `plan.md` statuses only as a table
-  (`:268-278`). Two of the anchored lines are repeated in `rules/workflow-reference.md:226-227`.
-  Anchored vocabulary lines are the project convention (`.ai/principles/coding.md:39-41`).
-- `docs/USAGE.md` copies these facts by hand and has drifted: §7 command tables
-  (`docs/USAGE.md:501-571`) list a single utility command (`:571`); the `rules/` and
-  `workflows/` role tables (`:739-752`, `:763-808`) duplicate file lists; the `atomic-tests`
-  vocabulary line omits `pinned` (`:851`, versus `rules/workflow-globals.md:197`); the
-  `reviewed` meaning differs (`docs/USAGE.md:829` versus `rules/workflow-globals.md:275`).
-  `.ai/principles/coding.md:94-97` records that the derived documents are fixed by hand
-  "until `specs/021-generated-reference-docs.md` makes them generated".
-- The contract validator's check inventory is frozen. ADR-0019 Decision 3
-  (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`) therefore placed a
-  new contract test outside it, as the standalone `scripts/check-spec-draft.sh`. The
-  inventory oracle accepts only a hard-coded amendment: `tests/validator-runtime-oracle.py:46-57`
-  rejects any amendment field other than `schema`, `paths`, `removed_results`, `resources`
-  and any removed-result list other than two named checks, so no added check can be
-  registered today. `scripts/sync.sh` is pinned by digest in
-  `tests/fixtures/validator-runtime/source_guard_exceptions.json:308`; such digests are
-  refreshed under the fixture procedure (`tests/fixtures/validator-runtime/README.md:9-28`,
-  ADR-0020 Decision 2). The sync fixture replaces the validator with a stub in its
-  private copy (`tests/hook-install.sh:135-138`).
+- Both phases of the instruction migration are integrated (`.ai/specs/README.md:117-118`).
+  ADR-0029 Decisions 1–3 establish adapter-declared targets, canonical names and standalone
+  instruction verification. The migration audit records the authoritative rule sections
+  and their consumers (`docs/audits/2026-11-25-rule-migration-map.md:118-137`). The current
+  linter defines the canonical kinds, load modes, workflow phases and scalar step grammar
+  (`scripts/lint-instructions.py:15-39`), and rejects unregistered metadata keys
+  (`scripts/lint-instructions.py:719-748`). Runnable source examples include the finalization
+  phase (`workflows/finalization.md:1-8`) and the canonical caller and invocation lines
+  (`workflows/atomic-execution-tests.md:1-8`).
+- `scripts/sync.sh:48-69` checks Python, performs read-only stage target validation when
+  requested, then runs contract validation and three finalization checks. It prepares
+  the stage or invokes native hook installation and legacy reporting before delegating
+  deployment (`scripts/sync.sh:71-95`). The engine reads `always-on.md` and
+  `capabilities.md` separately and adds one installation record
+  (`scripts/deploy-skills.py:547-552`). The destination comes from each adapter
+  (`harness/claude/deploy.env:1-3`, `harness/codex/deploy.env:1-2`). The run-log contract
+  uses the declaration and installation result at runtime (`rules/contract-run-log.md:117-124`).
+- Canonical capability records and a behaviour table are already present
+  (`harness/claude/capabilities.md:106-142`, `harness/codex/capabilities.md:17-53`,
+  `rules/contract-phases.md:362-377`). Static declaration and the runtime dispatch check
+  have separate meanings (`rules/contract-phases.md:364-369`). The linter already
+  excludes one exact declaration occurrence from its body word count
+  (`scripts/lint-instructions.py:956-961`).
+- `rules/contract-phases.md:158-319` owns the canonical status section. General phase
+  states and the plan column still need anchored lines (`:167-174`, `:306-316`). The
+  existing finalization status anchor belongs to its distinct section (`:320-329`).
+  Two anchored leaf vocabularies are repeated with identical values in
+  `rules/contract-state-files.md:231-232`. `docs/USAGE.md:532-605`, `:775-851` and
+  `:862-905` repeat command, rule, workflow and status material. The `reviewed` plan
+  status wording in `docs/USAGE.md:871` differs from `rules/contract-phases.md:313`.
+- The migration uses schema 2 for scoped changes to the frozen validation inventory
+  (`tests/validator-runtime-oracle.py:71-74,191-192`,
+  `tests/fixtures/validator-runtime/inventory-amendment.json:10362`). The validator
+  already points its global instruction checks at the harness paths
+  (`scripts/validate-contracts.sh:1172-1183`). A comparable standalone tool keeps
+  audited content separate from its generated region (`scripts/README.md:25-26`).
+- The roadmap schedules this generator after the delivered migration and planned
+  context tiering (`.ai/specs/README.md:125,133-135`). The context-tiering spec defines
+  `loads` schema version 1 and the separate preflight meter (`.ai/specs/013-context-tiering.md:415-462,849-859`),
+  with a planned handover of always-on counting when the declaration becomes embedded
+  (`.ai/specs/013-context-tiering.md:922-925`).
 
-**Consequence:** reference material drifts from its canonical sources, the always-on
-files are assembled by an append step whose output is never checked against a reviewed
-result, and nothing detects a stale or hand-edited derived file before deployment.
+The operating manual can drift from canonical workflow and rule data. Sync consumes
+assembled instructions without a freshness proof for the source checkout. This delivery
+generates reproducible references and source instructions and checks them before deployment.
 
 ## Goal
 
 Maintainers get the command, rule and status references, the harness capability matrix and
 the always-on instruction file of each supported harness from one deterministic generator
 that reads only canonical sources, so that identical inputs always produce identical bytes,
-deployment refuses to proceed while any derived file is stale, missing or hand-edited,
+sync preflight stops deployment when it detects stale, missing or hand-edited derived files,
 and the operating manual links to the generated references instead of keeping
 hand-made copies.
 
@@ -114,17 +101,14 @@ hand-made copies.
    for every harness directory, and the provenance manifest `docs/reference/manifest.json`.
 4. New always-on sources: `templates/always-on-core.md` (shared body) and
    `harness/<name>/always-on-header.md` (harness-specific part), created by splitting
-   spec 011's hand-written `harness/<name>/always-on.md` without losing a line.
+   the delivered `harness/<name>/always-on.md` bodies and preserving their instructions.
 5. Two new anchored vocabulary lines in the canonical status-formats section (phase
    statuses and `plan.md` statuses) so that every task-state vocabulary is machine-readable.
 6. Safe publication: validation before writing, a write lock, atomic per-file replacement,
    a recovery journal, ownership protection of hand-edited outputs.
-7. Deployment change in `scripts/sync.sh`: run `--check` after contract validation and
-   before any deployment step; deploy generated always-on bytes plus one installation
-   record; stop appending the capability declaration. The four fixture consequences under
-   Contracts → Deployment contract (copy `docs/` in `tests/hook-install.sh`, new body
-   assertion, inventory re-amendment and oracle digest, source-guard refresh) are part of
-   this change.
+7. Deployment preflight in `scripts/sync.sh` and the byte assembly change in
+   `scripts/deploy-skills.py`, with the isolated fixture and inventory maintenance specified
+   under Contracts → Deployment contract.
 8. A standalone acceptance suite `scripts/check-gen-docs.py`, outside the frozen validator
    inventory (ADR-0019 Decision 3 precedent). `scripts/validate-contracts.sh` is not
    changed.
@@ -138,13 +122,14 @@ hand-made copies.
     `harness/<h>/always-on.md` alone as the harness part of its always-on set and no longer
     adds `harness/<h>/capabilities.md`; the "Always-on set" definition that spec 013 places
     in `.ai/principles/domain.md` (its REQ-21) is updated to match, with a meter fixture
-    (REQ-50). Spec 013 agrees with this allocation: its A-11 and the always-on composition
+    (REQ-50). Update the existing Always-on body row (`.ai/principles/domain.md:38`) to
+    distinguish the counted body, embedded declaration and installation record. Spec 013 agrees with this allocation: its A-11 and the always-on composition
     paragraph in its Contracts → Graph resolution state that the meter counts the generated
     `always-on.md` alone "from spec 021's delivery", a change spec 021 makes (021 REQ-50); the
     meter is changed by this delivery, not by spec 013.
-12. Registration of `reads`, `writes` and `called_by` as spec 021's extension keys in spec
-    011's checker (`scripts/lint-instructions.py`), as spec 011 DM-2/DM-3 require before an
-    extension key stops being `metadata-unknown-field` (REQ-51; added 2026-11-14).
+12. Registration of `reads`, `writes` and `called_by` with workflow-only block
+    validation in `scripts/lint-instructions.py` (REQ-51).
+
 
 ## Out of Scope
 
@@ -157,33 +142,32 @@ hand-made copies.
 - Profile files, the managed-fragment markers in project `CLAUDE.md`/`AGENTS.md`, merging
   with user content, `.ai/profile`, the public installer: owned by spec 022.
 - Rendering status transitions or a transition engine; the run-log vocabulary
-  (`rules/run-log.md`, `scripts/log-step.sh`) and reviewer verdicts in `statuses.md`.
+  (`rules/contract-run-log.md`, `scripts/log-step.sh`) and reviewer verdicts in `statuses.md`.
 - Deduplicating `docs/PIPELINE.md` and the `principles/` and `templates/` role tables in
   `docs/USAGE.md` (§9 `principles/`, `templates/`).
 - A structured JSON diagnostic report, a dry-run plan mode, a diff printer.
 - Rewriting historical material: `.ai/tasks/completed/`, `.ai/specs/completed/`,
   `docs/audits/`, `docs/analysis/`, existing ADRs.
 - Deploying to a real user home, running models or paid evaluations.
-- Registering checks in `scripts/validate-contracts.sh`: blocked by the frozen inventory
-  until an inventory change accepts added checks (Q-05).
+- Registering new checks in the frozen full-validator inventory (ADR-0029 Decision 3, Q-05).
 - Verifying the stop condition of a call cycle (prose; REQ-20).
 
 ### Preconditions (checked at Discovery)
 
-Spec 011 is delivered: rules carry DM-2 front matter and kind prefixes, workflows carry
-DM-3 `description`/`phase`/`step`, `workflows/PIPELINE.md` has moved to `docs/PIPELINE.md`
-(011 REQ-23), every harness directory has `deploy.env` (DM-5) and the DM-4 capability records,
-the DM-4 behaviour table exists in `rules/contract-phases.md → ## Capabilities`, and
-`harness/<name>/always-on.md` exists for each harness. Spec 013 is delivered: every workflow
-carries `loads` (013 DM-1). If any is missing, Discovery stops; the generator itself reports the
-missing metadata with exit 2.
+Use the integrated instruction migration as the baseline. Confirm that spec 013 has
+delivered `loads` schema version 1 on every workflow, reference document deployment, and
+the separate context-meter preflight before beginning implementation. Discovery can plan
+against the published contracts while that predecessor remains scheduled. If the source
+at implementation differs from those contracts, reconcile the affected interfaces before
+generation. The generator reports missing required inputs or metadata with exit 2.
 
 ## Actors & Roles
 
 | Actor | Allowed actions |
 |---|---|
 | Maintainer | Edits canonical sources; runs `--write` (and `--write --force` after reviewing a conflict); commits sources and outputs together |
-| Sync (`scripts/sync.sh`) | Runs the validator (existing step `scripts/sync.sh:41-45`), then `--check`; deploys generated always-on bytes plus one installation record; never runs `--write` |
+| Sync (`scripts/sync.sh`) | Runs the validator (`scripts/sync.sh:61-65`) and the read-only preflight gates, then invokes the deployment engine. It never runs `--write` |
+| Deployment engine (`scripts/deploy-skills.py`) | Installs generated always-on bytes plus one installation record at each adapter-declared target |
 | Acceptance suite (`scripts/check-gen-docs.py`) | Run directly by maintainers and implementers; builds disposable fixture roots |
 | Project installer (spec 022, `scripts/setup-new-project.sh`) | Calls `--profile <name>` and owns what it does with the bytes |
 | Generator (`scripts/gen-docs.py`) | Reads inputs; writes only managed outputs, the manifest and its auxiliary files under `--write` |
@@ -194,7 +178,7 @@ missing metadata with exit 2.
 | Term | Definition | Source |
 |---|---|---|
 | Source root | The directory all input and output paths are relative to: `--root` or the parent of the directory holding `gen-docs.py` | This spec |
-| Input | A file whose content the generator consumes (table under Data Model → Inputs) | This spec |
+| Generation input | Canonical consumed bytes, extracted values, file name or membership as listed under Data Model → Inputs. The generator digest is recorded separately. Mode-specific manual and profile reads are outside the manifest | This spec |
 | Managed output | A file the generator owns and writes: the four reference documents and every `harness/<name>/always-on.md` | This spec |
 | Manifest | `docs/reference/manifest.json`; the last file written in a publication; lists the generator digest, inputs and managed outputs | This spec |
 | Generation | The set of managed outputs plus the manifest produced by one `--write` | This spec |
@@ -208,16 +192,16 @@ missing metadata with exit 2.
 | Leading caller list | The backticked commands at the start of a `Called by:` line (Data Model) | This spec |
 | Retired harness | A former harness directory whose `deploy.env`, `capabilities.md` and header were deleted (spec 011 DM-5) | Spec 011 DM-5; this spec |
 | Call cycle | A strongly connected component of the `called_by` graph with more than one workflow or a self-edge; distinct from a load cycle | This spec; spec 013 REQ-11 for load cycles |
-| Installation record | The `## Current hook installation` section with `installation-result: <json>` appended by sync at deploy time | `scripts/sync.sh:66` |
+| Installation record | The `## Current hook installation` section with `installation-result: <json>` appended by the engine at deploy time | `scripts/deploy-skills.py:547-552` |
 | Always-on file | `harness/<name>/always-on.md`, deployed to the harness's `always_on_path` (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`) | Spec 011 REQ-35, DM-5; ADR-0009 Decision 2 |
 | Always-on body | The always-on file without its embedded capability declaration: provenance line, header and shared core | Spec 011 REQ-54 and Terminology |
 | Shared core | `templates/always-on-core.md` | This spec; ADR-0009 Decision 6 |
 | Harness header | `harness/<name>/always-on-header.md` | This spec; ADR-0009 Decision 6 |
 | Profile fragment | `profiles/<name>/always-on-fragment.md` | Spec 022 |
-| Anchored vocabulary line | A line `Status values for <subject>: `v1` \| `v2` …` defining one vocabulary | `.ai/principles/coding.md:39-41` |
+| Anchored vocabulary line | A `Status values for` line defining one vocabulary | `.ai/principles/coding.md:55-57` |
 | Vocabulary namespace | The subject of one anchored line, with backticks removed | This spec |
 | Word | Maximal non-empty run of non-whitespace Unicode characters in the whole UTF-8 text (Python `str.split()` with no argument) | Spec 011 DM-19; spec 013 A-09 |
-| Workflow, Rule, Spec | As defined in `.ai/principles/domain.md:12-15` | Domain |
+| Workflow, Rule, Spec | As defined in `.ai/principles/domain.md:14,21,41` | Domain |
 
 "Template" in this spec means a plain text file concatenated verbatim; it never has
 placeholders or expansion.
@@ -233,7 +217,7 @@ parentheses. "The generator" is `scripts/gen-docs.py`.
   and SHALL NOT insert the content of any other file into it.
 - **REQ-02 Provenance.** WHEN `--write` completes successfully, THE generator SHALL leave a
   manifest whose fields match Data Model → Manifest, including the SHA-256 of every managed
-  output and the consumed-content digest of every input.
+  output and the digest of every manifest-tracked generation input.
 - **REQ-03 Honest availability.** IF a capability declaration lacks a canonical capability
   key, THEN THE generator SHALL render that capability as `unknown` in the harness matrix.
 - **REQ-04 Offline operation.** THE generator SHALL complete every mode without opening a
@@ -296,13 +280,10 @@ parentheses. "The generator" is `scripts/gen-docs.py`.
   value from prose outside them.
 - **REQ-21 Profiles stay out of global outputs (split from REQ-04).** WHILE running
   `--check` or `--write`, THE generator SHALL NOT read any path under `profiles/`.
-- **REQ-22 Deployment gate (split from REQ-09; narrowed, A-33).** WHEN `scripts/sync.sh`
-  runs, THE sync script SHALL run `python3 -I "$ROOT/scripts/gen-docs.py" --check --root "$ROOT"`
-  after contract validation and before its first step that writes outside the source root,
-  and SHALL exit non-zero without writing outside the source root if that command exits
-  non-zero. After spec 022, the gate's position is spec 022's (its REQ-64, REQ-40; A-48). Spec 022
-  keeps spec 013's meter gate (013 REQ-08) next to this one, and the deployment SHALL keep both
-  gates, so that load cycles stay checked at deployment.
+- **REQ-22 Deployment gate (split from REQ-09).** WHEN the existing sync contract and
+  finalization checks pass, THE sync script SHALL require a successful
+  `python3 -I "$ROOT/scripts/gen-docs.py" --check --root "$ROOT"` before the context meter
+  and deployment, using the failure response under Contracts → Deployment contract.
 - **REQ-23 Missing targets (split from REQ-11; narrowed 2026-11-14).** IF a `called_by` name
   does not name an existing workflow, THEN THE generator SHALL report `missing-target` and
   exit 2. Existence of `loads` paths and sections is checked by spec 013's meter only
@@ -331,17 +312,18 @@ parentheses. "The generator" is `scripts/gen-docs.py`.
   and resolve a journal per Contracts → Publication algorithm step 4, printing one
   `forced <path>` line to standard error for each path it overrides.
 - **REQ-30 Inputs changed during generation (split from REQ-15).** IF, after acquiring
-  the write lock, any input's consumed-content digest differs from the digest computed
-  during rendering, THEN THE generator SHALL report `input-changed` and exit 3.
+  the write lock, the re-enumerated input identity or digest set differs from the set used
+  for rendering, THEN THE generator SHALL report `input-changed` and exit 3.
 - **REQ-31 Deterministic order (split from REQ-15).** THE generator SHALL produce output
-  bytes that depend only on input bytes, independent of directory enumeration order,
+  bytes that depend only on the generator digest and the generation input identities and
+  consumed bytes or values,
+  independent of directory enumeration order,
   locale, time zone, current working directory, `HOME` and `PYTHONHASHSEED`.
 - **REQ-32 Single writer.** IF another process holds the write lock, THEN THE generator
   SHALL report `lock-held` and exit 3 without waiting, and SHALL NOT delete or take over the
   lock.
-- **REQ-33 Status source.** THE generator SHALL read status vocabularies only from anchored
-  vocabulary lines inside the single `## Canonical Status Formats` section of `rules/*.md`,
-  and meanings only from a `| Status | Meaning |` table that directly follows such a line.
+- **REQ-33 Status source.** THE generator SHALL render status vocabularies from the anchored
+  lines in the canonical sections defined under Data Model → Anchored vocabulary lines.
 - **REQ-34 Vocabulary agreement.** IF an anchored vocabulary line in any other
   `rules/*.md` file has the same subject but different values or order, THEN THE generator
   SHALL report `vocabulary-conflict` naming both locations and exit 2.
@@ -365,10 +347,10 @@ parentheses. "The generator" is `scripts/gen-docs.py`.
   recorded digest and equals its expected bytes, THE generator SHALL treat it as owned.
 - **REQ-41 Incomplete publication on check.** IF `--check` finds a journal, THEN THE
   generator SHALL report `publication-incomplete` and exit 3.
-- **REQ-42 Line-preserving split.** WHEN the delivery splits spec 011's hand-written
-  `harness/<name>/always-on.md` into header and shared core, THE delivery SHALL make the
-  multiset of non-empty lines of header plus core equal the multiset of non-empty lines of
-  that file at the parent commit, for every harness.
+- **REQ-42 Line-preserving split.** WHEN the delivery splits the hand-written
+  `harness/<name>/always-on.md` into header and shared core, THE delivery SHALL preserve
+  the multiset of non-empty lines per harness, allowing only the edit-location substitution
+  specified under Data Model → Lifecycle and migration.
 - **REQ-43 Command line.** IF the arguments name zero or several of `--check`, `--write`,
   `--profile`, give `--force` without `--write`, give an unknown option, or give a profile
   name not matching `^[a-z0-9]+(-[a-z0-9]+)*$`, THEN THE generator SHALL report `usage` and
@@ -379,12 +361,9 @@ parentheses. "The generator" is `scripts/gen-docs.py`.
   `runtime_guard(version_info: tuple[int, ...]) -> int | None`, returning `3` after
   printing the diagnostic for versions below `(3, 11)` and `None` otherwise; the entry point
   calls it with `sys.version_info`.
-- **REQ-45 Content checks keep passing (restated).** THE generated
-  `harness/<name>/always-on.md` SHALL keep the path and the complete text that spec 011's
-  hand-written file has, so that the validator's always-on content checks, which spec 011
-  points at that path (spec 011 DM-10 maps `rules/global-claude.md` and
-  `templates/codex-global-AGENTS.md` to it), pass without a change to
-  `scripts/validate-contracts.sh`.
+- **REQ-45 Content checks keep passing.** THE delivery SHALL preserve the existing validator
+  checks on each canonical `harness/<name>/always-on.md` path, with the migrated body text
+  satisfying those checks under REQ-42 and the full-validator driver byte-identical.
 - **REQ-46 Location grammar.** IF a `reads` or `writes` entry does not match Data Model →
   Location grammar, THEN THE generator SHALL report `metadata-invalid-value` naming the
   entry and exit 2.
@@ -405,9 +384,9 @@ parentheses. "The generator" is `scripts/gen-docs.py`.
   harness's always-on set after this delivery, THE meter SHALL count
   `harness/<h>/always-on.md` and SHALL NOT also count `harness/<h>/capabilities.md`, so the
   embedded capability declaration is counted exactly once.
-- **REQ-51 Extension keys registered (added 2026-11-14).** THE delivery SHALL register
-  `reads`, `writes` and `called_by` in spec 011's checker under its extension-key registry
-  (spec 011 DM-2, DM-3), so that the checker reports no `metadata-unknown-field` for them.
+- **REQ-51 Extension keys registered (added 2026-11-14).** THE instruction checker SHALL
+  recognize and validate the three workflow-only extension keys using Data Model →
+  Workflow metadata (spec 011 DM-2, DM-3).
 
 ## Data Model
 
@@ -416,9 +395,9 @@ parentheses. "The generator" is `scripts/gen-docs.py`.
 | Input | Consumed content | Hash scope in manifest |
 |---|---|---|
 | `workflows/*.md` (top level, regular files) | Front matter, the `Invocation:` line, the `Called by:` line if present | `extract` |
-| `rules/*.md` (top level) | Front matter; anchored vocabulary lines; in the canonical file, the whole `## Canonical Status Formats` section; in `rules/contract-phases.md`, the rows of the DM-4 behaviour table under `## Capabilities` (spec 011) | `extract` |
-| `rules/reference/*.md` (spec 013) | File name only (not opened) | `extract` |
-| `harness/<name>/deploy.env` | Existence only (selects harness directories, spec 011 DM-5); not parsed, not listed in the manifest | — |
+| `rules/*.md` (top level) | Front matter, parsed anchored vocabulary lines, attached canonical meaning tables and the behaviour rows under `rules/contract-phases.md → ## Capabilities` | `extract` |
+| `rules/reference/*.md` (spec 013) | File name only | `extract` |
+| `harness/<name>/deploy.env` | Existence and regular-file type select harness directories (spec 011 DM-5). The generator does not interpret deployment settings | `extract` |
 | `harness/<name>/always-on-header.md` | Whole file | `file` |
 | `templates/always-on-core.md` | Whole file | `file` |
 | `harness/<name>/capabilities.md` | Whole file | `file` |
@@ -445,10 +424,14 @@ otherwise `input-encoding` (exit 2). Inputs are never normalized silently.
 
 `extract` digest: SHA-256 of the UTF-8 bytes of
 `json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":"))`, where
-`record` holds exactly the values the generator extracted from that file (front matter
-mapping, invocation text, cited caller names, anchored lines with values, the status
-section text, the behaviour-table rows). An edit that changes none of these values
-leaves the digest unchanged. `file` digest: SHA-256 of the file bytes.
+`record` is `{"front_matter": ..., "invocation": "...", "caller_names": [...]}` for a
+workflow (`caller_names` is null when absent), `{"front_matter": ..., "vocabularies": [...],
+"behaviours": [...]}` for a rule (empty arrays when absent), `{"name": "<filename>"}` for
+a reference document, or `{"adapter_present": true}` for `deploy.env`. A vocabulary
+record contains `section`, `subject`, `values` and `meanings` (ordered array of `[status,
+meaning]` or empty). A behaviour record contains `behaviour` and `requires` (ordered key
+array). Diagnostic line numbers are excluded. An edit that changes none of these values
+leaves the digest unchanged. A `file` digest is SHA-256 of the file bytes.
 
 ### Workflow metadata (fields `reads`, `writes`, `called_by` new; others existing contracts)
 
@@ -467,8 +450,15 @@ DM-2/DM-3 define the top-level scalar grammar (stated compatible with this one) 
 DM-1 the `loads` block grammar; the generator accepts exactly the following line grammar,
 which reproduces both.
 Every non-empty line inside the delimiters must match one rule; anything else is
-`metadata-syntax`. Tabs, comments (`#` starting a value or after a space), anchors and
-multi-line scalars are `metadata-syntax`.
+`metadata-syntax`. Literal tabs, comments, anchors and multi-line scalars are
+`metadata-syntax`. A comment marker is `#` at the start of an unquoted value or after a
+space in unquoted text. Inside a JSON string, `#` is data. A suffix after the closing
+quote violates the full-line grammar. The delivered linter makes the same distinction
+(`scripts/lint-instructions.py:685-691`).
+After JSON decoding, every metadata string, including each `loads.sections` item, must
+encode as strict UTF-8 and contain no NUL or line-boundary character recognized by
+`str.splitlines()`. A violation yields `metadata-invalid-value` with exit 2 before hashing
+or rendering. This byte and line safety rule leaves heading-path validation with the meter.
 
 - **Top-level scalar:** `<key>: <value>` at column 0, `<key>` matching `[a-z_]+`. A value
   starting with `"` is a JSON string parsed with `json.loads` (it must be the whole rest of
@@ -538,7 +528,7 @@ so a workflow carrying only 011's fields receives an exact migration list.
 
 A `reads`/`writes` entry is `<location>` optionally followed by one or more section
 segments ` → ## <heading>` or ` → ### <heading>` (cross-reference syntax of
-`.ai/principles/coding.md:45-47`; `→` is U+2192 with one space on each side).
+`.ai/principles/coding.md:61-64`; `→` is U+2192 with one space on each side).
 
 `<location>` is one of:
 
@@ -562,9 +552,9 @@ remaining text matching
 backticked commands joined only by `, `, ` or ` or ` and `. Names after the first other word are
 prose and not compared (for example `` `/phase-atomic-execution` as Step 2, after `/pae-tests` ``
 has the leading list `{phase-atomic-execution}`). Only names of existing workflows count.
-At `060ce6d` every one of the 25 `Called by:` lines has a one-name leading list
-(`workflows/pae-tests.md:6`, `workflows/pd-archive.md:7`,
-`workflows/suggest-commit-message.md:6`, `workflows/pd-select-model.md:6` included).
+For current examples with prose after the leading list, see
+`workflows/atomic-execution-tests.md:8`, `workflows/discovery-archive.md:8`,
+`workflows/suggest-commit-message.md:8` and `workflows/discovery-select-model.md:8`.
 
 ### Rule metadata (existing contract, spec 011)
 
@@ -579,11 +569,16 @@ The deployed skill name is `rule-<stem>`. Reference documents are `rules/referen
 
 Grammar: `^Status values for (?P<subject>.+?): (?P<values>`[a-z0-9-]+`( \| `[a-z0-9-]+`)*)`
 followed by end of line, `.`, or text starting with `.` or ` —`. The namespace is the
-subject with backticks removed. The canonical file is the unique `rules/*.md` file with a
-line exactly `## Canonical Status Formats` outside fenced code; zero or several such files
-is `status-source-missing`. The section extends to the next `## ` heading outside fenced
-code or the end of the file (today: `rules/workflow-globals.md:156` to the end). Two
-anchored lines with the same namespace in the canonical section is `vocabulary-conflict`.
+subject with backticks removed. Require exactly one `## Canonical Status Formats` section
+across top-level rules and exactly one `## Finalization` section in the same file, outside
+fenced code. A section ends at the next H1 or H2 outside fenced code, or end of file. Missing
+or repeated source sections yield `status-source-missing`. Render all anchors from the first
+section and the `finalization` anchor only from the second. The finalization anchor is
+required exactly once and the first section must contain at least one anchor. Duplicate
+rendered namespaces yield `vocabulary-conflict`. Anchors outside the selected source regions
+are agreement checks when their namespace matches a rendered namespace. Finalization
+operation checkpoints retain their existing authority and stay outside the render set.
+The delivered source is `rules/contract-phases.md:158-329`.
 
 The delivery adds, inside that section, after the `## Phases` code block:
 
@@ -616,13 +611,15 @@ verified: <YYYY-MM-DD>
 evidence: <URL or root-relative path>
 ```
 
-A record starts at a line `name: <key>` (`<key>` matching `[a-z0-9-]+`) at column 0 and
-ends at the first empty line or end of file. Inside a record only the keys `state`
-(required, one of the three values), `runtime`, `verified`, `evidence` (repeatable) are
-allowed, each at column 0 as `<key>: <value>`; `runtime`, `verified` and at least one
-`evidence` are required unless `state` is `unknown`; `verified` must be a valid calendar
-date. A violation, or two records with the same name in one file, is `capability-schema`
-(exit 2). Every line outside records — headings, prose, tables, other `key: value`
+Any column-0 line starting `name:` starts a record and must match `name: <key>`,
+where `<key>` matches `[a-z0-9-]+`. The record ends at the first empty line or end of
+file. It accepts column-0 fields `state`, `runtime`, `verified` and `evidence`. State
+is required and accepts only `yes`, `no` or `unknown`. Only `evidence` may repeat.
+Runtime must contain non-whitespace text and the verified date must be a valid calendar
+date in `YYYY-MM-DD` form whenever present. Runtime, date and evidence are required
+for `yes` and `no`. A violation or duplicate record name gives `capability-schema` and
+exit 2. The field rules match `scripts/lint-instructions.py:835-878,890-908`.
+Every line outside records — headings, prose, tables, other `key: value`
 lines such as `hooks: yes` at `harness/claude/capabilities.md:3` — is ignored (REQ-20).
 Limitations stay prose in the declaration (DM-4's `Limitations:` paragraph after a record
 lies outside the record) and are not rendered. An `evidence` value must be
@@ -636,7 +633,9 @@ Canonical keys, in spec 011 DM-4's order: `sub-agents`, `concurrent-sub-agents`,
 record (for example `git-rails`, or spec 018's `sub-agent-effort`) and is rendered like a
 canonical record (REQ-03, REQ-48); the generator needs no list of extension names.
 Completeness of canonical records is spec 011's checker finding (`capability-key-missing`);
-the generator only renders an absent key as `unknown`.
+the generator renders an absent key as `unknown`. Heading placement, limitations,
+the plain `always-on-path` declaration and consistency with hook support and deployment
+settings remain instruction-linter checks under 011 DM-4.
 
 **Behaviour table (spec 011 DM-4, REQ-67).** In `rules/contract-phases.md`, the first table
 after the heading `## Capabilities` (outside fenced code) whose header row is
@@ -673,7 +672,12 @@ written with them but is not itself listed among the outputs.
 Serialized as `json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"`.
 `inputs` and `outputs` are sorted by `path` (Python string order on normalized POSIX
 relative paths). No timestamp, absolute path, user name or random value appears. The
-manifest never contains its own digest.
+manifest never contains its own digest. The reader rejects duplicate JSON keys, duplicate
+paths in either array, missing or extra keys, unknown versions, wrong types and invalid
+digests. For ownership, an invalid manifest supplies no digests. Managed output paths in
+the manifest are restricted to the four named Markdown references or
+`harness/<valid-name>/always-on.md`. This allowlist also covers retired harnesses. The
+manifest does not authorize access to any input path listed in it.
 
 ### Journal `docs/reference/.gen-docs.journal.json` (new; untracked)
 
@@ -685,28 +689,40 @@ manifest never contains its own digest.
 }
 ```
 
-One entry per path the publication changes, the manifest included, sorted by `path`.
-`old_sha256` is null when the path did not exist; `new_sha256` null means deletion of an
-orphan (then `temp` is null). Written and flushed before the first replacement; deleted
-after the manifest replacement. A journal that is not valid JSON or does not match this
-shape is unreadable (Publication algorithm step 4).
+One entry per path the publication changes, sorted by `path`. The manifest follows the same
+journal protocol as the managed outputs and has an entry when replaced. `old_sha256` is
+null for expected absence. `new_sha256` null means deletion of an orphan (then `temp` is
+null). Both cannot be null. Otherwise `temp` is the deterministic adjacent temporary path.
+An unreadable journal is one with invalid JSON, duplicate keys or paths, unknown version,
+invalid entry shape or digest, or a `path` or `temp` outside the allowlist. Allowed paths
+are the same as for manifest outputs, plus `docs/reference/manifest.json`. The journal is
+published atomically before output staging and removed after the manifest is durable.
 
 ### Auxiliary files (new; untracked)
 
 Lock file `docs/reference/.gen-docs.lock` (kept between runs; held with an exclusive
 non-blocking `fcntl.flock`, released by the kernel at process exit, never deleted or taken
-over — same policy as ADR-0021 Decision 2); temporary files `<dir>/.<basename>.gen-docs.tmp`
-next to each target. `.gitignore` gains `/docs/reference/.gen-docs.lock`,
+over — same policy as ADR-0021 Decision 2). Reserve temporary files
+`<dir>/.<basename>.gen-docs.tmp` next to each target, including a journal scratch at
+`docs/reference/..gen-docs.journal.json.gen-docs.tmp`. `.gitignore` gains `/docs/reference/.gen-docs.lock`,
 `/docs/reference/.gen-docs.journal.json` and `*.gen-docs.tmp`.
 
 ### Lifecycle and migration
 
-No consumer-project data changes. In this repository the delivery (1) adds the three list
-fields to every workflow, (2) splits each harness's always-on file into header and shared
-core under REQ-42, (3) adds the two anchored lines, (4) runs `--write` and commits sources
-and outputs together. Rollback is a revert of the delivery commits, which restores spec
-011's hand-written always-on files and the previous sync assembly; a single output file is
-never rolled back alone.
+The delivery adds the three list fields to every workflow, splits each harness body and
+adds the two anchored lines. REQ-42 preserves the instruction lines and their meaning
+and keeps the order within each moved section. The Codex managed-file notice
+at `harness/codex/always-on.md:2` may change its self-referential edit target to the core
+and header sources. This is the only non-empty line exemption in the initial split.
+
+For the first publication only, use a clean isolated checkout, verify that each existing
+managed path is either absent or a prior handwritten body byte-identical to the pre-split
+revision, record the comparison, then run `--write --force`. This is the explicit handover
+of the two previously handwritten paths. Routine regeneration uses plain `--write`, which
+protects unowned bytes. Commit the new sources, generated files and manifest together.
+Revert the complete delivery to restore the prior sources and assembly, following the
+existing deploy rollback and ownership contract when resyncing an installed environment.
+This migration changes no consumer-project data.
 
 ## Contracts & Interfaces
 
@@ -721,7 +737,11 @@ python3 scripts/gen-docs.py -h | --help
 
 - `--root <dir>`: an existing directory (missing, not a directory, or no argument →
   `usage`); default is the physical parent of the directory holding the script. `ORCHESTRAIL_HOME` is not consulted; callers address the script
-  through it, as with other helpers.
+  through it, as with other helpers. In generation modes the executing script's bytes
+  and the selected root's `scripts/gen-docs.py` must have identical SHA-256 digests.
+  A mismatch yields `generator-source-mismatch` and exit 2 before rendering. Identical
+  copies can run from separate paths. `--profile` reads its fragment without generating
+  provenance.
 - `-h`/`--help`: usage text on standard output, exit 0.
 - Standard output: `--check` prints nothing on success; `--write` prints `written <path>`
   and `removed <path>` lines in publication order and nothing when unchanged; `--profile`
@@ -744,16 +764,17 @@ Stages run in this order; the first stage with a diagnostic ends the run with it
 after printing all of that stage's diagnostics: (1) runtime → 3; (2) arguments → 2;
 (3) profile mode only: fragment safety, existence and encoding → 2, print → 0;
 (4) input safety and parsing → 2;
-(5) rendering and size → 1; then `--check`: (6c) journal present → 3, (7c) comparison and
-manual rule → 1; or `--write`: (6w) lock → 3, (7w) input re-read → 3, (8w) recovery and
-ownership → 3, (9w) publication → 3.
+(5) rendering and size → 1; then `--check`: (6c) read guard and journal → 3, (7c) comparison
+and manual rule → 1; or `--write`: (6w) lock → 3, (7w) input re-read → 3, (8w) recovery and
+ownership → 3, (9w) publication → 3. Unsafe output or auxiliary paths and I/O errors
+have exit 3 in any stage. A re-read that fails input validation has exit 3 `input-changed`.
 
 ### Diagnostics
 
 One line per finding on standard error:
 `gen-docs: <code>: <location>: <message>`, where `<location>` is the root-relative POSIX
 path, optionally `:<line>` (1-based) and `#<field>`, or `-` when no file applies. Lines are
-sorted by path, line, then code. `<message>` states the expected condition and the
+sorted by path, line (absent sorts as 0), code, field, then message. `<message>` states the expected condition and the
 observed value.
 
 ### Diagnostic codes
@@ -772,6 +793,7 @@ observed value.
 | `metadata-unknown-field` | 2 | Key outside the schema |
 | `metadata-invalid-value` | 2 | Wrong type, empty or multi-line description, bad phase or step, bad kind prefix, REQ-46 |
 | `unsupported-schema-version` | 2 | `loads.schema_version` not `1` |
+| `generator-source-mismatch` | 2 | Running script bytes differ from the selected root's generator |
 | `missing-target` | 2 | REQ-23 |
 | `load-cycle` | — | Withdrawn 2026-11-14 (REQ-24; load cycles are spec 013's `cycle` finding) |
 | `adapter-incomplete` | 2 | A harness directory without `capabilities.md`, or a `capabilities.md` directory without `deploy.env` (spec 011 DM-5) |
@@ -791,40 +813,69 @@ observed value.
 | `lock-held` | 3 | REQ-32 |
 | `input-changed` | 3 | REQ-30 |
 | `ownership-conflict` | 3 | REQ-13, REQ-39, recovery mismatch |
-| `unsafe-output-path` | 3 | An output path or its parent is a symbolic link or not a regular file/directory |
+| `unsafe-output-path` | 3 | A managed, manifest or auxiliary path or its ancestor is a symlink, wrong type or escapes the physical source root |
+| `temporary-conflict` | 3 | A reserved temporary exists without a valid recovery record authorizing cleanup |
 | `io-error` | 3 | Any other read or write failure |
 
 ### Publication algorithm (`--write`)
 
-1. Parse and validate all inputs; render every output and the manifest in memory;
-   enforce the size limit.
-2. Create `docs/reference/` if absent; create and acquire the lock (REQ-32). The lock file
-   and this directory are the only things created before step 6.
-3. Re-read every input and compare consumed-content digests (REQ-30).
-4. If a journal exists: when it is readable, apply REQ-28; a listed path whose bytes match
-   neither digest is `ownership-conflict` and the journal is kept. When it is unreadable,
-   report `publication-incomplete` (exit 3) and keep it. Under `--force`, a mismatching
-   path is treated as an edited output and replaced, and an unreadable journal is deleted
-   together with every `*.gen-docs.tmp` file next to a managed output path, each printed
-   as `forced <path>`; publication then continues.
-5. Classify each managed path: equal to expected (skip), owned (replace), adopted
-   (REQ-40), edited (`ownership-conflict` unless `--force`); classify orphans (REQ-39).
-   If nothing changes and the manifest is equal, exit 0 (REQ-38).
-6. Write every temporary file and flush it; then write and flush the journal.
-7. Replace outputs in path order, delete owned orphans, replace the manifest, delete the
-   journal (REQ-27). Exit 0.
+1. Parse and validate inputs, render all outputs and the manifest in memory, and enforce
+   the size limit. Reject unsafe managed and auxiliary paths before accessing them. Reject
+   symlinks in every component below the physical source root, including reserved paths,
+   and check targets again before replacement or deletion. `--force` keeps these checks.
+2. Create `docs/reference/` if absent and acquire the exclusive non-blocking write lock
+   (REQ-32). Until validation and ownership checks complete, the directory and lock are
+   the only objects that may be created.
+3. Re-enumerate and re-read the inputs, including the generator, and compare their
+   identities and digests with the render snapshot (REQ-30).
+4. Read and validate the manifest and journal. For a valid journal, a path matching either
+   its old or new digest is owned. Null matches absence. A third byte value is an ownership
+   conflict, with the journal kept. `--force` permits repair of those listed managed paths.
+   An unreadable journal gives `publication-incomplete` unless forced. A forced repair
+   ignores its contents and uses the current managed set plus valid manifest entries.
+5. Classify every expected output and orphan (the union of manifest and valid journal output
+   paths outside the current set). Skip expected byte matches and absent orphans. An
+   unowned path with different bytes requires `--force`. The manifest is a generated
+   receipt and can be replaced directly, subject to journal conflict checks. Validate the
+   entire plan before cleanup. Remove only regular reserved temps named by a valid journal
+   and its journal scratch. With an unreadable journal, `--force` can remove the exact
+   reserved temp for each current or manifest-owned target, the journal scratch, and the
+   unreadable journal. If no journal exists, an unexpected target temp yields
+   `temporary-conflict` even under `--force`. The journal scratch can be discarded because
+   its rename is the first publication step, before any target temp or output changes.
+   Emit `forced <path>` for each force-authorized override. Leave unrelated files untouched.
+6. If nothing changes, delete a valid recovery journal after verified cleanup or return
+   without writing under REQ-38 when no journal exists. Otherwise write and flush a new
+   journal scratch and atomically rename it over the journal, preserving the recorded
+   pre-write digests for each remaining action. Flush the journal directory before staging
+   any output temp. Write and flush each output temp. Replace outputs in path order, then
+   remove orphans in path order, then replace the manifest. Immediately before each action,
+   compare the current target digest or absence with the approved plan. If it differs,
+   exit 3 with `ownership-conflict`, retain the intervening bytes and the journal, and
+   skip the remaining actions. This also applies with `--force`, which only approves the
+   bytes seen in its own plan. Flush each changed directory before deleting the journal.
+   Delete the journal, flush its directory and exit 0.
 
-A crash at any point leaves either the previous generation, or a journal that the next
-`--write` resolves and `--check` reports. `--check` takes no lock: it cannot report a pass
-on a mixed set, because a pass requires every file to equal the bytes the current inputs
-produce.
+Failures before the journal rename leave output bytes unchanged. A failure after the journal
+rename and before journal deletion leaves enough information to republish from current
+inputs. Recovery does not read prepared bytes from any temp. `--check` opens an existing
+regular lock file read-only and takes a non-blocking shared lock through its comparison.
+If the lock is held exclusively, report `publication-incomplete` when a journal is present,
+otherwise `lock-held`. With no lock initially, compare without creating one and verify
+absence again before returning. If a writer has created it, retry the comparison using
+the existing lock or return a lock or journal failure. A journal found during comparison
+always prevents a pass. Neither check nor force follows output symlinks.
 
 Test seam (documented, inert unless set): `ORCHESTRAIL_GEN_DOCS_TEST_FAULT=<boundary>`
 makes `--write` terminate with `os._exit(3)` at `after-temp` (after every temporary file
 and the journal are flushed), `after-replace-<k>` (after the k-th replacement, 1-based),
 `before-manifest` or `before-journal-delete`; at every boundary a journal exists;
 `ORCHESTRAIL_GEN_DOCS_TEST_RESUME=<path>` makes `--write` wait after step 1 until `<path>`
-exists, for at most 10 s. Other values are ignored.
+exists, for at most 10 s. With `ORCHESTRAIL_GEN_DOCS_TEST_RESUME_AT=before-action:<root-relative path>`,
+the same wait occurs immediately before the target's ownership comparison, after planning
+and staging. Other values are ignored. Cooperating processes use the lock for publication.
+An arbitrary write between the final digest comparison and the atomic filesystem operation
+is outside the concurrent-editor guarantee.
 
 ### Output layouts
 
@@ -857,9 +908,9 @@ Loads rules for `commands.md` below override this list rule for those two column
 none
 ```
 
-One `## <phase>` section per phase that has workflows, in spec 011's phase order
+One `## <phase>` section per phase that has workflows, in spec 011 DM-3's phase order
 (`discovery`, `execution`, `validation`, `atomic-execution`, `atomic-validation`,
-`orchestrated`, `entry`, `utility`); rows sorted by step in spec 011 DM-3's order (`"-"`
+`finalization`, `orchestrated`, `entry`, `utility`); rows sorted by step in spec 011 DM-3's order (`"-"`
 first, then the integer part, then the decimal part with absent read as 0, then the
 letter with absent first: `-`, `1`, `2`, `2.5`, `4`, `4a`, `4b`, `5`), then name. The Step
 cell shows the parsed value (`-` for `"-"`). Called by (override): workflow names sorted, each as `` `/<name>` ``, then the
@@ -906,7 +957,7 @@ the line `none`.
 
 # Status reference
 
-Source: `rules/<canonical file> → ## Canonical Status Formats`. Transitions and field rules are defined there.
+Source: `rules/<canonical file> → ## Canonical Status Formats` and `## Finalization`.
 
 ## `atomic-tests`
 
@@ -921,8 +972,8 @@ Values: `not-started` | `in-progress` | `done` | `reviewed` | `deferred` | `bloc
 | `not-started` | Not started |
 ```
 
-One `## <subject as written>` section per anchored line, in document order of the
-canonical section; the meaning table is copied cell text verbatim.
+One `## <subject as written>` section per selected anchored line, in canonical document
+order followed by finalization. Copy cell text from the attached meaning table.
 
 **`docs/harness-matrix.md`**:
 
@@ -931,7 +982,7 @@ canonical section; the meaning table is copied cell text verbatim.
 
 # Harness capability matrix
 
-Declared support from `harness/<name>/capabilities.md`. `unknown` means not declared and is treated as unavailable. Limitations, installation results and checkpoint coverage are not shown here; see each declaration and the deployed installation record.
+Declared support from `harness/<name>/capabilities.md`. `unknown` represents an explicit unknown state or an absent record. Both are unavailable for behaviour selection. At dispatch, verify actual session tools and permissions. See each declaration and the deployed installation record for limitations, installation and checkpoint coverage.
 
 | Capability | claude | codex |
 |---|---|---|
@@ -970,31 +1021,37 @@ the file (spec 013's meter) must count this file alone and must not add
 `--check` requires the relative link targets `reference/commands.md`,
 `reference/rules.md`, `reference/statuses.md` and `harness-matrix.md` (as `](<target>)`).
 A missing `docs/USAGE.md` yields `usage-link-missing` for all four. Outside fenced code it
-reports `usage-duplicate` (location = the line) for: (a) a table row whose first cell
-starts with `` `/ ``; (b) a table row whose first cell contains a backticked token equal
-to the file name of a top-level `workflows/*.md` or `rules/*.md`; (c) a table row whose
-first cell is exactly one backticked value of a namespace in `statuses.md`; (d) a line
-that is not a table row holding two or more backticked tokens joined by ` | ` that all
-belong to one namespace. Table delimiter rows are ignored. At `060ce6d`, rows
-`docs/USAGE.md:512-571` match (a), `:743-752` and `:767-808` match (b), `:826-832` match
-(c), and lines `:836`, `:849`, `:851` match (d); the delivery replaces them with links.
+reports `usage-duplicate` (location = the line) for (a) a table row whose first cell
+starts with a backticked slash command, (b) a table row whose first cell contains a
+backticked token equal to the stem or file name of a top-level workflow or rule, (c) a
+table row whose first cell is exactly one backticked status from `statuses.md` within
+the status quick reference section, or (d) a non-table line holding two or more
+backticked tokens joined by ` | ` that all belong to one namespace. Table delimiter
+rows are ignored. The delivery replaces the duplicated inventories in
+`docs/USAGE.md:532-605,775-851,862-905` with links. Retain the Subtask Progress example
+and workflow names required by `scripts/validate-contracts.sh:1497-1511`. Move the
+`/compress-state` default into prose with the literal wording
+`` Default target: `.ai/memory/state.md` `` (`docs/USAGE.md:604`, pre-delivery).
 
 ### Deployment contract (`scripts/sync.sh`)
 
-Gate location (aligned 2026-11-14): in spec 011's `scripts/sync.sh` step list, after the
-contract validator (step 2) and before hook installation (step 4), the first step that
-writes outside the source root; the runtime guard (step 3) precedes it, and spec 013's
-`measure-context.sh check` gate follows it (013 Contracts → Deployment). Legacy reporting
-precedes it only in spec 022's step list. Once spec 022 is delivered, the gate's position in
-`scripts/sync.sh` is owned by spec 022 (its REQ-64), which also runs the same command inside
-its installer engine (its REQ-40); this spec then owns only the command and its exit
-semantics. Sync runs
-`python3 -I "$ROOT/scripts/gen-docs.py" --check --root "$ROOT"`. On exit 1 it prints
-`ERROR: generated files are not current. Run: python3 scripts/gen-docs.py --write`; on any
-other non-zero exit it prints `ERROR: generated-file check failed (exit <code>); see the
-diagnostics above`; in both cases it exits 1 (REQ-22).
+After the existing runtime, contract and finalization preflights (`scripts/sync.sh:48-69`)
+and before the spec 013 meter gate, normal and staged sync run
+`python3 -I "$ROOT/scripts/gen-docs.py" --check --root "$ROOT"` using the selected source.
+If the check exits 1, sync prints
+`ERROR: generated files are not current. Run: python3 scripts/gen-docs.py --write`.
+For other failures, including an unavailable script, sync prints
+`ERROR: generated-file check failed (exit <code>); see the diagnostics above`.
+Either failure exits 1 before stage creation, hook installation, legacy reporting or
+deployment (`scripts/sync.sh:71-95`). The generator certifies the selected source at
+preflight and releases its read lock on exit. Sync consumes a source kept stable for
+the invocation. Regeneration after preflight is outside the deployment guarantee.
+The generator check and context meter are separate
+gates. After installer delivery, spec 022 controls its placement in sync and its own
+install gate (022 REQ-40, REQ-64). Spec 023's release checks consume the generator's
+unchanged `--check` response and reference artifacts (023 RC-03, RC-06).
 
-Always-on bytes and handover (aligned 2026-11-14): for each harness, the bytes written to
+Always-on bytes and handover: for each harness, the bytes written to
 its `always_on_path` are exactly
 `<bytes of harness/<name>/always-on.md>` + `"\n## Current hook installation\n\ninstallation-result: " + <result> + "\n"`,
 where `<result>` follows spec 011 REQ-65: the hook installer's JSON for a harness whose
@@ -1007,20 +1064,29 @@ declaration. `harness/<name>/always-on.md` keeps its path and becomes a generate
 the delivery that splits it (REQ-42); spec 011's checks keep applying to it (011 REQ-36,
 REQ-54). Paths come from `deploy.env` (011 DM-5) and are not changed by this spec.
 
-Fixture consequences, all in the same change (line numbers are those at `060ce6d`; spec 011
-re-points these fixtures first, so the implementer applies the same changes to their
-post-09 form): (1) `copy_source` in `tests/hook-install.sh:70-73` also copies `docs/`, so
-the private copy holds the current generation, the manifest and `docs/USAGE.md` and the
-gate passes; the same holds for any fixture of spec 011's `scripts/check-deploy-skills.py`
-that runs sync on a private copy; (2) the sync assertions (`tests/hook-install.sh:790-795`
-today) and every spec 011 deploy case asserting the DM-14 assembly expect the generated
-`harness/<name>/always-on.md` plus the installation record; (3) because
-`tests/hook-install.sh` is an approved path of the frozen inventory, its resource entry in
-`tests/fixtures/validator-runtime/inventory-amendment.json` is re-amended in the amendment
-schema then in force (spec 011 DM-9 schema 2 once 011 is delivered), and `AMENDMENT_SHA256` in
-`tests/validator-runtime-oracle.py` is updated; (4) the source-guard records that pin
-`scripts/sync.sh`, `tests/hook-install.sh` and the oracle are refreshed under
-`tests/fixtures/validator-runtime/README.md:9-28` (ADR-0020 Decision 2 precedent).
+Fixture updates are part of this change. Real sync cases copy the generator, canonical
+inputs, generated files, manifest and `docs/USAGE.md`, or construct and generate a valid
+minimal source in a disposable directory. Update `tests/hook-install.sh:70-73,135-143,785-800`
+and the applicable cases in `scripts/check-deploy-skills.py:240-244,2006-2010,2086-2094`
+and `scripts/check-lint-instructions.py:1789-1793`. Assert the generated file and one
+installation record byte for byte. Preserve stage isolation, adapter target resolution,
+native hook results, clean resync, and engine ownership and recovery semantics. Exercise
+the generator and meter gates separately. A synthetic fixture that isolates a downstream
+behaviour may stub an unrelated gate within its fixture root and must identify that stub.
+Update the shared source copy in `scripts/check-finalization-safety.py:329-338` with the
+generated artifacts and manual so its staged and normal sync cases still run the generator
+gate (`:358-368,407-419`). Preserve the separate-home and stage parity assertions in
+`scripts/check-finalization-workflow.py:1611-1635`, which uses that same fixture. Run both
+standalone suites against the migrated source. Sync already requires both preflight suites
+(`scripts/sync.sh:66-69`).
+
+Update the touched pinned resource in the schema-2 amendment and refresh
+`AMENDMENT_SHA256` (`tests/validator-runtime-oracle.py:27,71-74,307-318`). Review exact
+source-guard changes, including the added preflight invocation and affected dependency
+digests, using `tests/fixtures/validator-runtime/README.md:9-28`. For example, current
+`sync.sh` and deployment-engine digests appear in the exceptions at `:308,332` of
+`tests/fixtures/validator-runtime/source_guard_exceptions.json`. Keep existing check
+identities and the full validator driver unchanged under ADR-0029 Decisions 2 and 3.
 
 ### Acceptance suite (`scripts/check-gen-docs.py`)
 
@@ -1030,9 +1096,10 @@ each fixture source root in a temporary directory with an isolated `HOME` (here 
 acceptance criteria: `HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` set to temporary paths,
 011 REQ-47), copies
 `scripts/gen-docs.py` into it, and runs the generator as a subprocess with `--root`. It
-never runs `scripts/validate-contracts.sh`; the sync case (AC-12, AC-15) replaces the
-validator in its private copy with `#!/bin/bash\nexit 0\n`, as `tests/hook-install.sh:135-138`
-does. It is not registered in `scripts/validate-contracts.sh` (A-33); `scripts/README.md`
+never runs `scripts/validate-contracts.sh`. In AC-12 and AC-15 it stubs the validator
+and unrelated finalization checks in the private copy, following `tests/hook-install.sh:135-141`.
+AC-12 uses a passing meter fixture or a named passing meter stub. AC-15 uses a meter stub
+that fails the test if reached. The suite stays standalone (A-33). `scripts/README.md`
 lists it as standalone.
 
 ## Non-Functional Requirements
@@ -1041,8 +1108,8 @@ lists it as standalone.
 |---|---|---|
 | Determinism | Byte-identical outputs and manifest for identical inputs under different `LC_ALL`, `TZ`, `HOME`, working directory, `PYTHONHASHSEED` and reversed directory enumeration | AC-01, AC-11 |
 | Offline | Zero network connections, model calls and subprocesses in every mode | AC-02 (socket and subprocess creation patched to raise) |
-| Portability | Python 3.11+, standard library only; writes on Linux and macOS local filesystems (`fcntl`) | AC-19; static import check in `scripts/check-gen-docs.py` |
-| Safety | Zero modified or deleted files outside the managed set and auxiliary files; zero lost hand edits without `--force` | AC-09, AC-10 |
+| Portability | Python 3.11+, standard library only. Publication and recovery work on Linux and macOS local filesystems | Run `python3 -I scripts/check-gen-docs.py` on each platform and record both results, OS, Python version and filesystem in delivery evidence (AC-19) |
+| Safety | Zero modified or deleted files outside the managed set and auxiliary files; preserve unowned bytes and changes detected before mutation under the publication contract | AC-08, AC-09, AC-10 |
 | Size | Each always-on body (provenance line, header and core; spec 011 REQ-54) ≤ 1,200 words, counted per spec 011 DM-19 | AC-14 |
 | Performance | N/A — the generator and its suite are outside `scripts/validate-contracts.sh` (A-33), so the validator budgets of ADR-0018 do not apply to them, and no owner-approved target exists for sync or the generator. The delivery records the measured wall time of `--check` on this repository and of the suite, with machine and Python version, as evidence only | Delivery record |
 
@@ -1080,28 +1147,29 @@ lists it as standalone.
 | Output path is a symbolic link | `unsafe-output-path`, nothing written | Contracts |
 | Input changes after rendering | `input-changed`, nothing written except the lock file | REQ-30 |
 | Second concurrent `--write` | `lock-held` | REQ-32 |
-| `--check` during a `--write` | Reports drift or `publication-incomplete`; never a false pass | REQ-09, REQ-41 |
+| `--check` during a `--write` | An exclusive lock gives `publication-incomplete` with a journal or `lock-held` before it. No pass over a mixed generation | REQ-09, REQ-41 |
 | Crash at each publication boundary | Journal left; next `--write` completes; `--check` exit 3 until then | REQ-27, REQ-28 |
 | Journal lists a path edited after the crash | `ownership-conflict`, journal kept; `--write --force` replaces the path | REQ-28, REQ-29 |
-| Journal unreadable | `--check` and `--write`: `publication-incomplete`, journal kept; `--write --force` deletes it and the temporary files, then publishes | REQ-29, REQ-41 |
+| Unreadable or unsafe journal content | `--check` and plain `--write` report `publication-incomplete`. Forced recovery confines cleanup to exact reserved paths authorized by the current set or a valid manifest | REQ-29, REQ-41 |
+| Reserved target temp exists without a journal | `temporary-conflict`, including with `--force` | REQ-14, REQ-27 |
 | Rendered always-on over 1,200 words | `size-limit`, nothing written | REQ-17 |
 | Input with CRLF or BOM | `input-encoding` | Data Model |
 | Profile missing or bad name | `profile-not-found` / `usage` | REQ-08, REQ-43 |
 | `--root` missing or not a directory | `usage` | REQ-43 |
 | `docs/USAGE.md` missing on `--check` | `usage-link-missing` for all four links | REQ-16 |
 | Python older than 3.11 | `runtime-unavailable` | REQ-44 |
-| Disk full or permission denied during publication | `io-error` exit 3; temporary files and journal left for recovery | REQ-27, REQ-28 |
+| Disk full or permission denied during publication | `io-error` exit 3. Before journal rename all output bytes remain. After it, recovery uses the retained journal until deletion | REQ-27, REQ-28 |
 | Metadata value `$(touch x)` or `{{ x }}` | Rendered literally; no file `x` | REQ-26 |
 | Stale outputs when sync runs | Sync exits 1 before installing hooks or copying anything | REQ-22 |
 
 ## Acceptance Criteria
 
-All criteria except AC-10's delivery part and AC-21 are implemented first as failing
-cases in `scripts/check-gen-docs.py` (disposable source roots in temporary directories,
-isolated `HOME`); AC-10's delivery part and AC-21 are verified once on the delivery commit
-and recorded as task evidence. "Tree unchanged" means identical bytes, modes and mtimes of
-every file under the fixture root, ignoring `docs/reference/.gen-docs.lock` and the
-creation of an empty `docs/reference/` directory.
+Implement the fixture cases first as failing tests in `scripts/check-gen-docs.py`,
+using disposable roots and isolated `HOME`. Record delivery-only checks as task evidence
+on the final delivery revision, including source preservation, both platform runs, the
+full validator and the delivered meter and linter checks. "Tree unchanged" means identical
+bytes, modes and mtimes of every file under the fixture root, ignoring
+`docs/reference/.gen-docs.lock` and creation of an empty `docs/reference/` directory.
 
 - **AC-01** (REQ-01, REQ-07, REQ-31) — Given a fixture with harnesses `alpha` and `beta`, a
   marker string present only in a rule file, When `--write` runs twice and once more under
@@ -1111,13 +1179,16 @@ creation of an empty `docs/reference/` directory.
   once, and the marker does not occur in any always-on file.
 - **AC-02** (REQ-03, REQ-04, REQ-08, REQ-20, REQ-21) — Given `alpha` declares a record for
   every canonical key and `beta` declares only a `git` record plus a prose sentence naming a
-  price and a model, and profile `p1` whose fragment holds a unique marker, When `--write`
-  and `--profile p1` run with socket creation and subprocess creation patched to raise,
-  Then both succeed, the matrix shows `unknown` for each undeclared `beta` key, neither the
-  price nor the model text appears in any output, the marker appears in no managed output
-  and no manifest path starts with `profiles/`, `--profile p1` prints exactly the
-  normalized fragment, and the tree is unchanged by `--profile`; a symlinked fragment gives
-  `unsafe-input-path`.
+  price and a model, and profile `p1` whose fragment holds a unique marker, When `--write`, `--check` and
+  `--profile p1` run with in-process instrumentation that records and fails on any
+  socket or subprocess creation, Then all succeed with zero such attempts. The matrix
+  shows `unknown` for each undeclared `beta` key. The price and model text appear in beta's
+  embedded declaration and in none of the four structured references. The marker appears
+  in no managed output or manifest input, `--profile p1` prints exactly the normalized
+  fragment, and the tree is unchanged by `--profile`. Instrument fixture filesystem
+  access to assert zero path probes, opens or enumeration under `profiles/` in `--write`
+  and `--check`, and confirm the probe can observe `--profile p1` reading its selected
+  fragment. A symlinked fragment gives `unsafe-input-path`.
 - **AC-03** (REQ-05, REQ-11, REQ-12) — Given a valid fixture, When separately (a) each
   required workflow field is removed, (b) a key is repeated, (c) `reads: "x"`, (d)
   `loads.schema_version` is `2`, (e) an unknown key is added, (f) a rule is named
@@ -1125,26 +1196,37 @@ creation of an empty `docs/reference/` directory.
   the code `metadata-missing-field` naming that field, `metadata-duplicate-key`,
   `metadata-invalid-value`, `unsupported-schema-version`, `metadata-unknown-field`,
   `metadata-invalid-value`, `metadata-syntax` respectively, and the tree is unchanged.
-- **AC-04** (REQ-06, REQ-10, REQ-16, REQ-36) — Given a fixture with W workflows, R rules
+  An unquoted description with an inline comment gives `metadata-syntax`. A quoted
+  description with the same `#` text and the quoted section location of AC-22 pass.
+  JSON-escaped LF or a lone surrogate in a `loads.sections` string and JSON-escaped
+  NUL in a description each give `metadata-invalid-value` and leave the tree unchanged.
+- **AC-04** (REQ-06, REQ-10, REQ-16, REQ-36) — Given a fixture with W workflows, including
+  a finalization workflow, R rules
   and M reference documents, one invocation containing `[--a | --b]`, and a
   `docs/USAGE.md` with the four links, When `--write` then `--check` run, Then each
   workflow name appears in exactly one `commands.md` row and each rule in exactly one
-  `rules.md` row, the count lines state W, R and M, the invocation cell contains `\|`, and
+  `rules.md` row, the count lines state W, R and M, the finalization row is in
+  `## finalization` between atomic validation and orchestrated sections when present,
+  the invocation cell contains `\|`, and
   `--check` exits 0. Then, separately, each of these USAGE edits makes `--check` exit 1
   with the named code at that line: a row `` | `/x` | y | `` (`usage-duplicate`, a); a row
   whose first cell is the backticked file name of a fixture workflow (`usage-duplicate`,
-  b); a row whose first cell is `` `red` `` from a fixture namespace (`usage-duplicate`, c);
+  b); a row whose first cell is the backticked stem of a fixture rule (`usage-duplicate`, b);
+  a row whose first cell is `` `red` `` within the status quick reference section
+  (`usage-duplicate`, c);
   the line `` `red` | `green` `` (`usage-duplicate`, d); one link removed
   (`usage-link-missing`); USAGE deleted (four `usage-link-missing`). A row whose first cell
   is `` `code-quality.md` `` and a line `` `red` | `done` `` mixing two namespaces pass. A
   workflow with two `Invocation:` lines gives `invocation-missing` exit 2.
 - **AC-05** (REQ-06, REQ-33, REQ-34) — Given a canonical section with four anchored lines,
   one followed by a meaning table, a status word used only in prose, and a second rule
-  file repeating one anchored line, When `--write` runs, Then `statuses.md` lists the four
-  namespaces in document order with values in declared order and one meaning table, and the
-  prose-only word is absent; changing the repeated line's order gives
+  file repeating one anchored line, plus the canonical file's `## Finalization` section
+  with its finalization anchor and operation checkpoints, When `--write` runs, Then
+  `statuses.md` lists the four namespaces in document order followed by `finalization`,
+  with values in declared order and one meaning table. Prose-only words and finalization
+  operation checkpoints are absent. Changing the repeated line's order gives
   `vocabulary-conflict` naming both files; zero or two `## Canonical Status Formats`
-  sections give `status-source-missing`; a meaning table whose rows differ from its line
+  sections or omitting the finalization anchor give `status-source-missing`; a meaning table whose rows differ from its line
   gives `vocabulary-conflict`.
 - **AC-06** (REQ-09) — Given a fixture after `--write`, When separately the metadata of
   one workflow changes, one byte of the generator changes, one output is deleted, one
@@ -1163,7 +1245,14 @@ creation of an empty `docs/reference/` directory.
   temporary file left; a path edited after the termination yields `ownership-conflict`
   with the journal kept, and `--write --force` then exits 0 and prints `forced <path>`; a
   journal replaced by `{` gives `publication-incomplete` on `--write`, and `--write --force`
-  deletes it and the temporary files and exits 0.
+  deletes it and the reserved temporary files for expected or manifest-owned paths and
+  exits 0. Given a journal entry pointing to `docs/USAGE.md` or to a foreign temporary,
+  forced recovery leaves that foreign object unchanged. A symlink at an authorized temp
+  path fails with `unsafe-output-path`, even under force. With a reserved target temp and
+  no journal, plain and forced writes fail with `temporary-conflict` and retain its bytes.
+  In separate trials pause immediately before the replacement of an owned output and
+  deletion of an owned orphan. Edit the target and release the pause. Each run exits 3
+  `ownership-conflict` with the intervening bytes and journal retained.
 - **AC-09** (REQ-13, REQ-29, REQ-39, REQ-40) — Given a generation, When (a) an output is
   hand-edited and `--write` runs, (b) `--write --force` runs after (a), (c) a foreign file
   sits in `docs/reference/`, (d) `beta` is retired, (e) `beta` is retired after its output
@@ -1178,7 +1267,9 @@ creation of an empty `docs/reference/` directory.
   every file outside the managed set, the manifest and the auxiliary files is unchanged.
   On the delivery commit: for each harness the multiset of non-empty lines of
   `always-on-header.md` plus `always-on-core.md` equals that of `harness/<name>/always-on.md`
-  at the parent commit, and `git diff` against the parent commit shows no change under
+  at the pre-split revision after applying only the allowed notice substitution. The
+  order within each moved section is preserved. The delivery records the pre-force byte
+  comparison and `git diff` against the pre-delivery revision shows no change under
   `.ai/tasks/completed/`, `.ai/specs/completed/`, `docs/audits/`, `docs/analysis/` or
   `.ai/adr/` other than the new ADR and its index line.
 - **AC-11** (REQ-15, REQ-23, REQ-24, REQ-25, REQ-30, REQ-31) — Given a valid fixture,
@@ -1193,33 +1284,38 @@ creation of an empty `docs/reference/` directory.
   `## Call cycles` holding exactly the lines `` `/a` `` and `` `/b`, `/c` ``,
   `input-changed` exit 3 with the tree unchanged, and output identical to the unreversed
   run.
-- **AC-12** (REQ-07, REQ-18, REQ-19) — Given an isolated `HOME` and a private checkout copy
-  with a current generation and the validator replaced by a stub, When `scripts/sync.sh`
-  runs twice, Then each deployed always-on file equals the generated bytes plus exactly
-  one installation record per Contracts, the capability text occurs once, the second run
-  leaves both files byte-identical, and no deployed skill or file equals the bytes of
-  `templates/always-on-core.md` or of any header.
+- **AC-12** (REQ-07, REQ-18, REQ-19) — Given the isolated acceptance fixture under
+  Contracts → Acceptance suite, When normal sync runs twice and staged sync runs in a
+  separate destination, Then in each mode each deployed always-on file equals the generated
+  bytes plus exactly one installation record per Contracts and the capability text occurs
+  once. The second normal run leaves the files byte-identical. No deployed skill or file
+  equals the core or header bytes. Staged sync does not alter normal deployment targets.
 - **AC-13** (REQ-02, REQ-38) — Given a generation, Then the manifest parses with the keys
   and sorting under Data Model, every output digest equals the SHA-256 of the file,
-  `generator.sha256` equals the script's digest, and no absolute path or timestamp occurs;
-  When a workflow body below its front matter changes, Then `--check` exits 0 and the
-  manifest is unchanged; When `--write` runs on an unchanged tree, Then it prints nothing,
-  exits 0 and the tree is unchanged.
+  `generator.sha256` equals the running script's digest, and no absolute path or timestamp
+  occurs. Independently calculate the expected path, scope and SHA-256 of every generation
+  input from the fixture's raw bytes or Data Model projection and assert equality of the
+  manifest's full input array. Editing unconsumed workflow prose outside front matter,
+  invocation and caller lines leaves the manifest unchanged and check exits 0. Unchanged
+  write exits 0 silently without modifying files. A byte-distinct generator invoked against
+  this root exits 2 `generator-source-mismatch` before changing any file.
 - **AC-14** (REQ-12, REQ-17) — Given a fixture whose always-on body (provenance line,
   header and core) has 1,200 words and whose capability declaration has 500 words, When
   `--write` runs, Then it succeeds; with a 1,201-word body it exits 1 with `size-limit`
   stating `1201` and the tree is unchanged. Words are counted with Python `str.split()`.
-- **AC-15** (REQ-22) — Given a private checkout copy with the validator stubbed and one
-  workflow's `reads` changed without regeneration, When `scripts/sync.sh` runs with an
-  isolated `HOME`, Then it exits 1, its output contains
-  `Run: python3 scripts/gen-docs.py --write`, and nothing exists under the isolated `HOME`
-  that did not exist before the run.
+- **AC-15** (REQ-22) — Given the isolated acceptance fixture under Contracts → Acceptance
+  suite and one workflow's `reads` changed without regeneration, When normal and staged
+  sync run separately, Then each exits 1 with `Run: python3 scripts/gen-docs.py --write`
+  and the meter, hook installer, legacy reporter and deploy action are not reached. The
+  isolated home, state, config, registered projects and stage destination have unchanged
+  snapshots. The checked source remains stable during the fixture run. A missing generator returns sync exit 1 with the `generated-file check
+  failed` message and the same snapshots.
 - **AC-16** (REQ-26) — Given metadata values `$(touch pwned)`, `__import__('os')` and
   `{{ core }}`, When `--write` runs, Then they appear verbatim in `commands.md` and no file
   `pwned` exists anywhere under the fixture root or the working directory.
-- **AC-17** (REQ-32) — Given another process holding the lock, When `--write` runs, Then
-  it exits 3 with `lock-held` while the lock is still held, and the lock file still exists
-  afterwards.
+- **AC-17** (REQ-32) — Given another process holding the exclusive lock, When `--write`
+  and `--check` run in separate trials with no journal, Then both exit 3 with `lock-held`
+  while the lock is still held. The lock file persists afterwards.
 - **AC-18** (REQ-35) — Given existing workflows `a` and `b` and a workflow whose
   `Called by:` line is `` Called by: `/a` or `/b` as Step 2. `` with `called_by` listing
   only `a`, When `--write` runs, Then it exits 2 with `metadata-conflict`; listing `a`,
@@ -1233,13 +1329,19 @@ creation of an empty `docs/reference/` directory.
   `--root` naming a missing directory and `--profile Bad_Name` each exit 2 with `usage`;
   `runtime_guard((3, 10))` returns `3` and prints `runtime-unavailable`,
   `runtime_guard((3, 11))` returns `None`, and the module's top-level statements before the
-  guard call import only `sys` (checked with `ast`).
+  guard call import only `sys` (checked with `ast`). At delivery, run the full standalone
+  fixture suite on Linux and macOS local filesystems to exercise actual publication and
+  recovery in both environments. Record each result with the OS, Python version and
+  filesystem, and verify standard-library imports in the suite.
 - **AC-20** (REQ-41) — Given a journal file, When `--check` runs, Then it exits 3 with
   `publication-incomplete` and the tree is unchanged.
-- **AC-21** (REQ-45) — Given the delivery commit, Then `scripts/validate-contracts.sh` is
-  byte-identical to the parent commit and passes; When the no-attribution sentence is
-  removed from `templates/always-on-core.md` in a scratch copy and `--write` runs there,
-  Then the validator's no-attribution check fails for every `harness/<name>/always-on.md`.
+- **AC-21** (REQ-45) — Given the delivery commit, When the full validator runs, Then it
+  passes and `scripts/validate-contracts.sh` is byte-identical to the pre-delivery
+  revision. When the phrase `overrides any tool default` is removed from each harness
+  body source in a scratch copy and `--write` runs there, Then each harness's unchanged
+  no-attribution check fails (`scripts/validate-contracts.sh:1172-1183`). In the unmodified
+  delivery the default-target, Subtask Progress and per-workflow discovery checks at
+  `scripts/validate-contracts.sh:1497-1511` pass.
 - **AC-22** (REQ-46) — Given entries `../x`, `/abs`, `<unknown>/x`, `code → # Bad`,
   `` a`b ``, `a|b` and `x/<task-dir>`, When `--write` runs on each, Then each exits 2 with
   `metadata-invalid-value` naming the entry; `<task-dir>/state.md → ## Subtask Progress`,
@@ -1252,7 +1354,8 @@ creation of an empty `docs/reference/` directory.
   holding a `capabilities.md` is ignored; a directory with `capabilities.md` but no
   `deploy.env`, and one with `deploy.env` but no `capabilities.md`, each give
   `adapter-incomplete` exit 2; a directory holding only an `always-on.md` not listed in the
-  manifest is ignored.
+  manifest is ignored. A malformed `name:` line, a repeated singular field and a
+  whitespace-only runtime each yield `capability-schema` at the offending line.
 - **AC-24** (REQ-48) — Given harness `alpha` declaring `sub-agents`, `git` and an extension
   record `sub-agent-effort` with `state: yes`, harness `beta` declaring `sub-agents` with
   `state: yes` only, and a behaviour table with rows requiring `` `sub-agents` ``,
@@ -1278,11 +1381,15 @@ creation of an empty `docs/reference/` directory.
   record's `always_on_words` for that harness
   equals the word count of `always-on.md` plus the `load: always` rules and their closure,
   with the 500 declaration words counted once; on the delivery commit the domain
-  "Always-on set" row names `always-on.md` and not `capabilities.md`.
-- **AC-27** (REQ-51) — Given the delivery commit, When spec 011's checker
-  (`python3 -I scripts/lint-instructions.py`) runs, Then it reports no
-  `metadata-unknown-field` for `reads`, `writes` or `called_by` in any workflow, and a
-  fixture workflow with an unregistered key `foo` still gets `metadata-unknown-field`.
+  "Always-on set" row counts the generated file once. The "Always-on body" row defines the
+  provenance, header and core as the counted body, locates the declaration in the generated
+  file and locates the installation record in the installed file only.
+- **AC-27** (REQ-51) — Given the delivery commit and a valid fixture workflow with all
+  registered fields, When `python3 -I scripts/lint-instructions.py` runs, Then the
+  delivery and fixture pass. Adding `foo` to the fixture still gives
+  `metadata-unknown-field`, and malformed `reads`, `writes` or `called_by` blocks still
+  give the appropriate metadata finding. A stray indented line under an unregistered
+  key cannot bypass the checker.
 
 ## Traceability
 
@@ -1346,26 +1453,26 @@ Every AC-01–AC-27 names at least one REQ above.
 
 | Risk | Impact | Likelihood | Mitigation |
 |---|---|---|---|
-| Specs 011 or 013 not delivered, or their formats differ from the sections cited here | Generator built against the wrong schema | Medium | Discovery confirms both are delivered and re-reads 011 DM-2–DM-5 and 013 DM-1 before design; fixtures follow them |
-| The Claude always-on body (985 words today, plus 11 provenance words and any lines 013 REQ-31 adds) approaches the 1,200-word limit | `--write` refuses to publish | Low | `size-limit` names the count; the declaration no longer counts (011 REQ-54); content belongs to 09/11 |
-| Validator inventory is frozen | The stale-output gate cannot live in the validator; a deploy without sync (manual copying) bypasses it | Medium | Gate in sync, the only deploy path (P1); standalone suite (A-33); Q-05 tracks moving the gate into the validator |
-| Editing `scripts/sync.sh` and `tests/hook-install.sh` invalidates source-guard digests and the frozen-inventory amendment for `tests/hook-install.sh` | Validator fails (oracle and guard) until re-amended | High | Apply the four fixture consequences under Contracts → Deployment contract in the same change; if the amendment schema cannot express a needed change, stop and escalate as an ADR-0018 inventory change |
-| `tests/hook-install.sh` private copies omit `docs/` | Every sync fixture fails at the gate | High (certain without the fix) | `copy_source` copies `docs/` (fixture consequence 1) |
+| Spec 013 delivers interfaces that differ from its planned contract | Generator and meter disagree on input | Medium | Reconfirm the predecessor contracts and pin them in fixtures before implementation |
+| Additional always-on load instructions approach the 1,200-word limit | Generation fails | Low | Verify the post-013 source before the split and use the measured body count in the size diagnostic |
+| An operator bypasses sync with direct deployment or manual copying | The freshness gate is bypassed | Medium | Apply the gate to the supported sync entry point and spec 022 install; keep the standalone suite for maintainers |
+| Deployment changes affect pinned sources | The guard or oracle rejects the delivery | High | Review and update exact inventory and dependency records under the Deployment contract |
+| A sync fixture omits generated artifacts | Fixture fails at the gate | High | Use the complete or valid minimal source fixture defined in the Deployment contract |
 | Every metadata change requires regeneration; stacked branches touching metadata conflict on generated files | Extra `--write`; restack conflicts | Medium | Extract-scoped input digests limit churn to real metadata changes; resolve a conflict by `--write` |
-| `reads`/`writes` populated inaccurately for 41 workflows | Reference misleads | Medium | Grammar and caller checks; reviewer compares each entry with the workflow's numbered steps |
+| Incorrect read or write metadata | Reference misleads | Medium | Review each entry against the workflow and exercise grammar and caller checks |
 | Auxiliary files committed by accident | Noise in history | Low | `.gitignore` lines; AC-13 tree checks |
 
 ## Assumptions
 
-- A-01 | Language of the spec | Resolved: rewrite in English, Russian original kept in git history and summarized with a labelled translation | Source: `rules/language.md`; `.ai/principles/coding.md:11` | Reversible: yes
+- A-01 | Language of the spec | Resolved: English, with the original request preserved under Source | Source: owner instructions and `.ai/principles/coding.md:10-17` | Reversible: yes
 - A-02 | Generator location (`bin/gen-docs.py` in the old text) | Resolved: `scripts/gen-docs.py`; no `bin/` | Source: ADR-0021 Decision 3 (`.ai/adr/0021-task-07-schedule-state-tool.md:74-86`); `scripts/README.md`; ADR at delivery | Reversible: yes
 - A-03 | Runtime | Resolved: Python 3.11+, standard library only | Source: ADR-0009 Decision 6 (`:243-244`); existing helpers (`scripts/README.md` run-log timing) | Reversible: yes
 - A-04 | Source root | Resolved: `--root` or the script's own checkout; `ORCHESTRAIL_HOME` not consulted | Source: best practice, smallest choice (a maintainer tool must not write into another checkout implicitly) | Reversible: yes
-- A-05 | Machine-readable status format (open decision in old §4.2/§8) | Resolved: existing anchored vocabulary lines plus two added lines; meanings from an adjacent table | Source: `.ai/principles/coding.md:39-41`; spec 009 C-4 rename-following; ADR at delivery | Reversible: yes
-- A-06 | Canonical status file after 011's renames | Resolved: located by the `## Canonical Status Formats` heading, not by file name | Source: spec 011 DM-10 moves `workflow-globals` (which holds the section) → `contract-phases`, while the old text of this spec named `contract-state-files`; heading lookup is independent of that outcome | Reversible: yes
+- A-05 | Machine-readable status format | Resolved: existing anchored vocabulary lines plus the phase and plan anchors, with meanings from an adjacent table | Source: `.ai/principles/coding.md:55-57`; spec 009 C-4; ADR at delivery | Reversible: yes
+- A-06 | Canonical status file after 011 | Resolved: locate the canonical file by its unique headings and preserve its separate finalization anchor (A-55) | Source: `rules/contract-phases.md:158-329`, 011 DM-10 | Reversible: yes
 - A-07 | Transitions in `statuses.md` | Resolved: not rendered; the reference links to the canonical section | Source: old §4.2 ("not a new transition engine"); spec 009 D-05 (no transition table) | Reversible: yes
-- A-08 | Duplicated anchored lines in other rules | Resolved: tolerated only when identical, as a guard against divergence; invariant 11 (`.ai/principles/domain.md:65`) still calls for one definition, and spec 011 keeps the duplicate `rules/workflow-reference.md:226-227` (011 REQ-64, AC-42; it lands in `rules/contract-state-files.md` under 011 DM-12), so REQ-34 tolerates it while identical and its removal is a follow-up outside this spec | Source: current repository state; best practice (fail on divergence rather than on an existing duplicate the generator does not own) | Reversible: yes
-- A-09 | Input hashing | Resolved: extract-scoped digests for workflows and rules, whole-file digests for always-on parts | Source: best practice — whole-file digests would stale the manifest on every body edit and conflict across stacked branches (`rules/git-flow.md` stack model); ADR at delivery | Reversible: yes
+- A-08 | Duplicate status anchors | Resolved: tolerate repeated values in the same order and reject divergence | Source: `rules/contract-phases.md:218-220`, `rules/contract-state-files.md:231-232`; canonical owner remains the phase contract | Reversible: yes
+- A-09 | Input hashing | Resolved: extract-scoped digests for workflows and rules, whole-file digests for always-on parts | Source: best practice — whole-file digests would stale the manifest on every body edit and conflict across stacked branches (`rules/contract-git-flow.md` stack model); ADR at delivery | Reversible: yes
 - A-10 | `generator_version` in the manifest | Resolved: omitted; `generator.sha256` identifies the generator | Source: best practice (a version without a bump rule adds nothing) | Reversible: yes
 - A-11 | Lock policy | Resolved: `fcntl.flock`, non-blocking, no stale takeover | Source: ADR-0021 Decision 2 | Reversible: yes
 - A-12 | Recovery strategy | Resolved: treat journal-recorded old/new digests as owned and republish from current inputs; no roll-forward from temporary files | Source: best practice, smallest correct choice (generation is deterministic) | Reversible: yes
@@ -1376,28 +1483,28 @@ Every AC-01–AC-27 names at least one REQ above.
 - A-17 | Size limits enforced by the generator | Resolved: only 1,200 words per always-on body (A-42); 300/700/6,000 remain with their owners | Source: spec 011 REQ-32 (300) and REQ-54 (1,200); spec 013 REQ-01 (700, 6,000); `.ai/principles/architecture.md` P6 (one owner per statement) | Reversible: yes
 - A-18 | Installation record and the 1,200-word limit (superseded by A-42) | Resolved: the limit applies to the generated file; the appended installation record is not counted by the generator | Source: best practice; deployed-file limits belong to 09 | Reversible: yes
 - A-19 | Templating | Resolved: plain concatenation, no placeholders | Source: old REQ-11 (template is not code) | Reversible: yes
-- A-20 | Where agents find the installation result after the change | Resolved: sync keeps appending the existing record to the deployed file | Source: `rules/run-log.md:117-121`; `scripts/sync.sh:66` | Reversible: yes
-- A-21 | Capability declaration in the always-on file | Resolved: embedded verbatim; the matrix is a separate rendered view | Source: old §2 ("exactly one capability table"), `scripts/sync.sh:62` behaviour; old spec 013 text ("without a second interpretation") | Reversible: yes
+- A-20 | Installation record location | Resolved: deployment engine appends the existing record to generated instructions | Source: `rules/contract-run-log.md:117-124`, `scripts/deploy-skills.py:547-552` | Reversible: yes
+- A-21 | Capability declaration in always-on instructions | Resolved: embed the declaration text as one block and derive the matrix from its records | Source: original request, `scripts/deploy-skills.py:547-552`, 013 always-on composition | Reversible: yes
 - A-22 | Harness discovery (superseded by A-43) | Resolved: every non-hidden directory under `harness/` that contains `capabilities.md` (refined by A-40) | Source: ADR-0009 Decision 2 ("`sync.sh` iterates the directory") | Reversible: yes
 - A-23 | Reference documents in `rules.md` | Resolved: names and skill names only | Source: spec 013 owns their schema; smallest choice | Reversible: yes
 - A-24 | Manual deduplication scope | Resolved: `docs/USAGE.md` command, rule and workflow tables and status vocabulary lines; `docs/PIPELINE.md` excluded | Source: old REQ-06 names `docs/USAGE.md` only | Reversible: yes
 - A-25 | Plan mode, JSON report, diff output | Resolved: not delivered | Source: old §5 marks them optional ("may") | Reversible: yes
-- A-26 | `--check` and the lock | Resolved: no lock; journal check plus full comparison | Source: best practice (read-only mode creates no file) | Reversible: yes
+- A-26 | Read-only check concurrency | Resolved: superseded by A-57 | Source: mixed-generation race during publication | Reversible: yes
 - A-27 | Input normalization | Resolved: reject invalid UTF-8, BOM and CR | Source: old REQ-05 ("silent filling is forbidden"), best practice | Reversible: yes
 - A-28 | Test seams | Resolved: two environment variables, inert unless set | Source: spec 009 precedent (`STATE_TOOL_TEST_RESUME`) | Reversible: yes
-- A-29 | Validator registration | Superseded by A-33 (the amendment format cannot add checks) | Source: `tests/validator-runtime-oracle.py:46-57` | Reversible: yes
+- A-29 | Validator registration | Resolved: superseded by A-33 | Source: ADR-0029 Decision 3 | Reversible: yes
 - A-30 | Content checks after the split | Superseded by A-36 | Source: spec 011 DM-10 already maps both pre-split files to `harness/<name>/always-on.md` | Reversible: yes
 - A-31 | Step ordering (superseded by A-44) | Resolved: integers ascending then `-`; follows whatever 09 permits | Source: spec 011 REQ-13 | Reversible: yes
 - A-32 | Capability declaration syntax (the previous 09 text listed facts only) | Resolved: `name:`-started capability records as in `harness/claude/capabilities.md:31-37`; other lines ignored; limitations not rendered | Source: existing record form in the repository; best practice, smallest choice; adoption requested from 011 (Q-04) | Reversible: yes
-- A-33 | Where the stale-output gate and the suite run (old REQ-09 named `validate-contracts.sh`) | Resolved: `scripts/sync.sh` runs `--check` before deploying; the suite is standalone `scripts/check-gen-docs.py`; the validator is unchanged | Source: ADR-0019 Decision 3 (accepted ADR outranks the old spec text: inventory frozen, standalone checker precedent); `tests/validator-runtime-oracle.py:46-57`; `.ai/principles/architecture.md` P1 (sync is the only deploy path) | Reversible: yes
+- A-33 | Check placement and suite | Resolved: sync gates deployment with `--check`; the suite is standalone and keeps the full validator unchanged | Source: ADR-0029 Decisions 2 and 3 and ADR-0019 Decision 3 | Reversible: yes
 - A-34 | Bounded call repetition (old REQ-11 and AC-11: "preserved stop condition, checked separately") | Resolved: call cycles are accepted and listed separately under `## Call cycles`; their stop conditions are prose and are not verified by the generator | Source: REQ-20 (no prose parsing); old REQ-11 (metadata is data); narrowing recorded here | Reversible: yes
-- A-35 | Which names in a `Called by:` line are callers | Resolved: only the leading caller list | Source: current lines name non-callers after the first name (`workflows/pae-tests.md:6`, `workflows/suggest-commit-message.md:6`); best practice | Reversible: yes
+- A-35 | Caller agreement | Resolved: compare only the leading caller list | Source: `workflows/atomic-execution-tests.md:8`, `workflows/suggest-commit-message.md:8` | Reversible: yes
 - A-36 | Validator content checks on always-on text | Resolved: no validator change; the generated file keeps spec 011's path and full text | Source: spec 011 DM-10 (`rules/global-claude.md`, `templates/codex-global-AGENTS.md` → `harness/<name>/always-on.md`); ADR-0019 Decision 3 (frozen inventory) | Reversible: yes
 - A-37 | Front matter grammar (the previous 09 and 11 texts gave examples only; now 011 DM-2/DM-3 and 013 DM-1, A-51) | Resolved: the line grammar under Data Model → Workflow metadata, covering both examples | Source: best practice (standard-library parser, strict rejection per old REQ-11) | Reversible: yes
 - A-38 | Provenance line and the size limit | Resolved: one 11-word provenance line, counted toward 1,200 | Source: best practice (short line); counted as part of the body per spec 011 REQ-54 (A-42) | Reversible: yes
 - A-39 | Way out of a stuck journal | Resolved: `--write --force` resolves mismatches and unreadable journals | Source: old REQ-13 (explicit regeneration after review) | Reversible: yes
 - A-40 | Retiring a harness (superseded by A-43) | Resolved: delete `capabilities.md` and the header; the owned `always-on.md` becomes an orphan | Source: best practice; makes REQ-39 reachable | Reversible: yes
-- A-41 | Python at deploy time (ADR-0009 Decision 6 calls generators optional tools) | Resolved: the sync gate requires Python 3.11+; deployment already depends on Python because sync runs the validator, which runs Python suites by default (`scripts/validate-contracts.sh:5154`) | Source: current deploy dependency; ADR-0009 Decision 6 keeps the generator optional for workflow execution, which this does not change | Reversible: yes
+- A-41 | Python at deploy time | Resolved: use the existing Python 3.11+ sync preflight for the generator | Source: `scripts/sync.sh:48-56`; ADR-0009 Decision 6 for workflow runtime boundaries | Reversible: yes
 - A-42 | What the 1,200-word limit counts (2026-11-14) | Resolved: the always-on body — provenance line, header and core — without the embedded declaration and without the installation record | Source: spec 011 REQ-54, Terminology (Always-on body) and Notes → Spec 021 alignment | Reversible: yes
 - A-43 | Harness definition and retirement (2026-11-14) | Resolved: spec 011 DM-5 — non-hidden pattern-named directory with `deploy.env`; `capabilities.md` without `deploy.env` is `adapter-incomplete`; an orphaned `always-on.md` alone is ignored as a harness; retiring deletes `deploy.env`, `capabilities.md` and the header | Source: spec 011 DM-5 ("the only harness definition") | Reversible: yes
 - A-44 | Step grammar and order (2026-11-14) | Resolved: spec 011 DM-3 pattern and sort order (`"-"`, integer, decimal, letter) | Source: spec 011 DM-3 ("binding for every listing of workflows, spec 021's command reference included") | Reversible: yes
@@ -1412,11 +1519,23 @@ Every AC-01–AC-27 names at least one REQ above.
 - A-53 | Registration of spec 021's front-matter keys in spec 011's checker (2026-11-14) | Resolved: part of this delivery (Scope item 12, REQ-51) | Source: spec 011 DM-2 ("Until the owning spec registers its validator in the checker, an extension key is `metadata-unknown-field`") and DM-3 | Reversible: yes
 - A-54 | Metadata of files added by specs 014–17, and the parts of 09, 11, 16 and 20 this spec depends on (2026-11-14) | Resolved: the rule parser (REQ-49) accepts every key those specs prescribe for rules — `description`, `load: on-demand` and an optional `loads` (014 REQ-46, 017 REQ-38, 016 REQ-47, 019 REQ-63; 015 A-02 for `contract-checkpoints` and `contract-delta-operations`); the workflow parser (REQ-23, REQ-51) accepts `description`, `phase` and `step` for the workflow 019 adds (`atomic-execution-repair`, `phase: atomic-execution`, `step: 4`, matching 011 DM-3) and `loads` where 13, 15, 14 and 17 add entries. No prescribed key is rejected. One consequence: those specs do not prescribe `reads`, `writes` or `called_by` for that workflow, which this spec requires of every workflow, so its front matter gets `metadata-missing-field` until the delivery that adds the file also adds the three keys (`called_by` naming `spec-run`, with its `Called by:` line starting with the backticked command, REQ-35); the generator needs no change. Nothing in this design depends on the 13 items under revision in parallel (the stop wording of 011 REQ-37, the rule for extending its closed `requirement` set in 011 REQ-69, a decision on split targets that 09 cites from spec 013); 09 is cited only by the ids already used. Spec 011 itself holds no Q-07 (verified). Spec 018's `sub-agent-effort` record is accepted with `state: unknown` and renders `unavailable` in `## Behaviours` (REQ-48, AC-24). Spec 013 agrees with A-52. Spec 022 keeps both gates (REQ-22) | Source: specs 014, 015, 017, 016, 019 front-matter sections; 011 DM-2, DM-3; 018 DM-1; 013 A-11; 022 REQ-64 | Reversible: yes
 
+- A-55 | Finalization status scope | Resolved: include its existing anchored status, preserving its dedicated authority section and leaving operation checkpoints out of the reference | Source: `rules/contract-phases.md:320-329` and ADR-0029 migration rules | Reversible: yes
+- A-56 | First publication over handwritten bodies | Resolved: allow the managed notice target substitution and preserve other instruction lines; use one verified force publication in an isolated checkout, with the ordinary ownership checks thereafter | Source: ADR-0009 Decision 6 and P4, smallest reversible ownership handover | Reversible: yes
+- A-57 | Concurrent checks and interrupted writes | Resolved: read-only lock or absence check, schema-checked bounded ownership, journal durable before target staging, manifest last | Source: P4, ADR-0021 Decision 2 and ADR-0028 deployment recovery precedent | Reversible: yes
+- A-58 | Current preflight order and peer boundary | Resolved: generator follows existing finalization checks, precedes the separate context gate, and leaves installer and release ownership with their specs | Source: `scripts/sync.sh:48-95`, 013 Contracts → Deployment, 022 REQ-39, REQ-40, REQ-64, and 023 RC-03 and RC-06 | Reversible: yes
+- A-59 | Source metadata and provenance | Resolved: require the 013 schema-1 predecessor and keep its load graph checks separate, validate workflow-only extension blocks, include adapter membership in the manifest without parsing target assignments | Source: 013 DM-1, 011 DM-2–DM-5 and current linter `scripts/lint-instructions.py:15-39,709-749` | Reversible: yes
+- A-60 | Manual inventory detection | Resolved: recognize delivered rule stems and restrict status table detection to the status quick reference | Source: `docs/USAGE.md:775-792,862-905`, scope of original REQ-06 | Reversible: yes
+
+- A-61 | Generator identity for an alternate source root | Resolved: generation modes require byte equality between the executing and source-root generators; profile mode has no generation provenance | Source: REQ-02 and ADR-0009 Decision 6 | Reversible: yes
+- A-62 | Concurrent writes and deployment | Resolved: require a stable selected source for sync after point-in-time preflight and repeat ownership comparison before each publication mutation | Source: ADR-0029 preflight model and P4 | Reversible: yes
+- A-63 | Manual and domain alignment | Resolved: preserve the operational manual text required by existing checks and update both always-on domain entries | Source: `scripts/validate-contracts.sh:1497-1511`, `.ai/principles/domain.md:38`, 013 REQ-21 | Reversible: yes
+- A-64 | Decoded metadata safety | Resolved: reject values that cannot encode into single-line UTF-8 records; keep heading validation with the context meter | Source: REQ-02, REQ-11 and 013 DM-1 | Reversible: yes
+- A-65 | Regression fixtures and supported platforms | Resolved: preserve the mandatory finalization sync suites and demonstrate publication and recovery on Linux and macOS with the same fixture suite | Source: `scripts/sync.sh:66-69`, the Deployment contract and portability target | Reversible: yes
+
 ## Decisions
 
-N/A — auto mode; no human decision was taken in this revision. Binding earlier decisions
-are ADR-0009 Decisions 2 and 6 and ADR-0021 Decisions 2 and 3, cited under Context and
-Assumptions.
+N/A — this refinement used auto mode. Binding historical decisions include ADR-0009
+Decisions 2 and 6, ADR-0021 Decisions 2 and 3, and ADR-0029 Decisions 1–3.
 
 ## Clarifications
 
@@ -1430,33 +1549,27 @@ resolved as A-01–A-41; unresolved items are Q-01–Q-05.
 No questions were asked. A reconciliation pass aligned this spec with the final specs 011,
 11 and 21 (A-42–A-54); Q-01, Q-02 and Q-04 were resolved by those specs.
 
+### Session 2026-12-02
+
+No questions were asked in auto mode. The owner authorized in-place refinement and requested
+alignment with the delivered instruction migration, current canonical sources and adjacent
+specifications. A-55–A-65 record the remaining choices.
+
 ## Open Questions
 
-- Q-01 | resolved 2026-11-14 (A-44: spec 011 DM-3 admits these steps and fixes their order) | Spec 011 REQ-13 allowed `step` to be a positive integer or `"-"`,
-  but current steps include `2.5` (`workflows/pd-select-model.md:2`), `4a`
-  (`workflows/pv-classify-fixes.md:2`) and `4b` (`workflows/pd-archive.md:2`). Impact: the
-  sort order of `commands.md` follows what spec 011 finally allows; 011 owns the answer.
-- Q-02 | resolved 2026-11-14 (A-42: spec 011 REQ-54 limits only the body; the risk remains in Risks) | The Claude always-on content (985 + 1,607 words today) exceeds the
-  1,200-word limit that the previous spec 011 text imposed on that file, and this spec adds an
-  11-word provenance line. Impact: if spec 011 delivers a file within 11 words of the limit,
-  `--write` stops with `size-limit` until specs 011 and 013 trim it; they own the content.
-- Q-03 | non-blocker | Should `docs/PIPELINE.md` (command index and status glossary,
-  `workflows/PIPELINE.md:108-145`) also be replaced by links? Impact: drift there remains
-  possible; candidate follow-up spec.
-- Q-04 | resolved 2026-11-14 (A-45: adopted as spec 011 DM-4) | Will spec 011 adopt the capability record form (A-32) for its
-  canonical keys? Impact: if spec 011 delivers another syntax, this spec's Data Model →
-  Capability declaration is reconciled before Discovery; until 011's declarations contain
-  records, every canonical key renders `unknown` (today only `git-rails` is a record).
-  `always-on-path` stays a plain line outside records.
-- Q-05 | non-blocker | When the validator inventory accepts added checks (an ADR-0018
-  inventory change), should `--check` also run inside `scripts/validate-contracts.sh`?
-  Impact: until then a stale generation is caught at sync, not at validation.
+- Q-01 | Resolved 2026-11-14 (A-44) | Spec 011 DM-3 defines step values and ordering.
+- Q-02 | Resolved 2026-11-14 (A-42) | The 1,200-word limit applies to the body only.
+- Q-03 | Non-blocker | Should the command index and status glossary in `docs/PIPELINE.md`
+  also link to generated references? Those sections remain out of scope here.
+- Q-04 | Resolved 2026-11-14 (A-45) | Spec 011 DM-4 defines capability records.
+- Q-05 | Non-blocker | Should a future separately approved inventory change register the
+  freshness gate in the full validator? This spec's release and sync gates do not depend on it.
 
 ## Notes
 
-- Dependencies: 09 (names, metadata, capability format, `harness/<name>/always-on.md`,
-  PIPELINE move) and 11 (`loads`, reference documents). The generator is a maintainer
-  tool; no workflow requires it at run time (old §1; ADR-0009 Decision 6).
+- Dependencies: delivered 011 for naming, workflow and adapter metadata, capability
+  records and deployment. Spec 013 supplies `loads`, reference skills and the context meter
+  before implementation. Workflows do not invoke the generator at runtime.
 - Shared acceptance gates G1–G8 apply (`.ai/specs/README.md` → "Shared acceptance gates"); G6 is met by the
   fixture suite; no paid run is needed.
 - Hint (nonbinding): parse, render, compare and publish as separate functions testable
@@ -1468,14 +1581,11 @@ No questions were asked. A reconciliation pass aligned this spec with the final 
 - Rejected: a dedicated data block for statuses (a second vocabulary definition beside the
   anchored lines); whole-file input digests (churn); deleting edited outputs without
   `--force`; rendering the installation result into the generated file (it is dynamic).
-- Follow-up for other specs: 09 has adopted the record form (DM-4) and the handover (REQ-36,
-  Notes → Spec 021 alignment); 023 consumes `--profile`, `docs/harness-matrix.md` and the
-  always-on bytes (its REQ-39). Spec 013 already cites spec 011 DM-5 for "Harness" and records the
-  composition change as carried out by this delivery (its A-11; 021 REQ-50, Scope item 11);
-  nothing further is required of 11. Spec 022 keeps spec 013's meter gate step (013 REQ-08)
-  next to the `gen-docs.py --check` step (022 REQ-64 and its `sync.sh` step list). The
-  deployment must keep both gates, so that load cycles stay checked at deployment.
-- **Identity ledger (follow-up outside this spec):** the ledger row(s) at `.ai/tasks/completed/task-002-git-source-of-truth/state.md` line 208 pins a former-name occurrence at this spec's line 19, which the refined text no longer holds; the change that commits this revision removes them, as spec 023 A-41 does for its own row.
+- Peer contracts: 022 consumes `--profile <name>`, `--check` and the generated always-on
+  bytes (022 REQ-39, REQ-40, REQ-64). It owns the profile sources and installer.
+  023 consumes the current generated references and capability matrix and calls the check
+  in its release gate (023 RC-03, RC-06). It owns public documentation and release verification.
+  This delivery owns the 013 meter composition change under REQ-50.
 
 ### Change log
 
@@ -1509,29 +1619,28 @@ No questions were asked. A reconciliation pass aligned this spec with the final 
   this spec.
 - 2026-11-14 — independent final review: A-08 states that spec 011 keeps the duplicate status line; citations of 013 DM-3 and 011 DM-3 corrected; gate order and environment isolation aligned with 11 and 09; examples use delivered names; identity-ledger follow-up; stale citations corrected.
 
+- 2026-12-02 — reconciled canonical rule and adapter sources with delivered 011, preserved
+  the 013 implementation dependency and installer/release boundaries, and specified
+  generation ownership, crash recovery and preflight coverage for both sync paths.
+
 ## Readiness Checklist
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Goal is one domain-language paragraph | PASS — single paragraph stating the outcome |
-| 2 | Out of Scope names concrete exclusions | PASS — owners named per exclusion (09, 11, 21) and preconditions listed |
-| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-51; split items reference their origin |
-| 4 | REQ ↔ AC both ways | PASS — Traceability covers REQ-01–REQ-51 and AC-01–AC-27 |
-| 5 | ACs binary, observable, testable first | PASS — fixture cases in `scripts/check-gen-docs.py`; AC-10 delivery part and AC-21 verified once on the delivery commit |
-| 6 | NFRs measurable or N/A | PASS — performance N/A justified (outside the validator, no approved target) |
-| 7 | Data model and contracts specified | PASS — inputs, grammars, manifest, journal, CLI, codes, layouts, sync contract |
-| 8 | Error, empty, boundary, concurrency cases | PASS — Edge Cases table, lock and recovery contracts |
-| 9 | Every ambiguity resolved or open | PASS — A-01–A-54; Q-01, Q-02, Q-04 resolved; Q-03, Q-05 open |
-| 10 | No blocker question remains | PASS — Q-03 and Q-05 are non-blockers |
-| 11 | Existing-code claims cited and verified | PASS — path:line citations checked against `060ce6d` |
-| 12 | Terminology matches domain definitions | PASS — Terminology table; domain terms reused |
-| 13 | Feature-sized (1–8 subtasks) | PASS — about five subtasks (Notes) |
-| 14 | Devil's Advocate review | PASS — Review: 3 rounds, score 99/100, critic: sub-agent, open: F-28 (minor, applied after the final round) |
+| 1 | Goal is one outcome paragraph | PASS — states the generated reference and freshness outcome |
+| 2 | Concrete exclusions | PASS — peer contracts, omitted content and historical scope are explicit |
+| 3 | Stable EARS requirements | PASS — REQ-01–REQ-51 have observable behaviour |
+| 4 | Two-way traceability | PASS — every requirement and acceptance identifier is mapped |
+| 5 | Observable acceptance criteria | PASS — disposable fixture cases and named delivery checks |
+| 6 | Measurable non-functional targets | PASS — deterministic, offline, portability, safety and size checks; performance target N/A |
+| 7 | Data model and interfaces | PASS — source schema, manifest, recovery, CLI, rendering and deployment are specified |
+| 8 | Boundary and failure modes | PASS — includes stale and malformed state, concurrency, crash, retry and force |
+| 9 | Ambiguities resolved or recorded | PASS — A-01–A-65 and Q-01–Q-05 |
+| 10 | No blocker question | PASS — both open questions concern separate follow-up work |
+| 11 | Verified existing-source citations | PASS — deployment, metadata, rule, manual and fixture anchors checked at `a91f627` |
+| 12 | Domain terminology | PASS — workflow, rule, capability and provenance terms defined |
+| 13 | Feature-sized scope | PASS — five plausible implementation subtasks in Notes |
+| 14 | Devil's Advocate review | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none |
 
-Reconciliation pass 2026-11-14: targeted alignment with final specs 011, 013 and 023; changed
-passages checked by one independent critic; verdict unchanged. Second pass 2026-11-14:
-points raised by specs 013, 023, 011, 014–17 settled (A-52, A-54); changed passages checked
-by one independent critic; verdict unchanged.
-
-Verdict: **READY FOR DEVELOPMENT** — implementation starts only after the preconditions
-(specs 011 and 013 delivered) hold. Automated readiness is not sign-off.
+Verdict: **READY FOR DEVELOPMENT**. Implementation follows delivery of spec 013.
+Review the specification before implementation. Automated readiness does not constitute sign-off.
