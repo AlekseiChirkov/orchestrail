@@ -122,7 +122,7 @@ script names in historical context identify their earlier locations.
 | Done | [007 — git rails](completed/007-harness-git-rails.md) | 006 (011 not required, ADR-0017) | Integrated before 08/09: #64 marked merged, #65–#75 closed after local stack integration; historical 717 required checks passed; residual risks X1–X20 retained |
 | Closed; partial | [008 — validator runtime](completed/008-test-suite-runtime.md) | — | Owner closed the task after #77–#79 merged. Warning-prefix, per-file scan and bounded guard delivered; scheduling, timing and comparative targets remain unmet. No automatic resumption or passing AC claim |
 | Done | [012 — regression/evaluation](completed/012-golden-run-tests.md) | 002, 011, 006, 007 | Offline regression suite, approved runner, independent evaluation, reports and calculator delivered; PRs #171–#198 merged on 2026-12-01; 318 offline tests and 739 required checks passed after integration; paid live runs remain an owner decision |
-| 7 | [013 — instructions/output](completed/013-context-tiering.md) | 011, 012 | Expanded workstream 3 |
+| Done | [013 — instructions/output](completed/013-context-tiering.md) | 011, 012 | Explicit loads, owned reference skills and concise reports delivered. PRs #199–#206 merged and the task archived. |
 | 8 | [014 — context](014-task-context-and-reuse.md) | 006, 013, 012 | New workstream 2 |
 | 9 | [015 — orchestrator](015-orchestrator-overhead.md) | 007, 012, 014 | New workstream 4; no general state engine |
 | 10 | [016 — tool output](016-bounded-tool-output.md) | 007, 012, 014 | New workstream 6 |

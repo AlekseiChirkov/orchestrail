@@ -10,7 +10,7 @@ Accepted
 
 ## Related Task
 
-- Task: [Instruction tiering](../tasks/todo/task-013-context-tiering/state.md)
+- Task: [Instruction tiering](../tasks/completed/task-013-context-tiering/state.md)
 - Related files: `scripts/lint-instructions.py`, `scripts/deploy-skills.py`, `workflows/spec-run.md`
 
 ## Summary
@@ -70,6 +70,6 @@ check accepts 178 rows across 137 changed sections.
 
 ## References
 
-- [Instruction tiering specification](../specs/013-context-tiering.md)
+- [Instruction tiering specification](../specs/completed/013-context-tiering.md)
 - [Markdown workflows and no execution runtime](0001-task-unknown-markdown-only-no-runtime.md)
 - [Naming and deployment contract](0029-task-011-instruction-contract-migration.md)

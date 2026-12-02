@@ -263,7 +263,7 @@ They write free-text findings and give no receipt or stable handoff for recheck
 (`workflows/atomic-validation-check.md:49-55`, `workflows/atomic-validation-check.md:103-111`,
 `workflows/validation-execute-fixes.md:49-51`).
 
-**Planned interfaces.** [Context tiering](013-context-tiering.md) supplies the Check report
+**Planned interfaces.** [Context tiering](completed/013-context-tiering.md) supplies the Check report
 and load discipline. [Task context](014-task-context-and-reuse.md) supplies the Validator packet.
 [Orchestrator overhead](015-orchestrator-overhead.md) supplies shared data conventions.
 [Bounded output](016-bounded-tool-output.md) supplies capture and artifact verification.
@@ -1120,7 +1120,7 @@ still go to the root. Spec 027 owns future dispatch and recovery.
 | `workflows/validation-issues.md` | Collect task-level check findings from both sections even when a record marker says `none`. Use the existing issue deduplication. Append `Findings: <ids>` after `Priority:` for any item with record ids. |
 | `workflows/validation-execute-fixes.md` step 4, `workflows/validation.md` quick paragraph | One sentence citing `` `contract-verification → ## Recheck` `` |
 | `workflows/composite-validation.md` | One paragraph citing the review procedure at level `composite` (`--scope-key` composite id, `--description` composite description, `--listed` the integration surface it already computes); the DM-8 entry goes into the composite block notes, as a delta under `/spec-run` |
-| `workflows/spec-run.md` step 4.3; `rules/contract-orchestration.md` `### Validator` | Each gains exactly the sentence "The Validator's inputs follow `contract-verification → ## Reviewer inputs`." (no load or read verb, so spec 013's textual-load detector, `.ai/specs/013-context-tiering.md`, Contracts & Interfaces → Textual load command detection, raises nothing and no `loads:` entry is added to these two files) |
+| `workflows/spec-run.md` step 4.3; `rules/contract-orchestration.md` `### Validator` | Each gains exactly the sentence "The Validator's inputs follow `contract-verification → ## Reviewer inputs`." (no load or read verb, so spec 013's textual-load detector, `.ai/specs/completed/013-context-tiering.md`, Contracts & Interfaces → Textual load command detection, raises nothing and no `loads:` entry is added to these two files) |
 | `rules/contract-orchestration.md` `## Shared-file discipline` | The active publisher writes immutable records. When the caller owns publication, the reviewer returns a draft through `contract-verification → ## Review procedure` and the root publishes the record and applies the state delta. |
 | `loads:` declarations (spec 013) | In spec 013's DM-1 grammar: one entry `- path: rules/contract-verification.md` (no `sections`) appended to the `mandatory` list of each of `/atomic-validation-check`, `/validation-contract`, `/validation-review`, `/composite-validation`, `/validation-execute-fixes` and `/validation`; the rule's front matter is `load: on-demand`; the whole file, front matter included, stays within 013 REQ-01's 700 words (this spec's NFR-05). The `contract-output` entries that the replaced sentences' citations need are added by spec 016's delivery (016 REQ-54), not here |
 
@@ -1689,7 +1689,7 @@ no cost or time cap introduced).
 - A-22 | Task-level records | Resolved: one per step, verdict `null` | Source: `workflows/validation-contract.md:43-61`, `workflows/validation-review.md:60-70`; decisions belong to `/validation-issues` | Reversible: yes
 - A-23 | Path base | Resolved: repository top-level relative | Source: best practice (git output form) | Reversible: yes
 - A-24 | Risk classification | Resolved: optional reviewer-set field, decides nothing here; read by spec 019's overrides, offered to (not used by) spec 018 | Source: original §5 `risk_reason`; spec 019 DM-7 overrides; spec 018 C-6 row 017 | Reversible: yes
-- A-25 | Check report | Resolved: fields filled from the record | Source: `.ai/specs/013-context-tiering.md`, DM-8 Report forms (`## Check report`) | Reversible: yes
+- A-25 | Check report | Resolved: fields filled from the record | Source: `.ai/specs/completed/013-context-tiering.md`, DM-8 Report forms (`## Check report`) | Reversible: yes
 - A-26 | Cross-leaf detection | Resolved: other leaves' `target_files:` resolved against their own `working_dir:` and counted when inside `--work`'s work tree | Source: `workflows/validation-contract.md:36-39` (per-subtask `working_dir:`); best practice | Reversible: yes
 - A-27 | Rule name and load | Resolved: `rules/contract-verification.md`, `load: on-demand` | Source: spec 011 kind prefixes (`.ai/specs/completed/011-model-only-harnesses-and-rule-naming.md`, Notes → Files and sections created after this spec); specs 014 and 015 precedent | Reversible: yes
 - A-28 | Check ordering | Resolved: required checks before semantic review, record before verdict writes, DM-8 entry last | Source: original REQ-02 (deterministic before semantic); `workflows/atomic-validation-check.md:103-111` | Reversible: yes

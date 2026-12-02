@@ -73,9 +73,9 @@ predate renumbering. The current roadmap names 011 and 013 (`.ai/specs/README.md
   audited content separate from its generated region (`scripts/README.md:25-26`).
 - The roadmap schedules this generator after the delivered migration and planned
   context tiering (`.ai/specs/README.md:125,133-135`). The context-tiering spec defines
-  `loads` schema version 1 and the separate preflight meter (`.ai/specs/013-context-tiering.md:415-462,849-859`),
+  `loads` schema version 1 and the separate preflight meter (`.ai/specs/completed/013-context-tiering.md:421-468,855-865`),
   with a planned handover of always-on counting when the declaration becomes embedded
-  (`.ai/specs/013-context-tiering.md:922-925`).
+  (`.ai/specs/completed/013-context-tiering.md:928-931`).
 
 The operating manual can drift from canonical workflow and rule data. Sync consumes
 assembled instructions without a freshness proof for the source checkout. This delivery
