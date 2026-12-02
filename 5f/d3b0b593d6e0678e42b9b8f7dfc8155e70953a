@@ -1,0 +1,23 @@
+scripts/check-phase-finalize.py
+  s_d60382accbbbca::t_90623dbcd0f0d2 1149-1197
+scripts/finalization_archive.py
+  s_d60382accbbbca::t_415894c83053e4 10,12,386-405,408-410,413-414,432-442,460-466,489,493-495
+scripts/finalization_history.py
+  s_d60382accbbbca::t_4b96113cf150b0 8,87-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fd3b0b593d6e0678e42b9b8f7dfc8155e70953a",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
