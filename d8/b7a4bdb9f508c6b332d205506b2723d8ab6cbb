@@ -1,0 +1,33 @@
+.ai/tasks/todo/task-014-task-context-and-reuse/plan.md
+  s_d60382accbbbca::t_661e4b6ca8e8a4 7
+.ai/tasks/todo/task-014-task-context-and-reuse/state.md
+  s_d60382accbbbca::t_83a169c64b37ac 34-37,39-41,45-46
+scripts/context-pack.py
+  s_9ddeb11f3e5bbe::t_b8241c999cfc37 80-84,86-94,97-98,101,105-109,149,154,185-186,216,218,530-533,576-577
+scripts/context-pack.sh
+  s_9ddeb11f3e5bbe::t_dae4bc16922fd2 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8b7a4bdb9f508c6b332d205506b2723d8ab6cbb",
+  "prompts": {},
+  "sessions": {
+    "s_9ddeb11f3e5bbe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2387b-3c8d-79c0-8f26-c771ea31657e",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
