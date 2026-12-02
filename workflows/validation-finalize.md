@@ -235,7 +235,7 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    transition. Run `bash "$ORCHESTRAIL_HOME/scripts/validate-task.sh" "<task-directory>" --phase validation`
    before returning a successful Validation result. If the check fails, restore
    `validation: in-progress` and retain the evidence so the recorded issue can be fixed.
-   Report validation evidence, fix count, outstanding scope, spec reconciliation, and each
+   Report final status for validation/delivery, validation evidence, fix count, outstanding scope, spec reconciliation, and each
    ADR path/index update or the reason no ADR was needed.
    For `active_phase: N` with a later phase listed in `## Spec Phases`, display the next
    actual phase number K and `/discovery <spec_path> --phase K`; do not invoke it.

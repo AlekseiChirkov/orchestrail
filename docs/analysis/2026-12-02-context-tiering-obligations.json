@@ -2417,6 +2417,27 @@
         "section": "## Characterization mode — behaviour-preserving work"
       },
       "consumers": [
+        "atomic-validation-check"
+      ],
+      "load_condition": "leaf.atomic-tests == green",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-087"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Use explicit admission and passing pins before a behavior-preserving change. Preserve frozen pins and treat observed drift as a defect in the change.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## Characterization mode — behaviour-preserving work"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-characterization.md",
+        "section": "## Characterization mode — behaviour-preserving work"
+      },
+      "consumers": [
         "atomic-execution-implement",
         "atomic-execution-tests",
         "atomic-execution",
@@ -2427,7 +2448,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-087"
+      "id": "OBL-088"
     },
     {
       "kind": "mandatory-action",
@@ -2453,7 +2474,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-088"
+      "id": "OBL-089"
     },
     {
       "kind": "mandatory-action",
@@ -2474,7 +2495,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-089"
+      "id": "OBL-090"
     },
     {
       "kind": "mandatory-action",
@@ -2496,7 +2517,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-090"
+      "id": "OBL-091"
     },
     {
       "kind": "mandatory-action",
@@ -2522,7 +2543,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-091"
+      "id": "OBL-092"
     },
     {
       "kind": "mandatory-action",
@@ -2550,7 +2571,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-092"
+      "id": "OBL-093"
     },
     {
       "kind": "mandatory-action",
@@ -2573,33 +2594,6 @@
         "validation"
       ],
       "load_condition": "task.flow == quick",
-      "verification": "review",
-      "reason": null,
-      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-093"
-    },
-    {
-      "kind": "mandatory-action",
-      "statement": "Observe the exact expected test failure on unchanged implementation. Reject invalid failures, and map the relevant acceptance criteria to tests.",
-      "source": {
-        "path": "rules/contract-tdd.md",
-        "section": "## RED — what counts"
-      },
-      "disposition": "moved",
-      "destination": {
-        "path": "rules/contract-tdd-tests.md",
-        "section": "## RED — what counts"
-      },
-      "consumers": [
-        "atomic-execution-tests",
-        "atomic-validation-check",
-        "discovery-decompose",
-        "execution-finalize",
-        "spec-run",
-        "validation-create-fixes",
-        "validation-review"
-      ],
-      "load_condition": "mandatory",
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
@@ -2618,13 +2612,40 @@
         "section": "## RED — what counts"
       },
       "consumers": [
+        "atomic-execution-tests",
+        "atomic-validation-check",
+        "discovery-decompose",
+        "execution-finalize",
+        "spec-run",
+        "validation-create-fixes",
+        "validation-review"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
+      "id": "OBL-095"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Observe the exact expected test failure on unchanged implementation. Reject invalid failures, and map the relevant acceptance criteria to tests.",
+      "source": {
+        "path": "rules/contract-tdd.md",
+        "section": "## RED — what counts"
+      },
+      "disposition": "moved",
+      "destination": {
+        "path": "rules/contract-tdd-tests.md",
+        "section": "## RED — what counts"
+      },
+      "consumers": [
         "atomic-execution-implement"
       ],
       "load_condition": "leaf.atomic-tests == n-a",
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-095"
+      "id": "OBL-096"
     },
     {
       "kind": "mandatory-action",
@@ -2650,7 +2671,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-096"
+      "id": "OBL-097"
     },
     {
       "kind": "mandatory-action",
@@ -2677,7 +2698,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-097"
+      "id": "OBL-098"
     },
     {
       "kind": "mandatory-action",
@@ -2698,7 +2719,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-098"
+      "id": "OBL-099"
     },
     {
       "kind": "mandatory-action",
@@ -2724,7 +2745,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-099"
+      "id": "OBL-100"
     },
     {
       "kind": "mandatory-action",
@@ -2743,7 +2764,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-100"
+      "id": "OBL-101"
     },
     {
       "kind": "mandatory-action",
@@ -2771,7 +2792,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-101"
+      "id": "OBL-102"
     },
     {
       "kind": "mandatory-action",
@@ -2797,7 +2818,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": "The listed workflows load these instructions at their applicable boundary. Workflow-free sessions omit this detailed scope. The detailed instructions apply to workflow-specific decisions.",
-      "id": "OBL-102"
+      "id": "OBL-103"
     },
     {
       "kind": "rationale",
@@ -2816,7 +2837,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-103"
+      "id": "OBL-104"
     },
     {
       "kind": "mandatory-action",
@@ -2834,7 +2855,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-104"
+      "id": "OBL-105"
     },
     {
       "kind": "mandatory-action",
@@ -2855,7 +2876,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-105"
+      "id": "OBL-106"
     },
     {
       "kind": "mandatory-action",
@@ -2876,7 +2897,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-106"
+      "id": "OBL-107"
     },
     {
       "kind": "mandatory-action",
@@ -2898,7 +2919,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-107"
+      "id": "OBL-108"
     },
     {
       "kind": "mandatory-action",
@@ -2920,7 +2941,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-108"
+      "id": "OBL-109"
     },
     {
       "kind": "mandatory-action",
@@ -2941,7 +2962,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-109"
+      "id": "OBL-110"
     },
     {
       "kind": "mandatory-action",
@@ -2962,7 +2983,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-110"
+      "id": "OBL-111"
     },
     {
       "kind": "mandatory-action",
@@ -2983,7 +3004,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-111"
+      "id": "OBL-112"
     },
     {
       "kind": "mandatory-action",
@@ -3004,7 +3025,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-112"
+      "id": "OBL-113"
     },
     {
       "kind": "mandatory-action",
@@ -3025,7 +3046,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-113"
+      "id": "OBL-114"
     },
     {
       "kind": "mandatory-action",
@@ -3046,7 +3067,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-114"
+      "id": "OBL-115"
     },
     {
       "kind": "mandatory-action",
@@ -3067,7 +3088,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-115"
+      "id": "OBL-116"
     },
     {
       "kind": "mandatory-action",
@@ -3088,7 +3109,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-116"
+      "id": "OBL-117"
     },
     {
       "kind": "mandatory-action",
@@ -3108,7 +3129,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-117"
+      "id": "OBL-118"
     },
     {
       "kind": "mandatory-action",
@@ -3129,7 +3150,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-118"
+      "id": "OBL-119"
     },
     {
       "kind": "mandatory-action",
@@ -3150,7 +3171,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-119"
+      "id": "OBL-120"
     },
     {
       "kind": "mandatory-action",
@@ -3171,7 +3192,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-120"
+      "id": "OBL-121"
     },
     {
       "kind": "mandatory-action",
@@ -3192,7 +3213,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-121"
+      "id": "OBL-122"
     },
     {
       "kind": "mandatory-action",
@@ -3213,7 +3234,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-122"
+      "id": "OBL-123"
     },
     {
       "kind": "mandatory-action",
@@ -3234,7 +3255,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-123"
+      "id": "OBL-124"
     },
     {
       "kind": "mandatory-action",
@@ -3254,7 +3275,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-124"
+      "id": "OBL-125"
     },
     {
       "kind": "mandatory-action",
@@ -3275,7 +3296,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-125"
+      "id": "OBL-126"
     },
     {
       "kind": "mandatory-action",
@@ -3296,7 +3317,28 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-126"
+      "id": "OBL-127"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Audit the original frozen test identities and preserved behavior on a recorded characterization run even after it becomes GREEN. Require both recorded authorization and amendment evidence.",
+      "source": {
+        "path": "workflows/atomic-validation-check.md",
+        "section": "## Instructions"
+      },
+      "disposition": "rewritten",
+      "destination": {
+        "path": "workflows/atomic-validation-check.md",
+        "section": "## Instructions"
+      },
+      "consumers": [
+        "atomic-validation-check"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": null,
+      "narrowing": null,
+      "id": "OBL-128"
     },
     {
       "kind": "mandatory-action",
@@ -3317,7 +3359,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-127"
+      "id": "OBL-129"
     },
     {
       "kind": "mandatory-action",
@@ -3338,7 +3380,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-128"
+      "id": "OBL-130"
     },
     {
       "kind": "mandatory-action",
@@ -3358,7 +3400,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-129"
+      "id": "OBL-131"
     },
     {
       "kind": "mandatory-action",
@@ -3379,7 +3421,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-130"
+      "id": "OBL-132"
     },
     {
       "kind": "mandatory-action",
@@ -3400,7 +3442,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-131"
+      "id": "OBL-133"
     },
     {
       "kind": "mandatory-action",
@@ -3421,7 +3463,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-132"
+      "id": "OBL-134"
     },
     {
       "kind": "mandatory-action",
@@ -3442,7 +3484,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-133"
+      "id": "OBL-135"
     },
     {
       "kind": "mandatory-action",
@@ -3463,7 +3505,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-134"
+      "id": "OBL-136"
     },
     {
       "kind": "mandatory-action",
@@ -3484,7 +3526,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-135"
+      "id": "OBL-137"
     },
     {
       "kind": "mandatory-action",
@@ -3505,7 +3547,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-136"
+      "id": "OBL-138"
     },
     {
       "kind": "mandatory-action",
@@ -3525,7 +3567,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-137"
+      "id": "OBL-139"
     },
     {
       "kind": "mandatory-action",
@@ -3546,7 +3588,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-138"
+      "id": "OBL-140"
     },
     {
       "kind": "mandatory-action",
@@ -3567,7 +3609,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-139"
+      "id": "OBL-141"
     },
     {
       "kind": "mandatory-action",
@@ -3588,7 +3630,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-140"
+      "id": "OBL-142"
     },
     {
       "kind": "mandatory-action",
@@ -3609,7 +3651,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-141"
+      "id": "OBL-143"
     },
     {
       "kind": "mandatory-action",
@@ -3630,7 +3672,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-142"
+      "id": "OBL-144"
     },
     {
       "kind": "mandatory-action",
@@ -3651,7 +3693,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-143"
+      "id": "OBL-145"
     },
     {
       "kind": "mandatory-action",
@@ -3672,7 +3714,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-144"
+      "id": "OBL-146"
     },
     {
       "kind": "mandatory-action",
@@ -3693,7 +3735,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-145"
+      "id": "OBL-147"
     },
     {
       "kind": "mandatory-action",
@@ -3714,7 +3756,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-146"
+      "id": "OBL-148"
     },
     {
       "kind": "mandatory-action",
@@ -3735,7 +3777,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-147"
+      "id": "OBL-149"
     },
     {
       "kind": "mandatory-action",
@@ -3756,7 +3798,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-148"
+      "id": "OBL-150"
     },
     {
       "kind": "mandatory-action",
@@ -3777,7 +3819,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-149"
+      "id": "OBL-151"
     },
     {
       "kind": "mandatory-action",
@@ -3798,7 +3840,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-150"
+      "id": "OBL-152"
     },
     {
       "kind": "mandatory-action",
@@ -3819,7 +3861,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-151"
+      "id": "OBL-153"
     },
     {
       "kind": "mandatory-action",
@@ -3840,7 +3882,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-152"
+      "id": "OBL-154"
     },
     {
       "kind": "mandatory-action",
@@ -3861,7 +3903,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-153"
+      "id": "OBL-155"
     },
     {
       "kind": "mandatory-action",
@@ -3882,7 +3924,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-154"
+      "id": "OBL-156"
     },
     {
       "kind": "mandatory-action",
@@ -3903,7 +3945,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-155"
+      "id": "OBL-157"
     },
     {
       "kind": "mandatory-action",
@@ -3924,7 +3966,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-156"
+      "id": "OBL-158"
     },
     {
       "kind": "mandatory-action",
@@ -3945,7 +3987,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-157"
+      "id": "OBL-159"
     },
     {
       "kind": "mandatory-action",
@@ -3966,7 +4008,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-158"
+      "id": "OBL-160"
     },
     {
       "kind": "mandatory-action",
@@ -3987,7 +4029,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-159"
+      "id": "OBL-161"
     },
     {
       "kind": "mandatory-action",
@@ -4008,7 +4050,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-160"
+      "id": "OBL-162"
     },
     {
       "kind": "mandatory-action",
@@ -4029,7 +4071,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-161"
+      "id": "OBL-163"
     },
     {
       "kind": "mandatory-action",
@@ -4050,7 +4092,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-162"
+      "id": "OBL-164"
     },
     {
       "kind": "mandatory-action",
@@ -4071,7 +4113,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-163"
+      "id": "OBL-165"
     },
     {
       "kind": "mandatory-action",
@@ -4092,7 +4134,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-164"
+      "id": "OBL-166"
     },
     {
       "kind": "mandatory-action",
@@ -4113,7 +4155,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-165"
+      "id": "OBL-167"
     },
     {
       "kind": "mandatory-action",
@@ -4134,7 +4176,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-166"
+      "id": "OBL-168"
     },
     {
       "kind": "mandatory-action",
@@ -4155,7 +4197,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-167"
+      "id": "OBL-169"
     },
     {
       "kind": "mandatory-action",
@@ -4175,7 +4217,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-168"
+      "id": "OBL-170"
     },
     {
       "kind": "mandatory-action",
@@ -4196,7 +4238,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-169"
+      "id": "OBL-171"
     },
     {
       "kind": "mandatory-action",
@@ -4217,7 +4259,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-170"
+      "id": "OBL-172"
     },
     {
       "kind": "mandatory-action",
@@ -4238,7 +4280,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-171"
+      "id": "OBL-173"
     },
     {
       "kind": "mandatory-action",
@@ -4259,7 +4301,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-172"
+      "id": "OBL-174"
     },
     {
       "kind": "mandatory-action",
@@ -4280,7 +4322,28 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-173"
+      "id": "OBL-175"
+    },
+    {
+      "kind": "mandatory-action",
+      "statement": "Report final Validation and delivery status through the completed child report that the parent displays.",
+      "source": {
+        "path": "workflows/validation.md",
+        "section": "## Execution"
+      },
+      "disposition": "deduplicated",
+      "destination": {
+        "path": "workflows/validation-finalize.md",
+        "section": "## Instructions → ### Complete validation"
+      },
+      "consumers": [
+        "validation-finalize"
+      ],
+      "load_condition": "mandatory",
+      "verification": "review",
+      "reason": "The completed child report provides the final status to the parent once.",
+      "narrowing": null,
+      "id": "OBL-176"
     },
     {
       "kind": "mandatory-action",
@@ -4301,7 +4364,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-174"
+      "id": "OBL-177"
     },
     {
       "kind": "mandatory-action",
@@ -4322,7 +4385,7 @@
       "verification": "review",
       "reason": null,
       "narrowing": null,
-      "id": "OBL-175"
+      "id": "OBL-178"
     }
   ]
 }

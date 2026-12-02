@@ -1824,6 +1824,7 @@ class RuleSourceMigration(unittest.TestCase):
             tier_conditions = (
                 '      condition: "leaf.atomic-tests == pinned"\n' * 5
                 + '      condition: "leaf.atomic-tests == n-a"\n'
+                + '      condition: "leaf.atomic-tests == green"\n'
             )
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions]),
