@@ -1,0 +1,201 @@
+.ai/memory/architecture.md
+  s_d60382accbbbca::t_bbce25d2e2c93d 236
+.ai/principles/architecture.md
+  s_d60382accbbbca::t_0661f8fd7dc235 42
+docs/MODEL-CATALOG.md
+  s_d60382accbbbca::t_12e8cb7e213ff3 10
+docs/PIPELINE.md
+  s_d60382accbbbca::t_5080106ec25f59 104,192
+docs/USAGE.md
+  s_d60382accbbbca::t_a5131efcc3958c 101-102,104,608,779-780,782,785,793-803,895,1146,1156,1158-1159
+docs/audits/2026-11-25-rule-migration-map.md
+  s_d60382accbbbca::t_27718b9a88f74f 10-11,25-29,31-32,34,42,47-50,52-55,60-62,64-66,68-80,82-87,92-93,130,132-160,162-163,166,248,301,347-353,355,358-359,366-368,370
+docs/name-map.json
+  s_d60382accbbbca::t_a484e7b458ae9e 29-35,110-118,132-140,149-158
+rules/contract-execution-control.md
+  s_d60382accbbbca::t_17faacaa5c5a52 1-34
+rules/contract-finalization-state.md
+  s_d60382accbbbca::t_4d3ab140669cd0 1-46
+rules/contract-flow-tiers.md
+  s_d60382accbbbca::t_f609cae4e0cef2 1-31
+rules/contract-git-branches.md
+  s_d60382accbbbca::t_38ce6a63e89b2a 1-79
+rules/contract-git-commits.md
+  s_d60382accbbbca::t_377e948bb643de 1-86
+rules/contract-git-enforcement.md
+  s_d60382accbbbca::t_bb7c1f71caa83b 1-25
+rules/contract-git-finalization.md
+  s_d60382accbbbca::t_a65ea78cb18e95 1-31
+rules/contract-git-flow.md
+  s_d60382accbbbca::t_71dc3ce7086ea8 2,8,14-15,19-20,22-33,35-45,49-56,58,60
+rules/contract-git-publication.md
+  s_d60382accbbbca::t_bbcc6a921c7947 1-57
+rules/contract-git-repositories.md
+  s_d60382accbbbca::t_25ca0407dbe54e 1-69
+rules/contract-hook-evidence.md
+  s_d60382accbbbca::t_a8c4746747e15e 1-90
+rules/contract-hook-ownership.md
+  s_d60382accbbbca::t_4e181891d2c7fa 1-66
+rules/contract-model-guidance.md
+  s_d60382accbbbca::t_955e99cc1f91bf 1-24
+rules/contract-model-reasoning.md
+  s_d60382accbbbca::t_90b3902f3938dc 1-18
+rules/contract-model-selection.md
+  s_d60382accbbbca::t_e4e69b6f484f06 1-83
+rules/contract-orchestration.md
+  s_d60382accbbbca::t_875e185877832e 66,71,77,199
+rules/contract-phases.md
+  s_d60382accbbbca::t_4acddddecd278c 2-3,8,20,40,52,54-56,58,60,62-69,71,73,91-94
+rules/contract-project-files.md
+  s_d60382accbbbca::t_56483d916c6ad9 1-50
+rules/contract-project-state.md
+  s_d60382accbbbca::t_4d4b7d972aa480 1-50
+rules/contract-quick-flow.md
+  s_d60382accbbbca::t_dd7ae02a2ef397 22-23
+rules/contract-run-log-intervals.md
+  s_d60382accbbbca::t_ec923b1c74dbb1 1-75
+rules/contract-run-log-routing.md
+  s_d60382accbbbca::t_9fd250350eab47 1-74
+rules/contract-run-log-values.md
+  s_d60382accbbbca::t_6292f12e22730e 1-73
+rules/contract-run-log-writes.md
+  s_d60382accbbbca::t_e717ae197ed56b 1-28
+rules/contract-spec-phases.md
+  s_d60382accbbbca::t_c7b5adfcc8cf2f 1-54
+rules/contract-state-files.md
+  s_d60382accbbbca::t_7030b894d58ac6 2,65,71,73-80
+rules/contract-state-fixes.md
+  s_d60382accbbbca::t_f5a3e4593217cc 1-41
+rules/contract-state-layout.md
+  s_d60382accbbbca::t_f6a54f6e2670e3 1-79
+rules/contract-state-progress.md
+  s_d60382accbbbca::t_8765587d790584 1-73
+rules/contract-state-receipts.md
+  s_d60382accbbbca::t_359de430da378b 1-22
+rules/contract-task-description.md
+  s_d60382accbbbca::t_d42e68aed9e740 1-92
+rules/contract-task-plan.md
+  s_d60382accbbbca::t_f044e3e321ff02 1-21
+rules/contract-workflow-context.md
+  s_d60382accbbbca::t_a5dbc7a017e45a 1-39
+rules/procedure-run-log-lint.md
+  s_d60382accbbbca::t_37809ae384730d 1-43
+rules/procedure-run-log.md
+  s_d60382accbbbca::t_3a8975826e8792 1-89
+rules/protocol-finalization-conduct.md
+  s_d60382accbbbca::t_8ebdf2f85eab51 10-11
+scripts/check-finalization-safety.py
+  s_d60382accbbbca::t_94cb78e95194c8 321,326
+scripts/check-finalization-workflow.py
+  s_d60382accbbbca::t_33401e2d1fc78f 1674-1675
+scripts/check-lint-instructions.py
+  s_d60382accbbbca::t_fefa05df71135c 931,1142,1144,1146,1150,1426-1522,1639-1643,1646,1668-1669,1704,1709-1724,1768-1771,1780-1785,2388-2395,2401
+scripts/check-repo-set.py
+  s_d60382accbbbca::t_f32f253b83cfe0 640,655
+scripts/validate-contracts.sh
+  s_d60382accbbbca::t_52e6ebefdd51f0 666,688,691,696,699,702,914,985,1124,1163,1167,1170,1185,1236,1239,1244,1247,1250,1254,1257,1260,1263,1266,1277,1300,1480,1636,1772,1841,1964,2021,2024,2072,2105,2108,2127
+templates/.ai/memory/state.md
+  s_d60382accbbbca::t_155ba78a80354c 14
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_d60382accbbbca::t_08f64cc5ef5d63 4422,10298-10299,10321-10322,10363,10396,10456,10462,10474,10480,10492,10522,10528,10570,10576,10588,10594,10600,10606,10618,10630,10636,10660,10672,10678,10684,10696,10702,10708,10720,10942,11002,11062,11104,11110,11116,11122,11128,11134,11146
+tests/fixtures/validator-runtime/source_guard.py
+  s_d60382accbbbca::t_4ffe0c0ee6ed2d 966
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d60382accbbbca::t_8aa1c1aaf5b3f8 771,783,1978,2015,2052,2089,2126,2163,2200,2237,2274,2311,2348,2385,2422,2459,2496,2511,2526,2541,2556,2593,2630,2667,2704,2741,2778,2815,2825,2835,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2972,3009,3046,3061,3076,3114,3152,3190,3228,3266,3304,3342,3380,3418,3456,3466,3476,3486,3496,3506,3516,3526,3536,3546,3556,3566,3579,3581-3582,3587-3590,3601,3603-3604,3609-3612,3623,3660,3697,3734,3771,3808,3845,3882,3919,3956,3993,4003,4013,4023,4033,4043,4053,4063,4073,4083,4093,4103,4113,4123,4133,4143,4153,4168,4178,4188,4198,4208,4218,4228,4238,4248,4258,4271,4281,4291,4301,4311,4321,4331,4341,4351,4361,4371,4381,4391,4401,4411,4421,4431,4441,4451,4461,4471,4481,4491,4501,4511,4521,4531,4541,4551,4561,4574,4587,4601,4617,4645,4661,4677,4690,4703,4716,4731,4751,4771,4791,4811,4831,4844,4867,4881,4883,4905,4927,4949,4962,4979,4997,5023,5046,5069,5092,5115,5138,5161,5184,5207,5229,5252,5275,5293,5303,5322
+tests/hook-workflow-contract.sh
+  s_d60382accbbbca::t_367d47d0c06f93 153,189
+tests/model-workflow.py
+  s_d60382accbbbca::t_20a6ee2a494a59 20,27,35,102,336,357,508,519
+tests/validator-runtime-oracle.py
+  s_d60382accbbbca::t_185886b5640f22 27
+tests/workflow-instructions.py
+  s_d60382accbbbca::t_1ac86a270e2564 39
+workflows/adr-new.md
+  s_d60382accbbbca::t_53b326c3c60f34 7-12
+workflows/atomic-execution-finalize.md
+  s_d60382accbbbca::t_d73185b5127aa9 8-14
+workflows/atomic-execution-implement.md
+  s_d60382accbbbca::t_ee8526f9840cb5 8-13
+workflows/atomic-execution-tests.md
+  s_d60382accbbbca::t_400db0afd11b3d 8-14
+workflows/atomic-execution.md
+  s_d60382accbbbca::t_ad67ca25a8472b 8-15,95
+workflows/atomic-validation-check.md
+  s_d60382accbbbca::t_f9308823f1935a 8-14
+workflows/atomic-validation-close.md
+  s_d60382accbbbca::t_6cfaf656fa6bb0 8-13
+workflows/atomic-validation-propose.md
+  s_d60382accbbbca::t_24d8501ee29b13 8-15,27
+workflows/atomic-validation.md
+  s_d60382accbbbca::t_a148ed646055c1 8-14
+workflows/composite-validation.md
+  s_d60382accbbbca::t_02e7a352763dd7 8-15
+workflows/compress-state.md
+  s_d60382accbbbca::t_d510c0d8ec0ffa 8-12
+workflows/context-pack.md
+  s_d60382accbbbca::t_ce4f487b3ea162 7-12,19
+workflows/discovery-archive.md
+  s_d60382accbbbca::t_2327739603e4d0 7-12
+workflows/discovery-decompose.md
+  s_d60382accbbbca::t_9671f94f1d578a 8-14,169
+workflows/discovery-design.md
+  s_d60382accbbbca::t_1fe3c12852c692 7-13,85
+workflows/discovery-finalize.md
+  s_d60382accbbbca::t_80a5a08f37a8a7 8-14,53
+workflows/discovery-select-model.md
+  s_d60382accbbbca::t_5cced16f298022 8-12,53,271
+workflows/execution-execute.md
+  s_d60382accbbbca::t_afa4e7d8dabe00 8-13,58
+workflows/execution-finalize.md
+  s_d60382accbbbca::t_7cdc563bff54af 8-14,58
+workflows/execution.md
+  s_d60382accbbbca::t_e032388cab3e3e 8-17,40
+workflows/restack.md
+  s_d60382accbbbca::t_97bfdc453b9655 8-15,36
+workflows/retro.md
+  s_d60382accbbbca::t_25d4106f90c001 7-16
+workflows/spec-draft.md
+  s_d60382accbbbca::t_3ef53fc476488b 7-10,59
+workflows/spec-sync.md
+  s_d60382accbbbca::t_68d9a30dda7562 7-13,30
+workflows/suggest-commit-message.md
+  s_d60382accbbbca::t_800c7871c99cfc 7-9,16-17,55
+workflows/suggest-commit-pr.md
+  s_d60382accbbbca::t_43ba9b1b9c751f 7-9
+workflows/suggest-pr-description.md
+  s_d60382accbbbca::t_8fe2ff4149842b 7-10,40-41
+workflows/validation-contract.md
+  s_d60382accbbbca::t_febf2309067762 8-13
+workflows/validation-create-fixes.md
+  s_d60382accbbbca::t_46321e36866d8a 8-16
+workflows/validation-execute-fixes.md
+  s_d60382accbbbca::t_8ea3e70a9ba81a 8-14
+workflows/validation-finalize.md
+  s_d60382accbbbca::t_182116e11ff9fc 8-15
+workflows/validation-issues.md
+  s_d60382accbbbca::t_4c41f666feeaff 7-13
+workflows/validation-review.md
+  s_d60382accbbbca::t_7eee84040417c7 8-13
+workflows/validation.md
+  s_d60382accbbbca::t_a71800f5fad06f 8-18,42
+rules/contract-phase-control.md
+  s_d60382accbbbca::t_b15df499cbc5af 1-52
+rules/contract-run-log.md
+  s_d60382accbbbca::t_309c7d0c1c8e00 2,77-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab67e9d303dc7a863d303792f03c7bf0a1f23285",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
