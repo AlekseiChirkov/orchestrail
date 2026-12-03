@@ -645,5 +645,627 @@ class ControllerInspectionRepairTests(unittest.TestCase):
                 self.assertEqual(snapshot(self.fixture.root), before)
 
 
+ATTEMPT_KEYS = {
+    "schema_version", "kind", "attempt_id", "leaf_id", "role", "attempt", "supersedes",
+    "dispatched", "packet_digest", "task_contract_hash", "input_handoff_digest", "telemetry_ref",
+}
+MESSAGE_KEYS = {
+    "schema_version", "kind", "event_id", "attempt_id", "leaf_id", "role", "attempt", "checkpoint",
+    "task_id", "repository_id", "worktree_id", "branch", "head_revision", "base_commit", "block",
+    "test_mode", "verdict", "test_paths", "changed_paths", "stage_paths", "expected_parent",
+    "frozen_tests", "source_digests", "description_sha256", "report_sha256", "report_forms",
+    "acceptance_criteria", "findings", "blockers", "decisions_needed", "evidence", "empty_reasons",
+    "next_gate", "proposed_delta", "manual_deltas", "packet_digest", "task_contract_hash",
+    "context_receipt", "input_handoff_digest", "telemetry_ref", "payload_digest",
+}
+REPORT_FIELDS = {
+    "RED": "Boundary|Task|Outcome|Mode|Test level|Acceptance criteria|Tests|Command|Expected|Observed|Test commit|Findings|Blockers|Decisions needed|Evidence|Next",
+    "GREEN": "Boundary|Task|Outcome|Changes|Frozen tests|Acceptance criteria|Checks|Uncovered criteria|Findings|Blockers|Decisions needed|Evidence|Next",
+    "Check": "Boundary|Task|Outcome|Scope|Inputs|Acceptance criteria|Checks|Verified obligations|Unverified obligations|Findings|Verdict|Blockers|Decisions needed|Evidence|Next",
+    "Completion": "Boundary|Task|Outcome|Last verified revision|Completed obligations|Remaining limitations|Branch|Pull request|Findings|Blockers|Decisions needed|Evidence|Next",
+}
+
+
+def report_form(name: str, **overrides: object) -> str:
+    values = {"Boundary": name, "Task": LEAF, "Outcome": "Verified fixture boundary.",
+              "Mode": "ordinary", "Test level": "integration", "Tests": ["work:tests/test_example.py test_example"],
+              "Acceptance criteria": ["Preserve exact checkpoint observations."],
+              "Verdict": "DONE", "Next": "Continue the verified boundary."}
+    values.update(overrides)
+    lines = ["Fixture step complete."]
+    for field in REPORT_FIELDS[name].split("|"):
+        value = values.get(field, "none")
+        lines.append(field + ":" + ("" if isinstance(value, list) else " " + str(value)))
+        if isinstance(value, list):
+            lines.extend("  - " + item for item in value)
+    return "\n".join(lines) + "\n"
+
+
+class ControllerCompositionTests(unittest.TestCase):
+    setUp = ControllerInspectionTests.setUp
+    document = ControllerInspectionTests.document
+    error = ControllerInspectionTests.error
+
+    def state(self, tests: str | None = "red", *, execution: str = "not-started",
+              validation: str = "not-started", notes: str = "", commits: str = "",
+              targets: str = "src/example.py, tests/test_example.py", blocker: str = "none") -> None:
+        self.fixture.set_state(tests=tests, base=self.fixture.base, extra=notes)
+        text = self.fixture.state.read_text()
+        text = text.replace("atomic-execution: not-started", "atomic-execution: " + execution)
+        text = text.replace("atomic-validation: not-started", "atomic-validation: " + validation)
+        text = text.replace("  commits:\n", "  commits: " + commits + "\n")
+        text = text.replace("  target_files: src/example.py, tests/test_example.py\n",
+                            "  target_files: " + targets + "\n")
+        text = text.replace("  blocker: none", "  blocker: " + blocker)
+        write(self.fixture.state, text)
+
+    def attempt_command(self, role: str = "implementer", *options: str) -> subprocess.CompletedProcess[bytes]:
+        return self.fixture.command("attempt", "--work", str(self.fixture.work), "--task",
+                                    str(self.fixture.task), "--leaf", LEAF, "--role", role, *options)
+
+    def seed_attempt(self, role: str = "implementer", number: int = 1,
+                     untracked: list[dict] | None = None) -> dict:
+        identifier = f"{LEAF}.{role}.{number}"
+        result = {
+            "schema_version": 1, "kind": "checkpoint_attempt", "attempt_id": identifier,
+            "leaf_id": LEAF, "role": role, "attempt": number,
+            "supersedes": f"{LEAF}.{role}.{number - 1}" if number > 1 else None,
+            "dispatched": {
+                "repository_id": digest(str(self.fixture.work / ".git").encode()),
+                "worktree_id": digest(str(self.fixture.work).encode()), "branch": "main",
+                "head_revision": self.fixture.base, "state_sha256": digest(self.fixture.state.read_bytes()),
+                "plan_sha256": digest(self.fixture.plan.read_bytes()),
+                "description_sha256": digest(self.fixture.description.read_bytes()),
+                "untracked": untracked or [],
+            },
+            "packet_digest": None, "task_contract_hash": None,
+            "input_handoff_digest": None, "telemetry_ref": None,
+        }
+        write(self.fixture.task / f"checkpoints/attempts/{identifier}.json", canonical(result))
+        return result
+
+    def compose(self, kind: str = "red", *, number: int = 1, role: str | None = None,
+                body: str | bytes | None = None, env: dict | None = None) -> subprocess.CompletedProcess[bytes]:
+        role = role or ("validator" if kind == "review" else "implementer")
+        identifier = f"{LEAF}.{role}.{number}"
+        if body is not None:
+            write(self.fixture.task / f"checkpoints/reports/{identifier}.{kind}.md", body)
+        return self.fixture.command("compose", "--work", str(self.fixture.work), "--task",
+                                    str(self.fixture.task), "--attempt-id", identifier,
+                                    "--checkpoint", kind, env=env)
+
+    def rejected(self, result: subprocess.CompletedProcess[bytes], *codes: str) -> dict:
+        data = self.document(result, 1)
+        self.assertEqual(set(data), {"schema_version", "kind", "command", "event_id", "reasons"})
+        self.assertEqual(data["kind"], "controller_rejection")
+        self.assertEqual([item["code"] for item in data["reasons"]], sorted(codes))
+        self.assertTrue(all(set(item) == {"code", "detail", "index"} for item in data["reasons"]))
+        self.assertNotIn(b"Fixture step complete", result.stderr)
+        self.assertNotIn(b"Verified fixture boundary", result.stderr)
+        self.assertNotIn(b"Traceback", result.stderr)
+        return data
+
+    def seed_test_receipt(self, mode: str = "ordinary", amendments: int = 0) -> dict:
+        kind = "pinned" if mode == "characterize" else "red"
+        self.state("pinned" if kind == "pinned" else "red")
+        write(self.fixture.work / "tests/test_example.py", "assert 2 + 2 == 4\n")
+        self.seed_attempt()
+        message = self.document(self.compose(kind, body=report_form("RED", Mode=mode)))
+        event = message["event_id"]
+        message["block"]["amendment_notes"] = amendments
+        message.pop("payload_digest")
+        message["payload_digest"] = digest(canonical(message).rstrip(b"\n"))
+        write(self.fixture.task / f"checkpoints/messages/{event}.json", canonical(message))
+        receipt = {
+            "schema_version": 1, "kind": "checkpoint_receipt", "event_id": event,
+            "payload_digest": message["payload_digest"], "seq": 1, "proposal_ids": [], "files": [],
+            "manual_deltas": [], "commit": None, "state_sha256": digest(self.fixture.state.read_bytes()),
+            "plan_sha256": digest(self.fixture.plan.read_bytes()), "output_handoff_digest": None,
+        }
+        write(self.fixture.task / f"checkpoints/receipts/{event}.json", canonical(receipt))
+        return message
+
+    def packet(self, label: str, contract: str, *, large: bool = False) -> str:
+        identity = hashlib.sha256(label.encode()).hexdigest()
+        manifest = {"schema_version": 1, "kind": "role-packet", "hash": "sha256",
+                    "parts": {"stable": {"bytes": 0, "sha256": "a" * 64},
+                              "contract": {"bytes": 0, "sha256": contract}, "view": None},
+                    "body_sha256": "b" * 64, "role": "implementer", "roots": [], "sources": [],
+                    "task": {"description": None, "leaf": LEAF}, "git": {},
+                    "derivation": "verbatim-sections@1", "predecessor": None,
+                    "design_basis": "unrecorded"}
+        write(self.fixture.work / f".git/orchestrail-context/packets/{identity}.md",
+              (b"x" * (LIMIT + 10) + b"\n" if large else b"# Packet\n") +
+              b"<!-- manifest\n" + canonical(manifest) + b"-->\n")
+        return "sha256:" + identity
+
+    def test_attempt_exact_schema_untracked_handoff_and_no_effect(self) -> None:
+        write(self.fixture.work / "scratch.txt", "original scratch\n")
+        write(self.fixture.work / ".ai/private.txt", "bookkeeping\n")
+        before = snapshot(self.fixture.root)
+        first = self.attempt_command("implementer", "--input-handoff-digest", "1" * 64,
+                                     "--telemetry-ref", "checkpoint:example.1")
+        record = self.document(first)
+        self.assertEqual(set(record), ATTEMPT_KEYS)
+        self.assertEqual(record["kind"], "checkpoint_attempt")
+        self.assertEqual(record["attempt_id"], LEAF + ".implementer.1")
+        self.assertEqual(record["attempt"], 1)
+        self.assertIsNone(record["supersedes"])
+        self.assertEqual(record["input_handoff_digest"], "1" * 64)
+        self.assertEqual(record["telemetry_ref"], "checkpoint:example.1")
+        self.assertEqual(record["dispatched"], {
+            "repository_id": digest(str(self.fixture.work / ".git").encode()),
+            "worktree_id": digest(str(self.fixture.work).encode()), "branch": "main",
+            "head_revision": self.fixture.base, "state_sha256": digest(self.fixture.state.read_bytes()),
+            "plan_sha256": digest(self.fixture.plan.read_bytes()),
+            "description_sha256": digest(self.fixture.description.read_bytes()),
+            "untracked": [{"path": "scratch.txt", "sha256": digest(b"original scratch\n")}],
+        })
+        second = self.attempt_command("implementer", "--input-handoff-digest", "1" * 64,
+                                      "--telemetry-ref", "checkpoint:example.1")
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_attempt_lineage_ignores_temporary_files_and_other_roles(self) -> None:
+        first = self.seed_attempt()
+        self.seed_attempt("validator", 8)
+        write(self.fixture.task / f"checkpoints/attempts/{LEAF}.implementer.99.json.tmp", "unfinished")
+        record = self.document(self.attempt_command())
+        self.assertEqual(record["attempt"], 2)
+        self.assertEqual(record["supersedes"], first["attempt_id"])
+        self.assertIsNone(record["input_handoff_digest"])
+        self.assertIsNone(record["telemetry_ref"])
+
+    def test_attempt_oversized_untracked_inventory_has_no_stdout(self) -> None:
+        for index in range(3400):
+            write(self.fixture.work / (f"scratch-{index:05d}-" + "x" * 230), b"x")
+        before = snapshot(self.fixture.root)
+        result = self.attempt_command()
+        self.error(result, 3, "unavailable")
+        self.assertIn(b"record-too-large", result.stderr)
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_attempt_large_git_observation_reports_record_too_large(self) -> None:
+        bindir = self.root / "large-git"
+        stub = write(bindir / "git", "#!/usr/bin/python3\nimport os,sys\n"
+                     "if 'status' in sys.argv:\n sys.stdout.buffer.write(b'?' * (17 * 1048576))\n"
+                     f"else:\n os.execv({GIT!r}, [{GIT!r}] + sys.argv[1:])\n")
+        stub.chmod(0o755)
+        environment = {**self.fixture.env, "PATH": str(bindir)}
+        result = self.fixture.command("attempt", "--work", str(self.fixture.work), "--task",
+                                      str(self.fixture.task), "--leaf", LEAF, "--role", "implementer",
+                                      env=environment)
+        self.error(result, 3, "unavailable")
+        self.assertIn(b"record-too-large", result.stderr)
+
+    def test_attempt_and_compose_containment_stays_inside_repository(self) -> None:
+        self.document(self.attempt_command())
+        external = self.root / "umbrella/.ai/tasks/todo/task-external"
+        external.mkdir(parents=True)
+        before = snapshot(self.root)
+        for command, suffix in (("attempt", ("--leaf", LEAF, "--role", "implementer")),
+                                ("compose", ("--attempt-id", LEAF + ".implementer.1", "--checkpoint", "red"))):
+            with self.subTest(command=command):
+                result = self.fixture.command(command, "--work", str(self.fixture.work),
+                                              "--task", str(external), *suffix)
+                self.error(result, 2, "target-outside-repository")
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_red_and_pinned_messages_hash_only_dirty_tests(self) -> None:
+        for kind, mode in (("red", "ordinary"), ("pinned", "characterize")):
+            with self.subTest(kind=kind):
+                self.state(kind)
+                write(self.fixture.work / "tests/test_example.py", "assert 2 + 2 == 4\n")
+                attempt = self.seed_attempt()
+                body = report_form("RED", Mode=mode, Evidence=["Exact evidence text α."])
+                self.compose(kind, body=body)
+                before = snapshot(self.fixture.root)
+                result = self.compose(kind)
+                message = self.document(result)
+                self.assertEqual(set(message), MESSAGE_KEYS)
+                self.assertEqual(message["test_paths"], [{"path": "work:tests/test_example.py",
+                                                          "sha256": digest(b"assert 2 + 2 == 4\n")}])
+                self.assertEqual(message["stage_paths"], ["tests/test_example.py"])
+                self.assertEqual(message["changed_paths"], [])
+                self.assertEqual(message["report_forms"], ["RED"])
+                self.assertEqual(message["test_mode"], mode)
+                self.assertEqual(message["frozen_tests"], "not-applicable")
+                self.assertEqual(message["task_id"], self.fixture.task.name)
+                self.assertEqual(message["expected_parent"], attempt["dispatched"]["head_revision"])
+                self.assertEqual(message["report_sha256"], digest(body.encode()))
+                self.assertEqual(message["description_sha256"], digest(self.fixture.description.read_bytes()))
+                self.assertEqual(message["source_digests"], {"task:state.md": digest(self.fixture.state.read_bytes()),
+                                                            "task:plan.md": digest(self.fixture.plan.read_bytes())})
+                self.assertEqual(message["evidence"], ["Exact evidence text α."])
+                self.assertEqual(message["empty_reasons"], {"findings": "none", "blockers": "none",
+                                                           "decisions_needed": "none"})
+                self.assertEqual(message["payload_digest"], digest(canonical({k: v for k, v in message.items()
+                                                                            if k != "payload_digest"}).rstrip(b"\n")))
+                self.assertEqual(self.compose(kind).stdout, result.stdout)
+                self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_green_exemptions_need_exact_notes_and_allow_preceding_red_form(self) -> None:
+        for tests, note, mode in (("n-a", "tdd: none — Documentation only.", "n-a"),
+                                  (None, "pre-TDD task, TDD step skipped", "not applicable — pre-TDD task")):
+            with self.subTest(mode=mode):
+                self.state(tests, execution="complete", notes="  notes: " + note + "\n")
+                self.seed_attempt()
+                body = report_form("RED", Mode=mode) + report_form("GREEN") + "Finalize complete.\n"
+                data = self.document(self.compose("green", body=body))
+                self.assertEqual(data["test_mode"], "n-a" if tests else "pre-tdd")
+                self.assertEqual(data["test_paths"], [])
+                self.assertEqual(data["frozen_tests"], "not-applicable")
+                self.assertEqual(data["report_forms"], ["RED", "GREEN"])
+                self.state(tests, execution="complete")
+                self.rejected(self.compose("green"), "checkpoint-mismatch")
+
+    def test_review_aggregates_check_completion_lists_in_report_order(self) -> None:
+        self.state("green", execution="complete", validation="complete")
+        self.seed_attempt("validator")
+        body = report_form("Check", Findings=["First finding."], Evidence=["First evidence."])
+        body += report_form("Completion", Findings=["Second finding."], Evidence=["Second evidence."],
+                            Next="Review finished.")
+        data = self.document(self.compose("review", body=body))
+        self.assertEqual(data["report_forms"], ["Check", "Completion"])
+        self.assertEqual(data["findings"], ["First finding.", "Second finding."])
+        self.assertEqual(data["evidence"], ["First evidence.", "Second evidence."])
+        self.assertEqual(data["next_gate"], "Review finished.")
+        self.assertEqual(data["verdict"], "DONE")
+        self.assertIsNone(data["expected_parent"])
+        self.assertIsNone(data["test_mode"])
+        self.assertEqual(data["stage_paths"], [])
+        self.state("green", execution="complete", validation="failed")
+        self.assertEqual(self.document(self.compose("review", body=report_form("Check", Verdict="NEEDS WORK")))["verdict"], "NEEDS WORK")
+
+    def test_superseded_attempt_precedes_report_and_block_errors(self) -> None:
+        self.state("failed")
+        self.seed_attempt()
+        self.seed_attempt(number=2)
+        self.rejected(self.compose(body="ORCHESTRAIL_REPORT_V1 marker\n"), "attempt-superseded")
+        self.rejected(self.compose(number=3, body=report_form("RED")), "attempt-unknown")
+
+    def test_checkpoint_consistency_collects_state_and_form_failures(self) -> None:
+        cases = [
+            ("red", "not-started", "not-started", "not-started", report_form("RED"), ["checkpoint-mismatch"]),
+            ("red", "failed", "not-started", "not-started", report_form("RED"), ["red-not-established"]),
+            ("red", "green", "complete", "not-started", report_form("RED") + report_form("GREEN"),
+             ["checkpoint-mismatch", "report-form-unexpected"]),
+            ("red", "not-started", "not-started", "not-started", "No forms here.\n",
+             ["checkpoint-mismatch", "report-form-missing"]),
+            ("pinned", "red", "not-started", "not-started", report_form("RED", Mode="characterize"), ["checkpoint-mismatch"]),
+            ("green", "green", "complete", "not-started", report_form("GREEN"), ["checkpoint-mismatch"]),
+            ("review", "green", "complete", "failed", report_form("Check"), ["checkpoint-mismatch"]),
+        ]
+        for kind, tests, execution, validation, body, codes in cases:
+            with self.subTest(kind=kind, tests=tests, body=body[:25]):
+                self.state(tests, execution=execution, validation=validation)
+                self.seed_attempt("validator" if kind == "review" else "implementer")
+                self.rejected(self.compose(kind, body=body), *codes)
+
+    def test_report_forms_are_strict_ordered_and_role_bound(self) -> None:
+        self.state("red")
+        self.seed_attempt()
+        for body in (report_form("RED", Mode="characterize"), report_form("RED") * 2,
+                     report_form("GREEN"), report_form("RED") + report_form("Check")):
+            with self.subTest(body=body[:65]):
+                self.rejected(self.compose(body=body), "report-form-unexpected")
+        incomplete = report_form("RED").replace("Task: " + LEAF + "\nOutcome:", "Outcome:")
+        self.rejected(self.compose(body=incomplete), "report-form-missing")
+        self.seed_attempt("validator")
+        self.rejected(self.compose("red", role="validator", body=report_form("RED")), "checkpoint-mismatch")
+
+    def test_report_disk_rejections_are_safe_and_precede_content_checks(self) -> None:
+        self.state("failed")
+        self.seed_attempt()
+        cases = [(report_form("RED").replace("\n", "\r\n").encode(), ["report-not-canonical"]),
+                 (report_form("RED").encode() + b"\n", ["report-not-canonical"]),
+                 (report_form("RED").rstrip("\n").encode(), ["report-not-canonical"]),
+                 (b"ORCHESTRAIL_REPORT_V1 private\nORCHESTRAIL_DISPATCH_V1 private\n", ["report-contains-marker"]),
+                 (b"\xff\n", ["invalid-utf8"])]
+        for body, codes in cases:
+            with self.subTest(codes=codes, size=len(body)):
+                self.rejected(self.compose(body=body), *codes)
+
+    def test_compose_oversized_input_and_missing_contract_have_empty_stdout(self) -> None:
+        self.seed_attempt()
+        self.error(self.compose(body=b"x" * (LIMIT + 1)), 2, "input-too-large")
+        write(self.fixture.source / "rules/contract-reports.md", "No report anchors.\n")
+        result = self.compose(body=report_form("RED"))
+        self.error(result, 3, "unavailable")
+        self.assertIn(b"report-contract-unavailable", result.stderr)
+
+    def test_existing_message_is_repeated_exactly_or_rejected(self) -> None:
+        self.state()
+        self.seed_attempt()
+        first = self.compose(body=report_form("RED"))
+        message = self.document(first)
+        path = self.fixture.task / f"checkpoints/messages/{message['event_id']}.json"
+        write(path, first.stdout)
+        self.assertEqual(self.compose().stdout, first.stdout)
+        altered = dict(message, next_gate="A different next gate.")
+        altered.pop("payload_digest")
+        altered["payload_digest"] = digest(canonical(altered).rstrip(b"\n"))
+        write(path, canonical(altered))
+        self.rejected(self.compose(), "event-exists")
+
+    def test_branch_identity_rejects_same_head_wrong_branch(self) -> None:
+        self.state()
+        self.seed_attempt()
+        self.fixture.git("checkout", "-qb", "other")
+        self.rejected(self.compose(body=report_form("RED")), "worktree-changed")
+        self.fixture.git("checkout", "-q", "main")
+        write(self.fixture.state, self.fixture.state.read_text().replace("  branch: main", "  branch: declared-other"))
+        self.rejected(self.compose(), "worktree-changed")
+        self.state()
+        self.fixture.git("tag", "main")
+        self.assertEqual(self.document(self.compose())["branch"], "main")
+
+    def test_frozen_receipt_paths_detect_amendments_in_all_note_forms(self) -> None:
+        original = self.seed_test_receipt()
+        self.state("green", execution="complete")
+        self.seed_attempt(number=2)
+        data = self.document(self.compose("green", number=2, body=report_form("GREEN")))
+        self.assertEqual(data["frozen_tests"], "intact")
+        self.assertEqual(data["test_mode"], "ordinary")
+        self.assertEqual(data["test_paths"], original["test_paths"])
+        write(self.fixture.work / "tests/test_example.py", "assert 3 + 3 == 6\n")
+        self.assertEqual(self.document(self.compose("green", number=2))["frozen_tests"], "changed-unrecorded")
+        for notes in ("  notes: tdd: test amended — Updated assertion.\n",
+                      "  notes: Evidence.\n    tdd: test amended — Updated assertion.\n",
+                      "  notes: tdd: red digest — first → test_first; second → test_second; tdd: test amended — Updated assertion.\n"):
+            with self.subTest(notes=notes):
+                self.state("green", execution="complete", notes=notes)
+                data = self.document(self.compose("green", number=2))
+                self.assertEqual(data["frozen_tests"], "amended")
+                self.assertEqual(data["block"]["amendment_notes"], 1)
+                self.assertEqual(data["stage_paths"], ["tests/test_example.py"])
+                self.assertEqual(data["changed_paths"][0]["sha256"], digest(b"assert 3 + 3 == 6\n"))
+
+    def test_manual_test_commit_supplies_paths_and_parent_after_head_advances(self) -> None:
+        self.state()
+        self.seed_attempt()
+        write(self.fixture.work / "tests/test_example.py", "assert 4 + 4 == 8\n")
+        self.fixture.git("add", "--", "tests/test_example.py")
+        self.fixture.git("commit", "-qm", "test(example): pin expected behavior")
+        test_commit = self.fixture.git("rev-parse", "HEAD").stdout.decode().strip()
+        self.state("green", execution="complete", commits=test_commit)
+        write(self.fixture.work / "src/example.py", "VALUE = 2\n")
+        data = self.document(self.compose("green", body=report_form("GREEN")))
+        self.assertEqual(data["frozen_tests"], "unknown")
+        self.assertEqual(data["expected_parent"], test_commit)
+        self.assertEqual(data["head_revision"], test_commit)
+        self.assertEqual(data["test_paths"], [{"path": "work:tests/test_example.py", "sha256": digest(b"assert 4 + 4 == 8\n")}])
+        self.assertEqual(data["stage_paths"], ["src/example.py"])
+        self.fixture.work.joinpath("src/example.py").unlink()
+        data = self.document(self.compose("green"))
+        self.assertEqual(data["changed_paths"], [{"path": "work:src/example.py", "sha256": None}])
+        self.assertEqual(data["stage_paths"], ["src/example.py"])
+
+    def test_unlisted_changes_compare_dispatch_scratch_digest_and_report_all_paths(self) -> None:
+        self.state()
+        write(self.fixture.work / "scratch.txt", "scratch\n")
+        self.seed_attempt(untracked=[{"path": "scratch.txt", "sha256": digest(b"scratch\n")}])
+        self.document(self.compose(body=report_form("RED")))
+        write(self.fixture.work / "scratch.txt", "changed scratch\n")
+        write(self.fixture.work / "extra.py", "changed source\n")
+        data = self.rejected(self.compose(), "unlisted-changes")
+        detail = " ".join(item["detail"] for item in data["reasons"])
+        self.assertIn("scratch.txt", detail)
+        self.assertIn("extra.py", detail)
+
+    def test_red_reports_must_name_each_dirty_target_path(self) -> None:
+        self.state()
+        self.seed_attempt()
+        write(self.fixture.work / "src/example.py", "VALUE = 2\n")
+        data = self.rejected(self.compose(body=report_form("RED")), "test-paths-unreported")
+        self.assertIn("src/example.py", data["reasons"][0]["detail"])
+        result = self.compose(body=report_form("RED", Tests=["src/example.py test_changed"]))
+        self.assertEqual(self.document(result)["stage_paths"], ["src/example.py"])
+
+    def test_selected_content_rejects_conversion_symlinks_cr_and_directories(self) -> None:
+        for case in ("filter", "ident", "text", "eol", "working-tree-encoding", "symlink", "cr", "directory"):
+            with self.subTest(case=case):
+                self.fixture = ProjectFixture(self.root / ("content-" + case))
+                self.state()
+                path = self.fixture.work / "tests/test_example.py"
+                if case == "symlink":
+                    path.unlink()
+                    path.symlink_to("../src/example.py")
+                elif case == "directory":
+                    path.unlink()
+                    path.mkdir()
+                    write(path / "nested.txt", "nested\n")
+                else:
+                    write(path, "assert 2 == 2\r\n" if case == "cr" else "assert 2 == 2\n")
+                if case in ("filter", "ident", "text", "eol", "working-tree-encoding"):
+                    values = {"filter": "filter=example", "ident": "ident", "text": "text", "eol": "eol=lf",
+                              "working-tree-encoding": "working-tree-encoding=UTF-8"}
+                    write(self.fixture.work / ".git/info/attributes", "tests/test_example.py " + values[case] + "\n")
+                self.seed_attempt()
+                result = self.compose(body=report_form("RED"))
+                data = self.document(result, 1)
+                self.assertIn("unsupported-content", [reason["code"] for reason in data["reasons"]])
+                self.assertNotIn(b"Fixture step complete", result.stderr)
+
+    def test_sentinel_named_filters_never_execute_and_are_unsupported(self) -> None:
+        for driver in ("unset", "unspecified"):
+            with self.subTest(driver=driver):
+                self.fixture = ProjectFixture(self.root / ("filter-" + driver))
+                self.state()
+                sentinel = self.fixture.root / "filter-executed"
+                self.fixture.git("config", "filter." + driver + ".clean", f"touch '{sentinel}'; cat")
+                write(self.fixture.work / ".git/info/attributes", f"tests/test_example.py filter={driver}\n")
+                write(self.fixture.work / "tests/test_example.py", "assert 2 == 2\n")
+                self.seed_attempt()
+                before = snapshot(self.fixture.root)
+                self.rejected(self.compose(body=report_form("RED")), "unsupported-content")
+                self.assertFalse(sentinel.exists())
+                after = snapshot(self.fixture.root)
+                after.pop(f"workspace/{self.fixture.task.relative_to(self.fixture.work)}/checkpoints/reports/{LEAF}.implementer.1.red.md")
+                self.assertEqual(after, before)
+
+    def test_deltas_preserve_operation_targets_and_source_coordinates(self) -> None:
+        self.state()
+        self.seed_attempt()
+        operations = [
+            {"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"},
+            {"op": "block-field", "block": "T-02", "field": "rollup", "from": "pending", "to": "done"},
+            {"op": "block-notes-append", "block": "T-02", "text": "Retain target identity."},
+            {"op": "section-append", "section": "## Improvement Proposals (" + LEAF + ")", "lines": ["Exact addition."]},
+            {"op": "request", "action": "compress-state"},
+        ]
+        structured = "\n" + "".join(canonical(item).decode() for item in operations)
+        manual = "Apply the existing proposal update.\n"
+        body = report_form("RED") + "~~~~delta\n" + structured + "~~~~\n"
+        body += "```delta\n" + manual + "```\n```delta\n\n```\n"
+        data = self.document(self.compose(body=body))
+        self.assertEqual(data["proposed_delta"], [dict(item, block_index=0, line=index + 2)
+                                                  for index, item in enumerate(operations)])
+        self.assertEqual(data["manual_deltas"], [{"block": 1, "sha256": digest(manual.encode()), "reason": "delta-unstructured"},
+                                                 {"block": 2, "sha256": digest(b"\n"), "reason": "delta-empty"}])
+
+    def test_delta_invalid_json_strings_and_truncation_are_rejected(self) -> None:
+        self.state()
+        self.seed_attempt()
+        cases = [('{}', "delta-invalid"), ('{"op":"request","action":"compress-state","extra":"x"}', "delta-invalid"),
+                 ('{"op":"request","action":"compress-state","action":"compress-state"}', "delta-invalid"),
+                 ('{"op":"request","action":null}', "delta-invalid"),
+                 ('{"op":"request","action":"compress-state\\n"}', "delta-invalid"),
+                 ('{"op":"request","action":"\\ud800"}', "delta-invalid"),
+                 ('{"op":"request","action":NaN}', "delta-invalid"),
+                 ('...', "delta-truncated"), ('…', "delta-truncated"),
+                 ('Private [truncated] data', "delta-truncated"), ('Private [omitted] data', "delta-truncated")]
+        for content, code in cases:
+            with self.subTest(content=content):
+                self.rejected(self.compose(body=report_form("RED") + "```delta\n" + content + "\n```\n"), code)
+        self.rejected(self.compose(body=report_form("RED") + "```delta\nUnterminated.\n"), "delta-truncated")
+
+    def test_packet_successors_and_receipts_use_latest_role_note_and_tail_manifest(self) -> None:
+        first = self.packet("first", "1" * 64)
+        second = self.packet("second", "2" * 64, large=True)
+        self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.; context-packet: implementer " + first + "\n")
+        attempt = self.document(self.attempt_command("implementer", "--input-handoff-digest", "3" * 64,
+                                                   "--telemetry-ref", "example.boundary"))
+        self.assertEqual((attempt["packet_digest"], attempt["task_contract_hash"]), (first, "sha256:" + "1" * 64))
+        write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+        receipt = "context-receipt: implementer packet " + second + " fresh epoch 2"
+        notes = ("  notes: tdd: none — Documentation only.; context-packet: implementer " + first + "\n"
+                 "    context-packet: implementer successor " + second + " — source-changed; " + receipt + "\n"
+                 "  notes: context-packet: validator none — disabled\n")
+        self.state("n-a", execution="complete", notes=notes)
+        data = self.document(self.compose("green", body=report_form("GREEN")))
+        self.assertEqual((data["packet_digest"], data["task_contract_hash"]), (second, "sha256:" + "2" * 64))
+        self.assertEqual(data["context_receipt"], receipt)
+        self.assertEqual(data["input_handoff_digest"], "3" * 64)
+        self.assertEqual(data["telemetry_ref"], "example.boundary")
+        self.assertEqual(set(data), MESSAGE_KEYS)
+
+    def test_missing_unreadable_invalid_and_disabled_packets_clear_both_fields(self) -> None:
+        packet = self.packet("bad", "4" * 64)
+        path = self.fixture.work / (".git/orchestrail-context/packets/" + packet[7:] + ".md")
+        cases = ["none — disabled", "successor none — unavailable", "sha256:" + "f" * 64,
+                 packet, packet]
+        for index, entry in enumerate(cases):
+            with self.subTest(entry=entry, index=index):
+                if index == 3:
+                    write(path, "No manifest.\n")
+                if index == 4:
+                    path.chmod(0)
+                self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.; context-packet: implementer " + entry + "\n")
+                attempt = self.document(self.attempt_command())
+                self.assertIsNone(attempt["packet_digest"])
+                self.assertIsNone(attempt["task_contract_hash"])
+                self.seed_attempt()
+                data = self.document(self.compose("green", body=report_form("GREEN")))
+                self.assertIsNone(data["packet_digest"])
+                self.assertIsNone(data["task_contract_hash"])
+
+    def test_malformed_attempt_records_do_not_gain_active_identity(self) -> None:
+        self.state()
+        record = self.seed_attempt()
+        record["attempt"] = True
+        write(self.fixture.task / f"checkpoints/attempts/{record['attempt_id']}.json", canonical(record))
+        self.rejected(self.compose(body=report_form("RED")), "journal-record-invalid")
+
+
+    def test_attempt_and_message_packet_reads_are_bounded_from_file_end(self) -> None:
+        import builtins
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest.mock import patch
+
+        packet = self.packet("observed-tail", "5" * 64, large=True)
+        self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.; context-packet: implementer " + packet + "\n")
+        packet_path = self.fixture.work / (".git/orchestrail-context/packets/" + packet[7:] + ".md")
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("checkpoint_packet_observation", ENGINE)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(module)
+        observations = []
+
+        class ObservedFile:
+            def __init__(self, stream: object) -> None:
+                self.stream = stream
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(self.stream, name)
+
+            def __enter__(self) -> object:
+                self.stream.__enter__()
+                return self
+
+            def __exit__(self, *args: object) -> object:
+                return self.stream.__exit__(*args)
+
+            def read(self, size: int = -1) -> object:
+                offset = self.stream.tell()
+                data = self.stream.read(size)
+                observations.append((offset, len(data)))
+                return data
+
+            def readline(self, size: int = -1) -> object:
+                offset = self.stream.tell()
+                data = self.stream.readline(size)
+                observations.append((offset, len(data)))
+                return data
+
+        def wrapped(opener: object) -> object:
+            def opening(*args: object, **kwargs: object) -> object:
+                stream = opener(*args, **kwargs)
+                try:
+                    observed = Path(os.readlink("/proc/self/fd/" + str(stream.fileno())))
+                except (OSError, AttributeError):
+                    return stream
+                return ObservedFile(stream) if observed == packet_path else stream
+            return opening
+
+        def observed_command(command: str, *suffix: str) -> dict:
+            observations.clear()
+            output = io.BytesIO()
+            text_output = io.TextIOWrapper(output, encoding="utf-8", write_through=True)
+            diagnostics = io.StringIO()
+            args = [command, "--work", str(self.fixture.work), "--task", str(self.fixture.task), *suffix]
+            with patch.dict(os.environ, self.fixture.env, clear=True), redirect_stdout(text_output), redirect_stderr(diagnostics):
+                with patch("builtins.open", wrapped(builtins.open)), patch("io.open", wrapped(io.open)), patch("os.fdopen", wrapped(os.fdopen)):
+                    status = module.main(args)
+            self.assertEqual(status, 0, diagnostics.getvalue())
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["packet_digest"], packet)
+            self.assertTrue(observations, "Packet reads must be observed for each command")
+            self.assertTrue(all(offset >= packet_path.stat().st_size - 8192 for offset, size in observations), observations)
+            self.assertLessEqual(sum(size for offset, size in observations), 8192)
+            text_output.detach()
+            return result
+
+        attempt = observed_command("attempt", "--leaf", LEAF, "--role", "implementer")
+        write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+        write(self.fixture.task / f"checkpoints/reports/{attempt['attempt_id']}.green.md", report_form("GREEN"))
+        before = snapshot(self.fixture.root)
+        observed_command("compose", "--attempt-id", attempt["attempt_id"], "--checkpoint", "green")
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
