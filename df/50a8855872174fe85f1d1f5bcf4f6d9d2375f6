@@ -1,0 +1,19 @@
+.ai/adr/0036-task-016-bounded-tool-output.md
+  s_3f8849c1d50935::t_1a3ba66a8e40ee 13,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df50a8855872174fe85f1d1f5bcf4f6d9d2375f6",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
