@@ -928,6 +928,10 @@ MESSAGE_FIELDS = {
     "next_gate", "proposed_delta", "manual_deltas", "packet_digest", "task_contract_hash",
     "context_receipt", "input_handoff_digest", "telemetry_ref", "payload_digest",
 }
+PROPOSAL_FIELDS = {
+    "schema_version", "kind", "event_id", "payload_digest", "proposal_seq", "derived",
+    "operations", "files", "requests", "manual_deltas", "patch_sha256", "apply_root", "proposal_id",
+}
 DELTA_FIELDS = {
     "plan-status": {"row", "from", "to"},
     "block-field": {"block", "field", "from", "to"},
@@ -1820,7 +1824,7 @@ def checkpoint_message(journal: Journal, event: str) -> dict:
     valid &= (message["telemetry_ref"] is None or matches(message["telemetry_ref"], r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))
     valid &= message["context_receipt"] is None or single_line(message["context_receipt"])
     valid &= (message["test_mode"] in ("ordinary", "characterize", "n-a", "pre-tdd", None)
-              and message["verdict"] in ("DONE", "NEEDS WORK", None)
+              and (message["verdict"] in ("DONE", "NEEDS WORK") if kind == "review" else message["verdict"] is None)
               and message["frozen_tests"] in ("intact", "amended", "changed-unrecorded", "not-applicable", "unknown")
               and single_line(message["next_gate"], empty=True))
     for key in ("test_paths", "changed_paths"):
@@ -2026,14 +2030,23 @@ def apply_plan_status(text: str, operation: dict) -> tuple[str, str]:
         if fence is not None or not line.startswith("|"):
             continue
         cells = line.removesuffix("\n").split("|")
-        names = [cell.strip() for cell in cells]
+        # Match the inspection grammar while retaining optional outer delimiters
+        # and every original cell's bytes for the targeted replacement.
+        logical = line.strip().split("|")
+        left, right = 0, len(logical)
+        while left < right and logical[left] == "":
+            left += 1
+        while right > left and logical[right - 1] == "":
+            right -= 1
+        names = [cell.strip() for cell in cells[left:right]]
         if "ID" in names and "Status" in names:
             header = names
             continue
-        if header is None or len(cells) != len(header) or names[header.index("ID")] != operation["row"]:
+        if header is None or len(names) != len(header) or names[header.index("ID")] != operation["row"]:
             continue
-        column = header.index("Status")
-        classification = value_classification(names[column], operation)
+        status = header.index("Status")
+        column = left + status
+        classification = value_classification(names[status], operation)
         if classification == "apply":
             old = cells[column]
             value = " " + operation["to"]
@@ -2080,6 +2093,10 @@ def block_lines(text: str, block: Block) -> tuple[list[str], int, list[RenderGro
             continue
         if fence is not None:
             continue
+        if line == "\n":
+            following = next((item for item in lines[index + 1:start + len(block.raw)] if item != "\n"), "")
+            if re.match(r"^ {1,3}(```|~~~)", following):
+                continue
         named = re.fullmatch(r"  ([a-z][a-z0-9_-]*):( .*)?\n?", line)
         if named:
             groups.append(RenderGroup(named[1], index, index + 1, [(named[2] or "").removeprefix(" ")]))
@@ -2102,7 +2119,8 @@ def apply_block_operation(text: str, operation: dict, block: Block) -> tuple[str
         lines.insert(index, "  notes: " + operation["text"] + "\n")
         return "apply", "".join(lines)
     name = operation["field"]
-    current = block.header.get(name) if name in BLOCK_STATUSES else block.value(name)
+    group = next((group for group in groups if group.name == name), None)
+    current = block.header.get(name) if name in BLOCK_STATUSES else "\n".join(group.values) if group else None
     if current is None:
         return "target-missing", text
     classification = value_classification(current, operation)
@@ -2117,7 +2135,6 @@ def apply_block_operation(text: str, operation: dict, block: Block) -> tuple[str
                 parts[index] = match[1] + operation["to"] + match[3]
         lines[start] = "|".join(parts) + ("\n" if header.endswith("\n") else "")
     else:
-        group = next(group for group in groups if group.name == name)
         if group.end != group.start + 1:
             return "protected-field", text
         line = lines[group.start]
@@ -2163,6 +2180,46 @@ def target_patch(path: str, before: bytes, after: bytes) -> bytes:
     return "".join(output).encode("utf-8")
 
 
+def checkpoint_proposal(data: bytes, name: str, message: dict) -> dict:
+    """Validate the complete saved proposal shape before recovery or sequencing."""
+    proposal = journal_object(data, name, kind="checkpoint_proposal", fields=PROPOSAL_FIELDS,
+                              self_digest="proposal_id")
+    valid = (canonical(proposal) == data and proposal["event_id"] == message["event_id"]
+             and proposal["payload_digest"] == message["payload_digest"]
+             and type(proposal["proposal_seq"]) is int and proposal["proposal_seq"] >= 1
+             and type(proposal["derived"]) is bool
+             and single_line(proposal["apply_root"]) and Path(proposal["apply_root"]).is_absolute())
+    operations = proposal["operations"]
+    valid &= isinstance(operations, list) and len(operations) == len(message["proposed_delta"])
+    if isinstance(operations, list):
+        for index, operation in enumerate(operations):
+            valid &= (exact_fields(operation, {"index", "op", "classification", "reason"})
+                      and type(operation["index"]) is int and operation["index"] == index
+                      and index < len(message["proposed_delta"])
+                      and operation["op"] == message["proposed_delta"][index]["op"]
+                      and operation["classification"] in ("apply", "already-applied") and operation["reason"] is None)
+    files = proposal["files"]
+    valid &= isinstance(files, list)
+    targets = []
+    if isinstance(files, list):
+        for item in files:
+            shape = (exact_fields(item, {"target", "before_sha256", "after_sha256"})
+                     and item["target"] in ("task:state.md", "task:plan.md")
+                     and matches(item["before_sha256"], DIGEST_PATTERN) and matches(item["after_sha256"], DIGEST_PATTERN)
+                     and item["before_sha256"] != item["after_sha256"])
+            valid &= shape
+            if shape:
+                targets.append(item["target"])
+        valid &= len(targets) == len(set(targets))
+    valid &= (proposal["requests"] == [operation["action"] for operation in message["proposed_delta"] if operation["op"] == "request"]
+              and proposal["manual_deltas"] == message["manual_deltas"]
+              and matches(proposal["patch_sha256"], DIGEST_PATTERN, nullable=True)
+              and (proposal["patch_sha256"] is None) == (files == []))
+    if not valid:
+        refuse("journal-record-invalid", name)
+    return proposal
+
+
 def proposal_sequence(journal: Journal, message: dict) -> int:
     count = 0
     pattern = r"proposals/" + re.escape(message["event_id"]) + r"\.([1-9][0-9]*)\.json"
@@ -2170,9 +2227,8 @@ def proposal_sequence(journal: Journal, message: dict) -> int:
         match = re.fullmatch(pattern, name)
         if match is None:
             continue
-        proposal = journal_object(data, name, kind="checkpoint_proposal", self_digest="proposal_id")
-        if (proposal.get("event_id") != message["event_id"] or proposal.get("payload_digest") != message["payload_digest"]
-                or type(proposal.get("proposal_seq")) is not int or proposal["proposal_seq"] != int(match[1])):
+        proposal = checkpoint_proposal(data, name, message)
+        if proposal["proposal_seq"] != int(match[1]):
             refuse("journal-record-invalid", name)
         count += 1
     return count + 1
