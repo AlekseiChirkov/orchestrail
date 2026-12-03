@@ -46,6 +46,7 @@ flow: full
 - Frozen-inventory oracle for the validator results change → the committed oracle (`tests/validator-runtime-oracle.py`) accepts contract changes only for a fixed requirement set and only with `echo pass` content, so it cannot record the acceptance-wrapper edits; the oracle is extended narrowly (the results requirement added, a body change accepted only when its new text equals the old text plus the guarded output-keeping lines), re-pinned with the source guard in the same commit as the validator change; this adds scope and weakens no existing rule (source: spec REQ-44, ADR-0029 Decision 2; validator results leaf blocker 2026-12-03).
 - Superseded-check receipts for the result-recording amendment (regression found by the lint-suite stress) → the 34 contract changes the validator results leaf added to the inventory amendment need matching rows in `docs/audits/2026-11-25-rule-migration-map.md → ## Superseded checks`, which the instruction suite requires to equal the amendment's pairs; the rows are added on the lint-suite branch as a separate fix commit, the assertion stays unchanged, and every later leaf that adds amendment records adds its receipt rows in the same change (source: `scripts/check-lint-instructions.py:2448`; lint-suite stress 2026-12-04).
 - Controller packet-read bound (T-04 integration issue) → correct the test, not the helper: the invariant is that the helper reads only the packet's trailing lines; the fixed 8192-byte bound encoded the fixture path length and fails under every runner TMPDIR; the bound becomes the fixture's four trailing lines rounded up to whole 4096-byte chunks plus one chunk, still asserted far below the packet size; this is a recorded test correction and the single exception to T-04's Off-limits; the exception also covers the same test's read instrumentation, which counted every read twice because `os.fdopen` passes through the patched `io.open`, so a stream already observed is not wrapped again (source: composite validation 2026-12-04; T-04c implementer probe; TDD contract test-correction rule).
+- Pre-baseline fixes from the first profile run → the runner's unit bootstrap must give an absolute `__file__` like direct execution (T-05a), and the hook-installation test must not infer the deployment target from the word `claude` in an absolute path (T-05b, option B: fixed now because Claude Code's temporary directories contain that word); both run on the profile leaf's branch before the baseline candidate, whose parent becomes the last fix commit (source: T-05 profile attempt 1, 2026-12-04).
 ## Open Questions (batch)
 None
 
@@ -381,13 +382,31 @@ T-04c | Controller packet read bound under the runner | atomic-tests: green | at
   context-packet: validator sha256:319f7dd38d79106d958c563736d3240e3aeb4df2529c874413d6598b8955d7eb
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/240
 
-T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+T-05a | Unit bootstrap keeps the program file absolute | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by the orchestrator after T-05 profile attempt 1
+  branch: docs/test-suite-baseline-profile
+  base_branch: fix/controller-packet-read-bound
+  base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
+  target_files:
+  blocker: none
+  notes: shared branch with T-05 (fix before the baseline candidate)
+
+T-05b | Hook installation test independent of the directory name | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by the orchestrator after T-05 profile attempt 1
+  branch: docs/test-suite-baseline-profile
+  base_branch: fix/controller-packet-read-bound
+  base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
+  target_files:
+  blocker: none
+  notes: shared branch with T-05 (fix before the baseline candidate)
+
+T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atomic-execution: blocked | atomic-validation: not-started
   last_action: RED reached — observed through the runner's own commands (smoke); conditions file written and verified, awaiting its commit as the baseline candidate
   branch: docs/test-suite-baseline-profile
   base_branch: fix/controller-packet-read-bound
   base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
   target_files: scripts/test-conditions.json, scripts/test-coverage-baseline.json, scripts/test-set.json, docs/analysis/<date>-test-suite-baseline.md, docs/analysis/<date>-test-suite-baseline/, docs/README.md
-  blocker: none
+  blocker: waits for T-05a and T-05b (runner bootstrap parity; path-dependent hook-installation assertion) found by profile attempt 1
   notes: context-receipt: implementer packet sha256:05d1dd84a9d690b3433046ca52a477b881d19f412369ae2a334c9e22ce1f3f6a fresh epoch 1; context-expansion: implementer spec:029-test-suite-optimization.md → REQ-45, REQ-46, REQ-53, DM-1, DM-4, DM-7, C-7, Notes — interface
          tdd: smoke — no committed failing test (a failing test in a unit source would break the every-unit-passed baseline condition); RED is the runner's own validating commands, 2 observations, AC coverage 3/3 through the Test Plan scenarios (AC-19 compare, AC-02 list, AC-41 record inspection at GREEN) plus the off-limits diff check at GREEN
          tdd: red digest — AC-19 → `run-tests.sh --compare-coverage scripts/test-coverage-baseline.json <report>` exits 2 (`ERROR: scripts/test-coverage-baseline.json: $: file-missing: the file does not exist`); AC-02 → `run-tests.sh --list` prints U-01–U-19 with the C-7 starting values and every unit has `provisional: true`; AC-41 → `docs/analysis/<date>-test-suite-baseline.md` absent; off-limits → `git diff <base>..<tip> -- tests scripts/validate-contracts.sh <unit sources>` empty at the tip
@@ -395,6 +414,7 @@ T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atom
          conditions — scripts/test-conditions.json: 18 definitions and 47 conditional entries built from the skip-site inventory; through the runner every condition is true or false and equal under CPython 3.12.16 (OUTPUT 8b4b72d6b2c9f8ee52b0b7b8ae720451 | sha256:8423d0a4c56b838c5300a9d11cfdc7889955f3d50eaedd92b6eb25f411e2a8d6 | exit:0 | capture:complete) and 3.14.4 (OUTPUT c81b53c863a6f703afdb63107bddc6cc | sha256:f647cdf8aefed70f9a707545e998c612263fd77a0d2739a1d37a89790ee55c60 | exit:0 | capture:complete); the two environments hold the same packages apart from pip
          host — MemAvailable about 2.7 GiB (below the 6144 MiB quiet threshold) and one foreign suite process: an idle polling shell from another session (`until ! pgrep -f scripts/validate-contracts.sh …; sleep 30`, which matches itself and never ends); neither is touched, so profile runs record quiet false
   context-packet: implementer sha256:05d1dd84a9d690b3433046ca52a477b881d19f412369ae2a334c9e22ce1f3f6a
+  notes: profile attempt 1 — OUTPUT cd98febf6f16218df60bfb0ac3248b72 | sha256:2997b41fcf8aeaec193b0a361299b7731feac1c72f3b65eecdeeca1dbf084055 | exit:1 | capture:complete; wall 2212.568 s; cold_start true, quiet false (MemAvailable 2739 MiB); finalization-coordinator and one contract-validator result failed for causes outside the units under test; discarded, not a baseline
 
 T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
