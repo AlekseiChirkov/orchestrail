@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # scripts/validate-contracts.sh
 # Validates consistency of workflow contracts in Orchestrail.
 # Run with bash /path/to/orchestrail/scripts/validate-contracts.sh.

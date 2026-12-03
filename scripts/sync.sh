@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Validate and deploy declared harnesses; --stage exports into an isolated directory.
 set -euo pipefail
 

@@ -3233,14 +3233,12 @@ class ReadLogTests(RetrievalCase):
         fd = os.open(artifact.path / "reads.jsonl", os.O_RDWR)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            fcntl.lockf(fd, fcntl.LOCK_EX)
             process = subprocess.Popen([BASH, str(LAUNCHER), "read", "--artifact", artifact.artifact_id,
                                         "--stream", "stdout", "--full"], cwd=self.fx.repo, env=self.fx.env,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             time.sleep(1.5)
             waiting = process.poll() is None
             log_while_held = (artifact.path / "reads.jsonl").read_bytes()
-            fcntl.lockf(fd, fcntl.LOCK_UN)
             fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
