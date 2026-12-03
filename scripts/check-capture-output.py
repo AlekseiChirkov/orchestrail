@@ -283,6 +283,29 @@ def failing_selector():
     engine.selectors.DefaultSelector = FailingSelector
 
 
+def selector_failure_then_pipe_read_eio():
+    failing_selector()
+    original_settle = engine.settle
+    original_read = os.read
+
+    def settle(process, states, interrupts, deadline):
+        pipes = {pipe.fileno() for pipe in (process.stdout, process.stderr) if pipe is not None and not pipe.closed}
+
+        def failing_read(fd, length):
+            if fd in pipes:
+                raise OSError(errno.EIO, "pipe read failed (injected)")
+            return original_read(fd, length)
+
+        os.read = failing_read
+        try:
+            return original_settle(process, states, interrupts, deadline)
+        finally:
+            os.read = original_read
+            record["drained"] = {name: state.drained for name, state in states.items()}
+
+    engine.settle = settle
+
+
 def late_terminate_signal():
     original = engine.supervise
 
@@ -348,6 +371,7 @@ def response_write_no_space():
 
 faults = {
     "selector-runtime-error": failing_selector,
+    "selector-runtime-error-then-pipe-read-eio": selector_failure_then_pipe_read_eio,
     "late-terminate-signal": late_terminate_signal,
     "killed-before-response-unlink": killed_before_response_unlink,
     "unnamed-response-eopnotsupp": lambda: unnamed_response_refused(errno.EOPNOTSUPP),
@@ -2128,6 +2152,13 @@ class DrainLoopFailureTests(OutcomeCase):
             with self.subTest(stream=name):
                 self.assertIn(f"{name}: bytes={MIB} stored=0 lines=0 binary=no", lines)
         self.assertEqual(counter.read_bytes(), b"1")
+
+    def test_pipe_read_error_after_the_drain_loop_fails_is_not_end_of_stream(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"out\n"), write("stderr", b"err\n"), exit_with(0)]))
+        result, _, record = self.runtime_fault("selector-runtime-error-then-pipe-read-eio", "run", "--", *argv)
+        self.assert_unpublished(result, code="internal-error", label="exit:0", exit_code=125)
+        assert record is not None
+        self.assertEqual(record["drained"], {"stdout": False, "stderr": False}, record)
 
     def test_second_signal_kills_the_group_after_the_drain_loop_fails(self) -> None:
         process, started = self.start_runtime_fault("selector-runtime-error", "run", "--",
