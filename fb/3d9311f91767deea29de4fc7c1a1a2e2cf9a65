@@ -1,0 +1,19 @@
+scripts/check-run-tests.py
+  s_75cd255bd15a21::t_348a96e3c96dfb 10-12,18-21,49,1902-1925,1981-1986,1992-1993,2738-3500
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb3d9311f91767deea29de4fc7c1a1a2e2cf9a65",
+  "prompts": {},
+  "sessions": {
+    "s_75cd255bd15a21": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a55e36f8eebbc1c7b",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
