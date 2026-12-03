@@ -1,0 +1,29 @@
+scripts/check-lint-instructions.py
+  s_3f8849c1d50935::t_9ea2d0e2907419 20-22,132,246-247
+scripts/check-capture-output.py
+  s_a1bb21c47a8d33::t_d01d21300f3728 47-48,800,928,2654,3242,3250-3251,3515,3659-3666
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c79b18dad3cb9846307fe30ccacb9071c58d7e63",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_a1bb21c47a8d33": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a5d53a8aa6bb98225",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
