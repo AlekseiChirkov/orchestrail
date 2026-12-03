@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Observe deterministic checkpoint facts without changing the repository.
 
-Usage: python3 -I scripts/controller-step.py version|inspect [options].
+Usage: python3 -I scripts/controller-step.py version|inspect|attempt|compose [options].
 Exit 0: completed; 1: rejected or incomplete facts; 2: invalid invocation;
 3: unavailable runtime. JSON is canonical UTF-8; diagnostics contain no inputs.
 """
@@ -308,12 +308,12 @@ class Git:
 
     def head(self) -> tuple[dict, bytes]:
         head = self.output("rev-parse", "--verify", "HEAD")
-        branch = self.output("rev-parse", "--abbrev-ref", "HEAD")
+        branch = self.output("rev-parse", "--symbolic-full-name", "HEAD")
         try:
             revision, name = head.decode("ascii").strip(), branch.decode("utf-8").strip()
         except UnicodeError as error:
             raise ReadError("git-failed", self.work) from error
-        return {"branch": None if name == "HEAD" else name, "head_revision": revision}, head + branch
+        return {"branch": None if name == "HEAD" else name.removeprefix("refs/heads/"), "head_revision": revision}, head + branch
 
     def status(self) -> tuple[list[str], bytes]:
         tracked = self.output("ls-files", "-z", "--cached")
@@ -678,7 +678,7 @@ class Journal:
         return digest(canonical({name: digest(data) for name, data in self.files.items()}))
 
 
-def read_journal(task: Path) -> Journal:
+def read_journal(task: Path, *, parse_records: bool = True) -> Journal:
     root = checked_path(task / "checkpoints", task)
     journal = Journal()
     if not root.exists():
@@ -694,6 +694,8 @@ def read_journal(task: Path) -> Journal:
                 data = read_bytes(path, root=task)
                 name = directory + "/" + path.name
                 journal.files[name] = data
+                if not parse_records:
+                    continue
                 if path.suffix == ".json":
                     record = parse_json(data, path)
                     expected = {"attempts": "checkpoint_attempt", "messages": "checkpoint_message",
@@ -900,6 +902,723 @@ def inspect_document(context: Context, leaf: str | None) -> tuple[dict, int]:
     return document, 0 if sufficient else 1
 
 
+DIGEST_PATTERN = r"sha256:[0-9a-f]{64}"
+REVISION_PATTERN = r"[0-9a-f]{40}|[0-9a-f]{64}"
+ATTEMPT_FIELDS = {
+    "schema_version", "kind", "attempt_id", "leaf_id", "role", "attempt", "supersedes",
+    "dispatched", "packet_digest", "task_contract_hash", "input_handoff_digest", "telemetry_ref",
+}
+DISPATCH_FIELDS = {
+    "repository_id", "worktree_id", "branch", "head_revision", "state_sha256", "plan_sha256",
+    "description_sha256", "untracked",
+}
+MESSAGE_FIELDS = {
+    "schema_version", "kind", "event_id", "attempt_id", "leaf_id", "role", "attempt", "checkpoint",
+    "task_id", "repository_id", "worktree_id", "branch", "head_revision", "base_commit", "block",
+    "test_mode", "verdict", "test_paths", "changed_paths", "stage_paths", "expected_parent",
+    "frozen_tests", "source_digests", "description_sha256", "report_sha256", "report_forms",
+    "acceptance_criteria", "findings", "blockers", "decisions_needed", "evidence", "empty_reasons",
+    "next_gate", "proposed_delta", "manual_deltas", "packet_digest", "task_contract_hash",
+    "context_receipt", "input_handoff_digest", "telemetry_ref", "payload_digest",
+}
+DELTA_FIELDS = {
+    "plan-status": {"row", "from", "to"},
+    "block-field": {"block", "field", "from", "to"},
+    "block-notes-append": {"block", "text"},
+    "section-append": {"section", "lines"},
+    "request": {"action"},
+}
+PLAN_STATUSES = {"pending", "in-progress", "done", "reviewed", "blocked"}
+BLOCK_STATUSES = {
+    "rollup": {"not-started", "in-progress", "done", "blocked"},
+    "integration-validation": {"not-started", "in-progress", "complete", "failed"},
+}
+
+
+def reason(code: str, detail: object, index: int | None = None) -> dict:
+    return {"code": code, "detail": safe_detail(detail), "index": index}
+
+
+class CheckpointRejected(Exception):
+    """A checked boundary cannot produce a message or attempt."""
+
+    def __init__(self, reasons: list[dict]) -> None:
+        self.reasons = reasons
+        super().__init__(", ".join(item["code"] for item in reasons))
+
+
+def refuse(code: str, detail: object) -> None:
+    raise CheckpointRejected([reason(code, detail)])
+
+
+def single_line(value: object, *, empty: bool = False) -> bool:
+    return (isinstance(value, str) and (empty or bool(value))
+            and not any(character in value for character in "\r\n\x00")
+            and not any(0xD800 <= ord(character) <= 0xDFFF for character in value))
+
+
+def matches(value: object, pattern: str, *, nullable: bool = False) -> bool:
+    return (nullable and value is None) or (isinstance(value, str) and re.fullmatch(pattern, value) is not None)
+
+
+def relative_path(value: object, *, reference: bool = False) -> str | None:
+    if not single_line(value):
+        return None
+    if reference:
+        if not value.startswith("work:"):
+            return None
+        value = value[5:]
+    if (not value or value.startswith("/") or "\\" in value
+            or any(part in ("", ".", "..") for part in value.split("/"))):
+        return None
+    return value
+
+
+def path_records(value: object, *, reference: bool, nullable: bool) -> bool:
+    if not isinstance(value, list):
+        return False
+    paths = []
+    for item in value:
+        if (not isinstance(item, dict) or set(item) != {"path", "sha256"}
+                or relative_path(item["path"], reference=reference) is None
+                or not matches(item["sha256"], DIGEST_PATTERN, nullable=nullable)):
+            return False
+        paths.append(item["path"])
+    return paths == sorted(set(paths))
+
+
+def required_bytes(path: Path, root: Path, *, failure: str = "journal-record-invalid") -> bytes:
+    try:
+        return read_bytes(path, root=root)
+    except ReadError as error:
+        if error.code == "too-large":
+            raise ControllerError("input-too-large", 2, path.name) from error
+        if error.code == "missing":
+            raise ControllerError("file-missing", 2, path.name) from error
+        refuse(failure, path.name)
+
+
+def checkpoint_journal(task: Path) -> Journal:
+    """Observe all journal sizes before interpreting any identity or report."""
+    try:
+        return read_journal(task, parse_records=False)
+    except ReadError as error:
+        if error.code == "too-large":
+            raise ControllerError("input-too-large", 2, "checkpoint journal") from error
+        refuse("journal-record-invalid", "checkpoint journal")
+
+
+def journal_object(data: bytes, name: str, *, kind: str, fields: set[str] | None = None,
+                   self_digest: str | None = None) -> dict:
+    try:
+        record = parse_json(data, name)
+    except ReadError:
+        refuse("journal-record-invalid", name)
+    if (type(record.get("schema_version")) is not int or record["schema_version"] != 1
+            or record.get("kind") != kind or (fields is not None and set(record) != fields)):
+        refuse("journal-record-invalid", name)
+    if self_digest:
+        payload = {key: value for key, value in record.items() if key != self_digest}
+        if record.get(self_digest) != digest(canonical(payload, newline=False)):
+            refuse("journal-record-invalid", name)
+    return record
+
+
+def attempts_in(journal: Journal) -> dict[str, dict]:
+    records = {}
+    for name, data in journal.files.items():
+        if not name.startswith("attempts/"):
+            continue
+        record = journal_object(data, name, kind="checkpoint_attempt", fields=ATTEMPT_FIELDS)
+        identifier = record["attempt_id"]
+        number, leaf, role = record["attempt"], record["leaf_id"], record["role"]
+        valid = (type(number) is int and number >= 1 and matches(leaf, LEAF_PATTERN)
+                 and role in ROLES and isinstance(identifier, str)
+                 and identifier == f"{leaf}.{role}.{number}" and name == "attempts/" + identifier + ".json")
+        if not valid:
+            refuse("journal-record-invalid", name)
+        if record["supersedes"] != (f"{leaf}.{role}.{number - 1}" if number > 1 else None):
+            refuse("journal-record-invalid", name)
+        dispatched = record["dispatched"]
+        if (not isinstance(dispatched, dict) or set(dispatched) != DISPATCH_FIELDS
+                or any(not matches(dispatched[key], DIGEST_PATTERN) for key in
+                       ("repository_id", "worktree_id", "state_sha256", "plan_sha256", "description_sha256"))
+                or not matches(dispatched["head_revision"], REVISION_PATTERN)
+                or not (dispatched["branch"] is None or single_line(dispatched["branch"]))
+                or not path_records(dispatched["untracked"], reference=False, nullable=False)
+                or any(not matches(record[key], DIGEST_PATTERN, nullable=True)
+                       for key in ("packet_digest", "task_contract_hash"))
+                or not matches(record["input_handoff_digest"], r"[0-9a-f]{64}", nullable=True)
+                or not matches(record["telemetry_ref"], r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", nullable=True)):
+            refuse("journal-record-invalid", name)
+        records[identifier] = record
+    return records
+
+
+def active_attempt(records: dict[str, dict], leaf: str, role: str) -> dict | None:
+    return max((record for record in records.values() if record["leaf_id"] == leaf and record["role"] == role),
+               key=lambda record: record["attempt"], default=None)
+
+
+def boundary_repository(context: Context) -> dict:
+    try:
+        observed = context.git.repository()[0]
+    except ReadError as error:
+        raise ControllerError("unavailable", 3, "git-unavailable") from error
+    if not contained(context.task, Path(observed["top_level"])):
+        raise ControllerError("target-outside-repository", 2, "task directory")
+    observed.update(context.git.head()[0])
+    return observed
+
+
+def bookkeeping_path(path: Path, context: Context) -> bool:
+    return contained(path, context.task) or contained(path, context.work / ".ai")
+
+
+def content_digest(path: Path, work: Path, *, check_cr: bool = False) -> tuple[str | None, bool]:
+    """Hash ordinary source files without applying the journal/report size bound."""
+    try:
+        if not contained(path.parent.resolve(), work):
+            return None, False
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o444:
+            return None, False
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+        result, has_cr = hashlib.sha256(), False
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return None, False
+            while chunk := stream.read(65536):
+                result.update(chunk)
+                has_cr |= check_cr and b"\r" in chunk
+        return "sha256:" + result.hexdigest(), not has_cr
+    except FileNotFoundError:
+        return None, True
+    except (OSError, RuntimeError):
+        return None, False
+
+
+def untracked_paths(raw: bytes, context: Context, repository: dict) -> list[str]:
+    paths = []
+    for item in raw.split(b"\x00"):
+        if not item.startswith(b"?? "):
+            continue
+        try:
+            path = Path(repository["top_level"]) / item[3:].decode("utf-8")
+        except UnicodeError:
+            refuse("unsupported-content", "untracked path encoding")
+        if contained(path, context.work) and not bookkeeping_path(path, context):
+            paths.append(path.relative_to(context.work).as_posix())
+    return sorted(set(paths))
+
+
+def source_block(data: bytes, leaf: str) -> tuple[dict | None, list[dict]]:
+    try:
+        blocks = parse_blocks(decode(data, "task:state.md"))
+        block = blocks.get(leaf)
+        if block is None or block.invalid or block.composite:
+            raise ReadError("parse-error", "leaf block")
+        selected = leaf_document(block, blocks)
+        return selected, []
+    except ReadError:
+        return None, [reason("block-invalid", leaf)]
+
+
+def packet_fields(context: Context, selected: dict, role: str) -> tuple[str | None, str | None]:
+    prefix = "context-packet: " + role + " "
+    entries = [entry[len(prefix):] for entry in selected["notes"] if entry.startswith(prefix)]
+    if not entries:
+        return None, None
+    match = re.fullmatch(r"(?:successor )?(sha256:[0-9a-f]{64})(?: — [a-z-]+(?:,[a-z-]+)*)?", entries[-1])
+    if not match:
+        return None, None
+    identity = match[1]
+    try:
+        common = context.git.repository_path(context.git.output("rev-parse", "--path-format=absolute", "--git-common-dir"))
+        path = checked_path(common / "orchestrail-context/packets" / (identity[7:] + ".md"), common)
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o444:
+            return None, None
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return None, None
+            offset = stream.seek(0, os.SEEK_END)
+            tail = b""
+            while offset and tail.count(b"\n") < 4:
+                length = min(offset, 4096)
+                offset -= length
+                stream.seek(offset)
+                tail = stream.read(length) + tail
+            lines = tail.splitlines()
+        if len(lines) < 3 or lines[-3] != b"<!-- manifest" or lines[-1] != b"-->":
+            return None, None
+        manifest = parse_json(lines[-2], "packet manifest")
+        if (type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1 or manifest.get("kind") != "role-packet"
+                or manifest.get("hash") != "sha256"):
+            return None, None
+        contract = manifest.get("parts", {}).get("contract", {})
+        if not isinstance(contract, dict) or not matches(contract.get("sha256"), r"[0-9a-f]{64}"):
+            return None, None
+        return identity, "sha256:" + contract["sha256"]
+    except (OSError, RuntimeError, ReadError, AttributeError):
+        return None, None
+
+
+def boundary_description(context: Context, leaf: str) -> bytes:
+    try:
+        path = description_path(context.task, leaf)
+    except ReadError as error:
+        if error.code == "missing":
+            raise ControllerError("file-missing", 2, "leaf description") from error
+        refuse("block-invalid", "leaf description")
+    return required_bytes(path, context.task)
+
+
+def attempt_document(context: Context, options: dict) -> dict:
+    repository = boundary_repository(context)
+    state = required_bytes(context.task / "state.md", context.task, failure="block-invalid")
+    plan = required_bytes(context.task / "plan.md", context.task, failure="block-invalid")
+    selected, reasons = source_block(state, options["leaf"])
+    if reasons:
+        raise CheckpointRejected(reasons)
+    description = boundary_description(context, options["leaf"])
+    journal = checkpoint_journal(context.task)
+    previous = active_attempt(attempts_in(journal), options["leaf"], options["role"])
+    number = previous["attempt"] + 1 if previous else 1
+    try:
+        _, raw = context.git.status()
+    except ReadError as error:
+        if error.code == "too-large":
+            raise ControllerError("unavailable", 3, "record-too-large") from error
+        raise
+    untracked = []
+    for path in untracked_paths(raw, context, repository):
+        value, supported = content_digest(context.work / path, context.work)
+        if not supported or value is None:
+            refuse("unsupported-content", path)
+        untracked.append({"path": path, "sha256": value})
+    packet, contract = packet_fields(context, selected, options["role"])
+    document = {
+        "schema_version": 1, "kind": "checkpoint_attempt",
+        "attempt_id": f"{options['leaf']}.{options['role']}.{number}",
+        "leaf_id": options["leaf"], "role": options["role"], "attempt": number,
+        "supersedes": previous["attempt_id"] if previous else None,
+        "dispatched": {key: repository[key] for key in ("repository_id", "worktree_id", "branch", "head_revision")},
+        "packet_digest": packet, "task_contract_hash": contract,
+        "input_handoff_digest": options.get("input-handoff-digest"), "telemetry_ref": options.get("telemetry-ref"),
+    }
+    document["dispatched"].update(state_sha256=digest(state), plan_sha256=digest(plan),
+                                   description_sha256=digest(description), untracked=untracked)
+    if len(canonical(document)) > INPUT_LIMIT:
+        raise ControllerError("unavailable", 3, "record-too-large")
+    return document
+
+
+@dataclass
+class ReportForm:
+    name: str
+    values: dict[str, str]
+    items: dict[str, list[str]]
+
+
+@dataclass
+class ParsedReport:
+    forms: list[ReportForm] = field(default_factory=list)
+    deltas: list[dict] = field(default_factory=list)
+    manual: list[dict] = field(default_factory=list)
+    reasons: list[dict] = field(default_factory=list)
+
+
+def report_text(data: bytes) -> str:
+    reasons = []
+    if any(line.startswith((b"ORCHESTRAIL_REPORT_V1 ", b"ORCHESTRAIL_DISPATCH_V1 ")) for line in data.split(b"\n")):
+        reasons.append(reason("report-contains-marker", "report marker"))
+    if b"\r" in data or not data.endswith(b"\n") or data.endswith(b"\n\n") or b"\x00" in data:
+        reasons.append(reason("report-not-canonical", "report line endings"))
+    try:
+        text = data.decode("utf-8")
+    except UnicodeError:
+        text = ""
+        reasons.append(reason("invalid-utf8", "report encoding"))
+    if reasons:
+        raise CheckpointRejected(reasons)
+    return text
+
+
+def delta_operation(data: bytes) -> dict:
+    operation = parse_json(data, "delta")
+    name = operation.get("op")
+    if not isinstance(name, str) or name not in DELTA_FIELDS or set(operation) != DELTA_FIELDS[name] | {"op"}:
+        raise ReadError("parse-error", "delta fields")
+    for key, value in operation.items():
+        if key == "lines":
+            if not isinstance(value, list) or not value or not all(single_line(line, empty=True) for line in value):
+                raise ReadError("parse-error", "delta lines")
+        elif not single_line(value, empty=True):
+            raise ReadError("parse-error", "delta string")
+    if name == "plan-status" and (not matches(operation["row"], LEAF_PATTERN)
+                                 or any(operation[key] not in PLAN_STATUSES for key in ("from", "to"))):
+        raise ReadError("parse-error", "delta plan status")
+    if name.startswith("block-") and not matches(operation["block"], LEAF_PATTERN):
+        raise ReadError("parse-error", "delta block")
+    if name == "block-field":
+        selected = operation["field"]
+        if selected not in (*BLOCK_STATUSES, "blocker"):
+            raise ReadError("parse-error", "delta field")
+        if selected == "blocker" and not operation["to"]:
+            raise ReadError("parse-error", "delta blocker")
+        if selected in BLOCK_STATUSES and any(operation[key] not in BLOCK_STATUSES[selected] for key in ("from", "to")):
+            raise ReadError("parse-error", "delta status")
+    if name == "request" and operation["action"] != "compress-state":
+        raise ReadError("parse-error", "delta request")
+    if name == "section-append" and not re.fullmatch(r"## (?:Improvement Proposals|Integration Issues) \(" + LEAF_PATTERN + r"\)", operation["section"]):
+        raise ReadError("parse-error", "delta section")
+    return operation
+
+
+def collect_delta(report: ParsedReport, lines: list[str], block: int, closed: bool) -> None:
+    body = "".join(lines)
+    if not closed or any(line.strip() in ("...", "…") for line in lines) or "[truncated]" in body or "[omitted]" in body:
+        report.reasons.append(reason("delta-truncated", "delta block " + str(block)))
+        return
+    first = next((line.lstrip() for line in lines if line.strip()), "")
+    if not first.startswith("{"):
+        report.manual.append({"block": block, "sha256": digest(body.encode()),
+                              "reason": "delta-unstructured" if first else "delta-empty"})
+        return
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            operation = delta_operation(line.encode("utf-8"))
+        except ReadError:
+            report.reasons.append(reason("delta-invalid", f"delta block {block} line {number}"))
+            continue
+        report.deltas.append(dict(operation, block_index=block, line=number))
+
+
+def parse_report(text: str, schemas: dict[str, list[str]]) -> ParsedReport:
+    report = ParsedReport()
+    visible = []
+    fence, info, content = None, "", []
+    block = 0
+    for line in text.splitlines(keepends=True):
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})([^\r\n]*)\n?$", line)
+        if fence is not None:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                if info == "delta":
+                    collect_delta(report, content, block, True)
+                    block += 1
+                fence, info, content = None, "", []
+            else:
+                content.append(line)
+            continue
+        if marker and not (marker[1][0] == "`" and "`" in marker[2]):
+            fence, info, content = marker[1], marker[2].strip(), []
+            visible.append("\n")
+        else:
+            visible.append(line)
+    if fence is not None and info == "delta":
+        collect_delta(report, content, block, False)
+    cursor = 0
+    while cursor < len(visible):
+        start = re.fullmatch(r"Boundary: ?([^\n]*)\n?", visible[cursor])
+        if not start or start[1] not in schemas:
+            cursor += 1
+            continue
+        name, position = start[1], cursor
+        values, items = {}, {}
+        for field_name in schemas[name]:
+            match = re.fullmatch(re.escape(field_name) + r":(?: ([^\n]*))?\n?", visible[position]) if position < len(visible) else None
+            if match is None:
+                break
+            values[field_name], items[field_name] = match[1] or "", []
+            position += 1
+            while position < len(visible):
+                item = re.fullmatch(r" +- ([^\n]*)\n?", visible[position])
+                if item is None:
+                    break
+                items[field_name].append(item[1])
+                position += 1
+        else:
+            report.forms.append(ReportForm(name, values, items))
+            cursor = position
+            continue
+        cursor += 1
+    return report
+
+
+def report_consistency(kind: str, role: str, selected: dict | None, report: ParsedReport,
+                       has_test_source: bool) -> list[dict]:
+    reasons = []
+    names = [form.name for form in report.forms]
+    valid_forms = False
+    if kind in ("red", "pinned"):
+        valid_forms = names == ["RED"] and report.forms[0].values["Mode"] == ("ordinary" if kind == "red" else "characterize")
+    elif kind == "green":
+        valid_forms = names == ["GREEN"]
+        if names == ["RED", "GREEN"] and selected:
+            mode = "not applicable — pre-TDD task" if selected["atomic_tests"] is None else "n-a"
+            valid_forms = selected["atomic_tests"] in (None, "n-a") and report.forms[0].values["Mode"] == mode
+    elif kind == "review":
+        valid_forms = (names in (["Check"], ["Check", "Completion"])
+                       and report.forms[0].values["Verdict"] in ("DONE", "NEEDS WORK"))
+    if not names:
+        reasons.append(reason("report-form-missing", "report forms"))
+    elif not valid_forms:
+        reasons.append(reason("report-form-unexpected", "report forms"))
+    valid_state = selected is not None and role == ("validator" if kind == "review" else "implementer")
+    if selected:
+        tests = selected["atomic_tests"]
+        if kind in ("red", "pinned"):
+            valid_state &= tests == kind
+        elif kind == "green":
+            justified = (tests == "green" and has_test_source
+                         or tests == "n-a" and any(note.startswith("tdd: none — ") for note in selected["notes"])
+                         or tests is None and any(note.startswith("pre-TDD task, TDD step skipped") for note in selected["notes"]))
+            valid_state &= selected["atomic_execution"] == "complete" and selected["blocker"] == "none" and justified
+        else:
+            verdict = next((form.values.get("Verdict") for form in report.forms if form.name == "Check"), None)
+            # A missing Check form is already a forms error; independent block state still applies.
+            expected = {"DONE": "complete", "NEEDS WORK": "failed"}.get(verdict)
+            valid_state &= selected["atomic_validation"] == expected if expected else selected["atomic_validation"] in ("complete", "failed")
+    if not valid_state and selected:
+        code = "red-not-established" if kind == "red" and selected["atomic_tests"] == "failed" else "checkpoint-mismatch"
+        reasons.append(reason(code, "checkpoint block state"))
+    return reasons
+
+
+def latest_test_message(journal: Journal, leaf: str) -> dict | None:
+    candidates = []
+    for name, data in journal.files.items():
+        if not re.fullmatch(r"receipts/" + re.escape(leaf) + r"\.implementer\.[1-9][0-9]*\.(?:red|pinned)\.json", name):
+            continue
+        receipt = journal_object(data, name, kind="checkpoint_receipt")
+        event = name[len("receipts/"):-5]
+        if receipt.get("event_id") != event or type(receipt.get("seq")) is not int or receipt["seq"] < 1:
+            refuse("journal-record-invalid", name)
+        candidates.append((receipt["seq"], event, receipt))
+    if not candidates:
+        return None
+    if len({item[0] for item in candidates}) != len(candidates):
+        refuse("journal-record-invalid", "test receipt sequence")
+    _, event, receipt = max(candidates)
+    name = "messages/" + event + ".json"
+    if name not in journal.files:
+        refuse("journal-record-invalid", name)
+    message = journal_object(journal.files[name], name, kind="checkpoint_message", fields=MESSAGE_FIELDS, self_digest="payload_digest")
+    if (message["event_id"] != event or message["leaf_id"] != leaf
+            or message["role"] != "implementer" or message["checkpoint"] not in ("red", "pinned")
+            or receipt.get("payload_digest") != message["payload_digest"]
+            or message["test_mode"] not in ("ordinary", "characterize")
+            or not path_records(message["test_paths"], reference=True, nullable=True)
+            or not isinstance(message["block"], dict)
+            or type(message["block"].get("amendment_notes")) is not int
+            or message["block"]["amendment_notes"] < 0):
+        refuse("journal-record-invalid", name)
+    return message
+
+
+def test_commit_paths(context: Context, selected: dict, repository: dict) -> list[str] | None:
+    selected_commit = None
+    for commit in selected["commits"]:
+        if not matches(commit, REVISION_PATTERN):
+            continue
+        status, data = context.git.run("cat-file", "commit", commit, allow_failure=True)
+        if status:
+            continue
+        _, separator, message = data.partition(b"\n\n")
+        if separator and re.match(rb"^test(?:\([^)]*\))?!?: ", message):
+            selected_commit = commit
+    if selected_commit is None:
+        return None
+    raw = context.git.output("diff-tree", "--root", "-r", "-z", "--no-commit-id", "--name-status", selected_commit)
+    parts = raw.split(b"\x00")
+    if parts[-1] or (len(parts) - 1) % 2:
+        refuse("journal-record-invalid", "test commit paths")
+    paths = []
+    for status, name in zip(parts[0:-1:2], parts[1:-1:2]):
+        if not re.fullmatch(rb"[ADMT]", status):
+            refuse("unsupported-content", "test commit change type")
+        try:
+            path = Path(repository["top_level"]) / name.decode("utf-8")
+        except UnicodeError:
+            refuse("unsupported-content", "test commit path encoding")
+        if contained(path, context.work) and not bookkeeping_path(path, context):
+            paths.append(path.relative_to(context.work).as_posix())
+    return sorted(set(paths))
+
+
+def selected_paths(context: Context, selected: dict, repository: dict, attempt: dict,
+                   kind: str) -> tuple[list[dict], list[dict]]:
+    if kind == "review":
+        return [], []
+    targets = []
+    for entry in selected["target_files"]:
+        path = relative_path(entry, reference=True) if entry.startswith("work:") else relative_path(entry)
+        if path is None:
+            refuse("unsupported-content", "target_files path")
+        targets.append(path)
+    dirty, raw = context.git.status()
+    chosen = sorted(set(targets) & set(dirty))
+    records, unsupported = [], []
+    for path in chosen:
+        value, supported = content_digest(context.work / path, context.work, check_cr=True)
+        records.append({"path": "work:" + path, "sha256": value})
+        if not supported:
+            unsupported.append(path)
+    if chosen:
+        attributes = context.git.run("check-attr", "--all", "-z", "--stdin", data=b"\x00".join(path.encode() for path in chosen) + b"\x00")[1]
+        parts = attributes.split(b"\x00")
+        if parts[-1] or (len(parts) - 1) % 3:
+            raise ReadError("git-failed", "git check-attr")
+        for path, attribute, value in zip(parts[0:-1:3], parts[1:-1:3], parts[2:-1:3]):
+            # Explicit sentinel strings and unset states are indistinguishable here.
+            # Only absence proves these conversion attributes cannot alter the blob.
+            if attribute in (b"filter", b"ident", b"text", b"eol", b"working-tree-encoding"):
+                unsupported.append(path.decode("utf-8", errors="replace"))
+    reasons = [reason("unsupported-content", ", ".join(sorted(set(unsupported))))] if unsupported else []
+    before = {item["path"]: item["sha256"] for item in attempt["dispatched"]["untracked"]}
+    untracked = set(untracked_paths(raw, context, repository))
+    unlisted = []
+    for path in dirty:
+        absolute = context.work / path
+        if not contained(absolute, context.work) or bookkeeping_path(absolute, context) or path in targets:
+            continue
+        if path in untracked and path in before:
+            value, supported = content_digest(absolute, context.work)
+            if supported and value == before[path]:
+                continue
+        unlisted.append(path)
+    if unlisted:
+        reasons.append(reason("unlisted-changes", ", ".join(sorted(unlisted))))
+    return records, reasons
+
+
+def message_document(context: Context, attempt: dict, kind: str, repository: dict,
+                     journal: Journal, state: bytes, plan: bytes, description: bytes,
+                     report_data: bytes, report: ParsedReport) -> tuple[dict, list[dict]]:
+    selected, reasons = source_block(state, attempt["leaf_id"])
+    fallback = {"atomic_tests": None, "atomic_execution": None, "atomic_validation": None,
+                "blocker": "", "notes": [], "commits": [], "base_commit": None, "branch": None, "target_files": []}
+    block = selected or fallback
+    prior = latest_test_message(journal, attempt["leaf_id"]) if kind == "green" else None
+    commit_paths = test_commit_paths(context, block, repository) if kind == "green" and prior is None else None
+    reasons.extend(report_consistency(kind, attempt["role"], selected, report, prior is not None or commit_paths is not None))
+    dirty, path_reasons = selected_paths(context, block, repository, attempt, kind)
+    reasons.extend(path_reasons)
+    amendment_count = sum(note.startswith("tdd: test amended — ") for note in block["notes"])
+    test_mode, frozen, tests = None, "not-applicable", []
+    if kind in ("red", "pinned"):
+        test_mode, tests = ("ordinary" if kind == "red" else "characterize"), dirty
+        named = {item.removeprefix("work:").split(" ", 1)[0] for form in report.forms if form.name == "RED" for item in form.items.get("Tests", [])}
+        missing = [item["path"][5:] for item in dirty if item["path"][5:] not in named]
+        if missing:
+            reasons.append(reason("test-paths-unreported", ", ".join(missing)))
+    elif kind == "green":
+        names = [item["path"][5:] for item in prior["test_paths"]] if prior else (commit_paths or [])
+        for path in names:
+            value, supported = content_digest(context.work / path, context.work)
+            if not supported:
+                reasons.append(reason("unsupported-content", path))
+            tests.append({"path": "work:" + path, "sha256": value})
+        if block["atomic_tests"] in (None, "n-a"):
+            test_mode = "pre-tdd" if block["atomic_tests"] is None else "n-a"
+        else:
+            test_mode = prior["test_mode"] if prior else None
+            if prior:
+                frozen = "intact" if tests == prior["test_paths"] else ("amended" if amendment_count > prior["block"]["amendment_notes"] else "changed-unrecorded")
+            else:
+                frozen = "unknown"
+    packet, contract = packet_fields(context, block, attempt["role"])
+    receipts = [note for note in block["notes"] if note.startswith("context-receipt: " + attempt["role"] + " ")]
+    values, empty = {}, {}
+    for key, label in (("acceptance_criteria", "Acceptance criteria"), ("findings", "Findings"),
+                       ("blockers", "Blockers"), ("decisions_needed", "Decisions needed"), ("evidence", "Evidence")):
+        values[key] = [item for form in report.forms for item in form.items.get(label, [])]
+        if not values[key]:
+            empty[key] = report.forms[0].values.get(label, "none") if report.forms else "none"
+    message = {
+        "schema_version": 1, "kind": "checkpoint_message", "event_id": attempt["attempt_id"] + "." + kind,
+        **{key: attempt[key] for key in ("attempt_id", "leaf_id", "role", "attempt")}, "checkpoint": kind,
+        "task_id": context.task.name,
+        **{key: repository[key] for key in ("repository_id", "worktree_id", "branch", "head_revision")},
+        "base_commit": block["base_commit"],
+        "block": {"atomic_tests": block["atomic_tests"], "atomic_execution": block["atomic_execution"],
+                  "atomic_validation": block["atomic_validation"], "blocker": block["blocker"], "amendment_notes": amendment_count},
+        "test_mode": test_mode, "verdict": next((form.values["Verdict"] for form in report.forms if form.name == "Check"), None) if kind == "review" else None,
+        "test_paths": tests, "changed_paths": dirty if kind == "green" else [],
+        "stage_paths": [item["path"][5:] for item in dirty],
+        "expected_parent": (block["commits"][-1] if block["commits"] else attempt["dispatched"]["head_revision"]) if kind != "review" else None,
+        "frozen_tests": frozen, "source_digests": {"task:state.md": digest(state), "task:plan.md": digest(plan)},
+        "description_sha256": digest(description), "report_sha256": digest(report_data),
+        "report_forms": [form.name for form in report.forms], **values, "empty_reasons": empty,
+        "next_gate": report.forms[-1].values["Next"] if report.forms else "",
+        "proposed_delta": report.deltas, "manual_deltas": report.manual,
+        "packet_digest": packet, "task_contract_hash": contract, "context_receipt": receipts[-1] if receipts else None,
+        "input_handoff_digest": attempt["input_handoff_digest"], "telemetry_ref": attempt["telemetry_ref"],
+    }
+    message["payload_digest"] = digest(canonical(message, newline=False))
+    reasons.extend(report.reasons)
+    return message, reasons
+
+
+def compose_document(context: Context, options: dict, schemas: dict[str, list[str]]) -> dict:
+    repository = boundary_repository(context)
+    journal = checkpoint_journal(context.task)
+    identifier, kind = options["attempt-id"], options["checkpoint"]
+    leaf = identifier.rsplit(".", 2)[0]
+    event = identifier + "." + kind
+    report_name = "reports/" + event + ".md"
+    if report_name not in journal.files:
+        raise ControllerError("file-missing", 2, report_name)
+    state = required_bytes(context.task / "state.md", context.task, failure="block-invalid")
+    plan = required_bytes(context.task / "plan.md", context.task, failure="block-invalid")
+    description = boundary_description(context, leaf)
+    records = attempts_in(journal)
+    if identifier not in records:
+        refuse("attempt-unknown", identifier)
+    attempt = records[identifier]
+    active = active_attempt(records, attempt["leaf_id"], attempt["role"])
+    if active["attempt_id"] != identifier:
+        refuse("attempt-superseded", identifier)
+    report_data = journal.files[report_name]
+    text = report_text(report_data)
+    existing = journal.files.get("messages/" + event + ".json")
+    selected, _ = source_block(state, attempt["leaf_id"])
+    identity_changed = (any(repository[key] != attempt["dispatched"][key]
+                            for key in ("repository_id", "worktree_id", "branch"))
+                        or selected and selected["branch"] and selected["branch"] != repository["branch"])
+    if existing is None and identity_changed:
+        refuse("worktree-changed", "repository, worktree or branch identity")
+    report = parse_report(text, schemas)
+    try:
+        message, reasons = message_document(context, attempt, kind, repository, journal,
+                                           state, plan, description, report_data, report)
+    except CheckpointRejected:
+        if existing is not None:
+            refuse("event-exists", event)
+        raise
+    if existing is not None and existing != canonical(message):
+        refuse("event-exists", event)
+    if identity_changed:
+        refuse("worktree-changed", "repository, worktree or branch identity")
+    if reasons:
+        # Multiple bad lines may share a boundary code; retain all details in one reason.
+        merged = {}
+        for item in reasons:
+            key = item["code"], item["index"]
+            if key in merged:
+                merged[key]["detail"] += "; " + item["detail"]
+            else:
+                merged[key] = dict(item)
+        raise CheckpointRejected(list(merged.values()))
+    if len(canonical(message)) > INPUT_LIMIT:
+        raise ControllerError("input-too-large", 2, "checkpoint message")
+    return message
+
+
 def parse_arguments(values: list[str]) -> tuple[str, dict[str, str | bool]]:
     required = {
         "version": (), "inspect": ("work", "task"), "attempt": ("work", "task", "leaf", "role"),
@@ -974,7 +1693,7 @@ def rejection(command: str, event: str | None, reasons: list[dict]) -> dict:
 def main(values: list[str] | None = None) -> int:
     try:
         command, options = parse_arguments(sys.argv[1:] if values is None else values)
-        executable, _ = require_environment()
+        executable, forms = require_environment()
         if command == "version":
             document, status = version_document(), 0
         else:
@@ -983,6 +1702,10 @@ def main(values: list[str] | None = None) -> int:
             git = Git(work, executable)
             if command == "inspect":
                 document, status = inspect_document(Context(work, task, git), options.get("leaf"))
+            elif command == "attempt":
+                document, status = attempt_document(Context(work, task, git), options), 0
+            elif command == "compose":
+                document, status = compose_document(Context(work, task, git), options, forms), 0
             else:
                 try:
                     repository = git.repository()[0]
@@ -996,6 +1719,17 @@ def main(values: list[str] | None = None) -> int:
             for read in document["reads"]:
                 if read["error_code"]:
                     sys.stderr.write(read["error_code"] + ": " + safe_detail(read["source"]) + "\n")
+        return status
+    except CheckpointRejected as error:
+        event = options.get("attempt-id", "") + "." + options["checkpoint"] if command == "compose" else None
+        document = rejection(command, event, error.reasons)
+        sys.stdout.buffer.write(canonical(document))
+        for item in document["reasons"]:
+            sys.stderr.write(item["code"] + ": " + item["detail"] + "\n")
+        return 1
+    except ReadError as error:
+        code, status, detail = ("input-too-large", 2, "input bound") if error.code == "too-large" else ("unavailable", 3, "git-unavailable")
+        sys.stderr.write(code + ": " + detail + "\n")
         return status
     except ControllerError as error:
         sys.stderr.write(error.code + ": " + safe_detail(error.detail) + "\n")
