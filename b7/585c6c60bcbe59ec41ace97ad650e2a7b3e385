@@ -1,0 +1,19 @@
+scripts/check-capture-output.py
+  s_974d6fcc9add81::t_d5656fb1661aeb 1-1399
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b7585c6c60bcbe59ec41ace97ad650e2a7b3e385",
+  "prompts": {},
+  "sessions": {
+    "s_974d6fcc9add81": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a7771b427fba4963c",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
