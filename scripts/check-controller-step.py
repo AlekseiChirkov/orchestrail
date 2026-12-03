@@ -3431,7 +3431,7 @@ class ControllerDeliveryTests(unittest.TestCase):
         ".ai/context/finalization/*/snapshot/task/checkpoints/",
     )
 
-    def assert_private_paths(self, fixture: ProjectFixture) -> None:
+    def assert_private_paths(self, fixture: ProjectFixture, *, knowledge_ignored: bool = False) -> None:
         private = (
             ".ai/tasks/todo/task-example/checkpoints/reports/event.md",
             ".ai/tasks/completed/task-example/checkpoints/attempts/attempt.json",
@@ -3448,7 +3448,7 @@ class ControllerDeliveryTests(unittest.TestCase):
                                     cwd=fixture.work, env=fixture.env, capture_output=True,
                                     check=False, timeout=10)
             with self.subTest(path=relative):
-                self.assertEqual(result.returncode, 0 if relative in private else 1,
+                self.assertEqual(result.returncode, 0 if relative in private or knowledge_ignored else 1,
                                  result.stderr.decode())
 
     def test_source_ignore_patterns_keep_only_checkpoint_evidence_private(self) -> None:
@@ -3485,11 +3485,12 @@ class ControllerDeliveryTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                         lines = (fixture.work / ".gitignore").read_text(encoding="utf-8").splitlines()
                         self.assertEqual(lines.count(".ai/"), 0 if tracked else 1)
+                        if tracked:
+                            self.assertNotIn(b"appended to .gitignore: .ai/", result.stdout)
                         for pattern in self.JOURNAL_PATTERNS:
                             with self.subTest(repetition=repetition, pattern=pattern):
-                                self.assertEqual(lines.count(pattern), 1)
-                    if tracked:
-                        self.assert_private_paths(fixture)
+                                self.assertEqual(lines.count(pattern), int(tracked))
+                    self.assert_private_paths(fixture, knowledge_ignored=not tracked)
 
     def test_operating_guides_explain_enable_disable_resume_and_private_evidence(self) -> None:
         for relative in ("docs/USAGE.md", "docs/SPEC-RUN-QUICKSTART.md"):
