@@ -351,12 +351,17 @@ T-04b | Lint suite under CPU contention | atomic-tests: green | atomic-execution
   context-packet: implementer sha256:4b3cbc13133c6e69956a5f751d1578ef04b0494e46a94275f4b49714ad203c02
   commits: 2f69994, 389b82a, b58be36, e76a23f
   context-packet: validator sha256:60463030013295e16ad72f639fe25586e0886fe0f67c19167474710dbcfbe009
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/239
 
 T-04c | Controller packet read bound under the runner | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by composite-validation (T-04 integration issue 1)
+  branch: fix/controller-packet-read-bound
+  base_branch: test/lint-suite-under-contention
+  base_commit: 73b0cd0f94c31b13ff478af1e8bb9132f70a46bd
   target_files: scripts/check-controller-step.py
   blocker: none
   notes:
+  context-packet: implementer sha256:1fc75f2ad8b17e11cdcc743699a87e76ca193bf88fa17e31d09539d5a196b444
 
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
