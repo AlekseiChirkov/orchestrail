@@ -1,0 +1,29 @@
+scripts/capture-output.py
+  s_d60382accbbbca::t_0fe5dfd483587f 4-5,17,1267-1768,1786-1788,1790-1791,1793
+scripts/capture-output.sh
+  s_74804d6696e4eb::t_67f56315c2f2e4 4-5,7-12,15-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48a4eb3e941dac992e69ade4e3b0d1a70af95f15",
+  "prompts": {},
+  "sessions": {
+    "s_74804d6696e4eb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239a6-600c-7883-87f4-21e41e29450c",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
