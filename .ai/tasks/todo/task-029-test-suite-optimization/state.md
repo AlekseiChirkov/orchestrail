@@ -287,6 +287,7 @@ T-03 | Validator results file, group logs and opt-in timing | atomic-tests: gree
   context-packet: implementer sha256:d5601910d96cfb875510838c717702eca100bf06b3568ab8a317a3473a3524f0
   commits: 7e98acd, f2bf3b2, bd97e79, ec5bc1b
   context-packet: validator sha256:4917066025b4ec898e9cc13f77e109f3c9703aac9210773a1e1643b05556a019
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/237
 
 [composite] T-04 | Baseline prerequisites | rollup: not-started | integration-validation: not-started
   children: T-04a, T-04b
@@ -295,9 +296,13 @@ T-03 | Validator results file, group logs and opt-in timing | atomic-tests: gree
 
 T-04a | Controller helper under Python 3.11 and later | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: fix/controller-helper-python-311
+  base_branch: feat/validator-results-and-timing
+  base_commit: 8291866eaa238421ecc12a62f7ff2c2a232a1baf
   target_files: scripts/controller-step.py, scripts/check-controller-step.py, docs/analysis/<date>-test-suite-prerequisite-results/
   blocker: none
   notes:
+  context-packet: implementer sha256:7334c00cf8390bd4595f4a7039435f2cef87591d0bdd2e073ed91deac29aed9a
 
 T-04b | Lint suite under CPU contention | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
