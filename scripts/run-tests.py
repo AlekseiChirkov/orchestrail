@@ -10,6 +10,20 @@ the first violation and the rule:
     ERROR: scripts/test-set.json: <JSON path>: <rule>: <detail>
 and exits 2 before any unit starts.
 
+`--static-inventory` prints, as one JSON array of `{path, identity, skip_markers}` in path
+and then source order, every `test_*` method defined in a module-level class that derives
+from an attribute of a module object (such as `unittest.TestCase`) or from such a class of
+the same file. It parses with `ast` and never imports or runs a test file: the `.py` unit
+sources, every tracked top-level tests/*.py and, in every tracked top-level tests/*.sh,
+each quoted here-document whose body contains `import unittest`; files under
+tests/fixtures/, tests/golden/ and tests/expected/ are skipped. Identities are
+`<path>::<Class>.<method>`, or `<path>#<label>.<n>::<Class>.<method>` for the n-th
+here-document with that delimiter label. Skip markers count the method's and its class's
+decorators calling or naming `unittest.skip`, `skipIf`, `skipUnless` or `expectedFailure`
+(directly or through a module-level name bound to such a call) and the method's
+`self.skipTest(` calls. A source that cannot be read or parsed exits 3 with an `ERROR:`
+line naming it. Like `--list`, it takes no lock.
+
 A test run (no `--list`) first checks the platform, the run interpreter
 (ORCHESTRAIL_TEST_PYTHON, an absolute path, else `python3` on PATH), pytest when a unit
 requires it and every unit source, then takes the per-worktree lock
@@ -55,7 +69,8 @@ host below the reference, suspended) or else compares the wall time with 900 and
 sequential fallback prints its banner before the first unit and after the summary.
 
 Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition error,
-3 environment precondition failed (including an unusable lock or report file),
+3 environment precondition failed (including an unusable lock or report file, or a test
+source the static inventory cannot read or parse),
 4 every unit passed and the ceiling was exceeded on a quiet reference host,
 5 another test run of the checkout holds the lock, 130/143 interrupted by SIGINT/SIGTERM.
 Python 3.11+ standard library only.
@@ -64,6 +79,7 @@ Python 3.11+ standard library only.
 from __future__ import annotations
 
 import argparse
+import ast
 from collections.abc import Callable, Iterable, Sequence
 import contextlib
 import ctypes
@@ -126,7 +142,12 @@ TIME_LINE = re.compile(r"  time_ms=(\d+)")
 RAN_LINE = re.compile(r"^Ran (\d+) tests? in ")
 SUMMARY_LINE = re.compile(r"^(?:OK|FAILED)\b")
 SKIPPED_FIELD = re.compile(r"skipped=(\d+)")
-PYTEST_PROVISIONING = "Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest"
+SKIP_DECORATORS = frozenset({"skip", "skipIf", "skipUnless", "expectedFailure"})
+STATIC_EXCLUDED = ("tests/fixtures/", "tests/golden/", "tests/expected/")
+HERE_DOCUMENT = re.compile(
+    r"(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\([A-Za-z_]\w*)|([A-Za-z_]\w*))"
+)
+PYTEST_PROVISIONING ="Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest"
 UNIT_MARKER = "ORCHESTRAIL_TEST_UNIT"
 HYGIENE_VARIABLE = "ORCHESTRAIL_HYGIENE_DENYLIST"
 HYGIENE_FILE = ("orchestrail", "hygiene-patterns.txt")
@@ -662,6 +683,151 @@ def completeness_violations(root: Path) -> list[str]:
                 f"{VALIDATOR_SOURCE} or a unit source"
             )
     return violations
+
+
+class InventoryError(Exception):
+    """A scanned test source that cannot be read or parsed."""
+
+
+def here_documents(text: str) -> list[tuple[str, bool, int, str]]:
+    """Return every here-document of a shell text as (label, quoted, first body line, body).
+
+    Operators are looked for only on lines outside here-document bodies; the bodies of
+    the operators on one line follow that line in order, each ending at the line that
+    equals its delimiter (after leading tabs for `<<-`) or at the end of the text.
+    """
+    lines = text.splitlines()
+    documents: list[tuple[str, bool, int, str]] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line.lstrip().startswith("#"):
+            continue
+        for match in HERE_DOCUMENT.finditer(line):
+            strip_tabs = bool(match.group(1))
+            quoted_label = match.group(2) or match.group(3) or match.group(4)
+            label = quoted_label or match.group(5)
+            first = index + 1
+            body: list[str] = []
+            while index < len(lines):
+                current = lines[index]
+                index += 1
+                if (current.lstrip("\t") if strip_tabs else current) == label:
+                    break
+                body.append(current.lstrip("\t") if strip_tabs else current)
+            documents.append((label, quoted_label is not None, first, "\n".join(body) + "\n"))
+    return documents
+
+
+def is_unittest_skip(node: ast.expr) -> bool:
+    return (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+            and node.value.id == "unittest" and node.attr in SKIP_DECORATORS)
+
+
+def skip_aliases(tree: ast.Module) -> set[str]:
+    """Return the module-level names bound to a call of a unittest skip decorator."""
+    names: set[str] = set()
+    for statement in tree.body:
+        if (isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call)
+                and is_unittest_skip(statement.value.func)):
+            names.update(target.id for target in statement.targets if isinstance(target, ast.Name))
+    return names
+
+
+def skip_decorators(decorators: Iterable[ast.expr], aliases: set[str]) -> int:
+    count = 0
+    for decorator in decorators:
+        callee = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if is_unittest_skip(callee) or (isinstance(callee, ast.Name) and callee.id in aliases):
+            count += 1
+    return count
+
+
+def skip_test_calls(method: ast.AST) -> int:
+    return sum(
+        1 for node in ast.walk(method)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "skipTest" and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "self"
+    )
+
+
+def is_test_class(node: ast.ClassDef, test_classes: set[str]) -> bool:
+    """A class derives from an attribute of a module object or from a same-file test class."""
+    return any(
+        (isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name))
+        or (isinstance(base, ast.Name) and base.id in test_classes)
+        for base in node.bases
+    )
+
+
+def module_tests(label: str, text: str, first_line: int = 1) -> list[tuple[str, int]]:
+    """Return (identity, skip markers) for every test method of the module-level test classes."""
+    try:
+        tree = ast.parse(text, filename=label)
+    except (SyntaxError, ValueError) as error:
+        line = getattr(error, "lineno", None)
+        where = f"line {first_line + line - 1}: " if isinstance(line, int) else ""
+        message = getattr(error, "msg", None) or str(error)
+        raise InventoryError(f"{label}: {where}{message}") from None
+    aliases = skip_aliases(tree)
+    test_classes: set[str] = set()
+    entries: list[tuple[str, int]] = []
+    for statement in tree.body:
+        if not isinstance(statement, ast.ClassDef) or not is_test_class(statement, test_classes):
+            continue
+        test_classes.add(statement.name)
+        class_markers = skip_decorators(statement.decorator_list, aliases)
+        for item in statement.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test_"):
+                markers = class_markers + skip_decorators(item.decorator_list, aliases) + skip_test_calls(item)
+                entries.append((f"{label}::{statement.name}.{item.name}", markers))
+    return entries
+
+
+def read_source(root: Path, path: str) -> str:
+    try:
+        return (root / path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise InventoryError(f"{path}: not UTF-8 at byte {error.start}") from None
+    except OSError as error:
+        raise InventoryError(f"{path}: {error.strerror or error}") from None
+
+
+def is_statically_scanned(path: str) -> bool:
+    return not path.startswith(STATIC_EXCLUDED)
+
+
+def static_inventory(root: Path) -> list[dict[str, Any]]:
+    """Return the static inventory of the checkout at root without importing any test file.
+
+    Scans the `.py` unit sources of the definition, every tracked top-level tests/*.py and
+    the quoted here-documents containing `import unittest` of every tracked top-level
+    tests/*.sh, in path order. Raises DefinitionError or InventoryError.
+    """
+    root = Path(root)
+    definition, tracked = load_definition(root)
+    python_files = {unit["source"] for unit in definition["units"] if unit["source"].endswith(".py")}
+    python_files.update(path for path in tracked if is_top_level_test_file(path) and path.endswith(".py"))
+    shell_files = {path for path in tracked if is_top_level_test_file(path) and path.endswith(".sh")}
+    inventory: list[dict[str, Any]] = []
+    for path in sorted((python_files | shell_files)):
+        if not is_statically_scanned(path):
+            continue
+        text = read_source(root, path)
+        if path in python_files:
+            tests = module_tests(path, text)
+        else:
+            tests = []
+            seen: dict[str, int] = {}
+            for label, quoted, first, body in here_documents(text):
+                seen[label] = seen.get(label, 0) + 1
+                if quoted and "import unittest" in body:
+                    tests.extend(module_tests(f"{path}#{label}.{seen[label]}", body, first))
+        inventory.extend({"path": path, "identity": identity, "skip_markers": markers}
+                         for identity, markers in tests)
+    return inventory
 
 
 def exit_code(*, usage_error: bool = False, precondition_failed: bool = False, lock_held: bool = False,
@@ -2025,9 +2191,14 @@ def build_parser() -> UsageParser:
         description="Run the repository test set defined in scripts/test-set.json.",
         allow_abbrev=False,
     )
-    parser.add_argument(
+    listing = parser.add_mutually_exclusive_group()
+    listing.add_argument(
         "--list", action="store_true",
         help="print `id kind expected_seconds slots shards` per unit and exit",
+    )
+    listing.add_argument(
+        "--static-inventory", action="store_true",
+        help="print every test method found by parsing the test sources, as JSON, and exit",
     )
     parser.add_argument("--sequential", action="store_true",
                         help="run the units one at a time in test-set order")
@@ -2050,6 +2221,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.list:
         for line in list_lines(definition):
             print(line)
+        return 0
+    if arguments.static_inventory:
+        try:
+            inventory = static_inventory(ROOT)
+        except DefinitionError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return EXIT_USAGE
+        except InventoryError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return EXIT_PRECONDITION
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
         return 0
     try:
         return run_units(definition, arguments, clock_start)
