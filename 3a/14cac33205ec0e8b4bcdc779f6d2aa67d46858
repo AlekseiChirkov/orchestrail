@@ -1,0 +1,27 @@
+docs/audits/2026-11-25-rule-migration-map.md
+  s_d60382accbbbca::t_584fc4745a7f17 135,144,146
+rules/contract-checkpoint-manual.md
+  s_d60382accbbbca::t_bf2fb71abbf8f8 24-28,30
+rules/contract-checkpoint-stops.md
+  s_d60382accbbbca::t_397f5fc58e1b3c 10-17
+rules/contract-checkpoints.md
+  s_d60382accbbbca::t_517ac10733d54c 13-15,20-23,26-36,43-46
+scripts/check-lint-instructions.py
+  s_d60382accbbbca::t_40f9f845073578 1148-1149,1687-1689,1836-1839,1842
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a14cac33205ec0e8b4bcdc779f6d2aa67d46858",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
