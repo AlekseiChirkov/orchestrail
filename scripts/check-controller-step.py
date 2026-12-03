@@ -2938,5 +2938,359 @@ class ControllerRecoveryRepairTests(unittest.TestCase):
         self.assertEqual(snapshot(self.fixture.root), before)
 
 
+CHECKPOINT_RULES = {
+    "contract-checkpoints": "Helper route",
+    "contract-checkpoint-stops": "Stop classes",
+    "contract-checkpoint-manual": "Manual route",
+    "contract-delta-operations": "Delta operations",
+    "contract-delta-policy": "Operation policy",
+}
+CHECKPOINT_REGISTRIES = {
+    "Checkpoint kinds": ("contract-checkpoints", "checkpoint_kinds"),
+    "Checkpoint journal": ("contract-checkpoints", "journal"),
+    "Controller-step exit codes": ("contract-checkpoints", "exit_codes"),
+    "Controller-step disable": ("contract-checkpoints", "disable"),
+    "Checkpoint stop codes": ("contract-checkpoint-stops", "stop_codes"),
+    "Delta operations": ("contract-delta-operations", "delta_operations"),
+}
+CHECKPOINT_ANCHORS = [
+    "Checkpoint route: in a single-repository run, after Step 0 item 2, probe `$ORCHESTRAIL_HOME/scripts/controller-step.py version` once; use `contract-checkpoints → ## Helper route` only on exit 0 and only while `ORCHESTRAIL_CONTROLLER_STEP` is unset, empty or `on`; otherwise, in multi-repository mode and after any later exit 3, use `contract-checkpoint-manual → ## Manual route`.",
+    "Checkpoint resume: on the helper route, run `controller-step.py reconcile` before item 3's clean-tree decision, name its next actions in any stop, and otherwise follow them before any other mutation.",
+    "Checkpoint waiting: while a worker runs, act only on the waiting triggers of `contract-checkpoints → ## Helper route`.",
+    "Checkpoint acceptance: on the helper route, a leaf's next worker step, its Validator, the next branch and any pull request wait for the saved receipt of the preceding boundary.",
+    "Checkpoint facts: on the helper route, take plan, leaf, branch and dependency facts after a boundary from `controller-step.py inspect`, not from whole-file reads.",
+    "Checkpoint progress: report each accepted boundary in one line — event id, resulting statuses, next gate — without restating the worker report.",
+    "Checkpoint isolation: never pass an Implementer report, checkpoint message, proposal, receipt or journal path to a Validator.",
+    "Checkpoint final response: end the GREEN batch and the validation batch with every report form of the batch in step order, then every delta block.",
+    "Checkpoint dry run: `--dry-run` saves no journal record.",
+]
+UNRECEIPTED_REPORTS = "Unreceipted reports: on the manual route, for every reports/<event_id>.md of an active attempt without receipts/<event_id>.json whose canonical completion predicate does not hold, apply its delta blocks as that boundary's received deltas before any later step of that leaf; never apply them once the predicate holds."
+DELTA_WORKFLOWS = ("atomic-execution-finalize", "atomic-validation-close",
+                   "atomic-validation-propose", "composite-validation")
+
+
+def checkpoint_contract_failures(root: Path, registries: dict[str, object]) -> list[str]:
+    """Compare public instruction anchors against the helper's public registries."""
+    failures = []
+    for label, (owner, key) in CHECKPOINT_REGISTRIES.items():
+        path = root / "rules" / (owner + ".md")
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        found = [line for line in lines if line.startswith(label + ": ")]
+        if len(found) != 1:
+            failures.append(label)
+            continue
+        value = found[0].split(": ", 1)[1]
+        parsed: object = value.split(" | ") if " | " in value else value
+        if key == "exit_codes":
+            try:
+                parsed = dict(item.split(" ", 1) for item in parsed)
+            except (ValueError, TypeError):
+                parsed = None
+        if parsed != registries[key]:
+            failures.append(label)
+    path = root / "workflows/spec-run.md"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    for anchor in CHECKPOINT_ANCHORS:
+        prefix = anchor.split(":", 1)[0] + ":"
+        if [line for line in lines if line.startswith(prefix)] != [anchor]:
+            failures.append(prefix[:-1])
+    path = root / "rules/contract-checkpoint-manual.md"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    if [line for line in lines if line.startswith("Unreceipted reports:")] != [UNRECEIPTED_REPORTS]:
+        failures.append("Unreceipted reports")
+    return failures
+
+
+class ControllerWorkflowTests(unittest.TestCase):
+    """Executable instruction contracts and the documented write-once shell API."""
+
+    def text(self, relative: str, root: Path = SOURCE) -> str:
+        path = root / relative
+        self.assertTrue(path.is_file(), "Missing checkpoint contract: " + relative)
+        return path.read_text(encoding="utf-8")
+
+    def rule(self, name: str) -> str:
+        return self.text("rules/" + name + ".md")
+
+    def flat(self, text: str) -> str:
+        return " ".join(text.split())
+
+    def section(self, text: str, heading: str) -> str:
+        self.assertIn(heading + "\n", text)
+        return text.split(heading + "\n", 1)[1].split("\n## ", 1)[0]
+
+    def assert_tokens(self, text: str, tokens: tuple[str, ...]) -> None:
+        for token in tokens:
+            with self.subTest(token=token):
+                self.assertIn(token, self.flat(text))
+
+    def save_program(self) -> str:
+        blocks = re.findall(r"^```sh checkpoint-save\n(.*?)^```\s*$",
+                            self.rule("contract-checkpoints"), re.M | re.S)
+        self.assertEqual(len(blocks), 1, "One executable checkpoint-save block is required")
+        self.assertIn("checkpoint_save()", blocks[0])
+        return blocks[0]
+
+    def save(self, program: str, incoming: Path, final: Path, *, keep: str = "yes",
+             fail_link: bool = False) -> str:
+        stub = "ln() { return 1; }\n" if fail_link else ""
+        result = subprocess.run(
+            ["/bin/sh", "-c", program + "\n" + stub + 'checkpoint_save "$1" "$2" "$3"',
+             "checkpoint-save", str(incoming), str(final), keep],
+            capture_output=True, check=False, timeout=10,
+            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        return result.stdout.decode("utf-8").strip()
+
+    def test_rule_owners_have_exact_single_sections_and_bounded_on_demand_bodies(self) -> None:
+        for name, heading in CHECKPOINT_RULES.items():
+            with self.subTest(rule=name):
+                text = self.rule(name)
+                self.assertRegex(text, r"\A---\ndescription: [^\n]+\nload: on-demand\n---\n")
+                self.assertEqual(re.findall(r"^## (.+)$", text, re.M), [heading])
+                self.assertLessEqual(len(text.split()), 700, name + ": rule-size-exceeded")
+
+    def test_public_registry_and_workflow_anchors_match_exactly(self) -> None:
+        result = subprocess.run([PYTHON, "-I", str(ENGINE), "version"], capture_output=True,
+                                check=False, timeout=15, env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, canonical(VERSION))
+        self.assertEqual(checkpoint_contract_failures(SOURCE, json.loads(result.stdout)["registries"]), [])
+
+    def test_drift_checks_name_each_removed_altered_or_duplicate_anchor(self) -> None:
+        self.assertEqual(checkpoint_contract_failures(SOURCE, VERSION["registries"]), [])
+        anchors = [("rules/" + owner + ".md", label) for label, (owner, _) in CHECKPOINT_REGISTRIES.items()]
+        anchors += [("workflows/spec-run.md", line.split(":", 1)[0]) for line in CHECKPOINT_ANCHORS]
+        anchors += [("rules/contract-checkpoint-manual.md", "Unreceipted reports")]
+        with tempfile.TemporaryDirectory(prefix="checkpoint-drift-") as temporary:
+            root = Path(temporary)
+            for relative, _ in anchors:
+                write(root / relative, self.text(relative))
+            for relative, label in anchors:
+                original = self.text(relative)
+                line = next(line for line in original.splitlines() if line.startswith(label + ": "))
+                for replacement in ("", line + " altered", line + "\n" + line):
+                    with self.subTest(label=label, replacement=replacement):
+                        write(root / relative, original.replace(line, replacement, 1))
+                        self.assertEqual(checkpoint_contract_failures(root, VERSION["registries"]), [label])
+                write(root / relative, original)
+
+    def test_orchestrator_loads_every_owner_and_worker_loads_both_delta_contracts(self) -> None:
+        orchestrator = self.text("workflows/spec-run.md").split("---", 2)[1]
+        for name in CHECKPOINT_RULES:
+            with self.subTest(rule=name):
+                self.assertEqual(orchestrator.count("- path: rules/" + name + ".md"), 1)
+        for name in DELTA_WORKFLOWS:
+            with self.subTest(workflow=name):
+                text = self.text("workflows/" + name + ".md")
+                front = text.split("---", 2)[1]
+                for rule in ("contract-delta-operations", "contract-delta-policy"):
+                    self.assertEqual(front.count("path: rules/" + rule + ".md"), 1)
+                self.assertIn("`contract-delta-operations → ## Delta operations`", text)
+                self.assertIn("`contract-delta-policy → ## Operation policy`", text)
+                self.assert_tokens(text, ("Under `/spec-run`", "fenced `delta` block", "free-text", "Outside `/spec-run`"))
+
+    def test_split_owners_cite_canonical_contracts_and_stop_without_losing_old_rules(self) -> None:
+        shared = self.section(self.rule("contract-orchestration-state"), "## Shared-file discipline")
+        self.assertRegex(self.flat(shared), r"Canonical definitions:.*contract-checkpoints.*contract-delta-operations.*contract-delta-policy")
+        self.assert_tokens(shared, ("Sub-agents write **only** their own", "structurally intact", "plan.md"))
+        stops = self.rule("protocol-orchestration-escalation").split(
+            "### Conditions that always stop the run, regardless of class\n", 1)[1]
+        self.assertIn("- A checkpoint outcome classified stop by `contract-checkpoint-stops → ## Stop classes`.", stops)
+        self.assertEqual(len(re.findall(r"^- ", stops, re.M)), 7)
+
+    def test_helper_transaction_orders_attempt_report_commit_manual_patch_and_receipt(self) -> None:
+        text = self.rule("contract-checkpoints")
+        ordered = ("1.", "attempts/<attempt_id>.json", "2.", "messages/<event_id>.json", "3.",
+                   "stage_paths", "commits:", "4.", "manual_deltas", "5.", "render --emit json",
+                   "render --emit patch", "6.", "git apply --check", "git apply", "7.",
+                   "receipt", "receipts/<event_id>.json")
+        offset = 0
+        for fragment in ordered:
+            found = text.find(fragment, offset)
+            self.assertGreaterEqual(found, offset, "Missing or reordered transaction step: " + fragment)
+            offset = found + len(fragment)
+        self.assert_tokens(text, ("context-packet:", "exit 0", "KEEP_CONFLICT", "yes", "no",
+                                  "mkdir -p", "ORCHESTRAIL_REPORT_V1", "second", "**stop**",
+                                  "separate Bash call", "git-field", "manual deltas"))
+
+    def test_helper_kind_selection_and_waiting_triggers_cover_every_return(self) -> None:
+        text = self.rule("contract-checkpoints")
+        self.assert_tokens(text, ("Validator", "review", "Implementer", "green", "pinned", "red",
+                                  "inspect --leaf", "n-a", "absent", "otherwise", "failed", "not-started"))
+        last = self.flat(text).split("While a worker", 1)
+        self.assertEqual(len(last), 2, "Waiting triggers must be the final paragraph")
+        self.assert_tokens(last[1], ("final response", "finished, failed or unknown", "relay or an answer",
+                                     "owner message", "resume", "reconcile", "await-or-recreate", "never infers success"))
+
+    def test_stop_classes_preserve_fallback_precedence_and_second_apply_failure(self) -> None:
+        text = self.rule("contract-checkpoint-stops")
+        self.assert_tokens(text, ("no-op", "attempt-superseded", "duplicate", "fallback (boundary)",
+                                  "report-form-missing", "attempt-unknown", "report-not-canonical",
+                                  "unsupported-line-endings", "invalid-utf8", "unsupported-content",
+                                  "unlisted-changes", "test-paths-unreported", "fallback (facts)",
+                                  "sufficient: false", "fallback (run)", "exit 3", "link-failed",
+                                  "target-outside-repository", "second", "git apply --check",
+                                  "stop, then fallback (run), fallback (boundary), fallback (facts), no-op",
+                                  "complete report", "branch", "commits", "journal"))
+
+    def test_manual_route_rejects_incomplete_deltas_and_applies_receiptless_reports_once(self) -> None:
+        text = self.rule("contract-checkpoint-manual")
+        self.assertEqual(text.splitlines().count(UNRECEIPTED_REPORTS), 1)
+        self.assert_tokens(text, ("contract-reports → ## Consuming reports", "contract-delta-policy → ## Operation policy",
+                                  "no journal record", "read", "structurally intact", "Step 0", "reconcile",
+                                  "canonical completion predicate", "test:", "feat:", "commits:", "reviewed", "done"))
+
+    def test_delta_contract_defines_every_operation_and_no_rewrite_or_protected_effect(self) -> None:
+        operations = self.rule("contract-delta-operations")
+        self.assert_tokens(operations, ("one JSON object per line", "plan-status", "block-field", "block-notes-append",
+                                        "section-append", "request", "compress-state", "single-line", "UTF-8", "CR",
+                                        "LF", "NUL", "duplicate", "unknown", "missing", "delta-invalid", "already-applied",
+                                        "conflict", "free-text", "unknown fields", "byte for byte"))
+        policy = self.rule("contract-delta-policy")
+        self.assert_tokens(policy, ("children:", "red", "pinned", "none", "green", "implementer", "review", "validator",
+                                    "DONE", "NEEDS WORK", "integration-validation", "rollup", "blocker", "block-notes-append",
+                                    "section-append", "request", "from", "to", "op-not-allowed", "transition-not-allowed",
+                                    "protected-field", "leaf block", "git fields", "removal", "idempotence"))
+
+    def test_single_repository_probe_and_resume_defer_only_tracked_clean_decision(self) -> None:
+        text = self.text("workflows/spec-run.md")
+        step = self.section(text, "## Step 0 — Preflight and resume")
+        self.assertIn(CHECKPOINT_ANCHORS[0], step)
+        self.assertIn(CHECKPOINT_ANCHORS[1], step)
+        self.assertIn('CONTROLLER_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/controller-step.py}"', step)
+        self.assertIn('python3 -I "$CONTROLLER_HELPER" version', step)
+        self.assert_tokens(step, ("defer only", "tracked-clean", "reconcile", "before any other mutation",
+                                  "Never stash or commit it merely to clear this gate."))
+        self.assertIn("and `repo-set.py` is never used", text)
+        self.assertNotIn("and the helper is never used", text)
+        self.assert_tokens(text, ("multi-repository mode", "no availability probe and no helper subcommand",
+                                  "For `--dry-run`, run no controller helper subcommand"))
+
+    def test_receipt_gates_context_continuation_validator_and_final_response_composition(self) -> None:
+        text = self.text("workflows/spec-run.md")
+        loop = self.section(text, "## Step 4 — Subtask loop")
+        self.assertIn(CHECKPOINT_ANCHORS[3], loop)
+        self.assert_tokens(loop, ("On the helper route the commit takes `stage_paths` from `compose`.",
+                                  "`target_files:` holds test files only", "`git --literal-pathspecs add -- <paths>`",
+                                  "quote each path", "shell expansion", "On the manual route, re-read the plan and recompute the pending dependency order after each delta"))
+        self.assertIn("every report form", loop)
+        green = loop.split("After recording the applicable context result", 1)[1].split("**4.3 Validator.", 1)[0]
+        validator = loop.split("**4.3 Validator.", 1)[1].split("**4.4 Composite rollup.", 1)[0]
+        self.assert_tokens(green, ("GREEN", "final response", "every `delta` block"))
+        self.assert_tokens(validator, ("Check", "Completion", "final response", "every `delta` block", "saved receipt"))
+        self.assert_tokens(loop, ("verify --packet <path> --parts stable,contract", "--predecessor sha256:<hex>",
+                                  "Record the entry before spawning.", "evidence", "Do not apply this accepted checkpoint again in Step 4.6."))
+
+    def test_helper_route_retains_existing_evidence_gate_logging_and_fix_callback(self) -> None:
+        text = self.text("workflows/spec-run.md")
+        self.assertIn(CHECKPOINT_ANCHORS[5], text)
+        self.assert_tokens(text, ("inspect every complete `delta` block", "verify each evidence reference",
+                                  "Request the complete delta or reload/re-run unavailable evidence",
+                                  "ORCHESTRAIL_DISPATCH_V1", "ORCHESTRAIL_REPORT_V1",
+                                  "--step atomic-execution-tests --outcome ok --tests red --note approximate",
+                                  "--step subtask --subtask T-XX --tests <atomic-tests> --gate <verdict> --note approximate",
+                                  "--step batch-gate --stops 1 --questions N --note approximate",
+                                  "--step dry-run --outcome skipped --note approximate"))
+        section = "## Step 6 — Fix-tasks\n" + self.section(text, "## Step 6 — Fix-tasks")
+        self.assertEqual(hashlib.sha256(section.encode()).hexdigest(), "d7918e9ca1de2187f2adc6239f91cc8079b0687dec45bef8e00de24dcbafd413")
+
+    def test_save_to_free_name_publishes_exact_bytes(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            incoming = write(root / "report.md.tmp", b"canonical report\n")
+            final = root / "report.md"
+            inode = incoming.stat().st_ino
+            self.assertEqual(self.save(program, incoming, final), "saved")
+            self.assertFalse(incoming.exists())
+            self.assertEqual((final.read_bytes(), final.stat().st_ino), (b"canonical report\n", inode))
+
+    def test_save_equal_report_is_duplicate_without_replacing_original(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            final = write(root / "report.md", b"canonical report\n")
+            before = (final.stat().st_ino, final.stat().st_mtime_ns)
+            incoming = write(root / "report.md.tmp", final.read_bytes())
+            self.assertEqual(self.save(program, incoming, final), "duplicate")
+            self.assertFalse(incoming.exists())
+            self.assertEqual((final.stat().st_ino, final.stat().st_mtime_ns), before)
+            self.assertEqual(sorted(path.name for path in root.iterdir()), ["report.md"])
+
+    def test_save_different_report_keeps_both_with_digest_named_conflict(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            final = write(root / "report.md", b"original\n")
+            inode = final.stat().st_ino
+            payload = b"conflicting report\n"
+            incoming = write(root / "report.md.tmp", payload)
+            self.assertEqual(self.save(program, incoming, final), "conflict")
+            conflict = root / ("report.conflict-" + hashlib.sha256(payload).hexdigest()[:12] + ".md")
+            self.assertEqual(conflict.read_bytes(), payload)
+            self.assertFalse(incoming.exists())
+            self.assertEqual((final.read_bytes(), final.stat().st_ino), (b"original\n", inode))
+
+    def test_save_repeated_conflict_preserves_existing_conflict_inode_and_bytes(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            final = write(root / "report.md", b"original\n")
+            payload = b"conflicting report\n"
+            conflict = write(root / ("report.conflict-" + hashlib.sha256(payload).hexdigest()[:12] + ".md"), payload)
+            before = (conflict.stat().st_ino, conflict.stat().st_mtime_ns)
+            incoming = write(root / "report.md.tmp", payload)
+            self.assertEqual(self.save(program, incoming, final), "conflict")
+            self.assertEqual((conflict.stat().st_ino, conflict.stat().st_mtime_ns), before)
+            self.assertEqual(conflict.read_bytes(), payload)
+            self.assertFalse(incoming.exists())
+
+    def test_save_conflict_name_collision_preserves_every_byte_and_incoming_temp(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            final = write(root / "report.md", b"original\n")
+            payload = b"conflicting report\n"
+            conflict = write(root / ("report.conflict-" + hashlib.sha256(payload).hexdigest()[:12] + ".md"), b"earlier collision\n")
+            incoming = write(root / "report.md.tmp", payload)
+            before = snapshot(root)
+            inode = conflict.stat().st_ino
+            self.assertEqual(self.save(program, incoming, final), "conflict")
+            self.assertEqual(snapshot(root), before)
+            self.assertEqual(conflict.stat().st_ino, inode)
+
+    def test_save_failed_conflict_publication_remains_conflict_and_keeps_incoming(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            final = write(root / "report.md", b"original\n")
+            incoming = write(root / "report.md.tmp", b"conflicting report\n")
+            before = snapshot(root)
+            self.assertEqual(self.save(program, incoming, final, fail_link=True), "conflict")
+            self.assertEqual(snapshot(root), before)
+
+    def test_save_failed_free_name_is_link_failed_and_removes_temp(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            incoming = write(root / "report.md.tmp", b"canonical report\n")
+            self.assertEqual(self.save(program, incoming, root / "report.md", fail_link=True), "link-failed")
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_save_nonreport_conflict_preserves_record_without_conflict_copy(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-save-") as directory:
+            root = Path(directory)
+            final = write(root / "message.json", b'{"original":true}\n')
+            inode = final.stat().st_ino
+            incoming = write(root / "message.json.tmp", b'{"different":true}\n')
+            self.assertEqual(self.save(program, incoming, final, keep="no"), "conflict")
+            self.assertEqual(final.read_bytes(), b'{"original":true}\n')
+            self.assertEqual(final.stat().st_ino, inode)
+            self.assertEqual(list(root.iterdir()), [final])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
