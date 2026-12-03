@@ -1,0 +1,25 @@
+.ai/tasks/todo/task-029-test-suite-optimization/T-05a-fix-bootstrap-file-parity/description.md
+  s_3f8849c1d50935::t_a50a2a9268cee5 1-27
+.ai/tasks/todo/task-029-test-suite-optimization/T-05b-fix-hook-install-target-check/description.md
+  s_3f8849c1d50935::t_8dd8b2c055366b 1-27
+.ai/tasks/todo/task-029-test-suite-optimization/plan.md
+  s_3f8849c1d50935::t_b3e2cfc46900e7 21-23
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_f98d280bf398f9 49,385-403,409,417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f078118e4f3772dc8d548a3db85ae813853d46b0",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
