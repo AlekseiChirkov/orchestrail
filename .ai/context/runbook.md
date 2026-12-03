@@ -83,6 +83,13 @@ Notes:
 - Installer and offline timing engines require Python 3.11 or newer, using only the
   standard library. Timing also requires jq-backed producer lint. Native hooks retain
   Bash/jq/flock dependencies; saved-state uninstall does not require jq/flock.
+- Run `python3 -I scripts/check-capture-output.py` after changes to the capture helper
+  (`scripts/capture-output.sh`, `scripts/capture-output.py`), the capture-wrapper recognition
+  in `hooks/git_rails.py`, `rules/contract-output.md`, the five workflows that cite it or
+  the bounded tool output documentation. This standard-library Python 3.11+ suite uses
+  isolated fixture repositories and reads the instruction files read-only; it takes about
+  two minutes. Run it alone, not beside another heavy suite, and run the full validator and
+  deployment separately.
 
 ## Local configuration
 
@@ -117,6 +124,23 @@ Operators manage packet retention. Resolve the Git common directory for the inte
 repository and manually remove only `<git-common-dir>/orchestrail-context/packets/`
 after every active worker and continuation has finished using its packets.
 Later dispatches can rebuild packets from canonical knowledge or use direct loading.
+
+### Manage captured output
+
+Check-running workflows capture authorized checks through
+`bash "$ORCHESTRAIL_HOME/scripts/capture-output.sh" run … -- <program> …` with the
+resolved literal path (`contract-output → ## Capture`). Set
+`ORCHESTRAIL_OUTPUT_CAPTURE=off` to stop capturing: `run` refuses with `disabled` before
+launch and workflows run their checks through the native path, while `read` and `verify`
+keep working on existing artifacts.
+
+Artifacts live in `<git-common-dir>/orchestrail-output/`, shared by every worktree of the
+repository and never shown by `git status`. The helper never deletes an artifact. Operators
+manage retention: resolve the Git common directory with
+`git rev-parse --path-format=absolute --git-common-dir` and manually remove
+`<git-common-dir>/orchestrail-output/` (or single artifact directories inside it) while no
+task runs. Output references to removed artifacts then fail `verify` with
+`artifact-missing`; they are evidence gaps, never a pass.
 
 ### Deploy a change
 1. `bash scripts/validate-contracts.sh` — must report 0 failed.

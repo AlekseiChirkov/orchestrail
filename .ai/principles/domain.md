@@ -88,6 +88,10 @@ appears in a rule.
 | **Context expansion** | A direct canonical-source read beyond the packet. Workers record it as `context-expansion:` with its trigger under `contract-context → ## Receipts and expansion`. |
 | **Context epoch** | A worker's context generation, starting at one and increasing after compaction or session resume. Reuse follows `contract-context → ## Epochs`. |
 | **Design basis** | Source digests recorded with the design decision. A packet reports whether those inputs changed under `contract-context → ## Design basis`. |
+| **Captured run** | One `run` of `scripts/capture-output.sh` that started, or tried to start, its child exactly once; its command outcome and capture status are reported apart. Canonical use: `contract-output → ## Capture`. |
+| **Output artifact** | The immutable directory `<git-common-dir>/orchestrail-output/<artifact id>/` of one captured run: both exact streams, the manifest, the preview and the read log. Only read records are ever appended; the helper never deletes it. |
+| **Preview** | The bounded text a captured run prints and stores as `preview.txt`: outcome, capture status, size diagnostics, failing records first and stream excerpts within the limit (8192 bytes by default). It never replaces the stored bytes. |
+| **Output reference** | The final preview line `OUTPUT <artifact id> \| sha256:<manifest digest> \| <outcome> \| capture:<status>`, cited as evidence and checked with `verify`. A reference that `verify` rejects is unavailable evidence, never a pass. |
 | **Umbrella** | The root `.ai/` of a multi-repo project; loaded before the service's own `.ai/`. |
 | **Sync** | `scripts/sync.sh` — validate then deploy this repository to all harness locations. |
 

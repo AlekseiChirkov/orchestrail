@@ -21,10 +21,10 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 67 rules, 4 principles, 14 shell and 70 Python files
+Current inventory: 42 workflows, 68 rules, 4 principles, 15 shell and 72 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
-audit runner gives 15 shell scripts. Automated consistency and smoke checks cover the layers.
+audit runner gives 16 shell scripts. Automated consistency and smoke checks cover the layers.
 
 ## Components
 
@@ -45,6 +45,7 @@ summarizes essential policies. Rule and workflow stems are disjoint. Key files:
 | `contract-quick-flow.md` | On-demand quick-flow guidance, with the gate, inline verification and promotion in their own scoped files. |
 | `contract-run-log.md` | Never-block rule, privacy and runtime vocabulary. Scoped rules own write handling, receipt-confirmed routing and exact intervals. Unobserved prompt boundaries remain approximate. |
 | `contract-language.md` | English in every project file |
+| `contract-output.md` | On-demand bounded tool output: when to capture a check, how to read the preview and how to cite and verify its output reference. Cited with section-selected mandatory loads by the five check-running workflows. |
 | `bootstrap-*.md` | per-phase context and behavior load order |
 | `protocol-*-conduct.md` and `procedure-blocker-reconciliation.md` | relocated phase behavior and atomic blocker reconciliation |
 
@@ -121,6 +122,9 @@ their current bytes differ from the recorded digest.
 | `scripts/context-pack.sh` | Optional Bash launcher for the adjacent Python 3.11+ standard-library context engine. Resolves its own source directory and supports the disable switch. |
 | `scripts/context-pack.py` | Verbatim rendering, SHA-256 content-hash verification by part, strict source containment, atomic stable-pack replacement and immutable role-packet publication. Exposes `check`, `build`, `packet`, `verify` and `basis`. |
 | `scripts/check-context-pack.py` | Standalone offline acceptance for stable packs, role packets, instruction contracts and delivery documentation. Uses isolated fixtures. |
+| `scripts/capture-output.sh` | Optional Bash launcher for the adjacent Python 3.11+ standard-library capture engine; refuses `run` with exit 125 (`python-unavailable`) and readers with exit 3 when Python is missing. |
+| `scripts/capture-output.py` | Capture engine with `run`, `read`, `verify` and `limits`: one child launch per run, a private descriptor-anchored store, manifest schema 1, bounded previews with diagnostics parsers, exit mapping, refusals of git, gh and logging commands, verified retrieval and a locked read log. Replaceable seams for fault fixtures. |
+| `scripts/check-capture-output.py` | Standalone acceptance suite for the capture helper, the git-rails wrapper decisions, the output rule and workflow text contracts and the delivery documentation. Uses isolated fixture repositories. |
 
 `harness/claude/hooks.json` contains the portable native hook fragment: the git-rails `PreToolUse` group for `Bash` (`onFailure: block`) and the Stop/SubagentStop logging groups (`onFailure: continue`). `harness/claude/permissions.json` is the deny-only permission fragment `{"permissions":{"deny":[…]}}`: five exact rules for blanket staging and commit-all, defence in depth beside the hook, each with a positive and a negative fixture under the recorded match semantics. Claude and Codex capability declarations under `harness/` distinguish mechanism support, current installation status and demonstrated checkpoint coverage. Sync rebuilds the existing global instruction bodies and appends each capability block and installation result once; installation unavailability does not interrupt the other deployment targets or consumer refresh. The Claude capability record also carries a verified `git-rails` section (PreToolUse/Bash exit and JSON protocol, the anchored `git-rails ask-capable modes:` allowlist, permission-rule match semantics, the blocking failure option, limitations and residual risks X1–X10); the Codex record declares `git-rails: none (textual rules only)`. Contract checks in `scripts/validate-contracts.sh` pin each field.
 
@@ -478,25 +482,47 @@ finalization journal relocation. [ADR-0029](../adr/0029-task-011-instruction-con
 records the naming, deployment-target and inventory decisions. Whole-spec verification,
 owner integration and live deployment each require their own evidence.
 
-## Bounded tool output — planned
+## Bounded tool output
 
-In flight: the capture run is implemented (`run` and `limits`, the private store, manifest
-schema 1, bounded previews and exit mapping), and so are fault handling (`--timeout-seconds`
-with a process-group SIGKILL, forwarding of SIGINT, SIGTERM and SIGHUP, write-error
-accounting, the unpublished `publish-failed` and `internal-error` form, and post-publication
-sync and preview-delivery failures) and diagnostics (the versioned parsers `pytest@1`,
-`unittest@1`, `orchestrail-validator@1` and `locations@1`, auto-selection by summary, counts
-only from tool summaries, long-line exclusion, and a failure-first records block with a
-pointer to the first unshown record, parsed in one streaming pass with memory bounded by the
-limit) and retrieval (`read` of an exact range or a whole stream and `verify` of an output
-reference, both only after the whole stored stream matches its strictly validated
-manifest, with a locked, self-repairing `reads.jsonl` log) and git-rails recognition of the
-literal wrapper form (every other wrapper form denies `unsupported-form` in a registered
-project) and the on-demand rule `rules/contract-output.md`, cited with section-selected
-mandatory loads by the five check-running workflows; documentation, knowledge-base inventory
-and the delivery gates are not yet implemented. Components: an optional capture helper,
-`scripts/capture-output.sh` with the engine `scripts/capture-output.py` and the standalone
-suite `scripts/check-capture-output.py`; an artifact store under
-`<git-common-dir>/orchestrail-output/`; an on-demand rule `rules/contract-output.md` cited
-by five check-running workflows; and git-rails recognition of the literal capture-wrapper
-form.
+An optional capture helper runs one authorized check exactly once and keeps its complete
+output on disk while the model sees a bounded preview. `scripts/capture-output.sh` launches
+the standard-library engine `scripts/capture-output.py`; the standalone suite
+`scripts/check-capture-output.py` holds the fixture and text-contract cases.
+
+- **Run.** `run` refuses arguments carrying a git, gh or logging word before any Git lookup
+  or launch (`git-command-refused`, `log-step-refused`, exit 125, `started=no`), starts the
+  child once in its own process group with standard input from `/dev/null`, drains both
+  pipes into a staging directory, and publishes the artifact by rename. `--timeout-seconds`
+  kills the process group; SIGINT, SIGTERM and SIGHUP are forwarded. Write errors, publish,
+  sync, parse and preview-delivery failures keep the single launch and report
+  `capture-partial`, `publish-failed`, `internal-error`, `store-sync-failed` or
+  `preview-io-error`. The command outcome (`exit`, `signal`, `interrupted`, `timeout`,
+  `launch-error`) and the capture status are recorded and reported independently; exit 0
+  needs a complete capture of a zero exit.
+- **Store.** `<git-common-dir>/orchestrail-output/<artifact id>/` (directories 0700, files
+  0600, opened descriptor-relative without following links), shared by every worktree and
+  invisible to `git status`. A published artifact is immutable apart from `reads.jsonl`
+  appends and repair of an incomplete trailing record. The helper never deletes an
+  artifact; operators remove the store while no task runs.
+- **Preview.** At most the limit (8192 bytes by default, `limits` reports the minimum):
+  header lines with the outcome, capture status, per-stream size diagnostics and parser
+  counts, failing records first from the versioned parsers `pytest@1`, `unittest@1`,
+  `orchestrail-validator@1` and `locations@1` (auto-selected by summary, counts only from
+  tool summaries, long lines excluded, one streaming pass), stream excerpts, a `retrieve:`
+  line and the output reference `OUTPUT <id> | sha256:<manifest digest> | <outcome> |
+  capture:<status>`.
+- **Retrieval.** `read` (an exact range or `--full`) and `verify` emit data only after the
+  whole stored stream matches its strictly validated manifest; each read appends one record
+  to the locked, self-repairing read log.
+- **Guidance.** The on-demand rule `rules/contract-output.md` (Capture, Reading output,
+  Evidence) is cited with section-selected mandatory loads by `/atomic-execution-tests`,
+  `/atomic-execution-implement`, `/atomic-validation-check`, `/bugfix` and
+  `/composite-validation`. `ORCHESTRAIL_OUTPUT_CAPTURE=off` disables `run`; workflows then
+  use the native path, and so they do when the helper refuses or is unavailable.
+- **Git rails.** The hook prefilter also forwards events naming `capture-output.sh`; the
+  core recognises only `bash <literal absolute path ending in /scripts/capture-output.sh>`
+  with `read`, `verify` or `limits`, or `run` with the helper's options, `--` and a literal
+  child free of git or gh words. Every other wrapper form denies `unsupported-form` in a
+  registered project. The helper is not a permission boundary.
+
+[Bounded tool output decision](../adr/0035-task-016-bounded-tool-output.md)
