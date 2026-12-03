@@ -1,0 +1,19 @@
+scripts/phase-finalize.py
+  s_408fe6bc235939::t_8bbbf56fedb35d 263-266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "062b6ada22c50eefea1f847a7bdadfdd1b5724f0",
+  "prompts": {},
+  "sessions": {
+    "s_408fe6bc235939": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a25716c94eb8dd1a9",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
