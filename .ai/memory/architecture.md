@@ -21,7 +21,7 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 67 rules, 4 principles, 14 shell and 70 Python files
+Current inventory: 42 workflows, 72 rules, 4 principles, 14 shell and 72 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
 audit runner gives 15 shell scripts. Automated consistency and smoke checks cover the layers.
@@ -121,6 +121,8 @@ their current bytes differ from the recorded digest.
 | `scripts/context-pack.sh` | Optional Bash launcher for the adjacent Python 3.11+ standard-library context engine. Resolves its own source directory and supports the disable switch. |
 | `scripts/context-pack.py` | Verbatim rendering, SHA-256 content-hash verification by part, strict source containment, atomic stable-pack replacement and immutable role-packet publication. Exposes `check`, `build`, `packet`, `verify` and `basis`. |
 | `scripts/check-context-pack.py` | Standalone offline acceptance for stable packs, role packets, instruction contracts and delivery documentation. Uses isolated fixtures. |
+| `scripts/controller-step.py` | Read-only checkpoint inspection, attempt and message composition, delta rendering, receipt verification, recovery and journal summary for single-repository specification runs. The workflow publishes records and applies authorized effects. |
+| `scripts/check-controller-step.py` | Standalone acceptance for checkpoint records, operation policy, interruption recovery and workflow contracts in temporary Git fixtures. |
 
 `harness/claude/hooks.json` contains the portable native hook fragment: the git-rails `PreToolUse` group for `Bash` (`onFailure: block`) and the Stop/SubagentStop logging groups (`onFailure: continue`). `harness/claude/permissions.json` is the deny-only permission fragment `{"permissions":{"deny":[…]}}`: five exact rules for blanket staging and commit-all, defence in depth beside the hook, each with a positive and a negative fixture under the recorded match semantics. Claude and Codex capability declarations under `harness/` distinguish mechanism support, current installation status and demonstrated checkpoint coverage. Sync rebuilds the existing global instruction bodies and appends each capability block and installation result once; installation unavailability does not interrupt the other deployment targets or consumer refresh. The Claude capability record also carries a verified `git-rails` section (PreToolUse/Bash exit and JSON protocol, the anchored `git-rails ask-capable modes:` allowlist, permission-rule match semantics, the blocking failure option, limitations and residual risks X1–X10); the Codex record declares `git-rails: none (textual rules only)`. Contract checks in `scripts/validate-contracts.sh` pin each field.
 

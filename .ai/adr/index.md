@@ -44,3 +44,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0032 | Golden-run framework: stage modules behind one dispatcher, standalone offline suite, per-change guard re-pin, normalization errors are technically incomplete | Accepted | 2026-11-26 | [0032-task-012-golden-run-stage-modules.md](0032-task-012-golden-run-stage-modules.md) |
 | 0033 | Declarative instruction loading and exact report evidence | Accepted | 2026-12-02 | [0033-task-013-instruction-loading-and-evidence.md](0033-task-013-instruction-loading-and-evidence.md) |
 | 0034 | Reuse project context through verified packets | Accepted | 2026-12-03 | [0034-task-014-reusable-context-packets.md](0034-task-014-reusable-context-packets.md) |
+| 0035 | Deterministic checkpoint boundaries | Accepted | 2026-12-03 | [0035-task-015-deterministic-checkpoint-boundaries.md](0035-task-015-deterministic-checkpoint-boundaries.md) |
