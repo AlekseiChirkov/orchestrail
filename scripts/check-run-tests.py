@@ -7,14 +7,18 @@ definition validation, the command line, the delivered unit list, the completene
 definition against the tracked suites of the repository, the bootstrap's parity with
 direct execution, its test records and its shard selection, and the sequential execution
 of the units with their preconditions, statuses, coverage records, report, output, exit
-codes and lock.
+codes and lock, and the runner's ownership of the processes it starts: private temporary
+and home directories, sessions and the unit marker, stopped and counted leaked processes,
+signals, watchdogs and the memory of a unit's process tree.
 
 Every fixture runs in its own temporary git checkout holding a copy of the runner and a
 synthetic definition whose units only write marker files, in an environment from which
 every `ORCHESTRAIL_TEST_*` variable is removed. Bootstrap fixtures add small unittest
 programs that run once directly and once through the bootstrap with the same interpreter
-flags. No fixture starts the contract validator or touches the checkout that runs this
-suite.
+flags. Units that start background processes use helper programs from the fixture's own
+directory and coordinate through handshake files; a teardown guard stops any process a
+fixture leaves behind and fails that test. No fixture starts the contract validator or
+touches the checkout that runs this suite.
 
 Usage: python3 -I scripts/check-run-tests.py [-v] [unittest arguments]
 Exit 0 = every check passed, 1 = at least one failure.
@@ -42,7 +46,7 @@ import sys
 import tempfile
 import time
 from types import ModuleType
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 import unittest
 from unittest import mock
 import uuid
@@ -1895,6 +1899,30 @@ class RunFixture:
         self.tmp = self.base / "tmp"
         self.tmp.mkdir()
         self.units: list[dict[str, Any]] = []
+        test.addCleanup(stop_leftover_processes, test, self.base)
+
+    def program(self, name: str, text: str) -> Path:
+        """Write a helper program into the fixture directory, outside the checkout."""
+        path = self.base / name
+        if not path.exists():
+            path.write_text(text, encoding="utf-8")
+        return path
+
+    def script(self, body: str) -> str:
+        """Return a shell unit body with the handshake helpers and the fixture paths filled in."""
+        replacements = {
+            "@PY@": shlex.quote(sys.executable),
+            "@SLEEPER@": shlex.quote(str(self.program("sleeper.py", SLEEPER_PROGRAM))),
+            "@HOG@": shlex.quote(str(self.program("hog.py", HOG_PROGRAM))),
+            "@MARK@": shlex.quote(str(self.markers)),
+        }
+        for placeholder, value in replacements.items():
+            body = body.replace(placeholder, value)
+        return SHELL_HELPERS + body
+
+    def pid(self, name: str) -> int:
+        """Return the process id a helper program wrote into its handshake file."""
+        return int((self.markers / name).read_text(encoding="utf-8"))
 
     def add(self, unit_id: str, kind: str, source: str, text: str, argv: list[str] | None = None,
             **overrides: Any) -> str:
@@ -1950,13 +1978,19 @@ class RunFixture:
         )
         return RunResult(self.test, completed.returncode, completed.stdout, completed.stderr)
 
-    def run_in_process(self, *arguments: str, patches: tuple[Any, ...] = ()) -> RunResult:
-        """Run the fixture's engine in this process, with the given patches applied."""
+    def run_in_process(self, *arguments: str, patches: tuple[Any, ...] = (),
+                       engine_patches: Callable[[ModuleType], Iterable[Any]] | None = None) -> RunResult:
+        """Run the fixture's engine in this process, with the given patches applied.
+
+        `engine_patches` receives the loaded engine module and returns further patches.
+        """
         path = self.root / ENGINE_REL
         spec = importlib.util.spec_from_file_location(f"run_tests_engine_{uuid.uuid4().hex}", path)
         assert spec is not None and spec.loader is not None
         engine = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(engine)
+        if engine_patches is not None:
+            patches = (*patches, *engine_patches(engine))
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict(os.environ, self.environment(), clear=True))
@@ -2699,6 +2733,769 @@ class CoverageRecordTest(unittest.TestCase):
             {"ordinal": 2, "name": "group two", "time_ms": 30, "inner_ran": None, "inner_skipped": None},
             {"ordinal": 3, "name": "group three", "time_ms": None, "inner_ran": 4, "inner_skipped": 3},
         ])
+
+
+# Process ownership. Units start helper programs that live in the fixture directory, so
+# every process a fixture starts carries that directory in its command line, environment
+# or working directory. Each helper writes its process id into a handshake file once it
+# runs; units wait for those files instead of for time.
+
+# Sleeps for the given seconds; `ignore-term` ignores SIGTERM, `log-signals` records
+# SIGTERM, SIGINT and SIGHUP in `<handshake>.signals` and keeps running.
+SLEEPER_PROGRAM = '''import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+ready = Path(sys.argv[1])
+seconds = float(sys.argv[2])
+mode = sys.argv[3] if len(sys.argv) > 3 else ""
+if mode == "ignore-term":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+elif mode == "log-signals":
+    log = Path(str(ready) + ".signals")
+
+    def record(number, frame):
+        with open(log, "a", encoding="utf-8") as handle:
+            handle.write(signal.Signals(number).name + "\\n")
+
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, record)
+partial = Path(str(ready) + ".partial")
+partial.write_text(str(os.getpid()), encoding="utf-8")
+os.replace(partial, ready)
+deadline = time.monotonic() + seconds
+while time.monotonic() < deadline:
+    time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
+'''
+
+# Holds 100 MiB of written memory until the stop file appears.
+HOG_PROGRAM = '''import os
+import sys
+import time
+from pathlib import Path
+
+ready, stop = Path(sys.argv[1]), Path(sys.argv[2])
+data = b"\\x01" * (100 * 1024 * 1024)
+partial = Path(str(ready) + ".partial")
+partial.write_text(str(os.getpid()), encoding="utf-8")
+os.replace(partial, ready)
+deadline = time.monotonic() + 120
+while not stop.exists() and time.monotonic() < deadline:
+    time.sleep(0.05)
+print(len(data))
+'''
+
+# Records every catchable signal it receives and writes `survived` when told to stop.
+SENTINEL_PROGRAM = '''import signal
+import sys
+import time
+from pathlib import Path
+
+files = Path(sys.argv[1])
+log = files / "sentinel.log"
+
+
+def record(number, frame):
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write(signal.Signals(number).name + "\\n")
+
+
+for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT, signal.SIGUSR1,
+               signal.SIGUSR2, signal.SIGALRM):
+    signal.signal(number, record)
+(files / "sentinel.ready").touch()
+deadline = time.monotonic() + 600
+while not (files / "sentinel.stop").exists() and time.monotonic() < deadline:
+    time.sleep(0.02)
+with open(log, "a", encoding="utf-8") as handle:
+    handle.write("survived\\n")
+'''
+
+# Starts the sentinel in its own process group, then the given command in the same group,
+# and saves the command's exit code and output.
+CALLER_PROGRAM = '''import subprocess
+import sys
+import time
+from pathlib import Path
+
+sentinel_program, files = sys.argv[1], Path(sys.argv[2])
+command = sys.argv[3:]
+sentinel = subprocess.Popen([sys.executable, "-I", sentinel_program, str(files)], stdin=subprocess.DEVNULL)
+deadline = time.monotonic() + 60
+while not (files / "sentinel.ready").exists():
+    if sentinel.poll() is not None or time.monotonic() > deadline:
+        sys.exit("the sentinel did not start")
+    time.sleep(0.02)
+with open(files / "out", "wb") as out, open(files / "err", "wb") as err:
+    code = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err).returncode
+(files / "exit").write_text(str(code), encoding="utf-8")
+(files / "sentinel.stop").touch()
+sentinel.wait()
+'''
+
+SHELL_HELPERS = r'''wait_file() {
+    local tries=0
+    while [ ! -e "$1" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 3000 ] || exit 97
+        sleep 0.02
+    done
+}
+state() {
+    local line rest
+    if { read -r line < "/proc/$1/stat"; } 2>/dev/null; then
+        rest=${line##*") "}
+        printf '%s\n' "${rest%% *}"
+    else
+        printf 'absent\n'
+    fi
+}
+'''
+
+# Writes the isolation-related variables a unit sees, whether its directories exist and
+# the size of its git global file into the file named by @OUT@.
+ENVIRONMENT_DUMP = r'''{
+    for name in TMPDIR TMP TEMP HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME \
+                GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM ORCHESTRAIL_HYGIENE_DENYLIST ORCHESTRAIL_TEST_UNIT; do
+        printf '%s=%s\n' "$name" "${!name-<unset>}"
+    done
+    printf 'PWD=%s\n' "$PWD"
+    for name in TMPDIR HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME; do
+        if [ -n "${!name-}" ] && [ -d "${!name}" ]; then printf '%s.dir=yes\n' "$name"; fi
+    done
+    if [ -n "${GIT_CONFIG_GLOBAL-}" ] && [ -f "$GIT_CONFIG_GLOBAL" ]; then
+        printf 'GIT_CONFIG_GLOBAL.size=%s\n' "$(wc -c < "$GIT_CONFIG_GLOBAL")"
+    fi
+    if [ -n "${TMPDIR-}" ] && : > "$TMPDIR/probe"; then printf 'TMPDIR.writable=yes\n'; fi
+} > @OUT@
+'''
+
+SESSION_DUMP = r'''read -r line < "/proc/$$/stat"
+rest=${line##*") "}
+set -- $rest
+printf 'pid=%s\npgrp=%s\nsession=%s\nmarker=%s\n' "$$" "$3" "$4" "${ORCHESTRAIL_TEST_UNIT-<unset>}" > @OUT@
+'''
+
+PASSING_SUITE = '''import unittest
+
+
+class Passing(unittest.TestCase):
+    def test_pass(self):
+        self.assertTrue(True)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+STOPPED_STATES = ("absent", "Z")
+OTHER_RUN_ID = "00000000-0000-4000-8000-000000000000"
+PRIVATE_DIRECTORIES = ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")
+ISOLATION_VARIABLES = (*PRIVATE_DIRECTORIES, "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM",
+                       "ORCHESTRAIL_HYGIENE_DENYLIST")
+HYGIENE_FILE = ("orchestrail", "hygiene-patterns.txt")
+INTERRUPT_SECONDS = 5.0
+
+
+def process_state(pid: int) -> str:
+    """Return the state letter of a process, or `absent` when it no longer exists."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "absent"
+    fields = text.rpartition(")")[2].split()
+    return fields[0] if fields else "absent"
+
+
+def fixture_processes(base: Path) -> list[tuple[int, str]]:
+    """Return the live processes of this user that refer to the fixture directory."""
+    marker = os.fsencode(str(base) + os.sep)
+    found: list[tuple[int, str]] = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        pid = int(entry)
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != os.getuid() or process_state(pid) in STOPPED_STATES:
+                continue
+            command = Path(f"/proc/{pid}/cmdline").read_bytes()
+            environment = Path(f"/proc/{pid}/environ").read_bytes()
+        except OSError:
+            continue
+        try:
+            directory = os.fsencode(os.readlink(f"/proc/{pid}/cwd")) + os.fsencode(os.sep)
+        except OSError:
+            directory = b""
+        if marker in command or marker in environment or directory.startswith(marker):
+            found.append((pid, command.replace(b"\0", b" ").decode("utf-8", "replace").strip()))
+    return found
+
+
+def stop_leftover_processes(test: unittest.TestCase, base: Path) -> None:
+    """Teardown guard: kill every process the fixture left running and fail the test."""
+    leftovers = fixture_processes(base)
+    for pid, _ in leftovers:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    if leftovers:
+        test.fail("the fixture left processes running: "
+                  + "; ".join(f"{pid} {command}" for pid, command in leftovers))
+
+
+def await_stopped(test: unittest.TestCase, pids: dict[str, int], deadline: float, context: str) -> None:
+    """Wait until every named process has ended, failing once the deadline passes."""
+    while True:
+        states = {name: process_state(pid) for name, pid in pids.items()}
+        if all(state in STOPPED_STATES for state in states.values()):
+            return
+        if time.monotonic() > deadline:
+            test.fail(f"processes still running: {states}\n{context}")
+        time.sleep(0.02)
+
+
+def wait_for_handshake(test: unittest.TestCase, path: Path, process: subprocess.Popen[Any]) -> None:
+    """Wait for a helper's handshake file, failing when it ends first or the watchdog expires."""
+    deadline = time.monotonic() + WATCHDOG_SECONDS
+    while not path.exists():
+        if process.poll() is not None:
+            test.fail(f"the process ended with {process.returncode} before {path.name} appeared")
+        if time.monotonic() > deadline:
+            test.fail(f"watchdog: {path.name} did not appear")
+        time.sleep(0.02)
+
+
+def read_assignments(path: Path) -> dict[str, str]:
+    """Read `NAME=value` lines written by a unit."""
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, _, value = line.partition("=")
+        values[name] = value
+    return values
+
+
+def git_dir_of(root: Path) -> Path:
+    return Path(subprocess.run(
+        [GIT, "rev-parse", "--absolute-git-dir"], cwd=root, env=git_environment(), check=True,
+        capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+    ).stdout.strip())
+
+
+def is_inside(path: str, directory: Path) -> bool:
+    return os.path.realpath(path).startswith(os.path.realpath(directory) + os.sep)
+
+
+def caller_environment(fixture: RunFixture, home: Path, **extra: str) -> dict[str, str]:
+    """Return a caller environment with the given home and no isolation variables.
+
+    A `python3` script that runs this suite's interpreter comes first on PATH, so that the
+    launcher finds Python whatever the home directory holds.
+    """
+    bin_dir = fixture.base / "caller-bin"
+    if not bin_dir.exists():
+        bin_dir.mkdir()
+        wrapper = bin_dir / "python3"
+        wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} \"$@\"\n", encoding="utf-8")
+        wrapper.chmod(0o755)
+    environment = {name: value for name, value in fixture.environment().items()
+                   if name not in ISOLATION_VARIABLES}
+    environment["PATH"] = f"{bin_dir}{os.pathsep}{environment.get('PATH', '')}"
+    environment["HOME"] = str(home)
+    environment.update(extra)
+    return environment
+
+
+def patterns_file(directory: Path) -> Path:
+    path = directory.joinpath(*HYGIENE_FILE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("private-pattern\n", encoding="utf-8")
+    return path
+
+
+class IsolationTest(unittest.TestCase):
+    """Each unit gets private temporary directories and, when declared, a private home."""
+
+    def test_each_unit_gets_its_own_temporary_directory_removed_at_its_end(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        unit_ids = ("one", "two")
+        for unit_id in unit_ids:
+            fixture.shell(unit_id, fixture.script(ENVIRONMENT_DUMP.replace(
+                "@OUT@", shlex.quote(str(fixture.markers / f"{unit_id}.env")))))
+        fixture.commit()
+        report_dir = fixture.base / "report"
+        result = fixture.run("--report-dir", str(report_dir))
+        self.assertEqual(result.returncode, 0, result.describe())
+        seen: list[str] = []
+        for unit_id in unit_ids:
+            with self.subTest(unit=unit_id):
+                values = read_assignments(fixture.markers / f"{unit_id}.env")
+                temporary = values["TMPDIR"]
+                self.assertEqual(os.path.realpath(temporary), os.path.realpath(report_dir / "tmp" / unit_id),
+                                 values)
+                self.assertEqual((values["TMP"], values["TEMP"]), (temporary, temporary))
+                self.assertEqual(values.get("TMPDIR.dir"), "yes", "the directory exists while the unit runs")
+                self.assertEqual(values.get("TMPDIR.writable"), "yes")
+                self.assertEqual(os.path.realpath(values["PWD"]), os.path.realpath(fixture.root))
+                self.assertFalse(os.path.lexists(temporary), "the directory is removed when the unit ends")
+                seen.append(os.path.realpath(temporary))
+        self.assertEqual(len(set(seen)), len(unit_ids), "each unit has its own directory")
+
+    def test_a_private_home_unit_gets_private_directories_and_the_callers_hygiene_path(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        for unit_id, home_mode in (("private", "private"), ("inherit", "inherit")):
+            fixture.shell(unit_id, fixture.script(ENVIRONMENT_DUMP.replace(
+                "@OUT@", shlex.quote(str(fixture.markers / f"{unit_id}.env")))),
+                isolation={"home": home_mode})
+        fixture.commit()
+        home = fixture.base / "caller-home"
+        pattern = patterns_file(home / ".config")
+        report_dir = fixture.base / "report"
+        result = fixture.run("--report-dir", str(report_dir), environment=caller_environment(fixture, home))
+        self.assertEqual(result.returncode, 0, result.describe())
+
+        private = read_assignments(fixture.markers / "private.env")
+        for name in PRIVATE_DIRECTORIES:
+            with self.subTest(variable=name):
+                self.assertNotEqual(private[name], "<unset>", private)
+                self.assertTrue(is_inside(private[name], report_dir), f"{name}={private[name]} is in the run directory")
+                self.assertEqual(private.get(f"{name}.dir"), "yes", f"{name} exists while the unit runs")
+        self.assertNotEqual(os.path.realpath(private["HOME"]), os.path.realpath(home))
+        self.assertEqual(len({os.path.realpath(private[name]) for name in PRIVATE_DIRECTORIES}),
+                         len(PRIVATE_DIRECTORIES), "each private directory is distinct")
+        self.assertEqual(private["GIT_CONFIG_NOSYSTEM"], "1")
+        self.assertTrue(is_inside(private["GIT_CONFIG_GLOBAL"], report_dir), private)
+        self.assertEqual(int(private.get("GIT_CONFIG_GLOBAL.size", "-1").strip()), 0,
+                         "the git global file exists and is empty")
+        self.assertEqual(os.path.realpath(private["ORCHESTRAIL_HYGIENE_DENYLIST"]), os.path.realpath(pattern))
+
+        inherit = read_assignments(fixture.markers / "inherit.env")
+        self.assertEqual(inherit["HOME"], str(home))
+        for name in ISOLATION_VARIABLES[1:]:
+            self.assertEqual(inherit[name], "<unset>", f"{name} of the caller is passed unchanged")
+
+    def test_the_hygiene_pattern_path_is_resolved_from_the_caller(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("private", fixture.script(ENVIRONMENT_DUMP.replace(
+            "@OUT@", shlex.quote(str(fixture.markers / "private.env")))), isolation={"home": "private"})
+        fixture.commit()
+        home = fixture.base / "caller-home"
+        home.mkdir()
+        bare_home = fixture.base / "bare-home"
+        bare_home.mkdir()
+        home_pattern = patterns_file(home / ".config")
+        xdg = fixture.base / "caller-config"
+        xdg_pattern = patterns_file(xdg)
+        explicit = fixture.base / "explicit-patterns.txt"
+        explicit.write_text("explicit-pattern\n", encoding="utf-8")
+        cases = {
+            "variable": (home, {"ORCHESTRAIL_HYGIENE_DENYLIST": str(explicit), "XDG_CONFIG_HOME": str(xdg)},
+                         str(explicit)),
+            "config home": (home, {"XDG_CONFIG_HOME": str(xdg)}, str(xdg_pattern)),
+            "home": (home, {}, str(home_pattern)),
+            "no pattern file": (bare_home, {}, None),
+            "variable naming a missing file": (
+                home, {"ORCHESTRAIL_HYGIENE_DENYLIST": str(fixture.base / "missing.txt")}, None),
+        }
+        for index, (name, (caller_home, extra, expected)) in enumerate(cases.items()):
+            with self.subTest(case=name):
+                report_dir = fixture.base / f"report-{index}"
+                result = fixture.run("--report-dir", str(report_dir),
+                                     environment=caller_environment(fixture, caller_home, **extra))
+                self.assertEqual(result.returncode, 0, result.describe())
+                values = read_assignments(fixture.markers / "private.env")
+                self.assertTrue(is_inside(values["HOME"], report_dir), f"the unit's home is private: {values}")
+                seen = values["ORCHESTRAIL_HYGIENE_DENYLIST"]
+                if expected is None:
+                    self.assertEqual(seen, "<unset>")
+                else:
+                    self.assertNotEqual(seen, "<unset>")
+                    self.assertEqual(os.path.realpath(seen), os.path.realpath(expected))
+
+
+class ProcessOwnershipTest(unittest.TestCase):
+    """Units run in their own sessions; leaked processes are stopped, counted and reported."""
+
+    def run_in_caller_group(self, fixture: RunFixture, *arguments: str) -> tuple[RunResult, list[str]]:
+        """Run the launcher from a caller whose process group also holds a signal sentinel."""
+        caller = fixture.program("caller.py", CALLER_PROGRAM)
+        sentinel = fixture.program("sentinel.py", SENTINEL_PROGRAM)
+        files = fixture.base / "caller"
+        files.mkdir()
+        process = subprocess.Popen(
+            [sys.executable, "-I", str(caller), str(sentinel), str(files), BASH, LAUNCHER_REL, *arguments],
+            cwd=fixture.root, env=fixture.environment(), stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True,
+        )
+
+        def stop_caller() -> None:
+            if process.poll() is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+
+        self.addCleanup(stop_caller)
+        try:
+            _, caller_errors = process.communicate(timeout=WATCHDOG_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.fail("watchdog: the caller did not finish")
+        log = files / "sentinel.log"
+        sentinel_lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        if not (files / "exit").exists():
+            self.fail(f"the caller ended with {process.returncode} before the run ended; "
+                      f"sentinel {sentinel_lines}\n{caller_errors.decode('utf-8', 'replace')}")
+        read = lambda name: (files / name).read_text(encoding="utf-8", errors="replace")
+        return RunResult(self, int(read("exit")), read("out"), read("err")), sentinel_lines
+
+    def test_each_unit_runs_as_a_session_leader_with_its_marker(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        unit_ids = ("leader", "second")
+        for unit_id in unit_ids:
+            fixture.shell(unit_id, SESSION_DUMP.replace(
+                "@OUT@", shlex.quote(str(fixture.markers / f"{unit_id}.session"))))
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        report = result.report()
+        for unit_id in unit_ids:
+            with self.subTest(unit=unit_id):
+                values = read_assignments(fixture.markers / f"{unit_id}.session")
+                self.assertEqual(values["pgrp"], values["pid"], f"the unit leads its process group: {values}")
+                self.assertEqual(values["session"], values["pid"], f"the unit leads its session: {values}")
+                self.assertEqual(values["marker"], f"{report['run_id']}/{unit_id}")
+        self.assertEqual(report["leaked_processes"], 0)
+        self.assertFalse([line for line in result.stderr.splitlines() if "leaked processes" in line],
+                         result.describe())
+
+    def test_leaked_processes_are_stopped_counted_and_reported(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("alpha", fixture.script(
+            "setsid @PY@ -I @SLEEPER@ @MARK@/alpha.ready 60 &\n"
+            "wait_file @MARK@/alpha.ready\n"
+        ))
+        fixture.shell("beta", fixture.script(
+            "printf 'alpha=%s\\n' \"$(state \"$(cat @MARK@/alpha.ready)\")\" > @MARK@/beta.observed\n"
+            "setsid env -i @PY@ -I @SLEEPER@ @MARK@/beta.ready 60 &\n"
+            "wait_file @MARK@/beta.ready\n"
+        ))
+        fixture.shell("gamma", fixture.script(
+            "printf 'alpha=%s\\n' \"$(state \"$(cat @MARK@/alpha.ready)\")\" > @MARK@/gamma.observed\n"
+            "printf 'beta=%s\\n' \"$(state \"$(cat @MARK@/beta.ready)\")\" >> @MARK@/gamma.observed\n"
+        ))
+        fixture.commit()
+        result, sentinel = self.run_in_caller_group(fixture, "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        report = result.report()
+        self.assertEqual({unit["id"]: unit["status"] for unit in report["units"]},
+                         {VALIDATOR_ID: "pass", "alpha": "pass", "beta": "pass", "gamma": "pass"})
+        before_beta = read_assignments(fixture.markers / "beta.observed")
+        self.assertIn(before_beta["alpha"], STOPPED_STATES, "the marked child is stopped when its unit ends")
+        during_gamma = read_assignments(fixture.markers / "gamma.observed")
+        self.assertIn(during_gamma["alpha"], STOPPED_STATES)
+        self.assertNotIn(during_gamma["beta"], STOPPED_STATES, "the unmarked child survives until the last unit ends")
+        await_stopped(self, {"beta child": fixture.pid("beta.ready")}, time.monotonic() + WATCHDOG_SECONDS,
+                      result.describe())
+        self.assertEqual(report["leaked_processes"], 2)
+        self.assertIn("WARNING: 2 leaked processes stopped", result.stderr.splitlines(), result.describe())
+        self.assertEqual(sentinel, ["survived"], "the caller's process group receives no signal")
+
+    def test_a_leaked_child_that_ignores_term_is_killed_before_the_next_unit(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("leaky", fixture.script(
+            "@PY@ -I @SLEEPER@ @MARK@/leaky.ready 60 ignore-term &\n"
+            "wait_file @MARK@/leaky.ready\n"
+        ))
+        fixture.shell("observer", fixture.script(
+            "printf 'leaky=%s\\n' \"$(state \"$(cat @MARK@/leaky.ready)\")\" > @MARK@/observer.observed\n"
+        ))
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertIn(read_assignments(fixture.markers / "observer.observed")["leaky"], STOPPED_STATES)
+        self.assertEqual(result.report()["leaked_processes"], 1)
+        self.assertIn("WARNING: 1 leaked processes stopped", result.stderr.splitlines(), result.describe())
+
+    def test_a_descendant_that_exits_before_the_scan_is_not_counted(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("tidy", fixture.script(
+            "@PY@ -I -c pass &\n"
+            "child=$!\n"
+            "tries=0\n"
+            "while [ \"$(state \"$child\")\" != absent ] && [ \"$(state \"$child\")\" != Z ]; do\n"
+            "    tries=$((tries + 1)); [ \"$tries\" -le 3000 ] || exit 97; sleep 0.02\n"
+            "done\n"
+        ))
+        fixture.shell("leaky", fixture.script(
+            "@PY@ -I @SLEEPER@ @MARK@/leaky.ready 60 &\n"
+            "wait_file @MARK@/leaky.ready\n"
+        ))
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(result.report()["leaked_processes"], 1, "only the live leaked process counts")
+        self.assertIn("WARNING: 1 leaked processes stopped", result.stderr.splitlines(), result.describe())
+
+    def test_a_foreign_process_with_another_runs_marker_is_never_signalled(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("leaky", fixture.script(
+            "@PY@ -I @SLEEPER@ @MARK@/leaky.ready 60 &\n"
+            "wait_file @MARK@/leaky.ready\n"
+        ))
+        fixture.commit()
+        sleeper = fixture.program("sleeper.py", SLEEPER_PROGRAM)
+        ready = fixture.base / "foreign.ready"
+        foreign = subprocess.Popen(
+            [sys.executable, "-I", str(sleeper), str(ready), "600", "log-signals"],
+            env=scrubbed_environment(ORCHESTRAIL_TEST_UNIT=f"{OTHER_RUN_ID}/leaky"),
+            stdin=subprocess.DEVNULL, start_new_session=True,
+        )
+
+        def stop_foreign() -> None:
+            foreign.kill()
+            foreign.wait()
+
+        self.addCleanup(stop_foreign)
+        wait_for_handshake(self, ready, foreign)
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(result.report()["leaked_processes"], 1)
+        self.assertIsNone(foreign.poll(), "the foreign process still runs")
+        self.assertFalse(Path(str(ready) + ".signals").exists(), "the foreign process received no signal")
+
+
+class ProcessIdentityTest(unittest.TestCase):
+    """Stopping signals a process only while its recorded identity still matches."""
+
+    def test_stopping_signals_only_processes_whose_identity_still_matches(self) -> None:
+        engine = load_engine(self)
+        for name in ("process_identity", "stop_processes"):
+            if not callable(getattr(engine, name, None)):
+                self.fail(f"{ENGINE_REL} does not provide {name}")
+        directory = tempfile.TemporaryDirectory(prefix="run-tests-identity-")
+        self.addCleanup(directory.cleanup)
+        base = Path(directory.name)
+        sleeper = base / "sleeper.py"
+        sleeper.write_text(SLEEPER_PROGRAM, encoding="utf-8")
+
+        def start(name: str) -> tuple[subprocess.Popen[bytes], Path]:
+            ready = base / f"{name}.ready"
+            process = subprocess.Popen([sys.executable, "-I", str(sleeper), str(ready), "600", "log-signals"],
+                                       stdin=subprocess.DEVNULL, start_new_session=True)
+
+            def stop() -> None:
+                process.kill()
+                process.wait()
+
+            self.addCleanup(stop)
+            wait_for_handshake(self, ready, process)
+            return process, ready
+
+        process, ready = start("current")
+        identity = engine.process_identity(process.pid)
+        self.assertIsNotNone(identity)
+        self.assertEqual(identity[0], process.pid)
+        reused = (identity[0], identity[1] + 1)
+        self.assertEqual(engine.stop_processes([reused], grace_seconds=0.5), 0)
+        self.assertIsNone(process.poll(), "a process whose identity changed is left alone")
+        self.assertFalse(Path(str(ready) + ".signals").exists(), "a process whose identity changed receives no signal")
+
+        self.assertEqual(engine.stop_processes([identity], grace_seconds=0.5), 1)
+        await_stopped(self, {"current": process.pid}, time.monotonic() + WATCHDOG_SECONDS, "after stopping")
+        self.assertEqual(Path(str(ready) + ".signals").read_text(encoding="utf-8").splitlines(), ["SIGTERM"],
+                         "TERM comes first and KILL follows the grace period")
+
+        ended, _ = start("ended")
+        ended_identity = engine.process_identity(ended.pid)
+        ended.kill()
+        ended.wait()
+        self.assertIsNone(engine.process_identity(ended.pid))
+        self.assertEqual(engine.stop_processes([ended_identity], grace_seconds=0.5), 0)
+
+
+class InterruptAndTimeoutTest(unittest.TestCase):
+    """Signals stop the run with its report written; a unit over its watchdog is a timeout."""
+
+    def test_sigint_and_sigterm_stop_owned_processes_and_write_the_report(self) -> None:
+        for number, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(signal=number.name):
+                fixture = RunFixture(self)
+                fixture.validator()
+                fixture.counter("first")
+                fixture.shell("stubborn", fixture.script(
+                    "trap '' TERM\n"
+                    "printf '%s' \"$$\" > @MARK@/stubborn.root\n"
+                    "@PY@ -I @SLEEPER@ @MARK@/stubborn.ready 600 ignore-term &\n"
+                    "wait_file @MARK@/stubborn.ready\n"
+                    "wait\n"
+                ))
+                fixture.counter("later")
+                fixture.commit()
+                report_dir = fixture.base / "report"
+                process = subprocess.Popen(
+                    [BASH, LAUNCHER_REL, "--report-dir", str(report_dir)], cwd=fixture.root,
+                    env=fixture.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                    start_new_session=True,
+                )
+
+                def stop_run(process: subprocess.Popen[str] = process) -> None:
+                    if process.poll() is None:
+                        process.kill()
+                    process.communicate()
+
+                self.addCleanup(stop_run)
+                wait_for(self, fixture.markers / "stubborn.ready", process)
+                owned = {"unit root": fixture.pid("stubborn.root"), "unit child": fixture.pid("stubborn.ready")}
+                sent = time.monotonic()
+                os.kill(process.pid, number)
+                try:
+                    stdout, stderr = process.communicate(timeout=INTERRUPT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    self.fail(f"the run did not exit within {INTERRUPT_SECONDS:.0f} s of {number.name}")
+                result = RunResult(self, process.returncode, stdout, stderr)
+                self.assertEqual(process.returncode, expected, result.describe())
+                await_stopped(self, owned, sent + INTERRUPT_SECONDS, result.describe())
+                report_path = report_dir / "report.json"
+                self.assertTrue(report_path.is_file(), result.describe())
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                self.assertEqual(dm3_violations(report), [], result.describe())
+                self.assertEqual(report["exit_code"], expected)
+                self.assertEqual({unit["id"]: unit["status"] for unit in report["units"]},
+                                 {VALIDATOR_ID: "pass", "first": "pass", "stubborn": "interrupted",
+                                  "later": "not-run"})
+                self.assertEqual(fixture.counts("first", "later"), {"first": 1, "later": 0})
+
+    def test_a_unit_over_its_timeout_is_stopped_and_the_next_unit_runs(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("hang", fixture.script("@PY@ -I @SLEEPER@ @MARK@/hang.ready 60\n"),
+                      expected_seconds=1, timeout_seconds=2)
+        fixture.counter("after")
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 1, result.describe())
+        self.assertIn(("hang", "timeout"), [(unit_id, status) for unit_id, status, _ in result.output().results])
+        report = result.report()
+        self.assertEqual({unit["id"]: unit["status"] for unit in report["units"]},
+                         {VALIDATOR_ID: "pass", "hang": "timeout", "after": "pass"})
+        self.assertEqual(fixture.counts("after"), {"after": 1})
+        self.assertIn(process_state(fixture.pid("hang.ready")), STOPPED_STATES, "the unit's processes are stopped")
+
+    def test_a_signal_while_the_report_is_written_still_completes_it(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        received: list[int] = []
+
+        def recorder(number: int, frame: Any) -> None:
+            received.append(number)
+
+        previous = signal.signal(signal.SIGINT, recorder)
+        self.addCleanup(signal.signal, signal.SIGINT, previous)
+        sent: list[bool] = []
+
+        def interrupt_report_writing(engine: ModuleType) -> list[Any]:
+            original = getattr(engine, "write_report", None)
+            if not callable(original):
+                self.fail(f"{ENGINE_REL} does not provide write_report(path, report)")
+
+            def interrupting(path: Any, report: Any) -> Any:
+                if not sent:
+                    sent.append(True)
+                    os.kill(os.getpid(), signal.SIGINT)
+                return original(path, report)
+
+            return [mock.patch.object(engine, "write_report", interrupting)]
+
+        report_dir = fixture.base / "report"
+        result = fixture.run_in_process("--report-dir", str(report_dir), engine_patches=interrupt_report_writing)
+        self.assertEqual(sent, [True], "the report is written through write_report")
+        self.assertEqual(result.returncode, 130, result.describe())
+        report = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(dm3_violations(report), [], result.describe())
+        self.assertEqual(report["exit_code"], 130)
+        self.assertEqual({unit["id"]: unit["status"] for unit in report["units"]},
+                         {VALIDATOR_ID: "pass", "only": "pass"})
+        self.assertEqual(received, [], "the engine handles the signal itself")
+        self.assertIs(signal.getsignal(signal.SIGINT), recorder, "the caller's handler is restored")
+
+
+class TreeMemoryTest(unittest.TestCase):
+    """The report holds the peak memory of a unit's whole process tree."""
+
+    def test_the_peak_tree_memory_sums_the_units_processes(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("hog", fixture.script(
+            "@PY@ -I @HOG@ @MARK@/hog-1.ready @MARK@/hog.stop &\n"
+            "@PY@ -I @HOG@ @MARK@/hog-2.ready @MARK@/hog.stop &\n"
+            "wait_file @MARK@/hog-1.ready\n"
+            "wait_file @MARK@/hog-2.ready\n"
+            "sleep 3\n"
+            ": > @MARK@/hog.stop\n"
+            "wait\n"
+        ))
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        hog = unit_report(self, result.report(), "hog")
+        self.assertTrue(is_number(hog["peak_tree_rss_mib"]), hog)
+        self.assertGreaterEqual(hog["peak_tree_rss_mib"], 200, hog)
+
+
+class RunnerFootprintTest(unittest.TestCase):
+    """The runner writes nothing into the checkout and reports unusable lock or report paths."""
+
+    def test_a_run_writes_nothing_into_the_checkout(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.python("suite", PASSING_SUITE)
+        fixture.counter("check")
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(sorted(str(path.relative_to(fixture.root)) for path in fixture.root.rglob("__pycache__")),
+                         [], "no bytecode cache in the checkout")
+        status = subprocess.run(
+            [GIT, "status", "--porcelain=v1", "--ignored", "--untracked-files=all"], cwd=fixture.root,
+            env=git_environment(), check=True, capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+        ).stdout
+        self.assertEqual(status, "", "the checkout is unchanged")
+
+    def test_an_unusable_lock_location_is_an_error_line_before_any_unit(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        lock = git_dir_of(fixture.root) / LOCK_NAME
+        lock.mkdir()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 3, result.describe())
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertTrue(any(str(lock) in line for line in result.error_lines()), result.describe())
+        self.assertEqual(fixture.counts(VALIDATOR_ID, "only"), {VALIDATOR_ID: 0, "only": 0})
+
+    def test_an_unwritable_report_file_is_an_error_line_not_a_traceback(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        report_dir = fixture.base / "report"
+        fixture.shell("spoiler", f"mkdir {shlex.quote(str(report_dir / 'report.json'))}\n")
+        fixture.commit()
+        result = fixture.run("--report-dir", str(report_dir))
+        self.assertEqual(result.returncode, 3, result.describe())
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertTrue(any(str(report_dir / "report.json") in line for line in result.error_lines()),
+                        result.describe())
+        self.assertTrue(report_dir.is_dir(), "the run directory remains")
 
 
 if __name__ == "__main__":
