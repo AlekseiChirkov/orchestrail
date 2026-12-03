@@ -289,20 +289,35 @@ T-03 | Validator results file, group logs and opt-in timing | atomic-tests: gree
   context-packet: validator sha256:4917066025b4ec898e9cc13f77e109f3c9703aac9210773a1e1643b05556a019
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/237
 
-[composite] T-04 | Baseline prerequisites | rollup: not-started | integration-validation: not-started
+[composite] T-04 | Baseline prerequisites | rollup: in-progress | integration-validation: not-started
   children: T-04a, T-04b
   blocker: none
   notes: classifier — S2=2, S5=2: the controller helper repair (AC-46) and the lint suite contention check (AC-44) are independent components jointly required by the baseline; nested as Type 2
 
-T-04a | Controller helper under Python 3.11 and later | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by discovery-decompose
+T-04a | Controller helper under Python 3.11 and later | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met: version exits 0 under 3.11, 3.12.16 and 3.14 with byte-identical output, controller suite 158/158 under both reference interpreters, validator results records unchanged; 2 optional proposals recorded
   branch: fix/controller-helper-python-311
   base_branch: feat/validator-results-and-timing
   base_commit: 8291866eaa238421ecc12a62f7ff2c2a232a1baf
-  target_files: scripts/controller-step.py, scripts/check-controller-step.py, docs/analysis/<date>-test-suite-prerequisite-results/
+  target_files: scripts/controller-step.py, scripts/check-controller-step.py, scripts/check-run-tests.py, docs/analysis/2026-12-03-test-suite-prerequisite-results/controller-helper-python-311.md, docs/README.md
   blocker: none
-  notes:
+  notes: context-receipt: implementer packet sha256:7334c00cf8390bd4595f4a7039435f2cef87591d0bdd2e073ed91deac29aed9a fresh epoch 1; context-expansion: implementer task:state.md → ## Improvement Proposals (T-03) — other
+         tdd: integration — 2 new tests in scripts/check-controller-step.py (ControllerInspectionTests), AC coverage 2/2: AC-46 by the two tests plus interpreter evidence commands at GREEN (3.11 has no suite run by definition); the count/DM-5 criterion is evidence (before recorded below, after at GREEN); suite command `python3 -I scripts/check-controller-step.py` (standalone); test file fingerprint sha256:235c561eeb75840b01485410f6121380f459e4d5cf3d077f99391209c55d1751
+         tdd: red digest — AC-46 → test_version_runs_under_the_running_interpreter_outside_the_checkout, test_every_helper_annotation_resolves_under_the_running_interpreter; edge (hidden forward references, dataclass and get_type_hints evaluation) → test_every_helper_annotation_resolves_under_the_running_interpreter; edge (-I import path, cwd outside the checkout) → test_version_runs_under_the_running_interpreter_outside_the_checkout
+         tdd: red output — OUTPUT 206017df8e087d3896399aaee0be6378 | sha256:9943ce72a5861a89ccc326fc369e1a72398f8b07acb16bcdba2cc503aef3a66a | exit:1 | capture:complete (3.12.16: 2 tests, 2 failures, both on `NameError: name 'Context' is not defined` at scripts/controller-step.py:739); 3.11.18 OUTPUT 6011ff98807380d5fffe4c189b94d030 | sha256:6a0c785730ceec62b093b00ff0eb891098f79abd06b8846d1d4312cb96e72d86 | exit:1 | capture:complete (same 2 failures); 3.14.10 OUTPUT 1f66bf48045771d8184df3bd04cf3164 | sha256:de26120617fd9727df9319dd3e0cade91d5db8254ebf9cf37a9ca61cbcf8a738 | exit:0 | capture:complete (2 passed: 3.14 defers annotation evaluation, the defect is absent there by definition)
+         evidence before — CPython 3.11.18 provisioned with `mise install python@3.11`; `python3 -I scripts/controller-step.py version`: 3.11.18 exit 1 and 3.12.16 exit 1 (NameError at :739), 3.14.10 exit 0; suite on the parent tree 3.12.16 OUTPUT ec7443aa370ba5a8210fcb874ca019e0 | sha256:ef4234482fa8021b09cf01fb97ba02c100fee4dd9624d339462f8da7cfe1cabd | exit:1 | capture:complete (Ran 156, failures=375 subtests, errors=2, 290 NameError traces for Context, no other cause), 3.14.10 OUTPUT 54455651fbe2a1b759e4643a00600239 | sha256:65e1e486bb68c04c7bca031d3399cbd2da49c431f2e2291d603f125c9b97a333 | exit:0 | capture:complete (Ran 156, OK); DM-5 before reuses docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-after-results.bin, because the product tree at HEAD fd0f38c equals ec5bc1b apart from .ai/ planning files
+         tdd: interface — no product interface change; tests run the helper as `<running interpreter> -I scripts/controller-step.py version` from a directory outside the checkout with only PATH and LC_ALL, and import it by file location with bytecode writing off and restored
+         extra scope — the comment reword at scripts/check-run-tests.py:6295 (T-03 Do Now) is a non-behavioural edit applied at implementation: no test level applies (unit, integration, contract and smoke all observe behaviour; a comment has none)
+         tdd: green output — OUTPUT 46e8df25979680cf03fdfd774167a0bb | sha256:2dda34717fb362508079fd6905646647777c3de4373fcf8dc1826aa528dd89cb | exit:0 | capture:complete (3.12.16, whole controller suite 158/158 incl. the frozen set 2/2 intact against the red digest, test fingerprint unchanged sha256:235c561eeb75840b01485410f6121380f459e4d5cf3d077f99391209c55d1751, no amendment); 3.14.10 OUTPUT 87ace662fb638d31691ce07b0ecbf642 | sha256:84b65704c8af33f9b7c0de511670a57485ea510c9f05b2a61d3c391d9e5e1276 | exit:0 | capture:complete (158/158); frozen set scoped 3.12.16 OUTPUT 623624fd2f315fc755bdbeabc697deea | sha256:85dc81abca82c239b7db29314a3ba8f3cea3e349ebdf89570eb4b303c401b999 | exit:0 | capture:complete, 3.11.18 OUTPUT 56bfea9bbf4e93b20e26e5bbc1b174ba | sha256:63eefaf2cb5103b73fb7f26a115a011c8acbd6bd082e45628f9f30c921b093e0 | exit:0 | capture:complete
+         tdd: implementation note — step 4 found no further 3.12-only failure: the whole suite passes on 3.12.16 after the one-line fix; a get_type_hints probe resolves every helper annotation under 3.11.18 and 3.12.16
+         evidence after — `version` 3.11.18 OUTPUT fe1002fe06fccb5d2beba16571778b4d | sha256:317a8f322ef3fa2705371013c46fe5257768852146a0b3daa7704b8baadbc7d8 | exit:0 | capture:complete, 3.12.16 OUTPUT d0c9c77a22d34129a7b111c0bb5c2fb5 | sha256:7fe62ac6ff2e2b539cd5edde6a5dda363ebfd648c1a933282250566e1c949a66 | exit:0 | capture:complete, 3.14.10 OUTPUT 4809011c9ed62e3577adea0c0080cb72 | sha256:861624bbfa774610524ae33c48c62c18aa69b0b5c4e0a36262685fef7efa4c76 | exit:0 | capture:complete (all three documents sha256:ec065cd5e4fa17cf9c0412964ae04628bbf2430f177933c2ce5c78f55b6e3366); suite counts 156 → 158 (+2 added); complete default validator alone on the host, 3.12.16, ORCHESTRAIL_TEST_RESULTS in the scratchpad, OUTPUT da01e14bd4968f5cd5f8f35829cc6639 | sha256:9866c2a62ab17014ebe9be7b92ee25f085eec9e06110301cac3347bf8ce2d40e | exit:0 | capture:complete (895/0/2; 897 records byte-identical to the committed validator-after-results.bin, sha256:f4e3c4878ee8fc7bd182bc8ec259fbd862a237f3b715244065f1a9dd974cc532; group index byte-identical to validator-after-groups.tsv; no result added because the controller suite is standalone); record docs/analysis/2026-12-03-test-suite-prerequisite-results/controller-helper-python-311.md indexed in docs/README.md
+         verification — runner suite after the comment reword 3.12.16 OUTPUT a02815b1711427190d01b90c30fc9de5 | sha256:ab5a99fd3837e30cbd3199e75033663c47614d1bf468faf2edad8957644eacbf | exit:0 | capture:complete (188/188; scripts/check-run-tests.py fingerprint changes by the comment line only); lint-instructions OUTPUT 2e7dd5ecb3b00002797a9386b30902b5 | sha256:603c88944e65dd0005fdc9482d5406e320d9a7e5141b7476343fd49afba08ac5 | exit:0 | capture:complete; validate-task OUTPUT fd22ec4b2c6de16dc48bbde3eea27974 | sha256:54a320df55847b9eecd0ac614e9192b12ad48fe66a32d1eb395bd2131900a1ab | exit:0 | capture:complete; runbook lint OUTPUT 11565bebed87d411d17c705d82d56097 | sha256:ecb41ab40335737d50452797ab15577b53ff187531479ad8990a54fdd01b2e86 | exit:0 | capture:complete; typecheck none configured; build not run (deploys); validator, tests/ and scripts/sync.sh untouched, so no source-guard re-pin
+         finalize — architecture.md entries for scripts/controller-step.py and scripts/check-controller-step.py stay accurate (no interface change, no new top-level file): skipped; plan T-04a → done and composite T-04 rollup not-started → in-progress (T-04b not started) with its plan row → in-progress returned as deltas (not applied); compress-state request returned; context-receipt: validator packet sha256:221490c13cb080e5777831cb02f0e74002718f6ac8abc092d533917f41b8c256 fresh epoch 1; context-expansion: validator spec:029-test-suite-optimization.md → REQ-20, REQ-52, REQ-63, A-36 — reference
+         pav-check — DONE: AC-46 met (version exit 0 under 3.11.18, 3.12.16, 3.14.4 and 3.14.10 with byte-identical 1092-byte stdout; controller suite 158/158 under 3.12.16 and the reference 3.14.4); count/results criterion met (156 → 158 tests, 897 results records byte-identical to validator-after-results.bin); fix minimal (one string annotation; static AST scan finds no other annotation naming a later module binding, base had exactly the :739 one); no planning identifier in product diff or commit messages; review statement (test-file changes) — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced: scripts/check-controller-step.py adds two imports and two tests only, scripts/check-run-tests.py changes one comment line only; findings 0 critical, 0 important, 1 optional (the evidence record calls 3.14.10 the default python3, while the default python3 and the reference 3.14 environment here are 3.14.4)
+         pav-propose (batch) — Do Now none; Do Later none; Optional 2: name the interpreter of the 3.14 runs correctly in the evidence record (default python3 and the reference 3.14 environment are 3.14.4); unwrap staticmethod, classmethod and property members in the annotation test so a later wrapped method stays covered (none exist today); proposals returned as a section-append delta
   context-packet: implementer sha256:7334c00cf8390bd4595f4a7039435f2cef87591d0bdd2e073ed91deac29aed9a
+  commits: a9a6404, a4edfb2, 7dcf50a
+  context-packet: validator sha256:221490c13cb080e5777831cb02f0e74002718f6ac8abc092d533917f41b8c256
 
 T-04b | Lint suite under CPU contention | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
@@ -601,7 +616,7 @@ None
 ## Improvement Proposals (T-03)
 
 ### Do Now
-1. Reword the comment at scripts/check-run-tests.py:6295 (`# The DM-5 records of the stub results, in result order.`) to plain wording such as `# The results records of the stub results, in result order.`, so the product file names no spec data-model identifier; comment only, no behaviour change — assigned to the controller helper leaf
+1. Reword the comment at scripts/check-run-tests.py:6295 (`# The DM-5 records of the stub results, in result order.`) to plain wording such as `# The results records of the stub results, in result order.`, so the product file names no spec data-model identifier; comment only, no behaviour change — assigned to the controller helper leaf; applied in 7dcf50a
 
 ### Do Later
 1. A reused ORCHESTRAIL_TEST_RESULTS path keeps its earlier records (the validator appends, as REQ-43a states) while its group directory is reset; the spec should state whether a default run truncates the results file or the runner must always pass a fresh path. This needs a specification decision.
@@ -609,3 +624,15 @@ None
 ### Optional
 1. Add a fixture case to scripts/check-run-tests.py that extracts one real captured acceptance wrapper and the streamed workflow-instruction expression from the validator into the assembled script, so the real-wrapper transformation is covered by a fixture as well as by the oracle rule and the complete run.
 2. Note in the validator's result-observability comment that the streamed group keeps only its stderr in its log, because its stdout forms the result string.
+
+## Improvement Proposals (T-04a)
+
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+1. Name the interpreter of the 3.14 runs correctly in docs/analysis/2026-12-03-test-suite-prerequisite-results/controller-helper-python-311.md: it calls CPython 3.14.10 the default python3, while the default python3 in the worktree (MISE_PYTHON_VERSION unset) and the reference 3.14 environment are 3.14.4; the validator verified version under both and the suite under 3.14.4
+2. Unwrap staticmethod, classmethod and property members in test_every_helper_annotation_resolves_under_the_running_interpreter (scripts/check-controller-step.py), so a forward reference in a later wrapped method stays covered; the helper defines none today
