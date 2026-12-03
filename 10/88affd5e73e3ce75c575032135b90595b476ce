@@ -1,0 +1,35 @@
+.ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md
+  s_3f8849c1d50935::t_087b3eae5a3baf 13
+.ai/memory/progress.md
+  s_3f8849c1d50935::t_15650a73f38881 449-450
+.ai/memory/state.md
+  s_3f8849c1d50935::t_60ea2c0aeafe50 31
+.ai/specs/017-scoped-verification.md
+  s_3f8849c1d50935::t_d7c9e2daf04730 268,340,361,944,1681
+.ai/specs/019-local-repair-and-escalation.md
+  s_3f8849c1d50935::t_3835e897a1591b 416,431,788,1634,2035,2168,2668,2684
+.ai/specs/020-cost-aware-decomposition.md
+  s_3f8849c1d50935::t_9606a100ecb716 568,773,1173
+.ai/specs/README.md
+  s_3f8849c1d50935::t_a7191345773eac 57,127,167
+.ai/specs/completed/015-orchestrator-overhead.md
+  s_3f8849c1d50935::t_59c062ce200a26 10
+.ai/tasks/completed/task-015-orchestrator-overhead/state.md
+  s_3f8849c1d50935::t_7e2709ffee1483 1,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1088affd5e73e3ce75c575032135b90595b476ce",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
