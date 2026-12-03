@@ -250,3 +250,33 @@ remains separate and unverified without dated revision/environment evidence. Thi
 never commits untracked umbrella state or publishes metadata. `/spec-run` still stops at
 review-ready delivery and only suggests finalization. Helper schemas and recovery details:
 [repository scripts](../scripts/README.md#post-merge-finalization).
+
+## Checkpoint helper and recovery
+
+For a single-repository run, set `ORCHESTRAIL_HOME` to the source checkout before launching
+the harness. `ORCHESTRAIL_CONTROLLER_STEP=on` enables the helper probe; an unset or empty
+value does the same. The helper requires Python 3.11+, Git and a successful `version` probe.
+Set `ORCHESTRAIL_CONTROLLER_STEP=off` to use the manual route. Multi-repository runs use
+manual handling without a probe; a later helper exit 3 also switches the remainder of a
+single-repository run to that route.
+
+The orchestrator retains write-once evidence under `<task>/checkpoints/`: attempts, reports,
+messages, proposals and receipts. Keep this journal when disabling the helper. Project setup
+ignores its working and archived location and the private checkpoint subtree of the
+finalization recovery snapshot, including in projects that track other knowledge files.
+Finalization preserves these files byte-for-byte, including historical report links.
+
+After interruption, repeat the original command with the same flags:
+
+```text
+/spec-run <spec-path>
+```
+
+The helper route runs `reconcile` before further effects and follows its recovery action.
+It recognizes an already verified commit without repeating it. Manual recovery inspects
+saved attempts, reports and receipts and applies only unfinished effects. Preserve existing
+evidence and resolve a reported checkpoint stop before continuing. Details and both ignore
+patterns are in the [operating manual](USAGE.md#deterministic-checkpoints).
+
+No token, cost or time saving of the helper route has been measured; comparisons belong to
+spec 012 and its [Golden Runs procedure](GOLDEN-RUNS.md).

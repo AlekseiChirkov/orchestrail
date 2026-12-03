@@ -183,6 +183,8 @@ GITIGNORE_ENTRIES=(
   "__pycache__/"
   ".state-tool.lock"
   ".state.md.*.tmp"
+  ".ai/tasks/*/*/checkpoints/"
+  ".ai/context/finalization/*/snapshot/task/checkpoints/"
 )
 # An entry is present only when a whole line equals it; comments, negations and longer or
 # narrower lines never count. For the knowledge base a bare .ai line counts too.

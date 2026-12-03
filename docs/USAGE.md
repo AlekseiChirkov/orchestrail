@@ -300,7 +300,7 @@ The script (idempotent — safe to re-run):
 | 1    | `CLAUDE.md` — pointer form, or the two-level protocol when an umbrella `../.ai/` is detected |
 | 2    | `.claude/skills/<name>` symlinks pointing at `~/.claude/skills/<name>` via the Claude Code adapter |
 | 3    | `.ai/` knowledge base seeded from `templates/.ai/` (preserves existing files), plus `AGENTS.md` for Codex from `templates/AGENTS.md` |
-| 4    | `.gitignore` entries, each appended on its own line only when no existing line equals it: `.ai/` (default for new consumer projects, skipped when `git ls-files .ai` lists a tracked file, see section 11), `.claude/skills/`, `!.claude/skills/.gitkeep`, `.env`, `*.pyc`, `__pycache__/`, `.state-tool.lock`, `.state.md.*.tmp` (state tool lock and temporary files, section 11) |
+| 4    | `.gitignore` entries, each appended on its own line only when no existing line equals it: `.ai/` (default for new consumer projects, skipped when `git ls-files .ai` lists a tracked file, see section 11), `.claude/skills/`, `!.claude/skills/.gitkeep`, `.env`, `*.pyc`, `__pycache__/`, `.state-tool.lock`, `.state.md.*.tmp` (state tool lock and temporary files, section 11), `.ai/tasks/*/*/checkpoints/`, `.ai/context/finalization/*/snapshot/task/checkpoints/` (private checkpoint evidence and its recovery snapshot) |
 | 5    | Project registration under `$XDG_CONFIG_HOME/orchestrail/projects`, or `~/.config/orchestrail/projects` when `XDG_CONFIG_HOME` is unset |
 
 ### Manual steps required after the script runs
@@ -1304,3 +1304,63 @@ printed in its report line.
 | workflow | `pv-finalize` | `validation-finalize` |
 | workflow | `pv-issues` | `validation-issues` |
 | workflow | `pv-review` | `validation-review` |
+
+## Deterministic checkpoints
+
+Single-repository `/spec-run` can use the read-only `controller-step.py` helper to compose
+worker reports into checkpoint messages, render proposed deltas and verify receipts. The
+orchestrator remains the only writer of shared state and the checkpoint journal. Existing
+test-first commits, review gates and stops still apply.
+
+Set the environment before starting the harness:
+
+```bash
+export ORCHESTRAIL_HOME="$HOME/projects/orchestrail"
+export ORCHESTRAIL_CONTROLLER_STEP=on
+```
+
+An unset or empty `ORCHESTRAIL_CONTROLLER_STEP` also enables the helper probe. It requires
+Python 3.11+, Git and a successful `controller-step.py version` result. To use the manual
+route, set `ORCHESTRAIL_CONTROLLER_STEP=off`. Other nonempty values also select the manual
+route. Multi-repository runs use the manual route without probing. A later helper exit 3
+switches the rest of the run to manual handling and preserves any existing journal.
+
+To resume, run the original command with its original flags:
+
+```text
+/spec-run <spec-path>
+```
+
+The orchestrator runs `reconcile` before accepting further effects, inspects saved evidence
+for receiptless events and follows the returned recovery action. It records an already
+verified commit without making it again. When the helper is unavailable or disabled,
+the manual route inspects existing attempts, reports and receipts and applies only effects
+whose completion predicate is not already satisfied. Preserve the journal when switching
+routes; never infer completion from a missing worker response. The canonical procedures
+are `contract-checkpoints → ## Helper route`,
+`contract-checkpoint-manual → ## Manual route` and
+`contract-checkpoint-stops → ## Stop classes`.
+
+The private journal lives at `<task>/checkpoints/`, with `attempts/`, `reports/`, `messages/`,
+`proposals/` and `receipts/`. Records are written once; do not edit, delete, commit or compress
+them. `summary` reports journal counts, not model requests, tokens, cost or elapsed time.
+No token, cost or time saving of the helper route has been measured; comparisons belong to
+spec 012 and its [Golden Runs procedure](GOLDEN-RUNS.md).
+
+Tracked project knowledge keeps its existing policy, while checkpoint evidence stays
+private. Rerun `scripts/setup-new-project.sh` in an existing consumer project to append both
+ignore entries below; they apply even when the project tracks other `.ai/` files:
+
+- `.ai/tasks/*/*/checkpoints/` covers the working and archived task journal.
+- `.ai/context/finalization/*/snapshot/task/checkpoints/` covers its private recovery copy.
+
+The source checkout uses the same patterns anchored with `/`. Finalization snapshots and
+renames the entire task tree, including ignored checkpoint files and empty directories.
+It preserves checkpoint report bytes and historical links exactly; ordinary task Markdown
+links still undergo relocation and validation. The recovery snapshot and public
+finalization journal retain their existing checks and tracking policy outside the private
+checkpoint subtree.
+
+Run the standalone acceptance suite from the source checkout with
+`python3 -I scripts/check-controller-step.py`; run archive regression checks with
+`python3 scripts/check-phase-finalize.py`.

@@ -479,8 +479,10 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
 def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
                       task_destination: Path, spec_destination: Path) -> list[dict]:
     result: list[dict] = []
+    # Checkpoint evidence is digest-bound; snapshot and move it without rewriting links.
     sources = [(task / name, task_destination / name, 'task', name) for name in journal['manifest']['task_files']
                if name.endswith('.md') and name not in {'state.md', 'state-archive.md'}
+               and Path(name).parts[0] != 'checkpoints'
                and not any(part.casefold() in {'history', 'archive', 'snapshots'} for part in Path(name).parts)]
     state = task / 'state.md'
     state_proposed = relocated_document(state, task_destination / 'state.md', text(state), root, task, task_destination, spec, spec_destination)
