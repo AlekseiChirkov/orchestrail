@@ -1,0 +1,27 @@
+.ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md
+  s_d60382accbbbca::t_be95434408eed9 13
+.ai/specs/017-scoped-verification.md
+  s_d60382accbbbca::t_2a34116b7ab20c 268,340,361,944,1681
+.ai/specs/019-local-repair-and-escalation.md
+  s_d60382accbbbca::t_b084df3a306228 416,431,788,1634,2035,2168,2668,2684
+.ai/specs/020-cost-aware-decomposition.md
+  s_d60382accbbbca::t_4a9d033d00bbfb 568,773,1173
+.ai/specs/README.md
+  s_d60382accbbbca::t_111e2fa5b64418 127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5697482ec33420e70a4e04ef1d26bc5b97942487",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
