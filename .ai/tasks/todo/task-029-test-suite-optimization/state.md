@@ -170,12 +170,17 @@ T-01d | Process ownership and watchdogs | atomic-tests: green | atomic-execution
   commits: fb3d931, 3f812e9, 41939d8, 3c87e8f
   context-packet: validator sha256:49fd2ed6b52bdfe62cda744e2ae95043885f4abf2c112e03e94a3eb05df1c9b0
   context-packet: validator sha256:7157f9e8a922a9d2b6f3b8d2c33c0dcf48a26af427cdc9684f594563df3d9da4
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/233
 
 T-01e | Wall clock, host facts, conditions and ceiling verdicts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/test-run-ceiling-verdicts
+  base_branch: feat/test-process-ownership
+  base_commit: fde9ce753383a9811004bee9aa5966c43007c178
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
   notes:
+  context-packet: implementer sha256:fae57ca0f182d4d08474af39f3e213050047b659d79d2bc742870cb39487f112
 
 [composite] T-02 | Coverage invariant tooling | rollup: not-started | integration-validation: not-started
   children: T-02a, T-02b
