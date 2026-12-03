@@ -50,7 +50,7 @@ T-01 | Capture a check once with a bounded preview | atomic-tests: green | atomi
   branch: feat/bounded-capture-run
   base_branch: main
   base_commit: e732e29db8ba93dd0a090d4dfe2d46cd1186d823
-  commits: 7f803aece437606e6c8dcdba9498a4e10bc39c30, b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569, 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
+  commits: 7f803aece437606e6c8dcdba9498a4e10bc39c30, b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569, 3d817bffc65c554d3558f0ba62e92bfeaf4ab070, da91043ca362de3277304f85a88c5d676fe32f00
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/213
 
 T-02 | Keep capture outcomes truthful under interruption and failure | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -75,7 +75,7 @@ T-02 | Keep capture outcomes truthful under interruption and failure | atomic-te
   branch: feat/capture-interruption-and-failure
   base_branch: feat/bounded-capture-run
   base_commit: 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
-  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f, 10d25013b4bdc8545e82b640d5225e8355e09da6
+  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f, 10d25013b4bdc8545e82b640d5225e8355e09da6, 26de80c956b70cf2cb1081b7c0e157b82197154e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/215
 
 T-03 | Surface failing records first in captured previews | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -103,7 +103,7 @@ T-03 | Surface failing records first in captured previews | atomic-tests: green 
   branch: feat/captured-failure-diagnostics
   base_branch: feat/capture-interruption-and-failure
   base_commit: 10d25013b4bdc8545e82b640d5225e8355e09da6
-  commits: b687b437d92b58f61886a8d004940568a58a2835, 44effd8483a6db48df48b90d6c890e96990fd042, cb11405c34c3316cb978951e33d39e38e83520b3, 2880fda870d997281dfd3de628a3a215f0dafe3d
+  commits: b687b437d92b58f61886a8d004940568a58a2835, 44effd8483a6db48df48b90d6c890e96990fd042, cb11405c34c3316cb978951e33d39e38e83520b3, 2880fda870d997281dfd3de628a3a215f0dafe3d, d457c276c6c4e5756995ee67f39ccff8c0d3d48f
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/216
 
 T-04 | Retrieve and verify exact captured bytes | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -134,7 +134,7 @@ T-04 | Retrieve and verify exact captured bytes | atomic-tests: green | atomic-e
   branch: feat/captured-output-retrieval
   base_branch: feat/captured-failure-diagnostics
   base_commit: 2880fda870d997281dfd3de628a3a215f0dafe3d
-  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15, ad42f510e52c7f36b949d73493bc0ef9c738e364
+  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15, ad42f510e52c7f36b949d73493bc0ef9c738e364, 451fcdd616d936dd7250d385375f660d04d12fbf
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/218
 
 T-05 | Recognize the capture wrapper in git rails | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -157,7 +157,7 @@ T-05 | Recognize the capture wrapper in git rails | atomic-tests: green | atomic
   branch: feat/capture-wrapper-git-rails
   base_branch: feat/captured-output-retrieval
   base_commit: ad42f510e52c7f36b949d73493bc0ef9c738e364
-  commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec, 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
+  commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec, 9ab9a2ba9d348ebd115b427f1858dc78c61890fa, 241d1b5da0b6c128bb9fcd0091f327d20a80f1f1
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/219
 
 T-06 | Guide workers to capture and cite check output | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -184,7 +184,7 @@ T-06 | Guide workers to capture and cite check output | atomic-tests: green | at
   branch: feat/capture-output-guidance
   base_branch: feat/capture-wrapper-git-rails
   base_commit: 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
-  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed, e1abac4bb63c1fe83460b9b79d47804b37fa6a54, 77275e3b789c3dcca048dee38f02594451624d6e, b8dac00e725b67324ef8f01d0f7cb449159fd428
+  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed, e1abac4bb63c1fe83460b9b79d47804b37fa6a54, 77275e3b789c3dcca048dee38f02594451624d6e, b8dac00e725b67324ef8f01d0f7cb449159fd428, b020dea766dc0a7b17120b63c336f281e45162b8
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/221
 
 T-07 | Document bounded output and pass the delivery gates | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -218,7 +218,7 @@ T-07 | Document bounded output and pass the delivery gates | atomic-tests: green
   branch: docs/bounded-output-delivery
   base_branch: feat/capture-output-guidance
   base_commit: b8dac00e725b67324ef8f01d0f7cb449159fd428
-  commits: bdfdc2d939b129f4051de17799e8d39d5de52378, d646300b99f97144f1949e030aa90dccc636ae0c, 3df9ed37634cd6d6494e5eda498428dfbfbb1f02, 56399ac865aca433d683ede6791d222ca307c847, bb9fb477a483591251301da16374f51fef1f14ff, 914e3fc433e0aed910c173eec29dbc46a69f6ec7
+  commits: bdfdc2d939b129f4051de17799e8d39d5de52378, d646300b99f97144f1949e030aa90dccc636ae0c, 3df9ed37634cd6d6494e5eda498428dfbfbb1f02, 56399ac865aca433d683ede6791d222ca307c847, bb9fb477a483591251301da16374f51fef1f14ff, 914e3fc433e0aed910c173eec29dbc46a69f6ec7, 8197a80d33c5d34319d89685f43d10b2819e660d, 2b09cedf03e537a75607fc8eb36fb1abee9f5ed8
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/224
 
 ## Model Selection
