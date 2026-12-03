@@ -2,14 +2,28 @@
 """Engine of the repository test runner, launched by scripts/run-tests.sh.
 
 Loads and validates the test-set definition scripts/test-set.json (schema version 1),
-lists its units, and checks that every tracked suite is accounted for by the definition.
+lists its units, checks that every tracked suite is accounted for by the definition, and
+runs the units.
 
 A definition problem is reported as one stderr line naming the file, the JSON path of
 the first violation and the rule:
     ERROR: scripts/test-set.json: <JSON path>: <rule>: <detail>
 and exits 2 before any unit starts.
 
-Exit codes: 0 success, 2 usage or definition error.
+A test run (no `--list`) first checks the platform, the run interpreter
+(ORCHESTRAIL_TEST_PYTHON, an absolute path, else `python3` on PATH), pytest when a unit
+requires it and every unit source, then takes the per-worktree lock
+`<git dir>/orchestrail-run-tests.lock`. It runs the selected units one at a time in
+test-set order from the repository root, each with its stdout and stderr in
+`<run dir>/logs/<id>.out` and `.err` and the run directory's `bin/` first on PATH; a
+unittest unit runs through scripts/run_tests_unit.py, and the validator unit receives
+ORCHESTRAIL_TEST_RESULTS, ORCHESTRAIL_TEST_TIMINGS=1 and ORCHESTRAIL_TEST_JOBS=1. It
+writes `<run dir>/report.json`, prints `start <id>` and `done <id> <status> <seconds>s` to
+stderr and only the result block to stdout. The run directory is `--report-dir` or a new
+`${TMPDIR:-/tmp}/orchestrail-tests.*`, removed after a passing run unless `--keep`.
+
+Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition error,
+3 environment precondition failed, 5 another test run of the checkout holds the lock.
 Python 3.11+ standard library only.
 """
 
@@ -17,20 +31,68 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable, Sequence
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
+from types import ModuleType
 from typing import Any, NoReturn
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFINITION = "scripts/test-set.json"
 VALIDATOR_SOURCE = "scripts/validate-contracts.sh"
 GOLDEN_SUITE = "tests/golden-runs.py"
+BOOTSTRAP = "scripts/run_tests_unit.py"
+EXIT_UNIT_FAILED = 1
 EXIT_USAGE = 2
+EXIT_PRECONDITION = 3
+EXIT_CEILING = 4
+EXIT_LOCKED = 5
+EXIT_COVERAGE = 6
+
+LOCK_NAME = "orchestrail-run-tests.lock"
+RESULTS_NAME = "validator-results.bin"
+MINIMUM_PYTHON = (3, 11)
+PROBE_TIMEOUT_SECONDS = 60
+EXCERPT_LINES = 60
+SEQUENTIAL_JOBS = 1
+SEQUENTIAL_VERDICT = ("not-enforced", "sequential-fallback")
+COUNT_KEYS = ("ran", "skipped", "failures", "errors")
+RESULT_OUTCOMES = {"PASS": "pass", "FAIL": "fail", "SKIP": "skip"}
+RESULT_PREFIXES = ("[PASS] ", "[FAIL] ", "[SKIP] ")
+TIME_LINE = re.compile(r"  time_ms=(\d+)")
+RAN_LINE = re.compile(r"^Ran (\d+) tests? in ")
+SUMMARY_LINE = re.compile(r"^(?:OK|FAILED)\b")
+SKIPPED_FIELD = re.compile(r"skipped=(\d+)")
+PYTEST_PROVISIONING = "Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest"
+HOST_PLACEHOLDER: dict[str, Any] = dict.fromkeys((
+    "cpu_model", "usable_cpus", "affinity_cpus", "cgroup_cpu_limit", "mem_total_mib",
+    "mem_available_mib", "loadavg_1m", "kernel", "other_suite_processes",
+    "other_suite_processes_during_run", "reference", "quiet", "cold_start",
+))
+# Printed by the run interpreter as one JSON line; any `-c` prelude a wrapper adds runs first.
+INTERPRETER_PROBE = (
+    "import json, sys\n"
+    "try:\n"
+    "    import pytest\n"
+    "    pytest_version = str(getattr(pytest, '__version__', 'unknown'))\n"
+    "except Exception:\n"
+    "    pytest_version = None\n"
+    "print(json.dumps({'executable': sys.executable, 'version': sys.version,\n"
+    "                  'version_info': list(sys.version_info[:3]), 'pytest_version': pytest_version}))\n"
+)
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 RESOURCE_PATTERN = re.compile(r"[a-z0-9:._/-]{1,64}")
@@ -475,6 +537,653 @@ def completeness_violations(root: Path) -> list[str]:
     return violations
 
 
+def exit_code(*, usage_error: bool = False, precondition_failed: bool = False, lock_held: bool = False,
+              interrupted_by: int | None = None, units_passed: bool = True,
+              coverage_violation: bool = False, verdict: str | None = None) -> int:
+    """Return the exit code of a test run's outcome.
+
+    Outcomes before any unit starts end the run on their own: a usage or configuration
+    error (2), a failed environment precondition (3) or a lock held by another test run (5).
+    Afterwards the precedence is: interrupted by a signal (128 + its number, so 130 for
+    SIGINT and 143 for SIGTERM), a unit that did not pass (1), a coverage violation (6),
+    the verdict `exceeded` (4), otherwise 0.
+    """
+    if usage_error:
+        return EXIT_USAGE
+    if precondition_failed:
+        return EXIT_PRECONDITION
+    if lock_held:
+        return EXIT_LOCKED
+    if interrupted_by is not None:
+        return 128 + int(interrupted_by)
+    if not units_passed:
+        return EXIT_UNIT_FAILED
+    if coverage_violation:
+        return EXIT_COVERAGE
+    if verdict == "exceeded":
+        return EXIT_CEILING
+    return 0
+
+
+class UsageError(Exception):
+    """A command-line or configuration problem found before any unit starts."""
+
+
+class Interpreter:
+    """The run interpreter and the facts its probe reported."""
+
+    def __init__(self, path: str, version: str, version_info: tuple[int, ...],
+                 pytest_version: str | None, executable: str = "") -> None:
+        self.path = path
+        self.version = version
+        self.version_info = version_info
+        self.pytest_version = pytest_version
+        self.executable = executable
+
+
+class UnitRun:
+    """The execution of one unit and everything the report records about it."""
+
+    def __init__(self, unit: dict[str, Any]) -> None:
+        self.unit = unit
+        self.status = "not-run"
+        self.exit_code: int | None = None
+        self.start_offset_seconds = 0.0
+        self.duration_seconds = 0.0
+        self.user_seconds: float | None = None
+        self.system_seconds: float | None = None
+        self.logs: list[Path] = []
+        self.counts: dict[str, int | None] = dict.fromkeys(COUNT_KEYS)
+        self.coverage: list[dict[str, Any]] = []
+        self.diagnostic: str | None = None
+
+    @property
+    def unit_id(self) -> str:
+        return self.unit["id"]
+
+
+class RunContext:
+    """What every unit launch of one test run shares."""
+
+    def __init__(self, root: Path, run_dir: Path, interpreter: Interpreter, started: float) -> None:
+        self.root = root
+        self.run_dir = run_dir
+        self.interpreter = interpreter
+        self.started = started
+
+    @property
+    def results_path(self) -> Path:
+        return self.run_dir / RESULTS_NAME
+
+
+def selected_units(definition: dict[str, Any], only: str | None) -> list[dict[str, Any]]:
+    """Return the units to run in test-set order; `--only` names a subset by id."""
+    units = definition["units"]
+    if only is None:
+        return list(units)
+    wanted = only.split(",")
+    known = {unit["id"] for unit in units}
+    for unit_id in wanted:
+        if unit_id not in known:
+            raise UsageError(f"--only: unknown unit id {unit_id!r}")
+    return [unit for unit in units if unit["id"] in wanted]
+
+
+def interpreter_setting() -> str | None:
+    """Return ORCHESTRAIL_TEST_PYTHON when set; it must be an absolute path."""
+    value = os.environ.get("ORCHESTRAIL_TEST_PYTHON")
+    if value is not None and not os.path.isabs(value):
+        raise UsageError(f"ORCHESTRAIL_TEST_PYTHON must be an absolute path, not {value!r}")
+    return value
+
+
+def checked_report_dir(value: str | None) -> Path | None:
+    """Return the absolute --report-dir, which must not exist or be an empty directory."""
+    if value is None:
+        return None
+    path = Path(os.path.abspath(value))
+    if path.exists() or path.is_symlink():
+        if not path.is_dir():
+            raise UsageError(f"--report-dir {path} is not a directory")
+        if any(path.iterdir()):
+            raise UsageError(f"--report-dir {path} is not empty")
+    return path
+
+
+def probe_interpreter(path: str) -> tuple[Interpreter | None, str | None]:
+    """Run the interpreter's probe; return its facts or the reason it failed."""
+    try:
+        completed = subprocess.run(
+            [path, "-I", "-c", INTERPRETER_PROBE], stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, errors="replace", timeout=PROBE_TIMEOUT_SECONDS, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return None, f"the run interpreter {path} cannot be started: {error}"
+    try:
+        facts = json.loads(completed.stdout.strip().splitlines()[-1])
+        version_info = tuple(int(part) for part in facts["version_info"])
+        interpreter = Interpreter(path, str(facts["version"]), version_info, facts["pytest_version"],
+                                  str(facts["executable"]))
+    except (IndexError, KeyError, TypeError, ValueError):
+        detail = (completed.stderr.strip().splitlines() or [f"exit {completed.returncode}"])[-1]
+        return None, f"the run interpreter {path} cannot be probed: {detail}"
+    return interpreter, None
+
+
+def check_interpreter(setting: str | None) -> tuple[Interpreter | None, list[str]]:
+    """Resolve and check the run interpreter; return it or the failed checks.
+
+    ORCHESTRAIL_TEST_PYTHON is used as given; otherwise `python3` on PATH is resolved to the
+    `sys.executable` it reports.
+    """
+    if setting is None:
+        found = shutil.which("python3")
+        if found is None:
+            return None, ["python3 is not on PATH"]
+        interpreter, problem = probe_interpreter(found)
+        if interpreter is not None and interpreter.executable:
+            interpreter.path = interpreter.executable
+    else:
+        if not os.path.exists(setting):
+            return None, [f"the run interpreter {setting} does not exist"]
+        if not os.path.isfile(setting) or not os.access(setting, os.X_OK):
+            return None, [f"the run interpreter {setting} is not executable"]
+        interpreter, problem = probe_interpreter(setting)
+    if interpreter is None:
+        return None, [problem or "the run interpreter cannot be probed"]
+    if interpreter.version_info < MINIMUM_PYTHON:
+        found_version = ".".join(str(part) for part in interpreter.version_info)
+        return None, [f"the run interpreter {interpreter.path} is Python {found_version}; "
+                      f"Python 3.11 or newer is required"]
+    return interpreter, []
+
+
+def check_preconditions(root: Path, units: list[dict[str, Any]],
+                        setting: str | None) -> tuple[Interpreter | None, list[str]]:
+    """Check the platform, the run interpreter, pytest and every unit source.
+
+    Returns the interpreter and one message per failed check; a failed platform check is
+    reported alone.
+    """
+    if not sys.platform.startswith("linux"):
+        return None, ["Linux is required"]
+    problems: list[str] = []
+    interpreter, interpreter_problems = check_interpreter(setting)
+    problems += interpreter_problems
+    needing_pytest = [unit["id"] for unit in units if "pytest" in unit["requires"]]
+    if interpreter is not None and needing_pytest and interpreter.pytest_version is None:
+        problems.append(
+            f"pytest is not importable by the run interpreter {interpreter.path}, required by "
+            f"{', '.join(needing_pytest)}\n{PYTEST_PROVISIONING}"
+        )
+    for unit in units:
+        if not (root / unit["source"]).is_file():
+            problems.append(f"unit {unit['id']}: source {unit['source']} does not exist")
+    return interpreter, problems
+
+
+class RunLock:
+    """The exclusive lock that lets one test run start units in a checkout."""
+
+    def __init__(self, path: Path, handle: Any) -> None:
+        self.path = path
+        self.handle = handle
+
+    def release(self) -> None:
+        self.handle.close()
+
+
+def lock_path(root: Path) -> Path:
+    """Return the per-worktree lock file, or a runtime path outside a git checkout."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--absolute-git-dir"], stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"), check=False,
+        )
+    except OSError:
+        completed = None
+    if completed is not None and completed.returncode == 0 and completed.stdout.strip():
+        return Path(completed.stdout.strip()) / LOCK_NAME
+    digest = hashlib.sha256(str(root).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return Path(runtime) / f"orchestrail-run-tests-{digest}.lock"
+
+
+def acquire_lock(root: Path) -> tuple[RunLock | None, str]:
+    """Take the lock; on failure return None and the holder's process id when known."""
+    path = lock_path(root)
+    handle = open(path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.seek(0)
+        holder = handle.read().strip() or "unknown"
+        handle.close()
+        return None, f"another test run of this checkout holds {path} (process {holder})"
+    handle.seek(0)
+    handle.truncate()
+    handle.write(f"{os.getpid()}\n")
+    handle.flush()
+    return RunLock(path, handle), ""
+
+
+def create_run_directory(report_dir: Path | None, interpreter: Interpreter) -> Path:
+    """Create the run directory layout with its `bin/python3` interpreter script."""
+    if report_dir is None:
+        base = os.environ.get("TMPDIR") or "/tmp"
+        try:
+            run_dir = Path(os.path.abspath(tempfile.mkdtemp(prefix="orchestrail-tests.", dir=base)))
+        except OSError as error:
+            raise UsageError(f"cannot create a run directory under {base}: {error.strerror or error}") from None
+    else:
+        run_dir = report_dir
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("logs", "records", "bin"):
+            (run_dir / name).mkdir()
+        wrapper = run_dir / "bin" / "python3"
+        wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(interpreter.path)} \"$@\"\n", encoding="utf-8")
+        wrapper.chmod(0o755)
+    except OSError as error:
+        raise UsageError(f"--report-dir {run_dir} cannot hold the run directory: {error.strerror or error}") from None
+    return run_dir
+
+
+def unit_command(context: RunContext, unit: dict[str, Any], records: Path | None) -> list[str]:
+    """Return the argv that starts a unit; a unittest unit runs through the bootstrap."""
+    argv = [context.interpreter.path if element == PYTHON else element for element in unit["argv"]]
+    if unit["kind"] != "unittest" or records is None:
+        return argv
+    position = unit["argv"].index(unit["source"])
+    return [argv[0], *argv[1:position], BOOTSTRAP, "--records", str(records), "--",
+            unit["source"], *argv[position + 1:]]
+
+
+def unit_environment(context: RunContext, unit: dict[str, Any]) -> dict[str, str]:
+    """Return the caller's environment with the run's bin/ first on PATH."""
+    environment = dict(os.environ)
+    path = environment.get("PATH")
+    bin_dir = str(context.run_dir / "bin")
+    environment["PATH"] = f"{bin_dir}{os.pathsep}{path}" if path else bin_dir
+    if unit["kind"] == "validator":
+        environment["ORCHESTRAIL_TEST_RESULTS"] = str(context.results_path)
+        environment["ORCHESTRAIL_TEST_TIMINGS"] = "1"
+        environment["ORCHESTRAIL_TEST_JOBS"] = "1"
+    return environment
+
+
+def execute(context: RunContext, run: UnitRun, records: Path | None) -> None:
+    """Start the unit with its output in its two log files and wait for it."""
+    unit_id = run.unit_id
+    logs = context.run_dir / "logs"
+    try:
+        with open(logs / f"{unit_id}.out", "wb") as out:
+            run.logs.append(logs / f"{unit_id}.out")
+            with open(logs / f"{unit_id}.err", "wb") as err:
+                run.logs.append(logs / f"{unit_id}.err")
+                command = unit_command(context, run.unit, records)
+                try:
+                    process = subprocess.Popen(
+                        command, cwd=context.root, env=unit_environment(context, run.unit),
+                        stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                    )
+                except OSError as error:
+                    run.diagnostic = f"cannot start {command[0]}: {error.strerror or error}"
+                    err.write(f"run-tests: {run.diagnostic}\n".encode("utf-8", "replace"))
+                    return
+                _, wait_status, usage = os.wait4(process.pid, 0)
+                process.returncode = os.waitstatus_to_exitcode(wait_status)
+                code = process.returncode
+                run.exit_code = code if code >= 0 else 128 - code
+                run.user_seconds = round(usage.ru_utime, 3)
+                run.system_seconds = round(usage.ru_stime, 3)
+    except OSError as error:
+        run.diagnostic = f"cannot write its log files: {error.strerror or error}"
+
+
+def run_unit(context: RunContext, unit: dict[str, Any]) -> UnitRun:
+    """Run one unit and derive its status, counts and coverage records."""
+    run = UnitRun(unit)
+    records = context.run_dir / "records" / f"{unit['id']}.jsonl" if unit["kind"] == "unittest" else None
+    started = time.monotonic()
+    run.start_offset_seconds = round(started - context.started, 3)
+    execute(context, run, records)
+    run.duration_seconds = round(time.monotonic() - started, 3)
+    if run.exit_code is None:
+        run.status = "error"
+    elif run.exit_code not in unit_value(unit, "success_exit_codes"):
+        run.status = "missing-dependency" if run.exit_code == 3 and "pytest" in unit["requires"] else "fail"
+    else:
+        run.status = "pass"
+    if unit["kind"] == "unittest":
+        collect_unittest(run, records)
+    elif unit["kind"] == "validator":
+        collect_validator(run, context.results_path)
+    else:
+        run.coverage = [coverage_record(unit["id"], unit["id"], "pass" if run.status == "pass" else "fail",
+                                        run.duration_seconds)]
+    return run
+
+
+def coverage_record(unit_id: str, identity: str, outcome: str, duration: float | None) -> dict[str, Any]:
+    return {"unit": unit_id, "identity": identity, "outcome": outcome, "duration_seconds": duration}
+
+
+def collect_unittest(run: UnitRun, records_path: Path | None) -> None:
+    """Read the bootstrap records: coverage, counts, and `empty` or `error` for a passing exit."""
+    bootstrap = load_bootstrap()
+    try:
+        records, complete = bootstrap.read_records(records_path) if records_path is not None else ([], False)
+    except OSError:
+        records, complete = [], False
+    source = run.unit["source"]
+    run.coverage = [
+        coverage_record(run.unit_id, bootstrap.coverage_identity(source, record["id"]), record["outcome"],
+                        record["duration_seconds"])
+        for record in records
+    ]
+    outcomes = [record["outcome"] for record in records]
+    run.counts = {"ran": len(outcomes), "skipped": outcomes.count("skip"),
+                  "failures": outcomes.count("fail"), "errors": outcomes.count("error")}
+    if run.status == "pass":
+        if not complete:
+            run.status = "error"
+            run.diagnostic = "its record file is unreadable or ends inside a record"
+        elif not records:
+            run.status = "empty"
+
+
+def read_results(path: Path) -> tuple[list[tuple[str, str]], bool]:
+    """Read NUL-terminated `<PASS|FAIL|SKIP><TAB><description>` records.
+
+    Returns the complete records and whether every record was complete; a missing file
+    holds no record. Raises OSError when the file exists but cannot be read.
+    """
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return [], True
+    parts = data.split(b"\0")
+    complete = parts.pop() == b""
+    records: list[tuple[str, str]] = []
+    for part in parts:
+        try:
+            status, description = part.decode("utf-8").split("\t", 1)
+        except (UnicodeDecodeError, ValueError):
+            complete = False
+            continue
+        if status not in RESULT_OUTCOMES:
+            complete = False
+            continue
+        records.append((status, description))
+    return records, complete
+
+
+def collect_validator(run: UnitRun, results_path: Path) -> None:
+    """Turn the validator's results records into coverage identities `<description>#<n>`."""
+    try:
+        records, complete = read_results(results_path)
+    except OSError:
+        records, complete = [], False
+    seen: dict[str, int] = {}
+    for status, description in records:
+        seen[description] = seen.get(description, 0) + 1
+        run.coverage.append(coverage_record(run.unit_id, f"{description}#{seen[description]}",
+                                            RESULT_OUTCOMES[status], None))
+    statuses = [status for status, _ in records]
+    run.counts = {"ran": len(statuses), "skipped": statuses.count("SKIP"),
+                  "failures": statuses.count("FAIL"), "errors": None}
+    if run.status == "pass" and not complete:
+        run.status = "error"
+        run.diagnostic = "its results file is unreadable or ends inside a record"
+
+
+def read_text_lines(path: Path) -> list[str]:
+    try:
+        return path.read_bytes().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+
+
+def result_times(stdout_lines: list[str]) -> list[int | None]:
+    """Return, per result line of the validator's stdout, the `time_ms` line that follows it."""
+    times: list[int | None] = []
+    for line in stdout_lines:
+        if line.startswith(RESULT_PREFIXES):
+            times.append(None)
+            continue
+        match = TIME_LINE.fullmatch(line)
+        if match and times and times[-1] is None:
+            times[-1] = int(match.group(1))
+    return times
+
+
+def inner_counts(lines: list[str]) -> tuple[int | None, int | None]:
+    """Sum `Ran N tests` lines and the `skipped=K` of the OK or FAILED line after each."""
+    ran = skipped = 0
+    found = False
+    pending = False
+    for line in lines:
+        match = RAN_LINE.match(line)
+        if match:
+            ran += int(match.group(1))
+            found = pending = True
+            continue
+        if pending and SUMMARY_LINE.match(line):
+            pending = False
+            skip = SKIPPED_FIELD.search(line)
+            if skip:
+                skipped += int(skip.group(1))
+    return (ran, skipped) if found else (None, None)
+
+
+def validator_groups(run: UnitRun | None, results_path: Path) -> list[dict[str, Any]]:
+    """Name each acceptance group from the group index, time it and count its inner tests."""
+    groups_dir = Path(f"{results_path}.groups")
+    index_lines = read_text_lines(groups_dir / "index.tsv")
+    if run is None or not index_lines:
+        return []
+    try:
+        records, _ = read_results(results_path)
+    except OSError:
+        records = []
+    out_log = next((path for path in run.logs if path.suffix == ".out"), None)
+    times = result_times(read_text_lines(out_log)) if out_log is not None else []
+    groups: list[dict[str, Any]] = []
+    position = 0
+    for line in index_lines:
+        ordinal_text, separator, name = line.partition("\t")
+        if not separator or not ordinal_text.isdigit():
+            continue
+        time_ms = None
+        for index in range(position, len(records)):
+            if records[index][1] == name:
+                time_ms = times[index] if index < len(times) else None
+                position = index + 1
+                break
+        inner_ran, inner_skipped = inner_counts(read_text_lines(groups_dir / f"{ordinal_text}.log"))
+        groups.append({"ordinal": int(ordinal_text), "name": name, "time_ms": time_ms,
+                       "inner_ran": inner_ran, "inner_skipped": inner_skipped})
+    return groups
+
+
+def git_output(root: Path, *arguments: str) -> bytes | None:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), *arguments], stdin=subprocess.DEVNULL, capture_output=True,
+            env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"), check=False,
+        )
+    except OSError:
+        return None
+    return completed.stdout if completed.returncode == 0 else None
+
+
+def revision(root: Path) -> dict[str, Any]:
+    """Return HEAD and the paths `git status` reports as changed or untracked."""
+    head_output = git_output(root, "rev-parse", "HEAD")
+    head = head_output.decode("ascii", "replace").strip() if head_output else None
+    if head is not None and not re.fullmatch(r"[0-9a-f]{40}", head):
+        head = None
+    status = git_output(root, "status", "--porcelain=v1", "-z") or b""
+    entries = status.split(b"\0")
+    paths: list[str] = []
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        paths.append(entry[3:].decode("utf-8", "replace"))
+        if entry[:1] in (b"R", b"C"):
+            index += 1
+    return {"head": head, "dirty_paths": paths}
+
+
+def tool_version(*command: str) -> str | None:
+    try:
+        completed = subprocess.run(list(command), stdin=subprocess.DEVNULL, capture_output=True,
+                                   text=True, errors="replace", timeout=PROBE_TIMEOUT_SECONDS, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = completed.stdout.strip().splitlines()
+    return lines[0] if completed.returncode == 0 and lines else None
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def excerpt(run: UnitRun) -> list[str]:
+    """Return the last lines of a unit's output files, stdout before stderr."""
+    lines: list[str] = []
+    for path in run.logs:
+        lines += read_text_lines(path)
+    if run.diagnostic:
+        lines.append(f"run-tests: {run.diagnostic}")
+    return lines[-EXCERPT_LINES:]
+
+
+def result_line(run: UnitRun) -> str:
+    if run.status == "pass":
+        return f"[PASS] {run.unit_id} {run.duration_seconds:.1f}s"
+    code = "none" if run.exit_code is None else str(run.exit_code)
+    return f"[FAIL] {run.unit_id} {run.duration_seconds:.1f}s {run.status} exit={code}"
+
+
+def unit_report(run: UnitRun) -> dict[str, Any]:
+    return {
+        "id": run.unit_id, "status": run.status, "exit_code": run.exit_code,
+        "start_offset_seconds": run.start_offset_seconds, "duration_seconds": run.duration_seconds,
+        "user_seconds": run.user_seconds, "system_seconds": run.system_seconds,
+        "effective_slots": min(unit_value(run.unit, "slots"), SEQUENTIAL_JOBS),
+        "logs": [str(path) for path in run.logs], "peak_tree_rss_mib": None,
+        "counts": run.counts, "shards": [],
+    }
+
+
+def summary_lines(runs: list[UnitRun], wall: float, verdict: str, reason: str | None,
+                  report_path: Path) -> list[str]:
+    """Return the stdout block: results, excerpts of units that did not pass, summary."""
+    lines = [result_line(run) for run in runs]
+    for run in runs:
+        if run.status != "pass":
+            lines.append(f"--- {run.unit_id}: last {EXCERPT_LINES} lines ---")
+            lines += excerpt(run)
+    passed = sum(run.status == "pass" for run in runs)
+    lines += [
+        "=== All tests ===",
+        f"  Units: {passed} passed, {len(runs) - passed} not passed",
+        "  Coverage: not compared",
+        f"  Wall: {wall:.3f}s; ceiling 900s: {verdict}" + (f" ({reason})" if reason else ""),
+        f"  Report: {report_path}",
+    ]
+    return lines
+
+
+def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
+    """Run the selected units one at a time in test-set order and report them."""
+    started = time.monotonic()
+    boot_started = time.clock_gettime(time.CLOCK_BOOTTIME)
+    started_at = utc_now()
+    units = selected_units(definition, arguments.only)
+    setting = interpreter_setting()
+    report_dir = checked_report_dir(arguments.report_dir)
+    interpreter, problems = check_preconditions(ROOT, units, setting)
+    if problems or interpreter is None:
+        for problem in problems:
+            print(f"ERROR: {problem}", file=sys.stderr)
+        return exit_code(precondition_failed=True)
+    lock, holder = acquire_lock(ROOT)
+    if lock is None:
+        print(f"ERROR: {holder}", file=sys.stderr)
+        return exit_code(lock_held=True)
+    try:
+        run_dir = create_run_directory(report_dir, interpreter)
+        context = RunContext(ROOT, run_dir, interpreter, started)
+        report: dict[str, Any] = {
+            "schema_version": 1, "run_id": str(uuid.uuid4()), "mode": "sequential",
+            "selection": "partial" if arguments.only is not None else "full",
+            "jobs": SEQUENTIAL_JOBS, "jobs_source": "default", "revision": revision(ROOT),
+            "host": dict(HOST_PLACEHOLDER, conditions={}),
+            "interpreter": {"path": interpreter.path, "version": interpreter.version,
+                            "pytest_version": interpreter.pytest_version},
+            "tools": {"bash": tool_version("bash", "--version"), "git": tool_version("git", "--version")},
+            "started_at": started_at,
+        }
+        runs = run_in_order(context, units)
+        wall = round(time.monotonic() - started, 3)
+        boottime = round(time.clock_gettime(time.CLOCK_BOOTTIME) - boot_started, 3)
+        units_passed = all(run.status == "pass" for run in runs)
+        verdict, reason = SEQUENTIAL_VERDICT
+        code = exit_code(units_passed=units_passed, verdict=verdict)
+        validator = next((run for run in runs if run.unit["kind"] == "validator"), None)
+        report.update({
+            "ended_at": utc_now(), "wall_seconds": wall, "boottime_seconds": boottime,
+            "ceiling": {"limit_seconds": definition["ceiling_seconds"],
+                        "warning_seconds": definition["warning_seconds"], "verdict": verdict, "reason": reason},
+            "units": [unit_report(run) for run in runs],
+            "validator_groups": validator_groups(validator, context.results_path),
+            "coverage": [record for run in runs for record in run.coverage],
+            "coverage_comparison": None, "leaked_processes": 0, "exit_code": code,
+        })
+        report_path = run_dir / "report.json"
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print("\n".join(summary_lines(runs, wall, verdict, reason, report_path)), flush=True)
+        if units_passed and report_dir is None and not arguments.keep:
+            shutil.rmtree(run_dir, ignore_errors=True)
+        return code
+    finally:
+        lock.release()
+
+
+def run_in_order(context: RunContext, units: list[dict[str, Any]]) -> list[UnitRun]:
+    """Run the units one at a time, printing `start` and `done` progress lines to stderr."""
+    runs: list[UnitRun] = []
+    for unit in units:
+        print(f"start {unit['id']}", file=sys.stderr, flush=True)
+        run = run_unit(context, unit)
+        runs.append(run)
+        print(f"done {run.unit_id} {run.status} {run.duration_seconds:.1f}s", file=sys.stderr, flush=True)
+    return runs
+
+
+_BOOTSTRAP: ModuleType | None = None
+
+
+def load_bootstrap() -> ModuleType:
+    """Load the unit bootstrap next to this engine, which shares the record reader."""
+    global _BOOTSTRAP
+    if _BOOTSTRAP is None:
+        path = Path(__file__).resolve().with_name("run_tests_unit.py")
+        spec = importlib.util.spec_from_file_location("run_tests_unit", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _BOOTSTRAP = module
+    return _BOOTSTRAP
+
+
 class UsageParser(argparse.ArgumentParser):
     """Argument parser whose usage errors exit 2 with a stderr message."""
 
@@ -493,6 +1202,13 @@ def build_parser() -> UsageParser:
         "--list", action="store_true",
         help="print `id kind expected_seconds slots shards` per unit and exit",
     )
+    parser.add_argument("--sequential", action="store_true",
+                        help="run the units one at a time in test-set order")
+    parser.add_argument("--only", metavar="ID[,ID...]", help="run only the named units")
+    parser.add_argument("--report-dir", metavar="DIR",
+                        help="keep the run directory at DIR, which must not exist or be empty")
+    parser.add_argument("--keep", action="store_true",
+                        help="keep the temporary run directory after a passing run")
     return parser
 
 
@@ -507,8 +1223,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         for line in list_lines(definition):
             print(line)
         return 0
-    print("ERROR: starting units is not available in this version of the runner", file=sys.stderr)
-    return EXIT_USAGE
+    try:
+        return run_units(definition, arguments)
+    except UsageError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return exit_code(usage_error=True)
 
 
 if __name__ == "__main__":
