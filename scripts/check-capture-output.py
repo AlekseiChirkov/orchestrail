@@ -41,6 +41,8 @@ import unittest
 SOURCE = Path(__file__).resolve().parents[1]
 LAUNCHER = SOURCE / "scripts" / "capture-output.sh"
 ENGINE = SOURCE / "scripts" / "capture-output.py"
+HOOK = SOURCE / "hooks" / "git-rails.sh"
+CLAUDE_CAPABILITIES = SOURCE / "harness" / "claude" / "capabilities.md"
 CASE_TIMEOUT = 120
 DEFAULT_LIMIT = 8192
 STREAMS = ("stderr", "stdout")
@@ -3161,6 +3163,160 @@ class RetrievalMemoryTests(RetrievalCase):
         self.assertGreater(manifest["preview"]["records_shown"], 0)
         self.assertIsNotNone(manifest["preview"]["next_record"])
         self.assertLess(report["peak"], 32 * 1024 * 1024)
+
+
+# ------------------------------------------------------- git-rails recognition
+
+
+HOOK_UNSUPPORTED_RE = re.compile(rb"^git-rails: deny unsupported-form \([^\n]*\)\n")
+VERIFY_REFERENCE = ("OUTPUT 0123456789abcdef0123456789abcdef | sha256:" + "ab" * 32
+                    + " | exit:0 | capture:complete")
+
+
+class HookRecognitionTests(CaptureCase):
+    """F4: the git-rails entry point decides capture-wrapper events of a registered project.
+
+    The helper path is a stub that records any launch, so a decision that ran its command
+    would leave a marker behind.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        registry = self.fx.home / ".config" / "orchestrail" / "projects"
+        registry.parent.mkdir(parents=True)
+        registry.write_text(f"{self.fx.repo}\n", encoding="utf-8")
+        self.launched = self.fx.root / "launched"
+        self.helper = self.fx.root / "scripts" / "capture-output.sh"
+        self.helper.parent.mkdir()
+        self.helper.write_text(f"#!/bin/sh\n: > '{self.launched}'\n", encoding="utf-8")
+        self.helper.chmod(0o755)
+
+    def hook(self, command: str, description: str | None = None, *, cwd: Path | None = None,
+             path: str | None = None) -> subprocess.CompletedProcess[bytes]:
+        tool_input = {"command": command}
+        if description is not None:
+            tool_input["description"] = description
+        event = {"session_id": "fixture", "transcript_path": "/dev/null", "hook_event_name": "PreToolUse",
+                 "tool_name": "Bash", "permission_mode": "default", "cwd": str(cwd or self.fx.repo),
+                 "tool_input": tool_input}
+        env = self.fx.env if path is None else self.fx.with_env(PATH=path)
+        result = subprocess.run([BASH, str(HOOK)], input=json.dumps(event).encode("utf-8"),
+                                cwd=cwd or self.fx.repo, env=env, capture_output=True, timeout=CASE_TIMEOUT)
+        self.assertFalse(self.launched.exists(), "the hook launched the command it decided")
+        self.assertFalse(self.fx.store().exists(), "the hook created a capture store")
+        return result
+
+    def assert_hook_allows(self, result: subprocess.CompletedProcess[bytes]) -> None:
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""), self.describe(result))
+
+    def assert_hook_unsupported(self, result: subprocess.CompletedProcess[bytes]) -> None:
+        self.assertEqual((result.returncode, result.stdout), (2, b""), self.describe(result))
+        self.assertRegex(result.stderr, HOOK_UNSUPPORTED_RE)
+
+    # -- decisions that hold before and after recognition
+
+    def test_hook_pin_wrapped_git_status_is_unsupported_form(self) -> None:
+        self.assert_hook_unsupported(self.hook(f"bash {self.helper} run -- git status"))
+
+    def test_hook_pin_wrapped_python_run_is_allowed(self) -> None:
+        self.assert_hook_allows(self.hook(f"bash {self.helper} run -- python3 -I x.py"))
+
+    def test_hook_pin_dynamic_helper_path_with_git_description_is_unsupported_form(self) -> None:
+        self.assert_hook_unsupported(self.hook(
+            'bash "$ORCHESTRAIL_HOME/scripts/capture-output.sh" run -- python3 x.py', "check git state"))
+
+    def test_hook_pin_literal_run_with_options_is_allowed(self) -> None:
+        self.assert_hook_allows(self.hook(
+            f"bash {self.helper} run --purpose test --limit-bytes 4096 --parser auto --timeout-seconds 60"
+            " -- python3 -I x.py"))
+
+    def test_hook_pin_wrapped_runbook_command_without_git_is_allowed(self) -> None:
+        self.assert_hook_allows(self.hook(
+            f"bash {self.helper} run --purpose lint -- bash -c 'python3 -I scripts/lint-instructions.py'"))
+
+    def test_hook_pin_read_verify_and_limits_are_allowed(self) -> None:
+        for command in (
+                f"bash {self.helper} read --artifact 0123456789abcdef0123456789abcdef --stream stdout"
+                " --offset 0 --length 10",
+                f"bash {self.helper} read --artifact 0123456789abcdef0123456789abcdef --stream stderr --full",
+                f'bash {self.helper} verify --reference "{VERIFY_REFERENCE}"',
+                f"bash {self.helper} limits"):
+            with self.subTest(command=command):
+                self.assert_hook_allows(self.hook(command))
+
+    def test_hook_pin_native_harmless_git_keeps_its_decision(self) -> None:
+        self.assert_hook_allows(self.hook("git status"))
+
+    def test_hook_pin_wrapper_name_only_in_description_keeps_its_decision(self) -> None:
+        self.assert_hook_allows(self.hook("ls", "list files before a capture-output.sh call"))
+
+    def test_hook_pin_quoted_literal_helper_paths_are_allowed(self) -> None:
+        for command in (f"bash '{self.helper}' run -- python3 -I x.py",
+                        f'bash "{self.helper}" run -- python3 -I x.py'):
+            with self.subTest(command=command):
+                self.assert_hook_allows(self.hook(command))
+
+    def test_hook_pin_direct_git_path_and_gh_children_are_unsupported_form(self) -> None:
+        for command in (f"bash {self.helper} run -- /usr/bin/git status",
+                        f"bash {self.helper} run -- gh pr list"):
+            with self.subTest(command=command):
+                self.assert_hook_unsupported(self.hook(command))
+
+    def test_hook_pin_wrapper_mention_outside_command_position_is_allowed(self) -> None:
+        self.assert_hook_allows(self.hook("grep -n run scripts/capture-output.sh"))
+
+    def test_hook_pin_unregistered_project_keeps_its_decision(self) -> None:
+        other = self.fx.make_repository("other")
+        for command in ("bash scripts/capture-output.sh run -- python3 -I x.py",
+                        f"bash {self.helper} run python3 -I x.py"):
+            with self.subTest(command=command):
+                self.assert_hook_allows(self.hook(command, cwd=other))
+
+    def test_hook_pin_supported_run_without_head_or_tr_is_allowed(self) -> None:
+        self.assert_hook_allows(self.hook(f"bash {self.helper} run -- python3 -I x.py", path=str(self.fx.bin)))
+
+    # -- decisions that recognition changes
+
+    def test_hook_denies_wrapped_runbook_git_status(self) -> None:
+        self.assert_hook_unsupported(self.hook(f"bash {self.helper} run -- bash -c 'git status'"))
+
+    def test_hook_denies_dynamic_child_program(self) -> None:
+        self.assert_hook_unsupported(self.hook(f'bash {self.helper} run -- "$PYTHON" -I x.py'))
+
+    def test_hook_denies_relative_helper_path(self) -> None:
+        self.assert_hook_unsupported(self.hook("bash scripts/capture-output.sh run -- python3 -I x.py"))
+
+    def test_hook_denies_run_without_delimiter(self) -> None:
+        self.assert_hook_unsupported(self.hook(f"bash {self.helper} run python3 -I x.py"))
+
+    def test_hook_denies_dynamic_helper_path_without_git_word(self) -> None:
+        self.assert_hook_unsupported(self.hook(
+            'bash "$ORCHESTRAIL_HOME/scripts/capture-output.sh" run -- python3 x.py'))
+
+    def test_hook_denies_nested_direct_git_path_in_runbook(self) -> None:
+        self.assert_hook_unsupported(self.hook(f"bash {self.helper} run -- bash -c '/usr/bin/git status'"))
+
+    def test_hook_denies_dynamic_nested_command_string(self) -> None:
+        self.assert_hook_unsupported(self.hook(f'bash {self.helper} run -- bash -c "$CHECK"'))
+
+    def test_hook_denies_child_argument_with_git_word(self) -> None:
+        self.assert_hook_unsupported(self.hook(f"bash {self.helper} run -- python3 -I x.py 'run git status'"))
+
+    def test_hook_denies_helper_in_executable_position(self) -> None:
+        self.assert_hook_unsupported(self.hook(f"{self.helper} run -- python3 -I x.py"))
+
+    def test_hook_denies_relative_helper_path_without_head_or_tr(self) -> None:
+        self.assert_hook_unsupported(self.hook("bash scripts/capture-output.sh run -- python3 -I x.py",
+                                               path=str(self.fx.bin)))
+
+
+class CapabilityRecordTests(unittest.TestCase):
+    def test_capability_record_names_the_wrapper_form_once(self) -> None:
+        lines = CLAUDE_CAPABILITIES.read_text(encoding="utf-8").splitlines()
+        mentions = [number for number, line in enumerate(lines) if "capture-output.sh" in line]
+        self.assertEqual(len(mentions), 1, f"capture-output.sh lines: {mentions}")
+        heading = max(number for number, line in enumerate(lines[:mentions[0]]) if line.startswith("## "))
+        self.assertEqual(lines[heading], "## git-rails")
 
 
 if __name__ == "__main__":
