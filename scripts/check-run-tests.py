@@ -6467,7 +6467,7 @@ class ValidatorTimingAndResultsTest(unittest.TestCase):
         self.assert_unchanged(completed)
         groups = Path(f"{results}.groups")
         self.assertTrue(groups.is_dir(), "the group logs are written beside the results file")
-        self.assertEqual(sorted(path.name for path in groups.iterdir()), ["index.tsv", *sorted(STUB_GROUP_LOGS)])
+        self.assertEqual(sorted(path.name for path in groups.iterdir()), sorted(["index.tsv", *STUB_GROUP_LOGS]))
         self.assertEqual((groups / "index.tsv").read_bytes(), STUB_GROUP_INDEX)
         for name, text in STUB_GROUP_LOGS.items():
             with self.subTest(log=name):
