@@ -21,10 +21,10 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 73 rules, 4 principles, 15 shell and 74 Python files
+Current inventory: 42 workflows, 73 rules, 4 principles, 16 shell and 77 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
-audit runner gives 16 shell scripts. Automated consistency and smoke checks cover the layers.
+audit runner gives 17 shell scripts. Automated consistency and smoke checks cover the layers.
 
 ## Components
 
@@ -130,7 +130,8 @@ their current bytes differ from the recorded digest.
 | `scripts/run-tests.sh` | Bash launcher of the repository test runner in the style of `scripts/measure-context.sh`: checks for Python 3.11+ (exit 3 with `ERROR: Python 3.11 or newer is required.`) and runs the engine with `python3 -I`. |
 | `scripts/run-tests.py` | Standard-library engine: loads `scripts/test-set.json`, validates it against schema version 1 with git-tracked `source` and `excluded.path` checks, reports the first violation as `ERROR: scripts/test-set.json: <JSON path>: <rule>: <detail>` with exit 2, and provides `--list` (`id kind expected_seconds slots shards`), `-h`/`--help`, usage errors with exit 2 and `completeness_violations(root)`, which names each tracked `scripts/check-*.py|sh`, `tests/golden-runs.py` or top-level `tests/*.py|sh` the definition does not account for. Running units is not implemented yet. |
 | `scripts/test-set.json` | Tracked test-set definition (schema version 1): the 19 initial units in report order with provisional starting values and the one exclusion `scripts/audit-git-matrix/run.sh`. |
-| `scripts/check-run-tests.py` | Standalone acceptance suite for the runner and the definition, using temporary git fixture checkouts with an environment cleared of `ORCHESTRAIL_TEST_*`; unit `run-tests-suite` of the test set. |
+| `scripts/run_tests_unit.py` | Standard-library unit bootstrap: `<python> <flags> scripts/run_tests_unit.py --records <file> [--shard k/N] -- <source> <argument …>` runs a unittest program through `runpy.run_path(<source>, run_name="__main__")` with `sys.argv` `[<source>, …]` and `sys.path[0]` as direct execution with those flags would set it (left alone under `-I`/`-P`), and exits with the program's status (usage errors exit 2). It instruments only the first `TextTestRunner.run` call: the suite is flattened in order, reduced for a shard to tests whose coverage identity's SHA-256 (first eight hex digits) is congruent to k modulo N, and one JSON line `{id, outcome, duration_seconds}` is flushed per stopped test; nested runners are neither filtered nor recorded. It shares `coverage_identity(source, test_id)` and `read_records(path) -> (records, complete)` (worst-outcome merge of duplicate ids, complete lines kept) with the engine. |
+| `scripts/check-run-tests.py` | Standalone acceptance suite for the runner, the definition and the unit bootstrap, using temporary git fixture checkouts with an environment cleared of `ORCHESTRAIL_TEST_*`; bootstrap fixtures run each program directly and through the bootstrap under no flag, `-I` and `-P`; unit `run-tests-suite` of the test set. |
 
 `harness/claude/hooks.json` contains the portable native hook fragment: the git-rails `PreToolUse` group for `Bash` (`onFailure: block`) and the Stop/SubagentStop logging groups (`onFailure: continue`). `harness/claude/permissions.json` is the deny-only permission fragment `{"permissions":{"deny":[…]}}`: five exact rules for blanket staging and commit-all, defence in depth beside the hook, each with a positive and a negative fixture under the recorded match semantics. Claude and Codex capability declarations under `harness/` distinguish mechanism support, current installation status and demonstrated checkpoint coverage. Sync rebuilds the existing global instruction bodies and appends each capability block and installation result once; installation unavailability does not interrupt the other deployment targets or consumer refresh. The Claude capability record also carries a verified `git-rails` section (PreToolUse/Bash exit and JSON protocol, the anchored `git-rails ask-capable modes:` allowlist, permission-rule match semantics, the blocking failure option, limitations and residual risks X1–X20); the Codex record declares `git-rails: none (textual rules only)`. Contract checks in `scripts/validate-contracts.sh` pin each field.
 
@@ -368,9 +369,10 @@ deployment, price ledger or full harness migration is introduced.
 
 In flight: a standalone runner for all tests under a 15-minute ceiling. Delivered so far:
 the launcher `scripts/run-tests.sh`, the engine `scripts/run-tests.py` (definition
-validation, `--list`, completeness scan) and the definition `scripts/test-set.json`, with
-the suite `scripts/check-run-tests.py`. Planned: the unit bootstrap
-`scripts/run_tests_unit.py`, unit execution and reporting, `scripts/test-conditions.json`,
+validation, `--list`, completeness scan), the unit bootstrap `scripts/run_tests_unit.py`
+(direct-execution parity, outermost-run records, shard selection) and the definition
+`scripts/test-set.json`, with the suite `scripts/check-run-tests.py`. Planned: unit
+execution and reporting, `scripts/test-conditions.json`,
 `scripts/test-coverage-baseline.json`, and the contract validator's opt-in results file,
 timing and acceptance-group scheduler
 ([plan](../tasks/todo/task-029-test-suite-optimization/plan.md)).
