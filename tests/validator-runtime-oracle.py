@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "6811028dad21f459593f6c028fce77a1f39e9f3e825ffa3cd1bacfb7bf06bf13"
+AMENDMENT_SHA256 = "cf833cd93cbcdcdfe1b9dc56987e472ebe756600988dad924f047a423dcb01a0"
 APPROVED_PATHS = frozenset({
     "scripts/usage_telemetry_outcomes.py",
     "tests/hook-timing.sh",
@@ -68,6 +68,15 @@ CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-36", "REQ-55", "REQ-66",
 })
+# Acceptance group output kept for the opt-in results file. A contract change under this
+# requirement may only add the guarded keep line after a wrapper's captured assignment and
+# before its closing brace, or route one streamed program's stderr through tee into the
+# group log; every other change keeps the general contract-change rule.
+GROUP_OUTPUT_REQUIREMENT = "REQ-43a"
+KEEP_GROUP_OUTPUT = '[ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"'
+CAPTURED_ASSIGNMENT = re.compile(r'  output="\$\(.+\)" \|\| \{')
+STREAMED_EXPRESSION = re.compile(
+    r'"\$\((python3 "\$REPO_ROOT/tests/[A-Za-z0-9_.-]+\.py") && echo pass \|\| (echo \'[^\'\n]*\')\)"')
 BASE_AMENDMENT_FIELDS = {"schema", "paths", "removed_results", "resources", "added"}
 AMENDMENT_FIELDS = {
     1: BASE_AMENDMENT_FIELDS,
@@ -175,6 +184,25 @@ def token_pattern(replacements: dict) -> re.Pattern | None:
     return re.compile(r"(?<![A-Za-z0-9_-])(?:" + alternatives + r")(?![A-Za-z0-9_-])")
 
 
+def kept_group_output(target: str, before: str) -> str | None:
+    """Return the only text a group-output contract change may make of `before`, if any."""
+    if target == "body":
+        lines = before.split("\n")
+        assignments = [index for index, line in enumerate(lines) if CAPTURED_ASSIGNMENT.fullmatch(line)]
+        if len(assignments) != 1 or lines[-1] != "}" or KEEP_GROUP_OUTPUT in before:
+            return None
+        index = assignments[0]
+        return "\n".join(lines[:index + 1] + ["    " + KEEP_GROUP_OUTPUT] + lines[index + 1:-1]
+                         + ["  " + KEEP_GROUP_OUTPUT, "}"])
+    if target == "result":
+        match = STREAMED_EXPRESSION.fullmatch(before)
+        if match is None:
+            return None
+        return ('"$( (' + match.group(1) + ' 2>&1 >&3 3>&- | tee "$ACCEPTANCE_GROUP_LOG" >&2 3>&-; '
+                'exit "${PIPESTATUS[0]}") 3>&1 && echo pass || ' + match.group(2) + ')"')
+    return None
+
+
 def validate_replacements(amendment: dict, root: Path) -> list:
     paths, names = mask_replacements(load_name_map(root / "docs/name-map.json", amendment["name_map_sha256"]))
     path_pattern, name_pattern = token_pattern(paths), token_pattern(names)
@@ -208,8 +236,13 @@ def validate_replacements(amendment: dict, root: Path) -> list:
             seen.add((target, key))
             if contract:
                 requirement, reason = entry["requirement"], entry["reason"]
-                if (not isinstance(requirement, str) or requirement not in CONTRACT_REQUIREMENTS
-                        or not isinstance(reason, str) or not reason.strip() or reason.splitlines() != [reason]
+                if (not isinstance(requirement, str) or not isinstance(reason, str)
+                        or not reason.strip() or reason.splitlines() != [reason]):
+                    raise ValueError("Invalid contract change")
+                if requirement == GROUP_OUTPUT_REQUIREMENT:
+                    if after != kept_group_output(target, before):
+                        raise ValueError("Invalid contract change")
+                elif (requirement not in CONTRACT_REQUIREMENTS
                         or after.strip() in ("pass", "$(echo pass)") or "echo pass" not in after
                         or not (REPOSITORY_PATH.search(after) or HELPER_CALL.search(after))):
                     raise ValueError("Invalid contract change")
@@ -703,6 +736,45 @@ class OracleContract(unittest.TestCase):
         for label, altered in bad_amendments.items():
             with self.subTest(amendment=label), self.assertRaises(ValueError):
                 apply_amendment(raw, altered)
+
+    def test_group_output_changes_admit_only_the_guarded_keep_lines(self) -> None:
+        amendment = copy.deepcopy(self.amendment)
+        validate_replacements(amendment, ROOT)
+        kept = [index for index, entry in enumerate(amendment["contract_changes"])
+                if entry["requirement"] == GROUP_OUTPUT_REQUIREMENT]
+        targets = [amendment["contract_changes"][index]["target"] for index in kept]
+        self.assertEqual((targets.count("body"), targets.count("result")), (33, 1))
+        body_index = next(index for index in kept if amendment["contract_changes"][index]["target"] == "body")
+        result_index = next(index for index in kept if amendment["contract_changes"][index]["target"] == "result")
+        body = amendment["contract_changes"][body_index]
+        result = amendment["contract_changes"][result_index]
+        first_keep = body["after"].index("    " + KEEP_GROUP_OUTPUT + "\n")
+        mutations = {
+            "another added line": (body_index, {**body, "after": body["after"][:-1] + "  echo extra\n}"}),
+            "a keep line on one path only": (body_index, {**body, "after": body["after"][:first_keep]
+                                                          + body["after"][first_keep + len(KEEP_GROUP_OUTPUT) + 5:]}),
+            "a keep line for another variable": (body_index, {**body, "after": body["after"].replace(
+                KEEP_GROUP_OUTPUT, KEEP_GROUP_OUTPUT.replace('"$output"', '"$other"'))}),
+            "an unguarded keep line": (body_index, {**body, "after": body["after"].replace(
+                KEEP_GROUP_OUTPUT, 'keep_acceptance_output "$output"')}),
+            "a changed excerpt length": (body_index, {**body, "after": re.sub(
+                r"tail -n \d+", "tail -n 5", body["after"])}),
+            "a body change under another requirement": (body_index, {**body, "requirement": "REQ-14"}),
+            "a group output change as a nonstandard line": (body_index, {**body, "target": "nonstandard", "key": 0}),
+            "a stream without tee": (result_index, {**result, "after": result["after"].replace(
+                ' | tee "$ACCEPTANCE_GROUP_LOG" >&2 3>&-', " >&2")}),
+            "a stream of another program": (result_index, {**result, "after": result["after"].replace(
+                "tests/workflow-instructions.py", "tests/other.py")}),
+            "a stream with a changed reason": (result_index, {**result, "after": result["after"].replace(
+                "echo '", "echo 'changed ")}),
+        }
+        for name, (index, entry) in mutations.items():
+            with self.subTest(mutation=name):
+                self.assertNotEqual(entry, amendment["contract_changes"][index])
+                altered = copy.deepcopy(amendment)
+                altered["contract_changes"][index] = entry
+                with self.assertRaises(ValueError):
+                    validate_replacements(altered, ROOT)
 
     def test_unapproved_nonstandard_check_is_rejected(self) -> None:
         source = (ROOT / "scripts/validate-contracts.sh").read_text()

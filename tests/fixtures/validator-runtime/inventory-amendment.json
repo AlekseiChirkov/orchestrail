@@ -12138,6 +12138,278 @@
       "reason": "Verify the canonical resolution line and each exact heading on its declared split owner.",
       "requirement": "REQ-14",
       "target": "result"
+    },
+    {
+      "after": "test_usage_publication_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-publication.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-cli.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-provenance.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-run-race.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-close-nonblocking.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-late-import.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_publication_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-publication.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-cli.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-provenance.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-run-race.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-close-nonblocking.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-late-import.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_publication_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_contract_export_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-contract-export.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_contract_export_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-contract-export.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_contract_export_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_current_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-current-run-snapshot-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_current_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-current-run-snapshot-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_current_snapshot_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_projection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-schema.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-states.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-no-prices.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-token-scalars.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-trust.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-authority.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_projection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-schema.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-states.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-no-prices.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-token-scalars.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-trust.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-authority.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_projection_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_receipt_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-receipt-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_receipt_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-receipt-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_receipt_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_analysis_corpus_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-analysis-corpus-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_analysis_corpus_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-analysis-corpus-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_analysis_corpus_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_warning_policy_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-warning-policy-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_warning_policy_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-warning-policy-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_warning_policy_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_pricing_scenario_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-pricing-scenario-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_pricing_scenario_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-pricing-scenario-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_pricing_scenario_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_price_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-price-snapshot-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_price_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-price-snapshot-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_price_snapshot_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_diagnostic_registry_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-registry.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_diagnostic_registry_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-registry.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n}",
+      "key": "test_usage_diagnostic_registry_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_diagnostic_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_diagnostic_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_diagnostic_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_segment_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-collection-segment-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_segment_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-collection-segment-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_segment_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_attribution_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-attribution-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_attribution_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-attribution-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_attribution_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_inventory_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-inventory-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_inventory_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-inventory-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_inventory_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_bounded_source_reads_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-bounded-source-reads.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_bounded_source_reads_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-bounded-source-reads.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_bounded_source_reads_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_source_normalization_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-normalization.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-normalize-cli.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_source_normalization_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-normalization.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-normalize-cli.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_source_normalization_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-selection.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-selection.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_selection_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_source_profiles_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-profiles.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_source_profiles_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-profiles.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_source_profiles_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_entity_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-entity-schemas.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_entity_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-entity-schemas.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_entity_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_envelope_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-observation-bundle-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_envelope_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-observation-bundle-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_envelope_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_schema_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-typed-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_schema_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-typed-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_schema_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_canonical_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-canonical-encoding.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_canonical_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-canonical-encoding.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_canonical_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_catalog_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-catalog.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_catalog_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-catalog.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_model_catalog_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-selection.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-selection.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_model_selection_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_plan_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-plan.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_plan_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-plan.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_model_plan_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_workflow_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-workflow.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 60\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_workflow_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-workflow.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 60\n    return 1\n  }\n}",
+      "key": "test_model_workflow_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_hook_shell_quality_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-shell-quality.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_hook_shell_quality_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-shell-quality.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_hook_shell_quality_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_native_hook_adapter_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/log-step-hook.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_native_hook_adapter_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/log-step-hook.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n}",
+      "key": "test_native_hook_adapter_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_workflow_hook_coverage_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-workflow-contract.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_workflow_hook_coverage_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-workflow-contract.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_workflow_hook_coverage_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_hook_timing_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-timing.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_hook_timing_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-timing.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_hook_timing_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_git_rails_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/git-rails.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_git_rails_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/git-rails.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_git_rails_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_user_hook_installation_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-install.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_user_hook_installation_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-install.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n}",
+      "key": "test_user_hook_installation_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_state_tool_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/state-tool.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_state_tool_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/state-tool.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_state_tool_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "\"$( (python3 \"$REPO_ROOT/tests/workflow-instructions.py\" 2>&1 >&3 3>&- | tee \"$ACCEPTANCE_GROUP_LOG\" >&2 3>&-; exit \"${PIPESTATUS[0]}\") 3>&1 && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')\"",
+      "before": "\"$(python3 \"$REPO_ROOT/tests/workflow-instructions.py\" && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')\"",
+      "key": "test_workflow_instruction_contracts",
+      "reason": "Stream the group's stderr through tee into its group log, which is /dev/null unless a usable results file is set; its stdout capture, stderr bytes, result and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "result"
     }
   ]
 }

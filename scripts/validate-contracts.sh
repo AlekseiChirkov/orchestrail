@@ -586,6 +586,90 @@ PASS=0
 FAIL=0
 SKIP=0
 
+# Opt-in result observability for test runners; focused flags exit before this point.
+# ORCHESTRAIL_TEST_TIMINGS=1 prints "  time_ms=<n>" after each result block: the time
+# since the previous result, or since the version warning for the first, read from
+# /proc/uptime. Any other value adds nothing.
+# ORCHESTRAIL_TEST_RESULTS=<file> appends one NUL-terminated "<PASS|FAIL|SKIP><TAB>
+# <description>" record per result and keeps each acceptance group's complete output
+# in <file>.groups/<NN>.log, indexed by <file>.groups/index.tsv as "<NN><TAB><name>".
+# A path that is not a writable regular file writes nothing. Neither variable changes
+# any other output, result or the exit status.
+read_result_uptime_ms() {
+  local seconds fraction
+  read -r seconds _ 2>/dev/null < /proc/uptime || return 1
+  case "$seconds" in
+    *.*) fraction="${seconds#*.}000"; seconds="${seconds%%.*}" ;;
+    *) fraction=000 ;;
+  esac
+  case "$seconds$fraction" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  RESULT_UPTIME_MS=$((10#$seconds * 1000 + 10#${fraction:0:3}))
+}
+
+RESULT_TIMINGS=0
+RESULT_UPTIME_MS=0
+if [ "${ORCHESTRAIL_TEST_TIMINGS-}" = 1 ] && read_result_uptime_ms; then
+  RESULT_TIMINGS=1
+fi
+
+RESULTS_FILE=
+ACCEPTANCE_GROUP_DIR=
+ACCEPTANCE_GROUP_ORDINAL=1
+ACCEPTANCE_GROUP_LOG=/dev/null
+if [ -n "${ORCHESTRAIL_TEST_RESULTS-}" ] && [ ! -d "$ORCHESTRAIL_TEST_RESULTS" ] &&
+  { : >> "$ORCHESTRAIL_TEST_RESULTS"; } 2>/dev/null &&
+  [ -f "$ORCHESTRAIL_TEST_RESULTS" ] && [ -w "$ORCHESTRAIL_TEST_RESULTS" ]; then
+  RESULTS_FILE="$ORCHESTRAIL_TEST_RESULTS"
+  if mkdir -p -- "$RESULTS_FILE.groups" 2>/dev/null && [ -w "$RESULTS_FILE.groups" ] &&
+    rm -f -- "$RESULTS_FILE.groups/index.tsv" "$RESULTS_FILE.groups"/[0-9][0-9].log 2>/dev/null; then
+    ACCEPTANCE_GROUP_DIR="$RESULTS_FILE.groups"
+    ACCEPTANCE_GROUP_LOG="$ACCEPTANCE_GROUP_DIR/01.log"
+  fi
+fi
+OBSERVE_RESULTS=
+if [ -n "$RESULTS_FILE" ] || [ "$RESULT_TIMINGS" = 1 ]; then
+  OBSERVE_RESULTS=1
+fi
+
+# These usage groups discard their output at the call site. While group logs are kept,
+# each runs through a same-named wrapper that sends that output to its group log instead.
+if [ -n "$ACCEPTANCE_GROUP_DIR" ]; then
+  for acceptance_function in usage_warning_acceptance usage_report_acceptance usage_resolution_acceptance; do
+    eval "kept_$(declare -f "$acceptance_function")"
+    eval "$acceptance_function() { kept_$acceptance_function \"\$@\" > \"\$ACCEPTANCE_GROUP_LOG\" 2>&1; }"
+  done
+  unset acceptance_function
+fi
+
+# Keep an acceptance group's complete output in its log without changing its result.
+keep_acceptance_output() {
+  printf '%s\n' "$1" 2>/dev/null > "$ACCEPTANCE_GROUP_LOG" || :
+}
+
+# Record one result for the opt-in results file, group index and timing line.
+observe_result() {
+  local status="$1" desc="$2" previous elapsed
+  if [ -n "$RESULTS_FILE" ]; then
+    printf '%s\t%s\0' "$status" "$desc" 2>/dev/null >> "$RESULTS_FILE" || :
+    if [ -n "$ACCEPTANCE_GROUP_DIR" ] && [ -e "$ACCEPTANCE_GROUP_LOG" ]; then
+      printf '%02d\t%s\n' "$ACCEPTANCE_GROUP_ORDINAL" "$desc" 2>/dev/null >> "$ACCEPTANCE_GROUP_DIR/index.tsv" || :
+      ACCEPTANCE_GROUP_ORDINAL=$((ACCEPTANCE_GROUP_ORDINAL + 1))
+      printf -v ACCEPTANCE_GROUP_LOG '%s/%02d.log' "$ACCEPTANCE_GROUP_DIR" "$ACCEPTANCE_GROUP_ORDINAL"
+    fi
+  fi
+  if [ "$RESULT_TIMINGS" = 1 ]; then
+    previous="$RESULT_UPTIME_MS"
+    if read_result_uptime_ms; then
+      elapsed=$((RESULT_UPTIME_MS - previous))
+      [ "$elapsed" -ge 0 ] || elapsed=0
+      echo "  time_ms=$elapsed"
+    fi
+  fi
+  return 0
+}
+
 check() {
   local desc="$1"
   local result="$2"
@@ -603,14 +687,18 @@ check() {
   if [ "$result" = "pass" ]; then
     echo "[PASS] $desc"
     PASS=$((PASS + 1))
+    [ -z "${OBSERVE_RESULTS-}" ] || observe_result PASS "$desc"
   elif [[ "$result" == skip:* ]]; then
     echo "[SKIP] $desc: ${result#skip: }"
     SKIP=$((SKIP + 1))
+    [ -z "${OBSERVE_RESULTS-}" ] || observe_result SKIP "$desc"
   else
     echo "[FAIL] $desc: $result"
     FAIL=$((FAIL + 1))
+    [ -z "${OBSERVE_RESULTS-}" ] || observe_result FAIL "$desc"
   fi
 }
+# <<< result helpers
 
 # ── Group 1: Protected section writers ───────────────────────────────
 
@@ -5193,9 +5281,11 @@ check "test_usage_resolution_acceptance" \
 test_usage_publication_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-usage-publication.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-cli.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-provenance.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-authority-permit.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-authority-rsa.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-authority-rsa-permit.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-run-race.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-close-nonblocking.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-late-import.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_publication_acceptance" \
   "$(test_usage_publication_acceptance && echo pass || echo 'usage publication fixtures must pass')"
@@ -5204,9 +5294,11 @@ check "test_usage_publication_acceptance" \
 test_usage_contract_export_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-contract-export.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_contract_export_acceptance" \
   "$(test_usage_contract_export_acceptance && echo pass || echo 'usage contract export fixtures must pass')"
@@ -5215,9 +5307,11 @@ check "test_usage_contract_export_acceptance" \
 test_usage_current_snapshot_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-current-run-snapshot-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_current_snapshot_acceptance" \
   "$(test_usage_current_snapshot_acceptance && echo pass || echo 'current snapshot fixtures must pass')"
@@ -5226,9 +5320,11 @@ check "test_usage_current_snapshot_acceptance" \
 test_usage_projection_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-lifecycle-projection-schema.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-states.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-no-prices.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-token-scalars.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-trust.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-authority.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_projection_acceptance" \
   "$(test_usage_projection_acceptance && echo pass || echo 'lifecycle projection fixtures must pass')"
@@ -5237,9 +5333,11 @@ check "test_usage_projection_acceptance" \
 test_usage_receipt_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-usage-receipt-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_receipt_acceptance" \
   "$(test_usage_receipt_acceptance && echo pass || echo 'usage receipt fixtures must pass')"
@@ -5248,9 +5346,11 @@ check "test_usage_receipt_acceptance" \
 test_usage_analysis_corpus_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-analysis-corpus-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_analysis_corpus_acceptance" \
   "$(test_usage_analysis_corpus_acceptance && echo pass || echo 'usage analysis corpus fixtures must pass')"
@@ -5259,9 +5359,11 @@ check "test_usage_analysis_corpus_acceptance" \
 test_usage_warning_policy_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-warning-policy-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_warning_policy_acceptance" \
   "$(test_usage_warning_policy_acceptance && echo pass || echo 'usage warning policy fixtures must pass')"
@@ -5270,9 +5372,11 @@ check "test_usage_warning_policy_acceptance" \
 test_usage_pricing_scenario_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-pricing-scenario-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_pricing_scenario_acceptance" \
   "$(test_usage_pricing_scenario_acceptance && echo pass || echo 'usage pricing scenario fixtures must pass')"
@@ -5281,9 +5385,11 @@ check "test_usage_pricing_scenario_acceptance" \
 test_usage_price_snapshot_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-price-snapshot-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_price_snapshot_acceptance" \
   "$(test_usage_price_snapshot_acceptance && echo pass || echo 'usage price snapshot fixtures must pass')"
@@ -5292,9 +5398,11 @@ check "test_usage_price_snapshot_acceptance" \
 test_usage_diagnostic_registry_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-diagnostic-registry.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 20
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_diagnostic_registry_acceptance" \
   "$(test_usage_diagnostic_registry_acceptance && echo pass || echo 'usage diagnostic registry fixtures must pass')"
@@ -5302,9 +5410,11 @@ check "test_usage_diagnostic_registry_acceptance" \
 test_usage_diagnostic_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-diagnostic-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_diagnostic_acceptance" \
   "$(test_usage_diagnostic_acceptance && echo pass || echo 'usage diagnostic fixtures must pass')"
@@ -5313,9 +5423,11 @@ check "test_usage_diagnostic_acceptance" \
 test_usage_segment_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-collection-segment-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_segment_acceptance" \
   "$(test_usage_segment_acceptance && echo pass || echo 'usage segment fixtures must pass')"
@@ -5324,9 +5436,11 @@ check "test_usage_segment_acceptance" \
 test_usage_attribution_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-attribution-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_attribution_acceptance" \
   "$(test_usage_attribution_acceptance && echo pass || echo 'usage attribution fixtures must pass')"
@@ -5335,9 +5449,11 @@ check "test_usage_attribution_acceptance" \
 test_usage_inventory_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-inventory-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_inventory_acceptance" \
   "$(test_usage_inventory_acceptance && echo pass || echo 'usage inventory fixtures must pass')"
@@ -5346,9 +5462,11 @@ check "test_usage_inventory_acceptance" \
 test_usage_bounded_source_reads_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-bounded-source-reads.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_bounded_source_reads_acceptance" \
   "$(test_usage_bounded_source_reads_acceptance && echo pass || echo 'bounded source read fixtures must pass')"
@@ -5356,9 +5474,11 @@ check "test_usage_bounded_source_reads_acceptance" \
 test_usage_source_normalization_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-source-normalization.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-normalize-cli.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_source_normalization_acceptance" \
   "$(test_usage_source_normalization_acceptance && echo pass || echo 'usage source normalization fixtures must pass')"
@@ -5367,9 +5487,11 @@ check "test_usage_source_normalization_acceptance" \
 test_usage_selection_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-source-selection.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_selection_acceptance" \
   "$(test_usage_selection_acceptance && echo pass || echo 'usage selection fixtures must pass')"
@@ -5378,9 +5500,11 @@ check "test_usage_selection_acceptance" \
 test_usage_source_profiles_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-source-profiles.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_source_profiles_acceptance" \
   "$(test_usage_source_profiles_acceptance && echo pass || echo 'usage source normalization fixtures must pass')"
@@ -5389,9 +5513,11 @@ check "test_usage_source_profiles_acceptance" \
 test_usage_entity_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-entity-schemas.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_entity_acceptance" \
   "$(test_usage_entity_acceptance && echo pass || echo 'usage entity fixtures must pass')"
@@ -5400,9 +5526,11 @@ check "test_usage_entity_acceptance" \
 test_usage_envelope_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-observation-bundle-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_envelope_acceptance" \
   "$(test_usage_envelope_acceptance && echo pass || echo 'usage envelope fixtures must pass')"
@@ -5411,9 +5539,11 @@ check "test_usage_envelope_acceptance" \
 test_usage_schema_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-typed-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_schema_acceptance" \
   "$(test_usage_schema_acceptance && echo pass || echo 'typed usage schema fixtures must pass')"
@@ -5422,9 +5552,11 @@ check "test_usage_schema_acceptance" \
 test_usage_canonical_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-canonical-encoding.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_usage_canonical_acceptance" \
   "$(test_usage_canonical_acceptance && echo pass || echo 'canonical usage encoding fixtures must pass')"
@@ -5433,9 +5565,11 @@ check "test_usage_canonical_acceptance" \
 test_model_catalog_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-catalog.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_model_catalog_acceptance" \
   "$(test_model_catalog_acceptance && echo pass || echo 'offline local catalog schema, freshness and transactional refresh fixtures must pass')"
@@ -5443,9 +5577,11 @@ check "test_model_catalog_acceptance" \
 test_model_selection_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-selection.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_model_selection_acceptance" \
   "$(test_model_selection_acceptance && echo pass || echo 'conservative quality, eligibility and qualified economics fixtures must pass')"
@@ -5453,22 +5589,26 @@ check "test_model_selection_acceptance" \
 test_model_plan_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-plan.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_model_plan_acceptance" \
   "$(test_model_plan_acceptance && echo pass || echo 'compatible plan columns, atomic updates and visible supported resolution fixtures must pass')"
 
 check "test_workflow_instruction_contracts" \
-  "$(python3 "$REPO_ROOT/tests/workflow-instructions.py" && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')"
+  "$( (python3 "$REPO_ROOT/tests/workflow-instructions.py" 2>&1 >&3 3>&- | tee "$ACCEPTANCE_GROUP_LOG" >&2 3>&-; exit "${PIPESTATUS[0]}") 3>&1 && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')"
 
 test_model_workflow_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-workflow.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 60
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_model_workflow_acceptance" \
   "$(test_model_workflow_acceptance && echo pass || echo 'cached selector callers, guide examples and contract reachability fixtures must pass')"
@@ -5477,9 +5617,11 @@ check "test_model_workflow_acceptance" \
 test_hook_shell_quality_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-shell-quality.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_hook_shell_quality_acceptance" \
   "$(test_hook_shell_quality_acceptance && echo pass || echo 'focused shell delivery functions must meet size and parameter limits')"
@@ -5487,9 +5629,11 @@ check "test_hook_shell_quality_acceptance" \
 test_native_hook_adapter_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/log-step-hook.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 20
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_native_hook_adapter_acceptance" \
   "$(test_native_hook_adapter_acceptance && echo pass || echo 'native hook dispatch, evidence and ownership fixtures must pass')"
@@ -5498,9 +5642,11 @@ check "test_native_hook_adapter_acceptance" \
 test_workflow_hook_coverage_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-workflow-contract.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_workflow_hook_coverage_acceptance" \
   "$(test_workflow_hook_coverage_acceptance && echo pass || echo 'workflow correlation, route ownership and approximate prompt contracts must pass')"
@@ -5509,9 +5655,11 @@ check "test_workflow_hook_coverage_acceptance" \
 test_hook_timing_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-timing.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_hook_timing_acceptance" \
   "$(test_hook_timing_acceptance && echo pass || echo 'exact timing, lint coverage and isolated lifecycle fixtures must pass')"
@@ -5520,9 +5668,11 @@ check "test_hook_timing_acceptance" \
 test_git_rails_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/git-rails.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_git_rails_acceptance" \
   "$(test_git_rails_acceptance && echo pass || echo 'git-rails event, registry, grammar and resolution fixtures must pass')"
@@ -5531,9 +5681,11 @@ check "test_git_rails_acceptance" \
 test_user_hook_installation_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-install.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 20
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_user_hook_installation_acceptance" \
   "$(test_user_hook_installation_acceptance && echo pass || echo 'owned user hook lifecycle and isolated deployment fixtures must pass')"
@@ -5542,9 +5694,11 @@ check "test_user_hook_installation_acceptance" \
 test_state_tool_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/state-tool.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
 check "test_state_tool_acceptance" \
   "$(test_state_tool_acceptance && echo pass || echo 'state tool reads, guarded writes, receipts, lock and recovery fixtures must pass')"
