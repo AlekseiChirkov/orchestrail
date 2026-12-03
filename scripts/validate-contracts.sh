@@ -4767,7 +4767,7 @@ test_contract_version_rule_history_warns_until_version_changes() (
   # Keep the real startup and warning code, stopping before ordinary checks.
   # The previous fixture copied the complete tree and ran the validator three
   # times; only warning and exit behavior is relevant to this history check.
-  expected_prefix_sha256='19fd1241cbb073314d904a5bc7cfa5fd1d2e14da424a010b8506d5a9475ad9b1'
+  expected_prefix_sha256='d4bd71fdf0dccc1995dfe98b31880060d71197a100801969b4fdd48821dd12e3'
   write_contract_warning_prefix() {
     python3 - "$1" "$2" "$expected_prefix_sha256" <<'PYWARNING'
 from pathlib import Path
