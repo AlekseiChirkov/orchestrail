@@ -524,5 +524,111 @@ class ControllerInspectionTests(unittest.TestCase):
         self.error(result, 2, "target-outside-repository")
 
 
+class ControllerInspectionRepairTests(unittest.TestCase):
+    setUp = ControllerInspectionTests.setUp
+    document = ControllerInspectionTests.document
+    error = ControllerInspectionTests.error
+
+    def failing_common_directory_environment(self) -> dict[str, str]:
+        directory = self.root / "common-directory-failure"
+        directory.mkdir()
+        wrapper = write(directory / "git", "#!" + PYTHON + " -I\nimport os, sys\n"
+                        "if '--git-common-dir' in sys.argv:\n    raise SystemExit(42)\n"
+                        + "os.execv(" + repr(GIT) + ", ['git', *sys.argv[1:]])\n")
+        wrapper.chmod(0o755)
+        return {**self.fixture.env, "PATH": str(directory)}
+
+    def test_known_top_level_rejects_external_task_when_common_directory_fails(self) -> None:
+        external = ProjectFixture(self.root / "external")
+        environment = self.failing_common_directory_environment()
+        before = snapshot(self.root)
+        result = self.fixture.command("inspect", "--work", str(self.fixture.work),
+                                      "--task", str(external.task), "--leaf", LEAF,
+                                      env=environment)
+        self.error(result, 2, "target-outside-repository")
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_unknown_repository_does_not_read_task_artifacts(self) -> None:
+        nonrepo = self.root / "nonrepository"
+        nonrepo.mkdir()
+        before = snapshot(self.fixture.root)
+        result = self.fixture.command("inspect", "--work", str(nonrepo),
+                                      "--task", str(self.fixture.task), "--leaf", LEAF)
+        data = self.document(result, 1)
+        self.assertFalse(data["sufficient"])
+        self.assertEqual([item["name"] for item in data["reads"]], READ_NAMES)
+        for read in data["reads"]:
+            with self.subTest(read=read["name"]):
+                self.assertEqual(read["status"], "error")
+                self.assertEqual(read["error_code"],
+                                 "git-failed" if read["name"].startswith("git-") else "unreadable")
+                self.assertIsNone(read["sha256"])
+        self.assertIsNone(data["repository"]["top_level"])
+        self.assertIsNone(data["task"]["flow"])
+        self.assertEqual(data["task"]["phases"], {})
+        self.assertEqual(data["plan_rows"], [])
+        self.assertIsNone(data["leaf"])
+        self.assertIsNone(data["journal"])
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_common_directory_failure_preserves_verified_top_level_and_safe_reads(self) -> None:
+        environment = self.failing_common_directory_environment()
+        before = snapshot(self.fixture.root)
+        data = self.document(self.fixture.inspect(env=environment), 1)
+        self.assertFalse(data["sufficient"])
+        self.assertEqual(data["repository"]["top_level"], str(self.fixture.work))
+        self.assertEqual(data["repository"]["worktree_id"], digest(str(self.fixture.work).encode()))
+        self.assertIsNone(data["repository"]["repository_id"])
+        self.assertEqual(data["repository"]["head_revision"], self.fixture.base)
+        self.assertEqual(data["leaf"]["id"], LEAF)
+        for read in data["reads"]:
+            self.assertEqual(read["status"], "error" if read["name"] == "git-repository" else "ok")
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_unencodable_and_nonfinite_journal_json_stay_independent_read_errors(self) -> None:
+        path = self.fixture.task / "checkpoints/messages/T-01.implementer.1.red.json"
+        malformed = (
+            b'"value":"\\ud800"',
+            b'"value":1e9999',
+            b'"value":{"\\udfff":"nested"}',
+            b'"value":[{"number":-1e9999}]',
+        )
+        for index, fragment in enumerate(malformed):
+            with self.subTest(case=index):
+                write(path, b'{"schema_version":1,"kind":"checkpoint_message",'
+                      b'"payload_digest":"x",' + fragment + b'}\n')
+                before = snapshot(self.fixture.root)
+                result = self.fixture.inspect()
+                self.assertNotIn(b"Traceback", result.stderr)
+                data = self.document(result, 1)
+                self.assertFalse(data["sufficient"])
+                self.assertEqual([read["name"] for read in data["reads"]], READ_NAMES)
+                for read in data["reads"]:
+                    self.assertEqual(read["status"], "error" if read["name"] == "journal" else "ok")
+                    self.assertEqual(read["error_code"], "parse-error" if read["name"] == "journal" else None)
+                self.assertIn("journal-record-invalid", data["obstacles"])
+                self.assertEqual(data["leaf"]["id"], LEAF)
+                self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_dangling_external_journal_links_are_not_accepted_as_absent(self) -> None:
+        for component in ("checkpoints", "checkpoints/attempts"):
+            with self.subTest(component=component):
+                fixture = ProjectFixture(self.root / component.replace("/", "-"))
+                alias = fixture.task / component
+                alias.parent.mkdir(parents=True, exist_ok=True)
+                alias.symlink_to(self.root / "missing-external-journal", target_is_directory=True)
+                before = snapshot(fixture.root)
+                result = fixture.inspect()
+                data = self.document(result, 1)
+                self.assertFalse(data["sufficient"])
+                self.assertIsNone(data["journal"])
+                read = next(item for item in data["reads"] if item["name"] == "journal")
+                self.assertEqual(read["status"], "error")
+                self.assertEqual(read["error_code"], "unreadable")
+                self.assertIsNone(read["sha256"])
+                self.assertEqual(data["leaf"]["id"], LEAF)
+                self.assertEqual(snapshot(fixture.root), before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
