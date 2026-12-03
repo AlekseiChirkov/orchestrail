@@ -18,7 +18,7 @@
 | T-04a | Controller helper under Python 3.11 and later | leaf | before evidence → regression RED on 3.12 → annotation fix → remaining 3.12 failures → 3.11/3.12/3.14 runs → after evidence | T-03 | reviewed |  |  |
 | T-04b | Lint suite under CPU contention | leaf | 10 loaded runs → evidence or reproduction → fix → repeat stress → evidence | T-03, T-04a | reviewed |  |  |
 | T-04c | Controller packet read bound under the runner | leaf | reproduction with a long TMPDIR → test bound correction → runner command under 3.12.16 and 3.14 → evidence | T-04a, T-04b | reviewed |  |  |
-| T-05a | Unit bootstrap keeps the program file absolute | leaf | fixture RED → absolute run_path source → runner suite and real unit | T-04 | not-started |  |  |
+| T-05a | Unit bootstrap keeps the program file absolute | leaf | fixture RED → absolute run_path source → runner suite and real unit | T-04 | reviewed |  |  |
 | T-05b | Hook installation test independent of the directory name | leaf | reproduction under a claude path → target comparison → guard re-pin → complete validator | T-05a | not-started |  |  |
 | T-05 | Baseline profile, budget and coverage baseline | leaf | RED via runner → skip-site inventory and conditions → two sequential profiles → write baseline → inventories → budget → decision point 1 → record and measured definition | T-02, T-03, T-04, T-05b | not-started |  |  |
 | T-06 | Parallel scheduling and sharding | leaf | jobs and slot fixtures → shard and concurrent-form fixtures → jobs resolution → scheduler loop → shards and aggregation → real-tree equivalence | T-05 | not-started |  |  |
