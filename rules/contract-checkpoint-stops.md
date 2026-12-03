@@ -7,6 +7,14 @@ load: on-demand
 
 Checkpoint stop codes: checkpoint-mismatch | worktree-changed | block-invalid | red-not-established | report-form-unexpected | report-contains-marker | delta-truncated | delta-invalid | event-exists | conflict | op-not-allowed | transition-not-allowed | protected-field | target-missing | not-applied | partial | diverged | commit-mismatch | commit-missing | manual-unconfirmed | proposal-missing | journal-record-invalid | input-too-large | file-missing | invalid-arguments | unknown-command
 
+Every checkpoint stop report includes the event ID, numeric exit code and all reason codes,
+plus the next actions. This includes helper rejection, save `conflict` and the second failed
+`git apply --check`. Retain the actual command status: a save function's exit 0 does not
+cancel its `conflict` outcome. Include every returned reason; report absent structured
+reasons as `none`, without inventing codes. Before an event ID exists, report it as `none`
+and identify the attempt or leaf. Append these details to the declared stop messages below
+and the helper route's patch stop; preserve their text.
+
 | Class | Outcome | Action |
 |---|---|---|
 | no-op | Exit 1 `attempt-superseded`; save `duplicate` | Keep the stored report; change no state. |

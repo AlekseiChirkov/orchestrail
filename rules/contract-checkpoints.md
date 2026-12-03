@@ -10,30 +10,40 @@ Checkpoint journal: attempts | reports | messages | proposals | receipts
 Controller-step exit codes: 0 completed | 1 rejected | 2 invalid-invocation | 3 unavailable
 Controller-step disable: ORCHESTRAIL_CONTROLLER_STEP=off
 
-The Orchestrator alone saves records under `<task>/checkpoints/`; never rewrite, delete,
-commit or compress them. Create directories with `mkdir -p` on first save. Preserve the
-journal through archival. Agents never author helper records. Classify every outcome by
+The Orchestrator alone saves `<task>/checkpoints/` records; never rewrite, delete, commit
+or compress them. Create directories with `mkdir -p` on first save; retain them through
+archival. Agents never author helper records. Classify outcomes and report stops under
 `contract-checkpoint-stops → ## Stop classes`.
 
 ```sh checkpoint-save
 checkpoint_save() {  # checkpoint_save TMP FINAL KEEP_CONFLICT(yes|no)
-  if ln -T -- "$1" "$2" 2>/dev/null; then rm -f "$1"; echo saved
-  elif [ -f "$2" ] && cmp -s "$1" "$2"; then rm -f "$1"; echo duplicate
+  if [ ! -e "$2" ] && [ ! -L "$2" ] && ln "$1" "$2" 2>/dev/null; then
+    rm -f "$1"; echo saved
+  elif [ ! -L "$2" ] && [ -f "$2" ] && cmp -s "$1" "$2"; then
+    rm -f "$1"; echo duplicate
   elif [ -e "$2" ] || [ -L "$2" ]; then
     if [ "$3" = yes ]; then
-      d=$({ sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -c1-12)
-      c="${2%.md}.conflict-$d.md"
-      if ln -T -- "$1" "$c" 2>/dev/null; then rm -f "$1"
-      elif [ -f "$c" ] && cmp -s "$1" "$c"; then rm -f "$1"; fi
+      if h=$(sha256sum "$1" 2>/dev/null) || h=$(shasum -a 256 "$1" 2>/dev/null); then
+        d=$(printf '%s' "$h" | cut -c1-12)
+        case "$d" in ''|*[!0-9a-f]*) ;; *)
+          if [ "${#d}" -eq 12 ]; then
+            c="${2%.md}.conflict-$d.md"
+            if [ ! -e "$c" ] && [ ! -L "$c" ] && ln "$1" "$c" 2>/dev/null; then
+              rm -f "$1"
+            elif [ ! -L "$c" ] && [ -f "$c" ] && cmp -s "$1" "$c"; then rm -f "$1"; fi
+          fi ;;
+        esac
+      fi
     else rm -f "$1"; fi
     echo conflict
   else rm -f "$1"; echo link-failed; fi
 }
 ```
 
-`KEEP_CONFLICT=yes` for reports, `no` otherwise. Conflict publication never replaces an
-existing copy; equal bytes reuse it. A collision or failed publication retains the incoming
-temporary bytes and still returns `conflict`. Free-name linking failure is `link-failed`.
+`KEEP_CONFLICT=yes` for reports, `no` otherwise. Within this single-writer transaction,
+link only absent, non-symlink names. Reuse only regular non-symlink copies with equal bytes.
+Collisions, invalid hashes and failed conflict publication retain incoming temporary bytes
+and return `conflict`; free-name linking failure is `link-failed`.
 Write reports with the harness file-write tool to `<final>.tmp`: remove lines starting
 `ORCHESTRAIL_REPORT_V1 ` or `ORCHESTRAIL_DISPATCH_V1 `, normalize LF, keep exactly one trailing
 LF. Write helper stdout with `python3 -I … > <final>.tmp`; save only on exit 0.
