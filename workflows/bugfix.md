@@ -19,6 +19,8 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/protocol-autonomous-decision.md
     - path: rules/protocol-quick-flow-gate.md
+    - path: rules/contract-output.md
+      sections: ["## Capture", "## Reading output", "## Evidence"]
   conditional:
     - condition_id: contract_quick_execution
       condition: "task.flow == quick"
@@ -95,7 +97,7 @@ Record completed steps in state for resume.
 ## Step 1 — Reproduce
 
 **No fix is written before the defect is reproduced.** Find the smallest failing input
-and run the relevant system/test command. Record:
+and run the relevant system/test command through `contract-output → ## Capture`. Record:
 
 ```text
 ## Reproduction
@@ -104,6 +106,10 @@ observed: <actual behavior>
 expected: <correct behavior and its source>
 verified_by: <exact command run>
 ```
+
+When the capture provides a verified complete reference, end `observed:` with its OUTPUT
+line. Read captured check results per `contract-output → ## Reading output` and handle their
+evidence and gaps per `contract-output → ## Evidence`.
 
 If it does not reproduce → **stop**: report attempts and request the missing environment,
 data, timing, or version. Do not claim a fix based on an unobserved defect.
@@ -152,8 +158,10 @@ Only with all four passes, set `flow: quick` and `discovery: complete`, then
 
 Follow `contract-tdd` and `contract-quick-execution → ## The quick path — what changes`: the reproduction *is*
 the RED test. Classify the test level, assert expected behavior, run it and observe failure
-for the defect's reason. Record the canonical `## TDD (quick)` fields, test paths and
-command/output summary in state. Preserve the frozen test set through implementation.
+for the defect's reason. Run the frozen RED test through `contract-output → ## Capture`.
+Record the canonical `## TDD (quick)` fields, test paths and command/output summary in
+state. For observed RED with a verified complete reference, end `red-observed:` with its
+OUTPUT line. Preserve the frozen test set through implementation.
 
 `--no-repro` does not choose test level `none`. Evaluate the same test-level gate; use
 `none` only with its required written justification. Keep `atomic-tests: red` or `n-a`
@@ -161,8 +169,9 @@ when present, consistent with the canonical quick TDD evidence.
 
 ## Step 4 — GREEN: fix
 
-Fix the diagnosed cause and run the frozen tests plus affected regression checks. For
-justified `level: none`, inspect the corrected artifact and run applicable existing checks;
+Fix the diagnosed cause and run the frozen tests plus affected regression checks through
+`contract-output → ## Capture`. For justified `level: none`, inspect the corrected
+artifact and run applicable existing checks;
 record that evidence instead of claiming a nonexistent test pass. Handle
 persisted bad data explicitly within the accepted gate/scope. Record results and
 `target_files:` under `## TDD (quick)`; mark `green-observed` only after an observed pass.
@@ -171,9 +180,11 @@ Set `execution: complete` only after verification passes, then `validation: in-p
 
 ## Step 5 — Verify and record
 
-1. Re-run the reproduction command unless its skip was justified. Record the observed
-   expected outcome; for non-runtime work inspect the corrected artifact instead.
-2. Run applicable lint/build commands from the runbook.
+1. Re-run the reproduction command through `contract-output → ## Capture` unless its skip
+   was justified. Record the observed expected outcome; for non-runtime work inspect the
+   corrected artifact instead.
+2. Run applicable lint/build commands from the runbook through
+   `contract-output → ## Capture`.
 3. Run `/validation-contract <task-directory>` and `/validation-review <task-directory>` against the inline
    contract. Honor their stops. Present findings and record repair/defer choices before
    repair; `--auto-mode` may approve in-scope critical/important repairs and defer optional

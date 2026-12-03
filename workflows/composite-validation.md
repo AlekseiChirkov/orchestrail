@@ -14,6 +14,8 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-atomic-validation.md
+    - path: rules/contract-output.md
+      sections: ["## Capture", "## Reading output", "## Evidence"]
   conditional:
     - condition_id: contract_orchestration_roles
       condition: "run.orchestrator == spec-run"
@@ -47,7 +49,10 @@ Load the `bootstrap-atomic-validation` rule (`## Context Bootstrap`) for the com
 before code reads or writes. Resolve that path relative to its description directory;
 keep parent task paths absolute. Resolve each child's `target_files:` against that child's
 own `working_dir:` so multi-repo integration reads the correct files. Run relevant tests
-and lint from the corresponding service runbooks; report unavailable checks.
+and lint from the corresponding service runbooks through `contract-output → ## Capture`;
+report unavailable checks. Read captured check results per
+`contract-output → ## Reading output` and handle their evidence and gaps per
+`contract-output → ## Evidence`.
 
 **Orchestrated mode (`/spec-run`) — do not write the shared files.** Return the composite
 block, plan rows, Integration Issues, fix-sibling artifacts, and compression as deltas for

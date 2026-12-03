@@ -492,7 +492,9 @@ limit) and retrieval (`read` of an exact range or a whole stream and `verify` of
 reference, both only after the whole stored stream matches its strictly validated
 manifest, with a locked, self-repairing `reads.jsonl` log) and git-rails recognition of the
 literal wrapper form (every other wrapper form denies `unsupported-form` in a registered
-project); the rule and workflow citations are not yet implemented. Components: an optional capture helper,
+project) and the on-demand rule `rules/contract-output.md`, cited with section-selected
+mandatory loads by the five check-running workflows; documentation, knowledge-base inventory
+and the delivery gates are not yet implemented. Components: an optional capture helper,
 `scripts/capture-output.sh` with the engine `scripts/capture-output.py` and the standalone
 suite `scripts/check-capture-output.py`; an artifact store under
 `<git-common-dir>/orchestrail-output/`; an on-demand rule `rules/contract-output.md` cited

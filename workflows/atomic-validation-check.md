@@ -14,6 +14,8 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/contract-reports.md
       sections: ["## Check report", "## Consuming reports"]
+    - path: rules/contract-output.md
+      sections: ["## Capture", "## Reading output", "## Evidence"]
     - path: rules/bootstrap-atomic-validation.md
     - path: rules/contract-tdd.md
     - path: rules/contract-tdd-tests.md
@@ -88,7 +90,11 @@ Keep task-artifact paths absolute; run code reads, writes, and commands in `WORK
 5. Run the applicable `test:` and `lint:` commands from the resolved runbook in `WORK_DIR`
    (from the umbrella root for an umbrella runbook; `bootstrap-atomic-execution → ## Context Bootstrap`).
    Missing commands, unavailable dependencies, or incomplete runs are reported as evidence
-   gaps; do not claim a passing verification that did not run.
+   gaps; do not claim a passing verification that did not run. Run them through
+   `contract-output → ## Capture`, read results per `contract-output → ## Reading output`,
+   and cite them per `contract-output → ## Evidence`. Read captured check results per
+   `contract-output → ## Reading output` and handle their evidence and gaps per
+   `contract-output → ## Evidence`.
 
 **Check completeness:**
 - Each Acceptance Criterion from `T-XX/description.md`: met / not met / partial. Mark `[INCOMPLETE]` if not fully met.
@@ -97,7 +103,8 @@ Keep task-artifact paths absolute; run code reads, writes, and commands in `WORK
 
 Read `atomic-tests:` from the leaf block.
 
-- `green` → run the `test:` command over this subtask's tests and confirm they still pass.
+- `green` → run the `test:` command over this subtask's tests through
+  `contract-output → ## Capture` and confirm they still pass.
   Then audit the test set itself:
   1. **AC coverage** — every Acceptance Criterion maps to at least one test. An uncovered
      criterion is an `important` finding, even when the criterion is met by inspection.
