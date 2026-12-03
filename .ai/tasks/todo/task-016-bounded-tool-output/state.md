@@ -184,14 +184,19 @@ T-06 | Guide workers to capture and cite check output | atomic-tests: green | at
   branch: feat/capture-output-guidance
   base_branch: feat/capture-wrapper-git-rails
   base_commit: 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
-  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed, e1abac4bb63c1fe83460b9b79d47804b37fa6a54, 77275e3b789c3dcca048dee38f02594451624d6e
-  pr:
+  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed, e1abac4bb63c1fe83460b9b79d47804b37fa6a54, 77275e3b789c3dcca048dee38f02594451624d6e, b8dac00e725b67324ef8f01d0f7cb449159fd428
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/221
 
 T-07 | Document bounded output and pass the delivery gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
   target_files: docs/USAGE.md, scripts/README.md, .ai/context/runbook.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/adr/index.md, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:4e4ef2f2ad0bde4ac6c9ad8dbe29cf800ad53b28c9384e42c1a712e705e3ca02
+  branch: docs/bounded-output-delivery
+  base_branch: feat/capture-output-guidance
+  base_commit: b8dac00e725b67324ef8f01d0f7cb449159fd428
+  commits:
+  pr:
 
 ## Model Selection
 
