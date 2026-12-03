@@ -27,6 +27,7 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 ## Analysis (`analysis/`)
 
 - [Controller helper under Python 3.11 and later](analysis/2026-12-03-test-suite-prerequisite-results/controller-helper-python-311.md) — the forward-reference repair, `version` under three interpreters, controller suite counts and unchanged validator results records
+- [Controller packet read bound under the test runner](analysis/2026-12-03-test-suite-prerequisite-results/controller-packet-read-bound.md) — the packet-read test bound derived from the fixture's trailing lines, each read counted once, the suite under four temporary-directory lengths and two interpreters, and the runner command
 - [Instruction suite under CPU contention](analysis/2026-12-03-test-suite-prerequisite-results/lint-suite-under-contention.md) — ten loaded runs before and after, the oracle watchdog raised to the hang guard, the restored audit receipts and unchanged validator results records
 - [Validator results and timing evidence](analysis/2026-12-03-test-suite-prerequisite-results/validator-results-and-timing.md) — before-and-after validator streams, results records and acceptance group inner counts for the opt-in results file, group logs and timing lines
 - [Instruction-tiering measurements](analysis/2026-12-02-context-tiering-measurement.md) — clean before-and-after records, verified provider manifests, scoped obligations and all nineteen audit dispositions
