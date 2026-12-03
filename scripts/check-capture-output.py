@@ -18,12 +18,14 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import errno
+import fcntl
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import signal
 import stat
@@ -232,6 +234,10 @@ def seven_lines_then_broken_pipe(data):
     raise BrokenPipeError(errno.EPIPE, "reader went away (injected)")
 
 
+def seven_bytes_of_record(fd, data):
+    return os.write(fd, data[:7])
+
+
 faults = {
     "store-write-short-then-enospc": ("store_write", short_write_then_no_space),
     "publish-oserror": ("publish", failing_publish),
@@ -239,6 +245,7 @@ faults = {
     "store-write-runtime-error": ("store_write", failing_write),
     "store-sync-eio": ("store_sync", failing_sync),
     "deliver-preview-broken-pipe": ("deliver_preview", seven_lines_then_broken_pipe),
+    "append-read-record-seven-bytes": ("append_read_record", seven_bytes_of_record),
 }
 name, replacement = faults[fault]
 setattr(engine, name, replacement)
@@ -819,6 +826,22 @@ class CaptureCase(unittest.TestCase):
         self.assertEqual(result.stdout, b"", self.describe(result))
         pattern = re.compile(rb"^capture-output: " + code.encode("ascii") + rb": started=no: [^\n]{1,200}\n$")
         self.assertRegex(result.stderr, pattern)
+
+    def install_logging_git(self) -> tuple[Path, dict[str, str]]:
+        """F3: a fake git first on PATH that logs its argument vector and runs the real git."""
+        fake_dir = self.fx.root / "fake-bin"
+        fake_dir.mkdir()
+        log = self.fx.root / "git.log"
+        fake = fake_dir / "git"
+        fake.write_text(
+            f"#!{sys.executable} -I\n"
+            "import json, os, sys\n"
+            f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:\n"
+            "    handle.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            f"os.execv({REAL_GIT!r}, [{REAL_GIT!r}, *sys.argv[1:]])\n",
+            encoding="utf-8")
+        fake.chmod(0o755)
+        return log, self.fx.with_env(PATH=f"{fake_dir}{os.pathsep}{self.fx.env['PATH']}")
 
     def assert_no_artifacts(self, store: Path) -> None:
         entries = self.fx.artifact_entries(store)
@@ -1410,22 +1433,6 @@ class RefusalTests(CaptureCase):
 
     def test_old_python_prints_launcher_line(self) -> None:
         self.assert_python_unavailable(self.minimal_path(python=True))
-
-    def install_logging_git(self) -> tuple[Path, dict[str, str]]:
-        """F3: a fake git first on PATH that logs its argument vector and runs the real git."""
-        fake_dir = self.fx.root / "fake-bin"
-        fake_dir.mkdir()
-        log = self.fx.root / "git.log"
-        fake = fake_dir / "git"
-        fake.write_text(
-            f"#!{sys.executable} -I\n"
-            "import json, os, sys\n"
-            f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:\n"
-            "    handle.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-            f"os.execv({REAL_GIT!r}, [{REAL_GIT!r}, *sys.argv[1:]])\n",
-            encoding="utf-8")
-        fake.chmod(0o755)
-        return log, self.fx.with_env(PATH=f"{fake_dir}{os.pathsep}{self.fx.env['PATH']}")
 
     def test_refusal_words_refuse_before_any_git_call(self) -> None:
         log, env = self.install_logging_git()
@@ -2239,6 +2246,920 @@ class DiagnosticsTests(CaptureCase):
         self.assertEqual(manifest["diagnostics"], {
             "parser": "pytest@1", "selection": "auto", "records": 1, "failed": 1, "errors": 0,
             "passed": repeat, "skipped": 0, "long_lines": 0})
+        self.assertLess(report["peak"], 32 * 1024 * 1024)
+
+
+# ------------------------------------------------- retrieval, verification and the read log
+
+
+READ_RECORD_KEYS = {"at", "bytes", "length", "mode", "offset", "schema_version", "stream"}
+SUBCOMMAND_WORDS = {"run", "read", "verify", "limits", "delete", "remove", "clean", "prune", "purge", "gc",
+                    "pin", "unpin"}
+LAUNCHER_OPTIONS = ("--limit-bytes", "--purpose", "--parser", "--timeout-seconds", "--artifact", "--stream",
+                    "--full", "--offset", "--length", "--manifest-sha256", "--work", "--reference")
+LINES_STDOUT = b"".join(b"out line %010d\n" % index for index in range(15360))
+LINES_STDERR = b"".join(b"err line %010d\n" % index for index in range(2560))
+OTHER_DIGEST = hashlib.sha256(b"another manifest").hexdigest()
+FRAGMENT = b'{"at":"2026-'
+
+
+def diagnostic_pattern(code: str) -> re.Pattern[bytes]:
+    """The single reader diagnostic line: no started= phase, a detail of at most 200 bytes."""
+    return re.compile(rb"^capture-output: " + code.encode("ascii") + rb": (?!started=)[^\n]{1,200}\n$")
+
+
+def flip_byte(path: Path, offset: int) -> None:
+    """Change one byte in place, keeping the file's mode and link count."""
+    with path.open("r+b") as handle:
+        handle.seek(offset)
+        value = handle.read(1)
+        handle.seek(offset)
+        handle.write(bytes([value[0] ^ 0x01]))
+
+
+def rewrite_manifest(path: Path, mutate: Any) -> None:
+    """Rewrite manifest.json canonically after mutate(manifest) changed it in place."""
+    target = path / "manifest.json"
+    manifest = json.loads(target.read_bytes())
+    mutate(manifest)
+    target.write_bytes(canonical(manifest) + b"\n")
+
+
+def append_bytes(path: Path, data: bytes) -> None:
+    with path.open("ab") as handle:
+        handle.write(data)
+
+
+def create_private_file(path: Path, data: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+
+class RetrievalCase(OutcomeCase):
+    """Read and verify the artifacts captured in the fixture repository."""
+
+    def artifact(self, streams: dict[str, bytes], *, before: tuple[dict[str, Any], ...] = (),
+                 limit: int = DEFAULT_LIMIT, cwd: Path | None = None) -> Artifact:
+        actions = [*before, *(write(name, data) for name, data in streams.items() if data)]
+        argv = self.fx.emitter(self.fx.plan(actions))
+        result = self.fx.capture(argv, ("--limit-bytes", str(limit)), cwd=cwd)
+        return self.assert_captured(result, argv=argv, streams=streams, limit=limit, cwd=cwd, oracle=False)
+
+    @staticmethod
+    def reference(preview: bytes) -> str:
+        return preview[:-1].rsplit(b"\n", 1)[-1].decode("ascii")
+
+    def read(self, artifact_id: str, stream: str, *selection: str, extra: tuple[str, ...] = (),
+             cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[bytes]:
+        return self.fx.run("read", "--artifact", artifact_id, "--stream", stream, *selection, *extra,
+                           cwd=cwd, env=env)
+
+    def verify(self, reference: str, *extra: str, cwd: Path | None = None,
+               env: dict[str, str] | None = None) -> subprocess.CompletedProcess[bytes]:
+        return self.fx.run("verify", "--reference", reference, *extra, cwd=cwd, env=env)
+
+    def fault_command(self, fault: str, *args: str) -> subprocess.CompletedProcess[bytes]:
+        """Run any subcommand through the driver that replaces one seam with the named fault."""
+        return subprocess.run(["python3", "-I", "-c", FAULT_DRIVER, str(ENGINE), fault, *args],
+                              cwd=self.fx.repo, env=self.fx.env, capture_output=True, timeout=CASE_TIMEOUT)
+
+    def concurrently(self, calls: list[tuple[str, ...]]) -> list[subprocess.CompletedProcess[bytes]]:
+        with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+            return list(pool.map(lambda args: self.fx.run(*args), calls))
+
+    def assert_read(self, result: subprocess.CompletedProcess[bytes], expected: bytes) -> None:
+        self.assertEqual(result.returncode, 0, self.describe(result))
+        self.assertEqual(result.stderr, b"", self.describe(result))
+        self.assertTrue(result.stdout == expected,
+                        f"read printed {len(result.stdout)} bytes, expected {len(expected)} exact bytes")
+
+    def assert_read_failed(self, result: subprocess.CompletedProcess[bytes], code: str, exit_code: int) -> None:
+        self.assertEqual(result.returncode, exit_code, self.describe(result))
+        self.assertEqual(result.stdout, b"", self.describe(result))
+        self.assertRegex(result.stderr, diagnostic_pattern(code))
+
+    @staticmethod
+    def success_object(artifact: Artifact) -> bytes:
+        return canonical({"artifact_id": artifact.artifact_id,
+                          "capture_status": artifact.manifest["capture_status"], "command": "verify",
+                          "error": None, "label": artifact.manifest["command_status"]["label"],
+                          "manifest_sha256": artifact.digest, "schema_version": 1, "status": "ok"}) + b"\n"
+
+    @staticmethod
+    def error_object(code: str, artifact_id: str | None) -> bytes:
+        return canonical({"artifact_id": artifact_id, "capture_status": None, "command": "verify",
+                          "error": code, "label": None, "manifest_sha256": None, "schema_version": 1,
+                          "status": "error"}) + b"\n"
+
+    def assert_verified(self, result: subprocess.CompletedProcess[bytes], artifact: Artifact) -> None:
+        self.assertEqual(result.returncode, 0, self.describe(result))
+        self.assertEqual(result.stderr, b"", self.describe(result))
+        self.assertEqual(result.stdout, self.success_object(artifact))
+
+    def assert_verify_error(self, result: subprocess.CompletedProcess[bytes], code: str, exit_code: int,
+                            artifact_id: str | None) -> None:
+        self.assertEqual(result.returncode, exit_code, self.describe(result))
+        self.assertEqual(result.stdout, self.error_object(code, artifact_id), self.describe(result))
+        self.assertRegex(result.stderr, diagnostic_pattern(code))
+
+    def read_records(self, path: Path) -> list[dict[str, Any]]:
+        """The complete DM-7 records of an artifact's read log; none when the log does not exist."""
+        log = path / "reads.jsonl"
+        if not os.path.lexists(log):
+            return []
+        info = os.lstat(log)
+        self.assertTrue(stat.S_ISREG(info.st_mode))
+        self.assertEqual((stat.S_IMODE(info.st_mode), info.st_nlink, info.st_uid), (0o600, 1, os.geteuid()))
+        raw = log.read_bytes()
+        if not raw:
+            return []
+        self.assertTrue(raw.endswith(b"\n"), f"incomplete trailing record {raw[-80:]!r}")
+        records = []
+        for line in raw[:-1].split(b"\n"):
+            value = json.loads(line)
+            self.assertEqual(line, canonical(value))
+            self.assertEqual(set(value), READ_RECORD_KEYS)
+            self.assertRegex(value["at"], TIME_RE)
+            self.assertIs(type(value["schema_version"]), int)
+            self.assertEqual(value["schema_version"], 1)
+            self.assertIn(value["stream"], STREAMS)
+            self.assertIs(type(value["bytes"]), int)
+            if value["mode"] == "full":
+                self.assertEqual((value["offset"], value["length"]), (None, None))
+            else:
+                self.assertEqual(value["mode"], "range")
+                self.assertIs(type(value["offset"]), int)
+                self.assertIs(type(value["length"]), int)
+            records.append(value)
+        return records
+
+    @staticmethod
+    def record_keys(records: list[dict[str, Any]]) -> Counter[tuple[Any, ...]]:
+        return Counter((value["stream"], value["mode"], value["offset"], value["length"], value["bytes"])
+                       for value in records)
+
+
+class RetrievalTests(RetrievalCase):
+    def test_full_and_range_reads_print_exact_stored_bytes(self) -> None:
+        streams = {"stdout": LINES_STDOUT, "stderr": LINES_STDERR}
+        artifact = self.artifact(streams)
+        for name, data in streams.items():
+            with self.subTest(stream=name, selection="full"):
+                self.assert_read(self.read(artifact.artifact_id, name, "--full"), data)
+        ranges = (("stdout", 0, 10), ("stdout", 123457, 54321), ("stderr", len(LINES_STDERR) - 7, 7))
+        for name, offset, length in ranges:
+            with self.subTest(stream=name, offset=offset, length=length):
+                result = self.read(artifact.artifact_id, name, "--offset", str(offset), "--length", str(length))
+                self.assert_read(result, streams[name][offset:offset + length])
+        with self.subTest(selection="full with the manifest digest"):
+            self.assert_read(self.read(artifact.artifact_id, "stdout", "--full",
+                                       extra=("--manifest-sha256", artifact.digest)), LINES_STDOUT)
+
+    def test_changed_missing_and_corrupt_artifacts_print_nothing(self) -> None:
+        size = len(LINES_STDOUT)
+        faults = [
+            ("flipped stdout byte", lambda path: flip_byte(path / "stdout", size - 2), "artifact-changed"),
+            ("appended stdout byte", lambda path: append_bytes(path / "stdout", b"x"), "artifact-changed"),
+            ("truncated stdout", lambda path: os.truncate(path / "stdout", size - 1), "artifact-changed"),
+            ("rewritten stream digest", lambda path: rewrite_manifest(
+                path, lambda manifest: manifest["streams"]["stdout"].update(sha256=OTHER_DIGEST)),
+             "artifact-changed"),
+            ("deleted artifact directory", lambda path: shutil.rmtree(path), "artifact-missing"),
+            ("truncated manifest", lambda path: os.truncate(path / "manifest.json",
+                                                            (path / "manifest.json").stat().st_size // 2),
+             "artifact-corrupt"),
+        ]
+        for name, damage, code in faults:
+            with self.subTest(fault=name):
+                artifact = self.artifact({"stdout": LINES_STDOUT, "stderr": LINES_STDERR})
+                damage(artifact.path)
+                self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full"), code, 1)
+                self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--offset", "0", "--length", "10"),
+                                        code, 1)
+
+    def test_invalid_ranges_exit_two_with_empty_stdout(self) -> None:
+        data = LINES_STDOUT[:1000]
+        artifact = self.artifact({"stdout": data})
+        size = len(data)
+        invalid = [("stdout", size - 9, 10), ("stdout", size, 1), ("stdout", 0, size + 1),
+                   ("stdout", 99999999999999999999, 1), ("stderr", 0, 1)]
+        for name, offset, length in invalid:
+            with self.subTest(stream=name, offset=offset, length=length):
+                result = self.read(artifact.artifact_id, name, "--offset", str(offset), "--length", str(length))
+                self.assert_read_failed(result, "range-invalid", 2)
+        malformed = [("0", "0"), ("-1", "10"), ("0", "-1"), ("1e3", "1"), ("+1", "1"), ("1" * 21, "1"),
+                     ("0", "1" * 21), ("", "1"), ("0", "")]
+        for offset, length in malformed:
+            with self.subTest(offset=offset, length=length):
+                result = self.read(artifact.artifact_id, "stdout", "--offset", offset, "--length", length)
+                self.assert_read_failed(result, "usage", 2)
+        with self.subTest(case="whole empty stream"):
+            self.assert_read(self.read(artifact.artifact_id, "stderr", "--full"), b"")
+        with self.subTest(case="range ending at the size"):
+            self.assert_read(self.read(artifact.artifact_id, "stdout", "--offset", str(size - 1), "--length", "1"),
+                             data[-1:])
+
+    def test_read_option_grammar_is_usage(self) -> None:
+        artifact = self.artifact({"stdout": b"grammar\n"})
+        identifier = artifact.artifact_id
+        cases = [
+            ("read",),
+            ("read", "--artifact", identifier),
+            ("read", "--artifact", identifier, "--stream", "stdout"),
+            ("read", "--stream", "stdout", "--full"),
+            ("read", "--artifact", identifier, "--stream", "stdin", "--full"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "--offset", "0", "--length", "1"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--offset", "0"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--length", "1"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "--full"),
+            ("read", "--artifact", identifier, "--artifact", identifier, "--stream", "stdout", "--full"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--stream", "stdout", "--full"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "--work", ".", "--work", "."),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "--manifest-sha256",
+             artifact.digest.upper()),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "--manifest-sha256",
+             artifact.digest[:63]),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "--unknown", "x"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "extra"),
+            ("read", "--artifact", identifier, "--stream", "stdout", "--full", "--work"),
+        ]
+        for args in cases:
+            with self.subTest(args=args[1:]):
+                self.assert_read_failed(self.fx.run(*args), "usage", 2)
+        self.assertEqual(self.read_records(artifact.path), [])
+        self.assert_read(self.read(identifier, "stdout", "--full", extra=("--work", ".")), b"grammar\n")
+        self.assertEqual(len(self.read_records(artifact.path)), 1)
+
+    def test_invalid_artifact_ids_are_usage_before_any_lookup(self) -> None:
+        artifact = self.artifact({"stdout": b"identifier\n"})
+        log, env = self.install_logging_git()
+        for identifier in ("../x", artifact.artifact_id.upper(), artifact.artifact_id[:31], artifact.artifact_id + "0",
+                           f".tmp-{artifact.artifact_id}", f"{artifact.artifact_id}/stdout"):
+            with self.subTest(identifier=identifier):
+                result = self.read(identifier, "stdout", "--full", env=env)
+                self.assert_read_failed(result, "usage", 2)
+                self.assertNotIn(identifier.encode("ascii"), result.stderr)
+                self.assertFalse(log.exists(), "a git lookup ran before the identifier was validated")
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--full", env=env), b"identifier\n")
+        self.assertTrue(log.exists(), "a valid identifier selects the store through the Git lookup")
+
+    def test_symbolic_link_artifact_directory_reads_as_missing(self) -> None:
+        artifact = self.artifact({"stdout": b"linked\n", "stderr": b"linked err\n"})
+        copy = self.fx.root / "copies" / artifact.artifact_id
+        copy.parent.mkdir()
+        shutil.copytree(artifact.path, copy)
+        shutil.rmtree(artifact.path)
+        artifact.path.symlink_to(copy)
+        before = snapshot(copy.parent)
+        self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full"), "artifact-missing", 1)
+        self.assert_verify_error(self.verify(self.reference(artifact.preview)), "artifact-missing", 1,
+                                 artifact.artifact_id)
+        self.assertTrue(artifact.path.is_symlink())
+        self.assertEqual(snapshot(copy.parent), before)
+
+    def test_staging_entries_are_never_read(self) -> None:
+        artifact = self.artifact({"stdout": b"staged\n"})
+        artifact.path.rename(artifact.path.parent / f".tmp-{artifact.artifact_id}")
+        self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full"), "artifact-missing", 1)
+        self.assert_verify_error(self.verify(self.reference(artifact.preview)), "artifact-missing", 1,
+                                 artifact.artifact_id)
+
+    def test_unsafe_artifact_entries_are_missing_or_corrupt(self) -> None:
+        def symbolic_stdout(path: Path) -> None:
+            real = self.fx.root / f"real-stdout-{path.name}"
+            shutil.copy2(path / "stdout", real)
+            (path / "stdout").unlink()
+            (path / "stdout").symlink_to(real)
+
+        def directory_stdout(path: Path) -> None:
+            (path / "stdout").unlink()
+            (path / "stdout").mkdir(mode=0o700)
+
+        def symbolic_manifest(path: Path) -> None:
+            real = self.fx.root / f"real-manifest-{path.name}"
+            shutil.copy2(path / "manifest.json", real)
+            (path / "manifest.json").unlink()
+            (path / "manifest.json").symlink_to(real)
+
+        def file_directory(path: Path) -> None:
+            shutil.rmtree(path)
+            path.write_bytes(b"not a directory\n")
+
+        cases = [
+            ("symbolic link stream", symbolic_stdout, "artifact-corrupt"),
+            ("group-readable stream", lambda path: (path / "stdout").chmod(0o640), "artifact-corrupt"),
+            ("hard-linked stream", lambda path: os.link(path / "stdout", self.fx.root / f"link-{path.name}"),
+             "artifact-corrupt"),
+            ("named pipe stream", lambda path: ((path / "stdout").unlink(), os.mkfifo(path / "stdout", 0o600)),
+             "artifact-corrupt"),
+            ("missing stream", lambda path: (path / "stdout").unlink(), "artifact-corrupt"),
+            ("directory stream", directory_stdout, "artifact-corrupt"),
+            ("symbolic link manifest", symbolic_manifest, "artifact-corrupt"),
+            ("missing manifest", lambda path: (path / "manifest.json").unlink(), "artifact-corrupt"),
+            ("group-readable artifact directory", lambda path: path.chmod(0o750), "artifact-missing"),
+            ("file in place of the artifact directory", file_directory, "artifact-missing"),
+        ]
+        for name, damage, code in cases:
+            with self.subTest(case=name):
+                artifact = self.artifact({"stdout": b"unsafe\n", "stderr": b"unsafe err\n"})
+                damage(artifact.path)
+                self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full"), code, 1)
+                self.assert_verify_error(self.verify(self.reference(artifact.preview)), code, 1,
+                                         artifact.artifact_id)
+
+    def test_strict_manifest_schema_violations_are_corrupt(self) -> None:
+        def replace_bytes(pattern: bytes, new: bytes) -> Any:
+            def damage(path: Path) -> None:
+                target = path / "manifest.json"
+                raw, replaced = re.subn(pattern, new, target.read_bytes(), count=1)
+                self.assertEqual(replaced, 1, pattern)
+                target.write_bytes(raw)
+            return damage
+
+        def mutation(change: Any) -> Any:
+            return lambda path: rewrite_manifest(path, change)
+
+        def pretty(path: Path) -> None:
+            target = path / "manifest.json"
+            target.write_bytes(json.dumps(json.loads(target.read_bytes()), sort_keys=True, indent=1)
+                               .encode("ascii") + b"\n")
+
+        cases = [
+            ("extra nested key", mutation(lambda m: m["streams"]["stdout"].update(extra=1))),
+            ("extra top-level key", mutation(lambda m: m.update(extra=1))),
+            ("extra key in a range", mutation(lambda m: m["preview"]["ranges"][0].update(extra=1))),
+            ("missing key", mutation(lambda m: m.pop("head"))),
+            ("missing nested key", mutation(lambda m: m["command_status"].pop("label"))),
+            ("schema version 2", mutation(lambda m: m.update(schema_version=2))),
+            ("other tool", mutation(lambda m: m.update(tool="capture-output@2"))),
+            ("artifact id of another directory", mutation(lambda m: m.update(artifact_id="0" * 32))),
+            ("boolean count", mutation(lambda m: m["streams"]["stdout"].update(observed_bytes=True))),
+            ("fractional duration", mutation(lambda m: m.update(duration_ms=1.5))),
+            ("text count", mutation(lambda m: m["diagnostics"].update(records="0"))),
+            ("failed capture status", mutation(lambda m: m.update(capture_status="failed"))),
+            ("not-a-number duration", replace_bytes(rb'"duration_ms":[0-9]+', b'"duration_ms":NaN')),
+            ("infinite duration", replace_bytes(rb'"duration_ms":[0-9]+', b'"duration_ms":Infinity')),
+            ("duplicate key", replace_bytes(rb'^\{"argv":', b'{"argv":["x"],"argv":')),
+            ("non-canonical encoding", pretty),
+            ("missing final newline", lambda path: os.truncate(path / "manifest.json",
+                                                               (path / "manifest.json").stat().st_size - 1)),
+            ("empty manifest", lambda path: os.truncate(path / "manifest.json", 0)),
+            ("not an object", lambda path: (path / "manifest.json").write_bytes(b"[]\n")),
+        ]
+        for name, damage in cases:
+            with self.subTest(case=name):
+                artifact = self.artifact({"stdout": LINES_STDOUT[:3000], "stderr": b"schema err\n"},
+                                         limit=self.minimum())
+                self.assertGreater(len(artifact.manifest["preview"]["ranges"]), 0)
+                damage(artifact.path)
+                self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full"), "artifact-corrupt", 1)
+
+    def test_closed_stdout_during_read_is_io_error_without_record(self) -> None:
+        artifact = self.artifact({"stdout": LINES_STDOUT})
+        errors = self.fx.root / "closed-read-stderr"
+        with errors.open("wb") as sink:
+            process = subprocess.Popen([BASH, str(LAUNCHER), "read", "--artifact", artifact.artifact_id,
+                                        "--stream", "stdout", "--full"], cwd=self.fx.repo, env=self.fx.env,
+                                       stdout=subprocess.PIPE, stderr=sink)
+            assert process.stdout is not None
+            process.stdout.close()
+            returncode = process.wait(timeout=CASE_TIMEOUT)
+        self.assertEqual(returncode, 3, errors.read_bytes()[:600])
+        self.assertRegex(errors.read_bytes(), diagnostic_pattern("io-error"))
+        self.assertEqual(self.read_records(artifact.path), [])
+
+    def test_unsafe_store_is_io_error_for_readers(self) -> None:
+        artifact = self.artifact({"stdout": b"store\n"})
+        store = self.fx.store()
+        reference = self.reference(artifact.preview)
+        with self.subTest(store="group-readable"):
+            store.chmod(0o750)
+            try:
+                self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full"), "io-error", 3)
+                self.assert_verify_error(self.verify(reference), "io-error", 3, artifact.artifact_id)
+            finally:
+                store.chmod(0o700)
+        with self.subTest(store="symbolic link"):
+            moved = self.fx.root / "moved-store"
+            store.rename(moved)
+            store.symlink_to(moved)
+            try:
+                self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full"), "io-error", 3)
+                self.assert_verify_error(self.verify(reference), "io-error", 3, artifact.artifact_id)
+            finally:
+                store.unlink()
+                moved.rename(store)
+        self.assertEqual(self.read_records(artifact.path), [])
+
+    def test_missing_store_reads_as_missing_and_is_not_created(self) -> None:
+        artifact = self.artifact({"stdout": b"elsewhere\n"})
+        empty = self.fx.make_repository("empty")
+        store = self.fx.store(empty)
+        self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full", extra=("--work", str(empty))),
+                                "artifact-missing", 1)
+        self.assert_verify_error(self.verify(self.reference(artifact.preview), "--work", str(empty)),
+                                 "artifact-missing", 1, artifact.artifact_id)
+        self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full", cwd=empty),
+                                "artifact-missing", 1)
+        self.assertFalse(os.path.lexists(store))
+
+    def test_outside_repository_readers_report_not_a_git_repository(self) -> None:
+        artifact = self.artifact({"stdout": b"outside\n"})
+        outside = self.fx.root / "outside"
+        outside.mkdir()
+        env = self.fx.with_env(GIT_CEILING_DIRECTORIES=str(self.fx.root))
+        self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full", cwd=outside, env=env),
+                                "not-a-git-repository", 2)
+        self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full", extra=("--work", str(outside)),
+                                          env=env), "not-a-git-repository", 2)
+        self.assert_verify_error(self.verify(self.reference(artifact.preview), cwd=outside, env=env),
+                                 "not-a-git-repository", 2, artifact.artifact_id)
+        self.assertEqual(sorted(os.listdir(outside)), [])
+
+    def test_readers_use_only_the_common_directory_lookup(self) -> None:
+        artifact = self.artifact({"stdout": b"lookup\n"})
+        log, env = self.install_logging_git()
+        work = str(self.fx.repo)
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--full", extra=("--work", work), env=env),
+                         b"lookup\n")
+        self.assert_verified(self.verify(self.reference(artifact.preview), "--work", work, env=env), artifact)
+        self.assert_verify_error(self.verify("OUTPUT x", "--work", work, env=env), "reference-malformed", 2, None)
+        logged = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(logged, [["-C", work, "rev-parse", "--path-format=absolute", "--git-common-dir"]] * 2)
+
+
+class VerificationTests(RetrievalCase):
+    def test_preview_reference_verifies_with_success_object(self) -> None:
+        artifact = self.artifact({"stdout": b"verified out\n", "stderr": b"verified err\n"})
+        self.assert_verified(self.verify(self.reference(artifact.preview)), artifact)
+        self.assertEqual(self.read_records(artifact.path), [])
+
+    def test_mismatched_reference_fields_are_reference_mismatch(self) -> None:
+        artifact = self.artifact({"stdout": b"mismatch\n"})
+        reference = self.reference(artifact.preview)
+        variants = {
+            "label": reference.replace(" | exit:0 | ", " | exit:1 | "),
+            "capture status": reference.replace("capture:complete", "capture:partial"),
+            "digest": reference.replace(artifact.digest, OTHER_DIGEST),
+        }
+        for field_name, variant in variants.items():
+            with self.subTest(field=field_name):
+                self.assertNotEqual(variant, reference)
+                self.assertRegex(variant.encode("ascii"), OUTPUT_RE)
+                self.assert_verify_error(self.verify(variant), "reference-mismatch", 1, artifact.artifact_id)
+
+    def test_changed_streams_are_artifact_changed(self) -> None:
+        for name in ("stderr", "stdout"):
+            with self.subTest(stream=name):
+                artifact = self.artifact({"stdout": b"changed out\n", "stderr": b"changed err\n"})
+                flip_byte(artifact.path / name, 3)
+                self.assert_verify_error(self.verify(self.reference(artifact.preview)), "artifact-changed", 1,
+                                         artifact.artifact_id)
+
+    def test_malformed_references_are_reference_malformed(self) -> None:
+        artifact = self.artifact({"stdout": b"malformed\n"})
+        reference = self.reference(artifact.preview)
+        malformed = [
+            "OUTPUT x",
+            "",
+            reference + " ",
+            reference + "\n",
+            " " + reference,
+            reference.replace(artifact.artifact_id, artifact.artifact_id.upper()),
+            reference.replace(artifact.digest, artifact.digest.upper()),
+            reference.replace("capture:complete", "capture:failed"),
+            reference.replace(" | exit:0 | ", " | exit:1000 | "),
+            reference.replace(" | exit:0 | ", " | done | "),
+            reference.replace(artifact.artifact_id, "../x"),
+            "OUTPUT none — publish-failed",
+        ]
+        for variant in malformed:
+            with self.subTest(reference=variant[:60]):
+                self.assert_verify_error(self.verify(variant), "reference-malformed", 2, None)
+
+    def test_missing_and_corrupt_artifacts_keep_the_reference_identifier(self) -> None:
+        artifact = self.artifact({"stdout": b"kept\n"})
+        reference = self.reference(artifact.preview)
+        absent = secrets.token_hex(16)
+        self.assert_verify_error(self.verify(reference.replace(artifact.artifact_id, absent)), "artifact-missing", 1,
+                                 absent)
+        manifest = artifact.path / "manifest.json"
+        os.truncate(manifest, manifest.stat().st_size // 2)
+        self.assert_verify_error(self.verify(reference), "artifact-corrupt", 1, artifact.artifact_id)
+
+    def test_read_with_wrong_manifest_digest_is_reference_mismatch(self) -> None:
+        artifact = self.artifact({"stdout": b"digest\n"})
+        result = self.read(artifact.artifact_id, "stdout", "--full", extra=("--manifest-sha256", OTHER_DIGEST))
+        self.assert_read_failed(result, "reference-mismatch", 1)
+        self.assertEqual(self.read_records(artifact.path), [])
+
+    def test_verify_option_grammar_emits_no_json(self) -> None:
+        artifact = self.artifact({"stdout": b"options\n"})
+        reference = self.reference(artifact.preview)
+        cases = [
+            ("verify",),
+            ("verify", reference),
+            ("verify", "--reference"),
+            ("verify", "--reference", reference, "--reference", reference),
+            ("verify", "--reference", reference, "--unknown", "x"),
+            ("verify", "--reference", reference, "--work"),
+            ("verify", "--reference", reference, "extra"),
+        ]
+        for args in cases:
+            with self.subTest(args=args[1:2]):
+                self.assert_read_failed(self.fx.run(*args), "usage", 2)
+        self.assert_verified(self.fx.run("verify", "--reference", reference, "--work", "."), artifact)
+
+
+class ReadLogTests(RetrievalCase):
+    def test_successful_reads_append_one_record_each(self) -> None:
+        data = LINES_STDOUT[:5000]
+        artifact = self.artifact({"stdout": data})
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--offset", "0", "--length", "10"), data[:10])
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--full"), data)
+        records = self.read_records(artifact.path)
+        self.assertEqual([(value["stream"], value["mode"], value["offset"], value["length"], value["bytes"])
+                          for value in records],
+                         [("stdout", "range", 0, 10, 10), ("stdout", "full", None, None, len(data))])
+        for key in all_keys(records):
+            self.assertFalse(any(part in key for part in FORBIDDEN_KEY_PARTS), key)
+
+    def test_unusable_read_log_keeps_successful_read(self) -> None:
+        external = self.fx.root / "external-log"
+
+        def hard_link(path: Path) -> None:
+            create_private_file(external, b"external content\n")
+            os.link(external, path / "reads.jsonl")
+
+        def symbolic_link(path: Path) -> None:
+            create_private_file(external, b"external content\n")
+            (path / "reads.jsonl").symlink_to(external)
+
+        cases = [
+            ("directory", lambda path: (path / "reads.jsonl").mkdir(mode=0o700)),
+            ("hard link to an external file", hard_link),
+            ("symbolic link to an external file", symbolic_link),
+            ("group-readable log", lambda path: (create_private_file(path / "reads.jsonl", b""),
+                                                 (path / "reads.jsonl").chmod(0o640))),
+        ]
+        for name, damage in cases:
+            with self.subTest(log=name):
+                external.unlink(missing_ok=True)
+                artifact = self.artifact({"stdout": b"log failure\n"})
+                damage(artifact.path)
+                before = os.lstat(artifact.path / "reads.jsonl")
+                watched = os.stat(external) if external.exists() else None
+                result = self.read(artifact.artifact_id, "stdout", "--full")
+                self.assertEqual(result.returncode, 0, self.describe(result))
+                self.assertEqual(result.stdout, b"log failure\n")
+                self.assertRegex(result.stderr, diagnostic_pattern("read-log-failed"))
+                after = os.lstat(artifact.path / "reads.jsonl")
+                self.assertEqual((after.st_mode, after.st_nlink, after.st_size, after.st_mtime_ns),
+                                 (before.st_mode, before.st_nlink, before.st_size, before.st_mtime_ns))
+                if watched is not None:
+                    self.assertEqual(external.read_bytes(), b"external content\n")
+                    now = os.stat(external)
+                    self.assertEqual((now.st_mode, now.st_size, now.st_mtime_ns),
+                                     (watched.st_mode, watched.st_size, watched.st_mtime_ns))
+
+    def test_concurrent_reads_append_complete_records(self) -> None:
+        data = LINES_STDOUT[:40000]
+        artifact = self.artifact({"stdout": data})
+        base = ("read", "--artifact", artifact.artifact_id, "--stream", "stdout")
+        calls = [(*base, "--full")] * 4 + [(*base, "--offset", str(index * 100), "--length", str(50 + index))
+                                           for index in range(4)]
+        results = self.concurrently(calls)
+        for call, result in zip(calls, results):
+            if "--full" in call:
+                self.assert_read(result, data)
+            else:
+                offset, length = int(call[-3]), int(call[-1])
+                self.assert_read(result, data[offset:offset + length])
+        expected = Counter([("stdout", "full", None, None, len(data))] * 4
+                           + [("stdout", "range", index * 100, 50 + index, 50 + index) for index in range(4)])
+        records = self.read_records(artifact.path)
+        self.assertEqual(self.record_keys(records), expected)
+        self.assertEqual(sum(value["bytes"] for value in records), 4 * len(data) + sum(50 + i for i in range(4)))
+
+    def eight_reads(self, artifact_id: str, data: bytes) -> Counter[tuple[Any, ...]]:
+        base = ("read", "--artifact", artifact_id, "--stream", "stdout")
+        calls = [(*base, "--full")] * 4 + [(*base, "--offset", str(index), "--length", "7") for index in range(4)]
+        for result in self.concurrently(calls):
+            self.assertEqual(result.returncode, 0, self.describe(result))
+            self.assertEqual(result.stderr, b"", self.describe(result))
+        return Counter([("stdout", "full", None, None, len(data))] * 4
+                       + [("stdout", "range", index, 7, 7) for index in range(4)])
+
+    def test_partial_append_is_repaired_by_later_readers(self) -> None:
+        data = LINES_STDOUT[:4096]
+        artifact = self.artifact({"stdout": data})
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--offset", "0", "--length", "10"), data[:10])
+        log = artifact.path / "reads.jsonl"
+        initial = log.read_bytes()
+        failed = self.fault_command("append-read-record-seven-bytes", "read", "--artifact", artifact.artifact_id,
+                                    "--stream", "stdout", "--full")
+        self.assertEqual(failed.returncode, 0, self.describe(failed))
+        self.assertTrue(failed.stdout == data, "the retrieved bytes differ after a short log write")
+        self.assertRegex(failed.stderr, diagnostic_pattern("read-log-failed"))
+        expected = self.eight_reads(artifact.artifact_id, data)
+        self.assertTrue(log.read_bytes().startswith(initial))
+        records = self.read_records(artifact.path)
+        self.assertEqual(self.record_keys(records), expected + Counter([("stdout", "range", 0, 10, 10)]))
+
+    def test_incomplete_trailing_fragment_is_repaired(self) -> None:
+        data = LINES_STDOUT[:4096]
+        with self.subTest(log="complete row then fragment"):
+            artifact = self.artifact({"stdout": data})
+            self.assert_read(self.read(artifact.artifact_id, "stdout", "--offset", "0", "--length", "10"), data[:10])
+            log = artifact.path / "reads.jsonl"
+            initial = log.read_bytes()
+            append_bytes(log, FRAGMENT)
+            expected = self.eight_reads(artifact.artifact_id, data)
+            self.assertTrue(log.read_bytes().startswith(initial))
+            self.assertNotIn(FRAGMENT + b"{", log.read_bytes())
+            records = self.read_records(artifact.path)
+            self.assertEqual(self.record_keys(records), expected + Counter([("stdout", "range", 0, 10, 10)]))
+        with self.subTest(log="fragment only"):
+            artifact = self.artifact({"stdout": data})
+            create_private_file(artifact.path / "reads.jsonl", FRAGMENT)
+            self.assert_read(self.read(artifact.artifact_id, "stdout", "--full"), data)
+            records = self.read_records(artifact.path)
+            self.assertEqual(self.record_keys(records), Counter([("stdout", "full", None, None, len(data))]))
+
+    def test_read_waits_for_a_held_log_lock(self) -> None:
+        artifact = self.artifact({"stdout": b"locked\n"})
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--full"), b"locked\n")
+        fd = os.open(artifact.path / "reads.jsonl", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            fcntl.lockf(fd, fcntl.LOCK_EX)
+            process = subprocess.Popen([BASH, str(LAUNCHER), "read", "--artifact", artifact.artifact_id,
+                                        "--stream", "stdout", "--full"], cwd=self.fx.repo, env=self.fx.env,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            time.sleep(1.5)
+            waiting = process.poll() is None
+            fcntl.lockf(fd, fcntl.LOCK_UN)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+        stdout, stderr = process.communicate(timeout=CASE_TIMEOUT)
+        result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+        self.assertTrue(waiting, "the read ended while another holder kept the log lock: " + self.describe(result))
+        self.assert_read(result, b"locked\n")
+        self.assertEqual(len(self.read_records(artifact.path)), 2)
+
+
+class ArtifactImmutabilityTests(RetrievalCase):
+    def test_usage_text_names_exactly_the_four_subcommands(self) -> None:
+        header = []
+        for line in LAUNCHER.read_text(encoding="utf-8").splitlines()[1:]:
+            if not line.startswith("#"):
+                break
+            header.append(line)
+        named = {found.group(1) for line in header
+                 for found in [re.search(r"capture-output\.sh (\S+)", line)] if found}
+        self.assertEqual(named, {"run", "read", "verify", "limits"})
+        text = " ".join(header)
+        for option in LAUNCHER_OPTIONS:
+            self.assertIn(option, text)
+        for args in ((), ("frobnicate",)):
+            with self.subTest(args=args):
+                result = self.fx.run(*args)
+                self.assertEqual(result.returncode, 2, self.describe(result))
+                self.assertEqual(result.stdout, b"")
+                self.assertRegex(result.stderr, rb"^capture-output: usage: [^\n]{1,200}\n$")
+                detail = result.stderr.decode("ascii").split(": ", 2)[2]
+                self.assertEqual(set(re.findall(r"[a-z]+", detail)) & SUBCOMMAND_WORDS,
+                                 {"run", "read", "verify", "limits"})
+
+    def assert_only_appended(self, previous: dict[str, Any], current: dict[str, Any], earlier: list[Artifact]) -> None:
+        for artifact in earlier:
+            prefix = artifact.artifact_id + os.sep
+            old = {name: value for name, value in previous["files"].items() if name.startswith(prefix)}
+            new = {name: value for name, value in current["files"].items() if name.startswith(prefix)}
+            log = prefix + "reads.jsonl"
+            self.assertEqual(set(new) - set(old) - {log}, set())
+            for name, value in old.items():
+                if name == log:
+                    self.assertTrue(new[name][0].startswith(value[0]), "read log rewritten")
+                    self.assertEqual(new[name][1], value[1])
+                else:
+                    self.assertEqual(new.get(name), value, f"{name} changed")
+            if log in new:
+                self.read_records(artifact.path)
+        self.assertLessEqual(previous["directories"], current["directories"])
+        added = current["directories"] - previous["directories"]
+        self.assertTrue(all(HEX32_RE.match(name) for name in added), added)
+        self.assertEqual([name for name in current["files"] if os.sep not in name], [])
+
+    def test_earlier_artifacts_stay_identical_across_every_subcommand(self) -> None:
+        counter = self.fx.root / "counter"
+        first = self.artifact({"stdout": b"first out\n", "stderr": b"first err\n"}, before=(count(counter),))
+        second = self.artifact({"stdout": LINES_STDOUT[:20000]})
+        third = self.artifact({"stderr": b"third err\n" * 50})
+        earlier = [first, second, third]
+        later = self.fx.emitter(self.fx.plan([write("stdout", b"later\n")]))
+        off = self.fx.with_env(ORCHESTRAIL_OUTPUT_CAPTURE="off")
+        operations = [
+            ("read full", 0, lambda: self.read(first.artifact_id, "stdout", "--full")),
+            ("read range", 0, lambda: self.read(second.artifact_id, "stdout", "--offset", "5", "--length", "100")),
+            ("read with digest", 0, lambda: self.read(third.artifact_id, "stderr", "--full",
+                                                      extra=("--manifest-sha256", third.digest))),
+            ("read wrong digest", 1, lambda: self.read(third.artifact_id, "stderr", "--full",
+                                                       extra=("--manifest-sha256", OTHER_DIGEST))),
+            ("read past the end", 2, lambda: self.read(first.artifact_id, "stdout", "--offset", "0",
+                                                       "--length", "11")),
+            ("read missing artifact", 1, lambda: self.read(secrets.token_hex(16), "stdout", "--full")),
+            ("read invalid identifier", 2, lambda: self.read("../x", "stdout", "--full")),
+            ("verify", 0, lambda: self.verify(self.reference(first.preview))),
+            ("verify mismatch", 1, lambda: self.verify(self.reference(second.preview).replace(
+                "capture:complete", "capture:partial"))),
+            ("verify malformed", 2, lambda: self.verify("OUTPUT x")),
+            ("limits", 0, lambda: self.fx.run("limits")),
+            ("run", 0, lambda: self.fx.capture(later)),
+            ("run disabled", 125, lambda: self.fx.capture(later, env=off)),
+            ("read disabled", 0, lambda: self.read(first.artifact_id, "stderr", "--full", env=off)),
+            ("verify disabled", 0, lambda: self.verify(self.reference(third.preview), env=off)),
+        ]
+        previous = snapshot(self.fx.store())
+        for name, exit_code, operation in operations:
+            with self.subTest(after=name):
+                result = operation()
+                self.assertEqual(result.returncode, exit_code, self.describe(result))
+                current = snapshot(self.fx.store())
+                self.assert_only_appended(previous, current, earlier)
+                previous = current
+        self.assertEqual(len(self.read_records(first.path)), 2)
+        self.assertEqual(counter.read_bytes(), b"1")
+
+
+class EarlierCriteriaRetrievalTests(RetrievalCase):
+    def test_next_record_pointer_reads_the_first_unshown_failure(self) -> None:
+        limit = self.minimum() + 2048
+        failures = [b"FAILED tests/test_a.py::test_%d - AssertionError" % index for index in range(1, 501)]
+        lines = [b"tests/test_a.py::test_pass_%d PASSED" % index for index in range(1, 4001)]
+        lines += failures + [b"==== 500 failed, 4000 passed in 1.23s ===="]
+        stdout = b"".join(line + b"\n" for line in lines)
+        argv = self.fx.emitter(self.fx.plan([write("stdout", stdout), exit_with(1)]))
+        result = self.fx.capture(argv, ("--limit-bytes", str(limit)))
+        self.assertEqual(result.returncode, 1, self.describe(result))
+        artifact = self.published(result, label="exit:1")
+        shown = artifact.manifest["preview"]["records_shown"]
+        pointer = artifact.manifest["preview"]["next_record"]
+        self.assertTrue(0 < shown < 500, shown)
+        self.assertEqual(pointer["stream"], "stdout")
+        read = self.read(artifact.artifact_id, "stdout", "--offset", str(pointer["start"]), "--length", "200")
+        self.assert_read(read, stdout[pointer["start"]:pointer["start"] + 200])
+        self.assertTrue(read.stdout.startswith(b"FAILED tests/test_a.py::test_%d - " % (shown + 1)))
+        self.assert_verified(self.verify(self.reference(artifact.preview)), artifact)
+
+    def test_zero_fit_record_reference_verifies_and_points_at_the_record(self) -> None:
+        limit = self.minimum()
+        record = b"FAILED test_zero_fit "
+        record += b"p" * (3 * limit // 4 - len(record))
+        stdout = b"".join(line + b"\n" for line in [record] + noise(limit // 10, b"ordinary output line"))
+        argv = self.fx.emitter(self.fx.plan([write("stdout", stdout)]))
+        result = self.fx.capture(argv, ("--parser", "pytest@1", "--limit-bytes", str(limit)))
+        self.assertEqual(result.returncode, 0, self.describe(result))
+        artifact = self.published(result, label="exit:0")
+        self.assertEqual(artifact.manifest["preview"]["next_record"], {"stream": "stdout", "start": 0})
+        self.assert_verified(self.verify(self.reference(artifact.preview)), artifact)
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--offset", "0", "--length", "200"), stdout[:200])
+
+    def test_disabled_capture_still_reads_and_counts_reads(self) -> None:
+        stdout, stderr = LINES_STDOUT[:5000], b"warning: disabled later\n"
+        artifact = self.artifact({"stdout": stdout, "stderr": stderr})
+        first = self.read(artifact.artifact_id, "stdout", "--full",
+                          env=self.fx.with_env(ORCHESTRAIL_OUTPUT_CAPTURE="off"))
+        self.assert_read(first, stdout)
+        second = self.read(artifact.artifact_id, "stderr", "--offset", "1", "--length", "6",
+                           env=self.fx.with_env(ORCHESTRAIL_OUTPUT_CAPTURE="0"))
+        self.assert_read(second, stderr[1:7])
+        self.assertEqual([value["bytes"] for value in self.read_records(artifact.path)],
+                         [len(first.stdout), len(second.stdout)])
+        self.assert_verified(self.verify(self.reference(artifact.preview),
+                                         env=self.fx.with_env(ORCHESTRAIL_OUTPUT_CAPTURE="false")), artifact)
+
+    def test_concurrent_worktree_references_verify_and_read_across_worktrees(self) -> None:
+        worktree = self.fx.add_worktree("wt")
+        argv = self.fx.emitter(self.fx.plan([sleep(0.5), write("stdout", b"concurrent\n")]))
+        places = [self.fx.repo] * 4 + [worktree] * 4
+        processes = [subprocess.Popen([BASH, str(LAUNCHER), "run", "--", *argv], cwd=cwd, env=self.fx.env,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE) for cwd in places]
+        artifacts = []
+        for process, cwd in zip(processes, places):
+            stdout, stderr = process.communicate(timeout=CASE_TIMEOUT)
+            result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+            artifacts.append(self.assert_captured(result, argv=argv, streams={"stdout": b"concurrent\n"}, cwd=cwd,
+                                                  oracle=False))
+        self.assertEqual(len({artifact.artifact_id for artifact in artifacts}), 8)
+        for artifact, cwd in zip(artifacts, places):
+            self.assert_verified(self.verify(self.reference(artifact.preview), cwd=cwd), artifact)
+        from_worktree = artifacts[-1]
+        self.assert_read(self.read(from_worktree.artifact_id, "stdout", "--full", extra=("--work", str(self.fx.repo)),
+                                   cwd=self.fx.root), b"concurrent\n")
+        self.assert_verified(self.verify(self.reference(artifacts[0].preview), "--work", str(worktree),
+                                         cwd=self.fx.root), artifacts[0])
+
+    def test_redirected_git_environment_keeps_explicit_store_for_readers(self) -> None:
+        other = self.fx.make_repository("other")
+        env = self.fx.with_env(GIT_DIR=str(other / ".git"), GIT_COMMON_DIR=str(other / ".git"))
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"redirected\n")]))
+        artifact = self.assert_captured(self.fx.capture(argv, env=env), argv=argv, streams={"stdout": b"redirected\n"},
+                                        oracle=False)
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--full", env=env), b"redirected\n")
+        self.assert_verified(self.verify(self.reference(artifact.preview), env=env), artifact)
+        self.assert_read(self.read(artifact.artifact_id, "stdout", "--full", extra=("--work", str(self.fx.repo)),
+                                   cwd=other, env=env), b"redirected\n")
+        self.assert_read_failed(self.read(artifact.artifact_id, "stdout", "--full", extra=("--work", str(other)),
+                                          env=env), "artifact-missing", 1)
+        self.assertFalse(os.path.lexists(other / ".git" / "orchestrail-output"))
+
+    def test_fault_case_artifacts_verify_and_read(self) -> None:
+        with self.subTest(fault="post-publication sync failure"):
+            argv = self.fx.emitter(self.fx.plan([write("stdout", b"synced\n")]))
+            artifact = self.published(self.fault_run("store-sync-eio", argv), label="exit:0")
+            self.assert_verified(self.verify(self.reference(artifact.preview)), artifact)
+            self.assert_read(self.read(artifact.artifact_id, "stdout", "--full"), b"synced\n")
+        with self.subTest(fault="preview delivery failure"):
+            store = self.fx.store()
+            before = set(self.fx.artifact_entries(store))
+            argv = self.fx.emitter(self.fx.plan([write("stdout", b"delivered\n")]))
+            self.fault_run("deliver-preview-broken-pipe", argv)
+            created = [entry for entry in set(self.fx.artifact_entries(store)) - before if HEX32_RE.match(entry)]
+            self.assertEqual(len(created), 1)
+            artifact = self.stored_artifact(created[0])
+            self.assert_verified(self.verify(self.reference(artifact.preview)), artifact)
+        with self.subTest(fault="short write then no space"):
+            argv = self.fx.emitter(self.fx.plan([write("stdout", NUMBERED_MIB)]))
+            artifact = self.published(self.fault_run("store-write-short-then-enospc", argv), label="exit:0")
+            self.assertEqual(artifact.manifest["capture_status"], "partial")
+            self.assert_verified(self.verify(self.reference(artifact.preview)), artifact)
+            self.assert_read(self.read(artifact.artifact_id, "stdout", "--full"), NUMBERED_MIB[:1000])
+        with self.subTest(fault="launch error"):
+            result = self.fx.capture([str(self.fx.root / "missing")])
+            self.assertEqual(result.returncode, 127, self.describe(result))
+            reference = self.reference(result.stdout)
+            match = OUTPUT_RE.match(reference.encode("ascii"))
+            self.assertIsNotNone(match)
+            assert match is not None
+            path = self.fx.store() / match.group(1).decode()
+            raw = (path / "manifest.json").read_bytes()
+            artifact = Artifact(match.group(1).decode(), sha256(raw), path, json.loads(raw), result.stdout)
+            self.assertEqual(artifact.manifest["capture_status"], "not_started")
+            self.assert_verified(self.verify(reference), artifact)
+            self.assert_read(self.read(artifact.artifact_id, "stdout", "--full"), b"")
+
+
+class RetrievalMemoryTests(RetrievalCase):
+    def rss_run(self, *args: str) -> tuple[dict[str, Any], Path, Path]:
+        out, err = self.fx.root / "rss-out", self.fx.root / "rss-err"
+        driver = subprocess.run(["python3", "-I", "-c", RSS_DRIVER, str(out), str(err), BASH, str(LAUNCHER), *args],
+                                cwd=self.fx.repo, env=self.fx.env, capture_output=True, timeout=CASE_TIMEOUT)
+        self.assertEqual(driver.returncode, 0, driver.stderr)
+        return json.loads(driver.stdout), out, err
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "peak memory is read from Linux rusage")
+    def test_full_read_of_large_stream_stays_below_memory_bound(self) -> None:
+        chunk, repeat = b"y" * (64 * 1024), 1024
+        argv = self.fx.emitter(self.fx.plan([write("stdout", chunk, repeat)]))
+        result = self.fx.capture(argv)
+        self.assertEqual(result.returncode, 0, self.describe(result))
+        match = OUTPUT_RE.match(result.stdout[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match)
+        assert match is not None
+        report, out, err = self.rss_run("read", "--artifact", match.group(1).decode(), "--stream", "stdout", "--full")
+        self.assertEqual(report["returncode"], 0, err.read_bytes()[:600])
+        self.assertEqual(err.read_bytes(), b"")
+        self.assertEqual(file_sha256(out), (len(chunk) * repeat, sha256(chunk * repeat)))
+        self.assertLess(report["peak"], 32 * 1024 * 1024)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "peak memory is read from Linux rusage")
+    def test_parsing_many_short_records_stays_below_memory_bound(self) -> None:
+        line = b"FAILED test_example.py::test_item\n"
+        per_chunk = (64 * 1024) // len(line)
+        chunk = line * per_chunk
+        chunk += b"#" * (64 * 1024 - len(chunk) - 1) + b"\n"
+        repeat = 1024
+        argv = self.fx.emitter(self.fx.plan([write("stdout", chunk, repeat)]))
+        report, out, err = self.rss_run("run", "--parser", "pytest@1", "--", *map(str, argv))
+        self.assertEqual(report["returncode"], 0, err.read_bytes()[:600])
+        self.assertEqual(err.read_bytes(), b"")
+        match = OUTPUT_RE.match(out.read_bytes()[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match)
+        assert match is not None
+        path = self.fx.store() / match.group(1).decode()
+        self.assertEqual(file_sha256(path / "stdout"), (64 * MIB, sha256(chunk * repeat)))
+        manifest = json.loads((path / "manifest.json").read_bytes())
+        self.assertEqual(manifest["diagnostics"], {
+            "parser": "pytest@1", "selection": "explicit", "records": per_chunk * repeat, "failed": None,
+            "errors": None, "passed": None, "skipped": None, "long_lines": 0})
+        self.assertGreater(manifest["preview"]["records_shown"], 0)
+        self.assertIsNotNone(manifest["preview"]["next_record"])
         self.assertLess(report["peak"], 32 * 1024 * 1024)
 
 
