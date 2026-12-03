@@ -4,7 +4,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) |
 |----|------|---------------------|------------|--------|---|
-| T-01 | Capture a check once with a bounded preview | launcher and options → pre-launch refusals and store safety → launch once and drain → manifest, preview layout and publication → limits and exit mapping | — | not-started | |
+| T-01 | Capture a check once with a bounded preview | launcher and options → pre-launch refusals and store safety → launch once and drain → manifest, preview layout and publication → limits and exit mapping | — | reviewed | |
 | T-02 | Keep capture outcomes truthful under interruption and failure | timeout and signal forwarding → write-error accounting → unpublished and internal-error paths → sync and preview-delivery failures | T-01 | not-started | |
 | T-03 | Surface failing records first in captured previews | parser identifiers → four DM-5 parsers and auto-selection → counts and long lines → diagnostics block and next pointer | T-01 | not-started | |
 | T-04 | Retrieve and verify exact captured bytes | read and verify grammar → safe store opening and strict manifest → verified range response → read log with lock and repair → verify result | T-01, T-02, T-03 | not-started | |

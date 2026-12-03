@@ -33,11 +33,11 @@ None.
 
 ## Subtask Progress
 
-T-01 | Capture a check once with a bounded preview | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — launcher with the Python check, run and limits with pre-launch refusals, private descriptor-relative store and exclusive staging, single launch with concurrent chunked draining, manifest schema 1, bounded preview layouts and exit mapping; frozen suite 43/43 green
+T-01 | Capture a check once with a bounded preview | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-01–AC-10 met; frozen suite 43/43 OK in 50 s (unchanged since b7585c6, red digest matches); bash -n lint OK; no critical or important findings; reviewed at 05b55a5
   target_files: scripts/capture-output.sh, scripts/capture-output.py, scripts/check-capture-output.py
   blocker: none
-  notes: context-packet: implementer sha256:0d4721d9a19f484052dba3027ccb6f04d96bdb67cdc9e6184fc2c4c9cc2e8e68
+  notes: context-packet: implementer sha256:0d4721d9a19f484052dba3027ccb6f04d96bdb67cdc9e6184fc2c4c9cc2e8e68; context-packet: validator sha256:3370e979ea0929928ab1ae1082b1e972d6f343cf44571bc81399f70734db9ddd
          tdd: integration — 43 tests, AC coverage 10/10; contract level added for the CLI, manifest, preview and limits contracts
          tdd: red digest — AC-01 → test_sweep_empty_output, test_sweep_ascii_lines_on_both_streams, test_sweep_single_long_line_without_newline, test_sweep_multibyte_text, test_sweep_all_byte_values, test_sweep_malformed_text_and_controls; AC-02 → test_special_argument_words_reach_child_unchanged; AC-03 → test_store_location_and_modes_and_byte_accounting, test_disable_switch_values_refuse_or_capture; AC-04 → test_alternating_large_writes_on_both_pipes_are_exact; AC-05 → test_concurrent_runs_across_worktrees_publish_distinct_artifacts, test_git_environment_redirection_keeps_working_directory_store; AC-06 → test_outside_repository_refuses, test_symbolic_link_store_refuses_unchanged, test_read_only_common_directory_refuses; AC-07 → test_missing_program_is_launch_error_enoent, test_non_executable_program_is_launch_error_eacces, test_exit_codes_and_signal_map_to_helper_exit, test_successful_run_prints_only_preview; AC-08 → test_limits_prints_exact_json, test_default_limit_is_recorded, test_limit_minimum_and_malformed_values, test_missing_python_prints_launcher_line; AC-09 → test_malformed_text_whole_block_shows_expected_escapes, test_whole_layout_boundary_and_one_byte_more, test_stderr_shown_before_large_stdout, test_layout_budget_c_zero_and_one, test_binary_stream_shows_marker_only, test_binary_marker_at_minimum_limit, test_stderr_excerpts_precede_binary_marker, test_identical_runs_give_identical_previews; AC-10 → test_refusal_words_refuse_before_any_git_call, test_delimiter_joined_words_capture_normally, test_engine_imports_standard_library_only, test_engine_starts_processes_only_through_subprocess, test_json_keys_exclude_accounting_words, test_large_single_line_run_stays_below_memory_bound; edge → test_store_with_wrong_mode_or_type_refuses, test_option_grammar_refusals, test_purpose_and_explicit_parser_are_recorded, test_unknown_subcommand_is_usage, test_old_python_prints_launcher_line; seams → test_engine_exposes_replaceable_seams
          tdd: decision — the C=0 and C=1 budgets of AC-09 are unreachable through run (every limit of at least M leaves more body budget than the head and tail headers need), so that case calls the engine's layout_body(budget, stream_paths) directly
@@ -45,10 +45,12 @@ T-01 | Capture a check once with a bounded preview | atomic-tests: green | atomi
          tdd: green — python3 -I scripts/check-capture-output.py: 43 tests OK in 47 s; frozen set intact (no amendment); runbook lint passed (shellcheck not installed); no diff under tests/ or scripts/validate-contracts.sh; full validator not run (delivery gate)
          impl: minimum_limit_bytes is 1037 on this host (longest named label launch-error:ENOTRECOVERABLE; fallback SIG<n>/E<n> labels use a 10-digit integer width); store_write returns the accepted byte count; write errors already stop storing per stream and report capture-partial, but the write-error, publish, internal-error, timeout, signal and preview-delivery fault paths remain for the fault-handling subtask
          architecture: delta proposed (orchestrator applies) — capture helper scripts entry
+         validation: DONE at 05b55a5 — packet fresh (stable,contract); python3 -I scripts/check-capture-output.py 43 OK (2 conditional skips not triggered: non-root, Linux); test file byte-identical to b7585c6, 43 names equal the red digest, no added skip/xfail; runbook lint bash -n OK, shellcheck not installed (evidence gap); no diff under tests/, scripts/validate-contracts.sh, scripts/log-step.sh or hooks/; no pipeline identifiers or attribution in the three product files or commit messages (spec fixture labels F1/F3 in two suite docstrings noted as optional); manual probes: new process group, stdin /dev/null, caller umask inherited, unborn HEAD gives null, disable value OFF refuses
+         validation: proposals — Do Later: none; Optional: 4 (staging descriptor leak on refusal path, diagnostic detail cap 200 bytes, F1/F3 docstring labels, layout_body docstring wording); full text returned to the orchestrator as the proposals delta
   branch: feat/bounded-capture-run
   base_branch: main
   base_commit: e732e29db8ba93dd0a090d4dfe2d46cd1186d823
-  commits: b7585c6c60bcbe59ec41ace97ad650e2a7b3e385
+  commits: b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569
   pr:
 
 T-02 | Keep capture outcomes truthful under interruption and failure | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -165,3 +167,17 @@ design-basis: v1 local:adr/index.md=ba0f88790d7514be5a6414595fc76cc1b626e221568a
 - Every fixture criterion of spec 016 (AC-01–AC-33, AC-36, AC-38–AC-40) passes in `python3 -I scripts/check-capture-output.py`, each written and observed failing (or, for pins, passing) before its implementation.
 - The delivered tree passes the unchanged `bash scripts/validate-contracts.sh`, `bash scripts/measure-context.sh check --root .`, `python3 -I scripts/lint-instructions.py` and `python3 -I tests/golden-runs.py`, with no diff under `scripts/validate-contracts.sh` or `tests/` since the first leaf's base commit.
 - Staging the declared adapters produces both `rule-contract-output/SKILL.md` files byte-identical to `rules/contract-output.md`.
+
+## Improvement Proposals (T-01)
+
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+1. Close the staging directory descriptor in `create_staging` when `fchmod` or file creation fails after `os.open`, before `remove_staging` (`scripts/capture-output.py:493-502`).
+2. Cap the diagnostic `<detail>` itself at 200 UTF-8 bytes instead of truncating the whole line at 400 characters (`scripts/capture-output.py:117`).
+3. Replace the "F1:" and "F3:" docstring prefixes in the capture suite with plain descriptions (`scripts/check-capture-output.py:555`, `:1263`).
+4. Reword "no parser is available yet" and "records are not rendered yet" when the parser subtask changes those functions (`scripts/capture-output.py:84`, `:323`).

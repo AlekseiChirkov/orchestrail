@@ -480,7 +480,9 @@ owner integration and live deployment each require their own evidence.
 
 ## Bounded tool output — planned
 
-Planned, in flight and not yet implemented: an optional capture helper,
+In flight: the capture run is implemented (`run` and `limits`, the private store, manifest
+schema 1, bounded previews and exit mapping); fault handling, parsers, retrieval, the rule,
+workflow citations and git-rails recognition are not yet implemented. Components: an optional capture helper,
 `scripts/capture-output.sh` with the engine `scripts/capture-output.py` and the standalone
 suite `scripts/check-capture-output.py`; an artifact store under
 `<git-common-dir>/orchestrail-output/`; an on-demand rule `rules/contract-output.md` cited
