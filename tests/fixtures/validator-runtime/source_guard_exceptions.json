@@ -332,7 +332,7 @@
       "scripts/deploy-skills.py": "cf59f6b3a69dd07b1c74ab3698817bb20e92533ffc6ef40893defab51020f1f1",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
       "scripts/setup-all-repos.sh": "ddeb59cad58bb1bdb722b7920d398be95682010b7f4fc39676560e7f65c3df6f",
-      "scripts/setup-new-project.sh": "a6e3516550f480cfa92b25866834854976af56f9fb1cd5b60ee438df49773348",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -347,7 +347,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "cf59f6b3a69dd07b1c74ab3698817bb20e92533ffc6ef40893defab51020f1f1",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
-      "scripts/setup-new-project.sh": "a6e3516550f480cfa92b25866834854976af56f9fb1cd5b60ee438df49773348",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -361,7 +361,7 @@
     "reason": "The relocated fixture iterates over a fixed list of setup scripts.",
     "dependencies": {
       "scripts/setup-all-repos.sh": "ddeb59cad58bb1bdb722b7920d398be95682010b7f4fc39676560e7f65c3df6f",
-      "scripts/setup-new-project.sh": "a6e3516550f480cfa92b25866834854976af56f9fb1cd5b60ee438df49773348",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -4611,7 +4611,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "cf59f6b3a69dd07b1c74ab3698817bb20e92533ffc6ef40893defab51020f1f1",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
-      "scripts/setup-new-project.sh": "a6e3516550f480cfa92b25866834854976af56f9fb1cd5b60ee438df49773348",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     },
     "inventory_sha256": "9548091ff93368e0099720c00c02f044fb1eb30745a29e469ed4d232ee18c508"

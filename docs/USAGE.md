@@ -300,7 +300,7 @@ The script (idempotent — safe to re-run):
 | 1    | `CLAUDE.md` — pointer form, or the two-level protocol when an umbrella `../.ai/` is detected |
 | 2    | `.claude/skills/<name>` symlinks pointing at `~/.claude/skills/<name>` via the Claude Code adapter |
 | 3    | `.ai/` knowledge base seeded from `templates/.ai/` (preserves existing files), plus `AGENTS.md` for Codex from `templates/AGENTS.md` |
-| 4    | `.gitignore` entries, each appended on its own line only when no existing line equals it: `.ai/` (default for new consumer projects, skipped when `git ls-files .ai` lists a tracked file, see section 11), `.claude/skills/`, `!.claude/skills/.gitkeep`, `.env`, `*.pyc`, `__pycache__/`, `.state-tool.lock`, `.state.md.*.tmp` (state tool lock and temporary files, section 11), `.ai/tasks/*/*/checkpoints/`, `.ai/context/finalization/*/snapshot/task/checkpoints/` (private checkpoint evidence and its recovery snapshot) |
+| 4    | `.gitignore` entries, each appended on its own line only when no existing line equals it: `.ai/` (default for new consumer projects, skipped when `git ls-files .ai` lists a tracked file, see section 11), `.claude/skills/`, `!.claude/skills/.gitkeep`, `.env`, `*.pyc`, `__pycache__/`, `.state-tool.lock`, `.state.md.*.tmp` (state tool lock and temporary files, section 11), `.ai/tasks/*/*/checkpoints/`, `.ai/context/finalization/*/snapshot/task/checkpoints/` (private checkpoint evidence and its recovery snapshot when the consumer does not use the default broad rule, or when the knowledge base is tracked) |
 | 5    | Project registration under `$XDG_CONFIG_HOME/orchestrail/projects`, or `~/.config/orchestrail/projects` when `XDG_CONFIG_HOME` is unset |
 
 ### Manual steps required after the script runs
@@ -1348,8 +1348,8 @@ No token, cost or time saving of the helper route has been measured; comparisons
 spec 012 and its [Golden Runs procedure](GOLDEN-RUNS.md).
 
 Tracked project knowledge keeps its existing policy, while checkpoint evidence stays
-private. Rerun `scripts/setup-new-project.sh` in an existing consumer project to append both
-ignore entries below; they apply even when the project tracks other `.ai/` files:
+private. Rerun `scripts/setup-new-project.sh` to install the narrow entries below for
+tracked knowledge. The default `.ai/` entry already covers both paths in a new consumer project:
 
 - `.ai/tasks/*/*/checkpoints/` covers the working and archived task journal.
 - `.ai/context/finalization/*/snapshot/task/checkpoints/` covers its private recovery copy.

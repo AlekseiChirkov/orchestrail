@@ -201,6 +201,9 @@ for entry in "${GITIGNORE_ENTRIES[@]}"; do
     echo "  ok: $entry already in .gitignore"
   elif [ "$entry" = ".ai/" ] && [ -n "$KNOWLEDGE_TRACKED" ]; then
     echo "  skipped: .ai/ — files under .ai/ are tracked in this repository; preserving its tracking policy"
+  elif [[ "$entry" == .ai/*/checkpoints/ ]] && [ -z "$KNOWLEDGE_TRACKED" ] && gitignore_has ".ai/"; then
+    # The default knowledge-base rule already covers both journals.
+    continue
   else
     # End an unterminated last line once, so the first appended entry starts its own line.
     # The last byte is compared as a byte: command substitution alone would drop a NUL byte.
@@ -211,7 +214,11 @@ for entry in "${GITIGNORE_ENTRIES[@]}"; do
     fi
     GITIGNORE_APPENDED=1
     echo "$entry" >> .gitignore
-    echo "  appended to .gitignore: $entry"
+    if [[ "$entry" == .ai/*/checkpoints/ ]]; then
+      echo "  appended private checkpoint rule to .gitignore: $entry"
+    else
+      echo "  appended to .gitignore: $entry"
+    fi
   fi
 done
 
