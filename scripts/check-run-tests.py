@@ -5989,6 +5989,183 @@ class BaselineHistoryFixtureTest(unittest.TestCase):
         self.assert_passes(fixture.check())
 
 
+RENAMED_ALPHA = cover_identity("test_alpha_renamed")
+TEST_E = history_identity("test_e")
+
+
+def current_branch(root: Path) -> str:
+    return subprocess.run(
+        [GIT, "rev-parse", "--abbrev-ref", "HEAD"], cwd=root, env=git_environment(), check=True,
+        capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+    ).stdout.strip()
+
+
+class ReplacementAndRemovalTest(CoverageAssertions):
+    """Renames need passing replacements; a removed unit takes its static identities with it."""
+
+    def test_a_rename_is_satisfied_only_by_passing_replacements_without_more_skip_markers(self) -> None:
+        fixture = CoverageFixture(self)
+        renamed_source = COVER_SUITE.replace("    def test_alpha(self):", "    def test_alpha_renamed(self):")
+        fixture.write(COVER_REL, renamed_source)
+        records = [(unit, RENAMED_ALPHA if identity == ALPHA else identity, outcome)
+                   for unit, identity, outcome in BASELINE_RECORDS]
+        for kind in ("renamed", "clock-injected"):
+            baseline = fixture.baseline([approved_change(COVER_UNIT, ALPHA, kind, approved_by="independent-review",
+                                                         replacements=[RENAMED_ALPHA])])
+            with self.subTest(kind=kind, case="a passing replacement"):
+                fixture.write(COVER_REL, renamed_source)
+                self.assert_violations(fixture.compare(baseline, fixture.report(records=records)), [])
+            with self.subTest(kind=kind, case="a skipped replacement"):
+                self.assert_violations(
+                    fixture.compare(baseline, fixture.report(records=with_outcome(records, RENAMED_ALPHA, "skip"))),
+                    [(COVER_UNIT, ALPHA, "missing")])
+            with self.subTest(kind=kind, case="a replacement with a skip marker"):
+                fixture.write(COVER_REL, renamed_source.replace(
+                    "    def test_alpha_renamed(self):",
+                    "    @unittest.skip(\"extra\")\n    def test_alpha_renamed(self):"))
+                try:
+                    self.assert_violations(fixture.compare(baseline, fixture.report(records=records)),
+                                           [(COVER_UNIT, ALPHA, "static-missing")])
+                finally:
+                    fixture.write(COVER_REL, renamed_source)
+
+    def test_a_removed_unit_takes_the_static_identities_of_its_deleted_source_with_it(self) -> None:
+        fixture = CoverageFixture(self)
+        fixture.write_definition(base_definition())
+        (fixture.root / COVER_REL).unlink()
+        commit_all(fixture, "remove the cover suite")
+        report = fixture.report(units=[unit for unit in COVER_UNITS if unit != COVER_UNIT],
+                                records=[record for record in BASELINE_RECORDS if record[0] != COVER_UNIT])
+
+        unapproved = fixture.compare(fixture.baseline(), report)
+        approved = fixture.compare(fixture.baseline([approved_change(COVER_UNIT, COVER_UNIT, "unit-removed")]), report)
+
+        self.assert_violations(unapproved, [(COVER_UNIT, COVER_UNIT, "unit-missing")])
+        self.assert_violations(approved, [])
+
+    def test_reduced_scale_evidence_must_be_tracked(self) -> None:
+        fixture = CoverageFixture(self)
+        fixture.write("docs/untracked.md", "An untracked evidence file.\n")
+        changes = [
+            approved_change(COVER_UNIT, BETA, "reduced-scale", approved_by="independent-review"),
+            approved_change(COVER_UNIT, GAMMA, "reduced-scale", approved_by="owner", evidence="docs/untracked.md"),
+        ]
+
+        self.assert_refused(fixture.compare(fixture.baseline(changes), fixture.report()), "approved_changes[1]")
+
+
+class SequentialBaselineReportTest(CoverageAssertions):
+    """A baseline is written only from the report of a sequential run."""
+
+    def test_a_report_of_a_parallel_run_is_refused(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("check")
+        fixture.commit()
+        commit_conditions(fixture, conditions_text([condition("holds", ["bash", "-c", "exit 0"])]))
+        report = json.loads(kept_report(self, fixture, "report").read_text(encoding="utf-8"))
+        self.assertEqual(report["mode"], "sequential")
+        parallel = fixture.base / "parallel.json"
+        parallel.write_text(json.dumps(dict(report, mode="parallel"), indent=2) + "\n", encoding="utf-8")
+        output = fixture.base / "baseline.json"
+
+        result = fixture.run("--write-baseline", str(parallel), str(output))
+
+        self.assert_refused(result)
+        self.assertFalse(output.exists(), f"a refused baseline was written\n{describe(result)}")
+
+
+class PreviousUnitRemovalTest(unittest.TestCase):
+    """`--previous` accepts an owner-approved unit removal for every identity of that unit."""
+
+    def test_an_owner_approved_unit_removal_covers_the_units_runtime_and_static_identities(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        source = fixture.python(HISTORY_UNIT, HISTORY_SUITE)
+        fixture.counter("check")
+        fixture.fixture.write(EVIDENCE_REL, "Fixture review record.\n")
+        fixture.commit()
+        commit_conditions(fixture, conditions_text([condition("holds", ["bash", "-c", "exit 0"])]))
+        first = fixture.base / "first.json"
+        written = fixture.run("--write-baseline", str(kept_report(self, fixture, "first-run")), str(first))
+        self.assertEqual(written.returncode, 0, written.describe())
+        previous = json.loads(first.read_text(encoding="utf-8"))
+        approved = fixture.base / "approved.json"
+        approved.write_text(json.dumps(dict(previous, approved_changes=[
+            approved_change(HISTORY_UNIT, HISTORY_UNIT, "unit-removed")]), indent=2) + "\n", encoding="utf-8")
+        fixture.units = [unit for unit in fixture.units if unit["id"] != HISTORY_UNIT]
+        (fixture.root / source).unlink()
+        fixture.commit()
+        report = kept_report(self, fixture, "removed-run")
+
+        refused = fixture.run("--write-baseline", str(report), str(fixture.base / "refused.json"),
+                              "--previous", str(first))
+        accepted_path = fixture.base / "accepted.json"
+        accepted = fixture.run("--write-baseline", str(report), str(accepted_path), "--previous", str(approved))
+
+        self.assertEqual(refused.returncode, 1, refused.describe())
+        self.assertEqual(accepted.returncode, 0, accepted.describe())
+        baseline = json.loads(accepted_path.read_text(encoding="utf-8"))
+        self.assertNotIn(HISTORY_UNIT, baseline["units"])
+        self.assertEqual([entry for entry in baseline["static"] if entry["path"] == source], [])
+
+
+class BaselineHistoryCompletenessTest(unittest.TestCase):
+    """The history check reads every version reachable from HEAD and honours complete approvals."""
+
+    assert_fails_naming = BaselineHistoryFixtureTest.assert_fails_naming
+    assert_passes = BaselineHistoryFixtureTest.assert_passes
+
+    def test_a_version_only_on_the_other_side_of_a_merge_is_compared(self) -> None:
+        fixture = HistoryFixture(self)
+        fixture.commit_versions(history_version())
+        main = current_branch(fixture.root)
+        fixture.git("branch", "side")
+        fixture.commit_versions(history_version(("test_a", "test_b", "test_c"), inner_ran=6))
+        fixture.git("checkout", "-q", "side")
+        regenerated = dict(history_version(), interpreter_version="3.12.17")
+        fixture.commit_versions(regenerated)
+        fixture.git("checkout", "-q", main)
+        fixture.git("merge", "-q", "--no-commit", "-s", "ours", "side")
+        fixture.git("checkout", "side", "--", BASELINE_REL)
+        commit_all(fixture, "merge side")
+        self.assertEqual(json.loads((fixture.root / BASELINE_REL).read_text(encoding="utf-8")), regenerated)
+
+        self.assert_fails_naming(fixture.check(), [TEST_C, HISTORY_GROUP], [TEST_A, TEST_B])
+
+    def test_an_owner_approved_unit_removal_covers_its_identities_and_groups(self) -> None:
+        older = history_version()
+        older["runtime"].insert(0, {"unit": FIXTURE_VALIDATOR, "identity": f"{HISTORY_GROUP}#1", "outcome": "pass"})
+        without_history = dict(older, units=[FIXTURE_VALIDATOR], runtime=older["runtime"][:1], static=[],
+                               approved_changes=[REMOVED_D, approved_change(HISTORY_UNIT, HISTORY_UNIT, "unit-removed")])
+        without_validator = dict(older, units=[HISTORY_UNIT], runtime=older["runtime"][1:], validator_groups=[],
+                                 approved_changes=[REMOVED_D, approved_change(FIXTURE_VALIDATOR, FIXTURE_VALIDATOR,
+                                                                              "unit-removed")])
+        for name, newer in (("unit with static identities", without_history),
+                            ("validator unit with a group", without_validator)):
+            with self.subTest(case=name):
+                fixture = HistoryFixture(self)
+                fixture.commit_versions(older, newer)
+                self.assert_passes(fixture.check())
+
+    def test_a_rename_needs_a_passing_replacement_without_more_skip_markers(self) -> None:
+        renamed = approved_change(HISTORY_UNIT, TEST_A, "renamed", approved_by="independent-review", replacements=[TEST_E])
+        cases = {
+            "a passing replacement": ({}, {}, True),
+            "a skipped replacement": ({"test_e": "skip"}, {}, False),
+            "a replacement with a skip marker": ({}, {"test_e": 1}, False),
+        }
+        for name, (outcomes, markers, passes) in cases.items():
+            with self.subTest(case=name):
+                fixture = HistoryFixture(self)
+                fixture.commit_versions(history_version(), history_version(
+                    ("test_b", "test_e"), outcomes=outcomes, skip_markers=markers, approved=(REMOVED_D, renamed)))
+                if passes:
+                    self.assert_passes(fixture.check())
+                else:
+                    self.assert_fails_naming(fixture.check(), [TEST_A], [TEST_B])
+
+
 class BaselineHistoryTest(unittest.TestCase):
     """The current coverage baseline keeps everything any committed version of it recorded."""
 
