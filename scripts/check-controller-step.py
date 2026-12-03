@@ -2825,5 +2825,118 @@ class ControllerRecoveryTests(unittest.TestCase):
             self.assertIn(subcommand, allowed)
 
 
+class ControllerRecoveryRepairTests(unittest.TestCase):
+    """Pin isolated event failures, receipt attribution and unbounded product bytes."""
+
+    setUp = ControllerRecoveryTests.setUp
+    document = ControllerRecoveryTests.document
+    command = ControllerRecoveryTests.command
+    leaf_id = ControllerRecoveryTests.leaf_id
+    replace_leaf = ControllerRecoveryTests.replace_leaf
+    statuses = ControllerRecoveryTests.statuses
+    append_commit = ControllerRecoveryTests.append_commit
+    dispatch = ControllerRecoveryTests.dispatch
+    save_report = ControllerRecoveryTests.save_report
+    body = ControllerRecoveryTests.body
+    compose_saved = ControllerRecoveryTests.compose_saved
+    commit_message = ControllerRecoveryTests.commit_message
+    save_proposal = ControllerRecoveryTests.save_proposal
+    seeded_receipt = ControllerRecoveryTests.seeded_receipt
+    receipt = ControllerRecoveryTests.receipt
+    configure = ControllerRecoveryTests.configure
+    state = ControllerRecoveryTests.state
+    render = ControllerRecoveryTests.render
+    proposal = ControllerRecoveryTests.proposal
+    patch = ControllerRecoveryTests.patch
+    apply = ControllerRecoveryTests.apply
+    prepare_green = ControllerRecoveryTests.prepare_green
+    seed_red_boundary = ControllerRecoveryTests.seed_red_boundary
+    reconciliation = ControllerRecoveryTests.reconciliation
+    event = ControllerRecoveryTests.event
+    assert_state = ControllerRecoveryTests.assert_state
+
+    def test_inconsistent_stage_evidence_is_local_invalidity_with_prior_receipt_preserved(self) -> None:
+        red, test_commit = self.seed_red_boundary()
+        attempt = self.dispatch()
+        self.statuses("green")
+        write(self.fixture.work / "src/example.py", "VALUE = 101\n")
+        message = self.compose_saved(attempt, "green", self.body("green"))
+        self.commit_message(message)
+        self.assertEqual(message["expected_parent"], test_commit)
+        self.assertEqual(message["stage_paths"], ["src/example.py"])
+        message["stage_paths"] = []
+        message.pop("payload_digest")
+        message["payload_digest"] = digest(canonical(message)[:-1])
+        write(self.fixture.task / f"checkpoints/messages/{message['event_id']}.json", canonical(message))
+        before = snapshot(self.fixture.root)
+        value = self.reconciliation()
+        self.assertEqual(self.event(value, red["event_id"])["state"], "receipted")
+        broken = self.event(value, message["event_id"])
+        self.assertEqual((broken["state"], broken["next_action"]), ("invalid", "stop"))
+        self.assertEqual(broken["details"], {"reasons": ["journal-record-invalid"], "commit": None})
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_receipt_commit_attribution_rejects_an_ancestor_with_fabricated_commit_facts(self) -> None:
+        for fault in ("self-parent", "wrong-parent", "invented-bookkeeping"):
+            with self.subTest(fault=fault):
+                message, commit, proposal, patch = self.prepare_green(label="receipt-attribution-" + fault)
+                self.apply(proposal, patch)
+                receipt = self.seeded_receipt(message, commit)
+                if fault == "self-parent":
+                    receipt["commit"]["sha"] = message["expected_parent"]
+                elif fault == "wrong-parent":
+                    self.fixture.git("commit", "--allow-empty", "-qm", "chore: advance example history")
+                    other = self.fixture.git("rev-parse", "HEAD").stdout.decode().strip()
+                    self.append_commit(other)
+                    receipt["commit"]["sha"] = other
+                else:
+                    receipt["commit"]["bookkeeping_paths"] = [".ai/memory/never-committed.md"]
+                named = receipt["commit"]["sha"]
+                self.fixture.git("merge-base", "--is-ancestor", named, "refs/heads/main")
+                write(self.fixture.task / f"checkpoints/receipts/{message['event_id']}.json", canonical(receipt))
+                before = snapshot(self.fixture.root)
+                broken = self.assert_state(message["event_id"], "invalid", "stop")
+                self.assertEqual(broken["details"], {"reasons": ["journal-record-invalid"], "commit": None})
+                self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_large_product_blob_retains_exact_digest_for_receipt_and_commit_recovery(self) -> None:
+        self.configure()
+        attempt = self.dispatch()
+        payload = b"A" * (16 * LIMIT + 65537) + b"\n"
+        expected_digest = digest(payload)
+        write(self.fixture.work / "src/example.py", payload)
+        message = self.compose_saved(attempt, "green", self.body("green"))
+        self.assertEqual(message["changed_paths"], [{"path": "work:src/example.py", "sha256": expected_digest}])
+        commit = self.commit_message(message)
+        self.save_proposal(message)
+        before = snapshot(self.fixture.root)
+        value = self.document(self.receipt(message, commit))
+        self.assertEqual(value["commit"], {"sha": commit, "parent": message["expected_parent"],
+                                          "paths": [{"path": "src/example.py", "sha256": expected_digest}],
+                                          "bookkeeping_paths": []})
+        self.assert_state(message["event_id"], "applied-unreceipted", "receipt")
+        self.assertEqual(snapshot(self.fixture.root), before)
+        write(self.fixture.task / f"checkpoints/receipts/{message['event_id']}.json", canonical(value))
+        self.assert_state(message["event_id"], "receipted", "none")
+
+    def test_invalid_utf8_report_has_same_manual_route_in_every_read_surface(self) -> None:
+        self.configure()
+        attempt = self.dispatch()
+        event_id = attempt["attempt_id"] + ".green"
+        report = b"Private legacy report with undecodable bytes: \xff\n"
+        write(self.fixture.task / f"checkpoints/reports/{event_id}.md", report)
+        before = snapshot(self.fixture.root)
+        event = self.assert_state(event_id, "manual-route", "manual")
+        self.assertEqual(event["details"], {"reasons": ["invalid-utf8"], "commit": None})
+        summary = self.document(self.command("summary"))
+        self.assertEqual(summary["leaves"][LEAF]["events"], {event_id: "manual-route"})
+        self.assertEqual(summary["totals"]["reports"], 1)
+        inspected = self.document(self.fixture.inspect())
+        self.assertTrue(inspected["sufficient"])
+        self.assertEqual(inspected["journal"]["events"], {"green": {"event_id": event_id, "state": "manual-route"}})
+        self.assertEqual([item["name"] for item in inspected["reads"] if item["status"] != "ok"], [])
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
