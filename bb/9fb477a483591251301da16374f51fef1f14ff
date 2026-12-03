@@ -1,0 +1,39 @@
+.ai/adr/0036-task-016-bounded-tool-output.md
+  s_3f8849c1d50935::t_b9d09b6c0a7ef8 1,50
+.ai/adr/index.md
+  s_3f8849c1d50935::t_7f48cb9ccca8c0 47
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_5bf51b18e10636 129,528
+.ai/memory/progress.md
+  s_3f8849c1d50935::t_ebfd6c69646426 441
+.ai/memory/state.md
+  s_3f8849c1d50935::t_3e8afa4238fc40 18
+.ai/tasks/todo/task-016-bounded-tool-output/state.md
+  s_d60382accbbbca::t_150a94f3abe80a 190-192,209-214,218
+docs/USAGE.md
+  s_3f8849c1d50935::t_e93e3566eb23d0 1305-1306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb9fb477a483591251301da16374f51fef1f14ff",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
