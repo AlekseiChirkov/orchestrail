@@ -218,8 +218,8 @@ T-07 | Document bounded output and pass the delivery gates | atomic-tests: green
   branch: docs/bounded-output-delivery
   base_branch: feat/capture-output-guidance
   base_commit: b8dac00e725b67324ef8f01d0f7cb449159fd428
-  commits: bdfdc2d939b129f4051de17799e8d39d5de52378, d646300b99f97144f1949e030aa90dccc636ae0c, 3df9ed37634cd6d6494e5eda498428dfbfbb1f02, 56399ac865aca433d683ede6791d222ca307c847, bb9fb477a483591251301da16374f51fef1f14ff
-  pr:
+  commits: bdfdc2d939b129f4051de17799e8d39d5de52378, d646300b99f97144f1949e030aa90dccc636ae0c, 3df9ed37634cd6d6494e5eda498428dfbfbb1f02, 56399ac865aca433d683ede6791d222ca307c847, bb9fb477a483591251301da16374f51fef1f14ff, 914e3fc433e0aed910c173eec29dbc46a69f6ec7
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/224
 
 ## Model Selection
 
