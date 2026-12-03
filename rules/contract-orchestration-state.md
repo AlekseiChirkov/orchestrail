@@ -5,6 +5,9 @@ load: on-demand
 
 ## Shared-file discipline
 
+Canonical definitions: `contract-checkpoints → ## Helper route`,
+`contract-delta-operations → ## Delta operations` and `contract-delta-policy → ## Operation policy`.
+
 Role packets are built only by the Orchestrator, the stable pack only by `/context-pack`;
 workers never write either.
 
