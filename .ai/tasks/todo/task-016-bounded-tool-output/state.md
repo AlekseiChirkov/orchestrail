@@ -157,14 +157,19 @@ T-05 | Recognize the capture wrapper in git rails | atomic-tests: green | atomic
   branch: feat/capture-wrapper-git-rails
   base_branch: feat/captured-output-retrieval
   base_commit: ad42f510e52c7f36b949d73493bc0ef9c738e364
-  commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec
-  pr:
+  commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec, 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/219
 
 T-06 | Guide workers to capture and cite check output | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
   target_files: rules/contract-output.md, workflows/atomic-execution-tests.md, workflows/atomic-execution-implement.md, workflows/atomic-validation-check.md, workflows/bugfix.md, workflows/composite-validation.md, scripts/check-lint-instructions.py, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:c8890f76bbbfbdc3b5f68cbdd15a0c8855975e432538aa133301bd85fbcc4020
+  branch: feat/capture-output-guidance
+  base_branch: feat/capture-wrapper-git-rails
+  base_commit: 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
+  commits:
+  pr:
 
 T-07 | Document bounded output and pass the delivery gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
