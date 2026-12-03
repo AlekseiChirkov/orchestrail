@@ -1,0 +1,160 @@
+spec_path: .ai/specs/016-bounded-tool-output.md
+contract_version: 0.9.0
+flow: full
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+
+→ archived to state-archive.md
+
+### Assumptions
+- Discovery ran in autonomous orchestrated mode in a dedicated worktree detached at `e732e29`; the parallel orchestrator-overhead delivery is not a prerequisite (spec 016 C-7 row 015).
+- flow: full — gate: 1fail 2fail 3fail 4pass (more than three files; new invariants such as single execution and bounded previews; changed workflow and hook behaviour; no schema migration).
+- The specification's "Implementation order" is a hint (Notes); seven leaves replace its five stages so that each leaf satisfies leaf health and one atomic cycle (plan.md → Decomposition Decisions) (source: `contract-subtask-decomposition → ## Decomposition Rules`).
+- Criteria that need `read` or `verify` before those subcommands exist are split: earlier leaves assert the stored files and manifest directly, T-04 adds the read and verify assertions (source: spec C-8 "Every other AC is a RED case"; `contract-tdd-tests → ## RED — what counts`).
+- T-01 accepts only `--parser auto|none` and selects no parser; T-03 adds the four parser identifiers (source: DM-5 independence; REQ-33 is the no-parser behaviour).
+- AC-38 and the unchanged-decision events of AC-40 are pins added at the start of the hook leaf's implementation and observed on the unchanged hook; only decisions that change form the RED set (source: `contract-tdd-characterization → ### When it applies` item 3; `/atomic-execution-implement → ## Test Set Discipline (GREEN)` "Adding tests is allowed"; `contract-git-commits → ## Commits` two-commit minimum).
+- The new rule is added to the two closed inventories of `scripts/check-lint-instructions.py` additively, recorded as a Description Amendment by the leaf (source: task-014 Description Amendments; REQ-55 limits only `scripts/validate-contracts.sh` and `tests/`).
+- No provisional ADR is created during Discovery; the delivery leaf writes the Accepted ADR that REQ-57 requires with the C-9 content and the next free number at implementation time (source: shared-file discipline under `/spec-run`; task-014 precedent; `/validation-finalize → ## Instructions → ### ADR schema` trigger fires).
+- Design basis is computed with this worktree's own `scripts/context-pack.sh`, because the configured `ORCHESTRAIL_HOME` checkout is used by a parallel session (source: Orchestrator instruction to work only inside the worktree).
+- Model selection uses the parent-directed conservative path: session default for every leaf (see `## Model Selection`).
+
+## Open Questions (batch)
+
+None.
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06, T-07
+
+## Subtask Progress
+
+T-01 | Capture a check once with a bounded preview | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/capture-output.sh, scripts/capture-output.py, scripts/check-capture-output.py
+  blocker: none
+  notes:
+  branch: feat/bounded-capture-run
+  base_branch: main
+  base_commit: e732e29db8ba93dd0a090d4dfe2d46cd1186d823
+  commits:
+  pr:
+
+T-02 | Keep capture outcomes truthful under interruption and failure | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/capture-output.py, scripts/check-capture-output.py
+  blocker: none
+  notes:
+
+T-03 | Surface failing records first in captured previews | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/capture-output.py, scripts/check-capture-output.py
+  blocker: none
+  notes:
+
+T-04 | Retrieve and verify exact captured bytes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/capture-output.py, scripts/capture-output.sh, scripts/check-capture-output.py
+  blocker: none
+  notes:
+
+T-05 | Recognize the capture wrapper in git rails | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: hooks/git-rails.sh, hooks/git_rails.py, harness/claude/capabilities.md, scripts/check-capture-output.py
+  blocker: none
+  notes:
+
+T-06 | Guide workers to capture and cite check output | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: rules/contract-output.md, workflows/atomic-execution-tests.md, workflows/atomic-execution-implement.md, workflows/atomic-validation-check.md, workflows/bugfix.md, workflows/composite-validation.md, scripts/check-lint-instructions.py, scripts/check-capture-output.py
+  blocker: none
+  notes:
+
+T-07 | Document bounded output and pass the delivery gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: docs/USAGE.md, scripts/README.md, .ai/context/runbook.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/adr/index.md, scripts/check-capture-output.py
+  blocker: none
+  notes:
+
+## Model Selection
+
+selection: complete
+provider: anthropic (Claude Code session; the Orchestrator spawns workers through its sub-agent tool)
+mode: session default for every leaf — parent-directed conservative path; no `Model (Claude)` value is written and no `Model (Codex)` column is added
+catalog: ~/.config/orchestrail/model-catalog.md
+catalog_refreshed: 2026-11-09 (dated notice, 24 days old)
+support: unknown — exact identities, context windows and tool bounds of candidate workers were not directly observed on 2026-12-03 (the sub-agent tool exposes only the aliases sonnet, opus, haiku and fable); every catalog model is `harness-unavailable`
+fallback: owner configuration names only `openai/gpt-6.1-terra` with effort `high`; it is cross-provider for the Claude column, and below the quality floor 5 of T-01, T-02, T-04 and T-05 (helper status `stopped`, "Configured fallback has known incompatibilities: quality-below-floor"); for T-03, T-06 and T-07 the helper returns it as preliminary
+recovery: add an Anthropic fallback profile (and a quality-floor-5 profile) to `~/.config/orchestrail/model-fallback.json`, or record observed worker identities, then rerun bulk `/discovery-select-model`
+economics: no qualified comparable-task cost evidence; `cost_comparisons` empty
+actual execution identity and effort: unobserved
+- T-01: session default, no verified or preliminary recommendation (floor 5, `core-invariant`, traits heavy-reasoning; scores C4 A2 V3 R4 Ver3 Crit2 RW4), reasoning recommendation high (owner-configured fallback effort; preliminary, support unverified), description_sha256: faa34012aa84bba16f0227ddcbf98cec7458c2278144237e4a381098a512a283, row_sha256: d2ad15608b4afd1e63060d2a32a14b87a12cb65fb68f3d2c87adc72d3fa46dde
+- T-02: session default, no verified or preliminary recommendation (floor 5, `core-invariant`, traits heavy-reasoning; scores C4 A2 V3 R4 Ver3 Crit2 RW3), reasoning recommendation high (owner-configured fallback effort; preliminary, support unverified), description_sha256: fd6fa8b4c983820727bdac052b88b1d2a19be58333005beb1dc364c6d1dd8d5e, row_sha256: 74ca8b8a4b6ebb4492cce53fdf2126c13f55ce5a86cd226f4261f88630eae5cd
+- T-03: session default; the helper's preliminary fallback `openai/gpt-6.1-terra` is not written to the Claude column (floor 2, no hard category; scores C3 A2 V2 R3 Ver3 Crit2 RW3), reasoning recommendation high (owner-configured fallback effort; preliminary, support unverified), description_sha256: 3f8ad0fd90596df0502c25408dad2c99b1470bec40c4464a3bda9d614135b713, row_sha256: 0a9928d8f137f151596adffc2059ddcb65dc8121c0e996ba2206675d0d55f3c9
+- T-04: session default, no verified or preliminary recommendation (floor 5, `core-invariant`, traits heavy-reasoning; scores C3 A2 V3 R4 Ver3 Crit2 RW3), reasoning recommendation high (owner-configured fallback effort; preliminary, support unverified), description_sha256: 56b1d4c2855bb0dc4196450fcfd01bff03f57d85e19e8ae15779836ef97d814e, row_sha256: a0274800738812ebf252f7b5bd41201a06890914afcc6d656a80373ded0e3b79
+- T-05: session default, no verified or preliminary recommendation (floor 5, `security`, traits heavy-reasoning; scores C4 A3 V4 R4 Ver3 Crit4 RW4), reasoning recommendation high (owner-configured fallback effort; preliminary, support unverified), description_sha256: bc260af636087413f1a1236c6555fad054ee919b30f48fae57ce6fd0763bb48b, row_sha256: f636c286fe28ed7809c2dadd9433bf2d0e04a47cf9a74c48f4548fc75bfddc6f
+- T-06: session default; the helper's preliminary fallback `openai/gpt-6.1-terra` is not written to the Claude column (floor 2, no hard category; scores C2 A1 V3 R3 Ver4 Crit3 RW2), reasoning recommendation high (owner-configured fallback effort; preliminary, support unverified), description_sha256: 1472e081fd690748809d17d2dad05479fb734ca9623e7a0810786b16be2b65cd, row_sha256: 795d02415407de639b3d3785a295d3716b7d503325cfc344ea360a1b61cafd0e
+- T-07: session default; the helper's preliminary fallback `openai/gpt-6.1-terra` is not written to the Claude column (floor 2, no hard category; scores C2 A2 V4 R2 Ver4 Crit2 RW2), reasoning recommendation high (owner-configured fallback effort; preliminary, support unverified), description_sha256: d3e5348e6ee438432bfc76241619a06c53d09c2a15af6f56fce7ede036267687, row_sha256: 0a3db83c7dabfb846b678b479cb0cce1739c9f604f2ab92ad9c77e2ffb08bf18
+
+## Solution Design
+
+### Variants
+
+→ archived to state-archive.md
+
+### Decision
+Variant 1. It is the specification's contract (Scope 1, C-1, C-8 seams, C-9 file list), matches the existing optional-helper pattern (ADR-0001 optional runtimes, ADR-0034 context packs, single-file `hooks/git_rails.py`), and keeps every fault seam in one module. Deliver it in seven sequential leaves: capture run, interruption and faults, parsers, retrieval, hook recognition, rule and workflows, documentation and gates.
+
+adr: triggered (new optional helper, store location, exit mapping, refusal policy, hook wrapper recognition) — no provisional record during Discovery; the delivery leaf writes the Accepted ADR required by REQ-57 with the C-9 content and the next free number at implementation time.
+
+design-basis: v1 local:adr/index.md=ba0f88790d7514be5a6414595fc76cc1b626e221568a36bffba03a85ef323a4a; local:principles/architecture.md=0d3c81b3aa7c0a3bae451ddfbb9701e8e8c5bf261f5c1197b255e95118a783c8; local:principles/coding.md=b5cf4c24c7b142ec9226198cb663dfc2692881c76d2deb90fb41a29019215d93; local:principles/domain.md=8d6bf46dd7b2a7287aa40d4f8f19b7bc6178179a0eab5d294bcee372f226bf55; spec:016-bounded-tool-output.md=30940966ea4ca7a00a224304bd35ca9573721166285eeb7c36aabb1e2f44ebb8
+
+### Autonomous Decision
+| Variant | Simplicity | Reversibility | Codebase fit | Testability | Blast radius | Total |
+|---|---|---|---|---|---|---|
+| Variant 1 | 4 | 5 | 5 | 5 | 4 | 23 |
+| Variant 2 | 3 | 4 | 4 | 4 | 3 | 18 |
+| Variant 3 | 3 | 5 | 2 | 1 | 4 | 15 |
+
+**Winner:** Variant 1 — the specification's exact file and seam contract with the established single-engine optional-helper pattern.
+**Anti-overengineering check:** passed — no abstraction beyond the specification's named seams; Variant 2's module split solves no current problem stated in the task.
+**Evidence:** spec 016 Scope, C-1, C-8, C-9 and Notes → Rejected alternatives; ADR-0001 and ADR-0009 Decision 6 (optional standard-library runtimes); ADR-0034 (context-pack launcher and engine); ADR-0017 Decision 6 (named wrapper recognition); `.ai/principles/architecture.md` P1, P3, P6, P7, P9, P10.
+
+### Scope
+#### In
+- Optional capture helper with `run`, `read`, `verify` and `limits`, the artifact store, manifest, preview, parsers, exit mapping, refusals and disable switch (spec 016 Scope 1–7).
+- Git-rails recognition of the literal capture-wrapper form in registered projects (C-6).
+- `rules/contract-output.md` and its citation and section-selected loads in five workflows (C-4, C-5).
+- Standalone acceptance suite, knowledge base, documentation and an Accepted ADR (C-8, C-9).
+#### Out
+- Git and gh commands through the helper, orchestrator inspections and delta rendering (spec 015), evidence reuse (017), repair policy (019), parallel scheduling (027), 013 evidence formats, 006 telemetry objects and any savings claim or paid run.
+- Automatic deletion, retention and pinning; preview masking; interleaved logs; progress output; interactive input; Windows; hook enforcement of helper use.
+
+### Rejected
+
+→ archived to state-archive.md
+
+### Off-limits
+- No change to `scripts/validate-contracts.sh` or any file under `tests/`, including `tests/golden` expected results and `tests/git-rails.sh`.
+- No change to `scripts/log-step.sh`, the run-log contract, runbook command values, permission files, harness truncation behaviour, or deployed copies under `~/.claude` and `~/.codex`.
+- No change to `workflows/spec-run.md`, the orchestration rules, or the checkpoint and delta rules owned by the orchestrator-overhead specification.
+- No change to status vocabularies, protected sections, test-first order, stops, or hook behaviour outside the named capture wrapper.
+- No helper code path that deletes a published artifact, reruns a child, opens a network connection, or emits a key containing `token`, `cost`, `price` or `cache`.
+
+### Invariants
+- `run` starts its child at most once per invocation under every capture, parsing, rendering or publication failure.
+- The whole preview never exceeds the limit, and the preview limit never cuts stored bytes.
+- The command outcome and the capture status are recorded and reported independently; `exit:0` with incomplete capture is never a pass.
+- A published artifact is immutable except for complete `reads.jsonl` appends and repair of an incomplete trailing record.
+- `read` and `verify` emit artifact data only after the whole stored stream matches its manifest.
+- Arguments carrying a git, gh or log-step word are refused before any Git lookup or launch; Git, gh and logging keep their native paths.
+- The helper is optional: when disabled, refused before launch or unavailable, workers use the existing authorized native path.
+
+### Acceptance Criteria
+- Every fixture criterion of spec 016 (AC-01–AC-33, AC-36, AC-38–AC-40) passes in `python3 -I scripts/check-capture-output.py`, each written and observed failing (or, for pins, passing) before its implementation.
+- The delivered tree passes the unchanged `bash scripts/validate-contracts.sh`, `bash scripts/measure-context.sh check --root .`, `python3 -I scripts/lint-instructions.py` and `python3 -I tests/golden-runs.py`, with no diff under `scripts/validate-contracts.sh` or `tests/` since the first leaf's base commit.
+- Staging the declared adapters produces both `rule-contract-output/SKILL.md` files byte-identical to `rules/contract-output.md`.

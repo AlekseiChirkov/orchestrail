@@ -477,3 +477,12 @@ uses the canonical rule names and workflow commands and supports verified read-o
 finalization journal relocation. [ADR-0029](../adr/0029-task-011-instruction-contract-migration.md)
 records the naming, deployment-target and inventory decisions. Whole-spec verification,
 owner integration and live deployment each require their own evidence.
+
+## Bounded tool output — planned
+
+Planned, in flight and not yet implemented: an optional capture helper,
+`scripts/capture-output.sh` with the engine `scripts/capture-output.py` and the standalone
+suite `scripts/check-capture-output.py`; an artifact store under
+`<git-common-dir>/orchestrail-output/`; an on-demand rule `rules/contract-output.md` cited
+by five check-running workflows; and git-rails recognition of the literal capture-wrapper
+form.
