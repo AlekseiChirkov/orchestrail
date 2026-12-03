@@ -24,6 +24,11 @@
   33 s on 3.12 (failing) and about 110 s on Python 3.14.
 - **Mode:** `/spec-draft --auto-mode`. No question was put to the owner during drafting;
   every resolved gap is an assumption and every unresolved one an open question.
+- **Refinement, 2026-12-03:** `/spec-draft` in interactive mode. The owner answered the
+  seven open questions (Clarifications → Session 2026-12-03); citations were re-verified
+  against main `1c048be`, where specs 015 and 016 are delivered, and the
+  `scripts/check-capture-output.py` lines against the suite-hardening change that adds
+  tests to it before this delivery starts.
 - **History reused:** [spec 008](completed/008-test-suite-runtime.md) and its
   [task record](../tasks/completed/task-008-test-suite-runtime/state.md),
   [the 2026-11-05 runtime review](../../docs/analysis/2026-11-05-validator-runtime-review.md),
@@ -53,7 +58,8 @@ compatibility regressions; the cgroup backend lacked a portable ownership fallba
 (task state `:76–77`). The owner's 15-minute testing limit already superseded spec 008's
 proportional median targets in that task (task state `:22`, `:37–39`, `:72`). The same
 line `:22` also records that the owner then "excludes long, heavy or large tests"; this
-spec does not remove any test on that basis without an owner-approved change (Q-06).
+spec removes no test on that basis. A heavy test may run at a reduced scale only through
+an independently reviewed equivalence record (REQ-53, D-05).
 
 ### How "all tests" run today
 
@@ -76,11 +82,12 @@ spec does not remove any test on that basis without an owner-approved change (Q-
   `check-finalization-safety.py` and `check-finalization-workflow.py`, then
   `measure-context.sh check`. Nothing else runs automatically.
 - Standalone suites run by hand, each outside the frozen validator inventory: the runbook
-  (`.ai/context/runbook.md:35–56`, `:66`, `:87–91`, `:241–243`) and `scripts/README.md:22–35`
-  name `lint-instructions.py`, `check-lint-instructions.py`, `check-deploy-skills.py`,
-  `measure-context.sh check`, `check-context-tiering.py`, `check-context-pack.py`,
-  `check-spec-draft.sh`, `check-repo-set.py`, `check-audit-instructions.py`,
-  `check-controller-step.py` and the three finalization suites. `docs/GOLDEN-RUNS.md:26–40`
+  (`.ai/context/runbook.md:35–56`, `:66`, `:86–87`, `:94–98`, `:268–270`) and
+  `scripts/README.md:22–38` name `lint-instructions.py`, `check-lint-instructions.py`,
+  `check-deploy-skills.py`, `measure-context.sh check`, `check-context-tiering.py`,
+  `check-context-pack.py`, `check-spec-draft.sh`, `check-repo-set.py`,
+  `check-audit-instructions.py`, `check-controller-step.py`, `check-capture-output.py`
+  (delivered by spec 016) and the three finalization suites. `docs/GOLDEN-RUNS.md:26–40`
   names `tests/golden-runs.py`. Two tracked suites are documented nowhere:
   `scripts/check-inventory-amendment.py` and `scripts/check-knowledge-inventory.py`.
 - Every top-level file under `tests/` other than `tests/golden-runs.py` and
@@ -118,14 +125,16 @@ delivery on the same host; single sequential runs; indicative only.
   nor the system 3.14.4 interpreter on this host has `pytest` installed.
 - `scripts/check-inventory-amendment.py:40` rebuilds an isolated tree in `setUp` for each of
   its four tests and runs the oracle in it (`:93`).
-- `scripts/check-lint-instructions.py` bounds child checkers with 15 s (`:121–129`), 2 s
-  (`:845–852`) and 5 s (`:1342–1344`) subprocess timeouts; CPU contention can exceed them.
-  This is an inference about the observed concurrent errors, not a reproduced cause.
+- `scripts/check-lint-instructions.py` bounded its whole-repository checker with 15 s. Spec
+  016's follow-up reproduced the concurrent failures (3 of 4 loaded runs) and replaced that
+  limit with the 120 s hang guard `CHECKER_TIMEOUT` (`:19–22`, used at `:132`). The 2 s
+  (`:849–856`) and 5 s (`:1353–1355`) subprocess timeouts remain; whether CPU contention
+  can still exceed them is not reproduced (REQ-51).
 - `tests/git-rails.sh:5050–5080` waits on real `sleep 1.5`, `sleep 30` (ended by the hook's
   budget) and an escaped `setsid sleep 6`; the hook core starts sessions
-  (`hooks/git_rails.py:1635`). On the spec 016 branch, `check-capture-output.py` sleeps for
-  real seconds and writes 64 MiB of output
-  (`docs/bounded-output-delivery:scripts/check-capture-output.py:1534–1556`, `:1783–1846`).
+  (`hooks/git_rails.py:1707`). `scripts/check-capture-output.py` sleeps for real seconds
+  (`:138`, `:155`, `:1779`, `:2031`, `:2060`, `:2165–2167`, `:3322`), writes 64 MiB of output
+  (`:1680–1686`) and sweeps every limit over a 1 MiB line (`:1103–1149`).
 - Unit suites use their own mains: `unittest.main()` (`scripts/check-repo-set.py:708`),
   `unittest.main(verbosity=2)` (`scripts/check-context-tiering.py:3409`), a custom
   `TextTestRunner` with argv test filters (`scripts/check-finalization-safety.py:435–440`,
@@ -142,13 +151,13 @@ detects a silent loss of tests, and the golden suite alone (about 709 s) is clos
 
 ## Goal
 
-Every run of all tests on the owner's reference machine finishes within 15 minutes of
-wall-clock time from a cold start, with the same tests executed and passing as before
-optimization. The delivery defines "all tests" as an explicit, guarded test set; profiles
+Every run of all tests on the owner's reference machine, with either reference interpreter
+(CPython 3.12.16 or the system CPython 3.14), finishes within 15 minutes of wall-clock time
+from a cold start, with the same tests executed and passing as before optimization. The delivery defines "all tests" as an explicit, guarded test set; profiles
 every unit; removes avoidable work; schedules independent units and the contract
 validator's acceptance groups concurrently under process isolation; reports per-unit
-timings and coverage from one entry point; and fails a run that exceeds the ceiling or
-loses coverage.
+timings and coverage from one entry point; and fails a run on a quiet host that exceeds
+the ceiling, warns about an overrun on a busy host, and fails a run that loses coverage.
 
 ## Scope
 
@@ -156,8 +165,9 @@ loses coverage.
 2. One entry point, `bash scripts/run-tests.sh`, with ordered reports, a JSON report, exit
    codes, preconditions, interpreter selection and a per-checkout lock (C-1–C-3,
    REQ-04–REQ-12).
-3. The ceiling: wall-clock measurement, verdicts, the margin warning and the host record
-   (REQ-13–REQ-17).
+3. The ceiling: wall-clock measurement, verdicts, the margin warning, the busy-host warning,
+   the host record and acceptance under both reference interpreters (REQ-13–REQ-17,
+   REQ-66, REQ-67).
 4. The coverage invariant: runtime identities through a unit bootstrap, validator outer
    results and inner counts, a static method inventory, a frozen coverage baseline,
    automatic comparison, approved-change records, a baseline replacement guard and a
@@ -186,9 +196,9 @@ loses coverage.
 - Spec 008's fail-closed identity-scan read-error correction (its REQ-07 I/O part). It does
   not affect runtime and stays a recorded residual of spec 008.
 - Remote CI, containers, the Docker git matrix `scripts/audit-git-matrix/run.sh`
-  (`scripts/README.md:35`), paid model runs, live golden experiments and deployment.
+  (`scripts/README.md:38`), paid model runs, live golden experiments and deployment.
 - Changing which commands `scripts/sync.sh` runs as preflight, or the runbook `test:`,
-  `lint:` and `build:` commands (A-10, A-11, Q-04).
+  `lint:` and `build:` commands (A-10, A-11, confirmed by the owner on 2026-12-03).
 - Changing the 3.11 minimum Python version, migrating suites to pytest, or adding a
   third-party dependency other than the `pytest` the golden suite already requires.
 - Deleting, skipping, sampling or weakening a test without an approved change (REQ-21–REQ-23,
@@ -200,9 +210,9 @@ loses coverage.
 
 | Actor | Allowed actions |
 |---|---|
-| Owner | Confirms the test-set definition, reference host and open questions; approves `removed`, `skipped`, `reduced-scale` and `unit-removed` changes (REQ-22); accepts the measurement record. |
-| Developer or Implementer | Runs `run-tests.sh`; edits the test set, suites and validator under test-first rules; records `clock-injected` and `renamed` changes; produces profiles and measurement records. |
-| Independent reviewer | Reviews each delivered change, every `clock-injected` and `renamed` record and every inventory amendment, and performs the REQ-63 check; never edits the change it reviews. |
+| Owner | Confirms the test-set definition, reference host and open questions; approves `removed`, `skipped`, `count-reduced` and `unit-removed` changes and may approve `reduced-scale` changes (REQ-22); accepts the measurement record. |
+| Developer or Implementer | Runs `run-tests.sh`; edits the test set, suites and validator under test-first rules; records `clock-injected`, `renamed` and `reduced-scale` changes with their evidence; produces profiles and measurement records. |
+| Independent reviewer | Reviews each delivered change, every `clock-injected`, `renamed` and `reduced-scale` record (for `reduced-scale`, the REQ-53 equivalence statement) and every inventory amendment, and performs the REQ-63 check; never edits the change it reviews. |
 | Test runner | The `run-tests.sh` launcher, its engine and unit bootstrap. Schedules units, owns their processes and temporary directories, writes reports. Writes nothing in the source tree except its lock file in the git directory. |
 | Contract validator | `scripts/validate-contracts.sh`. One unit of all tests; schedules its own acceptance groups when its effective job count is greater than 1. |
 | `scripts/sync.sh` | Unchanged consumer of the contract validator and its three preflight suites. |
@@ -224,10 +234,15 @@ loses coverage.
 | Usable CPUs | `len(os.sched_getaffinity(0))`, reduced to `ceil(quota / period)` when the `cpu.max` file of the process's cgroup v2 path (from `/proc/self/cgroup`, line `0::<path>`, file `/sys/fs/cgroup<path>/cpu.max`) holds a numeric quota. | New, A-03 |
 | Ceiling | 900.000 s of wall time for one test run. | Owner request |
 | Wall time | Elapsed `CLOCK_MONOTONIC` time from the engine's first statement until every unit is reaped and every output file is closed, taken immediately before the report is written; for acceptance, also the "Elapsed (wall clock) time" of `/usr/bin/time -v` around the launcher. | REQ-13 |
-| Reference host | A Linux x86-64 machine with at least 8 usable CPUs and at least 14,336 MiB `MemTotal`. The acceptance obligation (AC-48) is measured on the owner's machine of A-02; on other reference hosts the guard still applies (REQ-14). | A-02, A-03 |
-| Quiet host | At test-run start: 1-minute load average ≤ 1.00, `MemAvailable` ≥ 6,144 MiB, and no process of another contract validator, golden suite, standalone suite or test run. | A-05 |
+| Reference host | A Linux x86-64 machine with at least 8 usable CPUs and at least 14,336 MiB `MemTotal`. The acceptance obligation (AC-48) is measured on the owner's machine of A-02; on other reference hosts the guard still applies (REQ-14, REQ-66). | A-02, A-03 |
+| Quiet host | At test-run start: 1-minute load average ≤ 1.00, `MemAvailable` ≥ 6,144 MiB, and no process of another contract validator, golden suite, standalone suite or test run; and while units run, no such foreign process sampled (REQ-17). | A-05 |
+| Busy host | A reference host that is not a quiet host for a test run (`host.quiet` false). | A-28 |
+| Run interpreter | The interpreter one test run resolves through REQ-06 and records in the report's `interpreter`. | REQ-06 |
+| Reference interpreters | The two run interpreters under which the ceiling is accepted: CPython 3.12.16 from `MISE_PYTHON_VERSION=3.12.16`, and the system CPython 3.14 (`/usr/bin/python3.14`, 3.14.4 when measured), each used through a virtual environment holding `pytest`. One test run uses one run interpreter; the two are measured in separate test runs. | A-27, A-30 |
 | Cold start | No `__pycache__` directory below the checkout at test-run start and no file of an earlier test run in use (REQ-48). The operating-system page cache is not dropped. | A-06 |
 | Qualifying run | A test run with `selection` `full`, `mode` `parallel`, default jobs, `host.reference`, `host.quiet` and `host.cold_start` true, `host.conditions` equal to the baseline's `environment`, no suspend and no interruption. | REQ-16, REQ-17 |
+| Starting revision | Commit `1c048be`, the main revision this refinement was verified against; the reference point for comparisons of the whole delivery. | This spec |
+| Baseline revision | The DM-4 `revision` of the first committed coverage baseline: the commit whose sequential run produced it (REQ-20). | DM-4 |
 | Coverage identity | The name of one executed test: a validator outer result description with its occurrence ordinal; a unittest test id normalized to `<source>::<id without a leading "__main__.">`; or the unit id for a single-check unit. | DM-4 |
 | Inner counts | Per acceptance group, the sums of `Ran N tests` and of `skipped=K` from the unittest summaries its programs print. | REQ-43a |
 | Approved change | A DM-4 record that permits a baseline coverage identity or count to be absent, lower, skipped, renamed, reduced in scale or clock-injected. | REQ-22 |
@@ -243,7 +258,7 @@ loses coverage.
   in the DM-1 schema, and IF it is missing, unreadable, not valid JSON or violates DM-1,
   THEN THE test runner SHALL exit 2 before starting any unit and name the file, the JSON
   path of the first violation and the rule violated.
-- **REQ-02** THE initial test-set definition SHALL contain exactly the units U-01–U-18 of
+- **REQ-02** THE initial test-set definition SHALL contain exactly the units U-01–U-19 of
   C-7 with the listed values and the exclusion of C-7.
 - **REQ-03** WHEN `scripts/check-run-tests.py` runs, THE suite SHALL fail, naming each
   path, if a tracked file matching `scripts/check-*.py`, `scripts/check-*.sh` or
@@ -255,12 +270,13 @@ loses coverage.
   runner SHALL start every unit of the test-set definition (every shard of a sharded unit)
   exactly once and SHALL NOT retry a failed, timed-out or crashed unit or shard.
 - **REQ-05** BEFORE starting any unit, THE test runner SHALL verify that the platform is
-  Linux, that the reference interpreter exists, is executable and is Python 3.11 or newer,
+  Linux, that the run interpreter exists, is executable and is Python 3.11 or newer,
   that it imports `pytest` when any unit lists `pytest` in `requires`, and that every unit
   `source` exists; IF any check fails, THEN it SHALL exit 3, print one `ERROR: <reason>`
-  line per failed check to stderr (for `pytest`, followed by the provisioning line of
-  `docs/GOLDEN-RUNS.md:39`) and start no unit.
-- **REQ-06** THE test runner SHALL resolve the reference interpreter from
+  line per failed check to stderr (for `pytest`, followed by the provisioning command that
+  `docs/GOLDEN-RUNS.md` documents for the run interpreter's minor version, REQ-55) and
+  start no unit.
+- **REQ-06** THE test runner SHALL resolve the run interpreter from
   `ORCHESTRAIL_TEST_PYTHON` when set (an absolute path, else exit 2), otherwise from
   `python3` on `PATH` resolved to its `sys.executable`; SHALL substitute that path for every
   `{python}` argv element; SHALL prepend to each unit's `PATH` the run directory's `bin/`,
@@ -290,23 +306,35 @@ loses coverage.
 - **REQ-13** THE test runner SHALL measure wall time on `CLOCK_MONOTONIC` and elapsed time
   on `CLOCK_BOOTTIME` over the interval of the Wall time definition, and SHALL record both
   in seconds with three decimals.
-- **REQ-14** WHEN a test run has `selection` `full`, `mode` `parallel`, default jobs and
-  `host.reference` true, and its wall time exceeds 900.000 s, THE test runner SHALL set
-  `ceiling.verdict` to `exceeded` and print `CEILING EXCEEDED: <wall>s > 900s` to stderr.
-- **REQ-15** WHEN a test run meeting the REQ-14 conditions has a wall time greater than
-  810.000 s and at most 900.000 s, THE test runner SHALL set `ceiling.verdict` to
+- **REQ-14** WHEN a test run has `selection` `full`, `mode` `parallel`, default jobs,
+  `host.reference` true and `host.quiet` true, and its wall time exceeds 900.000 s, THE test
+  runner SHALL set `ceiling.verdict` to `exceeded` and print
+  `CEILING EXCEEDED: <wall>s > 900s` to stderr.
+- **REQ-66** WHEN a test run has `selection` `full`, `mode` `parallel`, default jobs,
+  `host.reference` true and `host.quiet` false, and its wall time exceeds 900.000 s, THE
+  test runner SHALL set `ceiling.verdict` to `exceeded-busy`, print
+  `CEILING WARNING: <wall>s > 900s on a busy host` to stderr, and leave the exit code to
+  unit results and coverage (C-2).
+- **REQ-15** WHEN a test run meeting the ceiling conditions (`selection` `full`, `mode`
+  `parallel`, default jobs, `host.reference` true; quiet or busy) has a wall time greater
+  than 810.000 s and at most 900.000 s, THE test runner SHALL set `ceiling.verdict` to
   `within-margin-warning` and print `CEILING MARGIN: <wall>s of 900s` to stderr; at most
   810.000 s, the verdict is `within`.
-- **REQ-16** WHEN a test run fails a REQ-14 condition or is interrupted or shows a
+- **REQ-16** WHEN a test run fails a ceiling condition of REQ-15 or is interrupted or shows a
   `CLOCK_BOOTTIME` minus `CLOCK_MONOTONIC` difference above 1.000 s, THE test runner SHALL
   take the first matching of: `not-applicable` `interrupted`; `not-enforced`
   `sequential-fallback` (REQ-36); `not-applicable` `partial-selection`; `not-applicable`
   `jobs-override`; `not-applicable` `host-below-reference`; `not-applicable` `suspended`;
   and for `sequential-fallback` print `CEILING NOT ENFORCED: sequential fallback` to stderr
-  before the first unit starts and again after the summary.
+  before the first unit starts and again after the summary. A REQ-16 verdict takes
+  precedence over REQ-14, REQ-15 and REQ-66: an interrupted or suspended run never has
+  verdict `exceeded`, `exceeded-busy`, `within-margin-warning` or `within`.
 - **REQ-17** AT test-run start, THE test runner SHALL record the DM-3 `host` object and
   compute `host.reference`, `host.quiet` and `host.cold_start` from DM-1 and the Cold start
-  definition.
+  definition; WHILE units run, it SHALL count foreign suite processes (DM-3
+  `other_suite_processes` rule) once per second, record the maximum as
+  `host.other_suite_processes_during_run`, and set `host.quiet` to false before the verdict
+  is computed when that maximum is above 0.
 
 ### Coverage invariant
 
@@ -317,15 +345,18 @@ loses coverage.
   `pass` or `fail`; and SHALL record the validator's inner counts per acceptance group.
 - **REQ-19** WHEN invoked as `run-tests.sh --static-inventory`, THE test runner SHALL print,
   without importing or running any test file, the DM-4 static inventory obtained by parsing
-  with `ast`: every `test_*` method of every class deriving, directly or through a class in
-  the same file, from `unittest.TestCase`, in each unit source, each top-level Python file
+  with `ast`: every `test_*` method defined in the body of every class that derives,
+  directly or through a class in the same file, from `unittest.TestCase` or from an
+  attribute of a module object (a base written `<name>.<Class>`, for example
+  `scripts/check-finalization-safety.py:49` `FIXTURE.FinalizationChecks`), in each Python
+  unit source, each top-level Python file
   under `tests/`, and each quoted here-document under a top-level `tests/*.sh` file whose
   body contains `import unittest`, with its count of skip markers.
 - **REQ-20** BEFORE the first change after the baseline revision that modifies a unit
   source, a file under `tests/` or the contract validator is merged, THE delivery SHALL
   commit `scripts/test-coverage-baseline.json` (DM-4) written by `run-tests.sh
   --write-baseline <report> <output>` from the report of one sequential test run of the
-  baseline revision with DM-7 present, in which every unit passed and no condition was
+  baseline revision with a CPython 3.12.16 run interpreter and DM-7 present, in which every unit passed and no condition was
   `unknown`; the command SHALL take `runtime`, `validator_groups`, `units`, `revision`,
   `interpreter_version` and `environment` from the report, compute `static` with the
   REQ-19 inventory of the current tree, refuse with exit 2 when the report's
@@ -334,8 +365,9 @@ loses coverage.
   `approved_changes` for the first baseline; WHEN `--previous <baseline>` is given, it SHALL
   copy the previous `approved_changes` unchanged and refuse with exit 1, naming each
   identity, unit or group, if the new baseline lacks a previous unit, runtime or static
-  identity, or has a lower `inner_ran` or higher skip count, without a matching approved
-  change.
+  identity, has a lower `inner_ran` or higher skip count, or records `skip` for a runtime
+  identity the previous baseline recorded as `pass`, without a matching approved change
+  (`skipped` for the last case).
   The prerequisite changes that land before the baseline (REQ-43a, REQ-51, REQ-52) SHALL
   each show, in their review record, the default validator's DM-5 records and the affected
   suite's test count before and after the change, equal apart from added results.
@@ -346,17 +378,19 @@ loses coverage.
   its baseline value with both counts parsed, and every baseline static identity is present
   with no more skip markers, except where an approved change matches or where a DM-7
   `conditional` entry names a condition whose value in the report differs from the baseline
-  (then that identity may be `skip`, and that unit's or group's skipped count may exceed the
+  (then that identity may be `skip`, and that group's inner skipped count may exceed the
   baseline by at most the sum of `max_extra_skips` over its entries with differing
   conditions); otherwise it SHALL
   exit 1 and print each violation as `<unit> <identity> <kind>` with kind `missing`,
   `not-pass`, `newly-skipped`, `unit-missing`, `fewer-run`, `more-skipped`,
   `counts-unavailable`, `static-missing` or `more-skip-markers`.
 - **REQ-22** THE comparison SHALL accept an approved change only if it has every DM-4 field;
-  kinds `removed`, `skipped`, `reduced-scale`, `count-reduced` and `unit-removed` SHALL carry
-  `approved_by: owner`, and kinds `renamed` and `clock-injected` `approved_by:
-  independent-review` and a non-empty `replacements`; IF a record is incomplete or has the
-  wrong approver, THEN the comparison SHALL exit 2 and name the record index.
+  kinds `removed`, `skipped`, `count-reduced` and `unit-removed` SHALL carry
+  `approved_by: owner`; kinds `renamed` and `clock-injected` SHALL carry `approved_by:
+  independent-review` and a non-empty `replacements`; kind `reduced-scale` SHALL carry
+  `approved_by` `independent-review` or `owner` and an `evidence` path that exists in the
+  tree; IF a record is incomplete, has the wrong approver or names a missing evidence file,
+  THEN the comparison SHALL exit 2 and name the record index.
 - **REQ-23** IF a unit present in the coverage baseline is removed from the test-set
   definition or merged into another unit without an approved change of kind `unit-removed`,
   THEN THE comparison SHALL report `unit-missing`.
@@ -366,15 +400,20 @@ loses coverage.
   block, and exit 6 when every unit passed and a violation exists.
 - **REQ-63** WHEN a change of this delivery modifies a test file, THE independent reviewer
   SHALL confirm in the review record that no test-data row, `subTest` parameter set or
-  assertion was deleted or weakened without an approved change, because the comparisons of
-  REQ-21 cannot detect a weakened assertion or a swapped table row.
+  assertion was deleted or weakened, and that no literal size, count, duration or memory
+  value that determines a test's work was reduced, without an approved change (`reduced-scale`
+  for scale values, REQ-53), because the comparisons of REQ-21 cannot detect a weakened
+  assertion, a swapped table row or a smaller workload; the REQ-53 inventory is a review
+  aid, not the limit of this obligation.
 - **REQ-65** WHEN `scripts/check-run-tests.py` runs in a checkout whose history contains
   `scripts/test-coverage-baseline.json`, THE suite SHALL fail, naming each item, if the
   current baseline lacks a unit, runtime identity or static identity present in any
   committed version, or has an `inner_ran` lower than the highest, or a skip count or skip
   marker count higher than the lowest, that any committed version recorded for the same
-  group, unit or identity (skip counts compared only with versions whose `environment`
-  equals the current one), without a matching approved change, or if any committed
+  group or static identity (skip counts compared only with versions whose `environment`
+  equals the current one), or records `skip` for a runtime identity that any committed
+  version recorded as `pass` (compared only with versions whose `environment` equals the
+  current one), without a matching approved change, or if any committed
   version's `approved_changes` entry is missing from the current file; IF the history
   cannot be read, THEN it SHALL fail with `baseline history unavailable`.
 
@@ -401,7 +440,7 @@ loses coverage.
 - **REQ-31** WHERE a unit declares `isolation.home: private`, THE test runner SHALL set
   `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` to
   private directories, SHALL first resolve `ORCHESTRAIL_HYGIENE_DENYLIST` from the caller's
-  environment and home (`.ai/context/runbook.md:102–107`) and pass the resolved value when
+  environment and home (`.ai/context/runbook.md:109–114`) and pass the resolved value when
   the file exists, and SHALL set `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL` to an empty
   private file.
 - **REQ-32** THE test runner SHALL redirect each unit's or shard's stdout and stderr to its
@@ -430,10 +469,16 @@ loses coverage.
   outermost run only (REQ-59), the tests whose coverage identity's SHA-256 hexadecimal
   digest, read as an integer from its first 8 digits, is congruent to k modulo N, and SHALL
   report the unit's coverage records
-  as the union of the shards'.
+  as the union of the shards'. Each shard is a separately scheduled item that takes the
+  unit's `slots` and `memory_mib` and its `timeout_seconds` under REQ-25, REQ-28, REQ-29 and
+  REQ-35; shards of one unit are ordered by index among equal `expected_seconds`; the unit's
+  `duration_seconds` runs from its first shard's start to its last shard's end, and its
+  `user_seconds` and `system_seconds` are the sums over its shards' root processes.
 - **REQ-64** WHILE a unit runs, THE test runner SHALL sample once per second the sum of
   `VmRSS` over the processes attributed to it and record the maximum as
-  `peak_tree_rss_mib`.
+  `peak_tree_rss_mib`; for a sharded unit it SHALL record each shard's own maximum in the
+  shard object and the maximum of the per-sample sums over all its shards in the unit
+  object.
 
 ### Unit bootstrap
 
@@ -504,8 +549,9 @@ loses coverage.
 
 - **REQ-45** BEFORE the first optimization change is merged, THE delivery SHALL add
   `docs/analysis/<YYYY-MM-DD>-test-suite-baseline.md`, indexed in `docs/README.md`, recording
-  for one sequential quiet-host test run of all units: per-unit wall, user and system seconds
-  and `peak_tree_rss_mib`; per-result `time_ms` of the contract validator (REQ-43) and its
+  for one sequential quiet-host test run of all units under each reference interpreter:
+  per-unit wall, user and system seconds and `peak_tree_rss_mib` per interpreter; and, from
+  the CPython 3.12.16 run, per-result `time_ms` of the contract validator (REQ-43) and its
   inner counts; the 20 slowest tests of each unittest unit from DM-6 durations; host facts
   (DM-3 `host`); the revision; a resource inventory per acceptance group and per unit (source
   writes, fixed paths, HOME/XDG use, ports, locks, real-time assertions); the scale
@@ -517,9 +563,12 @@ loses coverage.
   unit, the planned wall seconds, slots, shards, `memory_mib` measured at those slots (for
   a unit with more than one slot, by a separate `run-tests.sh --only <id> --jobs <slots>`
   run recorded in the same file), and a
-  predicted makespan of at most 720 s at default jobs on the owner's machine; WHEN a later
+  predicted makespan of at most 720 s at default jobs on the owner's machine for each
+  reference interpreter, planned from that interpreter's measured unit times; WHEN a later
   measurement contradicts the plan by more than 20 % for a unit, THE delivery SHALL update
-  the table before the next optimization change merges.
+  the table before the next optimization change merges. WHERE the table makes a unit that
+  C-7 starts as exclusive non-exclusive, the baseline record SHALL show that unit passing
+  10 consecutive runs while N CPU-bound processes run, N being the usable CPUs.
 - **REQ-47** WHERE a suite moves per-test fixture construction into class or module setup,
   THE suite SHALL compute after setup a SHA-256 digest over the sorted relative path, mode
   and content (or symlink target) of every regular file and symlink below the shared fixture
@@ -538,16 +587,24 @@ loses coverage.
   implementation whose result strings and diagnostics are byte-identical on the current
   tree and on the existing characterization fixtures.
 - **REQ-51** THE delivery SHALL make `scripts/check-lint-instructions.py` pass 10
-  consecutive runs while N CPU-bound processes run, N being the usable CPUs, after first
-  committing a test or reproduction that fails for the identified cause.
+  consecutive runs while N CPU-bound processes run, N being the usable CPUs; WHERE one of
+  those runs fails, THE delivery SHALL first commit a test or reproduction that fails for
+  the identified cause, then the fix.
 - **REQ-52** THE helper `scripts/controller-step.py` SHALL import and run its `version`
   command under Python 3.11 and later, and `scripts/check-controller-step.py` SHALL pass
-  under Python 3.12.16.
+  under each reference interpreter.
 - **REQ-53** THE baseline record SHALL list, for each of the 20 slowest tests per unittest
   unit and each validator result with `time_ms` ≥ 10,000, every literal size, count,
   duration or memory value that determines its work (path, line, name, value); THE delivery
-  SHALL keep each listed value unless an owner-approved change of kind `reduced-scale`
-  exists.
+  SHALL keep each listed value unless a REQ-22-complete change of kind `reduced-scale`
+  exists whose `evidence` file states the original and reduced value and each boundary the
+  original value crosses (a configured limit or cap, a buffer, chunk or pipe-capacity
+  boundary, a count threshold, a timeout or deadline), and shows that the reduced value
+  still crosses each of them with the same assertions; an `independent-review` approval
+  SHALL be given only after the reviewer confirms that statement.
+- **REQ-67** THE delivery SHALL meet the ceiling under each reference interpreter: every
+  unit SHALL pass under each, and the AC-48 procedure SHALL succeed separately with a
+  CPython 3.12.16 and with a CPython 3.14 run interpreter.
 - **REQ-54** THE nested-run guard result `test_nested_validator_source_guard` SHALL remain
   in the default validator run and pass, with no new exception that admits a complete
   contract validator run.
@@ -556,12 +613,12 @@ loses coverage.
 
 - **REQ-55** THE delivery SHALL document in `.ai/context/runbook.md`, `scripts/README.md`,
   `docs/USAGE.md` and `docs/GOLDEN-RUNS.md`: the all-tests command, the ceiling and its
-  verdicts, the measurement procedure of AC-48, the reference host, interpreter and `pytest`
-  provisioning, the sequential fallback, the coverage baseline, approved-change and REQ-63
+  verdicts including the busy-host warning, the measurement procedure of AC-48, the
+  reference host, both reference interpreters and their `pytest` provisioning, the sequential fallback, the coverage baseline, approved-change and REQ-63
   procedures, and the two previously undocumented suites; and SHALL replace the runbook's
   34–52 minute claim (`.ai/context/runbook.md:28`) with measured values.
 - **REQ-56** THE delivery SHALL add an Accepted ADR indexed in `.ai/adr/index.md` recording
-  D-01–D-03, the test-set definition, the coverage invariant and the validator concurrency
+  D-01–D-06, the test-set definition, the coverage invariant and the validator concurrency
   design, and SHALL update ADR-0018's status to name it.
 - **REQ-57** THE delivery SHALL add `docs/analysis/<YYYY-MM-DD>-test-suite-acceptance.md`,
   indexed in `docs/README.md`, with every AC-48 attempt (qualifying or not), its report,
@@ -603,7 +660,8 @@ validation in DM-1 and DM-4; reports (DM-3) are written by the runner only.
 | `units[].provisional` | boolean; true while `memory_mib` and `expected_seconds` are the C-7 starting values; default false |
 | `excluded` | array of `{path, reason}`; `path` tracked, `reason` non-empty |
 
-After REQ-45, `memory_mib` is the measured `peak_tree_rss_mib` at the unit's effective slots
+After REQ-45, `memory_mib` is the measured `peak_tree_rss_mib` (for a sharded unit, the
+largest shard's value) at the unit's effective slots
 rounded up to a multiple of 64 MiB plus 50 %, `expected_seconds` the measured wall time
 rounded up, and `provisional` false. Lifecycle: edited in the same change as the suite it
 describes; REQ-03 and REQ-62 bind it.
@@ -617,6 +675,10 @@ describes; REQ-03 and REQ-62 bind it.
 `validator-results.bin` and `validator-results.bin.groups/` (REQ-43a). The directory is
 removed at exit only when every unit passed, no coverage violation exists, no
 `--report-dir` was given and `--keep` was not given.
+
+Only invocations that start units take the lock; `--list`, `--static-inventory`,
+`--compare-coverage`, `--write-baseline` and `--help` take no lock and run while a test
+run holds it.
 
 Lock: an exclusive `fcntl` lock on `<git dir>/orchestrail-run-tests.lock`, where the git
 dir is `git rev-parse --absolute-git-dir` of the checkout (per worktree); outside a git
@@ -633,13 +695,13 @@ the repository root path>.lock`.
 | `selection` | `full` or `partial` |
 | `jobs` | integer; `jobs_source` `default`, `option` or `environment` |
 | `revision` | `{head: 40-hex or null, dirty_paths: [string]}` from read-only `git rev-parse HEAD` and `git status --porcelain=v1 -z` |
-| `host` | `{cpu_model, usable_cpus, affinity_cpus, cgroup_cpu_limit (number or null), mem_total_mib, mem_available_mib, loadavg_1m, kernel, other_suite_processes (integer), reference, quiet, cold_start (booleans), conditions}`, sampled at start; `conditions` is an open map from each DM-7 `condition_definitions` name to `true`, `false` or `unknown`, evaluated at start in the unit environment |
+| `host` | `{cpu_model, usable_cpus, affinity_cpus, cgroup_cpu_limit (number or null), mem_total_mib, mem_available_mib, loadavg_1m, kernel, other_suite_processes (integer), other_suite_processes_during_run (integer), reference, quiet, cold_start (booleans), conditions}`, sampled at start except `other_suite_processes_during_run` (REQ-17) and `quiet`, which it can turn false; `conditions` is an open map from each DM-7 `condition_definitions` name to `true`, `false` or `unknown`, evaluated at start in the unit environment |
 | `interpreter` | `{path, version, pytest_version (string or null)}` |
 | `tools` | `{bash, git}` version strings |
 | `started_at`, `ended_at` | UTC ISO-8601 with milliseconds |
 | `wall_seconds`, `boottime_seconds` | numbers with three decimals (REQ-13) |
-| `ceiling` | `{limit_seconds: 900, warning_seconds: 810, verdict, reason}`; verdict `within`, `within-margin-warning`, `exceeded`, `not-applicable`, `not-enforced`; reason null or a REQ-16 reason |
-| `units[]` | `{id, status, exit_code (integer or null), start_offset_seconds, duration_seconds, user_seconds, system_seconds, effective_slots, logs: [paths], peak_tree_rss_mib, counts: {ran, skipped, failures, errors} (integers or null), shards: [{index, status, exit_code, duration_seconds, logs}]}` in test-set order; `user_seconds` and `system_seconds` from `os.wait4` of the unit's root process |
+| `ceiling` | `{limit_seconds: 900, warning_seconds: 810, verdict, reason}`; verdict `within`, `within-margin-warning`, `exceeded`, `exceeded-busy`, `not-applicable`, `not-enforced`; reason null or a REQ-16 reason |
+| `units[]` | `{id, status, exit_code (integer or null), start_offset_seconds, duration_seconds, user_seconds, system_seconds, effective_slots, logs: [paths], peak_tree_rss_mib, counts: {ran, skipped, failures, errors} (integers or null), shards: [{index, status, exit_code, start_offset_seconds, duration_seconds, user_seconds, system_seconds, peak_tree_rss_mib, logs}]}` in test-set order; `user_seconds` and `system_seconds` from `os.wait4` of the unit's root process (for a sharded unit, the sum over its shards, REQ-37) |
 | `validator_groups[]` | `{ordinal, name, time_ms (integer or null), inner_ran, inner_skipped (integers or null)}` |
 | `coverage[]` | `{unit, identity, outcome, duration_seconds (number or null)}` |
 | `coverage_comparison` | `{baseline_revision, relaxed_conditions: [names], violations: [{unit, identity, kind}]}` or null |
@@ -647,8 +709,10 @@ the repository root path>.lock`.
 | `exit_code` | integer (C-2) |
 
 `other_suite_processes` counts processes of the current user whose command line contains
-`validate-contracts.sh`, `golden-runs.py`, `scripts/check-` or `run-tests.py` and that the
-runner neither started nor adopted. `cold_start` is true when `find <root> -name
+`validate-contracts.sh`, `golden-runs.py`, `scripts/check-` or `run-tests.py` and that are
+neither the runner itself, nor one of its ancestors, nor a process it started or adopted,
+nor a process attributed to one of its units under REQ-33 (descent from a unit's root
+process or the `ORCHESTRAIL_TEST_UNIT` marker of this run). `cold_start` is true when `find <root> -name
 __pycache__` finds nothing at start. Inner counts are the sums over all `^Ran (\d+) tests? in `
 lines and all `skipped=(\d+)` fields of the following `OK`/`FAILED` line in the group log;
 a group log without a `Ran` line has null counts.
@@ -678,7 +742,12 @@ module-level name bound to a call of one of them (for example `requires_pytest`,
 excludes `tests/fixtures/`, `tests/golden/` and `tests/expected/`. `kind` is `removed`,
 `skipped`, `count-reduced`, `reduced-scale`, `renamed`, `clock-injected` or `unit-removed`;
 `approved_by` is `owner` or `independent-review` (REQ-22); `approved_on` is `YYYY-MM-DD`;
-`evidence` is a tracked path. A replacement baseline is written with `--previous` and
+`evidence` is a tracked path; `approval_reference` is a non-empty string naming where the
+approval is recorded: the URL of the pull request review or comment that gives it, or a
+tracked path holding the review record. A review record is the independent reviewer's
+written verdict on one change, kept in that change's pull request review or in the
+delivery's task validation record, and it quotes each REQ-53 and REQ-63 statement it
+confirms. A replacement baseline is written with `--previous` and
 guarded by REQ-65.
 
 ### DM-5 Contract validator results file
@@ -703,7 +772,7 @@ the same change as any skip site it describes.
 |---|---|
 | `schema_version` | 1 |
 | `condition_definitions` | array of `{name, argv, home, description}`: `name` matches `^[a-z0-9-]{1,48}$` and is unique; `argv` is a command run from the repository root in the unit environment (the run directory's `bin/` first on `PATH` per REQ-06, a fresh private `TMPDIR` under the run directory per REQ-30, and the caller's `HOME`, or a private `HOME` with the REQ-31 pass-through when `home` is `private`), whose exit 0 means the condition holds and 1 that it does not (any other exit, or more than 10 s, makes the condition `unknown`) |
-| `conditional` | array of `{unit, identity or group, condition, max_extra_skips}`: every runtime identity or validator group whose skips depend on a defined condition; `max_extra_skips` is the number of tests (generated cases counted individually) guarded by that condition in that unit or group, from the REQ-45 skip-site inventory |
+| `conditional` | array of `{unit, identity, group, condition, max_extra_skips}` with exactly one of `identity` (a runtime coverage identity) and `group` (a validator acceptance group name) a non-empty string and the other `null`: every runtime identity or validator group whose skips depend on a defined condition; `max_extra_skips` is the number of tests (generated cases counted individually) guarded by that condition in that unit or group, from the REQ-45 skip-site inventory |
 
 The test runner evaluates every definition at test-run start whether or not a coverage
 baseline exists; without this file `host.conditions` is an empty map.
@@ -739,11 +808,11 @@ environment to units except as REQ-06, REQ-25, REQ-30, REQ-31 and REQ-33 state, 
 
 | Code | Meaning |
 |---|---|
-| 0 | Every unit passed, no coverage violation, verdict other than `exceeded` |
+| 0 | Every unit passed, no coverage violation, verdict other than `exceeded` (`exceeded-busy` included) |
 | 1 | At least one unit did not pass |
 | 2 | Usage or configuration error before any unit started |
 | 3 | Environment precondition failed (REQ-05) |
-| 4 | Every unit passed, no coverage violation, verdict `exceeded` |
+| 4 | Every unit passed, no coverage violation, verdict `exceeded` (quiet host, REQ-14) |
 | 5 | Another test run of the checkout holds the lock |
 | 6 | Every unit passed and a coverage violation exists (any verdict) |
 | 130, 143 | Interrupted by SIGINT, SIGTERM |
@@ -769,7 +838,7 @@ COVERAGE <unit> <identity> <kind>
 One result line per unit in test-set order, then excerpts (REQ-10), then coverage
 violations (REQ-62), then the summary. Durations have one decimal. stderr carries
 `start <id>[.<shard>]` and `done <id>[.<shard>] <status> <duration>s` in event order, plus
-the warnings and banners named in REQ-14–REQ-16 and REQ-33.
+the warnings and banners named in REQ-14–REQ-16, REQ-33 and REQ-66.
 
 ### C-4 Contract validator environment
 
@@ -799,7 +868,7 @@ for an invalid `ORCHESTRAIL_TEST_JOBS`.
 | Spec | Relationship |
 |---|---|
 | 008 | Completed record. This spec owns its undelivered W3 and W5 under REQ-38–REQ-43a, REQ-60, REQ-61; spec 008's identifiers stay historical and its proportional targets stay superseded. |
-| 016 | When `scripts/check-capture-output.py` reaches main, REQ-03 requires a unit for it (C-7 conditional row). Its real sleeps and 64 MiB runs fall under REQ-49 and REQ-53. No dependency in either direction. |
+| 016 | Completed. Its suite `scripts/check-capture-output.py` is unit U-19. Its real sleeps, 64 MiB run and sweeps fall under REQ-49 and REQ-53. No dependency in either direction. |
 | 017 | 017 narrows which checks a review runs and reuses receipts for unchanged inputs; 029 makes the complete set fast and forbids cross-run reuse (REQ-48). Neither depends on the other. 017's own suite `check-scoped-verification.py`, once delivered, becomes a unit under REQ-03. 017 REQ-49's "no change to the validator or `tests/`" binds only 017's delivery. |
 | 027 | Pipeline task parallelism. Workers in separate worktrees are not blocked by the per-checkout lock (REQ-12) but make each other's test runs non-quiet, so those runs do not qualify. |
 | 012 | The golden suite is unit U-02; the bootstrap and sharding preserve its exit-3 semantics and expected results. |
@@ -824,19 +893,22 @@ with a minimum of 600. "Unmeasured" units start with `expected_seconds` 300.
 | U-09 | `repo-set` | unittest | `{python} scripts/check-repo-set.py` | — | expected 5 | 38 methods | 2.4 s (drafting) |
 | U-10 | `audit-instructions-suite` | unittest | `{python} -I scripts/check-audit-instructions.py` | — | — | 296 methods | unmeasured |
 | U-11 | `deploy-skills` | unittest | `{python} -I scripts/check-deploy-skills.py` | — | — | 69 methods | unmeasured |
-| U-12 | `phase-finalize` | unittest | `{python} scripts/check-phase-finalize.py` | — | — | 107 methods | unmeasured |
+| U-12 | `phase-finalize` | unittest | `{python} scripts/check-phase-finalize.py` | — | — | 111 methods | unmeasured |
 | U-13 | `finalization-safety` | unittest | `{python} scripts/check-finalization-safety.py` | — | — | 23 methods | unmeasured |
 | U-14 | `finalization-workflow` | unittest | `{python} scripts/check-finalization-workflow.py` | — | — | 83 methods | unmeasured |
 | U-15 | `spec-draft-contract` | check | `bash scripts/check-spec-draft.sh` | — | expected 1 | 1 | < 0.1 s (drafting) |
 | U-16 | `lint-instructions` | check | `{python} -I scripts/lint-instructions.py` | — | expected 15 | 1 | 9.5 s (drafting) |
 | U-17 | `measure-context` | check | `bash scripts/measure-context.sh check --root .` | — | expected 1 | 1 | 0.2 s (drafting) |
 | U-18 | `run-tests-suite` | unittest | `{python} -I scripts/check-run-tests.py` | — | expected 120 | new | — |
-| conditional | `capture-output` | unittest | `{python} -I scripts/check-capture-output.py` | — | expected 150 | 167 | 100–150 s |
+| U-19 | `capture-output` | unittest | `{python} -I scripts/check-capture-output.py` | — | expected 150, exclusive true | 194 methods | 100–150 s (167 tests, before spec 016's follow-ups) |
 
-The argv forms follow the documented commands (runbook `:35–91`; `scripts/sync.sh:66–68`
+The argv forms follow the documented commands (runbook `:35–98`; `scripts/sync.sh:66–68`
 runs the finalization suites with `python3` and no `-I`). Method counts are static
 `def test_` counts. The git-rails acceptance and `tests/workflow-instructions.py` run inside
-U-01 only. Excluded: `scripts/audit-git-matrix/run.sh`, reason "needs Docker and network
+U-01 only. U-19 starts exclusive because its runbook entry says to run it alone
+(`.ai/context/runbook.md:91`) and it asserts real elapsed times
+(`scripts/check-capture-output.py:2026`, `:2039`, `:2048`); the REQ-46 budget may lift
+that only as REQ-46 allows. Excluded: `scripts/audit-git-matrix/run.sh`, reason "needs Docker and network
 access; standalone container matrix". The `lint:` command is not a unit (A-13).
 
 ### C-8 Files created or changed
@@ -853,7 +925,7 @@ amendment and guard records, `.ai/context/runbook.md`, `scripts/README.md`, `doc
 
 | ID | Attribute | Target | Verification |
 |---|---|---|---|
-| NFR-01 | Total wall time | Each of three consecutive qualifying runs ≤ 900.000 s by the runner and ≤ 15:00.00 by `/usr/bin/time -v`, on the owner's machine | AC-48 |
+| NFR-01 | Total wall time | For each reference interpreter, each of three consecutive qualifying runs ≤ 900.000 s by the runner and ≤ 15:00.00 by `/usr/bin/time -v`, on the owner's machine | AC-48 |
 | NFR-02 | Coverage | Zero coverage violations in every full test run (REQ-62) | AC-48, AC-52 |
 | NFR-03 | Determinism of results | Same status per unit across the three qualifying runs; no retry | AC-48, AC-04 |
 | NFR-04 | Lower-core and reduced-jobs behaviour | With `--jobs 1`…`--jobs 7` or fewer usable CPUs, identical unit results; verdict `not-applicable` (`jobs-override` or `host-below-reference`); no time guarantee | AC-15, AC-20, AC-29 |
@@ -881,7 +953,8 @@ own tests, not a production cost or time cap on pipelines; no cost or saving is 
 | Unit source deleted | Exit 3 before any unit | REQ-05 |
 | `ORCHESTRAIL_TEST_PYTHON` relative, missing, not executable, or < 3.11 | Exit 2 (relative) or 3 | REQ-05, REQ-06 |
 | Interpreter lacks `pytest` | Exit 3 with provisioning line | REQ-05 |
-| Reference interpreter is a virtual environment | The `bin/python3` script execs it by absolute path | REQ-06 |
+| Run interpreter is a virtual environment | The `bin/python3` script execs it by absolute path | REQ-06 |
+| CPython 3.14 run where a DM-7 condition differs from the CPython 3.12.16 baseline (for example an optional module installed in only one environment) | Only that condition's identities relax; the run does not qualify; both acceptance environments are provisioned with the same packages (A-29) | REQ-21, REQ-67 |
 | Golden suite exits 3 during the run anyway | Status `missing-dependency`, exit 1 | REQ-07 |
 | Unittest unit exits 0 with zero recorded tests | Status `empty`, exit 1 | REQ-07 |
 | Bootstrap record file unreadable or truncated mid-line | Status `error`; complete lines kept as coverage records | REQ-07, REQ-59 |
@@ -894,7 +967,9 @@ own tests, not a production cost or time cap on pipelines; no cost or saving is 
 | Disk full while writing a log | Unit status `error`; run exit 1 | REQ-07 |
 | Second test run in the same checkout | Exit 5 | REQ-12 |
 | Test runs in two worktrees at once | Both run; each records `quiet: false` | REQ-12, REQ-17 |
-| Another contract validator runs outside the runner | `host.quiet` false; run does not qualify; verdict still computed | REQ-17 |
+| Another contract validator runs outside the runner | `host.quiet` false; run does not qualify; verdict still computed; an overrun is `exceeded-busy` with exit 0 when every unit passed and coverage holds | REQ-17, REQ-66 |
+| Busy host, wall 900.001 s, every unit passed, no coverage violation | Verdict `exceeded-busy`, `CEILING WARNING` line, exit 0 | REQ-66, C-2 |
+| Busy host, wall 900.001 s, a unit failed | Verdict `exceeded-busy`, exit 1 | REQ-66, C-2 |
 | `__pycache__` left by an earlier run | `host.cold_start` false; run does not qualify | REQ-17, REQ-48 |
 | Host has 4 usable CPUs or a cgroup quota of 4 | `jobs` 4; verdict `not-applicable (host-below-reference)` | REQ-16, REQ-24 |
 | `--jobs 6` on the owner's machine | Verdict `not-applicable (jobs-override)` | REQ-16 |
@@ -905,7 +980,8 @@ own tests, not a production cost or time cap on pipelines; no cost or saving is 
 | Two units declare `port:8080` | Never overlap | REQ-27 |
 | Host suspends during a run | Verdict `not-applicable (suspended)` | REQ-16 |
 | Wall exactly 900.000 s | `within-margin-warning` (limit inclusive) | REQ-14, REQ-15 |
-| Ceiling exceeded and a unit failed | Exit 1; verdict `exceeded` still reported | REQ-14, C-2 |
+| Ceiling exceeded on a quiet host and a unit failed | Exit 1; verdict `exceeded` still reported | REQ-14, C-2 |
+| Reduced-scale record whose evidence path does not exist | `--compare-coverage` exits 2 naming the record | REQ-22 |
 | Sharded unit with fewer tests than shards | Shards with no selected test record nothing and are not counted as `empty` when another shard recorded tests | REQ-37 |
 | A failing validator result description contains `: ` | Identity read from DM-5 records, not parsed from stdout | REQ-43a |
 | A validator group's program prints no unittest summary | Inner counts null; `counts-unavailable` if the baseline had counts | REQ-21 |
@@ -921,12 +997,17 @@ own tests, not a production cost or time cap on pipelines; no cost or saving is 
 | Acceptance group not yet classified | Runs alone | REQ-61 |
 | Validator interrupted with workers running | Workers' trees stopped, no summary printed, 130/143 | REQ-40 |
 | Contention-sensitive real-time test fails under parallel load | Not retried; root-caused, then the unit is made `exclusive`, given a resource token, or its watchdog raised as in ADR-0020 | REQ-04, REQ-26 |
-| Ceiling unattainable without an approved change | Delivery stops and reports the profile to the owner | REQ-22, REQ-46 |
+| Ceiling unattainable without a change that needs owner approval (`removed`, `skipped`, `count-reduced`, `unit-removed`) | Delivery stops and reports the profile to the owner | REQ-22, REQ-46 |
 
 ## Acceptance Criteria
 
 Fixture criteria run in `scripts/check-run-tests.py` with synthetic test-set definitions
 whose units are small scripts coordinating through handshake files, not through timing.
+Every fixture that starts units runs in its own temporary git checkout, so it never
+contends for the lock of the checkout that runs U-18, and in an environment from which
+`ORCHESTRAIL_TEST_JOBS`, `ORCHESTRAIL_TEST_PYTHON`, `ORCHESTRAIL_TEST_UNIT`,
+`ORCHESTRAIL_TEST_RESULTS` and `ORCHESTRAIL_TEST_TIMINGS` are removed unless the fixture
+sets them.
 Validator criteria run in the same suite against scripts assembled from the validator prefix
 through `check` and the extracted scheduler (C-5) with stub groups; none starts a complete
 contract validator run. Criteria needing complete real runs are one-time evidence in the
@@ -936,9 +1017,9 @@ REQ-57 record (AC-48, AC-55).
   table, when `run-tests.sh` runs, then it exits 2, stderr names `scripts/test-set.json`,
   the JSON path and the rule, and no unit's marker file exists.
 - **AC-02 (REQ-02)** Given the delivered `scripts/test-set.json`, when
-  `bash scripts/run-tests.sh --list` runs, then it prints exactly the ids U-01–U-18 of C-7
-  in order with the C-7 slots and shards, and `excluded` holds exactly
-  `scripts/audit-git-matrix/run.sh`.
+  `bash scripts/run-tests.sh --list` runs, then it prints exactly the ids U-01–U-19 of C-7
+  in order, with the slots and shards of the REQ-46 budget table (the C-7 values while no
+  budget table exists), and `excluded` holds exactly `scripts/audit-git-matrix/run.sh`.
 - **AC-03 (REQ-03)** Given a fixture repository with an extra tracked
   `scripts/check-extra.py`, and separately an extra `tests/orphan.py` named by no file, when
   the completeness test runs, then it fails naming each path; after adding a unit, an
@@ -975,22 +1056,33 @@ REQ-57 record (AC-48, AC-55).
 - **AC-13 (REQ-13)** Given any fixture run, when it ends, then `wall_seconds` and
   `boottime_seconds` have three decimals and `boottime_seconds - wall_seconds` is between 0
   and 1.000.
-- **AC-14 (REQ-14, REQ-15)** Given the engine's clock replaced by a test double returning a
-  wall time of 900.001, 900.000, 810.001 and 810.000 s for a full parallel run at default
-  jobs on a host stubbed as reference, all units passing, when the verdict is computed, then
-  it is `exceeded` with exit 4 and the stderr line, `within-margin-warning`,
-  `within-margin-warning` and `within` respectively; with a failing unit and 900.001 s the
-  exit is 1 and the verdict `exceeded`.
+- **AC-14 (REQ-14, REQ-15, REQ-66)** Given the engine's clock replaced by a test double
+  returning a wall time of 900.001, 900.000, 810.001 and 810.000 s for a full parallel run at
+  default jobs on a host stubbed as reference and quiet, all units passing, when the verdict
+  is computed, then it is `exceeded` with exit 4 and the `CEILING EXCEEDED` stderr line,
+  `within-margin-warning`, `within-margin-warning` and `within` respectively; with a failing
+  unit and 900.001 s the exit is 1 and the verdict `exceeded`. Given the same host stubbed as
+  busy (load 2.0) and 900.001 s, the verdict is `exceeded-busy`, stderr holds
+  `CEILING WARNING: 900.001s > 900s on a busy host` and no `CEILING EXCEEDED` line, and the
+  exit is 0 with all units passing, 1 with a failing unit and 6 with a coverage violation;
+  given the busy host and 900.000 s, the verdict is `within-margin-warning`.
 - **AC-15 (REQ-16, NFR-04)** Given each REQ-16 condition (`--only`, `--jobs 6`,
   `ORCHESTRAIL_TEST_JOBS=6`, 4 stubbed CPUs, SIGINT, a stubbed 2 s boottime gap,
   `--sequential`) with the clock double at 2,000 s, when the run ends, then the verdict and
-  reason match REQ-16, the exit code depends only on unit results and coverage, and the
+  reason match REQ-16, the exit code depends only on unit results and coverage (except the
+  SIGINT case, which exits 130 by C-2), and the
   sequential banner appears twice on stderr.
 - **AC-16 (REQ-17)** Given `/proc` readings stubbed for load 0.5 or 2.0, `MemAvailable`
   8,000 or 4,000 MiB, `MemTotal` 15,000 or 8,000 MiB, 8 or 4 CPUs, a foreign
   `validate-contracts.sh` process present or absent, and a `__pycache__` directory present
   or absent, when the host object is computed, then `reference`, `quiet` and `cold_start`
-  follow DM-1 and the definitions and `other_suite_processes` counts the foreign process.
+  follow DM-1 and the definitions and `other_suite_processes` counts the foreign process
+  but not the runner or its ancestors; given a unit that starts a `validate-contracts.sh`
+  child and a unit whose fixture starts `run-tests.py`, when the run ends, then
+  `other_suite_processes_during_run` is 0 and `quiet` stays true; and given a quiet start after which a foreign
+  `golden-runs.py` process appears while a unit runs (handshake), when the run ends, then
+  `other_suite_processes_during_run` is at least 1 and `quiet` is false, so a stubbed wall
+  of 900.001 s yields `exceeded-busy`.
 - **AC-17 (REQ-18)** Given a unittest unit with one passing, one failing, one erroring and
   one skipped test, a check unit, and a validator stub writing DM-5 records and a group log
   with `Ran 7 tests` and `OK (skipped=2)`, when the run ends, then `coverage` holds the four
@@ -999,10 +1091,12 @@ REQ-57 record (AC-48, AC-55).
   `inner_skipped` 2.
 - **AC-18 (REQ-19)** Given a fixture tree with a Python suite, a shell file with two
   `<<'PY'` unittest programs, a method under `@unittest.skip`, a method under a module-level
-  alias `requires_x = unittest.skipUnless(...)`, and a file under `tests/fixtures/`, when
-  `--static-inventory` runs, then every method appears in the DM-4 identity forms with labels
-  `PY.1` and `PY.2`, both decorated methods have `skip_markers: 1`, the fixture file is
-  absent, and no test ran (marker files absent).
+  alias `requires_x = unittest.skipUnless(...)`, a class `Derived(FIXTURE.Base)` with two
+  `test_*` methods whose base is loaded from a sibling file, a Bash unit source, and a file
+  under `tests/fixtures/`, when `--static-inventory` runs, then every method appears in the
+  DM-4 identity forms with labels `PY.1` and `PY.2`, both `Derived` methods appear under
+  `Derived`, both decorated methods have `skip_markers: 1`, the Bash source is not parsed
+  and causes no error, the fixture file is absent, and no test ran (marker files absent).
 - **AC-19 (REQ-20)** Given a fixture repository with a DM-7 file and a passing sequential
   report of its clean `HEAD`, when `--write-baseline` runs, then the output validates
   against DM-4, `environment` equals the report's conditions and every value is `true` or
@@ -1030,9 +1124,12 @@ REQ-57 record (AC-48, AC-55).
   is `true`, and a condition testing the word `git` in `$TMPDIR` sees the run directory's
   temporary path.
 - **AC-21 (REQ-22)** Given approved changes lacking each DM-4 field in turn, of kind
-  `removed` with `approved_by: independent-review`, or of kind `renamed` without
-  `replacements`, when `--compare-coverage` runs, then it exits 2 naming the index; given a
-  complete owner-approved `removed` record, the matching absence is not a violation.
+  `removed` with `approved_by: independent-review`, of kind `renamed` without
+  `replacements`, or of kind `reduced-scale` whose `evidence` path does not exist, when
+  `--compare-coverage` runs, then it exits 2 naming the index; given a complete
+  owner-approved `removed` record, the matching absence is not a violation; given complete
+  `reduced-scale` records approved by `independent-review` and by `owner`, each with an
+  existing evidence file, both are accepted.
 - **AC-22 (REQ-23)** Given a test set without a unit that the baseline lists, when
   `--compare-coverage` runs, then it reports `unit-missing`, unless a complete `unit-removed`
   approved change exists.
@@ -1082,7 +1179,11 @@ REQ-57 record (AC-48, AC-55).
   tests and asserts `testsRun == 2`, when the run executes, then each test ran at the
   outermost level in exactly the shard its digest selects, the union of shard records equals
   an unsharded run's records, the nested-runner test passes in whichever shard selects it,
-  and the second unit passes although one shard recorded nothing.
+  and the second unit passes although one shard recorded nothing; and given `jobs` 2 and a
+  unit with `slots` 1 and `shards` 3 whose shards record their concurrency through
+  handshake files, when the run executes, then no instant shows more than 2 running
+  shards, stderr holds `start <id>.<k>` for k 0, 1 and 2, and the unit's `user_seconds`
+  equals the sum of its shards' values in the report.
 - **AC-35 (REQ-38, REQ-42)** Given an assembled validator script and each invalid
   `ORCHESTRAIL_TEST_JOBS` value, when the default path starts, then it exits 2 naming the
   variable after the warning (when applicable) and before any `[PASS]` line; given a focused
@@ -1113,13 +1214,15 @@ REQ-57 record (AC-48, AC-55).
   `test_validator_runtime_characterization`, `test_validator_runtime_warning`,
   `test_nested_validator_source_guard` and
   `test_public_identity_matches_exact_ledger_and_preserves_knowledge` pass; every difference
-  of `inventory-amendment.json` from the baseline revision carries before, after,
+  of `inventory-amendment.json` from the starting revision carries before, after,
   requirement and reason; and the guard has no exception admitting a complete validator run.
 - **AC-41 (REQ-45, REQ-46)** Given the baseline record, when it is reviewed, then it holds
-  every C-7 unit's wall, user, system and `peak_tree_rss_mib`, the validator's per-result
-  `time_ms` and inner counts, the 20 slowest tests per unittest unit, the resource and scale
-  inventories, host facts, revision, the `--only contract-validator --jobs 4` memory run,
-  and a budget table whose predicted makespan is ≤ 720 s.
+  every C-7 unit's wall, user, system and `peak_tree_rss_mib` under each reference
+  interpreter, the validator's per-result `time_ms` and inner counts, the 20 slowest tests
+  per unittest unit, the resource and scale inventories, host facts, revision, the
+  `--only contract-validator --jobs 4` memory run, a budget table whose predicted
+  makespan is ≤ 720 s for each reference interpreter, and, for every unit the table makes
+  non-exclusive although C-7 starts it exclusive, the 10 loaded passing runs of REQ-46.
 - **AC-42 (REQ-47)** Given a suite converted to shared setup and a temporary test that
   writes into the shared fixture, when the suite runs, then the teardown digest check fails;
   given instead a test that runs `git status` there, or no extra test, the suite passes.
@@ -1127,7 +1230,10 @@ REQ-57 record (AC-48, AC-55).
   second run's unit U-07 is traced with `strace -f -e trace=openat`, then it opens no path
   under the first run's directory; every `clock-injected` record names a real-time test that
   exists and passed in the AC-48 runs; and every value in the REQ-53 scale inventory equals
-  its baseline value or has an owner-approved `reduced-scale` record.
+  its baseline value or has a REQ-22-complete `reduced-scale` record whose evidence file
+  names the original value, the reduced value and every boundary REQ-53 requires, and,
+  for `approved_by: independent-review`, a review record confirming the equivalence
+  statement.
 - **AC-44 (REQ-51)** Given `nproc` busy-loop processes (`python3 -c 'while True: pass'`)
   running, when `python3 -I scripts/check-lint-instructions.py` runs 10 times in a row, then
   all 10 exit 0; and the commit history contains, before the fix, a reproduction that failed
@@ -1135,24 +1241,31 @@ REQ-57 record (AC-48, AC-55).
 - **AC-45 (REQ-50)** Given a check replaced under REQ-50, when the original and the new
   implementation run on the current tree and the characterization fixtures, then their
   result strings and diagnostics are byte-identical.
-- **AC-46 (REQ-52)** Given Python 3.12.16, when `python3 -I scripts/controller-step.py
-  version` and `python3 -I scripts/check-controller-step.py` run, then both exit 0.
+- **AC-46 (REQ-52, REQ-67)** Given, in turn, CPython 3.11 (through `MISE_PYTHON_VERSION=3.11`),
+  CPython 3.12.16 and CPython 3.14 as `python3`, when
+  `python3 -I scripts/controller-step.py version` runs, then it exits 0; and given each
+  reference interpreter, when `python3 -I scripts/check-controller-step.py` runs, then it
+  exits 0.
 - **AC-47 (REQ-55, REQ-56, REQ-58)** Given the delivery revision, when the named documents
   are read, then each states the REQ-55 items and none claims 34–52 minutes; the new ADR is
-  indexed as Accepted and records D-01–D-03; ADR-0018's status names it; and
-  `git diff <baseline revision> -- scripts/sync.sh` is empty.
-- **AC-48 (REQ-13, REQ-14, REQ-62, REQ-57, NFR-01–NFR-03)** Given the delivery revision in a
-  fresh worktree on the owner's machine (A-02), `ORCHESTRAIL_TEST_PYTHON` naming a Python
-  3.12.16 virtual-environment interpreter with `pytest`, and `MISE_PYTHON_VERSION=3.12.16`,
+  indexed as Accepted and records D-01–D-06; ADR-0018's status names it; and
+  `git diff <starting revision> -- scripts/sync.sh` is empty.
+- **AC-48 (REQ-13, REQ-14, REQ-62, REQ-57, REQ-67, NFR-01–NFR-03)** Given the delivery
+  revision in a fresh worktree on the owner's machine (A-02), and, as two separate
+  acceptance series run one after the other, first `ORCHESTRAIL_TEST_PYTHON` naming a
+  CPython 3.12.16 virtual-environment interpreter with `pytest` and
+  `MISE_PYTHON_VERSION=3.12.16`, then `ORCHESTRAIL_TEST_PYTHON` naming a virtual-environment
+  interpreter created from `/usr/bin/python3.14` with the same packages, for each series
   when before each attempt `find . -name __pycache__ -prune -exec rm -rf {} +` runs, then
   `until awk '$1 <= 1.00 {exit 0} {exit 1}' /proc/loadavg; do sleep 10; done` returns, and
   `/usr/bin/time -v bash scripts/run-tests.sh --report-dir <new directory>` runs, then
   three consecutive qualifying attempts each exit 0 with verdict `within` or
   `within-margin-warning`, an empty `coverage_comparison.violations`, and an "Elapsed (wall
-  clock) time" ≤ 15:00.00, and every unit has the same status in all three. Every attempt is
-  recorded; a non-qualifying attempt does not count; any qualifying attempt that fails or
-  exceeds invalidates the revision, and acceptance restarts with three new attempts only on
-  a later revision that records the cause and its fix.
+  clock) time" ≤ 15:00.00, and every unit has the same status in all three, in each series.
+  Every attempt is recorded with its run interpreter; a non-qualifying attempt does not
+  count; any qualifying attempt that fails or exceeds invalidates the revision, and
+  acceptance restarts with both series on a later revision that records the cause and its
+  fix.
 - **AC-49 (REQ-59)** Given fixture suites using `unittest.main()`, `unittest.main(exit=False)`
   with exit 3, a custom `TextTestRunner` with argv filtering, a `subTest` failure, a test
   that runs a nested `TextTestRunner` over two other tests of the same file and asserts its
@@ -1177,21 +1290,22 @@ REQ-57 record (AC-48, AC-55).
   test file is checked, then its independent review record contains the REQ-63 statement.
 - **AC-54 (REQ-64)** Given a unit whose two child processes each allocate 100 MiB
   for 3 s, when the run executes, then its `peak_tree_rss_mib` is at least 200.
-- **AC-56 (REQ-20, REQ-65)** Given a fixture repository whose first committed baseline
-  lists tests A and B with one owner-approved change, when a later commit replaces it with a
-  regenerated file that drops B silently, or that drops the earlier approved change, or
-  when version 2 adds test C and raises a group's `inner_ran` from 5 to 6 and version 3
-  drops C and returns the count to 5, then `check-run-tests.py` fails naming B, the change,
-  C or the group, and `--write-baseline --previous`
-  refuses with exit 1 naming B; when B's removal carries a complete owner-approved change,
-  both pass; in a copy without git history the check fails with `baseline history
-  unavailable`.
 - **AC-55 (REQ-41, REQ-43, REQ-43a, REQ-57)** Given the delivery revision on the owner's
   machine, when the default validator run executes once with `ORCHESTRAIL_TEST_JOBS=1` and
   once with `ORCHESTRAIL_TEST_JOBS=4`, each with `ORCHESTRAIL_TEST_TIMINGS=1` and
   `ORCHESTRAIL_TEST_RESULTS` set, then their stdout without `time_ms` lines is identical, the
   results files are identical, every acceptance group log yields inner counts, and both runs
   are recorded in the REQ-57 record.
+- **AC-56 (REQ-20, REQ-65)** Given a fixture repository whose first committed baseline
+  lists tests A and B with one owner-approved change, when a later commit replaces it with a
+  regenerated file that drops B silently, or that drops the earlier approved change, or
+  when version 2 adds test C and raises a group's `inner_ran` from 5 to 6 and version 3
+  drops C and returns the count to 5, or when a later version records A as `skip` where
+  version 1 recorded `pass`, then `check-run-tests.py` fails naming B, the change, C, the
+  group or A (a complete owner-approved `skipped` change for A makes that case pass), and `--write-baseline --previous`
+  refuses with exit 1 naming B, and, for the version recording A as `skip`, naming A; when B's removal carries a complete owner-approved change,
+  both pass; in a copy without git history the check fails with `baseline history
+  unavailable`.
 
 ## Traceability
 
@@ -1219,7 +1333,8 @@ REQ-57 record (AC-48, AC-55).
 | REQ-20 | AC-19, AC-56 | REQ-42 | AC-35 | REQ-64 | AC-54 |
 | REQ-21 | AC-20 | REQ-43 | AC-39, AC-55 | | |
 | REQ-22 | AC-21 | REQ-43a | AC-39, AC-55 | REQ-65 | AC-56 |
-| | | REQ-44 | AC-40 | | |
+| | | REQ-44 | AC-40 | REQ-66 | AC-14 |
+| | | | | REQ-67 | AC-48, AC-46 |
 
 Every AC names at least one REQ; every REQ maps to at least one AC. NFR-01 and NFR-03 map to
 AC-48, NFR-02 to AC-48 and AC-52, NFR-04 to AC-15, AC-20 and AC-29, NFR-06 to AC-07; NFR-05
@@ -1238,16 +1353,18 @@ is a recorded measurement.
 | Validator concurrency repeats spec 008's DEBUG-trap regressions | Changed result semantics | Medium | Timing without DEBUG traps (REQ-43, D-02); identical stdout for 1 and 4 jobs (AC-38, AC-55) |
 | Re-pinning the source guard for every suite edit | Delivery friction | High | Batch suite edits per change; follow the README procedure |
 | Golden suite remains ≈ 709 s even when sharded, because of shared setup per class | Critical path too long | Medium | Shard plus shared read-only setup (REQ-47); profile its 20 slowest tests |
-| Later specs must keep the coverage baseline current | Maintenance burden on every test change | High | `renamed` and `clock-injected` need only independent review; Q-07 |
+| Later specs must keep the coverage baseline current | Maintenance burden on every test change | High | `renamed`, `clock-injected` and `reduced-scale` need only independent review (owner-confirmed, D-03, D-05) |
 | Coverage comparisons miss weakened assertions or swapped table rows | Silent coverage loss | Medium | REQ-63 review obligation |
-| Owner rejects the "all tests" definition | Rework of C-7 | Low | Q-01; definition is one JSON file |
+| CPython 3.14 is slower for some suites (`check-controller-step.py` about 110 s on 3.14 against about 33 s on 3.12 before failing) | Ceiling met on 3.12.16 but missed on 3.14 | Medium | Per-interpreter profile and budget (REQ-45, REQ-46); acceptance on both (REQ-67) |
+| A reduced-scale equivalent stops crossing a boundary the original crossed | Silent coverage loss | Low | REQ-53 boundary list in the evidence file; independent review confirms it |
+| A busy-host overrun hides a real regression | Regression noticed late | Medium | Overrun still reported as `exceeded-busy` with a stderr warning; acceptance and any qualifying run stay quiet-host runs where the overrun fails (REQ-14) |
 
 ## Assumptions
 
 - A-01 | Definition of "all tests" | Resolved: the default contract validator run, every standalone suite under `scripts/check-*`, `tests/golden-runs.py` with `pytest`, `scripts/lint-instructions.py`, `measure-context.sh check` and the runner's own suite; git-rails and `tests/workflow-instructions.py` counted inside the validator | Source: orchestrator brief; `scripts/sync.sh:62–75`; runbook `:35–91`; `scripts/README.md:22–35`; reference scan | Reversible: yes
 - A-02 | Reference host | Resolved: the owner's machine as measured 2026-12-03: Intel Core i7-1185G7, 4 cores × 2 threads = 8 logical CPUs, 15,542,628 kB `MemTotal`, NVMe root, tmpfs `/tmp` 7.5 G, Linux 7.0.0-44-generic, Bash 5.3.9, GNU grep 3.12, git 2.53.0; acceptance binds this machine, the guard binds every host meeting A-03 | Source: `lscpu`, `/proc/meminfo`, `df`, tool versions while drafting | Reversible: yes
 - A-03 | Minimum cores for the guarantee | Resolved: 8 usable CPUs and 14,336 MiB `MemTotal`; below that the verdict is `not-applicable` | Source: best practice (smallest guarantee matching the measured host) | Reversible: yes
-- A-04 | Reference interpreter | Resolved: Python 3.12.16 through `MISE_PYTHON_VERSION=3.12.16`, in a virtual environment with `pytest` | Source: owner decision of 2026-11-13 (`.ai/memory/progress.md:182`); `docs/GOLDEN-RUNS.md:26–40` | Reversible: yes
+- A-04 | Reference interpreter (superseded by A-27) | Resolved: Python 3.12.16 through `MISE_PYTHON_VERSION=3.12.16`, in a virtual environment with `pytest` | Source: owner decision of 2026-11-13 (`.ai/memory/progress.md:182`); `docs/GOLDEN-RUNS.md:26–40` | Reversible: yes
 - A-05 | Quiet-host thresholds | Resolved: load ≤ 1.00, `MemAvailable` ≥ 6,144 MiB, no other suite process or test run | Source: best practice | Reversible: yes
 - A-06 | Cold start | Resolved: no `__pycache__` in the checkout, no earlier run directory in use; page cache not dropped (needs root); bytecode written during a run is not cross-run reuse because the next cold start removes it | Source: best practice; `-I` ignores `PYTHONDONTWRITEBYTECODE` | Reversible: yes
 - A-07 | Repeated runs | Resolved: three consecutive qualifying attempts, every one within the ceiling; no median; a failed qualifying attempt invalidates the revision | Source: orchestrator brief; task-008 state `:22`, `:37–39` superseding medians | Reversible: yes
@@ -1257,58 +1374,76 @@ is a recorded measurement.
 - A-11 | Sync preflight | Resolved: unchanged (REQ-58) | Source: smallest reversible choice | Reversible: yes
 - A-12 | Placement of the runner | Resolved: standalone under `scripts/`, outside the frozen validator inventory | Source: ADR-0029 Decision 3; `.ai/principles/coding.md:69–73` | Reversible: yes
 - A-13 | Runbook `lint:` | Resolved: not part of all tests | Source: `.ai/context/runbook.md:9` is a separate key | Reversible: yes
-- A-14 | Docker git matrix | Resolved: excluded | Source: `scripts/README.md:35` (needs Docker and network) | Reversible: yes
+- A-14 | Docker git matrix | Resolved: excluded | Source: `scripts/README.md:38` (needs Docker and network) | Reversible: yes
 - A-15 | Runner dependencies | Resolved: Python 3.11+ standard library and Linux `/proc`, `prctl` through `ctypes` | Source: `scripts/README.md:21–26` helper conventions | Reversible: yes
 - A-16 | Design budget and warning band | Resolved: plan for ≤ 720 s; warn above 810 s | Source: best practice (headroom for variance) | Reversible: yes
 - A-17 | Validator concurrency design | Resolved: adopt spec 008 REQ-10–REQ-15 behaviour as restated in REQ-38–REQ-42 and REQ-60–REQ-61, with the default of `min(4, usable CPUs)` and unclassified groups exclusive | Source: ADR-0018 Decisions 2–3 | Reversible: yes
 - A-18 | Validator timing clock | Resolved: `/proc/uptime` read with the `read` builtin; worker durations in the region, segment time outside it; no DEBUG trap (D-02) | Source: spec 008 REQ-19 hint; task-008 state `:76` | Reversible: yes
 - A-19 | Cross-run reuse | Resolved: forbidden, bytecode excepted (A-06) | Source: boundary with spec 017 | Reversible: yes
 - A-20 | Termination grace | Resolved: 2 s TERM-to-KILL | Source: spec 008 REQ-12 | Reversible: yes
-- A-21 | Suites not yet on main | Resolved: join through REQ-03 when merged | Source: `docs/bounded-output-delivery` branch; spec 017 REQ-54 | Reversible: yes
+- A-21 | Suites not yet on main (superseded by A-33 for spec 016) | Resolved: join through REQ-03 when merged | Source: `docs/bounded-output-delivery` branch; spec 017 REQ-54 | Reversible: yes
 - A-22 | Spec 008's I/O correction | Resolved: out of scope | Source: no runtime effect | Reversible: yes
 - A-23 | Coverage granularity | Resolved: per-test identities for runner units; outer results plus inner counts for validator groups; static named-method inventory for every test file; review for assertions and table rows (REQ-63) | Source: best practice; the validator discards inner output (`scripts/validate-contracts.sh:5183–5184`) | Reversible: yes
-- A-24 | Ceiling verdict on a busy reference host | Resolved: exit 4 still applies; the report flags `quiet: false` | Source: owner's "must not be violated" | Reversible: yes
+- A-24 | Ceiling verdict on a busy reference host (superseded by A-28) | Resolved: exit 4 still applies; the report flags `quiet: false` | Source: owner's "must not be violated" | Reversible: yes
 - A-25 | Durability of the coverage guard | Resolved: every full test run compares against the committed baseline (REQ-62) | Source: owner's "coverage must not be traded" in the brief | Reversible: yes
 - A-26 | Orphan attribution | Resolved: environment marker plus descent; unattributed orphans stopped at the end of the run | Source: best practice; spec 008's unresolved ownership fallback | Reversible: yes
+- A-27 | Reference interpreters (supersedes A-04) | Resolved: two reference interpreters, CPython 3.12.16 through `MISE_PYTHON_VERSION=3.12.16` and the system CPython 3.14 (`/usr/bin/python3.14`), each in a virtual environment with `pytest`; the ceiling binds each | Source: human answer to Q-03, 2026-12-03 | Reversible: yes
+- A-28 | Ceiling overrun on a busy reference host (supersedes A-24) | Resolved: verdict `exceeded-busy`, stderr warning, exit code from unit results and coverage only; a quiet-host overrun still exits 4 | Source: human answer to Q-05, 2026-12-03 | Reversible: yes
+- A-29 | Coverage baseline across interpreters | Resolved: one baseline, written from a CPython 3.12.16 sequential run; CPython 3.14 runs compare against it; both acceptance environments hold the same packages so DM-7 conditions are equal | Source: smallest reversible choice following A-27 and REQ-20 | Reversible: yes
+- A-30 | Measuring two interpreters | Resolved: separate test runs one after the other, each against the 900 s ceiling; never concurrently (a concurrent run makes both non-quiet) and never summed | Source: human answer to Q-03 ("both within 15 minutes"); Quiet host definition | Reversible: yes
+- A-31 | Reduced-scale equivalents | Resolved: allowed without owner approval when an evidence file states the REQ-53 equivalence and an independent review confirms it; owner approval also accepted | Source: human answer to Q-06, 2026-12-03 | Reversible: yes
+- A-32 | Owner confirmations | Resolved: A-01 (all tests), A-03 (8 CPUs, 14,336 MiB), A-10 and A-11 (runbook `test:` and sync preflight unchanged) and D-03 (renames need independent review only) are confirmed as drafted | Source: human answers to Q-01, Q-02, Q-04 and Q-07, 2026-12-03 | Reversible: yes
+- A-34 | CPython 3.11 for AC-46 | Resolved: provisioned before AC-46 with `mise install python@3.11` (network access, outside any measured run); absent provisioning fails AC-46 rather than skipping it | Source: smallest reversible choice; only 3.12 and 3.14 are installed on the owner's machine | Reversible: yes
+- A-35 | Provisioning the CPython 3.14 environment | Resolved: `/usr/bin/python3.14` has no `ensurepip`, so the environment is created with `/usr/bin/python3.14 -m venv --without-pip <dir>` and filled with `<any pip> --python <dir>/bin/python install pytest` (verified on the owner's machine 2026-12-03: pytest 9.2.0 on 3.14.4); `docs/GOLDEN-RUNS.md` documents both procedures (REQ-55) | Source: reproduction while refining | Reversible: yes
+- A-36 | What "under each reference interpreter" governs | Resolved: the run interpreter runs every unit's root process and every `python3` found through `PATH` (the REQ-06 `bin/` comes first); subprocesses that suites pin to an absolute system path (`scripts/check-controller-step.py:110`, `:854`, `scripts/check-finalization-workflow.py:1605`) run the system interpreter in both series. The CPython 3.12.16 series sets `MISE_PYTHON_VERSION=3.12.16`; the CPython 3.14 series runs with `MISE_PYTHON_VERSION` unset; both keep the caller's `PATH` otherwise | Source: smallest reversible choice; code citations | Reversible: yes
+- A-33 | Peer deliveries since drafting | Resolved: specs 015 and 016 are on main `1c048be`; `scripts/check-capture-output.py` becomes U-19; no cited validator or `tests/` line moved since `5697482` | Source: `git diff --stat 5697482..1c048be` | Reversible: yes
 
 ## Decisions
 
-- D-01 | The test runner fails a run meeting the REQ-14 conditions that exceeds 900 s (exit 4) | Overrides: ADR-0018 Decision 5 consequence "keep budgets out of ordinary-suite wall assertions" and spec 008's "no wall-time pass/fail assertions in the ordinary suite", for the aggregate test run only | Rationale: the owner's iron requirement and the brief's explicit request for a regression guard; individual tests still carry no wall assertion and watchdogs stay watchdogs (ADR-0020) | Follow-up: REQ-56 ADR; ADR-0018 status update
+- D-01 | The test runner fails a run meeting the REQ-14 conditions (quiet host since D-04) that exceeds 900 s (exit 4) | Overrides: ADR-0018 Decision 5 consequence "keep budgets out of ordinary-suite wall assertions" and spec 008's "no wall-time pass/fail assertions in the ordinary suite", for the aggregate test run only | Rationale: the owner's iron requirement and the brief's explicit request for a regression guard; individual tests still carry no wall assertion and watchdogs stay watchdogs (ADR-0020) | Follow-up: REQ-56 ADR; ADR-0018 status update
 - D-02 | Validator timing uses worker durations inside the acceptance region and the time since the previous result elsewhere, read from `/proc/uptime`, with no DEBUG trap | Overrides: ADR-0018 Decision 4 (pre-expansion DEBUG sampling; inter-output deltas rejected as check clocks) | Rationale: the DEBUG candidate caused unresolved compatibility regressions (task-008 state `:76`); timing here serves attribution, not acceptance, which uses the runner's monotonic clock | Follow-up: REQ-56 ADR
-- D-03 | Coverage is enforced on every full test run against a committed baseline, with owner approval for removals and independent review for renames and clock injection | Overrides: none | Rationale: the brief's invariant must survive after delivery | Follow-up: REQ-56 ADR; Q-07
+- D-03 | Coverage is enforced on every full test run against a committed baseline, with owner approval for removals and independent review for renames and clock injection | Overrides: none | Rationale: the brief's invariant must survive after delivery; confirmed by the owner on 2026-12-03 | Follow-up: REQ-56 ADR
+- D-04 | A ceiling overrun on a busy reference host warns (`exceeded-busy`, exit unaffected); only a quiet-host overrun fails with exit 4. D-01 now applies to quiet-host runs only | Overrides: A-24 | Rationale: owner's answer to Q-05; a busy host measures contention, not the suite, and qualifying runs are quiet by definition | Follow-up: REQ-56 ADR
+- D-05 | A heavy test may run at a reduced scale when an evidence file proves it still crosses every boundary the original crossed and an independent review confirms it; owner approval is not required | Overrides: the drafted REQ-53 and REQ-22 rule that `reduced-scale` needs `approved_by: owner` | Rationale: owner's answer to Q-06 | Follow-up: REQ-56 ADR
+- D-06 | The ceiling binds two reference interpreters, CPython 3.12.16 and the system CPython 3.14, measured in separate test runs | Overrides: A-04 | Rationale: owner's answer to Q-03 | Follow-up: REQ-56 ADR; REQ-45, REQ-46 and AC-48 per interpreter
 
 ## Clarifications
 
-N/A — autonomous mode; no question was answered during drafting.
+### Session 2026-12-03
+
+- Q-01: What counts as all tests (A-01), including the exclusion of the runbook `lint:` command and the Docker git matrix? → A: As drafted in A-01.
+- Q-02: On which hosts must the 15-minute ceiling be guaranteed? → A: Hosts with at least 8 usable CPUs and 14,336 MiB `MemTotal` (A-03); smaller hosts report `not-applicable`.
+- Q-03: Which Python interpreter is the reference for the ceiling? → A: Both CPython 3.12.16 and the system CPython 3.14, each within 15 minutes (A-27, A-30, D-06).
+- Q-04: Should the runbook `test:` command or the sync preflight switch to `run-tests.sh`? → A: No; both stay as they are (A-10, A-11).
+- Q-05: Should a ceiling overrun on a busy host fail or only warn? → A: Only warn (A-28, D-04).
+- Q-06: May heavy tests run at a reduced scale when the budget needs it? → A: Yes, when equivalence is proven (A-31, D-05).
+- Q-07: Should renames in the coverage baseline also need owner approval? → A: No; independent review is enough (D-03).
 
 ## Open Questions
 
-- Q-01 | non-blocker | Is A-01's definition of all tests correct, including the exclusions of `lint:` and the Docker matrix? Impact: C-7 rows and the completeness patterns.
-- Q-02 | non-blocker | Is the guarantee required on hosts below 8 usable CPUs, for example 4? Impact: A-03, and probably more levers to reach the ceiling.
-- Q-03 | non-blocker | Is Python 3.12.16 the reference interpreter, and must each delivery also pass all tests on the system Python 3.14? Impact: A-04 and a second, unbudgeted run.
-- Q-04 | non-blocker | Should the runbook `test:` command or the sync preflight switch to `run-tests.sh`? Impact: A-10, A-11; workflows would then run the complete set.
-- Q-05 | non-blocker | Should a ceiling overrun on a busy host fail (current A-24) or only warn? Impact: REQ-14 and C-2 exit 4.
-- Q-06 | non-blocker | The owner's 2026-11 statement "excludes long, heavy or large tests" (task-008 state `:22`) pulls against preserving scale. Does the owner accept reduced-scale equivalents, for example for the 64 MiB and sweep tests of spec 016's suite, when the budget requires them? Impact: REQ-53 approvals.
-- Q-07 | non-blocker | Is the permanent coverage guard (D-03) and its maintenance by later specs acceptable, and should `renamed` changes also need owner approval? Impact: REQ-22, REQ-62.
+None.
 
 ## Notes
 
 ### Implementation order (hint; Discovery decides)
 
-1. Prerequisites: controller fix (REQ-52) and lint flake reproduction and fix (REQ-51).
+1. Prerequisites: controller fix (REQ-52) and the loaded lint suite check, with a
+   reproduction and fix only if it fails (REQ-51).
 2. Runner, bootstrap, test-set definition, reports, coverage tooling and sequential mode
    (REQ-01–REQ-23, REQ-36, REQ-59), standalone; validator results file, group logs and
    timing (REQ-43, REQ-43a) because the profile needs them.
 3. Baseline profile, inventories, budget and coverage baseline on one sequential quiet run
-   (REQ-20, REQ-45, REQ-46, REQ-53).
+   per reference interpreter (REQ-20, REQ-45, REQ-46, REQ-53).
 4. Parallel scheduling and isolation in the runner (REQ-24–REQ-35, REQ-37, REQ-64) and the
    automatic comparison (REQ-62).
 5. Validator acceptance-region concurrency (REQ-38–REQ-42, REQ-44, REQ-60, REQ-61).
 6. Suite levers chosen from the budget (REQ-47–REQ-50, REQ-53).
-7. Acceptance measurement, documentation and ADR (REQ-55–REQ-57).
+7. Acceptance measurement under both reference interpreters, documentation and ADR
+   (REQ-55–REQ-57, REQ-67).
 
-Estimated 7–8 subtasks. If the ceiling cannot be met without an approved change, stop and
-report to the owner with the profile.
+Estimated 7–8 subtasks. If the ceiling cannot be met without an owner-approved change, stop
+and report to the owner with the profile; independently reviewed `reduced-scale` changes
+(D-05) do not need that stop.
 
 ### Environment-dependent skip sites found while drafting (input to REQ-45, not complete)
 
@@ -1320,7 +1455,7 @@ report to the owner with the profile.
 | Temporary path contains `git` or `gh` | `tests/git-rails.sh:4685` |
 | Locale availability | `scripts/check-audit-instructions.py:3331`, `:4828` |
 | Installed git version | `scripts/check-audit-instructions.py:5419`, `:6675`, `:6729` |
-| Case-insensitive temporary filesystem | `scripts/check-lint-instructions.py:708` |
+| Case-insensitive temporary filesystem | `scripts/check-lint-instructions.py:711–712` |
 | `/dev/full` available | `scripts/check-audit-instructions.py:7186` |
 | Optional Ed25519 verifier | `tests/usage-publication-run-race.py:21`, `tests/usage-publication-late-import.py:25`, `tests/usage-analyze-cli-evidence.py:132` |
 
@@ -1360,24 +1495,24 @@ coverage baseline and acceptance records stay as history.
 
 ## Readiness Checklist
 
-Result of 2026-12-03.
+Result of the 2026-12-03 refinement.
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Goal is one domain-language paragraph describing the outcome | PASS — one paragraph: all tests within 15 minutes on the reference machine without coverage loss |
+| 1 | Goal is one domain-language paragraph describing the outcome | PASS — one paragraph: all tests within 15 minutes on the reference machine under both reference interpreters, without coverage loss |
 | 2 | Out of Scope names concrete exclusions | PASS — spec 017 reuse and selection, spec 027, spec 008's I/O correction, CI and Docker matrix, sync and runbook commands, Python floor, test weakening, per-test wall assertions |
-| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-65 and REQ-43a |
-| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — Traceability covers 66 REQs and AC-01–AC-56 |
-| 5 | Every AC is binary, observable and can guide a test first | PASS — fixture ACs in `check-run-tests.py` with handshakes and clock doubles; AC-48 and AC-55 are one-time measured evidence with exact commands |
-| 6 | Non-functional targets measurable or N/A | PASS — NFR-01–NFR-06 measurable; NFR-05 recorded, not asserted |
-| 7 | Data model and contracts specified | PASS — DM-1–DM-7, C-1–C-8 |
-| 8 | Error, empty, boundary and concurrency cases covered | PASS — Edge Cases table, including signals, leaks, locks, conditions and baseline history |
-| 9 | Every ambiguity recorded as resolved or open | PASS — A-01–A-26, D-01–D-03, Q-01–Q-07 |
-| 10 | No blocker question remains | PASS — Q-01–Q-07 are non-blockers |
-| 11 | Every existing-code claim has a verified path:line citation | PASS — verified by the author against `5697482` and spot-checked by the critic in every round |
-| 12 | Terminology matches project domain definitions | PASS — "test-set definition" avoids the domain term "Registry"; "job slot" is distinct from spec 027's slots |
-| 13 | Scope is feature-sized, plausibly 1–8 implementation subtasks | PASS — about seven to eight subtasks (Notes → Implementation order); the scope is large but bounded by the owner's request |
-| 14 | Devil's Advocate review passed | PASS — Review: 8 rounds, score 99/100, critic: sub-agent, open: none (minor F-42 applied after the final round) |
+| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-67 and REQ-43a; REQ-66 and REQ-67 appended, no renumbering |
+| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — Traceability covers 68 REQs and AC-01–AC-56 |
+| 5 | Every AC is binary, observable and can guide a test first | PASS — fixture ACs in `check-run-tests.py` with handshakes, clock doubles and isolated fixture checkouts; AC-46, AC-48 and AC-55 are one-time evidence with exact commands and provisioning (A-34, A-35) |
+| 6 | Non-functional targets measurable or N/A | PASS — NFR-01–NFR-06 measurable, NFR-01 per reference interpreter; NFR-05 recorded, not asserted |
+| 7 | Data model and contracts specified | PASS — DM-1–DM-7, C-1–C-8, including shard accounting, lock scope and approval references |
+| 8 | Error, empty, boundary and concurrency cases covered | PASS — Edge Cases table, including busy-host overruns, foreign suites during a run, interpreter condition differences and reduced-scale evidence |
+| 9 | Every ambiguity recorded as resolved or open | PASS — A-01–A-36 (A-04, A-21, A-24 superseded), D-01–D-06, Clarifications Q-01–Q-07 |
+| 10 | No blocker question remains | PASS — Open Questions: none |
+| 11 | Every existing-code claim has a verified path:line citation | PASS — re-verified against `1c048be` by the author and spot-checked by the critic; `scripts/check-capture-output.py` lines refreshed after the suite-hardening change on the same branch |
+| 12 | Terminology matches project domain definitions | PASS — "test-set definition" avoids the domain term "Registry"; "job slot" distinct from spec 027's slots; run interpreter versus reference interpreters; starting versus baseline revision |
+| 13 | Scope is feature-sized, plausibly 1–8 implementation subtasks | PASS — about seven to eight subtasks (Notes → Implementation order); large but bounded by the owner's request |
+| 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 98/100, critic: sub-agent, open: none (minor F-27 and F-28 applied after the final round) |
 
-Authoring verdict: **READY FOR DEVELOPMENT**. Automated readiness is not sign-off; the owner
-reviews the open questions and the definition of all tests before implementation.
+Authoring verdict: **READY FOR DEVELOPMENT**. Automated readiness is not sign-off; review
+before implementation.
