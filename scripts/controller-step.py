@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Observe deterministic checkpoint facts without changing the repository.
 
-Usage: python3 -I scripts/controller-step.py version|inspect|attempt|compose [options].
+Usage: python3 -I scripts/controller-step.py version|inspect|attempt|compose|render [options].
 Exit 0: completed; 1: rejected or incomplete facts; 2: invalid invocation;
 3: unavailable runtime. JSON is canonical UTF-8; diagnostics contain no inputs.
 """
@@ -35,6 +35,7 @@ except ControllerError as runtime_error:
     raise SystemExit(runtime_error.status)
 
 # Keep syntax above and below the version guard parseable by older Python 3.
+import difflib
 import hashlib
 import json
 import os
@@ -934,7 +935,7 @@ DELTA_FIELDS = {
     "section-append": {"section", "lines"},
     "request": {"action"},
 }
-PLAN_STATUSES = {"pending", "in-progress", "done", "reviewed", "blocked"}
+PLAN_STATUSES = {"not-started", "pending", "in-progress", "done", "reviewed", "blocked"}
 BLOCK_STATUSES = {
     "rollup": {"not-started", "in-progress", "done", "blocked"},
     "integration-validation": {"not-started", "in-progress", "complete", "failed"},
@@ -1655,6 +1656,8 @@ def selected_paths(context: Context, selected: dict, repository: dict, attempt: 
     untracked = set(untracked_paths(raw, context, repository))
     unlisted = []
     for path in dirty:
+        if path == ".." or path.startswith("../"):
+            continue
         absolute = context.work / path
         if not contained(absolute, context.work) or bookkeeping_path(absolute, context) or path in targets:
             continue
@@ -1791,6 +1794,461 @@ def compose_document(context: Context, options: dict, schemas: dict[str, list[st
     return message
 
 
+def checkpoint_message(journal: Journal, event: str) -> dict:
+    """Validate a saved message before using any of its identity or delta fields."""
+    name = "messages/" + event + ".json"
+    if name not in journal.files:
+        raise ControllerError("file-missing", 2, name)
+    data = journal.files[name]
+    message = journal_object(data, name, kind="checkpoint_message", fields=MESSAGE_FIELDS,
+                             self_digest="payload_digest")
+    leaf, role, number, kind = event.rsplit(".", 3)
+    valid = (canonical(message) == data and message["event_id"] == event
+             and message["attempt_id"] == event.rsplit(".", 1)[0]
+             and message["leaf_id"] == leaf and message["role"] == role
+             and type(message["attempt"]) is int and message["attempt"] == int(number)
+             and message["checkpoint"] == kind and single_line(message["task_id"])
+             and (message["branch"] is None or single_line(message["branch"]))
+             and matches(message["head_revision"], REVISION_PATTERN)
+             and matches(message["base_commit"], REVISION_PATTERN, nullable=True)
+             and matches(message["expected_parent"], REVISION_PATTERN, nullable=True))
+    for key in ("repository_id", "worktree_id", "description_sha256", "report_sha256"):
+        valid &= matches(message[key], DIGEST_PATTERN)
+    for key in ("packet_digest", "task_contract_hash"):
+        valid &= matches(message[key], DIGEST_PATTERN, nullable=True)
+    valid &= (message["input_handoff_digest"] is None or matches(message["input_handoff_digest"], r"[0-9a-f]{64}"))
+    valid &= (message["telemetry_ref"] is None or matches(message["telemetry_ref"], r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))
+    valid &= message["context_receipt"] is None or single_line(message["context_receipt"])
+    valid &= (message["test_mode"] in ("ordinary", "characterize", "n-a", "pre-tdd", None)
+              and message["verdict"] in ("DONE", "NEEDS WORK", None)
+              and message["frozen_tests"] in ("intact", "amended", "changed-unrecorded", "not-applicable", "unknown")
+              and single_line(message["next_gate"], empty=True))
+    for key in ("test_paths", "changed_paths"):
+        valid &= path_records(message[key], reference=True, nullable=True)
+    stages = message["stage_paths"]
+    valid &= (isinstance(stages, list) and all(relative_path(item) is not None for item in stages)
+              and stages == sorted(set(stages)))
+    for key in ("report_forms", "acceptance_criteria", "findings", "blockers", "decisions_needed", "evidence"):
+        valid &= isinstance(message[key], list) and all(single_line(item, empty=True) for item in message[key])
+    empty = message["empty_reasons"]
+    valid &= isinstance(empty, dict) and all(key in ("acceptance_criteria", "findings", "blockers", "decisions_needed", "evidence")
+                                           and single_line(value, empty=True) for key, value in empty.items())
+    sources = message["source_digests"]
+    valid &= exact_fields(sources, {"task:state.md", "task:plan.md"}) and all(matches(value, DIGEST_PATTERN) for value in sources.values())
+    block = message["block"]
+    valid &= (exact_fields(block, {"atomic_tests", "atomic_execution", "atomic_validation", "blocker", "amendment_notes"})
+              and all(block[key] is None or single_line(block[key], empty=True) for key in ("atomic_tests", "atomic_execution", "atomic_validation"))
+              and single_line(block["blocker"], empty=True) and type(block["amendment_notes"]) is int and block["amendment_notes"] >= 0)
+    manual = message["manual_deltas"]
+    valid &= (isinstance(manual, list) and all(exact_fields(item, {"block", "sha256", "reason"})
+              and type(item["block"]) is int and item["block"] >= 0 and matches(item["sha256"], DIGEST_PATTERN)
+              and item["reason"] in ("delta-unstructured", "delta-empty") for item in manual))
+    operations = message["proposed_delta"]
+    valid &= isinstance(operations, list)
+    if isinstance(operations, list):
+        for operation in operations:
+            if (not isinstance(operation, dict) or not isinstance(operation.get("op"), str)
+                    or operation["op"] not in DELTA_FIELDS
+                    or set(operation) != DELTA_FIELDS[operation["op"]] | {"op", "block_index", "line"}
+                    or type(operation["block_index"]) is not int or operation["block_index"] < 0
+                    or type(operation["line"]) is not int or operation["line"] < 1):
+                valid = False
+                continue
+            raw = {key: value for key, value in operation.items() if key not in ("block_index", "line")}
+            # Retain policy violations as operations so protected fields receive
+            # their required indexed rejection, rather than a schema error.
+            if raw["op"] == "block-field" and raw["field"] not in (*BLOCK_STATUSES, "blocker"):
+                valid &= matches(raw["block"], LEAF_PATTERN) and all(single_line(value, empty=True) for value in raw.values())
+            else:
+                try:
+                    delta_operation(canonical(raw))
+                except ReadError:
+                    valid = False
+    if not valid:
+        refuse("journal-record-invalid", name)
+    return message
+
+
+def render_inputs(context: Context, event: str) -> tuple[dict, Journal, dict]:
+    repository = boundary_repository(context)
+    journal = checkpoint_journal(context.task)
+    message = checkpoint_message(journal, event)
+    attempts = attempts_in(journal)
+    attempt = attempts.get(message["attempt_id"])
+    if attempt is None:
+        refuse("attempt-unknown", message["attempt_id"])
+    if active_attempt(attempts, message["leaf_id"], message["role"])["attempt_id"] != message["attempt_id"]:
+        refuse("attempt-superseded", message["attempt_id"])
+    if message["role"] != ("validator" if message["checkpoint"] == "review" else "implementer"):
+        refuse("checkpoint-mismatch", "checkpoint role")
+    if (message["task_id"] != context.task.name
+            or any(repository[key] != message[key] or repository[key] != attempt["dispatched"][key]
+                   for key in ("repository_id", "worktree_id", "branch"))):
+        refuse("worktree-changed", "repository, worktree or branch identity")
+    return message, journal, repository
+
+
+def render_target(context: Context, repository: dict, target: str) -> bytes:
+    path = context.task / target.removeprefix("task:")
+    root = Path(repository["top_level"])
+    try:
+        if not contained(path.resolve(), root):
+            raise ControllerError("target-outside-repository", 2, target)
+        if path.is_symlink():
+            refuse("unsupported-content", target)
+    except (OSError, RuntimeError):
+        refuse("block-invalid", target)
+    data = required_bytes(path, root, failure="block-invalid")
+    try:
+        decode(data, target)
+    except ReadError as error:
+        refuse("invalid-utf8" if error.code == "invalid-utf8" else "unsupported-content", target)
+    if b"\r" in data:
+        refuse("unsupported-line-endings", target)
+    return data
+
+
+def section_span(lines: list[str], heading: str) -> tuple[int, int] | None:
+    """Return physical line bounds, recognizing only unfenced canonical headings."""
+    found = []
+    active = None
+    fence = None
+    for index, line in enumerate(lines):
+        marker = re.match(r"^ {0,3}(```|~~~)", line)
+        if marker:
+            if fence is None:
+                fence = marker[1]
+            elif marker[1] == fence:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        if re.match(r"^#{1,2} ", line):
+            if active is not None:
+                found.append((active, index))
+                active = None
+            if line.removesuffix("\n") == heading:
+                active = index
+    if active is not None:
+        found.append((active, len(lines)))
+    if len(found) > 1 or fence is not None:
+        refuse("block-invalid", heading)
+    return found[0] if found else None
+
+
+def render_blocks(text: str) -> dict[str, Block]:
+    try:
+        blocks = parse_blocks(text)
+    except ReadError:
+        refuse("block-invalid", "task:state.md Subtask Progress")
+    if any(block.invalid for block in blocks.values()):
+        refuse("block-invalid", "task:state.md Subtask Progress")
+    return blocks
+
+
+def own_composite(blocks: dict[str, Block], leaf: str) -> str | None:
+    parents = [block.leaf_id for block in blocks.values() if block.composite and leaf in comma_values(block.value("children"))]
+    if len(parents) > 1:
+        refuse("block-invalid", "composite children")
+    return parents[0] if parents else None
+
+
+def section_addition_safe(lines: list[str]) -> bool:
+    fence = None
+    for line in lines:
+        marker = re.match(r"^ {0,3}(```|~~~)", line)
+        if marker:
+            if fence is None:
+                fence = marker[1]
+            elif marker[1] == fence:
+                fence = None
+        elif fence is None and re.match(r"^#{1,2} ", line):
+            return False
+    return fence is None
+
+
+def operation_policy(message: dict, operation: dict, blocks: dict[str, Block], parent: str | None) -> str | None:
+    """Apply the closed role policy before checking current-value idempotence."""
+    name, leaf, kind = operation["op"], message["leaf_id"], message["checkpoint"]
+    if name == "plan-status" and operation["row"] not in (leaf, parent):
+        return "protected-field"
+    if name in ("block-field", "block-notes-append") and operation["block"] != parent:
+        return "protected-field"
+    if name == "block-field" and operation["field"] not in (*BLOCK_STATUSES, "blocker"):
+        return "protected-field"
+    if name == "section-append":
+        permitted = {f"## Improvement Proposals ({leaf})"}
+        if parent:
+            permitted.add(f"## Integration Issues ({parent})")
+        if operation["section"] not in permitted or not section_addition_safe(operation["lines"]):
+            return "protected-field"
+    if kind in ("red", "pinned"):
+        return "op-not-allowed"
+    if kind == "green" and (name == "section-append" or name == "block-field" and operation["field"] == "integration-validation"):
+        return "op-not-allowed"
+    if name != "plan-status" or operation["from"] == operation["to"]:
+        return None
+    before, after = operation["from"], operation["to"]
+    if operation["row"] == leaf:
+        allowed = (before in ("not-started", "in-progress") and after == "done" if kind == "green" else
+                   before == "done" and after == ("reviewed" if message["verdict"] == "DONE" else "blocked"))
+    elif kind == "green":
+        allowed = before in ("not-started", "in-progress", "done", "blocked") and after in ("in-progress", "done", "blocked")
+    else:
+        allowed = ((before in ("done", "in-progress") and after == "reviewed"
+                    and blocks[parent].header.get("integration-validation") == "complete")
+                   or before in ("reviewed", "done") and after == "in-progress")
+    return None if allowed else "transition-not-allowed"
+
+
+def value_classification(current: str | None, operation: dict) -> str:
+    if current == operation["to"]:
+        return "already-applied"
+    return "apply" if current == operation["from"] else "conflict"
+
+
+def apply_plan_status(text: str, operation: dict) -> tuple[str, str]:
+    lines = lf_lines(text)
+    span = section_span(lines, "## Subtasks")
+    if span is None:
+        return "target-missing", text
+    try:
+        parse_plan(text)
+    except ReadError:
+        return "block-invalid", text
+    header, fence = None, None
+    for index in range(span[0] + 1, span[1]):
+        line = lines[index]
+        marker = re.match(r"^ {0,3}(```|~~~)", line)
+        if marker:
+            fence = marker[1] if fence is None else None if marker[1] == fence else fence
+            continue
+        if fence is not None or not line.startswith("|"):
+            continue
+        cells = line.removesuffix("\n").split("|")
+        names = [cell.strip() for cell in cells]
+        if "ID" in names and "Status" in names:
+            header = names
+            continue
+        if header is None or len(cells) != len(header) or names[header.index("ID")] != operation["row"]:
+            continue
+        column = header.index("Status")
+        classification = value_classification(names[column], operation)
+        if classification == "apply":
+            old = cells[column]
+            value = " " + operation["to"]
+            cells[column] = value.ljust(len(old)) if len(value) <= len(old) else value + " "
+            lines[index] = "|".join(cells) + ("\n" if line.endswith("\n") else "")
+        return classification, "".join(lines)
+    return "target-missing", text
+
+
+@dataclass
+class RenderGroup:
+    name: str
+    start: int
+    end: int
+    values: list[str]
+
+
+def block_lines(text: str, block: Block) -> tuple[list[str], int, list[RenderGroup]]:
+    lines = lf_lines(text)
+    span = section_span(lines, "## Subtask Progress")
+    if span is None:
+        refuse("block-invalid", "task:state.md Subtask Progress")
+    fence = None
+    start = None
+    for index in range(span[0] + 1, span[1]):
+        line = lines[index]
+        marker = re.match(r"^ {0,3}(```|~~~)", line)
+        if marker:
+            fence = marker[1] if fence is None else None if marker[1] == fence else fence
+        elif fence is None:
+            candidate = block_header(line)
+            if candidate and candidate.leaf_id == block.leaf_id:
+                start = index
+                break
+    if start is None:
+        refuse("block-invalid", block.leaf_id)
+    groups = []
+    fence = None
+    for index in range(start + 1, start + len(block.raw)):
+        line = lines[index]
+        marker = re.match(r"^ {0,3}(```|~~~)", line)
+        if marker:
+            fence = marker[1] if fence is None else None if marker[1] == fence else fence
+            continue
+        if fence is not None:
+            continue
+        named = re.fullmatch(r"  ([a-z][a-z0-9_-]*):( .*)?\n?", line)
+        if named:
+            groups.append(RenderGroup(named[1], index, index + 1, [(named[2] or "").removeprefix(" ")]))
+        elif groups:
+            groups[-1].end = index + 1
+            groups[-1].values.append(line.removesuffix("\n").lstrip(" "))
+    return lines, start, groups
+
+
+def apply_block_operation(text: str, operation: dict, block: Block) -> tuple[str, str]:
+    lines, start, groups = block_lines(text, block)
+    if operation["op"] == "block-notes-append":
+        notes = [group for group in groups if group.name == "notes"]
+        if any(operation["text"] in group.values for group in notes):
+            return "already-applied", text
+        previous = notes or [group for group in groups if group.name in ("children", "blocker")]
+        index = previous[-1].end if previous else start + 1
+        if index and not lines[index - 1].endswith("\n"):
+            lines[index - 1] += "\n"
+        lines.insert(index, "  notes: " + operation["text"] + "\n")
+        return "apply", "".join(lines)
+    name = operation["field"]
+    current = block.header.get(name) if name in BLOCK_STATUSES else block.value(name)
+    if current is None:
+        return "target-missing", text
+    classification = value_classification(current, operation)
+    if classification != "apply":
+        return classification, text
+    if name in BLOCK_STATUSES:
+        header = lines[start]
+        parts = header.removesuffix("\n").split("|")
+        for index, part in enumerate(parts):
+            match = re.fullmatch(r"( " + re.escape(name) + r": ?)(.*?)( *)", part)
+            if match:
+                parts[index] = match[1] + operation["to"] + match[3]
+        lines[start] = "|".join(parts) + ("\n" if header.endswith("\n") else "")
+    else:
+        group = next(group for group in groups if group.name == name)
+        if group.end != group.start + 1:
+            return "protected-field", text
+        line = lines[group.start]
+        lines[group.start] = "  " + name + ": " + operation["to"] + ("\n" if line.endswith("\n") else "")
+    return "apply", "".join(lines)
+
+
+def apply_section_append(text: str, operation: dict) -> tuple[str, str]:
+    lines = lf_lines(text)
+    span = section_span(lines, operation["section"])
+    addition = [line + "\n" for line in operation["lines"]]
+    if span is None:
+        separator = "" if not text or text.endswith("\n\n") else "\n" if text.endswith("\n") else "\n\n"
+        return "apply", text + separator + operation["section"] + "\n" + "".join(addition)
+    start, end = span
+    wanted = operation["lines"]
+    section = [line.removesuffix("\n") for line in lines[start + 1:end]]
+    if any(section[index:index + len(wanted)] == wanted for index in range(len(section) - len(wanted) + 1)):
+        return "already-applied", text
+    index = end - 1 if end < len(lines) and lines[end - 1] == "\n" else end
+    if index and not lines[index - 1].endswith("\n"):
+        lines[index - 1] += "\n"
+    if index == end and end < len(lines):
+        addition.append("\n")
+    lines[index:index] = addition
+    return "apply", "".join(lines)
+
+
+def patch_path(path: str) -> str:
+    """Quote unusual UTF-8 path bytes using Git's C-style patch syntax."""
+    raw = path.encode("utf-8")
+    if all(33 <= byte < 127 and byte not in (34, 92) for byte in raw):
+        return path
+    return '"' + "".join(chr(byte) if 32 <= byte < 127 and byte not in (34, 92)
+                         else "\\" + chr(byte) if byte in (34, 92) else "\\%03o" % byte for byte in raw) + '"'
+
+
+def target_patch(path: str, before: bytes, after: bytes) -> bytes:
+    output = []
+    for line in difflib.unified_diff(lf_lines(before.decode("utf-8")), lf_lines(after.decode("utf-8")),
+                                     fromfile=patch_path("a/" + path), tofile=patch_path("b/" + path), n=3, lineterm="\n"):
+        output.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
+    return "".join(output).encode("utf-8")
+
+
+def proposal_sequence(journal: Journal, message: dict) -> int:
+    count = 0
+    pattern = r"proposals/" + re.escape(message["event_id"]) + r"\.([1-9][0-9]*)\.json"
+    for name, data in journal.files.items():
+        match = re.fullmatch(pattern, name)
+        if match is None:
+            continue
+        proposal = journal_object(data, name, kind="checkpoint_proposal", self_digest="proposal_id")
+        if (proposal.get("event_id") != message["event_id"] or proposal.get("payload_digest") != message["payload_digest"]
+                or type(proposal.get("proposal_seq")) is not int or proposal["proposal_seq"] != int(match[1])):
+            refuse("journal-record-invalid", name)
+        count += 1
+    return count + 1
+
+
+def render_message(context: Context, message: dict, journal: Journal, repository: dict) -> tuple[dict, bytes]:
+    """Render against freshly read target bytes; return a proposal and its exact patch.
+
+    Recovery may reuse this after validating the message and observing the journal
+    and repository with render_inputs. No proposal or target is ever written here.
+    """
+    before = {target: render_target(context, repository, target) for target in ("task:state.md", "task:plan.md")}
+    current = {target: data.decode("utf-8") for target, data in before.items()}
+    blocks = render_blocks(current["task:state.md"])
+    leaf = blocks.get(message["leaf_id"])
+    if leaf is None or leaf.composite:
+        refuse("block-invalid", message["leaf_id"])
+    if leaf.value("branch") and leaf.value("branch") != repository["branch"]:
+        refuse("worktree-changed", "leaf branch")
+    parent = own_composite(blocks, message["leaf_id"])
+    operations, reasons, order, requests = [], [], [], []
+    for index, operation in enumerate(message["proposed_delta"]):
+        name = operation["op"]
+        code = operation_policy(message, operation, blocks, parent)
+        classification = "rejected" if code else "apply"
+        if code is None:
+            if name == "request":
+                requests.append(operation["action"])
+                classification = "already-applied"
+            else:
+                target = "task:plan.md" if name == "plan-status" else "task:state.md"
+                if target not in order:
+                    order.append(target)
+                if name == "plan-status":
+                    classification, rendered = apply_plan_status(current[target], operation)
+                elif name.startswith("block-"):
+                    classification, rendered = apply_block_operation(current[target], operation, blocks[parent])
+                else:
+                    classification, rendered = apply_section_append(current[target], operation)
+                if classification in ("apply", "already-applied"):
+                    current[target] = rendered
+                    if target == "task:state.md":
+                        blocks = render_blocks(rendered)
+                else:
+                    code = classification
+                    classification = "conflict" if code == "conflict" else "rejected"
+        operations.append({"index": index, "op": name, "classification": classification, "reason": code})
+        if code:
+            reasons.append(reason(code, "operation " + str(index) + " " + name, index))
+    if reasons:
+        raise CheckpointRejected(reasons)
+    files, patches = [], []
+    for target in order:
+        after = current[target].encode("utf-8")
+        if after == before[target]:
+            continue
+        files.append({"target": target, "before_sha256": digest(before[target]), "after_sha256": digest(after)})
+        path = (context.task / target[5:]).relative_to(Path(repository["top_level"])).as_posix()
+        patches.append(target_patch(path, before[target], after))
+    patch = b"".join(patches)
+    proposal = {"schema_version": 1, "kind": "checkpoint_proposal", "event_id": message["event_id"],
+                "payload_digest": message["payload_digest"], "proposal_seq": proposal_sequence(journal, message),
+                "derived": any(digest(data) != message["source_digests"][target] for target, data in before.items()),
+                "operations": operations, "files": files, "requests": requests, "manual_deltas": message["manual_deltas"],
+                "patch_sha256": digest(patch) if patch else None, "apply_root": repository["top_level"]}
+    proposal["proposal_id"] = digest(canonical(proposal, newline=False))
+    if len(patch) > INPUT_LIMIT or len(canonical(proposal)) > INPUT_LIMIT:
+        raise ControllerError("input-too-large", 2, "checkpoint proposal or patch")
+    return proposal, patch
+
+
+def render_document(context: Context, options: dict) -> tuple[dict, bytes]:
+    message, journal, repository = render_inputs(context, options["event"])
+    return render_message(context, message, journal, repository)
+
+
 def parse_arguments(values: list[str]) -> tuple[str, dict[str, str | bool]]:
     required = {
         "version": (), "inspect": ("work", "task"), "attempt": ("work", "task", "leaf", "role"),
@@ -1878,6 +2336,12 @@ def main(values: list[str] | None = None) -> int:
                 document, status = attempt_document(Context(work, task, git), options), 0
             elif command == "compose":
                 document, status = compose_document(Context(work, task, git), options, forms), 0
+            elif command == "render":
+                document, patch = render_document(Context(work, task, git), options)
+                if options["emit"] == "patch":
+                    sys.stdout.buffer.write(patch)
+                    return 0
+                status = 0
             else:
                 try:
                     repository = git.repository()[0]
@@ -1893,7 +2357,7 @@ def main(values: list[str] | None = None) -> int:
                     sys.stderr.write(read["error_code"] + ": " + safe_detail(read["source"]) + "\n")
         return status
     except CheckpointRejected as error:
-        event = options.get("attempt-id", "") + "." + options["checkpoint"] if command == "compose" else None
+        event = options.get("attempt-id", "") + "." + options["checkpoint"] if command == "compose" else options.get("event")
         document = rejection(command, event, error.reasons)
         sys.stdout.buffer.write(canonical(document))
         for item in document["reasons"]:
