@@ -9,8 +9,9 @@ direct execution, its test records and its shard selection, and the sequential e
 of the units with their preconditions, statuses, coverage records, report, output, exit
 codes and lock, and the runner's ownership of the processes it starts: private temporary
 and home directories, sessions and the unit marker, stopped and counted leaked processes,
-signals, watchdogs and the memory of a unit's process tree; and the wall and boot clocks,
-the host facts, the test conditions and the ceiling verdict of a run.
+signals, watchdogs and the memory of a unit's process tree; the wall and boot clocks,
+the host facts, the test conditions and the ceiling verdict of a run; and the static test
+inventory, which parses test sources and here-documents without importing or running them.
 
 Ceiling verdicts, host facts and CPU counts are checked on the engine's functions with a
 fake /proc and cgroup tree. Runs whose clock, job count or host readings are replaced
@@ -4438,6 +4439,460 @@ class ConditionTest(unittest.TestCase):
                 self.assertTrue(any(pattern.match(line) for line in result.error_lines()),
                                 f"no error line matches {pattern.pattern}\n{result.describe()}")
                 self.assertEqual(fixture.counts(VALIDATOR_ID, "only"), {VALIDATOR_ID: 0, "only": 0})
+
+
+# Static inventory fixtures. Every program creates a marker file in the fixture's marker
+# directory when it is imported or run, so a marker after `--static-inventory` shows that
+# the inventory executed a test source.
+INVENTORY_KEYS = {"path", "identity", "skip_markers"}
+
+INVENTORY_BASE = '''import pathlib
+import unittest
+
+pathlib.Path(@MARKERS@, "inventory-base.started").touch()
+
+
+class Base(unittest.TestCase):
+    def test_base_method(self):
+        pass
+'''
+
+INVENTORY_SUITE = '''import importlib.util
+import pathlib
+import unittest
+from unittest import mock
+
+pathlib.Path(@MARKERS@, "inventory-suite.started").touch()
+_SPEC = importlib.util.spec_from_file_location(
+    "inventory_base", pathlib.Path(__file__).with_name("inventory_base.py"))
+FIXTURE = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(FIXTURE)
+
+requires_x = unittest.skipUnless(False, "x is unavailable")
+
+
+class Plain(unittest.TestCase):
+    def test_plain(self):
+        self.assertTrue(True)
+
+    @unittest.skip("not now")
+    def test_skipped(self):
+        pass
+
+    @requires_x
+    def test_requires_x(self):
+        pass
+
+    def test_skips_itself(self):
+        self.skipTest("skipped at run time")
+
+    @mock.patch.dict("os.environ", {"FIXTURE": "1"})
+    def test_patched(self):
+        pass
+
+    def helper(self):
+        pass
+
+    test_assigned = test_plain
+
+
+class Chained(Plain):
+    def test_chained(self):
+        pass
+
+
+class Leaf(Chained):
+    def test_leaf(self):
+        pass
+
+
+class Derived(FIXTURE.Base):
+    def test_first(self):
+        pass
+
+    def test_second(self):
+        pass
+
+
+class Mixin:
+    def test_from_mixin(self):
+        pass
+
+
+class Mixed(Mixin, unittest.TestCase):
+    def test_mixed(self):
+        pass
+
+
+@unittest.skipIf(True, "the whole class is skipped")
+class SkippedClass(unittest.TestCase):
+    @unittest.expectedFailure
+    def test_decorated_twice(self):
+        pass
+
+    def test_class_marker_only(self):
+        pass
+
+
+class Asynchronous(unittest.IsolatedAsyncioTestCase):
+    async def test_awaits(self):
+        pass
+
+
+class Outer(unittest.TestCase):
+    def test_outer(self):
+        pass
+
+    class Inner(unittest.TestCase):
+        def test_inner(self):
+            pass
+
+
+def build():
+    class Local(unittest.TestCase):
+        def test_local(self):
+            pass
+    return Local
+
+
+class NotATest:
+    def test_ignored(self):
+        pass
+
+
+def test_module_function():
+    pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+INVENTORY_TOP_LEVEL = '''import pathlib
+import unittest
+
+pathlib.Path(@MARKERS@, "top-level.started").touch()
+
+
+class TopLevel(unittest.TestCase):
+    def test_top_level(self):
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+# Two quoted unittest programs labelled PY; the first one's body holds a line that looks
+# like another here-document, a quoted DATA here-document without `import unittest` lies
+# between them, and an unquoted program follows them.
+INVENTORY_PROGRAMS = '''#!/bin/bash
+: > @MARKERS@/programs-sh.started
+python3 - <<'PY'
+import pathlib
+import unittest
+
+pathlib.Path(@MARKERS@, "programs-first.started").touch()
+EMBEDDED = """
+cat <<'PY'
+"""
+
+
+class First(unittest.TestCase):
+    def test_one(self):
+        pass
+
+
+unittest.main()
+PY
+cat <<'DATA'
+class Data(unittest.TestCase):
+    def test_data(self):
+        pass
+DATA
+python3 - "$@" <<'PY'
+import pathlib
+import unittest
+
+pathlib.Path(@MARKERS@, "programs-second.started").touch()
+
+
+class Second(unittest.TestCase):
+    @unittest.skip("later")
+    def test_two(self):
+        pass
+
+    def test_three(self):
+        pass
+
+
+unittest.main()
+PY
+python3 - <<PY
+import unittest
+
+
+class Unquoted(unittest.TestCase):
+    def test_unquoted(self):
+        pass
+
+
+unittest.main()
+PY
+'''
+
+INVENTORY_SHELL_CHECK = '''#!/bin/bash
+: > @MARKERS@/shell-check.started
+if [[ -n "${1:-}" ]]; then
+  echo "class Shell(unittest.TestCase): def test_shell(self): pass"
+fi
+'''
+
+INVENTORY_FIXTURE_DIRECTORY = '''import pathlib
+import unittest
+
+pathlib.Path(@MARKERS@, "fixture-directory.started").touch()
+
+
+class FixtureOnly(unittest.TestCase):
+    def test_fixture_only(self):
+        pass
+'''
+
+# The inventory of the fixture tree: files in path order, entries in source order.
+EXPECTED_FIXTURE_INVENTORY = [
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Plain.test_plain", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Plain.test_skipped", 1),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Plain.test_requires_x", 1),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Plain.test_skips_itself", 1),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Plain.test_patched", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Chained.test_chained", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Leaf.test_leaf", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Derived.test_first", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Derived.test_second", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Mixed.test_mixed", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::SkippedClass.test_decorated_twice", 2),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::SkippedClass.test_class_marker_only", 1),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Asynchronous.test_awaits", 0),
+    ("scripts/check-inventory.py", "scripts/check-inventory.py::Outer.test_outer", 0),
+    ("scripts/check-sample.py", "scripts/check-sample.py::SampleTest.test_sample", 0),
+    ("tests/programs.sh", "tests/programs.sh#PY.1::First.test_one", 0),
+    ("tests/programs.sh", "tests/programs.sh#PY.2::Second.test_two", 1),
+    ("tests/programs.sh", "tests/programs.sh#PY.2::Second.test_three", 0),
+    ("tests/suite.py", "tests/suite.py::TopLevel.test_top_level", 0),
+]
+
+
+def checkout_status(root: Path) -> str:
+    """Return every untracked, ignored or changed path of the checkout at root."""
+    return subprocess.run(
+        [GIT, "status", "--porcelain=v1", "--ignored", "--untracked-files=all"], cwd=root,
+        env=git_environment(), check=True, capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+    ).stdout
+
+
+def inventory_entries(test: unittest.TestCase,
+                      result: subprocess.CompletedProcess[str]) -> list[tuple[str, str, int]]:
+    """Parse a successful `--static-inventory` output into (path, identity, skip_markers)."""
+    context = f"exit {result.returncode}\nstdout:\n{result.stdout[-4000:]}\nstderr:\n{result.stderr[-4000:]}"
+    test.assertEqual(result.returncode, 0, context)
+    try:
+        document = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        test.fail(f"the inventory is not valid JSON: {error}\n{context}")
+    test.assertIsInstance(document, list, context)
+    entries: list[tuple[str, str, int]] = []
+    for entry in document:
+        test.assertIsInstance(entry, dict, context)
+        test.assertEqual(set(entry), INVENTORY_KEYS, f"entry {entry!r}")
+        test.assertIsInstance(entry["path"], str, f"entry {entry!r}")
+        test.assertIsInstance(entry["identity"], str, f"entry {entry!r}")
+        test.assertTrue(is_integer(entry["skip_markers"]) and entry["skip_markers"] >= 0, f"entry {entry!r}")
+        entries.append((entry["path"], entry["identity"], entry["skip_markers"]))
+    return entries
+
+
+class InventoryFixture(Fixture):
+    """A committed fixture tree holding every source form the static inventory reads."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        super().__init__(test)
+        markers = repr(str(self.markers))
+        sources = {
+            "scripts/inventory_base.py": INVENTORY_BASE,
+            "scripts/check-inventory.py": INVENTORY_SUITE,
+            "scripts/check-shell.sh": INVENTORY_SHELL_CHECK,
+            "tests/suite.py": INVENTORY_TOP_LEVEL,
+            "tests/programs.sh": INVENTORY_PROGRAMS,
+            "tests/fixtures/fixture_suite.py": INVENTORY_FIXTURE_DIRECTORY,
+        }
+        for relative, text in sources.items():
+            self.write(relative, text.replace("@MARKERS@", markers))
+        definition = base_definition()
+        definition["units"].extend([
+            fixture_unit("inventory-suite", "unittest", "scripts/check-inventory.py"),
+            fixture_unit("shell-check", "check", "scripts/check-shell.sh"),
+        ])
+        self.write_definition(definition)
+        self.commit()
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--no-gpg-sign", "-m", "inventory fixture")
+
+
+class StaticInventoryTest(unittest.TestCase):
+    """`--static-inventory` lists every test method from parsed sources without running any."""
+
+    def test_fixture_methods_appear_in_identity_forms_with_here_document_labels_and_skip_markers(self) -> None:
+        fixture = InventoryFixture(self)
+
+        entries = inventory_entries(self, fixture.run("--static-inventory"))
+
+        self.assertEqual(entries, EXPECTED_FIXTURE_INVENTORY)
+
+    def test_inventory_runs_no_test_and_writes_nothing_in_the_checkout(self) -> None:
+        fixture = InventoryFixture(self)
+        before = checkout_status(fixture.root)
+
+        inventory_entries(self, fixture.run("--static-inventory"))
+
+        self.assertEqual(fixture.started_units(), [], "a test source was imported or run")
+        self.assertEqual(checkout_status(fixture.root), before, "the checkout changed")
+        self.assertEqual(sorted(fixture.root.rglob("__pycache__")), [], "bytecode was written")
+
+    def test_bash_sources_are_not_parsed_and_cause_no_error(self) -> None:
+        fixture = InventoryFixture(self)
+
+        result = fixture.run("--static-inventory")
+        entries = inventory_entries(self, result)
+
+        bash_sources = {"scripts/validate-contracts.sh", "scripts/check-sample.sh", "scripts/check-shell.sh"}
+        self.assertEqual([entry for entry in entries if entry[0] in bash_sources], [])
+        self.assertNotIn("ERROR", result.stderr)
+
+    def test_excluded_test_directories_are_absent(self) -> None:
+        fixture = InventoryFixture(self)
+        fixture.track("tests/golden/golden_suite.py", INVENTORY_FIXTURE_DIRECTORY.replace(
+            "@MARKERS@", repr(str(fixture.markers))).replace("FixtureOnly", "GoldenOnly"))
+        fixture.track("tests/expected/expected_suite.py", INVENTORY_FIXTURE_DIRECTORY.replace(
+            "@MARKERS@", repr(str(fixture.markers))).replace("FixtureOnly", "ExpectedOnly"))
+        fixture.commit()
+
+        entries = inventory_entries(self, fixture.run("--static-inventory"))
+
+        excluded = ("tests/fixtures/", "tests/golden/", "tests/expected/")
+        self.assertEqual([entry for entry in entries if entry[0].startswith(excluded)], [])
+        self.assertEqual([entry for entry in entries if "Only." in entry[1]], [])
+
+    def test_inventory_takes_no_lock(self) -> None:
+        fixture = InventoryFixture(self)
+        (git_dir_of(fixture.root) / LOCK_NAME).mkdir()
+
+        entries = inventory_entries(self, fixture.run("--static-inventory"))
+
+        self.assertEqual(entries, EXPECTED_FIXTURE_INVENTORY)
+
+    def test_a_syntax_error_in_a_scanned_file_names_the_file_and_fails(self) -> None:
+        fixture = InventoryFixture(self)
+        fixture.track("tests/broken.py", "import unittest\n\n\ndef broken(:\n    pass\n")
+        fixture.commit()
+
+        result = fixture.run("--static-inventory")
+
+        context = f"exit {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        self.assertNotEqual(result.returncode, 0, context)
+        self.assertTrue(any(line.startswith("ERROR: ") and "tests/broken.py" in line
+                            for line in result.stderr.splitlines()), context)
+        self.assertNotIn("Traceback", result.stderr, context)
+        self.assertEqual(result.stdout, "", context)
+        self.assertEqual(fixture.started_units(), [])
+
+    def test_help_names_the_static_inventory_option(self) -> None:
+        fixture = Fixture(self)
+
+        result = fixture.run("--help")
+
+        self.assertEqual(result.returncode, 0, msg=f"stderr={result.stderr!r}")
+        self.assertIn("--static-inventory", result.stdout)
+
+
+class StaticInventoryRealTreeTest(unittest.TestCase):
+    """`--static-inventory` over a copy of this checkout's tracked tree."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        directory = tempfile.TemporaryDirectory(prefix="run-tests-inventory-")
+        cls.addClassCleanup(directory.cleanup)
+        cls.root = Path(directory.name) / "checkout"
+        cls.root.mkdir()
+        listed = subprocess.run(
+            [GIT, "ls-files", "-z"], cwd=SOURCE_ROOT, env=git_environment(), check=True,
+            capture_output=True, timeout=WATCHDOG_SECONDS,
+        ).stdout.decode("utf-8").split("\0")
+        for relative in filter(None, listed):
+            source = SOURCE_ROOT / relative
+            if source.is_file():
+                target = cls.root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+        for arguments in (("init", "-q"), ("add", "-A", "-f")):
+            subprocess.run([GIT, *arguments], cwd=cls.root, env=git_environment(), check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=WATCHDOG_SECONDS)
+        cls.before = checkout_status(cls.root)
+        cls.result = subprocess.run(
+            [BASH, LAUNCHER_REL, "--static-inventory"], cwd=cls.root, env=scrubbed_environment(),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+        )
+        cls.after = checkout_status(cls.root)
+
+    def entries(self) -> list[tuple[str, str, int]]:
+        return inventory_entries(self, self.result)
+
+    def test_every_unittest_unit_source_has_an_identity(self) -> None:
+        definition = json.loads((self.root / DEFINITION_REL).read_text(encoding="utf-8"))
+        entries = self.entries()
+
+        for unit in definition["units"]:
+            if unit["kind"] != "unittest":
+                continue
+            with self.subTest(unit=unit["id"]):
+                source = unit["source"]
+                self.assertTrue(any(path == source and identity.startswith(source + "::")
+                                    for path, identity, _ in entries), f"no identity for {source}")
+
+    def test_every_top_level_shell_suite_with_unittest_here_documents_has_identities(self) -> None:
+        entries = self.entries()
+        shell_suites = sorted(path.relative_to(self.root).as_posix()
+                              for path in (self.root / "tests").glob("*.sh")
+                              if "import unittest" in path.read_text(encoding="utf-8"))
+        self.assertIn("tests/git-rails.sh", shell_suites)
+
+        for suite in shell_suites:
+            with self.subTest(suite=suite):
+                self.assertTrue(any(path == suite and identity.startswith(suite + "#PY.1::")
+                                    for path, identity, _ in entries), f"no here-document identity for {suite}")
+
+    def test_known_methods_carry_their_skip_markers(self) -> None:
+        markers = {identity: count for _, identity, count in self.entries()}
+
+        expected = {
+            "tests/git-rails.sh#PY.1::InvocationDetails.test_invocation_records_its_registered_project": 0,
+            "tests/golden-runs.py::GoldenCaseTests.test_seed_open_tests_pass_before_any_workflow_edits": 1,
+            "tests/golden-runs.py::GoldenManifestTests."
+            "test_reference_checks_pass_in_an_unshared_network_namespace": 3,
+            "scripts/check-finalization-safety.py::SafetyChecks."
+            "test_bound_normal_local_deletion_is_allowed_and_entrypoint_agrees": 0,
+        }
+        for identity, count in expected.items():
+            with self.subTest(identity=identity):
+                self.assertEqual(markers.get(identity), count)
+
+    def test_the_inventory_writes_nothing_in_the_checkout(self) -> None:
+        self.entries()
+
+        self.assertEqual(self.after, self.before, "the checkout changed")
+        self.assertEqual(sorted(self.root.rglob("__pycache__")), [], "bytecode was written")
 
 
 if __name__ == "__main__":
