@@ -416,6 +416,7 @@ T-05b | Hook installation test independent of the directory name | atomic-tests:
   target_files:
   blocker: none
   notes: shared branch with T-05 (fix before the baseline candidate)
+  context-packet: implementer sha256:73ce9ba49d4b8621389ecb32ea76b822c3dbbcf70c057a7a3cc9d55ace7b73f5
 
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atomic-execution: blocked | atomic-validation: not-started
   last_action: RED reached — observed through the runner's own commands (smoke); conditions file written and verified, awaiting its commit as the baseline candidate
