@@ -1,0 +1,29 @@
+scripts/test-conditions.json
+  s_3f8849c1d50935::t_cbfa416d8aa5db 1-550
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_e749c8c943dba6::t_09292d0425ed69 384-385,391-396
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "609034458f00dd57bdca491526c0b0ac7c1ed6ce",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_e749c8c943dba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a357fb06316fd1410",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
