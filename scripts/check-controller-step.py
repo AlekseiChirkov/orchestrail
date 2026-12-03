@@ -1938,5 +1938,118 @@ class ControllerRenderingTests(unittest.TestCase):
                                                       "task:plan.md": digest(self.fixture.plan.read_bytes())})
 
 
+class ControllerRenderingRepairTests(unittest.TestCase):
+    setUp = ControllerRenderingTests.setUp
+    document = ControllerRenderingTests.document
+    state = ControllerRenderingTests.state
+    configure = ControllerRenderingTests.configure
+    attempt_command = ControllerRenderingTests.attempt_command
+    compose = ControllerRenderingTests.compose
+    message = ControllerRenderingTests.message
+    save_message = ControllerRenderingTests.save_message
+    render = ControllerRenderingTests.render
+    proposal = ControllerRenderingTests.proposal
+    reject_render = ControllerRenderingTests.reject_render
+    patch = ControllerRenderingTests.patch
+    apply = ControllerRenderingTests.apply
+
+    def test_blocker_whitespace_is_exact_and_replays_without_conflict(self) -> None:
+        for index, value in enumerate(("  Paused  ", " ", "\tPaused\t")):
+            with self.subTest(value=repr(value)):
+                self.fixture = ProjectFixture(self.root / f"blocker-whitespace-{index}")
+                self.configure("review")
+                original = self.fixture.state.read_bytes()
+                message = self.message([{"op": "block-field", "block": "T-02", "field": "blocker",
+                                         "from": "none", "to": value}], "review")
+                before = snapshot(self.fixture.root)
+                proposal = self.proposal(message)
+                patch = self.patch(message)
+                self.assertEqual(snapshot(self.fixture.root), before)
+                self.assertEqual(proposal["operations"], [{"index": 0, "op": "block-field", "classification": "apply", "reason": None}])
+                self.apply(proposal, patch)
+                expected = original.replace(b"  children: T-01\n  blocker: none\n",
+                                            b"  children: T-01\n  blocker: " + value.encode() + b"\n")
+                self.assertEqual(self.fixture.state.read_bytes(), expected)
+                applied = snapshot(self.fixture.root)
+                replay = self.proposal(message)
+                self.assertEqual(replay["operations"], [{"index": 0, "op": "block-field", "classification": "already-applied", "reason": None}])
+                self.assertEqual(replay["files"], [])
+                self.assertIsNone(replay["patch_sha256"])
+                self.assertEqual(self.patch(message), b"")
+                self.assertEqual(snapshot(self.fixture.root), applied)
+
+    def test_blank_before_opaque_block_fence_does_not_extend_blocker_field(self) -> None:
+        for marker in ("```", "~~~"):
+            with self.subTest(marker=marker):
+                self.fixture = ProjectFixture(self.root / ("fence-backtick" if marker == "```" else "fence-tilde"))
+                self.configure("review")
+                original = self.fixture.state.read_bytes().replace(
+                    b"  children: T-01\n  blocker: none\n",
+                    ("  children: T-01\n  blocker: none\n\n  " + marker + "text\n"
+                     "  blocker: Opaque content.\n  " + marker + "\n").encode())
+                write(self.fixture.state, original)
+                self.assertTrue(self.document(self.fixture.inspect())["sufficient"])
+                message = self.message([{"op": "block-field", "block": "T-02", "field": "blocker",
+                                         "from": "none", "to": "Waiting for review."}], "review")
+                before = snapshot(self.fixture.root)
+                proposal = self.proposal(message)
+                patch = self.patch(message)
+                self.assertEqual(snapshot(self.fixture.root), before)
+                self.apply(proposal, patch)
+                self.assertEqual(self.fixture.state.read_bytes(), original.replace(
+                    b"  children: T-01\n  blocker: none\n", b"  children: T-01\n  blocker: Waiting for review.\n"))
+                self.assertEqual(self.patch(message), b"")
+
+    def test_plan_row_optional_final_delimiter_matches_inspection_and_preserves_layout(self) -> None:
+        self.configure("review")
+        original = self.fixture.plan.read_bytes().replace(
+            b"| T-01 | Example | leaf | \xe2\x80\x94 | done |\n",
+            b"| T-01 | Example | leaf | \xe2\x80\x94 | done\n")
+        write(self.fixture.plan, original)
+        self.assertTrue(self.document(self.fixture.inspect())["sufficient"])
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "done", "to": "reviewed"}], "review")
+        before = snapshot(self.fixture.root)
+        proposal = self.proposal(message)
+        patch = self.patch(message)
+        self.assertEqual(snapshot(self.fixture.root), before)
+        self.apply(proposal, patch)
+        expected = original.replace(b"| T-01 | Example | leaf | \xe2\x80\x94 | done\n",
+                                    b"| T-01 | Example | leaf | \xe2\x80\x94 | reviewed \n")
+        self.assertEqual(self.fixture.plan.read_bytes(), expected)
+        replay = self.proposal(message)
+        self.assertEqual(replay["operations"], [{"index": 0, "op": "plan-status", "classification": "already-applied", "reason": None}])
+        self.assertEqual(self.patch(message), b"")
+
+    def test_saved_proposals_require_every_mandatory_field_even_with_valid_self_digest(self) -> None:
+        missing_fields = ("derived", "operations", "files", "requests", "manual_deltas", "patch_sha256", "apply_root")
+        for missing in missing_fields:
+            with self.subTest(missing=missing):
+                self.fixture = ProjectFixture(self.root / ("partial-proposal-" + missing))
+                self.configure()
+                message = self.message([{"op": "request", "action": "compress-state"}])
+                proposal = self.proposal(message)
+                proposal.pop(missing)
+                proposal.pop("proposal_id")
+                proposal["proposal_id"] = digest(canonical(proposal)[:-1])
+                write(self.fixture.task / f"checkpoints/proposals/{message['event_id']}.1.json", canonical(proposal))
+                self.reject_render(message, [(None, "journal-record-invalid")])
+
+    def test_review_requires_explicit_valid_verdict_before_authorizing_any_operation(self) -> None:
+        operations = [{"op": "plan-status", "row": LEAF, "from": "done", "to": "blocked"},
+                      {"op": "block-field", "block": "T-02", "field": "blocker", "from": "none", "to": "Needs changes."},
+                      {"op": "block-notes-append", "block": "T-02", "text": "Review evidence."},
+                      {"op": "section-append", "section": "## Improvement Proposals (T-01)", "lines": ["Review evidence."]},
+                      {"op": "request", "action": "compress-state"}]
+        for index, operation in enumerate(operations):
+            for verdict in (None, "UNKNOWN"):
+                with self.subTest(operation=operation["op"], verdict=verdict):
+                    self.fixture = ProjectFixture(self.root / f"review-verdict-{index}-{verdict}")
+                    self.configure("review", verdict="NEEDS WORK")
+                    message = self.message([operation], "review", verdict="NEEDS WORK")
+                    message["verdict"] = verdict
+                    self.save_message(message)
+                    self.reject_render(message, [(None, "journal-record-invalid")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
