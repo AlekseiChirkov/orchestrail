@@ -4,12 +4,12 @@
 
 | ID | Name | Type | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|------|---------------------|------------|--------| --- | --- |
-| T-01 | Sequential test runner | composite | (children: T-01a, T-01b, T-01c, T-01d, T-01e) | — | in-progress |  |  |
+| T-01 | Sequential test runner | composite | (children: T-01a, T-01b, T-01c, T-01d, T-01e) | — | reviewed |  |  |
 | T-01a | Test-set definition, launcher and completeness guard | leaf | fixture checkouts → DM-1 validation RED → launcher and engine skeleton → C-7 definition → --list and completeness scan | — | reviewed |  |  |
 | T-01b | Unit bootstrap | leaf | AC-49 fixture suites → shard fixtures → runpy and import path → outermost-run recording → DM-6 merge | T-01a | reviewed |  |  |
 | T-01c | Sequential execution and reporting | leaf | precondition and status fixtures → report and stdout fixtures → exit codes and lock → run directory and execution → DM-5 parsing and report | T-01a, T-01b | reviewed |  |  |
 | T-01d | Process ownership and watchdogs | leaf | isolation fixtures → leak and signal fixtures → private directories → sessions, marker and subreaper → stops, timeouts and RSS | T-01c | reviewed |  |  |
-| T-01e | Wall clock, host facts, conditions and ceiling verdicts | leaf | clock and verdict fixtures → host and foreign-process fixtures → condition fixtures → host object → verdicts → DM-7 evaluation | T-01d | not-started |  |  |
+| T-01e | Wall clock, host facts, conditions and ceiling verdicts | leaf | clock and verdict fixtures → host and foreign-process fixtures → condition fixtures → host object → verdicts → DM-7 evaluation | T-01d | reviewed |  |  |
 | T-02 | Coverage invariant tooling | composite | (children: T-02a, T-02b) | T-01 | not-started |  |  |
 | T-02a | Static test inventory | leaf | AC-18 fixture tree → real-tree check → file set → class resolution → skip markers and identities | T-01 | not-started |  |  |
 | T-02b | Coverage baseline writing, comparison and history guard | leaf | write-baseline fixtures → comparison fixtures → automatic comparison and history fixtures → DM-4 and write → compare → exit 6 → history check | T-02a | not-started |  |  |
