@@ -379,12 +379,17 @@ T-04c | Controller packet read bound under the runner | atomic-tests: green | at
   context-packet: implementer sha256:1fc75f2ad8b17e11cdcc743699a87e76ca193bf88fa17e31d09539d5a196b444
   commits: 6dfd98f, afb317b
   context-packet: validator sha256:319f7dd38d79106d958c563736d3240e3aeb4df2529c874413d6598b8955d7eb
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/240
 
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: docs/test-suite-baseline-profile
+  base_branch: fix/controller-packet-read-bound
+  base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
   target_files: scripts/test-conditions.json, scripts/test-coverage-baseline.json, scripts/test-set.json, docs/analysis/<date>-test-suite-baseline.md, docs/analysis/<date>-test-suite-baseline/, docs/README.md
   blocker: none
   notes:
+  context-packet: implementer sha256:05d1dd84a9d690b3433046ca52a477b881d19f412369ae2a334c9e22ce1f3f6a
 
 T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
