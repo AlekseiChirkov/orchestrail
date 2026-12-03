@@ -1,0 +1,812 @@
+#!/usr/bin/env python3
+"""Run one check once, keep its full output locally and print a bounded preview.
+
+Started by scripts/capture-output.sh, which checks for Python 3.11 or newer.
+Standard library only; no network. The only subprocesses are the launched child
+and three read-only Git lookups. The module-level functions store_write,
+publish, store_sync, parse, deliver_preview and append_read_record are
+replaceable seams for fault drivers.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import errno
+import hashlib
+import json
+import os
+import re
+import secrets
+import selectors
+import signal
+import stat
+import subprocess
+import sys
+import time
+from typing import Any, Mapping, NamedTuple
+
+
+DEFAULT_LIMIT = 8192
+CHUNK = 64 * 1024
+STREAMS = ("stderr", "stdout")
+PARSERS = ("pytest@1", "unittest@1", "orchestrail-validator@1", "locations@1")
+PURPOSES = ("test", "lint", "build", "validate", "search", "other")
+STATUSES = ("complete", "partial", "failed", "not_started")
+POST_LAUNCH_CODES = ("capture-partial", "publish-failed", "internal-error", "store-sync-failed",
+                     "preview-io-error")
+STORE_NAME = "orchestrail-output"
+TOOL = "capture-output@1"
+ID_ATTEMPTS = 16
+WIDE_NUMBER = "9" * 20
+LIMIT_RE = re.compile(r"^[0-9]{1,12}$")
+GIT_WORD_RE = re.compile(r"(^|[^A-Za-z0-9_.-])(git|gh)([^A-Za-z0-9_.-]|$)")
+LOG_STEP_WORD_RE = re.compile(r"(^|[^A-Za-z0-9_.-])log-step(-hook)?\.sh([^A-Za-z0-9_.-]|$)")
+GIT_STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+NEW_FILE_FLAGS = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+
+
+class Refusal(Exception):
+    """A pre-launch check failed; nothing was started and nothing is left behind."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+
+
+class Entry(NamedTuple):
+    """A directory entry addressed relative to an open directory descriptor."""
+
+    dir_fd: int
+    name: str
+
+
+# ------------------------------------------------------------------ seams
+
+
+def store_write(fd: int, data: bytes) -> int:
+    """Write one chunk to a stored stream; return the number of bytes accepted."""
+    return os.write(fd, data)
+
+
+def publish(staging: Entry, final: Entry) -> None:
+    """Rename the staging directory to its final name (the publication point)."""
+    os.rename(staging.name, final.name, src_dir_fd=staging.dir_fd, dst_dir_fd=final.dir_fd)
+
+
+def store_sync(directory: int) -> None:
+    """Make the publication rename durable."""
+    os.fsync(directory)
+
+
+def parse(manifest_streams: Mapping[str, Mapping[str, Any]], limit: int, parser: str) -> dict[str, Any]:
+    """Select a parser and collect diagnostic records; no parser is available yet."""
+    return {"parser": None, "records": [], "failed": None, "errors": None, "passed": None,
+            "skipped": None, "long_lines": 0}
+
+
+def deliver_preview(data: bytes) -> None:
+    """Write the whole preview to standard output."""
+    write_all(1, data)
+
+
+def append_read_record(fd: int, data: bytes) -> int:
+    """Append one read-log record in a single write."""
+    return os.write(fd, data)
+
+
+# ------------------------------------------------------------------ small helpers
+
+
+_reported: set[str] = set()
+
+
+def write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def diagnose(code: str, detail: str, started: bool | None = None) -> None:
+    """One stderr line per code; never carries argument or output bytes."""
+    if code in _reported:
+        return
+    _reported.add(code)
+    phase = "" if started is None else f"started={'yes' if started else 'no'}: "
+    line = f"capture-output: {code}: {phase}{detail}"[:400]
+    try:
+        write_all(2, (line + "\n").encode("utf-8", "replace"))
+    except OSError:
+        pass
+
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                      allow_nan=False).encode("ascii")
+
+
+def utc_now() -> str:
+    moment = datetime.now(timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+def errno_name(number: int | None) -> str:
+    if number is None:
+        return "EIO"
+    return errno.errorcode.get(number, f"E{number}")
+
+
+def signal_name(number: int) -> str:
+    try:
+        return signal.Signals(number).name
+    except ValueError:
+        return f"SIG{number}"
+
+
+def pread_all(fd: int, offset: int, length: int) -> bytes:
+    parts, done = [], 0
+    while done < length:
+        piece = os.pread(fd, min(CHUNK, length - done), offset + done)
+        if not piece:
+            break
+        parts.append(piece)
+        done += len(piece)
+    return b"".join(parts)
+
+
+# ------------------------------------------------------------------ rendering units
+
+
+def unit_at(data: bytes, index: int) -> tuple[int, bytes]:
+    """Width and rendering of the unit at index: one valid UTF-8 scalar or one byte."""
+    lead = data[index]
+    if lead < 0x80:
+        width = 1
+    elif 0xC2 <= lead <= 0xDF:
+        width = 2
+    elif 0xE0 <= lead <= 0xEF:
+        width = 3
+    elif 0xF0 <= lead <= 0xF4:
+        width = 4
+    else:
+        width = 0
+    if width and index + width <= len(data):
+        chunk = data[index:index + width]
+        try:
+            point = ord(chunk.decode("utf-8"))
+        except UnicodeDecodeError:
+            point = -1
+        if point >= 0:
+            if point in (0x09, 0x0A):
+                return width, chunk
+            if point <= 0x1F or 0x7F <= point <= 0x9F:
+                return width, b"\\x%02x" % point
+            return width, chunk
+    return 1, b"\\x%02x" % lead
+
+
+def render(data: bytes) -> bytes:
+    parts, index = [], 0
+    while index < len(data):
+        width, rendered = unit_at(data, index)
+        parts.append(rendered)
+        index += width
+    return b"".join(parts)
+
+
+class Source:
+    """A stored stream read through its open descriptor with bounded reads."""
+
+    def __init__(self, fd: int, size: int, binary: bool) -> None:
+        self.fd = fd
+        self.size = size
+        self.binary = binary
+        self._whole: bytes | None = None
+
+    def read(self, offset: int, length: int) -> bytes:
+        return pread_all(self.fd, offset, max(0, min(length, self.size - offset)))
+
+    def whole_rendering(self) -> bytes:
+        if self._whole is None:
+            self._whole = render(self.read(0, self.size))
+        return self._whole
+
+    def head(self, budget: int) -> tuple[int, bytes]:
+        """Longest unit-aligned prefix whose rendering fits budget; rendering is never shorter than its bytes."""
+        window = self.read(0, min(self.size, max(budget, 0) + 3))
+        index, total, parts = 0, 0, []
+        while index < len(window) and index < self.size:
+            width, rendered = unit_at(window, index)
+            if total + len(rendered) > budget:
+                break
+            total += len(rendered)
+            parts.append(rendered)
+            index += width
+        return index, b"".join(parts)
+
+    def boundary_at_or_before(self, offset: int) -> int:
+        """A non-continuation byte always starts a unit; three continuation bytes before offset make offset a boundary."""
+        start = max(0, offset - 3)
+        window = self.read(start, offset - start + 1)
+        for position in range(offset, offset - 4, -1):
+            if position <= 0:
+                return 0
+            if not 0x80 <= window[position - start] <= 0xBF:
+                return position
+        return offset
+
+    def tail(self, after: int, budget: int) -> tuple[int, bytes]:
+        """Longest unit-aligned suffix starting at or after `after` whose rendering fits budget."""
+        lowest = max(after, self.size - max(budget, 0))
+        if lowest >= self.size:
+            return self.size, b""
+        origin = self.boundary_at_or_before(lowest)
+        window = self.read(origin, self.size - origin)
+        units, index = [], 0
+        while index < len(window):
+            width, rendered = unit_at(window, index)
+            units.append((origin + index, rendered))
+            index += width
+        start, total, parts = self.size, 0, []
+        for position, rendered in reversed(units):
+            if position < lowest or total + len(rendered) > budget:
+                break
+            total += len(rendered)
+            parts.append(rendered)
+            start = position
+        return start, b"".join(reversed(parts))
+
+
+def block(header: str, rendered: bytes) -> bytes:
+    return header.encode("ascii") + b"\n" + rendered + (b"" if rendered.endswith(b"\n") else b"\n")
+
+
+def whole_block(name: str, source: Source, cap: int) -> bytes | None:
+    """The whole block when it can fit cap; renderings are never shorter than the stored bytes."""
+    header = f"--- {name} [0,{source.size}) ---"
+    if len(header) + 1 + source.size > cap:
+        return None
+    content = block(header, source.whole_rendering())
+    return content if len(content) <= cap else None
+
+
+def layout_sources(budget: int, sources: Mapping[str, Source]) -> tuple[str, bytes, list[dict[str, Any]]]:
+    """Choose the whole or excerpts layout for a body budget and render its blocks."""
+    order = [name for name in STREAMS if name in sources and sources[name].size]
+    markers = {name: f"--- {name} binary, not shown ---\n".encode("ascii")
+               for name in order if sources[name].binary}
+    wholes = {name: whole_block(name, sources[name], budget) for name in order if name not in markers}
+    if all(content is not None for content in wholes.values()):
+        body = [markers[name] if name in markers else wholes[name] for name in order]
+        if sum(len(part) for part in body if part is not None) <= budget:
+            ranges = [{"stream": name, "kind": "whole", "start": 0, "end": sources[name].size}
+                      for name in order if name not in markers]
+            return "whole", b"".join(part for part in body if part is not None), ranges
+    remaining = budget - sum(len(marker) for marker in markers.values())
+    pending = [name for name in order if name not in markers]
+    parts: list[bytes] = []
+    ranges: list[dict[str, Any]] = []
+    for name in order:
+        if name in markers:
+            parts.append(markers[name])
+            continue
+        share = remaining // len(pending)
+        pending.remove(name)
+        source = sources[name]
+        size = source.size
+        emitted = b""
+        whole = whole_block(name, source, share)
+        if whole is not None:
+            emitted = whole
+            ranges.append({"stream": name, "kind": "whole", "start": 0, "end": size})
+        else:
+            wide = "9" * len(str(size))
+            content = (share - len(f"--- {name} head [0,{wide}) of {size} ---\n")
+                       - len(f"--- {name} tail [{wide},{size}) of {size} ---\n") - 2)
+            if content > 0:
+                head_end, head = source.head(content // 2)
+                tail_start, tail = source.tail(head_end, content - len(head))
+                if head_end > 0:
+                    emitted += block(f"--- {name} head [0,{head_end}) of {size} ---", head)
+                    ranges.append({"stream": name, "kind": "head", "start": 0, "end": head_end})
+                if tail_start < size:
+                    emitted += block(f"--- {name} tail [{tail_start},{size}) of {size} ---", tail)
+                    ranges.append({"stream": name, "kind": "tail", "start": tail_start, "end": size})
+        parts.append(emitted)
+        remaining -= len(emitted)
+    return "excerpts", b"".join(parts), ranges
+
+
+def layout_body(budget: int, stream_paths: Mapping[str, str | os.PathLike[str]],
+                records: Any = None) -> tuple[str, bytes, list[dict[str, Any]]]:
+    """Layout of stored stream files for a body budget; records are not rendered yet."""
+    descriptors: list[int] = []
+    try:
+        sources = {}
+        for name, path in stream_paths.items():
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            descriptors.append(fd)
+            size = os.fstat(fd).st_size
+            binary = any(b"\0" in pread_all(fd, offset, min(CHUNK, size - offset))
+                         for offset in range(0, size, CHUNK))
+            sources[name] = Source(fd, size, binary)
+        return layout_sources(budget, sources)
+    finally:
+        for fd in descriptors:
+            os.close(fd)
+
+
+# ------------------------------------------------------------------ preview text
+
+
+def count_text(value: int | None) -> str:
+    return "unknown" if value is None else str(value)
+
+
+def header_text(artifact_id: str, label: str, status: str,
+                stream_lines: Mapping[str, tuple[Any, Any, Any, bool]],
+                diagnostics: Mapping[str, Any], shown: str, next_record: str, truncated: bool) -> bytes:
+    lines = [f"capture: v1 {artifact_id}", f"command: {label}", f"capture-status: {status}"]
+    for name in STREAMS:
+        observed, stored, line_total, binary = stream_lines[name]
+        lines.append(f"{name}: bytes={observed} stored={stored} lines={line_total} "
+                     f"binary={'yes' if binary else 'no'}")
+    lines.append(
+        f"diagnostics: parser={diagnostics['parser'] or 'none'} records={diagnostics['records']} "
+        f"shown={shown} failed={count_text(diagnostics['failed'])} "
+        f"errors={count_text(diagnostics['errors'])} passed={count_text(diagnostics['passed'])} "
+        f"skipped={count_text(diagnostics['skipped'])} next={next_record}")
+    lines.append(f"truncated: {'yes' if truncated else 'no'}")
+    return "".join(line + "\n" for line in lines).encode("utf-8")
+
+
+def trailer_text(artifact_id: str, digest: str, label: str, status: str) -> bytes:
+    return (f"retrieve: bash '<absolute helper path>' read --artifact {artifact_id} "
+            f"--manifest-sha256 {digest} --stream <stdout|stderr> --offset <byte> --length <bytes>\n"
+            f"OUTPUT {artifact_id} | sha256:{digest} | {label} | capture:{status}\n").encode("ascii")
+
+
+def unpublished_trailer(code: str) -> bytes:
+    return f"retrieve: none — {code}\nOUTPUT none — {code}\n".encode("utf-8")
+
+
+def longest_label() -> str:
+    labels = ["exit:255", "timeout:999999999s"]
+    labels += [f"signal:{item.name}" for item in signal.Signals]
+    labels += [f"interrupted:{item}" for item in ("SIGINT", "SIGTERM", "SIGHUP")]
+    labels += [f"launch-error:{name}" for name in errno.errorcode.values()]
+    integer_width = len(str(2 ** 31 - 1))
+    labels += [f"signal:SIG{'9' * integer_width}", f"launch-error:E{'9' * integer_width}"]
+    return max(labels, key=len)
+
+
+def minimum_limit() -> int:
+    """Size of the widest preview skeleton with an empty body and both binary markers."""
+    label = longest_label()
+    status = max(STATUSES, key=len)
+    wide = {name: (WIDE_NUMBER, WIDE_NUMBER, WIDE_NUMBER, True) for name in STREAMS}
+    diagnostics = {"parser": max(PARSERS, key=len), "records": WIDE_NUMBER, "failed": WIDE_NUMBER,
+                   "errors": WIDE_NUMBER, "passed": WIDE_NUMBER, "skipped": WIDE_NUMBER}
+    markers = sum(len(f"--- {name} binary, not shown ---\n") for name in STREAMS)
+    published = (len(header_text("f" * 32, label, status, wide, diagnostics, WIDE_NUMBER,
+                                 "stderr:" + WIDE_NUMBER, True))
+                 + markers + len(trailer_text("f" * 32, "f" * 64, label, "not_started")))
+    header = header_text("unpublished", label, status, wide, diagnostics, WIDE_NUMBER,
+                         "stderr:" + WIDE_NUMBER, True)
+    unpublished = len(header) + markers + len(unpublished_trailer(max(POST_LAUNCH_CODES, key=len)))
+    return max(published, unpublished)
+
+
+# ------------------------------------------------------------------ store
+
+
+def git_environment() -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if key not in GIT_STRIPPED}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    return env
+
+
+def git_read(cwd: str, *args: str) -> str | None:
+    try:
+        result = subprocess.run(["git", "-C", cwd, *args], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env=git_environment(), check=False)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    text = os.fsdecode(result.stdout)
+    return text[:-1] if text.endswith("\n") else text
+
+
+def open_store(common_dir: str) -> int:
+    """Open or create the store with no link following and require a private real directory."""
+    try:
+        common = os.open(common_dir, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as error:
+        raise Refusal("store-unavailable", "the Git common directory cannot be opened") from error
+    try:
+        try:
+            os.mkdir(STORE_NAME, 0o700, dir_fd=common)
+        except FileExistsError:
+            pass
+        except OSError as error:
+            raise Refusal("store-unavailable", "the output store cannot be created") from error
+        try:
+            store = os.open(STORE_NAME, DIRECTORY_FLAGS, dir_fd=common)
+        except OSError as error:
+            if error.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise Refusal("store-unsafe", "the output store is not a real directory") from error
+            raise Refusal("store-unavailable", "the output store cannot be opened") from error
+    finally:
+        os.close(common)
+    info = os.fstat(store)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        os.close(store)
+        raise Refusal("store-unsafe", "the output store must be a private directory owned by this user")
+    return store
+
+
+def remove_staging(store: int, name: str, files: list[str]) -> None:
+    """Remove only the staging directory this invocation created and its files."""
+    try:
+        directory = os.open(name, DIRECTORY_FLAGS, dir_fd=store)
+    except OSError:
+        return
+    try:
+        for entry in files:
+            try:
+                os.unlink(entry, dir_fd=directory)
+            except OSError:
+                pass
+    finally:
+        os.close(directory)
+    try:
+        os.rmdir(name, dir_fd=store)
+    except OSError:
+        pass
+
+
+def create_file(directory: int, name: str) -> int:
+    fd = os.open(name, NEW_FILE_FLAGS, 0o600, dir_fd=directory)
+    os.fchmod(fd, 0o600)
+    return fd
+
+
+def create_staging(store: int) -> tuple[str, int, dict[str, int]]:
+    """Exclusively create .tmp-<id> with empty stdout and stderr files."""
+    for _ in range(ID_ATTEMPTS):
+        artifact_id = secrets.token_hex(16)
+        name = f".tmp-{artifact_id}"
+        if exists_at(store, artifact_id):
+            continue
+        try:
+            os.mkdir(name, 0o700, dir_fd=store)
+        except FileExistsError:
+            continue
+        except OSError as error:
+            raise Refusal("store-unavailable", "the staging directory cannot be created") from error
+        created: list[str] = []
+        try:
+            staging = os.open(name, DIRECTORY_FLAGS, dir_fd=store)
+            os.fchmod(staging, 0o700)
+            files = {}
+            for stream in STREAMS:
+                files[stream] = create_file(staging, stream)
+                created.append(stream)
+            return artifact_id, staging, files
+        except OSError as error:
+            remove_staging(store, name, created)
+            raise Refusal("store-unavailable", "the staging files cannot be created") from error
+    raise Refusal("store-unavailable", "no unused artifact identifier was found")
+
+
+def exists_at(directory: int, name: str) -> bool:
+    try:
+        os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def write_new_file(directory: int, name: str, data: bytes) -> None:
+    fd = create_file(directory, name)
+    try:
+        write_all(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+# ------------------------------------------------------------------ capture
+
+
+class StreamState:
+    """Counts, digest and flags of one stream as it is drained and stored."""
+
+    def __init__(self, fd: int) -> None:
+        self.fd = fd
+        self.observed = 0
+        self.stored = 0
+        self.digest = hashlib.sha256()
+        self.newlines = 0
+        self.last = b""
+        self.binary = False
+        self.drained = False
+        self.write_error: str | None = None
+
+    def consume(self, data: bytes) -> None:
+        self.observed += len(data)
+        offset = 0
+        while self.write_error is None and offset < len(data):
+            try:
+                written = store_write(self.fd, data[offset:])
+            except OSError as error:
+                self.write_error = errno_name(error.errno)
+                return
+            if not isinstance(written, int) or written <= 0:
+                self.write_error = "EIO"
+                return
+            segment = data[offset:offset + written]
+            self.digest.update(segment)
+            self.newlines += segment.count(b"\n")
+            self.binary = self.binary or b"\0" in segment
+            self.last = segment[-1:]
+            self.stored += written
+            offset += written
+
+    @property
+    def lines(self) -> int:
+        return self.newlines + (1 if self.stored and self.last != b"\n" else 0)
+
+    def record(self) -> dict[str, Any]:
+        return {"observed_bytes": self.observed, "stored_bytes": self.stored,
+                "sha256": self.digest.hexdigest(), "lines": self.lines, "binary": self.binary,
+                "drained": self.drained, "write_error": self.write_error}
+
+
+def drain(process: subprocess.Popen[bytes], states: Mapping[str, StreamState]) -> None:
+    """Read both pipes concurrently in bounded chunks until end of file."""
+    pipes = {"stdout": process.stdout, "stderr": process.stderr}
+    with selectors.DefaultSelector() as selector:
+        for name, pipe in pipes.items():
+            assert pipe is not None
+            selector.register(pipe.fileno(), selectors.EVENT_READ, name)
+        while selector.get_map():
+            for key, _ in selector.select():
+                data = os.read(key.fd, CHUNK)
+                if not data:
+                    selector.unregister(key.fd)
+                    states[key.data].drained = True
+                    continue
+                states[key.data].consume(data)
+    for pipe in pipes.values():
+        assert pipe is not None
+        pipe.close()
+
+
+def command_status(started: bool, returncode: int | None, launch_error: str | None) -> dict[str, Any]:
+    status: dict[str, Any] = {"started": started, "kind": "exit", "exit_code": None, "signal": None,
+                              "signal_name": None, "launch_error": None, "interrupted_by": None}
+    if launch_error is not None:
+        status.update(kind="launch-error", launch_error=launch_error, label=f"launch-error:{launch_error}")
+    elif returncode is not None and returncode < 0:
+        name = signal_name(-returncode)
+        status.update(kind="signal", signal=-returncode, signal_name=name, label=f"signal:{name}")
+    else:
+        status.update(exit_code=returncode, label=f"exit:{returncode}")
+    return status
+
+
+def exit_code_for(command: Mapping[str, Any], capture: str) -> int:
+    kind = command["kind"]
+    if kind == "launch-error":
+        return 127 if command["launch_error"] == "ENOENT" else 126
+    if kind == "interrupted":
+        return 128 + int(signal.Signals[command["interrupted_by"]])
+    if kind == "timeout":
+        return 124
+    if kind == "signal":
+        return 128 + command["signal"]
+    if command["exit_code"] > 0:
+        return command["exit_code"]
+    return 0 if capture == "complete" else 125
+
+
+# ------------------------------------------------------------------ run
+
+
+def parse_run_options(arguments: list[str]) -> tuple[dict[str, str], list[str]]:
+    options: dict[str, str] = {}
+    choices = {"--limit-bytes": None, "--purpose": PURPOSES, "--parser": ("auto", "none")}
+    index = 0
+    while index < len(arguments) and arguments[index] != "--":
+        option = arguments[index]
+        if option not in choices or option in options or index + 1 >= len(arguments):
+            raise Refusal("usage", "options are --limit-bytes, --purpose and --parser, each at most once, before --")
+        value = arguments[index + 1]
+        allowed = choices[option]
+        if allowed is not None and value not in allowed:
+            raise Refusal("usage", f"{option} takes one of its documented values")
+        options[option] = value
+        index += 2
+    if index >= len(arguments):
+        raise Refusal("usage", "run requires -- followed by the program to start")
+    argv = arguments[index + 1:]
+    if not argv or not argv[0]:
+        raise Refusal("usage", "run requires a non-empty program word after --")
+    return options, argv
+
+
+def prelaunch(arguments: list[str]) -> dict[str, Any]:
+    options, argv = parse_run_options(arguments)
+    if os.environ.get("ORCHESTRAIL_OUTPUT_CAPTURE", "") not in ("", "on"):
+        raise Refusal("disabled", "ORCHESTRAIL_OUTPUT_CAPTURE disables capture; run the command directly")
+    if any(GIT_WORD_RE.search(word) for word in argv):
+        raise Refusal("git-command-refused", "Git and gh commands keep their native path")
+    if any(LOG_STEP_WORD_RE.search(word) for word in argv):
+        raise Refusal("log-step-refused", "run-log helpers keep their native path")
+    if os.name != "posix":
+        raise Refusal("platform-unsupported", "capture requires a POSIX platform")
+    raw_limit = options.get("--limit-bytes", str(DEFAULT_LIMIT))
+    if not LIMIT_RE.match(raw_limit):
+        raise Refusal("usage", "--limit-bytes takes a decimal integer of 1 to 12 digits")
+    limit = int(raw_limit)
+    if limit < minimum_limit():
+        raise Refusal("limit-too-small", "--limit-bytes is below the minimum printed by limits")
+    cwd = os.path.realpath(os.getcwd())
+    common = git_read(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common:
+        raise Refusal("not-a-git-repository", "the working directory is not inside a Git repository")
+    toplevel = git_read(cwd, "rev-parse", "--show-toplevel")
+    head = git_read(cwd, "rev-parse", "--verify", "-q", "HEAD")
+    return {"argv": argv, "limit": limit, "purpose": options.get("--purpose", "other"),
+            "parser": options.get("--parser", "auto"), "cwd": cwd,
+            "git_common_dir": os.path.realpath(common),
+            "worktree": os.path.realpath(toplevel) if toplevel else None, "head": head or None}
+
+
+def capture(settings: dict[str, Any], store: int, artifact_id: str, staging: int,
+            files: dict[str, int], caller_umask: int) -> int:
+    states = {name: StreamState(files[name]) for name in STREAMS}
+    started_at = utc_now()
+    clock = time.monotonic()
+    launch_error: str | None = None
+    returncode: int | None = None
+    try:
+        process = subprocess.Popen(settings["argv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, process_group=0, shell=False,
+                                   umask=caller_umask)
+    except OSError as error:
+        launch_error = errno_name(error.errno)
+    else:
+        drain(process, states)
+        returncode = process.wait()
+    for fd in files.values():
+        os.fsync(fd)
+    command = command_status(launch_error is None, returncode, launch_error)
+    if launch_error is not None:
+        status = "not_started"
+    elif all(state.drained and state.write_error is None and state.stored == state.observed
+             for state in states.values()):
+        status = "complete"
+    else:
+        status = "partial"
+    records = {name: state.record() for name, state in states.items()}
+    found = parse({name: {**records[name], "fd": files[name]} for name in STREAMS},
+                  settings["limit"], settings["parser"])
+    diagnostics = {"parser": found["parser"],
+                   "selection": "auto" if settings["parser"] == "auto" else "explicit",
+                   "records": len(found["records"]), "failed": found["failed"], "errors": found["errors"],
+                   "passed": found["passed"], "skipped": found["skipped"], "long_lines": found["long_lines"]}
+    stream_lines = {name: (records[name]["observed_bytes"], records[name]["stored_bytes"],
+                           records[name]["lines"], records[name]["binary"]) for name in STREAMS}
+    label = command["label"]
+    budget_header = header_text(artifact_id, label, status, stream_lines, diagnostics, WIDE_NUMBER,
+                                "stderr:" + WIDE_NUMBER, True)
+    budget = settings["limit"] - len(budget_header) - len(trailer_text(artifact_id, "0" * 64, label, status))
+    sources = {name: Source(files[name], records[name]["stored_bytes"], records[name]["binary"])
+               for name in STREAMS}
+    layout, body, ranges = layout_sources(budget, sources)
+    truncated = layout == "excerpts" or any(records[name]["binary"] and records[name]["stored_bytes"]
+                                            for name in STREAMS)
+    shown = diagnostics["records"] if layout == "whole" else 0
+    manifest = {
+        "schema_version": 1, "tool": TOOL, "artifact_id": artifact_id, "purpose": settings["purpose"],
+        "argv": settings["argv"], "argv_sha256": hashlib.sha256(canonical(settings["argv"])).hexdigest(),
+        "cwd": settings["cwd"], "worktree": settings["worktree"],
+        "git_common_dir": settings["git_common_dir"], "head": settings["head"],
+        "started_at": started_at, "ended_at": utc_now(),
+        "duration_ms": max(0, int((time.monotonic() - clock) * 1000)), "timeout_seconds": None,
+        "command_status": command, "capture_status": status, "streams": records,
+        "diagnostics": diagnostics,
+        "preview": {"limit_bytes": settings["limit"], "layout": layout, "truncated": truncated,
+                    "records_shown": shown, "next_record": None, "ranges": ranges},
+    }
+    manifest_bytes = canonical(manifest) + b"\n"
+    write_new_file(staging, "manifest.json", manifest_bytes)
+    digest = hashlib.sha256(manifest_bytes).hexdigest()
+    preview = (header_text(artifact_id, label, status, stream_lines, diagnostics, str(shown), "none", truncated)
+               + body + trailer_text(artifact_id, digest, label, status))
+    write_new_file(staging, "preview.txt", preview)
+    for fd in files.values():
+        os.close(fd)
+    files.clear()
+    os.fsync(staging)
+    if exists_at(store, artifact_id):
+        raise FileExistsError(errno.EEXIST, "artifact name already in use")
+    publish(Entry(store, f".tmp-{artifact_id}"), Entry(store, artifact_id))
+    try:
+        store_sync(store)
+    except OSError:
+        diagnose("store-sync-failed", "the store directory could not be synced after publication", True)
+    if status == "partial":
+        diagnose("capture-partial", "some output was not stored; the preview reports what was kept", True)
+    deliver_preview(preview)
+    return exit_code_for(command, status)
+
+
+def run(arguments: list[str]) -> int:
+    try:
+        settings = prelaunch(arguments)
+    except Refusal as refusal:
+        diagnose(refusal.code, refusal.detail, False)
+        return 125
+    caller_umask = os.umask(0o077)
+    try:
+        try:
+            store = open_store(settings["git_common_dir"])
+        except Refusal as refusal:
+            diagnose(refusal.code, refusal.detail, False)
+            return 125
+        try:
+            try:
+                artifact_id, staging, files = create_staging(store)
+            except Refusal as refusal:
+                diagnose(refusal.code, refusal.detail, False)
+                return 125
+            try:
+                return capture(settings, store, artifact_id, staging, files, caller_umask)
+            finally:
+                for fd in files.values():
+                    os.close(fd)
+                os.close(staging)
+        finally:
+            os.close(store)
+    finally:
+        os.umask(caller_umask)
+
+
+# ------------------------------------------------------------------ limits and entry point
+
+
+def limits(arguments: list[str]) -> int:
+    if arguments:
+        diagnose("usage", "limits takes no arguments")
+        return 2
+    if os.name != "posix":
+        diagnose("platform-unsupported", "capture requires a POSIX platform")
+        return 3
+    result = {"command": "limits", "default_limit_bytes": DEFAULT_LIMIT,
+              "minimum_limit_bytes": minimum_limit(), "parsers": list(PARSERS),
+              "purposes": list(PURPOSES), "schema_version": 1}
+    write_all(1, canonical(result) + b"\n")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        diagnose("usage", "subcommands are run and limits")
+        return 2
+    if argv[0] == "run":
+        return run(argv[1:])
+    if argv[0] == "limits":
+        return limits(argv[1:])
+    diagnose("usage", "subcommands are run and limits")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
