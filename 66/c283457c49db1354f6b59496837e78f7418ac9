@@ -1,0 +1,79 @@
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_4bf854cf82635f 365-370
+.ai/memory/state.md
+  s_3f8849c1d50935::t_93cdb74dde86ce 17
+.ai/tasks/todo/task-029-test-suite-optimization/plan.md
+  s_3f8849c1d50935::t_cefc3b57c94a46 1-106
+.ai/tasks/todo/task-029-test-suite-optimization/state-archive.md
+  s_3f8849c1d50935::t_d2e6e1d303ace9 1-52
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_381ae51d7ebcb4 1-328
+.ai/tasks/todo/task-029-test-suite-optimization/T-01-sequential-test-runner/description.md
+  s_d587c6ecdaadff::t_0f491287426142 1-32
+.ai/tasks/todo/task-029-test-suite-optimization/T-01a-test-set-definition/description.md
+  s_d587c6ecdaadff::t_d856e2cfaa43db 1-37
+.ai/tasks/todo/task-029-test-suite-optimization/T-01b-unit-bootstrap/description.md
+  s_d587c6ecdaadff::t_9d12edc2bc1f3d 1-34
+.ai/tasks/todo/task-029-test-suite-optimization/T-01c-sequential-execution-reporting/description.md
+  s_d587c6ecdaadff::t_cc4e7a03f42736 1-39
+.ai/tasks/todo/task-029-test-suite-optimization/T-01d-process-ownership/description.md
+  s_d587c6ecdaadff::t_3fc0c7f94f5997 1-35
+.ai/tasks/todo/task-029-test-suite-optimization/T-01e-ceiling-host-facts/description.md
+  s_d587c6ecdaadff::t_cbe5d546a7d876 1-36
+.ai/tasks/todo/task-029-test-suite-optimization/T-02-coverage-invariant-tooling/description.md
+  s_d587c6ecdaadff::t_695634cc8e7b50 1-30
+.ai/tasks/todo/task-029-test-suite-optimization/T-02a-static-test-inventory/description.md
+  s_d587c6ecdaadff::t_e39ac6a5ec7e8b 1-32
+.ai/tasks/todo/task-029-test-suite-optimization/T-02b-coverage-baseline-comparison/description.md
+  s_d587c6ecdaadff::t_fac94e98b106e1 1-37
+.ai/tasks/todo/task-029-test-suite-optimization/T-03-validator-results-timing/description.md
+  s_d587c6ecdaadff::t_99cfbc43a20340 1-37
+.ai/tasks/todo/task-029-test-suite-optimization/T-04-baseline-prerequisites/description.md
+  s_d587c6ecdaadff::t_48f6f908599545 1-30
+.ai/tasks/todo/task-029-test-suite-optimization/T-04a-controller-python-311/description.md
+  s_d587c6ecdaadff::t_60ce45c7117221 1-34
+.ai/tasks/todo/task-029-test-suite-optimization/T-04b-lint-suite-contention/description.md
+  s_d587c6ecdaadff::t_ac37833c87d685 1-32
+.ai/tasks/todo/task-029-test-suite-optimization/T-05-baseline-profile-budget/description.md
+  s_d587c6ecdaadff::t_0b9601a94c3995 1-40
+.ai/tasks/todo/task-029-test-suite-optimization/T-06-parallel-scheduling-sharding/description.md
+  s_d587c6ecdaadff::t_09d58a8ac81b3e 1-35
+.ai/tasks/todo/task-029-test-suite-optimization/T-07-validator-acceptance-concurrency/description.md
+  s_d587c6ecdaadff::t_1215a08bb970e7 1-32
+.ai/tasks/todo/task-029-test-suite-optimization/T-07a-acceptance-scheduler-core/description.md
+  s_d587c6ecdaadff::t_0f3bc18051d795 1-35
+.ai/tasks/todo/task-029-test-suite-optimization/T-07b-validator-scheduler-integration/description.md
+  s_d587c6ecdaadff::t_215c3b2fdfda59 1-34
+.ai/tasks/todo/task-029-test-suite-optimization/T-08-suite-optimization-levers/description.md
+  s_d587c6ecdaadff::t_51730577195135 1-36
+.ai/tasks/todo/task-029-test-suite-optimization/T-09-documentation-acceptance/description.md
+  s_d587c6ecdaadff::t_3b41ba9b101b8b 1-30
+.ai/tasks/todo/task-029-test-suite-optimization/T-09a-documentation-decision-record/description.md
+  s_d587c6ecdaadff::t_f608f0fdcb727e 1-32
+.ai/tasks/todo/task-029-test-suite-optimization/T-09b-acceptance-measurement/description.md
+  s_d587c6ecdaadff::t_3dcc19fd14cec1 1-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "66c283457c49db1354f6b59496837e78f7418ac9",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d587c6ecdaadff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a06c0fb28b5c2f62f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
