@@ -1,0 +1,57 @@
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_4e0ada5dbf194f 480-488
+.ai/memory/progress.md
+  s_3f8849c1d50935::t_6159dd08f0938d 438-439
+.ai/memory/state.md
+  s_d60382accbbbca::t_bdb552a7eb6f57 18
+.ai/tasks/todo/task-016-bounded-tool-output/state-archive.md
+  s_3f8849c1d50935::t_a6c3ad40e381ec 1-61
+.ai/tasks/todo/task-016-bounded-tool-output/T-01-capture-run/description.md
+  s_663e190ffb65f2::t_3dbf9f72732584 1-55
+.ai/tasks/todo/task-016-bounded-tool-output/T-02-capture-faults/description.md
+  s_663e190ffb65f2::t_b6b34e805732f5 1-41
+.ai/tasks/todo/task-016-bounded-tool-output/T-03-diagnostic-parsers/description.md
+  s_663e190ffb65f2::t_9a9330718f8629 1-39
+.ai/tasks/todo/task-016-bounded-tool-output/T-04-output-retrieval/description.md
+  s_663e190ffb65f2::t_ef363a9d105894 1-40
+.ai/tasks/todo/task-016-bounded-tool-output/T-05-capture-hook-recognition/description.md
+  s_663e190ffb65f2::t_04bdde052b9176 1-38
+.ai/tasks/todo/task-016-bounded-tool-output/T-06-capture-guidance/description.md
+  s_663e190ffb65f2::t_26813b77af5a43 1-43
+.ai/tasks/todo/task-016-bounded-tool-output/T-07-capture-delivery/description.md
+  s_663e190ffb65f2::t_e814db37c6775c 1-39
+.ai/tasks/todo/task-016-bounded-tool-output/plan.md
+  s_3f8849c1d50935::t_49815b3e56f349 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f803aece437606e6c8dcdba9498a4e10bc39c30",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_663e190ffb65f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ac7fc8a0d82f00b33",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
