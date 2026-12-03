@@ -381,14 +381,19 @@ T-04c | Controller packet read bound under the runner | atomic-tests: green | at
   context-packet: validator sha256:319f7dd38d79106d958c563736d3240e3aeb4df2529c874413d6598b8955d7eb
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/240
 
-T-05 | Baseline profile, budget and coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by discovery-decompose
+T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: RED reached — observed through the runner's own commands (smoke); conditions file written and verified, awaiting its commit as the baseline candidate
   branch: docs/test-suite-baseline-profile
   base_branch: fix/controller-packet-read-bound
   base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
   target_files: scripts/test-conditions.json, scripts/test-coverage-baseline.json, scripts/test-set.json, docs/analysis/<date>-test-suite-baseline.md, docs/analysis/<date>-test-suite-baseline/, docs/README.md
   blocker: none
-  notes:
+  notes: context-receipt: implementer packet sha256:05d1dd84a9d690b3433046ca52a477b881d19f412369ae2a334c9e22ce1f3f6a fresh epoch 1; context-expansion: implementer spec:029-test-suite-optimization.md → REQ-45, REQ-46, REQ-53, DM-1, DM-4, DM-7, C-7, Notes — interface
+         tdd: smoke — no committed failing test (a failing test in a unit source would break the every-unit-passed baseline condition); RED is the runner's own validating commands, 2 observations, AC coverage 3/3 through the Test Plan scenarios (AC-19 compare, AC-02 list, AC-41 record inspection at GREEN) plus the off-limits diff check at GREEN
+         tdd: red digest — AC-19 → `run-tests.sh --compare-coverage scripts/test-coverage-baseline.json <report>` exits 2 (`ERROR: scripts/test-coverage-baseline.json: $: file-missing: the file does not exist`); AC-02 → `run-tests.sh --list` prints U-01–U-19 with the C-7 starting values and every unit has `provisional: true`; AC-41 → `docs/analysis/<date>-test-suite-baseline.md` absent; off-limits → `git diff <base>..<tip> -- tests scripts/validate-contracts.sh <unit sources>` empty at the tip
+         tdd: red output — OUTPUT b3438df1c03c147fb347f75d24ff33e3 | sha256:94581dcf044ee54eec8b13043026e4661cdfa17c116b46aa2e672ccff603e4ef | exit:2 | capture:complete (compare against the report of OUTPUT 51c1029b1a9f39bf72eb9b181945b5f6 | sha256:ef740c78872f74992bbbcd68d9335719e8cc57da9a3c15095d3df064124593e0 | exit:0 | capture:complete, a two-unit sequential run); `--list` exit 0 with expected_seconds 1500/720/75/110/35/120/75/10/5/300/300/300/300/300/1/15/1/120/150 and slots 4 for the validator, provisional true for all 19
+         conditions — scripts/test-conditions.json: 18 definitions and 47 conditional entries built from the skip-site inventory; through the runner every condition is true or false and equal under CPython 3.12.16 (OUTPUT 8b4b72d6b2c9f8ee52b0b7b8ae720451 | sha256:8423d0a4c56b838c5300a9d11cfdc7889955f3d50eaedd92b6eb25f411e2a8d6 | exit:0 | capture:complete) and 3.14.4 (OUTPUT c81b53c863a6f703afdb63107bddc6cc | sha256:f647cdf8aefed70f9a707545e998c612263fd77a0d2739a1d37a89790ee55c60 | exit:0 | capture:complete); the two environments hold the same packages apart from pip
+         host — MemAvailable about 2.7 GiB (below the 6144 MiB quiet threshold) and one foreign suite process: an idle polling shell from another session (`until ! pgrep -f scripts/validate-contracts.sh …; sleep 30`, which matches itself and never ends); neither is touched, so profile runs record quiet false
   context-packet: implementer sha256:05d1dd84a9d690b3433046ca52a477b881d19f412369ae2a334c9e22ce1f3f6a
 
 T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
