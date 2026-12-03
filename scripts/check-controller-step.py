@@ -630,5 +630,20 @@ class ControllerInspectionRepairTests(unittest.TestCase):
                 self.assertEqual(snapshot(fixture.root), before)
 
 
+    def test_state_receipts_groups_remain_repeatable_unknown_fields(self) -> None:
+        for count in (1, 2):
+            with self.subTest(groups=count):
+                extra = "".join("  state_receipts: opaque-entry-" + str(index) + "\n"
+                                for index in range(count))
+                self.fixture.set_state(base=self.fixture.base, extra=extra)
+                before = snapshot(self.fixture.root)
+                data = self.document(self.fixture.inspect())
+                self.assertTrue(data["sufficient"])
+                self.assertEqual(data["leaf"]["unknown_fields"], ["state_receipts"])
+                self.assertEqual(data["obstacles"], [])
+                self.assertEqual(set(data["leaf"]), LEAF_KEYS)
+                self.assertEqual(snapshot(self.fixture.root), before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
