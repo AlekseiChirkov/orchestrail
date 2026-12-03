@@ -1664,7 +1664,7 @@ class RuleSourceMigration(unittest.TestCase):
             return "procedure-blocker-reconciliation"
         return first_target
 
-    def isolated_command(self, *command: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
+    def isolated_command(self, *command: str, timeout: int = CHECKER_TIMEOUT) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory(prefix="rule-source-contract-") as directory:
             paths = {name: str(Path(directory, leaf)) for name, leaf in (
                 ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"),
