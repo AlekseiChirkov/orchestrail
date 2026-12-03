@@ -1,0 +1,27 @@
+.ai/adr/0034-task-014-reusable-context-packets.md
+  s_d60382accbbbca::t_a373841fcf1c42 13
+.ai/specs/017-scoped-verification.md
+  s_d60382accbbbca::t_4684ade968364f 267
+.ai/specs/019-local-repair-and-escalation.md
+  s_d60382accbbbca::t_4bc5194cbea768 1116,2034
+.ai/specs/020-cost-aware-decomposition.md
+  s_d60382accbbbca::t_d57fce478fd13c 772,1163,1174,1179
+.ai/specs/README.md
+  s_d60382accbbbca::t_efab3c6f174de3 126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df6cddbe3d6b30271e7c32d3e41e2fdbf900418f",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
