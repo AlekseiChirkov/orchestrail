@@ -1,0 +1,19 @@
+scripts/check-capture-output.py
+  s_8f51d5b96a46a2::t_6f74e0279c9940 193-247,304-324,763,783-784,802-803,823,1476-1789
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2951ca56614178e06e0eca5eeb6a81451a9a8cc4",
+  "prompts": {},
+  "sessions": {
+    "s_8f51d5b96a46a2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23975-31cd-7852-8685-58467d38b5b4",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
