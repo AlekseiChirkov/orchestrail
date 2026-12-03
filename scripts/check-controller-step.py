@@ -1483,5 +1483,573 @@ class ControllerCompositionRepairTests(unittest.TestCase):
             self.assertEqual(data["stage_paths"], [])
 
 
+class ControllerRenderingTests(unittest.TestCase):
+    setUp = ControllerCompositionTests.setUp
+    document = ControllerCompositionTests.document
+    error = ControllerCompositionTests.error
+    state = ControllerCompositionTests.state
+    compose = ControllerCompositionTests.compose
+    attempt_command = ControllerCompositionTests.attempt_command
+
+    def configure(self, kind: str = "green", *, verdict: str = "DONE",
+                  leaf_status: str | None = None, parent_status: str = "done",
+                  integration: str = "in-progress") -> None:
+        tests = kind if kind in ("red", "pinned") else "n-a"
+        self.state(tests, execution="complete" if kind in ("green", "review") else "not-started",
+                   validation=("complete" if verdict == "DONE" else "failed") if kind == "review" else "not-started",
+                   notes="  notes: tdd: none — Fixture exercises checkpoint bookkeeping.\n")
+        parent = ("[composite] T-02 | Parent | integration-validation: " + integration +
+                  " | rollup: done\n  children: T-01\n  blocker: none\n"
+                  "  notes: First note.\n     Continued evidence.\n"
+                  "  state_receipts: opaque receipt bytes\n"
+                  "  notes: Last note.\n     Last continuation.\n"
+                  "  opaque: Preserve café\u2028inline\u0085bytes.\n"
+                  "  state_receipts: another opaque receipt\n")
+        write(self.fixture.state, self.fixture.state.read_bytes() + parent.encode())
+        self.fixture.set_plan([(LEAF, "leaf", leaf_status or ("done" if kind == "review" else "in-progress"), "—"),
+                               ("T-02", "composite", parent_status, "—"),
+                               ("T-03", "leaf", "done", "—")], typed=True)
+
+    def message(self, operations: list[dict], kind: str = "green", *, verdict: str = "DONE",
+                manual: bool = False) -> dict:
+        role = "validator" if kind == "review" else "implementer"
+        attempt = self.document(self.attempt_command(role))
+        write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+        form = report_form("Check", Verdict=verdict) if kind == "review" else report_form(
+            "RED", Mode="characterize" if kind == "pinned" else "ordinary") if kind in ("red", "pinned") else report_form("GREEN")
+        body = form + "```delta\n" + "".join(canonical(item).decode() for item in operations) + "```\n"
+        if manual:
+            body += "```delta\nRetain the separately approved prose edit.\n```\n"
+        value = self.document(self.compose(kind, body=body))
+        return self.save_message(value)
+
+    def save_message(self, value: dict) -> dict:
+        value.pop("payload_digest", None)
+        value["payload_digest"] = digest(canonical(value)[:-1])
+        write(self.fixture.task / f"checkpoints/messages/{value['event_id']}.json", canonical(value))
+        return value
+
+    def render(self, message: dict, emit: str = "json") -> subprocess.CompletedProcess[bytes]:
+        return self.fixture.command("render", "--work", str(self.fixture.work), "--task",
+                                    str(self.fixture.task), "--event", message["event_id"], "--emit", emit)
+
+    def proposal(self, message: dict) -> dict:
+        value = self.document(self.render(message))
+        self.assertEqual(set(value), {"schema_version", "kind", "event_id", "payload_digest",
+                                     "proposal_seq", "derived", "operations", "files", "requests",
+                                     "manual_deltas", "patch_sha256", "apply_root", "proposal_id"})
+        self.assertEqual(value["schema_version"], 1)
+        self.assertEqual(value["kind"], "checkpoint_proposal")
+        self.assertEqual(value["event_id"], message["event_id"])
+        self.assertEqual(value["payload_digest"], message["payload_digest"])
+        self.assertEqual(value["proposal_id"], digest(canonical({key: item for key, item in value.items()
+                                                                if key != "proposal_id"})[:-1]))
+        return value
+
+    def reject_render(self, message: dict, reasons: list[tuple[int | None, str]]) -> None:
+        before = snapshot(self.fixture.root)
+        for emit in ("json", "patch"):
+            with self.subTest(emit=emit):
+                result = self.render(message, emit)
+                self.assertEqual(snapshot(self.fixture.root), before)
+                value = self.document(result, 1)
+                self.assertEqual(set(value), {"schema_version", "kind", "command", "event_id", "reasons"})
+                self.assertEqual((value["schema_version"], value["kind"], value["command"], value["event_id"]),
+                                 (1, "controller_rejection", "render", message["event_id"]))
+                self.assertEqual([(item["index"], item["code"]) for item in value["reasons"]], reasons)
+                for item in value["reasons"]:
+                    self.assertEqual(set(item), {"code", "detail", "index"})
+                    self.assertRegex(item["detail"], r"^[^\r\n]+$")
+                    self.assertNotIn("Private fixture", item["detail"])
+                self.assertNotIn(b"Traceback", result.stderr)
+
+    def patch(self, message: dict) -> bytes:
+        result = self.render(message, "patch")
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(result.stderr, b"")
+        return result.stdout
+
+    def apply(self, proposal: dict, patch: bytes) -> None:
+        for arguments in (("apply", "--check"), ("apply",)):
+            result = subprocess.run([GIT, *arguments], input=patch, cwd=proposal["apply_root"],
+                                    env=self.fixture.env, capture_output=True, check=False, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_render_exact_proposal_tracks_ordered_targets_requests_and_manual_deltas(self) -> None:
+        self.configure()
+        operations = [{"op": "block-field", "block": "T-02", "field": "rollup", "from": "done", "to": "blocked"},
+                      {"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"},
+                      {"op": "request", "action": "compress-state"}]
+        message = self.message(operations, manual=True)
+        before = snapshot(self.fixture.root)
+        proposal = self.proposal(message)
+        patch = self.patch(message)
+        self.assertEqual(snapshot(self.fixture.root), before)
+        self.assertEqual(proposal["proposal_seq"], 1)
+        self.assertFalse(proposal["derived"])
+        self.assertEqual(proposal["requests"], ["compress-state"])
+        self.assertEqual(proposal["manual_deltas"], message["manual_deltas"])
+        self.assertEqual(proposal["patch_sha256"], digest(patch))
+        self.assertEqual(proposal["apply_root"], str(self.fixture.work))
+        self.assertEqual([item["target"] for item in proposal["files"]], ["task:state.md", "task:plan.md"])
+        self.assertEqual(proposal["operations"][:2], [
+            {"index": index, "op": operation["op"], "classification": "apply", "reason": None}
+            for index, operation in enumerate(operations[:2])])
+        self.assertEqual(proposal["operations"][2], {"index": 2, "op": "request",
+                                                    "classification": "already-applied", "reason": None})
+        for item in proposal["files"]:
+            self.assertEqual(set(item), {"target", "before_sha256", "after_sha256"})
+            self.assertEqual(item["before_sha256"], digest((self.fixture.task / item["target"][5:]).read_bytes()))
+        self.assertLess(patch.index(b"/state.md"), patch.index(b"/plan.md"))
+        self.assertEqual(self.render(message).stdout, canonical(proposal))
+
+    def test_render_exact_unified_diff_preserves_reordered_plan_columns_and_padding(self) -> None:
+        self.configure()
+        original = ("## Subtasks\n\n| Status      | Name | ID | Depends On |\n|-------------|------|----|------------|\n"
+                    "| in-progress | Example | T-01 | — |\n\n## End\nKeep bytes.\n")
+        write(self.fixture.plan, original)
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"}])
+        proposal = self.proposal(message)
+        path = self.fixture.plan.relative_to(self.fixture.work).as_posix()
+        expected = (f"--- a/{path}\n+++ b/{path}\n@@ -2,7 +2,7 @@\n \n"
+                    " | Status      | Name | ID | Depends On |\n |-------------|------|----|------------|\n"
+                    "-| in-progress | Example | T-01 | — |\n+| done        | Example | T-01 | — |\n"
+                    " \n ## End\n Keep bytes.\n").encode()
+        self.assertEqual(self.patch(message), expected)
+        self.apply(proposal, expected)
+        self.assertEqual(self.fixture.plan.read_bytes(), original.replace("| in-progress |", "| done        |").encode())
+
+    def test_render_patch_applies_to_tracked_ignored_and_nested_work_directories(self) -> None:
+        for ignored in (False, True):
+            for nested in (False, True):
+                with self.subTest(ignored=ignored, nested=nested):
+                    self.fixture = ProjectFixture(self.root / f"apply-{ignored}-{nested}", ignored=ignored)
+                    repository = self.fixture.work
+                    if nested:
+                        self.fixture.work = repository / "package"
+                        self.fixture.work.mkdir()
+                    self.configure()
+                    if nested and not ignored:
+                        self.fixture.git("add", "--", str(self.fixture.state), str(self.fixture.plan))
+                        self.fixture.git("commit", "-qm", "test(checkpoints): prepare tracked parent task")
+                    operations = [{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"},
+                                  {"op": "block-field", "block": "T-02", "field": "blocker", "from": "none", "to": "Review pending."}]
+                    message = self.message(operations)
+                    old_state, old_plan = self.fixture.state.read_bytes(), self.fixture.plan.read_bytes()
+                    expected_state = old_state.replace(b"  children: T-01\n  blocker: none\n", b"  children: T-01\n  blocker: Review pending.\n")
+                    expected_plan = old_plan.replace(b"| T-01 | Example | leaf | \xe2\x80\x94 | in-progress |", b"| T-01 | Example | leaf | \xe2\x80\x94 | done        |")
+                    before = snapshot(self.fixture.root)
+                    proposal = self.proposal(message)
+                    patch = self.patch(message)
+                    self.assertEqual(snapshot(self.fixture.root), before)
+                    self.assertEqual(proposal["apply_root"], str(repository))
+                    self.assertEqual(proposal["files"], [
+                        {"target": "task:plan.md", "before_sha256": digest(old_plan), "after_sha256": digest(expected_plan)},
+                        {"target": "task:state.md", "before_sha256": digest(old_state), "after_sha256": digest(expected_state)}])
+                    self.apply(proposal, patch)
+                    self.assertEqual(self.fixture.state.read_bytes(), expected_state)
+                    self.assertEqual(self.fixture.plan.read_bytes(), expected_plan)
+                    after = snapshot(self.fixture.root)
+                    for target in (self.fixture.state, self.fixture.plan):
+                        before.pop(target.relative_to(self.fixture.root).as_posix())
+                        after.pop(target.relative_to(self.fixture.root).as_posix())
+                    self.assertEqual(after, before)
+                    again = self.proposal(message)
+                    self.assertTrue(again["derived"])
+                    self.assertEqual([item["classification"] for item in again["operations"]], ["already-applied"] * 2)
+                    self.assertEqual(again["files"], [])
+                    self.assertIsNone(again["patch_sha256"])
+                    self.assertEqual(self.patch(message), b"")
+
+    def test_render_unrelated_commit_note_derives_without_rewriting_message(self) -> None:
+        self.configure()
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"}])
+        first = self.proposal(message)
+        path = self.fixture.task / f"checkpoints/messages/{message['event_id']}.json"
+        message_bytes = path.read_bytes()
+        write(self.fixture.state, self.fixture.state.read_bytes().replace(b"  commits: \n", b"  commits: " + b"a" * 40 + b"\n"))
+        second = self.proposal(message)
+        self.assertTrue(second["derived"])
+        self.assertNotEqual(second["proposal_id"], first["proposal_id"])
+        self.assertEqual(second["payload_digest"], first["payload_digest"])
+        self.assertEqual(path.read_bytes(), message_bytes)
+        self.assertEqual([item["target"] for item in second["files"]], ["task:plan.md"])
+
+    def test_render_saved_proposals_advance_sequence_and_unsaved_renders_are_stable(self) -> None:
+        self.configure()
+        message = self.message([{"op": "request", "action": "compress-state"}])
+        first = self.proposal(message)
+        self.assertEqual(self.proposal(message), first)
+        write(self.fixture.task / f"checkpoints/proposals/{message['event_id']}.1.json", canonical(first))
+        write(self.fixture.task / f"checkpoints/proposals/{message['event_id']}.2.json.tmp", b"interrupted")
+        second = self.proposal(message)
+        self.assertEqual(second["proposal_seq"], 2)
+        self.assertNotEqual(second["proposal_id"], first["proposal_id"])
+        self.assertEqual(second["requests"], ["compress-state"])
+        self.assertEqual(second["files"], [])
+        self.assertIsNone(second["patch_sha256"])
+        self.assertEqual(self.patch(message), b"")
+
+    def test_render_review_sequential_integration_completion_unlocks_parent_review(self) -> None:
+        self.configure("review")
+        operations = [{"op": "block-field", "block": "T-02", "field": "integration-validation", "from": "in-progress", "to": "complete"},
+                      {"op": "plan-status", "row": "T-02", "from": "done", "to": "reviewed"}]
+        message = self.message(operations, "review")
+        proposal = self.proposal(message)
+        self.assertEqual([item["classification"] for item in proposal["operations"]], ["apply", "apply"])
+        self.apply(proposal, self.patch(message))
+        self.assertIn(b"integration-validation: complete | rollup: done", self.fixture.state.read_bytes())
+        self.assertIn(b"| T-02 | Example | composite | \xe2\x80\x94 | reviewed |", self.fixture.plan.read_bytes())
+
+    def test_render_review_parent_review_requires_preceding_completion(self) -> None:
+        self.configure("review")
+        message = self.message([{"op": "plan-status", "row": "T-02", "from": "done", "to": "reviewed"},
+                                {"op": "block-field", "block": "T-02", "field": "integration-validation", "from": "in-progress", "to": "complete"}], "review")
+        self.reject_render(message, [(0, "transition-not-allowed")])
+
+    def test_render_review_repair_reverts_integration_and_parent_status(self) -> None:
+        self.configure("review", parent_status="reviewed", integration="complete")
+        message = self.message([{"op": "block-field", "block": "T-02", "field": "integration-validation", "from": "complete", "to": "not-started"},
+                                {"op": "plan-status", "row": "T-02", "from": "reviewed", "to": "in-progress"}], "review")
+        proposal = self.proposal(message)
+        self.assertEqual([item["classification"] for item in proposal["operations"]], ["apply", "apply"])
+        self.apply(proposal, self.patch(message))
+        self.assertIn(b"integration-validation: not-started", self.fixture.state.read_bytes())
+        self.assertIn(b"| T-02 | Example | composite | \xe2\x80\x94 | in-progress |", self.fixture.plan.read_bytes())
+
+    def test_render_unchanged_allowed_operations_bypass_transition_restrictions(self) -> None:
+        for kind in ("green", "review"):
+            with self.subTest(kind=kind):
+                self.configure(kind, parent_status="reviewed")
+                operations = [{"op": "plan-status", "row": "T-02", "from": "reviewed", "to": "reviewed"},
+                              {"op": "block-field", "block": "T-02", "field": "blocker", "from": "none", "to": "none"}]
+                message = self.message(operations, kind)
+                proposal = self.proposal(message)
+                self.assertEqual([item["classification"] for item in proposal["operations"]], ["already-applied"] * 2)
+                self.assertEqual(proposal["files"], [])
+                self.assertEqual(self.patch(message), b"")
+
+    def test_render_changed_cell_and_incorrect_unchanged_value_conflict(self) -> None:
+        self.configure()
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"},
+                                {"op": "block-field", "block": "T-02", "field": "blocker", "from": "pending", "to": "pending"}])
+        write(self.fixture.plan, self.fixture.plan.read_bytes().replace(b"| in-progress |", b"| blocked |"))
+        self.reject_render(message, [(0, "conflict"), (1, "conflict")])
+
+    def test_render_protected_targets_fields_and_disallowed_operations_sort_reasons(self) -> None:
+        self.configure()
+        message = self.message([{"op": "request", "action": "compress-state"}])
+        operations = [{"op": "block-field", "block": LEAF, "field": "blocker", "from": "none", "to": "Private fixture secret."},
+                      {"op": "plan-status", "row": "T-03", "from": "done", "to": "done"},
+                      {"op": "block-field", "block": "T-02", "field": "branch", "from": "main", "to": "foreign"},
+                      {"op": "block-field", "block": "T-02", "field": "children", "from": LEAF, "to": "T-03"},
+                      {"op": "section-append", "section": f"## Improvement Proposals ({LEAF})", "lines": ["Allowed only on review."]},
+                      {"op": "plan-status", "row": LEAF, "from": "done", "to": "reviewed"}]
+        message["proposed_delta"] = [dict(item, block_index=0, line=index + 1) for index, item in enumerate(operations)]
+        self.save_message(message)
+        self.reject_render(message, [(0, "protected-field"), (1, "protected-field"), (2, "protected-field"),
+                                     (3, "protected-field"), (4, "op-not-allowed"), (5, "transition-not-allowed")])
+
+    def test_render_checkpoint_policy_rejects_red_pinned_and_wrong_verdict_transitions(self) -> None:
+        for kind, verdict in (("red", "DONE"), ("pinned", "DONE"), ("review", "DONE"), ("review", "NEEDS WORK")):
+            with self.subTest(kind=kind, verdict=verdict):
+                self.fixture = ProjectFixture(self.root / f"policy-{kind}-{verdict}")
+                self.configure(kind, verdict=verdict)
+                operations = ([{"op": "request", "action": "compress-state"}] if kind != "review" else
+                              [{"op": "plan-status", "row": LEAF, "from": "done", "to": "blocked" if verdict == "DONE" else "reviewed"}])
+                message = self.message(operations, kind, verdict=verdict)
+                self.reject_render(message, [(0, "op-not-allowed" if kind != "review" else "transition-not-allowed")])
+
+    def test_render_review_leaf_status_follows_done_and_needs_work_verdicts(self) -> None:
+        for verdict, target in (("DONE", "reviewed"), ("NEEDS WORK", "blocked")):
+            with self.subTest(verdict=verdict):
+                self.fixture = ProjectFixture(self.root / f"verdict-{target}")
+                self.configure("review", verdict=verdict)
+                message = self.message([{"op": "plan-status", "row": LEAF, "from": "done", "to": target}], "review", verdict=verdict)
+                proposal = self.proposal(message)
+                self.apply(proposal, self.patch(message))
+                self.assertIn(("| T-01 | Example | leaf | — | " + target + " |").encode(), self.fixture.plan.read_bytes())
+
+    def test_render_notes_append_preserves_opaque_groups_and_replays_idempotently(self) -> None:
+        self.configure()
+        text = "New note with café\u2028inline\u0085characters."
+        original = self.fixture.state.read_bytes()
+        message = self.message([{"op": "block-notes-append", "block": "T-02", "text": text},
+                                {"op": "block-notes-append", "block": "T-02", "text": text}])
+        proposal = self.proposal(message)
+        self.assertEqual([item["classification"] for item in proposal["operations"]], ["apply", "already-applied"])
+        self.apply(proposal, self.patch(message))
+        expected = original.replace(b"     Last continuation.\n", b"     Last continuation.\n  notes: " + text.encode() + b"\n")
+        self.assertEqual(self.fixture.state.read_bytes(), expected)
+        self.assertEqual([item["classification"] for item in self.proposal(message)["operations"]], ["already-applied"] * 2)
+
+    def test_render_section_append_preserves_existing_content_and_creates_missing_section(self) -> None:
+        self.configure("review")
+        original = self.fixture.state.read_bytes() + ("\n## Improvement Proposals (T-01)\n\nKeep old text.\n"
+                    "```text\n## Foreign heading inside fence\n```\n\n## Following\nUnchanged ending.\n").encode()
+        write(self.fixture.state, original)
+        operations = [{"op": "section-append", "section": "## Improvement Proposals (T-01)", "lines": ["A new item.", "  Its evidence."]},
+                      {"op": "section-append", "section": "## Integration Issues (T-02)", "lines": ["Parent evidence."]}]
+        message = self.message(operations, "review")
+        proposal = self.proposal(message)
+        self.apply(proposal, self.patch(message))
+        expected = original.replace(b"\n## Following\n", b"A new item.\n  Its evidence.\n\n## Following\n")
+        expected += b"\n## Integration Issues (T-02)\nParent evidence.\n"
+        self.assertEqual(self.fixture.state.read_bytes(), expected)
+        self.assertEqual([item["classification"] for item in self.proposal(message)["operations"]], ["already-applied"] * 2)
+        self.assertEqual(self.patch(message), b"")
+
+    def test_render_section_append_cannot_inject_unrelated_top_level_sections(self) -> None:
+        for index, lines in enumerate((["## Solution Design", "Private fixture text."],
+                                       ["# Root", "Private fixture text."],
+                                       ["```text", "Private fixture text."],
+                                       ["~~~text", "Private fixture text."])):
+            with self.subTest(lines=lines):
+                self.fixture = ProjectFixture(self.root / f"section-injection-{index}")
+                self.configure("review")
+                message = self.message([{"op": "section-append", "section": "## Improvement Proposals (T-01)",
+                                         "lines": lines}], "review")
+                self.reject_render(message, [(0, "protected-field")])
+
+    def test_render_missing_plan_row_is_target_missing(self) -> None:
+        self.configure()
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"}])
+        write(self.fixture.plan, self.fixture.plan.read_bytes().replace(b"| T-01 | Example | leaf | \xe2\x80\x94 | in-progress |\n", b""))
+        self.reject_render(message, [(0, "target-missing")])
+
+    def test_render_corrupt_message_digest_and_extra_record_fields_are_rejected(self) -> None:
+        for mutation in ("digest", "extra"):
+            with self.subTest(mutation=mutation):
+                self.fixture = ProjectFixture(self.root / f"message-{mutation}")
+                self.configure()
+                message = self.message([{"op": "request", "action": "compress-state"}])
+                if mutation == "digest":
+                    message["payload_digest"] = "sha256:" + "0" * 64
+                else:
+                    message["unexpected"] = "Private fixture content."
+                    self.save_message(message)
+                write(self.fixture.task / f"checkpoints/messages/{message['event_id']}.json", canonical(message))
+                self.reject_render(message, [(None, "journal-record-invalid")])
+
+    def test_render_wrong_branch_and_superseded_attempt_are_rejected(self) -> None:
+        for mutation, code in (("branch", "worktree-changed"), ("attempt", "attempt-superseded")):
+            with self.subTest(mutation=mutation):
+                self.fixture = ProjectFixture(self.root / f"identity-{mutation}")
+                self.configure()
+                message = self.message([{"op": "request", "action": "compress-state"}])
+                if mutation == "branch":
+                    self.fixture.git("checkout", "-qb", "other")
+                else:
+                    attempt = self.document(self.attempt_command())
+                    write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+                self.reject_render(message, [(None, code)])
+
+    def test_render_invalid_encoding_and_malformed_composite_refuse_without_effect(self) -> None:
+        for mutation, code in (("utf8", "invalid-utf8"), ("crlf", "unsupported-line-endings"), ("block", "block-invalid")):
+            with self.subTest(mutation=mutation):
+                self.fixture = ProjectFixture(self.root / f"content-{mutation}")
+                self.configure()
+                message = self.message([{"op": "block-field", "block": "T-02", "field": "rollup", "from": "done", "to": "blocked"}])
+                data = self.fixture.state.read_bytes()
+                data = data + b"\xff" if mutation == "utf8" else data.replace(b"\n", b"\r\n") if mutation == "crlf" else data.replace(b"  children: T-01\n", b"  children: T-01\n  children: T-03\n")
+                write(self.fixture.state, data)
+                self.reject_render(message, [(None, code)])
+
+    def test_render_target_symlink_escape_rejects_before_reading_external_content(self) -> None:
+        self.configure()
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"}])
+        external = write(self.root / "private-plan.md", "Private fixture external content.\n")
+        self.fixture.plan.unlink()
+        self.fixture.plan.symlink_to(external)
+        before = snapshot(self.root)
+        result = self.render(message)
+        self.assertEqual(snapshot(self.root), before)
+        self.error(result, 2, "target-outside-repository")
+
+
+    def test_render_section_append_allows_nested_headings_and_balanced_fenced_examples(self) -> None:
+        self.configure("review")
+        original = self.fixture.state.read_bytes()
+        lines = ["### Detail", "```text", "## Quoted heading", "# Quoted root", "```", "Evidence retained."]
+        message = self.message([{"op": "section-append", "section": "## Improvement Proposals (T-01)",
+                                 "lines": lines}], "review")
+        proposal = self.proposal(message)
+        self.apply(proposal, self.patch(message))
+        self.assertEqual(self.fixture.state.read_bytes(), original + b"\n## Improvement Proposals (T-01)\n" +
+                         ("\n".join(lines) + "\n").encode())
+        self.assertEqual(self.patch(message), b"")
+
+    def test_render_patch_preserves_missing_final_newline(self) -> None:
+        self.configure()
+        original = ("## Subtasks\n\n| ID | Status | Depends On |\n|----|--------|------------|\n"
+                    "| T-01 | in-progress | — |")
+        write(self.fixture.plan, original)
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"}])
+        proposal = self.proposal(message)
+        patch = self.patch(message)
+        self.assertIn(b"\\ No newline at end of file\n", patch)
+        self.apply(proposal, patch)
+        self.assertEqual(self.fixture.plan.read_bytes(), original.replace("| in-progress |", "| done        |").encode())
+        self.assertEqual(self.patch(message), b"")
+
+    def test_render_green_cannot_change_integration_validation_even_when_unchanged(self) -> None:
+        self.configure()
+        message = self.message([{"op": "block-field", "block": "T-02", "field": "integration-validation",
+                                 "from": "in-progress", "to": "in-progress"}])
+        self.reject_render(message, [(0, "op-not-allowed")])
+
+    def test_render_missing_target_file_and_oversized_message_have_exact_invocation_errors(self) -> None:
+        for mutation, code in (("target", "file-missing"), ("message", "input-too-large")):
+            with self.subTest(mutation=mutation):
+                self.fixture = ProjectFixture(self.root / f"read-error-{mutation}")
+                self.configure()
+                message = self.message([{"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"}])
+                if mutation == "target":
+                    self.fixture.plan.unlink()
+                else:
+                    write(self.fixture.task / f"checkpoints/messages/{message['event_id']}.json", b" " * (LIMIT + 1))
+                before = snapshot(self.fixture.root)
+                result = self.render(message)
+                self.assertEqual(snapshot(self.fixture.root), before)
+                self.error(result, 2, code)
+
+
+    def test_compose_nested_work_ignores_parent_task_and_outside_product_changes(self) -> None:
+        repository = self.fixture.work
+        nested = repository / "package"
+        write(nested / "src/example.py", "VALUE = 1\n")
+        write(nested / "tests/test_example.py", "assert 1 + 1 == 2\n")
+        self.fixture.git("add", "--", "package")
+        self.fixture.git("commit", "-qm", "test(checkpoints): establish nested package")
+        self.fixture.work = nested
+        self.configure()
+        product = write(nested / "src/example.py", "VALUE = 2\n")
+        write(repository / "src/example.py", "OUTSIDE = 2\n")
+        attempt = self.document(self.attempt_command())
+        write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+        write(self.fixture.task / f"checkpoints/reports/{attempt['attempt_id']}.green.md", report_form("GREEN"))
+        before = snapshot(self.fixture.root)
+        result = self.compose("green")
+        self.assertEqual(snapshot(self.fixture.root), before)
+        message = self.document(result)
+        self.assertEqual(message["stage_paths"], ["src/example.py"])
+        self.assertEqual(message["changed_paths"], [{"path": "work:src/example.py", "sha256": digest(product.read_bytes())}])
+        self.assertEqual(message["source_digests"], {"task:state.md": digest(self.fixture.state.read_bytes()),
+                                                      "task:plan.md": digest(self.fixture.plan.read_bytes())})
+
+
+class ControllerRenderingRepairTests(unittest.TestCase):
+    setUp = ControllerRenderingTests.setUp
+    document = ControllerRenderingTests.document
+    state = ControllerRenderingTests.state
+    configure = ControllerRenderingTests.configure
+    attempt_command = ControllerRenderingTests.attempt_command
+    compose = ControllerRenderingTests.compose
+    message = ControllerRenderingTests.message
+    save_message = ControllerRenderingTests.save_message
+    render = ControllerRenderingTests.render
+    proposal = ControllerRenderingTests.proposal
+    reject_render = ControllerRenderingTests.reject_render
+    patch = ControllerRenderingTests.patch
+    apply = ControllerRenderingTests.apply
+
+    def test_blocker_whitespace_is_exact_and_replays_without_conflict(self) -> None:
+        for index, value in enumerate(("  Paused  ", " ", "\tPaused\t")):
+            with self.subTest(value=repr(value)):
+                self.fixture = ProjectFixture(self.root / f"blocker-whitespace-{index}")
+                self.configure("review")
+                original = self.fixture.state.read_bytes()
+                message = self.message([{"op": "block-field", "block": "T-02", "field": "blocker",
+                                         "from": "none", "to": value}], "review")
+                before = snapshot(self.fixture.root)
+                proposal = self.proposal(message)
+                patch = self.patch(message)
+                self.assertEqual(snapshot(self.fixture.root), before)
+                self.assertEqual(proposal["operations"], [{"index": 0, "op": "block-field", "classification": "apply", "reason": None}])
+                self.apply(proposal, patch)
+                expected = original.replace(b"  children: T-01\n  blocker: none\n",
+                                            b"  children: T-01\n  blocker: " + value.encode() + b"\n")
+                self.assertEqual(self.fixture.state.read_bytes(), expected)
+                applied = snapshot(self.fixture.root)
+                replay = self.proposal(message)
+                self.assertEqual(replay["operations"], [{"index": 0, "op": "block-field", "classification": "already-applied", "reason": None}])
+                self.assertEqual(replay["files"], [])
+                self.assertIsNone(replay["patch_sha256"])
+                self.assertEqual(self.patch(message), b"")
+                self.assertEqual(snapshot(self.fixture.root), applied)
+
+    def test_blank_before_opaque_block_fence_does_not_extend_blocker_field(self) -> None:
+        for marker in ("```", "~~~"):
+            with self.subTest(marker=marker):
+                self.fixture = ProjectFixture(self.root / ("fence-backtick" if marker == "```" else "fence-tilde"))
+                self.configure("review")
+                original = self.fixture.state.read_bytes().replace(
+                    b"  children: T-01\n  blocker: none\n",
+                    ("  children: T-01\n  blocker: none\n\n  " + marker + "text\n"
+                     "  blocker: Opaque content.\n  " + marker + "\n").encode())
+                write(self.fixture.state, original)
+                self.assertTrue(self.document(self.fixture.inspect())["sufficient"])
+                message = self.message([{"op": "block-field", "block": "T-02", "field": "blocker",
+                                         "from": "none", "to": "Waiting for review."}], "review")
+                before = snapshot(self.fixture.root)
+                proposal = self.proposal(message)
+                patch = self.patch(message)
+                self.assertEqual(snapshot(self.fixture.root), before)
+                self.apply(proposal, patch)
+                self.assertEqual(self.fixture.state.read_bytes(), original.replace(
+                    b"  children: T-01\n  blocker: none\n", b"  children: T-01\n  blocker: Waiting for review.\n"))
+                self.assertEqual(self.patch(message), b"")
+
+    def test_plan_row_optional_final_delimiter_matches_inspection_and_preserves_layout(self) -> None:
+        self.configure("review")
+        original = self.fixture.plan.read_bytes().replace(
+            b"| T-01 | Example | leaf | \xe2\x80\x94 | done |\n",
+            b"| T-01 | Example | leaf | \xe2\x80\x94 | done\n")
+        write(self.fixture.plan, original)
+        self.assertTrue(self.document(self.fixture.inspect())["sufficient"])
+        message = self.message([{"op": "plan-status", "row": LEAF, "from": "done", "to": "reviewed"}], "review")
+        before = snapshot(self.fixture.root)
+        proposal = self.proposal(message)
+        patch = self.patch(message)
+        self.assertEqual(snapshot(self.fixture.root), before)
+        self.apply(proposal, patch)
+        expected = original.replace(b"| T-01 | Example | leaf | \xe2\x80\x94 | done\n",
+                                    b"| T-01 | Example | leaf | \xe2\x80\x94 | reviewed \n")
+        self.assertEqual(self.fixture.plan.read_bytes(), expected)
+        replay = self.proposal(message)
+        self.assertEqual(replay["operations"], [{"index": 0, "op": "plan-status", "classification": "already-applied", "reason": None}])
+        self.assertEqual(self.patch(message), b"")
+
+    def test_saved_proposals_require_every_mandatory_field_even_with_valid_self_digest(self) -> None:
+        missing_fields = ("derived", "operations", "files", "requests", "manual_deltas", "patch_sha256", "apply_root")
+        for missing in missing_fields:
+            with self.subTest(missing=missing):
+                self.fixture = ProjectFixture(self.root / ("partial-proposal-" + missing))
+                self.configure()
+                message = self.message([{"op": "request", "action": "compress-state"}])
+                proposal = self.proposal(message)
+                proposal.pop(missing)
+                proposal.pop("proposal_id")
+                proposal["proposal_id"] = digest(canonical(proposal)[:-1])
+                write(self.fixture.task / f"checkpoints/proposals/{message['event_id']}.1.json", canonical(proposal))
+                self.reject_render(message, [(None, "journal-record-invalid")])
+
+    def test_review_requires_explicit_valid_verdict_before_authorizing_any_operation(self) -> None:
+        operations = [{"op": "plan-status", "row": LEAF, "from": "done", "to": "blocked"},
+                      {"op": "block-field", "block": "T-02", "field": "blocker", "from": "none", "to": "Needs changes."},
+                      {"op": "block-notes-append", "block": "T-02", "text": "Review evidence."},
+                      {"op": "section-append", "section": "## Improvement Proposals (T-01)", "lines": ["Review evidence."]},
+                      {"op": "request", "action": "compress-state"}]
+        for index, operation in enumerate(operations):
+            for verdict in (None, "UNKNOWN"):
+                with self.subTest(operation=operation["op"], verdict=verdict):
+                    self.fixture = ProjectFixture(self.root / f"review-verdict-{index}-{verdict}")
+                    self.configure("review", verdict="NEEDS WORK")
+                    message = self.message([operation], "review", verdict="NEEDS WORK")
+                    message["verdict"] = verdict
+                    self.save_message(message)
+                    self.reject_render(message, [(None, "journal-record-invalid")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

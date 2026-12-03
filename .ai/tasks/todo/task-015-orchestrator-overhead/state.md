@@ -64,18 +64,24 @@ T-02 | Compose checkpoint attempts and messages | atomic-tests: green | atomic-e
   branch: feat/checkpoint-composition
   base_branch: feat/controller-inspection
   base_commit: acb1e22e8215bd8d4dccbc8c85d04e18d7535d75
-  commits: f8611d01fda4abcbdf7a5391e970b6ff55fb7909, 072aae8bfda5ba2af200944a41418fadab882534, 6febefa6ef1ba20350cf621f4f62c83b291a6771, fc9d32a72237cd14bace3a7d833e206b01dd3ca4, e3a2739a5741df5eaa63f46908ebdc9bc7c919ae
-  pr:
+  commits: f8611d01fda4abcbdf7a5391e970b6ff55fb7909, 072aae8bfda5ba2af200944a41418fadab882534, 6febefa6ef1ba20350cf621f4f62c83b291a6771, fc9d32a72237cd14bace3a7d833e206b01dd3ca4, e3a2739a5741df5eaa63f46908ebdc9bc7c919ae, 62e06c54d80815f6088dcc0d13ca978c9aef40eb
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/214
 
-T-03 | Render exact protected checkpoint deltas | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Discovery complete.
-  target_files: scripts/controller-step.py, scripts/check-controller-step.py
+T-03 | Render exact protected checkpoint deltas | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: scripts/check-controller-step.py, scripts/controller-step.py
   blocker: none
-  notes:
-  branch:
-  base_branch:
-  base_commit:
-  commits:
+  notes: context-packet: implementer sha256:4883705db51661336e1d892d8d1505eb1d1091f10b8c60f7f8156eb26740ded4
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 9ab910b5069c5540f2cfe61cc5f027bb6c53e50a0761b7643fa42358d3f50b4d. All 26 new render and nested work tests produced 62 expected failed assertions without errors. All 64 former tests passed with exact original bytes. Raw stderr SHA-256 7447b5034a10c3c866ce8b6717ca53138add2081b74abcbd3e5ddead48c65df2.; context-receipt: implementer packet sha256:4883705db51661336e1d892d8d1505eb1d1091f10b8c60f7f8156eb26740ded4 fresh epoch 1; context-expansion: implementer .ai/specs/015-orchestrator-overhead.md → DM-3–DM-6 and C-2/C-3 — interface; context-expansion: implementer .ai/specs/completed/009-state-tool.md → Section and block grammar — reference
+  notes: All 90 frozen tests passed; standalone raw Git apply checks, no-effect requests, nested work observation and protected append probes passed. Stderr SHA-256 879087a4efa3a2d0bec2ad3cadfaa42007e50abc34b5180d3b67539f87161069. Independent review pending.; context-packet: validator sha256:d6b7495aa3aa37a28adfee6519f2d2520222e0e5c98eba6bcea9e56a57303cf6
+  notes: Independent NEEDS WORK at d823277bc246fb1e4cc06b76903b5dcdba6af968. The 90 tests passed; five probes reproduced whitespace-sensitive blocker replay, a blank before an opaque fence being treated as a field continuation, disagreement on optional plan row delimiters, malformed saved proposal acceptance, and authorization of a review without an explicit verdict. Retain original commits and add a separate focused test checkpoint.
+  notes: Recovery RED — five new tests reproduced 30 failed assertions, zero errors. All original 90 pass with identical prior bytes. Frozen test SHA-256 822fd062abc2015949ad2fda6917820f7b2ade754541b75f52ade52c42b631b9 and stderr SHA-256 9729b5624b4fd16125e35e61bd303b7914cdd23bb8ff82f5c24131c2c40cee2a.
+  notes: Recovery GREEN — 95 frozen tests pass. Direct probes confirm exact blocker replays, opaque boundaries, optional table delimiters, malformed proposal rejection and explicit review verdict requirement. Stderr SHA-256 32ebcb602b61b503fe46c5d91919d8a22b814fae5dfb015d6d8678435e34eb2a.; context-receipt: validator packet sha256:d6b7495aa3aa37a28adfee6519f2d2520222e0e5c98eba6bcea9e56a57303cf6 fresh epoch 1; context-expansion: validator task:state.md — resume; context-packet: validator sha256:4f0879c8e066278453c705d2a94a4590553c664f5eec751939d0e04daf742b64; context-receipt: validator packet sha256:4f0879c8e066278453c705d2a94a4590553c664f5eec751939d0e04daf742b64 fresh epoch 1
+  notes: Independent DONE at 21bef23865b5d2c3f963e556cfcc47f164073aec. All 95 tests passed; five direct CLI repros now pass and the exact repair RED reproduced 30 failures. Frozen existing tests and scoped source changes verified. Stderr SHA-256 d3dd5d1e555e384543795586d433f593555bf5bb8f8386245b1a1b0c24246805. No proposals.
+  branch: feat/checkpoint-rendering
+  base_branch: feat/checkpoint-composition
+  base_commit: 62e06c54d80815f6088dcc0d13ca978c9aef40eb
+  commits: 0532750cb6465c654bf0d48e6fc3377f11f7e3bf, d823277bc246fb1e4cc06b76903b5dcdba6af968, fca4cb6be97d0e06efa753a9dfc92a1899ac51eb, 21bef23865b5d2c3f963e556cfcc47f164073aec
   pr:
 
 T-04 | Verify receipts and recover interrupted checkpoints | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
