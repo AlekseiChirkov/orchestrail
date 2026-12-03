@@ -1302,7 +1302,8 @@ diagnostics of the stored output, nothing more. `truncated: yes` means part of t
 output is not shown; use the `retrieve:` line (with the configured launcher path) or
 `next=` to read the missing range. The final `OUTPUT` line is the output reference that
 reports cite; `verify` confirms it later. A preview that could not be published starts
-with `capture: v1 unpublished` and ends with `OUTPUT none — <code>`.
+with `capture: v1 unpublished`, replaces the `retrieve:` line with `retrieve: none — <code>`
+and ends with `OUTPUT none — <code>`.
 
 `run` exits 0 only for a complete capture of a zero exit. Otherwise it returns the child's
 status, 128 + n for a signal or a forwarded interruption, 124 for a timeout, 127 or 126 when

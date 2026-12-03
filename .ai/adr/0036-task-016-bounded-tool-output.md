@@ -1,4 +1,4 @@
-# ADR-0035: Bounded tool output with full local evidence
+# ADR-0036: Bounded tool output with full local evidence
 
 ## Status
 
@@ -47,7 +47,7 @@ Long check output either floods the worker's context or is cut by the harness, a
 
 ### Decision 3: Git, gh and run-logging commands are refused
 
-**What was decided:** `run` refuses an argument vector carrying a git or gh word (`git-command-refused`) or the logging helper (`log-step-refused`) with exit 125, empty stdout and `started=no`, before any Git lookup or launch. Its own store lookup is the only Git call: a read-only `git rev-parse` with the Git environment stripped.
+**What was decided:** `run` refuses an argument vector carrying a git or gh word (`git-command-refused`) or the logging helper (`log-step-refused`) with exit 125, empty stdout and `started=no`, before any Git lookup or launch. Its only Git calls are read-only `git rev-parse` lookups (Git common directory, top level and HEAD) with the Git environment stripped.
 
 **Why:** Git and gh operations must stay visible to the git-rails hook and their own permission rules, and run logging has its own never-block contract; wrapping them would hide them behind the helper.
 
