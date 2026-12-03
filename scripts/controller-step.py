@@ -74,7 +74,7 @@ RECORD_SCHEMAS = {name: 1 for name in (
 )}
 BODY_FIELDS = {
     "last_action", "target_files", "blocker", "notes", "repo", "branch", "base_branch",
-    "base_commit", "commits", "pr", "state_receipts", "children",
+    "base_commit", "commits", "pr", "children",
 }
 HEADER_FIELDS = {
     "atomic-tests", "atomic-execution", "atomic-validation", "rollup", "integration-validation",
@@ -101,10 +101,12 @@ class ReadError(Exception):
 
     code: str
     source: str
+    partial: dict | None
 
     def __init__(self, code: str, source: object) -> None:
         self.code = code
         self.source = str(source)
+        self.partial = None
         super().__init__(code + ": " + safe_detail(source))
 
 
@@ -173,6 +175,9 @@ def parse_json(data: bytes, source: object) -> dict:
     try:
         result = json.loads(decode(data, source), object_pairs_hook=strict_object,
                             parse_constant=invalid_constant)
+        # JSON decoding accepts escaped lone surrogates and overflowing floats.
+        # Require a canonical UTF-8 representation before using any payload.
+        canonical(result, newline=False)
     except (ValueError, RecursionError) as error:
         raise ReadError("parse-error", source) from error
     if not isinstance(result, dict):
@@ -281,15 +286,25 @@ class Git:
 
     def repository(self) -> tuple[dict, bytes]:
         top = self.output("rev-parse", "--show-toplevel")
-        common = self.output("rev-parse", "--path-format=absolute", "--git-common-dir")
+        top_path = self.repository_path(top)
+        observed = {"worktree_id": digest(str(top_path).encode("utf-8")), "top_level": str(top_path)}
         try:
-            top_path = Path(top.decode("utf-8").removesuffix("\n")).resolve()
-            common_path = Path(common.decode("utf-8").removesuffix("\n")).resolve()
+            common = self.output("rev-parse", "--path-format=absolute", "--git-common-dir")
+            common_path = self.repository_path(common)
+        except ReadError as error:
+            error.partial = observed
+            raise
+        observed["repository_id"] = digest(str(common_path).encode("utf-8"))
+        return observed, top + common
+
+    def repository_path(self, data: bytes) -> Path:
+        try:
+            path = Path(data.decode("utf-8").removesuffix("\n"))
+            if not path.is_absolute():
+                raise ValueError("repository path must be absolute")
+            return path.resolve()
         except (ValueError, UnicodeError, OSError, RuntimeError) as error:
             raise ReadError("git-failed", self.work) from error
-        return {"repository_id": digest(str(common_path).encode("utf-8")),
-                "worktree_id": digest(str(top_path).encode("utf-8")),
-                "top_level": str(top_path)}, top + common
 
     def head(self) -> tuple[dict, bytes]:
         head = self.output("rev-parse", "--verify", "HEAD")
@@ -664,17 +679,15 @@ class Journal:
 
 
 def read_journal(task: Path) -> Journal:
-    root = task / "checkpoints"
+    root = checked_path(task / "checkpoints", task)
     journal = Journal()
     if not root.exists():
         return journal
-    checked_path(root, task)
     try:
         for directory in JOURNAL_DIRS:
-            parent = root / directory
+            parent = checked_path(root / directory, task)
             if not parent.exists():
                 continue
-            checked_path(parent, task)
             for path in sorted(parent.iterdir()):
                 if path.name.endswith(".tmp"):
                     continue
@@ -742,7 +755,7 @@ class Inspection:
             record["sha256"] = digest(data) if data is not None else None
         except ReadError as error:
             record.update(status="error", error_code=error.code)
-            result = default
+            result = error.partial if error.partial is not None else default
         self.reads.append(record)
         return result
 
@@ -853,17 +866,33 @@ def observe_plan(facts: Inspection, task: Path, leaf: str | None) -> list[dict]:
     return rows
 
 
+def mark_task_unreadable(facts: Inspection, leaf: str | None) -> None:
+    sources = [("task-state", "task:state.md"), ("plan", "task:plan.md")]
+    if leaf is not None:
+        sources.extend((("leaf-block", "task:state.md#" + leaf),
+                        ("leaf-description", "task:" + leaf + "*/description.md")))
+    sources.append(("journal", "task:checkpoints"))
+    for name, source in sources:
+        facts.reads.append({"name": name, "status": "error", "source": source,
+                            "sha256": None, "error_code": "unreadable"})
+
+
 def inspect_document(context: Context, leaf: str | None) -> tuple[dict, int]:
     facts = Inspection()
     task = context.task
     repository = observe_repository(facts, context)
-    task_info = facts.observe("task-state", "task:state.md",
-                              lambda: file_reader(task / "state.md", task, lambda text: task_document(text, task)),
-                              {"task_id": task.name, "flow": None, "phases": {}})
-    rows = observe_plan(facts, task, leaf)
-    selected = observe_leaf(facts, task, leaf) if leaf is not None else None
-    facts.obstacles.update(branch_obstacles(context.git, selected, repository))
-    events = observe_journal(facts, task, leaf)
+    task_info = {"task_id": task.name, "flow": None, "phases": {}}
+    rows, selected, events = [], None, None
+    if repository["top_level"] is None:
+        mark_task_unreadable(facts, leaf)
+    else:
+        task_info = facts.observe("task-state", "task:state.md",
+                                  lambda: file_reader(task / "state.md", task, lambda text: task_document(text, task)),
+                                  task_info)
+        rows = observe_plan(facts, task, leaf)
+        selected = observe_leaf(facts, task, leaf) if leaf is not None else None
+        facts.obstacles.update(branch_obstacles(context.git, selected, repository))
+        events = observe_journal(facts, task, leaf)
     sufficient = all(read["status"] == "ok" for read in facts.reads)
     document = {"schema_version": 1, "kind": "controller_inspection", "reads": facts.reads,
                 "repository": repository, "task": task_info, "plan_rows": rows, "leaf": selected,
