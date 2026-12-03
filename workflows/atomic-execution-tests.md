@@ -9,6 +9,8 @@ loads:
     - path: rules/contract-phases.md
     - path: rules/contract-reports.md
       sections: ["## RED report", "## Consuming reports"]
+    - path: rules/contract-output.md
+      sections: ["## Capture", "## Reading output", "## Evidence"]
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-tdd.md
     - path: rules/contract-tdd-tests.md
@@ -195,8 +197,13 @@ Update the leaf block's `target_files:` as test files are created — not only a
 ## Step 4 — Observe RED
 
 1. Run the `test:` command from the runbook, scoped to the tests just written, from within
-   `WORK_DIR` (from the umbrella root for an umbrella runbook).
-2. Record the actual output — which tests failed and with what error.
+   `WORK_DIR` (from the umbrella root for an umbrella runbook). Run it through
+   `contract-output → ## Capture`. Read captured check results per
+   `contract-output → ## Reading output` and handle their evidence and gaps per
+   `contract-output → ## Evidence`.
+2. Record the actual output — which tests failed and with what error. Read it per
+   `contract-output → ## Reading output`. For a captured run add the `tdd: red output`
+   line of `contract-output → ## Evidence`.
 3. Verify `contract-tdd-tests → ## RED — what counts`:
    - **Every** new test fails.
    - Each fails for the **expected reason**: missing function, unimplemented branch, wrong
@@ -216,6 +223,7 @@ report to the user. Do not continue to `/atomic-execution-implement`.
 In `--characterize` mode the expectation is reversed and everything else holds:
 
 1. Run the tests against the **unchanged** code. **Every one must pass.** Observe every result; an unrun pin is not a pin.
+   Run them through `contract-output → ## Capture`.
 2. **If a test fails** → the test does not describe current behaviour. Fix the *test* and
    re-run. Never change the code to satisfy a characterization test: the code is the
    specification in this mode.
@@ -234,6 +242,7 @@ T-XX | <name> | atomic-tests: pinned | atomic-execution: <current> | atomic-vali
   blocker: none
   notes: tdd: characterize — <N> tests pin <what behaviour>, verified passing before the change
          tdd: red digest — <behaviour> → test_<name>, test_<name>; <behaviour> → test_<name>
+         tdd: red output — <OUTPUT line, when captured>
 ```
 
 Keep the exact `tdd: red digest` key for pins too; later steps read it in both modes.
@@ -249,6 +258,7 @@ T-XX | <name> | atomic-tests: red | atomic-execution: <current> | atomic-validat
   blocker: none
   notes: tdd: <level> — <N> tests, AC coverage <N>/<N>
          tdd: red digest — AC-1 → test_<name>, test_<name>; AC-2 → test_<name>; edge → test_<name>
+         tdd: red output — <OUTPUT line, when captured>
 ```
 
 The RED digest is written in every mode, including characterization; `none` records its
@@ -260,6 +270,7 @@ read the digest to verify frozen test identities and AC coverage.
 ## Report
 
 Report: "Step 1 (Tests) complete. Mode: <mode>. Outcome: <observed result>."
+Include the OUTPUT line of each captured run.
 Render `contract-reports → ## RED report` and apply
 `contract-reports → ## Consuming reports`. Keep passing pins distinct from failing RED tests.
 
