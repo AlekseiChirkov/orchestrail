@@ -1106,7 +1106,9 @@ def settle(process: subprocess.Popen[bytes] | None, states: Mapping[str, StreamS
             except BlockingIOError:
                 continue
             except OSError:
-                data = b""
+                # A read error is not end of file: stop reading the pipe but leave it undrained.
+                open_fds.discard(fd)
+                continue
             if not data:
                 open_fds.discard(fd)
                 states[pipes[fd]].drained = True
