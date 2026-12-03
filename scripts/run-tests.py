@@ -22,8 +22,23 @@ writes `<run dir>/report.json`, prints `start <id>` and `done <id> <status> <sec
 stderr and only the result block to stdout. The run directory is `--report-dir` or a new
 `${TMPDIR:-/tmp}/orchestrail-tests.*`, removed after a passing run unless `--keep`.
 
+The runner owns the processes it starts. It makes itself a child subreaper and starts each
+unit in a new session with ORCHESTRAIL_TEST_UNIT=<run id>/<unit> and a private
+TMPDIR, TMP and TEMP `<run dir>/tmp/<unit>`, removed when the unit ends. A unit with
+`isolation.home: private` also gets private HOME and XDG directories, an empty git global
+file, GIT_CONFIG_NOSYSTEM=1 and the caller's hygiene pattern path when that file exists.
+A process belongs to a unit when it descends from the unit's root process or its initial
+environment holds the unit's marker. When a unit ends, the runner stops (TERM, then KILL
+after 2 s) its remaining processes; when the last unit ends, it stops every other process
+it adopted; it counts both as leaked processes and warns about them on stderr. A unit
+running longer than its `timeout_seconds` is stopped with status `timeout`. SIGINT or
+SIGTERM stops the running unit and every owned process, marks the running unit
+`interrupted` and the others `not-run`, writes the report and exits 130 or 143. While a
+unit runs, the sum of VmRSS over its processes is sampled once per second.
+
 Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition error,
-3 environment precondition failed, 5 another test run of the checkout holds the lock.
+3 environment precondition failed (including an unusable lock or report file),
+5 another test run of the checkout holds the lock, 130/143 interrupted by SIGINT/SIGTERM.
 Python 3.11+ standard library only.
 """
 
@@ -31,6 +46,8 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable, Sequence
+import contextlib
+import ctypes
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -41,9 +58,11 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from types import ModuleType
 from typing import Any, NoReturn
@@ -77,6 +96,21 @@ RAN_LINE = re.compile(r"^Ran (\d+) tests? in ")
 SUMMARY_LINE = re.compile(r"^(?:OK|FAILED)\b")
 SKIPPED_FIELD = re.compile(r"skipped=(\d+)")
 PYTEST_PROVISIONING = "Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest"
+UNIT_MARKER = "ORCHESTRAIL_TEST_UNIT"
+HYGIENE_VARIABLE = "ORCHESTRAIL_HYGIENE_DENYLIST"
+HYGIENE_FILE = ("orchestrail", "hygiene-patterns.txt")
+PRIVATE_XDG = {
+    "XDG_CONFIG_HOME": ".config", "XDG_CACHE_HOME": ".cache",
+    "XDG_DATA_HOME": ".local/share", "XDG_STATE_HOME": ".local/state",
+}
+STOP_GRACE_SECONDS = 2.0
+KILL_WAIT_SECONDS = 5.0
+SAMPLE_INTERVAL_SECONDS = 1.0
+POLL_SECONDS = 0.05
+ENDED_STATES = ("Z", "X", "x")
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+PR_SET_CHILD_SUBREAPER = 36
+PR_GET_CHILD_SUBREAPER = 37
 HOST_PLACEHOLDER: dict[str, Any] = dict.fromkeys((
     "cpu_model", "usable_cpus", "affinity_cpus", "cgroup_cpu_limit", "mem_total_mib",
     "mem_available_mib", "loadavg_1m", "kernel", "other_suite_processes",
@@ -596,24 +630,57 @@ class UnitRun:
         self.counts: dict[str, int | None] = dict.fromkeys(COUNT_KEYS)
         self.coverage: list[dict[str, Any]] = []
         self.diagnostic: str | None = None
+        self.stopped_by: str | None = None
+        self.peak_tree_rss_mib: float | None = None
 
     @property
     def unit_id(self) -> str:
         return self.unit["id"]
 
 
+class SignalState:
+    """Records SIGINT and SIGTERM while a test run starts units, instead of dying on them."""
+
+    def __init__(self) -> None:
+        self.received: int | None = None
+        self.previous: dict[int, Any] = {}
+
+    def handle(self, number: int, frame: Any) -> None:
+        if self.received is None:
+            self.received = number
+
+    def install(self) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+        for number in STOP_SIGNALS:
+            self.previous[number] = signal.signal(number, self.handle)
+
+    def restore(self) -> None:
+        for number, handler in self.previous.items():
+            signal.signal(number, handler)
+        self.previous.clear()
+
+
 class RunContext:
     """What every unit launch of one test run shares."""
 
-    def __init__(self, root: Path, run_dir: Path, interpreter: Interpreter, started: float) -> None:
+    def __init__(self, root: Path, run_dir: Path, interpreter: Interpreter, started: float,
+                 run_id: str = "", signals: SignalState | None = None) -> None:
         self.root = root
         self.run_dir = run_dir
         self.interpreter = interpreter
         self.started = started
+        self.run_id = run_id
+        self.signals = signals if signals is not None else SignalState()
+        self.hygiene_patterns = hygiene_patterns(os.environ)
+        self.leaked_processes = 0
 
     @property
     def results_path(self) -> Path:
         return self.run_dir / RESULTS_NAME
+
+    def marker(self, unit_id: str) -> str:
+        return f"{self.run_id}/{unit_id}"
 
 
 def selected_units(definition: dict[str, Any], only: str | None) -> list[dict[str, Any]]:
@@ -749,10 +816,20 @@ def lock_path(root: Path) -> Path:
     return Path(runtime) / f"orchestrail-run-tests-{digest}.lock"
 
 
+class LockUnusable(Exception):
+    """The lock file cannot be opened, locked or written."""
+
+
 def acquire_lock(root: Path) -> tuple[RunLock | None, str]:
-    """Take the lock; on failure return None and the holder's process id when known."""
+    """Take the lock; on failure return None and the holder's process id when known.
+
+    Raises LockUnusable when the lock file itself cannot be used.
+    """
     path = lock_path(root)
-    handle = open(path, "a+", encoding="utf-8")
+    try:
+        handle = open(path, "a+", encoding="utf-8")
+    except OSError as error:
+        raise LockUnusable(f"cannot use the lock file {path}: {error.strerror or error}") from None
     try:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -760,10 +837,17 @@ def acquire_lock(root: Path) -> tuple[RunLock | None, str]:
         holder = handle.read().strip() or "unknown"
         handle.close()
         return None, f"another test run of this checkout holds {path} (process {holder})"
-    handle.seek(0)
-    handle.truncate()
-    handle.write(f"{os.getpid()}\n")
-    handle.flush()
+    except OSError as error:
+        handle.close()
+        raise LockUnusable(f"cannot lock {path}: {error.strerror or error}") from None
+    try:
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"{os.getpid()}\n")
+        handle.flush()
+    except OSError as error:
+        handle.close()
+        raise LockUnusable(f"cannot write the lock file {path}: {error.strerror or error}") from None
     return RunLock(path, handle), ""
 
 
@@ -779,7 +863,7 @@ def create_run_directory(report_dir: Path | None, interpreter: Interpreter) -> P
         run_dir = report_dir
     try:
         run_dir.mkdir(parents=True, exist_ok=True)
-        for name in ("logs", "records", "bin"):
+        for name in ("logs", "records", "bin", "tmp"):
             (run_dir / name).mkdir()
         wrapper = run_dir / "bin" / "python3"
         wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(interpreter.path)} \"$@\"\n", encoding="utf-8")
@@ -799,12 +883,72 @@ def unit_command(context: RunContext, unit: dict[str, Any], records: Path | None
             unit["source"], *argv[position + 1:]]
 
 
-def unit_environment(context: RunContext, unit: dict[str, Any]) -> dict[str, str]:
-    """Return the caller's environment with the run's bin/ first on PATH."""
+def hygiene_patterns(environment: dict[str, str] | os._Environ[str]) -> str | None:
+    """Resolve the caller's hygiene pattern file; return it only when the file exists.
+
+    The variable ORCHESTRAIL_HYGIENE_DENYLIST wins when set; otherwise the file lies under
+    XDG_CONFIG_HOME, or under HOME/.config, as the contract validator resolves it.
+    """
+    if HYGIENE_VARIABLE in environment:
+        candidate = environment[HYGIENE_VARIABLE]
+    elif environment.get("XDG_CONFIG_HOME"):
+        candidate = os.path.join(environment["XDG_CONFIG_HOME"], *HYGIENE_FILE)
+    elif environment.get("HOME"):
+        candidate = os.path.join(environment["HOME"], ".config", *HYGIENE_FILE)
+    else:
+        return None
+    return candidate if candidate and os.path.exists(candidate) else None
+
+
+class UnitDirectories:
+    """The private directories of one unit under `<run dir>/tmp/`."""
+
+    def __init__(self, run_dir: Path, unit: dict[str, Any]) -> None:
+        self.temporary = run_dir / "tmp" / unit["id"]
+        self.private = run_dir / "tmp" / f"{unit['id']}.home"
+        self.home_mode = unit_value(unit, "isolation").get("home", "inherit")
+
+    @property
+    def home(self) -> Path:
+        return self.private / "home"
+
+    @property
+    def git_config(self) -> Path:
+        return self.private / "gitconfig"
+
+    def create(self) -> None:
+        self.temporary.mkdir(parents=True)
+        if self.home_mode == "private":
+            self.home.mkdir(parents=True)
+            for relative in PRIVATE_XDG.values():
+                (self.home / relative).mkdir(parents=True)
+            self.git_config.write_bytes(b"")
+
+    def remove(self) -> None:
+        for directory in (self.temporary, self.private):
+            shutil.rmtree(directory, ignore_errors=True)
+
+
+def unit_environment(context: RunContext, unit: dict[str, Any],
+                     directories: UnitDirectories | None = None) -> dict[str, str]:
+    """Return the caller's environment with the run's bin/ first on PATH and the unit's isolation."""
     environment = dict(os.environ)
     path = environment.get("PATH")
     bin_dir = str(context.run_dir / "bin")
     environment["PATH"] = f"{bin_dir}{os.pathsep}{path}" if path else bin_dir
+    environment[UNIT_MARKER] = context.marker(unit["id"])
+    if directories is not None:
+        for name in ("TMPDIR", "TMP", "TEMP"):
+            environment[name] = str(directories.temporary)
+        if directories.home_mode == "private":
+            environment["HOME"] = str(directories.home)
+            for name, relative in PRIVATE_XDG.items():
+                environment[name] = str(directories.home / relative)
+            environment["GIT_CONFIG_NOSYSTEM"] = "1"
+            environment["GIT_CONFIG_GLOBAL"] = str(directories.git_config)
+            environment.pop(HYGIENE_VARIABLE, None)
+            if context.hygiene_patterns is not None:
+                environment[HYGIENE_VARIABLE] = context.hygiene_patterns
     if unit["kind"] == "validator":
         environment["ORCHESTRAIL_TEST_RESULTS"] = str(context.results_path)
         environment["ORCHESTRAIL_TEST_TIMINGS"] = "1"
@@ -812,10 +956,253 @@ def unit_environment(context: RunContext, unit: dict[str, Any]) -> dict[str, str
     return environment
 
 
+# Process ownership. A process is identified by its id and its start time in clock ticks,
+# so a later process that reuses the id is never mistaken for it.
+
+class ProcessInfo:
+    """One line of /proc: parent, state and start time of a process."""
+
+    def __init__(self, pid: int, ppid: int, state: str, start_ticks: int) -> None:
+        self.pid = pid
+        self.ppid = ppid
+        self.state = state
+        self.start_ticks = start_ticks
+
+    @property
+    def alive(self) -> bool:
+        return self.state not in ENDED_STATES
+
+    @property
+    def identity(self) -> tuple[int, int]:
+        return (self.pid, self.start_ticks)
+
+
+def read_process(pid: int) -> ProcessInfo | None:
+    """Read /proc/<pid>/stat; return None when the process does not exist."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fields = text.rpartition(")")[2].split()
+    try:
+        return ProcessInfo(pid, int(fields[1]), fields[0], int(fields[19]))
+    except (IndexError, ValueError):
+        return None
+
+
+def process_identity(pid: int) -> tuple[int, int] | None:
+    """Return `(pid, start_ticks)` of a process, or None when it does not exist."""
+    info = read_process(pid)
+    return info.identity if info is not None else None
+
+
+def is_running(identity: tuple[int, int]) -> bool:
+    """Tell whether the process with this identity exists and has not ended."""
+    info = read_process(identity[0])
+    return info is not None and info.identity == identity and info.alive
+
+
+def reap(pid: int) -> None:
+    """Collect an ended child so that it leaves the process table."""
+    with contextlib.suppress(ChildProcessError, OSError):
+        os.waitpid(pid, os.WNOHANG)
+
+
+def wait_until_ended(identities: list[tuple[int, int]], seconds: float,
+                     unreaped: frozenset[int]) -> list[tuple[int, int]]:
+    """Wait until the processes end, reaping those that are children; return the survivors."""
+    deadline = time.monotonic() + seconds
+    while True:
+        for identity in identities:
+            if identity[0] not in unreaped:
+                reap(identity[0])
+        running = [identity for identity in identities if is_running(identity)]
+        if not running or time.monotonic() >= deadline:
+            return running
+        time.sleep(0.02)
+
+
+def send(identity: tuple[int, int], number: int) -> None:
+    if is_running(identity):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(identity[0], number)
+
+
+def stop_processes(identities: Iterable[tuple[int, int]], grace_seconds: float = STOP_GRACE_SECONDS,
+                   unreaped: Iterable[int] = ()) -> int:
+    """Stop the processes whose identity still matches: TERM, then KILL after the grace period.
+
+    Returns how many matching processes were running. Children among them are reaped,
+    except the process ids in `unreaped`, whose exit status the caller collects.
+    """
+    keep = frozenset(unreaped)
+    unique = dict.fromkeys((int(pid), int(start)) for pid, start in identities)
+    targets = [identity for identity in unique if is_running(identity)]
+    for identity in targets:
+        send(identity, signal.SIGTERM)
+    survivors = wait_until_ended(targets, grace_seconds, keep)
+    for identity in survivors:
+        send(identity, signal.SIGKILL)
+    wait_until_ended(survivors, KILL_WAIT_SECONDS, keep)
+    return len(targets)
+
+
+def process_table() -> dict[int, ProcessInfo]:
+    """Return every process currently listed in /proc."""
+    table: dict[int, ProcessInfo] = {}
+    with contextlib.suppress(OSError):
+        for entry in os.listdir("/proc"):
+            if entry.isdigit():
+                info = read_process(int(entry))
+                if info is not None:
+                    table[info.pid] = info
+    return table
+
+
+def descendants(table: dict[int, ProcessInfo], ancestor: int) -> set[int]:
+    """Return the live processes below `ancestor` in the table."""
+    children: dict[int, list[int]] = {}
+    for info in table.values():
+        children.setdefault(info.ppid, []).append(info.pid)
+    found: set[int] = set()
+    pending = list(children.get(ancestor, []))
+    while pending:
+        pid = pending.pop()
+        if pid in found or pid == ancestor:
+            continue
+        found.add(pid)
+        pending += children.get(pid, [])
+    return {pid for pid in found if table[pid].alive}
+
+
+def holds_marker(pid: int, marker: str) -> bool:
+    """Tell whether a process's initial environment holds exactly this unit marker."""
+    try:
+        environment = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return False
+    return f"{UNIT_MARKER}={marker}".encode("utf-8", "surrogateescape") in environment.split(b"\0")
+
+
+def owned_processes(table: dict[int, ProcessInfo]) -> set[int]:
+    """Return the live processes this runner started or adopted."""
+    return descendants(table, os.getpid())
+
+
+def attributed_processes(table: dict[int, ProcessInfo], root: int | None, marker: str) -> set[int]:
+    """Return the owned processes of a unit: descendants of its root or holders of its marker."""
+    owned = owned_processes(table)
+    found = {pid for pid in owned if holds_marker(pid, marker)}
+    if root is not None and root in table and table[root].alive:
+        found.add(root)
+        found |= descendants(table, root)
+    return found
+
+
+def tree_rss_mib(pids: Iterable[int]) -> float:
+    """Return the sum of VmRSS over the processes, in MiB."""
+    total_kib = 0
+    for pid in pids:
+        try:
+            lines = Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if line.startswith("VmRSS:"):
+                with contextlib.suppress(IndexError, ValueError):
+                    total_kib += int(line.split()[1])
+                break
+    return total_kib / 1024
+
+
+def identities_of(table: dict[int, ProcessInfo], pids: Iterable[int]) -> list[tuple[int, int]]:
+    return [table[pid].identity for pid in pids if pid in table]
+
+
+def reap_adopted(exclude: Iterable[int] = ()) -> None:
+    """Collect ended children of the runner, such as adopted orphans."""
+    skip = set(exclude)
+    for info in process_table().values():
+        if info.ppid == os.getpid() and not info.alive and info.pid not in skip:
+            reap(info.pid)
+
+
+def stop_leftovers(context: RunContext, marker: str | None) -> None:
+    """Stop the remaining processes of a unit that ended (or every owned one), counting leaks."""
+    table = process_table()
+    pids = attributed_processes(table, None, marker) if marker is not None else owned_processes(table)
+    context.leaked_processes += stop_processes(identities_of(table, pids))
+    reap_adopted()
+
+
+class ChildSubreaper:
+    """Makes the runner the reaper of its orphaned descendants while units run."""
+
+    def __init__(self) -> None:
+        self.previous: int | None = None
+        self.prctl: Any = None
+
+    def enable(self) -> None:
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            self.prctl = libc.prctl
+            previous = ctypes.c_int(0)
+            if self.prctl(PR_GET_CHILD_SUBREAPER, ctypes.byref(previous), 0, 0, 0) == 0:
+                self.previous = previous.value
+            self.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+        except (OSError, AttributeError):
+            self.prctl = None
+
+    def restore(self) -> None:
+        if self.prctl is not None and self.previous is not None:
+            self.prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0)
+
+
+def watch(context: RunContext, run: UnitRun, process: subprocess.Popen[bytes]) -> Any:
+    """Wait for the unit's root process while sampling memory and enforcing the watchdog.
+
+    Returns the root's wait status and resource usage. A watchdog expiry or a stop signal
+    stops every process of the unit and records why.
+    """
+    root = process.pid
+    marker = context.marker(run.unit_id)
+    started = time.monotonic()
+    timeout = run.unit["timeout_seconds"]
+    next_sample = started
+    while True:
+        pid, wait_status, usage = os.wait4(root, os.WNOHANG)
+        if pid == root:
+            return wait_status, usage
+        now = time.monotonic()
+        if context.signals.received is not None:
+            run.stopped_by = "interrupted"
+        elif now - started > timeout:
+            run.stopped_by = "timeout"
+        if run.stopped_by is not None:
+            table = process_table()
+            stop_processes(identities_of(table, attributed_processes(table, root, marker)), unreaped=(root,))
+            _, wait_status, usage = os.wait4(root, 0)
+            return wait_status, usage
+        if now >= next_sample:
+            table = process_table()
+            sample = tree_rss_mib(attributed_processes(table, root, marker))
+            if run.peak_tree_rss_mib is None or sample > run.peak_tree_rss_mib:
+                run.peak_tree_rss_mib = round(sample, 1)
+            next_sample += SAMPLE_INTERVAL_SECONDS
+        time.sleep(POLL_SECONDS)
+
+
 def execute(context: RunContext, run: UnitRun, records: Path | None) -> None:
-    """Start the unit with its output in its two log files and wait for it."""
+    """Start the unit in its own session with its output in its two log files and wait for it."""
     unit_id = run.unit_id
     logs = context.run_dir / "logs"
+    directories = UnitDirectories(context.run_dir, run.unit)
+    try:
+        directories.create()
+    except OSError as error:
+        run.diagnostic = f"cannot create its private directories: {error.strerror or error}"
+        directories.remove()
+        return
     try:
         with open(logs / f"{unit_id}.out", "wb") as out:
             run.logs.append(logs / f"{unit_id}.out")
@@ -824,14 +1211,14 @@ def execute(context: RunContext, run: UnitRun, records: Path | None) -> None:
                 command = unit_command(context, run.unit, records)
                 try:
                     process = subprocess.Popen(
-                        command, cwd=context.root, env=unit_environment(context, run.unit),
-                        stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                        command, cwd=context.root, env=unit_environment(context, run.unit, directories),
+                        stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True,
                     )
                 except OSError as error:
                     run.diagnostic = f"cannot start {command[0]}: {error.strerror or error}"
                     err.write(f"run-tests: {run.diagnostic}\n".encode("utf-8", "replace"))
                     return
-                _, wait_status, usage = os.wait4(process.pid, 0)
+                wait_status, usage = watch(context, run, process)
                 process.returncode = os.waitstatus_to_exitcode(wait_status)
                 code = process.returncode
                 run.exit_code = code if code >= 0 else 128 - code
@@ -839,6 +1226,9 @@ def execute(context: RunContext, run: UnitRun, records: Path | None) -> None:
                 run.system_seconds = round(usage.ru_stime, 3)
     except OSError as error:
         run.diagnostic = f"cannot write its log files: {error.strerror or error}"
+    finally:
+        stop_leftovers(context, context.marker(unit_id))
+        directories.remove()
 
 
 def run_unit(context: RunContext, unit: dict[str, Any]) -> UnitRun:
@@ -849,7 +1239,9 @@ def run_unit(context: RunContext, unit: dict[str, Any]) -> UnitRun:
     run.start_offset_seconds = round(started - context.started, 3)
     execute(context, run, records)
     run.duration_seconds = round(time.monotonic() - started, 3)
-    if run.exit_code is None:
+    if run.stopped_by is not None:
+        run.status = run.stopped_by
+    elif run.exit_code is None:
         run.status = "error"
     elif run.exit_code not in unit_value(unit, "success_exit_codes"):
         run.status = "missing-dependency" if run.exit_code == 3 and "pytest" in unit["requires"] else "fail"
@@ -1076,9 +1468,21 @@ def unit_report(run: UnitRun) -> dict[str, Any]:
         "start_offset_seconds": run.start_offset_seconds, "duration_seconds": run.duration_seconds,
         "user_seconds": run.user_seconds, "system_seconds": run.system_seconds,
         "effective_slots": min(unit_value(run.unit, "slots"), SEQUENTIAL_JOBS),
-        "logs": [str(path) for path in run.logs], "peak_tree_rss_mib": None,
+        "logs": [str(path) for path in run.logs], "peak_tree_rss_mib": run.peak_tree_rss_mib,
         "counts": run.counts, "shards": [],
     }
+
+
+def write_report(path: Path, report: dict[str, Any]) -> None:
+    """Write the report through a sibling file and a rename, so it is complete or absent."""
+    partial = path.with_name(path.name + ".partial")
+    try:
+        partial.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(partial, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            partial.unlink()
+        raise
 
 
 def summary_lines(runs: list[UnitRun], wall: float, verdict: str, reason: str | None,
@@ -1113,15 +1517,24 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
         for problem in problems:
             print(f"ERROR: {problem}", file=sys.stderr)
         return exit_code(precondition_failed=True)
-    lock, holder = acquire_lock(ROOT)
+    try:
+        lock, holder = acquire_lock(ROOT)
+    except LockUnusable as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return exit_code(precondition_failed=True)
     if lock is None:
         print(f"ERROR: {holder}", file=sys.stderr)
         return exit_code(lock_held=True)
+    signals = SignalState()
+    reaper = ChildSubreaper()
     try:
+        signals.install()
+        reaper.enable()
         run_dir = create_run_directory(report_dir, interpreter)
-        context = RunContext(ROOT, run_dir, interpreter, started)
+        run_id = str(uuid.uuid4())
+        context = RunContext(ROOT, run_dir, interpreter, started, run_id, signals)
         report: dict[str, Any] = {
-            "schema_version": 1, "run_id": str(uuid.uuid4()), "mode": "sequential",
+            "schema_version": 1, "run_id": run_id, "mode": "sequential",
             "selection": "partial" if arguments.only is not None else "full",
             "jobs": SEQUENTIAL_JOBS, "jobs_source": "default", "revision": revision(ROOT),
             "host": dict(HOST_PLACEHOLDER, conditions={}),
@@ -1131,11 +1544,14 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
             "started_at": started_at,
         }
         runs = run_in_order(context, units)
+        stop_leftovers(context, None)
+        if context.leaked_processes:
+            print(f"WARNING: {context.leaked_processes} leaked processes stopped", file=sys.stderr, flush=True)
         wall = round(time.monotonic() - started, 3)
         boottime = round(time.clock_gettime(time.CLOCK_BOOTTIME) - boot_started, 3)
         units_passed = all(run.status == "pass" for run in runs)
         verdict, reason = SEQUENTIAL_VERDICT
-        code = exit_code(units_passed=units_passed, verdict=verdict)
+        code = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
         validator = next((run for run in runs if run.unit["kind"] == "validator"), None)
         report.update({
             "ended_at": utc_now(), "wall_seconds": wall, "boottime_seconds": boottime,
@@ -1144,22 +1560,38 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
             "units": [unit_report(run) for run in runs],
             "validator_groups": validator_groups(validator, context.results_path),
             "coverage": [record for run in runs for record in run.coverage],
-            "coverage_comparison": None, "leaked_processes": 0, "exit_code": code,
+            "coverage_comparison": None, "leaked_processes": context.leaked_processes, "exit_code": code,
         })
         report_path = run_dir / "report.json"
-        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        try:
+            write_report(report_path, report)
+            late = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
+            if late != code:
+                code = report["exit_code"] = late
+                write_report(report_path, report)
+        except OSError as error:
+            print(f"ERROR: cannot write the report {report_path}: {error.strerror or error}", file=sys.stderr)
+            return exit_code(precondition_failed=True)
         print("\n".join(summary_lines(runs, wall, verdict, reason, report_path)), flush=True)
-        if units_passed and report_dir is None and not arguments.keep:
+        if units_passed and signals.received is None and report_dir is None and not arguments.keep:
             shutil.rmtree(run_dir, ignore_errors=True)
         return code
     finally:
+        reaper.restore()
+        signals.restore()
         lock.release()
 
 
 def run_in_order(context: RunContext, units: list[dict[str, Any]]) -> list[UnitRun]:
-    """Run the units one at a time, printing `start` and `done` progress lines to stderr."""
+    """Run the units one at a time, printing `start` and `done` progress lines to stderr.
+
+    After a stop signal no further unit starts; the remaining units stay `not-run`.
+    """
     runs: list[UnitRun] = []
     for unit in units:
+        if context.signals.received is not None:
+            runs.append(UnitRun(unit))
+            continue
         print(f"start {unit['id']}", file=sys.stderr, flush=True)
         run = run_unit(context, unit)
         runs.append(run)
@@ -1171,7 +1603,10 @@ _BOOTSTRAP: ModuleType | None = None
 
 
 def load_bootstrap() -> ModuleType:
-    """Load the unit bootstrap next to this engine, which shares the record reader."""
+    """Load the unit bootstrap next to this engine, which shares the record reader.
+
+    No bytecode is written, so a test run leaves the checkout unchanged.
+    """
     global _BOOTSTRAP
     if _BOOTSTRAP is None:
         path = Path(__file__).resolve().with_name("run_tests_unit.py")
@@ -1179,7 +1614,12 @@ def load_bootstrap() -> ModuleType:
         if spec is None or spec.loader is None:
             raise ImportError(f"cannot load {path}")
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = previous
         _BOOTSTRAP = module
     return _BOOTSTRAP
 
