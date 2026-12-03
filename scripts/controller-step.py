@@ -199,8 +199,8 @@ def git_environment() -> dict[str, str]:
 
 
 def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
-                    data: bytes | None = None) -> tuple[int, bytes]:
-    """Bound pipe output and process lifetime; never create a temporary output file."""
+                    data: bytes | None = None, *, hash_stdout: bool = False) -> tuple[int, bytes]:
+    """Bound captured output and lifetime, or stream product stdout into its digest."""
     try:
         process = subprocess.Popen(argv, cwd=cwd, env=environment, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -208,6 +208,7 @@ def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
     except OSError as error:
         raise ReadError("git-failed", cwd) from error
     output = bytearray()
+    hasher = hashlib.sha256() if hash_stdout else None
     total = 0
     pending = memoryview(data or b"")
     deadline = time.monotonic() + GIT_TIMEOUT
@@ -240,6 +241,9 @@ def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
                         selector.unregister(stream)
                         stream.close()
                         continue
+                    if stream is process.stdout and hasher is not None:
+                        hasher.update(chunk)
+                        continue
                     total += len(chunk)
                     if total > GIT_LIMIT:
                         raise ReadError("too-large", "git output")
@@ -247,7 +251,8 @@ def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
                         output.extend(chunk)
             status = process.wait(timeout=max(0.01, deadline - time.monotonic()))
             completed = True
-        return status, bytes(output)
+        result = ("sha256:" + hasher.hexdigest()).encode("ascii") if hasher is not None else bytes(output)
+        return status, result
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ReadError("git-failed", cwd) from error
     finally:
@@ -269,16 +274,19 @@ class Git:
     environment: dict[str, str] = field(default_factory=git_environment)
 
     def run(self, *args: str, data: bytes | None = None,
-            config: tuple[str, ...] = (), allow_failure: bool = False) -> tuple[int, bytes]:
+            config: tuple[str, ...] = (), allow_failure: bool = False,
+            hash_stdout: bool = False) -> tuple[int, bytes]:
         allowed = {"rev-parse", "status", "merge-base", "cat-file", "diff-tree", "ls-files", "check-attr"}
-        if not args or args[0] not in allowed:
+        if (not args or args[0] not in allowed
+                or hash_stdout and (len(args) != 3 or args[:2] != ("cat-file", "blob"))):
             raise ReadError("git-failed", self.work)
         options = ("core.fsmonitor=false", "core.untrackedCache=false", "core.hooksPath=" + os.devnull,
                    "core.pager=cat", "gc.auto=0", "maintenance.auto=false", "submodule.recurse=false")
         argv = [self.executable, "--no-pager", "--literal-pathspecs"]
         for option in options + config:
             argv.extend(("-c", option))
-        status, output = capture_process(argv + list(args), self.work, self.environment, data)
+        status, output = capture_process(argv + list(args), self.work, self.environment, data,
+                                         hash_stdout=hash_stdout)
         if status and not allow_failure:
             raise ReadError("git-failed", "git " + args[0])
         return status, output
@@ -718,7 +726,9 @@ def read_journal(task: Path, *, parse_records: bool = True) -> Journal:
                             raise ReadError("parse-error", path)
                     journal.records[name] = record
                 elif directory == "reports" and path.suffix == ".md":
-                    decode(data, path)
+                    # Composition classifies report decoding failures as a boundary
+                    # fallback. Inspection must retain those same raw observations.
+                    pass
                 elif directory != "proposals" or path.suffix != ".patch":
                     raise ReadError("parse-error", path)
     except OSError as error:
@@ -1882,6 +1892,9 @@ def checkpoint_message(journal: Journal, event: str) -> dict:
                     delta_operation(canonical(raw))
                 except ReadError:
                     valid = False
+    if valid:
+        records = message["test_paths"] if kind in ("red", "pinned") else message["changed_paths"]
+        valid = message["stage_paths"] == [item["path"][5:] for item in records]
     if not valid:
         refuse("journal-record-invalid", name)
     return message
@@ -2380,8 +2393,9 @@ def verified_commit(context: Context, message: dict, repository: dict, revision:
             if expected[path] is not None:
                 return None
         else:
-            code, blob = context.git.run("cat-file", "blob", revision + ":" + path, allow_failure=True)
-            if code or expected[path] != digest(blob):
+            code, actual_digest = context.git.run("cat-file", "blob", revision + ":" + path,
+                                                   allow_failure=True, hash_stdout=True)
+            if code or expected[path] != actual_digest.decode("ascii"):
                 return None
     if not set(expected) <= seen:
         return None
@@ -2434,6 +2448,7 @@ def checkpoint_receipt(context: Context, journal: Journal, message: dict, reposi
     else:
         shape = (exact_fields(commit, {"sha", "parent", "paths", "bookkeeping_paths"})
                  and matches(commit["sha"], REVISION_PATTERN)
+                 and commit["sha"] != commit["parent"]
                  and commit["parent"] == message["expected_parent"]
                  and commit["paths"] == commit_paths(context, message, repository)
                  and isinstance(commit["bookkeeping_paths"], list))
@@ -2665,6 +2680,8 @@ def recover_one(context: Context, recovery: RecoveryJournal, repository: dict, s
             commit = receipt["commit"]
             if tip is None or (commit is not None and not is_ancestor(context.git, commit["sha"], tip)):
                 return result("receipt-contradicted", "stop", ["commit-mismatch"], commit["sha"] if commit else None)
+            if commit is not None and verified_commit(context, facts["message"], repository, commit["sha"]) != commit:
+                return result("invalid", "stop", ["journal-record-invalid"])
         return result("receipted", "none")
     if not active:
         return result("superseded", "none")
