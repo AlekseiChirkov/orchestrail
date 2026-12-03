@@ -1,0 +1,19 @@
+scripts/controller-step.py
+  s_d60382accbbbca::t_e82828af24cb49 4-5,729,744,747-761,866,870,917,1759-1762,2322-2819,2913-2919
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b336dd3c08000f4a1302163f8cf91c1c70fe313c",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
