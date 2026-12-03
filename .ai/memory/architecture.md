@@ -371,9 +371,8 @@ In flight: a standalone runner for all tests under a 15-minute ceiling. Delivere
 the launcher `scripts/run-tests.sh`, the engine `scripts/run-tests.py` (definition
 validation, `--list`, completeness scan, static test inventory, coverage baseline writing, comparison and history guard, sequential unit execution and reporting, process ownership, watchdogs and tree memory, wall and boot clocks, host facts, test-condition evaluation and the ceiling verdict), the unit bootstrap `scripts/run_tests_unit.py`
 (direct-execution parity, outermost-run records, shard selection) and the definition
-`scripts/test-set.json`, with the suite `scripts/check-run-tests.py`. Planned: parallel scheduling, the committed `scripts/test-conditions.json`,
-the committed baseline `scripts/test-coverage-baseline.json` itself, and the contract validator's opt-in results file,
-timing and acceptance-group scheduler
+`scripts/test-set.json`, with the suite `scripts/check-run-tests.py`. The contract validator's default run optionally writes a results file (one NUL-terminated record per result), each acceptance group's complete output to a numbered log with an index, and per-result `time_ms` lines (`ORCHESTRAIL_TEST_RESULTS`, `ORCHESTRAIL_TEST_TIMINGS=1`); focused flags ignore both. Planned: parallel scheduling, the committed `scripts/test-conditions.json`,
+the committed baseline `scripts/test-coverage-baseline.json` itself, and the validator's acceptance-group scheduler
 ([plan](../tasks/todo/task-029-test-suite-optimization/plan.md)).
 
 The [archived runtime plan](../tasks/completed/task-008-test-suite-runtime/plan.md)

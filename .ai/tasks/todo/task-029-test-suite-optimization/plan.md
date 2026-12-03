@@ -13,7 +13,7 @@
 | T-02 | Coverage invariant tooling | composite | (children: T-02a, T-02b) | T-01 | reviewed |  |  |
 | T-02a | Static test inventory | leaf | AC-18 fixture tree → real-tree check → file set → class resolution → skip markers and identities | T-01 | reviewed |  |  |
 | T-02b | Coverage baseline writing, comparison and history guard | leaf | write-baseline fixtures → comparison fixtures → automatic comparison and history fixtures → DM-4 and write → compare → exit 6 → history check | T-02a | reviewed |  |  |
-| T-03 | Validator results file, group logs and opt-in timing | leaf | parent evidence → assembler and AC-39 RED → results and timing in check → group logs → amendment and guard re-pin → full-run equivalence | T-01a | not-started |  |  |
+| T-03 | Validator results file, group logs and opt-in timing | leaf | parent evidence → assembler and AC-39 RED → results and timing in check → group logs → amendment and guard re-pin → full-run equivalence | T-01a | reviewed |  |  |
 | T-04 | Baseline prerequisites | composite | (children: T-04a, T-04b) | T-01, T-03 | not-started |  |  |
 | T-04a | Controller helper under Python 3.11 and later | leaf | before evidence → regression RED on 3.12 → annotation fix → remaining 3.12 failures → 3.11/3.12/3.14 runs → after evidence | T-03 | not-started |  |  |
 | T-04b | Lint suite under CPU contention | leaf | 10 loaded runs → evidence or reproduction → fix → repeat stress → evidence | T-03, T-04a | not-started |  |  |
