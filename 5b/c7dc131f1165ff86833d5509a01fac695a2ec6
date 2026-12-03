@@ -1,0 +1,19 @@
+scripts/finalization_archive.py
+  s_45659823a2de5b::t_8e5f7e8cd84206 457-458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5bc7dc131f1165ff86833d5509a01fac695a2ec6",
+  "prompts": {},
+  "sessions": {
+    "s_45659823a2de5b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa4bfaac0df225f0f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
