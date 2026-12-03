@@ -44,6 +44,8 @@ LAUNCHER = SOURCE / "scripts" / "capture-output.sh"
 ENGINE = SOURCE / "scripts" / "capture-output.py"
 HOOK = SOURCE / "hooks" / "git-rails.sh"
 CLAUDE_CAPABILITIES = SOURCE / "harness" / "claude" / "capabilities.md"
+# Byte size and SHA-256 of the capture-wrapper line of the Claude capability record, without its LF.
+CAPTURE_WRAPPER_LINE = (1178, "8f29b187e4ecc7475423ae15563956a353a2d41471734a5b6c83d37925447ad6")
 CASE_TIMEOUT = 120
 DEFAULT_LIMIT = 8192
 STREAMS = ("stderr", "stdout")
@@ -795,7 +797,7 @@ class Artifact:
 
 
 class Fixture:
-    """F1: a disposable root with an isolated home, a one-commit repository and the emitter."""
+    """A disposable root with an isolated home, a one-commit repository and the emitter."""
 
     def __init__(self, case: unittest.TestCase) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="capture-output-suite-")
@@ -923,7 +925,7 @@ class CaptureCase(unittest.TestCase):
         self.assertRegex(result.stderr, pattern)
 
     def install_logging_git(self) -> tuple[Path, dict[str, str]]:
-        """F3: a fake git first on PATH that logs its argument vector and runs the real git."""
+        """A fake git first on PATH that logs its argument vector and runs the real git."""
         fake_dir = self.fx.root / "fake-bin"
         fake_dir.mkdir()
         log = self.fx.root / "git.log"
@@ -2649,7 +2651,7 @@ class RetrievalCase(OutcomeCase):
         self.assertRegex(result.stderr, diagnostic_pattern(code))
 
     def read_records(self, path: Path) -> list[dict[str, Any]]:
-        """The complete DM-7 records of an artifact's read log; none when the log does not exist."""
+        """The complete read-log records of an artifact; none when the log does not exist."""
         log = path / "reads.jsonl"
         if not os.path.lexists(log):
             return []
@@ -3237,6 +3239,7 @@ class ReadLogTests(RetrievalCase):
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             time.sleep(1.5)
             waiting = process.poll() is None
+            log_while_held = (artifact.path / "reads.jsonl").read_bytes()
             fcntl.lockf(fd, fcntl.LOCK_UN)
             fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
@@ -3244,6 +3247,8 @@ class ReadLogTests(RetrievalCase):
         stdout, stderr = process.communicate(timeout=CASE_TIMEOUT)
         result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
         self.assertTrue(waiting, "the read ended while another holder kept the log lock: " + self.describe(result))
+        self.assertTrue(log_while_held.endswith(b"\n"), log_while_held[-80:])
+        self.assertEqual(log_while_held.count(b"\n"), 1, "the read log changed while another holder kept its lock")
         self.assert_read(result, b"locked\n")
         self.assertEqual(len(self.read_records(artifact.path)), 2)
 
@@ -3507,7 +3512,7 @@ VERIFY_REFERENCE = ("OUTPUT 0123456789abcdef0123456789abcdef | sha256:" + "ab" *
 
 
 class HookRecognitionTests(CaptureCase):
-    """F4: the git-rails entry point decides capture-wrapper events of a registered project.
+    """The git-rails entry point decides capture-wrapper events of a registered project.
 
     The helper path is a stub that records any launch, so a decision that ran its command
     would leave a marker behind.
@@ -3650,6 +3655,14 @@ class CapabilityRecordTests(unittest.TestCase):
         self.assertEqual(len(mentions), 1, f"capture-output.sh lines: {mentions}")
         heading = max(number for number, line in enumerate(lines[:mentions[0]]) if line.startswith("## "))
         self.assertEqual(lines[heading], "## git-rails")
+
+    def test_capture_wrapper_line_keeps_its_recorded_text(self) -> None:
+        lines = [line for line in CLAUDE_CAPABILITIES.read_text(encoding="utf-8").splitlines()
+                 if line.startswith("capture-wrapper: ")]
+        self.assertEqual(len(lines), 1)
+        encoded = lines[0].encode("utf-8")
+        self.assertEqual((len(encoded), hashlib.sha256(encoded).hexdigest()), CAPTURE_WRAPPER_LINE,
+                         "the capture-wrapper line changed; review it and record its new size and digest")
 
 
 OUTPUT_RULE = SOURCE / "rules" / "contract-output.md"
