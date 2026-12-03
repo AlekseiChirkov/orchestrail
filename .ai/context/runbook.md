@@ -141,7 +141,10 @@ launch and workflows run their checks through the native path, while `read` and 
 keep working on existing artifacts.
 
 Artifacts live in `<git-common-dir>/orchestrail-output/`, shared by every worktree of the
-repository and never shown by `git status`. The helper never deletes an artifact. Operators
+repository and never shown by `git status`. In a linked worktree `<git-common-dir>` is the
+main checkout's `.git`, so captures made from a scratch or orchestrated worktree land in the
+primary checkout's `.git/orchestrail-output/` and survive removal of that worktree. The
+helper never deletes an artifact. Operators
 manage retention: resolve the Git common directory with
 `git rev-parse --path-format=absolute --git-common-dir` and manually remove
 `<git-common-dir>/orchestrail-output/` (or single artifact directories inside it) while no
