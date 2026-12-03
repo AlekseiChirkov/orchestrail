@@ -1,0 +1,19 @@
+.ai/context/runbook.md
+  s_a1bb21c47a8d33::t_b9afcc26590d7f 144-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae7e80f376b31f00cc1d635fece3143bc4cd70fe",
+  "prompts": {},
+  "sessions": {
+    "s_a1bb21c47a8d33": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a5d53a8aa6bb98225",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
