@@ -1,0 +1,19 @@
+scripts/check-capture-output.py
+  s_a1bb21c47a8d33::t_1ea8a4dbd02d43 266-357,1466-1479,1666-1731,1755-1770,1883-1891,2070-2123,2430-2444,2540-2552,2976-3028
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f470e56509ac05a9ae2ef909a5f4137d05128c5e",
+  "prompts": {},
+  "sessions": {
+    "s_a1bb21c47a8d33": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a5d53a8aa6bb98225",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
