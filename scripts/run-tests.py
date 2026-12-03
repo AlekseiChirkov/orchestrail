@@ -37,8 +37,26 @@ wave, counting the latter as leaked, marks the running unit
 `interrupted` and the others `not-run`, writes the report and exits 130 or 143. While a
 unit runs, the sum of VmRSS over its processes is sampled once per second.
 
+The run's wall time (CLOCK_MONOTONIC) and boot time (CLOCK_BOOTTIME) are taken from the
+engine's first statement until every unit is reaped, with three decimals. At start the
+runner records the host: CPU model, usable CPUs (the affinity reduced to the rounded-up
+cgroup v2 `cpu.max` quota), memory, load, kernel, the processes of other suites
+(validator, golden suite, check suites, test runners that are neither the runner, its
+ancestors, its descendants nor holders of this run's marker), whether the host is a
+reference host and quiet, and whether no `__pycache__` exists below the checkout. While
+units run it counts other suites' processes once per second; any makes the host busy.
+The test conditions of scripts/test-conditions.json, when present, are validated (a
+violation exits 2 like a definition error) and evaluated at start, each from the
+repository root in the unit environment with its own temporary directory: exit 0 true,
+1 false, anything else or more than 10 s `unknown`. The ceiling verdict takes the first
+matching reason (interrupted, sequential fallback, partial selection, jobs override,
+host below the reference, suspended) or else compares the wall time with 900 and 810 s;
+`CEILING EXCEEDED`, `CEILING WARNING` and `CEILING MARGIN` lines go to stderr, and a
+sequential fallback prints its banner before the first unit and after the summary.
+
 Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition error,
 3 environment precondition failed (including an unusable lock or report file),
+4 every unit passed and the ceiling was exceeded on a quiet reference host,
 5 another test run of the checkout holds the lock, 130/143 interrupted by SIGINT/SIGTERM.
 Python 3.11+ standard library only.
 """
@@ -46,7 +64,7 @@ Python 3.11+ standard library only.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 import contextlib
 import ctypes
 from datetime import datetime, timezone
@@ -54,6 +72,7 @@ import fcntl
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -72,6 +91,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFINITION = "scripts/test-set.json"
+CONDITIONS = "scripts/test-conditions.json"
 VALIDATOR_SOURCE = "scripts/validate-contracts.sh"
 GOLDEN_SUITE = "tests/golden-runs.py"
 BOOTSTRAP = "scripts/run_tests_unit.py"
@@ -88,7 +108,17 @@ MINIMUM_PYTHON = (3, 11)
 PROBE_TIMEOUT_SECONDS = 60
 EXCERPT_LINES = 60
 SEQUENTIAL_JOBS = 1
-SEQUENTIAL_VERDICT = ("not-enforced", "sequential-fallback")
+SEQUENTIAL_BANNER = "CEILING NOT ENFORCED: sequential fallback"
+SUSPEND_TOLERANCE_SECONDS = 1.0
+PROC_ROOT = Path("/proc")
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+CONDITION_TIMEOUT_SECONDS = 10.0
+CONDITION_NAME = re.compile(r"[a-z0-9-]{1,48}")
+CONDITIONS_TOP_KEYS = ("schema_version", "condition_definitions", "conditional")
+CONDITION_KEYS = ("name", "argv", "home", "description")
+CONDITIONAL_KEYS = ("unit", "identity", "group", "condition", "max_extra_skips")
+# A process of another suite: its command line names one of these.
+SUITE_PROGRAMS = (b"validate-contracts.sh", b"golden-runs.py", b"scripts/check-", b"run-tests.py")
 COUNT_KEYS = ("ran", "skipped", "failures", "errors")
 RESULT_OUTCOMES = {"PASS": "pass", "FAIL": "fail", "SKIP": "skip"}
 RESULT_PREFIXES = ("[PASS] ", "[FAIL] ", "[SKIP] ")
@@ -112,11 +142,6 @@ ENDED_STATES = ("Z", "X", "x")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 PR_SET_CHILD_SUBREAPER = 36
 PR_GET_CHILD_SUBREAPER = 37
-HOST_PLACEHOLDER: dict[str, Any] = dict.fromkeys((
-    "cpu_model", "usable_cpus", "affinity_cpus", "cgroup_cpu_limit", "mem_total_mib",
-    "mem_available_mib", "loadavg_1m", "kernel", "other_suite_processes",
-    "other_suite_processes_during_run", "reference", "quiet", "cold_start",
-))
 # Printed by the run interpreter as one JSON line; any `-c` prelude a wrapper adds runs first.
 INTERPRETER_PROBE = (
     "import json, sys\n"
@@ -166,13 +191,14 @@ EXCLUSION_KEYS = ("path", "reason")
 
 
 class DefinitionError(Exception):
-    """The first violation of the test-set definition."""
+    """The first violation of the test-set definition, or of another tracked file it names."""
 
-    def __init__(self, path: str, rule: str, detail: str) -> None:
-        super().__init__(f"{DEFINITION}: {path}: {rule}: {detail}")
+    def __init__(self, path: str, rule: str, detail: str, source: str = DEFINITION) -> None:
+        super().__init__(f"{source}: {path}: {rule}: {detail}")
         self.path = path
         self.rule = rule
         self.detail = detail
+        self.source = source
 
 
 def member(path: str, key: str) -> str:
@@ -425,9 +451,9 @@ def reject_constant(name: str) -> NoReturn:
     raise DefinitionError("$", "invalid-json", f"{name} is not valid JSON")
 
 
-def read_definition(root: Path) -> Any:
-    """Read and parse the definition file under root."""
-    path = root / DEFINITION
+def read_definition(root: Path, relative: str = DEFINITION) -> Any:
+    """Read and parse the definition file, or another JSON file of the same rules, under root."""
+    path = root / relative
     try:
         data = path.read_bytes()
     except FileNotFoundError:
@@ -466,6 +492,72 @@ def load_definition(root: Path) -> tuple[dict[str, Any], frozenset[str]]:
     definition = read_definition(root)
     tracked = tracked_files(root)
     return validate_definition(definition, tracked), tracked
+
+
+def check_condition_definition(value: Any, path: str, seen: set[str]) -> dict[str, Any]:
+    entry = require_object(value, path)
+    check_keys(entry, path, CONDITION_KEYS, CONDITION_KEYS)
+    name = require_string(entry["name"], member(path, "name"))
+    if not CONDITION_NAME.fullmatch(name):
+        raise DefinitionError(member(path, "name"), "name-pattern", f"{name!r} does not match {CONDITION_NAME.pattern}")
+    if name in seen:
+        raise DefinitionError(member(path, "name"), "duplicate-name", f"{name} is already defined")
+    seen.add(name)
+    argv_path = member(path, "argv")
+    argv = require_array(entry["argv"], argv_path)
+    if not argv:
+        raise DefinitionError(argv_path, "non-empty", "at least the program is required")
+    for index, element in enumerate(argv):
+        require_string(element, f"{argv_path}[{index}]")
+    home = require_string(entry["home"], member(path, "home"))
+    if home not in HOME_MODES:
+        raise DefinitionError(member(path, "home"), "enum", "must be inherit or private")
+    if not require_string(entry["description"], member(path, "description")).strip():
+        raise DefinitionError(member(path, "description"), "non-empty", "a description is required")
+    return entry
+
+
+def check_conditional(value: Any, path: str, names: set[str]) -> None:
+    entry = require_object(value, path)
+    check_keys(entry, path, CONDITIONAL_KEYS, CONDITIONAL_KEYS)
+    unit_id = require_string(entry["unit"], member(path, "unit"))
+    if not ID_PATTERN.fullmatch(unit_id):
+        raise DefinitionError(member(path, "unit"), "id-pattern", f"{unit_id!r} does not match {ID_PATTERN.pattern}")
+    named = [key for key in ("identity", "group") if isinstance(entry[key], str) and entry[key]]
+    for key in ("identity", "group"):
+        if entry[key] is not None and key not in named:
+            raise DefinitionError(member(path, key), "type", "expected a non-empty string or null")
+    if len(named) != 1:
+        raise DefinitionError(path, "identity-or-group", "exactly one of identity and group is a string")
+    condition = require_string(entry["condition"], member(path, "condition"))
+    if condition not in names:
+        raise DefinitionError(member(path, "condition"), "undefined-condition", f"{condition} is not defined")
+    require_integer(entry["max_extra_skips"], member(path, "max_extra_skips"), 0)
+
+
+def validate_conditions(document: Any) -> list[dict[str, Any]]:
+    """Return the condition definitions of a valid conditions file; raise on the first violation."""
+    top = require_object(document, "$")
+    check_keys(top, "$", CONDITIONS_TOP_KEYS, CONDITIONS_TOP_KEYS)
+    check_constant(top["schema_version"], "$.schema_version", 1)
+    seen: set[str] = set()
+    definitions = [
+        check_condition_definition(entry, f"$.condition_definitions[{index}]", seen)
+        for index, entry in enumerate(require_array(top["condition_definitions"], "$.condition_definitions"))
+    ]
+    for index, entry in enumerate(require_array(top["conditional"], "$.conditional")):
+        check_conditional(entry, f"$.conditional[{index}]", seen)
+    return definitions
+
+
+def read_conditions(root: Path) -> list[dict[str, Any]]:
+    """Read the test conditions under root; no file means no condition."""
+    if not (root / CONDITIONS).exists():
+        return []
+    try:
+        return validate_conditions(read_definition(root, CONDITIONS))
+    except DefinitionError as error:
+        raise DefinitionError(error.path, error.rule, error.detail, CONDITIONS) from None
 
 
 def unit_value(unit: dict[str, Any], key: str) -> Any:
@@ -675,6 +767,7 @@ class RunContext:
         self.signals = signals if signals is not None else SignalState()
         self.hygiene_patterns = hygiene_patterns(os.environ)
         self.leaked_processes = 0
+        self.foreign_during_run = 0
 
     @property
     def results_path(self) -> Path:
@@ -978,10 +1071,10 @@ class ProcessInfo:
         return (self.pid, self.start_ticks)
 
 
-def read_process(pid: int) -> ProcessInfo | None:
+def read_process(pid: int, proc: Path = PROC_ROOT) -> ProcessInfo | None:
     """Read /proc/<pid>/stat; return None when the process does not exist."""
     try:
-        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        text = (proc / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     fields = text.rpartition(")")[2].split()
@@ -1048,13 +1141,13 @@ def stop_processes(identities: Iterable[tuple[int, int]], grace_seconds: float =
     return len(targets)
 
 
-def process_table() -> dict[int, ProcessInfo]:
+def process_table(proc: Path = PROC_ROOT) -> dict[int, ProcessInfo]:
     """Return every process currently listed in /proc."""
     table: dict[int, ProcessInfo] = {}
     with contextlib.suppress(OSError):
-        for entry in os.listdir("/proc"):
+        for entry in os.listdir(proc):
             if entry.isdigit():
-                info = read_process(int(entry))
+                info = read_process(int(entry), proc)
                 if info is not None:
                     table[info.pid] = info
     return table
@@ -1164,6 +1257,255 @@ class ChildSubreaper:
             self.prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0)
 
 
+# Clocks, host facts and the ceiling verdict.
+
+def read_clocks() -> tuple[float, float]:
+    """Return the CLOCK_MONOTONIC and CLOCK_BOOTTIME readings, in seconds."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC), time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def resolve_jobs(arguments: argparse.Namespace, host: dict[str, Any]) -> tuple[int, str]:
+    """Return the job slots of a test run and their source.
+
+    Until concurrent scheduling exists, every run has one job, which selects the sequential
+    fallback.
+    """
+    return SEQUENTIAL_JOBS, "default"
+
+
+def ceiling_verdict(*, interrupted: bool, mode: str, selection: str, jobs_source: str, reference: bool,
+                    quiet: bool, wall_seconds: float, boottime_seconds: float,
+                    limit_seconds: float = 900, warning_seconds: float = 810) -> tuple[str, str | None]:
+    """Return the ceiling verdict and its reason.
+
+    A run that cannot be held to the ceiling takes the first matching reason: interrupted,
+    sequential fallback, partial selection, a jobs override, a host below the reference, or
+    a suspend (boot time ahead of wall time by more than 1 s). Otherwise the wall time
+    decides: above the limit `exceeded` on a quiet host and `exceeded-busy` on a busy one,
+    above the warning `within-margin-warning`, else `within`.
+    """
+    if interrupted:
+        return "not-applicable", "interrupted"
+    if mode == "sequential":
+        return "not-enforced", "sequential-fallback"
+    if selection != "full":
+        return "not-applicable", "partial-selection"
+    if jobs_source != "default":
+        return "not-applicable", "jobs-override"
+    if not reference:
+        return "not-applicable", "host-below-reference"
+    if round(boottime_seconds - wall_seconds, 3) > SUSPEND_TOLERANCE_SECONDS:
+        return "not-applicable", "suspended"
+    if wall_seconds > limit_seconds:
+        return ("exceeded" if quiet else "exceeded-busy"), None
+    if wall_seconds > warning_seconds:
+        return "within-margin-warning", None
+    return "within", None
+
+
+def ceiling_message(verdict: str, wall_seconds: float, limit_seconds: int) -> str | None:
+    """Return the stderr line a verdict prints at the end of a run, if any."""
+    if verdict == "exceeded":
+        return f"CEILING EXCEEDED: {wall_seconds:.3f}s > {limit_seconds}s"
+    if verdict == "exceeded-busy":
+        return f"CEILING WARNING: {wall_seconds:.3f}s > {limit_seconds}s on a busy host"
+    if verdict == "within-margin-warning":
+        return f"CEILING MARGIN: {wall_seconds:.3f}s of {limit_seconds}s"
+    if verdict == "not-enforced":
+        return SEQUENTIAL_BANNER
+    return None
+
+
+def read_file(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def meminfo_mib(text: str | None, key: str) -> int:
+    """Return one /proc/meminfo value in whole MiB, 0 when it is missing."""
+    for line in (text or "").splitlines():
+        name, _, rest = line.partition(":")
+        if name == key:
+            with contextlib.suppress(IndexError, ValueError):
+                return int(rest.split()[0]) // 1024
+    return 0
+
+
+def loadavg_1m(proc: Path) -> float:
+    fields = (read_file(proc / "loadavg") or "").split()
+    with contextlib.suppress(IndexError, ValueError):
+        return float(fields[0])
+    return os.getloadavg()[0]
+
+
+def cpu_model(proc: Path) -> str | None:
+    for line in (read_file(proc / "cpuinfo") or "").splitlines():
+        name, _, value = line.partition(":")
+        if name.strip() == "model name" and value.strip():
+            return value.strip()
+    return None
+
+
+def cgroup_cpu_limit(proc: Path, cgroup: Path) -> float | None:
+    """Return quota/period of the process's cgroup v2 `cpu.max`, or None without a numeric quota."""
+    for line in (read_file(proc / "self" / "cgroup") or "").splitlines():
+        if line.startswith("0::"):
+            text = read_file(cgroup / line[3:].strip().lstrip("/") / "cpu.max")
+            fields = (text or "").split()
+            if len(fields) == 2 and fields[0] != "max":
+                with contextlib.suppress(ValueError, ZeroDivisionError):
+                    quota, period = int(fields[0]), int(fields[1])
+                    if quota > 0 and period > 0:
+                        return quota / period
+            return None
+    return None
+
+
+def default_affinity() -> Iterable[int]:
+    return os.sched_getaffinity(0)
+
+
+def cpu_counts(proc: Path, cgroup: Path,
+               affinity: Callable[[], Iterable[int]]) -> tuple[int, int, float | None]:
+    """Return the usable CPUs, the affinity CPUs and the cgroup CPU limit.
+
+    The usable CPUs are the affinity reduced to the rounded-up cgroup quota; when the
+    affinity cannot be read, one CPU is usable.
+    """
+    limit = cgroup_cpu_limit(proc, cgroup)
+    try:
+        affinity_cpus = len(set(affinity()))
+    except (OSError, AttributeError, ValueError):
+        affinity_cpus = 0
+    if affinity_cpus < 1:
+        return 1, 1, limit
+    usable = affinity_cpus if limit is None else max(1, min(affinity_cpus, math.ceil(limit)))
+    return usable, affinity_cpus, limit
+
+
+def has_bytecode_cache(root: Path) -> bool:
+    """Tell whether any `__pycache__` directory exists below root."""
+    for _, directories, _ in os.walk(root):
+        if "__pycache__" in directories:
+            return True
+    return False
+
+
+def process_owner(proc: Path, pid: int) -> int | None:
+    for line in (read_file(proc / str(pid) / "status") or "").splitlines():
+        if line.startswith("Uid:"):
+            with contextlib.suppress(IndexError, ValueError):
+                return int(line.split()[1])
+    with contextlib.suppress(OSError):
+        return (proc / str(pid)).stat().st_uid
+    return None
+
+
+def suite_process_ids(*, runner_pid: int | None = None, proc: Path = PROC_ROOT,
+                      run_id: str = "") -> set[int]:
+    """Return the live processes of this user that belong to another suite.
+
+    A suite process names the contract validator, the golden suite, a standalone check
+    suite or a test runner in its command line. The runner itself, its ancestors, the
+    processes it started or adopted and the holders of this run's unit marker never count.
+    """
+    runner = os.getpid() if runner_pid is None else runner_pid
+    table = process_table(proc)
+    excluded = {runner} | descendants(table, runner)
+    ancestor = table[runner].ppid if runner in table else None
+    while ancestor and ancestor not in excluded:
+        excluded.add(ancestor)
+        ancestor = table[ancestor].ppid if ancestor in table else None
+    marker = f"{UNIT_MARKER}={run_id}/".encode("utf-8") if run_id else None
+    uid = os.getuid()
+    found: set[int] = set()
+    for pid, info in table.items():
+        if pid in excluded or not info.alive:
+            continue
+        try:
+            command = (proc / str(pid) / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if not any(program in command for program in SUITE_PROGRAMS) or process_owner(proc, pid) != uid:
+            continue
+        if marker is not None:
+            try:
+                environment = (proc / str(pid) / "environ").read_bytes().split(b"\0")
+            except OSError:
+                environment = []
+            if any(entry.startswith(marker) for entry in environment):
+                continue
+        found.add(pid)
+    return found
+
+
+def collect_host(root: Path, definition: dict[str, Any], *, proc: Path = PROC_ROOT, cgroup: Path = CGROUP_ROOT,
+                 affinity: Callable[[], Iterable[int]] = default_affinity, runner_pid: int | None = None,
+                 run_id: str = "") -> dict[str, Any]:
+    """Return the host facts at the start of a test run, without the test conditions."""
+    reference_host = definition.get("reference_host", REFERENCE_HOST)
+    quiet_host = definition.get("quiet_host", QUIET_HOST)
+    usable, affinity_cpus, limit = cpu_counts(proc, cgroup, affinity)
+    meminfo = read_file(proc / "meminfo")
+    mem_total, mem_available = meminfo_mib(meminfo, "MemTotal"), meminfo_mib(meminfo, "MemAvailable")
+    load = loadavg_1m(proc)
+    foreign = len(suite_process_ids(runner_pid=runner_pid, proc=proc, run_id=run_id))
+    return {
+        "cpu_model": cpu_model(proc), "usable_cpus": usable, "affinity_cpus": affinity_cpus,
+        "cgroup_cpu_limit": limit, "mem_total_mib": mem_total, "mem_available_mib": mem_available,
+        "loadavg_1m": load, "kernel": os.uname().release, "other_suite_processes": foreign,
+        "other_suite_processes_during_run": 0,
+        "reference": usable >= reference_host["min_usable_cpus"] and mem_total >= reference_host["min_mem_total_mib"],
+        "quiet": (load <= quiet_host["max_loadavg_1m"] and mem_available >= quiet_host["min_mem_available_mib"]
+                  and foreign == 0),
+        "cold_start": not has_bytecode_cache(root),
+    }
+
+
+def evaluate_condition(context: RunContext, condition: dict[str, Any]) -> bool | str:
+    """Run one test condition from the repository root in the unit environment.
+
+    Exit 0 means true, 1 false; any other exit, a failed start or more than 10 s is
+    `unknown`. Every process the condition leaves is stopped.
+    """
+    pseudo_unit = {"id": f"condition.{condition['name']}", "kind": "check",
+                   "isolation": {"home": condition["home"]}}
+    directories = UnitDirectories(context.run_dir, pseudo_unit)
+    marker = context.marker(pseudo_unit["id"])
+    process: subprocess.Popen[bytes] | None = None
+    try:
+        directories.create()
+        process = subprocess.Popen(
+            condition["argv"], cwd=context.root, env=unit_environment(context, pseudo_unit, directories),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        code = process.wait(timeout=CONDITION_TIMEOUT_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        code = None
+    finally:
+        table = process_table()
+        root = process.pid if process is not None and process.returncode is None else None
+        pids = attributed_processes(table, root, marker)
+        stop_processes(identities_of(table, pids), unreaped=(root,) if root is not None else ())
+        if process is not None and process.returncode is None:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                process.wait(timeout=KILL_WAIT_SECONDS)
+        reap_adopted()
+        directories.remove()
+    if code == 0:
+        return True
+    if code == 1:
+        return False
+    return "unknown"
+
+
+def evaluate_conditions(context: RunContext, conditions: list[dict[str, Any]]) -> dict[str, bool | str]:
+    return {condition["name"]: evaluate_condition(context, condition) for condition in conditions}
+
+
 def watch(context: RunContext, run: UnitRun, process: subprocess.Popen[bytes]) -> Any:
     """Wait for the unit's root process while sampling memory and enforcing the watchdog.
 
@@ -1201,6 +1543,8 @@ def watch(context: RunContext, run: UnitRun, process: subprocess.Popen[bytes]) -
             sample = tree_rss_mib(attributed_processes(table, root, marker))
             if run.peak_tree_rss_mib is None or sample > run.peak_tree_rss_mib:
                 run.peak_tree_rss_mib = round(sample, 1)
+            foreign = len(suite_process_ids(runner_pid=os.getpid(), run_id=context.run_id))
+            context.foreign_during_run = max(context.foreign_during_run, foreign)
             next_sample += SAMPLE_INTERVAL_SECONDS
         time.sleep(POLL_SECONDS)
 
@@ -1517,12 +1861,18 @@ def summary_lines(runs: list[UnitRun], wall: float, verdict: str, reason: str | 
     return lines
 
 
-def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
-    """Run the selected units one at a time in test-set order and report them."""
+def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
+              clock_start: tuple[float, float] | None = None) -> int:
+    """Run the selected units one at a time in test-set order and report them.
+
+    `clock_start` holds the clock readings taken at the engine's first statement.
+    """
+    if clock_start is None:
+        clock_start = read_clocks()
     started = time.monotonic()
-    boot_started = time.clock_gettime(time.CLOCK_BOOTTIME)
     started_at = utc_now()
     units = selected_units(definition, arguments.only)
+    conditions = read_conditions(ROOT)
     setting = interpreter_setting()
     report_dir = checked_report_dir(arguments.report_dir)
     interpreter, problems = check_preconditions(ROOT, units, setting)
@@ -1546,30 +1896,49 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
         run_dir = create_run_directory(report_dir, interpreter)
         run_id = str(uuid.uuid4())
         context = RunContext(ROOT, run_dir, interpreter, started, run_id, signals)
+        host = collect_host(ROOT, definition, runner_pid=os.getpid(), run_id=run_id)
+        jobs, jobs_source = resolve_jobs(arguments, host)
+        mode = "sequential" if arguments.sequential or jobs == SEQUENTIAL_JOBS else "parallel"
+        if arguments.sequential:
+            jobs = SEQUENTIAL_JOBS
+        selection = "partial" if arguments.only is not None else "full"
+        host["conditions"] = evaluate_conditions(context, conditions)
         report: dict[str, Any] = {
-            "schema_version": 1, "run_id": run_id, "mode": "sequential",
-            "selection": "partial" if arguments.only is not None else "full",
-            "jobs": SEQUENTIAL_JOBS, "jobs_source": "default", "revision": revision(ROOT),
-            "host": dict(HOST_PLACEHOLDER, conditions={}),
+            "schema_version": 1, "run_id": run_id, "mode": mode, "selection": selection,
+            "jobs": jobs, "jobs_source": jobs_source, "revision": revision(ROOT), "host": host,
             "interpreter": {"path": interpreter.path, "version": interpreter.version,
                             "pytest_version": interpreter.pytest_version},
             "tools": {"bash": tool_version("bash", "--version"), "git": tool_version("git", "--version")},
             "started_at": started_at,
         }
+        if mode == "sequential":
+            print(SEQUENTIAL_BANNER, file=sys.stderr, flush=True)
         runs = run_in_order(context, units)
         stop_leftovers(context, None)
         if context.leaked_processes:
             print(f"WARNING: {context.leaked_processes} leaked processes stopped", file=sys.stderr, flush=True)
-        wall = round(time.monotonic() - started, 3)
-        boottime = round(time.clock_gettime(time.CLOCK_BOOTTIME) - boot_started, 3)
+        clock_end = read_clocks()
+        wall = round(clock_end[0] - clock_start[0], 3)
+        boottime = round(clock_end[1] - clock_start[1], 3)
+        host["other_suite_processes_during_run"] = context.foreign_during_run
+        if context.foreign_during_run > 0:
+            host["quiet"] = False
         units_passed = all(run.status == "pass" for run in runs)
-        verdict, reason = SEQUENTIAL_VERDICT
-        code = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
+        limits = {"limit_seconds": definition["ceiling_seconds"], "warning_seconds": definition["warning_seconds"]}
+
+        def outcome() -> tuple[str, str | None, int]:
+            verdict, reason = ceiling_verdict(
+                interrupted=signals.received is not None, mode=mode, selection=selection,
+                jobs_source=jobs_source, reference=host["reference"], quiet=host["quiet"],
+                wall_seconds=wall, boottime_seconds=boottime, **limits)
+            code = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
+            return verdict, reason, code
+
+        verdict, reason, code = outcome()
         validator = next((run for run in runs if run.unit["kind"] == "validator"), None)
         report.update({
             "ended_at": utc_now(), "wall_seconds": wall, "boottime_seconds": boottime,
-            "ceiling": {"limit_seconds": definition["ceiling_seconds"],
-                        "warning_seconds": definition["warning_seconds"], "verdict": verdict, "reason": reason},
+            "ceiling": dict(limits, verdict=verdict, reason=reason),
             "units": [unit_report(run) for run in runs],
             "validator_groups": validator_groups(validator, context.results_path),
             "coverage": [record for run in runs for record in run.coverage],
@@ -1578,14 +1947,19 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
         report_path = run_dir / "report.json"
         try:
             write_report(report_path, report)
-            late = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
-            if late != code:
-                code = report["exit_code"] = late
+            late = outcome()
+            if late != (verdict, reason, code):
+                verdict, reason, code = late
+                report["ceiling"] = dict(limits, verdict=verdict, reason=reason)
+                report["exit_code"] = code
                 write_report(report_path, report)
         except OSError as error:
             print(f"ERROR: cannot write the report {report_path}: {error.strerror or error}", file=sys.stderr)
             return exit_code(precondition_failed=True)
         print("\n".join(summary_lines(runs, wall, verdict, reason, report_path)), flush=True)
+        message = ceiling_message(verdict, wall, definition["ceiling_seconds"])
+        if message is not None:
+            print(message, file=sys.stderr, flush=True)
         if units_passed and signals.received is None and report_dir is None and not arguments.keep:
             shutil.rmtree(run_dir, ignore_errors=True)
         return code
@@ -1666,6 +2040,7 @@ def build_parser() -> UsageParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    clock_start = read_clocks()
     arguments = build_parser().parse_args(argv)
     try:
         definition, _tracked = load_definition(ROOT)
@@ -1677,8 +2052,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(line)
         return 0
     try:
-        return run_units(definition, arguments)
-    except UsageError as error:
+        return run_units(definition, arguments, clock_start)
+    except (UsageError, DefinitionError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return exit_code(usage_error=True)
 
