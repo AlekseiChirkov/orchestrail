@@ -389,13 +389,19 @@ def version_document() -> dict:
                            "journal": list(JOURNAL_DIRS), "stop_codes": list(STOP_CODES)}}
 
 
+def lf_lines(text: str) -> list[str]:
+    """Preserve physical LF lines and every other UTF-8 character verbatim."""
+    pieces = text.split("\n")
+    return [line + "\n" for line in pieces[:-1]] + ([pieces[-1]] if pieces[-1] else [])
+
+
 def section_lines(text: str, heading: str) -> list[str]:
     """Select one exact section outside fences, preserving its original line bytes."""
     result = []
     found = 0
     active = False
     fence = None
-    for line in text.splitlines(keepends=True):
+    for line in lf_lines(text):
         marker = re.match(r"^ {0,3}(```|~~~)", line)
         if marker:
             if fence is None:
@@ -1098,6 +1104,20 @@ def content_digest(path: Path, work: Path, *, check_cr: bool = False) -> tuple[s
         return None, False
 
 
+def untracked_digest(path: Path, work: Path) -> tuple[str | None, bool]:
+    """Observe a scratch symlink's stored target, never the referenced file."""
+    try:
+        if not contained(path.parent.resolve(), work):
+            return None, False
+        if stat.S_ISLNK(path.lstat().st_mode):
+            return digest(os.readlink(os.fsencode(path))), True
+    except FileNotFoundError:
+        return None, True
+    except (OSError, RuntimeError):
+        return None, False
+    return content_digest(path, work)
+
+
 def untracked_paths(raw: bytes, context: Context, repository: dict) -> list[str]:
     paths = []
     for item in raw.split(b"\x00"):
@@ -1122,6 +1142,145 @@ def source_block(data: bytes, leaf: str) -> tuple[dict | None, list[dict]]:
         return selected, []
     except ReadError:
         return None, [reason("block-invalid", leaf)]
+
+
+def exact_fields(value: object, fields: set[str]) -> bool:
+    return isinstance(value, dict) and set(value) == fields
+
+
+def manifest_absolute(value: object) -> bool:
+    return (isinstance(value, str) and "\x00" not in value and os.path.isabs(value)
+            and os.path.abspath(value) == value)
+
+
+def manifest_relative(value: object) -> bool:
+    return (isinstance(value, str) and bool(value) and "\x00" not in value
+            and not Path(value).is_absolute() and ".." not in Path(value).parts
+            and Path(value).as_posix() == value and value != ".")
+
+
+def packet_roots(records: object) -> dict[str, dict] | None:
+    if not isinstance(records, list):
+        return None
+    roots = {}
+    for record in records:
+        if (not exact_fields(record, {"name", "path", "real_path", "present"})
+                or not isinstance(record["name"], str) or not manifest_absolute(record["path"])
+                or type(record["present"]) is not bool):
+            return None
+        if (not manifest_absolute(record["real_path"]) if record["present"] else record["real_path"] is not None):
+            return None
+        if record["name"] in roots:
+            return None
+        roots[record["name"]] = record
+    required = {"local", "umbrella", "task", "work"}
+    if list(roots) != sorted(roots) or not required <= roots.keys():
+        return None
+    extras = set(roots) - required
+    if extras != {"allowed-" + str(number) for number in range(1, len(extras) + 1)}:
+        return None
+    if not all(roots[name]["present"] for name in ("local", "task", "work")):
+        return None
+    if roots["umbrella"]["path"] != os.path.abspath(Path(roots["local"]["path"]) / "../../.ai"):
+        return None
+    allowed = [roots["allowed-" + str(number)] for number in range(1, len(extras) + 1)]
+    if not all(root["present"] for root in allowed):
+        return None
+    if allowed != sorted(allowed, key=lambda root: (root["real_path"], root["path"])):
+        return None
+    return roots
+
+
+def packet_role_metadata(manifest: dict) -> bool:
+    task, git = manifest["task"], manifest["git"]
+    if (manifest["role"] not in ROLES
+            or not exact_fields(task, {"leaf", "description"})
+            or not matches(task["leaf"], r"[A-Za-z0-9][A-Za-z0-9._-]*")
+            or not isinstance(task["description"], str) or not task["description"].startswith("task:")
+            or not manifest_relative(task["description"][5:])
+            or manifest["design_basis"] not in ("current", "changed", "unrecorded", "malformed")
+            or not matches(manifest["predecessor"], DIGEST_PATTERN, nullable=True)
+            or not exact_fields(git, {"head", "branch", "base_commit", "changed_paths"})
+            or not matches(git["head"], REVISION_PATTERN)
+            or not (git["branch"] is None or single_line(git["branch"]))
+            or not matches(git["base_commit"], REVISION_PATTERN, nullable=True)):
+        return False
+    if manifest["role"] == "implementer":
+        return git["changed_paths"] is None
+    if git["base_commit"] is None or not isinstance(git["changed_paths"], list):
+        return False
+    paths = []
+    for change in git["changed_paths"]:
+        if (not exact_fields(change, {"status", "path"})
+                or not matches(change["status"], r"[ADMTUXB][0-9]*")
+                or not manifest_relative(change["path"])):
+            return False
+        paths.append(change["path"])
+    return len(paths) == len(set(paths))
+
+
+def packet_sources(records: object, roots: dict[str, dict], task: dict) -> bool:
+    if not isinstance(records, list):
+        return False
+    stable_paths = ("principles/architecture.md", "principles/coding.md", "principles/domain.md",
+                    "memory/architecture.md", "adr/index.md", "context/runbook.md")
+    layers = [root for name, root in roots.items() if name in ("local", "umbrella") and root["present"]]
+    expected = {("stable", root["name"] + ":" + relative): os.path.abspath(Path(root["path"]) / relative)
+                for root in layers for relative in stable_paths}
+    task_path = Path(roots["task"]["path"])
+    expected.update({("contract", task["description"]): os.path.abspath(task_path / task["description"][5:]),
+                     ("contract", "task:state.md"): str(task_path / "state.md"),
+                     ("view", "task:state.md"): str(task_path / "state.md"),
+                     ("view", "task:plan.md"): str(task_path / "plan.md")})
+    expected.update({("view", root["name"] + ":memory/state.md"): str(Path(root["path"]) / "memory/state.md")
+                     for root in layers})
+    optional_counts = {"spec": 0, "parent": 0}
+    identities = []
+    for record in records:
+        if (not exact_fields(record, {"label", "path", "part", "present", "sha256"})
+                or not isinstance(record["label"], str) or not isinstance(record["part"], str)):
+            return False
+        key = record["part"], record["label"]
+        identities.append(key)
+        if key not in expected and record["part"] == "contract":
+            label, path = record["label"], record["path"]
+            if label.startswith("spec:"):
+                if not manifest_absolute(path) or label != "spec:" + Path(path).name:
+                    return False
+                optional_counts["spec"] += 1
+                expected[key] = path
+            elif label.startswith("task:"):
+                relative = label[5:]
+                if not manifest_relative(relative) or len(Path(relative).parts) != 2 or Path(relative).name != "description.md":
+                    return False
+                optional_counts["parent"] += 1
+                expected[key] = os.path.abspath(task_path / relative)
+        if key not in expected or record["path"] != expected[key] or type(record["present"]) is not bool:
+            return False
+        if not (matches(record["sha256"], r"[0-9a-f]{64}") if record["present"] else record["sha256"] is None):
+            return False
+    return identities == sorted(expected) and all(count <= 1 for count in optional_counts.values())
+
+
+def packet_manifest_valid(manifest: dict) -> bool:
+    """Validate manifest schema only; do not inspect the packet body or its sources."""
+    fields = {"schema_version", "kind", "derivation", "hash", "roots", "sources", "parts",
+              "body_sha256", "role", "task", "git", "design_basis", "predecessor"}
+    if (not exact_fields(manifest, fields) or type(manifest["schema_version"]) is not int
+            or manifest["schema_version"] != 1 or manifest["kind"] != "role-packet"
+            or manifest["derivation"] != "verbatim-sections@1" or manifest["hash"] != "sha256"
+            or not matches(manifest["body_sha256"], r"[0-9a-f]{64}")
+            or not packet_role_metadata(manifest)):
+        return False
+    parts = manifest["parts"]
+    if not exact_fields(parts, {"stable", "contract", "view"}):
+        return False
+    for part in parts.values():
+        if (not exact_fields(part, {"sha256", "bytes"}) or not matches(part["sha256"], r"[0-9a-f]{64}")
+                or type(part["bytes"]) is not int or part["bytes"] <= 0):
+            return False
+    roots = packet_roots(manifest["roots"])
+    return roots is not None and packet_sources(manifest["sources"], roots, manifest["task"])
 
 
 def packet_fields(context: Context, selected: dict, role: str) -> tuple[str | None, str | None]:
@@ -1150,17 +1309,15 @@ def packet_fields(context: Context, selected: dict, role: str) -> tuple[str | No
                 offset -= length
                 stream.seek(offset)
                 tail = stream.read(length) + tail
-            lines = tail.splitlines()
+            if not tail.endswith(b"\n"):
+                return None, None
+            lines = tail[:-1].split(b"\n")
         if len(lines) < 3 or lines[-3] != b"<!-- manifest" or lines[-1] != b"-->":
             return None, None
         manifest = parse_json(lines[-2], "packet manifest")
-        if (type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1 or manifest.get("kind") != "role-packet"
-                or manifest.get("hash") != "sha256"):
+        if canonical(manifest, newline=False) != lines[-2] or not packet_manifest_valid(manifest):
             return None, None
-        contract = manifest.get("parts", {}).get("contract", {})
-        if not isinstance(contract, dict) or not matches(contract.get("sha256"), r"[0-9a-f]{64}"):
-            return None, None
-        return identity, "sha256:" + contract["sha256"]
+        return identity, "sha256:" + manifest["parts"]["contract"]["sha256"]
     except (OSError, RuntimeError, ReadError, AttributeError):
         return None, None
 
@@ -1194,7 +1351,7 @@ def attempt_document(context: Context, options: dict) -> dict:
         raise
     untracked = []
     for path in untracked_paths(raw, context, repository):
-        value, supported = content_digest(context.work / path, context.work)
+        value, supported = untracked_digest(context.work / path, context.work)
         if not supported or value is None:
             refuse("unsupported-content", path)
         untracked.append({"path": path, "sha256": value})
@@ -1303,7 +1460,7 @@ def parse_report(text: str, schemas: dict[str, list[str]]) -> ParsedReport:
     visible = []
     fence, info, content = None, "", []
     block = 0
-    for line in text.splitlines(keepends=True):
+    for line in lf_lines(text):
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})([^\r\n]*)\n?$", line)
         if fence is not None:
             if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
@@ -1364,6 +1521,17 @@ def report_consistency(kind: str, role: str, selected: dict | None, report: Pars
     elif kind == "review":
         valid_forms = (names in (["Check"], ["Check", "Completion"])
                        and report.forms[0].values["Verdict"] in ("DONE", "NEEDS WORK"))
+    list_fields = ("Acceptance criteria", "Findings", "Blockers", "Decisions needed", "Evidence")
+    for form in report.forms:
+        for field_name in list_fields:
+            if field_name not in form.values:
+                continue
+            value = form.values[field_name]
+            if form.items[field_name]:
+                valid_forms &= value == ""
+            else:
+                valid_forms &= (value == "none" or any(value.startswith(prefix) and bool(value[len(prefix):].strip())
+                                for prefix in ("unknown — ", "not applicable — ")))
     if not names:
         reasons.append(reason("report-form-missing", "report forms"))
     elif not valid_forms:
@@ -1445,8 +1613,11 @@ def test_commit_paths(context: Context, selected: dict, repository: dict) -> lis
             path = Path(repository["top_level"]) / name.decode("utf-8")
         except UnicodeError:
             refuse("unsupported-content", "test commit path encoding")
-        if contained(path, context.work) and not bookkeeping_path(path, context):
-            paths.append(path.relative_to(context.work).as_posix())
+        if contained(path, context.work):
+            relative = path.relative_to(context.work).as_posix()
+            if relative_path(relative) is None:
+                refuse("unsupported-content", "test commit path")
+            paths.append(relative)
     return sorted(set(paths))
 
 
@@ -1454,15 +1625,16 @@ def selected_paths(context: Context, selected: dict, repository: dict, attempt: 
                    kind: str) -> tuple[list[dict], list[dict]]:
     if kind == "review":
         return [], []
-    targets = []
+    targets, unsupported = [], []
     for entry in selected["target_files"]:
         path = relative_path(entry, reference=True) if entry.startswith("work:") else relative_path(entry)
         if path is None:
-            refuse("unsupported-content", "target_files path")
+            unsupported.append("target_files: " + entry)
+            continue
         targets.append(path)
     dirty, raw = context.git.status()
     chosen = sorted(set(targets) & set(dirty))
-    records, unsupported = [], []
+    records = []
     for path in chosen:
         value, supported = content_digest(context.work / path, context.work, check_cr=True)
         records.append({"path": "work:" + path, "sha256": value})
@@ -1487,7 +1659,7 @@ def selected_paths(context: Context, selected: dict, repository: dict, attempt: 
         if not contained(absolute, context.work) or bookkeeping_path(absolute, context) or path in targets:
             continue
         if path in untracked and path in before:
-            value, supported = content_digest(absolute, context.work)
+            value, supported = untracked_digest(absolute, context.work)
             if supported and value == before[path]:
                 continue
         unlisted.append(path)
