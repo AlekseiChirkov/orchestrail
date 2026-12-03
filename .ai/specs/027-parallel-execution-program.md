@@ -72,6 +72,9 @@ recoverable owner and quality gates.
 - Migration of started tasks, publication without its existing authorization, PR
   merges, force pushes, destructive cleanup, or changes to existing human gates.
 - Throughput guarantees, paid experiments or live deployment authorization.
+- Parallel execution inside the repository's own test set and its 15-minute ceiling
+  (spec 029). Workers that run test sets concurrently on one host make those runs
+  non-qualifying for that ceiling.
 - Redesign of quick flow, model selection, general decomposition, or the sequential
   composite branch model.
 
