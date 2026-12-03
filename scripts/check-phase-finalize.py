@@ -18,6 +18,10 @@ import unittest
 from datetime import datetime, timezone
 
 HELPER = Path(__file__).with_name('phase-finalize.py')
+# Isolated mode (-I) leaves the script directory off sys.path; the in-process
+# checks import the coordinator's sibling modules, so name it explicitly.
+if str(HELPER.parent) not in sys.path:
+    sys.path.insert(0, str(HELPER.parent))
 SUPPORT = '''## Solution Design
 ### Invariants
 - Preserve original product history.
@@ -161,11 +165,11 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.evidence.write_text(json.dumps(data))
 
     def call(self, command: str = 'inspect', target: Path | None = None,
-             args: tuple[str, ...] = (), fault: str = '') -> dict:
+             args: tuple[str, ...] = (), fault: str = '', interpreter: tuple[str, ...] = ()) -> dict:
         env = self.environment()
         if fault:
             env['FINALIZATION_TEST_FAULT'] = fault
-        result = subprocess.run([sys.executable, str(HELPER), command,
+        result = subprocess.run([sys.executable, *interpreter, str(HELPER), command,
                                  str(target or self.task), '--root', str(self.root),
                                  '--evidence', str(self.evidence), *args], text=True,
                                 capture_output=True, env=env)
@@ -472,6 +476,11 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual(self.tip, result['repositories'][0]['candidates'][0]['original_tip'])
         self.assertEqual('unverified', result['outcomes']['deployment'])
         self.assertEqual(self.tip, self.git(self.repo, 'rev-parse', 'feat/delivery'))
+
+    def test_isolated_interpreter_returns_the_same_plan(self) -> None:
+        isolated = self.call(interpreter=('-I',))
+        self.assertEqual('ready', isolated['status'], isolated)
+        self.assertEqual(self.call()['actions'], isolated['actions'])
 
     def test_dry_run_prepare_is_byte_for_byte_read_only(self) -> None:
         before = {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}

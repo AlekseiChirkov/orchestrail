@@ -1106,7 +1106,9 @@ def settle(process: subprocess.Popen[bytes] | None, states: Mapping[str, StreamS
             except BlockingIOError:
                 continue
             except OSError:
-                data = b""
+                # A read error is not end of file: stop reading the pipe but leave it undrained.
+                open_fds.discard(fd)
+                continue
             if not data:
                 open_fds.discard(fd)
                 states[pipes[fd]].drained = True
@@ -1653,7 +1655,8 @@ def create_response(store: int) -> int:
     """A private unnamed temporary file under the store that holds the requested bytes.
 
     Where the platform and file system support it, the file is opened with O_TMPFILE and never has a
-    name, so a reader killed at any point leaves nothing in the store. When the unnamed open is refused
+    name, so a reader killed at any point leaves nothing in the store; O_EXCL keeps it from ever being
+    linked into the store afterwards. When the unnamed open is refused
     as unsupported (UNNAMED_UNSUPPORTED), the file is created under a random name and unlinked at once;
     a reader killed between those two steps leaves that private file behind. Any other failure is an
     I/O error, as it would be for the named file.
@@ -1661,7 +1664,7 @@ def create_response(store: int) -> int:
     unnamed = getattr(os, "O_TMPFILE", 0)
     if unnamed:
         try:
-            return os.open(".", unnamed | os.O_RDWR, 0o600, dir_fd=store)
+            return os.open(".", unnamed | os.O_RDWR | os.O_EXCL, 0o600, dir_fd=store)
         except OSError as error:
             if error.errno not in UNNAMED_UNSUPPORTED:
                 raise ReaderError("io-error", "the response file cannot be created in the store") from error

@@ -260,6 +260,10 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
+# Isolated mode (-I) leaves the script directory off sys.path; the sibling modules live there.
+_SCRIPTS = str(Path(__file__).resolve().parent)
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 from finalization_attempts import observe_operations, record_attempt, receipt_is_newer
 from finalization_archive import (apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
