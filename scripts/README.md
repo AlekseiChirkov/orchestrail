@@ -51,7 +51,7 @@ remains byte-identical in the recovery snapshot and archived task. These standal
 complement the repository validator and offline Golden Runs.
 
 No token, cost or time saving of the helper route has been measured; comparisons belong to
-spec 012 and its [Golden Runs procedure](../docs/GOLDEN-RUNS.md).
+the Golden Runs measurement framework.
 
 ## Exact run timing
 
