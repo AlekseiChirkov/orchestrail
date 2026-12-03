@@ -52,8 +52,9 @@ wave, counting the latter as leaked, marks the running unit
 unit runs, the sum of VmRSS over its processes is sampled once per second.
 
 The run's wall time (CLOCK_MONOTONIC) and boot time (CLOCK_BOOTTIME) are taken from the
-engine's first statement until every unit is reaped, with three decimals. At start the
-runner records the host: CPU model, usable CPUs (the affinity reduced to the rounded-up
+engine's first statement until every unit is reaped, with three decimals; the recorded boot
+time is the wall time plus the rounded non-negative gap between the two intervals, and the
+suspend check uses the unrounded gap. At start the runner records the host: CPU model, usable CPUs (the affinity reduced to the rounded-up
 cgroup v2 `cpu.max` quota), memory, load, kernel, the processes of other suites
 (validator, golden suite, check suites, test runners that are neither the runner, its
 ancestors, its descendants nor holders of this run's marker), whether the host is a
@@ -69,8 +70,8 @@ host below the reference, suspended) or else compares the wall time with 900 and
 sequential fallback prints its banner before the first unit and after the summary.
 
 Coverage baseline (scripts/test-coverage-baseline.json, schema version 1):
-`--write-baseline REPORT OUTPUT` writes it from a report of a full run of the clean HEAD in
-which every unit passed and every condition of scripts/test-conditions.json is true or
+`--write-baseline REPORT OUTPUT` writes it from a report of a sequential full run of the clean
+HEAD in which every unit passed and every condition of scripts/test-conditions.json is true or
 false: units, runtime records, validator group counts, revision, interpreter version and
 conditions from the report, the static inventory of the current tree and empty approved
 changes. It refuses with exit 2 and writes nothing otherwise, and never overwrites OUTPUT.
@@ -83,12 +84,15 @@ counts-unavailable, static-missing, more-skip-markers) and one stderr line
 `relaxed condition: <name>` per condition whose value differs from the baseline's
 (`unknown` always differs); such a condition lets its conditional identities be skipped and
 its groups skip up to the sum of their `max_extra_skips` more tests. An approved change
-counts only when complete and approved by its permitted approver; an invalid baseline,
-report or change exits 2 naming the file and its JSON path. A full run (no `--only`)
+counts only when complete and approved by its permitted approver (reduced-scale evidence
+must be tracked); a rename or injected clock counts only when every replacement passes
+without more skip markers, and a unit removal covers the unit's identities and groups; an
+invalid baseline, report or change exits 2 naming the file and its JSON path. A full run (no `--only`)
 compares itself with the committed baseline, records `coverage_comparison`, prints
 `COVERAGE` lines and exits 6 when every unit passed and a violation exists.
-`baseline_history_violations(root)` checks the current baseline against every committed
-version with read-only git. None of these commands takes the lock.
+`baseline_history_violations(root)` checks the current baseline against every version
+reachable from HEAD, both sides of every merge included, with read-only git. None of these
+commands takes the lock.
 
 Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition error,
 3 environment precondition failed (including an unusable lock or report file, or a test
@@ -921,8 +925,12 @@ def check_object(value: Any, path: str, keys: Sequence[str]) -> dict[str, Any]:
     return entry
 
 
-def check_approved_change(value: Any, path: str, root: Path | None) -> dict[str, Any]:
-    """Validate one approved change; `root` checks that reduced-scale evidence exists there."""
+def check_approved_change(value: Any, path: str, root: Path | None,
+                          tracked: frozenset[str] | None = None) -> dict[str, Any]:
+    """Validate one approved change.
+
+    With `root`, reduced-scale evidence must be a file there that git tracks (`tracked`).
+    """
     record = check_object(value, path, APPROVED_KEYS)
     for key in ("unit", "identity", "reason", "approval_reference"):
         require_text(record[key], member(path, key))
@@ -948,8 +956,11 @@ def check_approved_change(value: Any, path: str, root: Path | None) -> dict[str,
                                   f"a {kind} change needs approved_by independent-review")
         if not replacements:
             raise DefinitionError(member(path, "replacements"), "non-empty", f"a {kind} change names its replacements")
-    if kind == "reduced-scale" and root is not None and not (root / evidence).is_file():
-        raise DefinitionError(member(path, "evidence"), "evidence-missing", f"{evidence} does not exist in the tree")
+    if kind == "reduced-scale" and root is not None:
+        if not (root / evidence).is_file():
+            raise DefinitionError(member(path, "evidence"), "evidence-missing", f"{evidence} does not exist in the tree")
+        if evidence not in (tracked if tracked is not None else tracked_files(root)):
+            raise DefinitionError(member(path, "evidence"), "evidence-untracked", f"{evidence} is not tracked by git")
     approved_on = require_string(record["approved_on"], member(path, "approved_on"))
     try:
         if not DATE_PATTERN.fullmatch(approved_on):
@@ -996,8 +1007,11 @@ def validate_baseline(document: Any, root: Path | None) -> dict[str, Any]:
     environment = require_object(top["environment"], "$.environment")
     for name, value in environment.items():
         require_boolean(value, member("$.environment", name))
+    tracked: frozenset[str] | None = None
     for index, value in enumerate(require_array(top["approved_changes"], "$.approved_changes")):
-        check_approved_change(value, f"$.approved_changes[{index}]", root)
+        if root is not None and tracked is None and isinstance(value, dict) and value.get("kind") == "reduced-scale":
+            tracked = tracked_files(root)
+        check_approved_change(value, f"$.approved_changes[{index}]", root, tracked)
     return top
 
 
@@ -1048,10 +1062,41 @@ class Approvals:
     def unit_removed(self, unit: str) -> bool:
         return any(record["kind"] == "unit-removed" and record["unit"] == unit for record in self.records)
 
-    def replaced(self, unit: str | None, identity: str, present: Callable[[str], bool]) -> bool:
-        """True when a renamed or clock-injected change names replacements that are all present."""
-        return any(all(present(replacement) for replacement in record["replacements"])
+    def replaced(self, unit: str | None, identity: str, satisfied: Callable[[str], bool]) -> bool:
+        """True when a renamed or clock-injected change names replacements that all satisfy `satisfied`."""
+        return any(all(satisfied(replacement) for replacement in record["replacements"])
                    for record in self.matches(REVIEW_KINDS, unit, identity))
+
+
+class Ownership:
+    """Which unit a baseline's static paths and validator groups belong to.
+
+    A static path belongs to the unit whose runtime identities name it as `<path>::…`, else to
+    the unit of the definition with that source, else to the validator unit. A group belongs
+    to the unit with a runtime identity `<group name>#<n>`, else to the validator unit.
+    """
+
+    def __init__(self, baseline: dict[str, Any], definition: dict[str, Any] | None) -> None:
+        self.validator: str | None = None
+        self.paths: dict[str, str] = {}
+        if definition is not None:
+            self.validator = next(unit["id"] for unit in definition["units"] if unit["kind"] == "validator")
+        for record in baseline["runtime"]:
+            if "::" in record["identity"]:
+                self.paths.setdefault(record["identity"].split("::", 1)[0], record["unit"])
+        for unit in (definition or {}).get("units", []):
+            self.paths.setdefault(unit["source"], unit["id"])
+        self.groups: dict[str, str] = {}
+        for record in baseline["runtime"]:
+            name, separator, ordinal = record["identity"].rpartition("#")
+            if separator and ordinal.isdigit():
+                self.groups.setdefault(name, record["unit"])
+
+    def of_path(self, path: str) -> str | None:
+        return self.paths.get(path, self.validator)
+
+    def of_group(self, name: str) -> str | None:
+        return self.groups.get(name, self.validator)
 
 
 def condition_differs(baseline: dict[str, Any], current: dict[str, Any], name: str) -> bool:
@@ -1060,6 +1105,14 @@ def condition_differs(baseline: dict[str, Any], current: dict[str, Any], name: s
     if value is not True and value is not False:
         return True
     return baseline.get(name) is not value
+
+
+def static_markers(entries: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Return each static identity's skip marker count, the highest when an identity repeats."""
+    markers: dict[str, int] = {}
+    for entry in entries:
+        markers[entry["identity"]] = max(entry["skip_markers"], markers.get(entry["identity"], 0))
+    return markers
 
 
 def compare_coverage(baseline: dict[str, Any], report: dict[str, Any], root: Path,
@@ -1078,7 +1131,7 @@ def compare_coverage(baseline: dict[str, Any], report: dict[str, Any], root: Pat
         if entry["group"] and entry["condition"] in differing:
             allowance[entry["group"]] = allowance.get(entry["group"], 0) + entry["max_extra_skips"]
     approvals = Approvals(baseline["approved_changes"])
-    validator = next(unit["id"] for unit in definition["units"] if unit["kind"] == "validator")
+    owners = Ownership(baseline, definition)
     defined = {unit["id"] for unit in definition["units"]}
     reported = {unit["id"] for unit in report["units"]}
     violations: list[tuple[str, str, str]] = []
@@ -1103,7 +1156,7 @@ def compare_coverage(baseline: dict[str, Any], report: dict[str, Any], root: Pat
         outcome = outcomes.get((unit_id, identity))
         if outcome is None:
             if not (approvals.has(("removed",), unit_id, identity) or approvals.replaced(
-                    unit_id, identity, lambda name: outcomes.get((unit_id, name)) in ("pass", "skip"))):
+                    unit_id, identity, lambda name: outcomes.get((unit_id, name)) == "pass")):
                 violations.append((unit_id, identity, "missing"))
         elif outcome == "skip":
             if record["outcome"] != "skip" and (unit_id, identity) not in relaxed_identities \
@@ -1112,43 +1165,40 @@ def compare_coverage(baseline: dict[str, Any], report: dict[str, Any], root: Pat
         elif outcome != "pass":
             violations.append((unit_id, identity, "not-pass"))
 
-    if validator not in absent:
-        groups = {group["name"]: group for group in report["validator_groups"]}
-        for group in baseline["validator_groups"]:
-            name = group["name"]
-            if group["inner_ran"] is None and group["inner_skipped"] is None:
-                continue
-            found = groups.get(name)
-            if found is None:
-                if not approvals.has(("removed", "count-reduced"), validator, name):
-                    violations.append((validator, name, "missing"))
-                continue
-            if found["inner_ran"] is None or found["inner_skipped"] is None:
-                violations.append((validator, name, "counts-unavailable"))
-                continue
-            reduced = approvals.has(("count-reduced",), validator, name)
-            if group["inner_ran"] is not None and found["inner_ran"] < group["inner_ran"] and not reduced:
-                violations.append((validator, name, "fewer-run"))
-            if group["inner_skipped"] is not None and not reduced \
-                    and found["inner_skipped"] > group["inner_skipped"] + allowance.get(name, 0) \
-                    and not approvals.has(("skipped",), validator, name):
-                violations.append((validator, name, "more-skipped"))
+    groups = {group["name"]: group for group in report["validator_groups"]}
+    for group in baseline["validator_groups"]:
+        name = group["name"]
+        owner = owners.of_group(name) or name
+        if owner in absent or (group["inner_ran"] is None and group["inner_skipped"] is None):
+            continue
+        found = groups.get(name)
+        if found is None:
+            if not approvals.has(("removed", "count-reduced"), owner, name):
+                violations.append((owner, name, "missing"))
+            continue
+        if found["inner_ran"] is None or found["inner_skipped"] is None:
+            violations.append((owner, name, "counts-unavailable"))
+            continue
+        reduced = approvals.has(("count-reduced",), owner, name)
+        if group["inner_ran"] is not None and found["inner_ran"] < group["inner_ran"] and not reduced:
+            violations.append((owner, name, "fewer-run"))
+        if group["inner_skipped"] is not None and not reduced \
+                and found["inner_skipped"] > group["inner_skipped"] + allowance.get(name, 0) \
+                and not approvals.has(("skipped",), owner, name):
+            violations.append((owner, name, "more-skipped"))
 
-    sources = {unit["source"]: unit["id"] for unit in definition["units"]}
-    current_static: dict[str, int] = {}
-    for entry in static_inventory(root):
-        current_static[entry["identity"]] = max(entry["skip_markers"], current_static.get(entry["identity"], 0))
+    current_static = static_markers(static_inventory(root))
     for entry in baseline["static"]:
-        unit_id = sources.get(entry["path"], validator)
+        unit_id = owners.of_path(entry["path"]) or entry["path"]
         if unit_id in absent:
             continue
-        identity = entry["identity"]
+        identity, limit = entry["identity"], entry["skip_markers"]
         markers = current_static.get(identity)
         if markers is None:
-            if not (approvals.has(("removed",), None, identity)
-                    or approvals.replaced(None, identity, lambda name: name in current_static)):
+            if not (approvals.has(("removed",), None, identity) or approvals.replaced(
+                    None, identity, lambda name: name in current_static and current_static[name] <= limit)):
                 violations.append((unit_id, identity, "static-missing"))
-        elif markers > entry["skip_markers"] and not approvals.has(("skipped",), None, identity):
+        elif markers > limit and not approvals.has(("skipped",), None, identity):
             violations.append((unit_id, identity, "more-skip-markers"))
     return violations, sorted(differing)
 
@@ -1157,28 +1207,36 @@ def baseline_losses(older: dict[str, Any], newer: dict[str, Any], approvals: App
                     compare_skips: bool) -> list[str]:
     """Return one message per coverage item of `older` that `newer` loses without an approved change.
 
+    An approved removal of a unit covers its runtime and static identities and its groups.
     Skip outcomes and skip counts are compared only when `compare_skips` is true.
     """
     losses: list[str] = []
+    removed: set[str] = set()
     for unit_id in older["units"]:
-        if unit_id not in newer["units"] and not approvals.unit_removed(unit_id):
-            losses.append(f"unit {unit_id} is missing")
-    newer_units = set(newer["units"])
+        if unit_id not in newer["units"]:
+            if approvals.unit_removed(unit_id):
+                removed.add(unit_id)
+            else:
+                losses.append(f"unit {unit_id} is missing")
+    owners = Ownership(older, None)
     newer_runtime = {(record["unit"], record["identity"]): record["outcome"] for record in newer["runtime"]}
     for record in older["runtime"]:
         unit_id, identity = record["unit"], record["identity"]
+        if unit_id in removed:
+            continue
         outcome = newer_runtime.get((unit_id, identity))
         if outcome is None:
-            if unit_id in newer_units or not approvals.unit_removed(unit_id):
-                if not (approvals.has(("removed",), unit_id, identity) or approvals.replaced(
-                        unit_id, identity, lambda name: (unit_id, name) in newer_runtime)):
-                    losses.append(f"runtime identity {unit_id} {identity} is missing")
+            if not (approvals.has(("removed",), unit_id, identity) or approvals.replaced(
+                    unit_id, identity, lambda name: newer_runtime.get((unit_id, name)) == "pass")):
+                losses.append(f"runtime identity {unit_id} {identity} is missing")
         elif compare_skips and record["outcome"] == "pass" and outcome == "skip" \
                 and not approvals.has(("skipped",), unit_id, identity):
             losses.append(f"runtime identity {unit_id} {identity} is skip where an earlier baseline recorded pass")
     newer_groups = {group["name"]: group for group in newer["validator_groups"]}
     for group in older["validator_groups"]:
         name = group["name"]
+        if owners.of_group(name) in removed:
+            continue
         found = newer_groups.get(name)
         reduced = approvals.has(("count-reduced", "removed"), None, name)
         if found is None:
@@ -1194,17 +1252,19 @@ def baseline_losses(older: dict[str, Any], newer: dict[str, Any], approvals: App
                 and not approvals.has(("skipped",), None, name):
             losses.append(f"validator group {name} skipped {found['inner_skipped']} tests where an earlier baseline "
                           f"recorded {group['inner_skipped']}")
-    newer_static = {entry["identity"]: entry["skip_markers"] for entry in newer["static"]}
+    newer_static = static_markers(newer["static"])
     for entry in older["static"]:
-        identity = entry["identity"]
+        if owners.of_path(entry["path"]) in removed:
+            continue
+        identity, limit = entry["identity"], entry["skip_markers"]
         markers = newer_static.get(identity)
         if markers is None:
-            if not (approvals.has(("removed",), None, identity)
-                    or approvals.replaced(None, identity, lambda name: name in newer_static)):
+            if not (approvals.has(("removed",), None, identity) or approvals.replaced(
+                    None, identity, lambda name: name in newer_static and newer_static[name] <= limit)):
                 losses.append(f"static identity {identity} is missing")
-        elif markers > entry["skip_markers"] and not approvals.has(("skipped",), None, identity):
+        elif markers > limit and not approvals.has(("skipped",), None, identity):
             losses.append(f"static identity {identity} has {markers} skip markers where an earlier baseline "
-                          f"recorded {entry['skip_markers']}")
+                          f"recorded {limit}")
     return losses
 
 
@@ -1222,7 +1282,7 @@ def baseline_history_violations(root: Path) -> list[str]:
     """
     root = Path(root)
     shallow = git_text(root, "rev-parse", "--is-shallow-repository")
-    commits = git_text(root, "rev-list", "HEAD", "--", BASELINE)
+    commits = git_text(root, "rev-list", "--full-history", "HEAD", "--", BASELINE)
     if shallow is None or shallow.strip() != "false" or commits is None:
         return [HISTORY_UNAVAILABLE]
     versions: list[tuple[str, Any]] = []
@@ -2521,8 +2581,14 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
         if context.leaked_processes:
             print(f"WARNING: {context.leaked_processes} leaked processes stopped", file=sys.stderr, flush=True)
         clock_end = read_clocks()
-        wall = round(clock_end[0] - clock_start[0], 3)
-        boottime = round(clock_end[1] - clock_start[1], 3)
+        wall_delta = clock_end[0] - clock_start[0]
+        suspended_seconds = (clock_end[1] - clock_start[1]) - wall_delta
+        wall = round(wall_delta, 3)
+        # The clocks are read one after the other, so the boot-time interval can come out a
+        # fraction of a millisecond shorter than the wall interval; the recorded boot time is
+        # the wall time plus the non-negative gap, while the verdict sees the true gap.
+        boottime = round(wall + round(max(0.0, suspended_seconds), 3), 3)
+        verdict_boottime = wall + suspended_seconds
         host["other_suite_processes_during_run"] = context.foreign_during_run
         if context.foreign_during_run > 0:
             host["quiet"] = False
@@ -2542,7 +2608,7 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
             verdict, reason = ceiling_verdict(
                 interrupted=signals.received is not None, mode=mode, selection=selection,
                 jobs_source=jobs_source, reference=host["reference"], quiet=host["quiet"],
-                wall_seconds=wall, boottime_seconds=boottime, **limits)
+                wall_seconds=wall, boottime_seconds=verdict_boottime, **limits)
             code = exit_code(interrupted_by=signals.received, units_passed=units_passed,
                              coverage_violation=coverage_violation, verdict=verdict)
             if comparison_failed and code in (0, EXIT_CEILING):
@@ -2679,6 +2745,8 @@ def baseline_refusals(report: dict[str, Any], root: Path) -> list[str]:
         problems.append("the checkout has no readable HEAD")
     if current["dirty_paths"]:
         problems.append("the tree is dirty: " + ", ".join(current["dirty_paths"]))
+    if report.get("mode") != "sequential":
+        problems.append(f"the report's mode is {report.get('mode')!r}, not sequential")
     if report.get("selection") != "full":
         problems.append(f"the report's selection is {report.get('selection')!r}, not full")
     failed = [unit["id"] for unit in report["units"] if unit.get("status") != "pass"]
