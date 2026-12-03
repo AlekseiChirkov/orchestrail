@@ -39,6 +39,10 @@ TOOL = "capture-output@1"
 ID_ATTEMPTS = 16
 WIDE_NUMBER = "9" * 20
 LIMIT_RE = re.compile(r"^[0-9]{1,12}$")
+TIMEOUT_RE = re.compile(r"[1-9][0-9]{0,8}")
+INTERRUPTING = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+WAIT_POLL_SECONDS = 0.05
+MAX_WAIT_SECONDS = 3600.0  # select() rejects very large timeouts; longer deadlines are re-checked per slice
 GIT_WORD_RE = re.compile(r"(^|[^A-Za-z0-9_.-])(git|gh)([^A-Za-z0-9_.-]|$)")
 LOG_STEP_WORD_RE = re.compile(r"(^|[^A-Za-z0-9_.-])log-step(-hook)?\.sh([^A-Za-z0-9_.-]|$)")
 GIT_STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
@@ -53,6 +57,10 @@ class Refusal(Exception):
         super().__init__(detail)
         self.code = code
         self.detail = detail
+
+
+class PublishFailed(Exception):
+    """Writing or renaming the staged artifact failed before the publication point."""
 
 
 class Entry(NamedTuple):
@@ -567,36 +575,167 @@ class StreamState:
                 "drained": self.drained, "write_error": self.write_error}
 
 
-def drain(process: subprocess.Popen[bytes], states: Mapping[str, StreamState]) -> None:
-    """Read both pipes concurrently in bounded chunks until end of file."""
-    pipes = {"stdout": process.stdout, "stderr": process.stderr}
+class Interrupts:
+    """Forward the first SIGINT, SIGTERM or SIGHUP to the child's process group; a second one asks for a kill."""
+
+    def __init__(self) -> None:
+        self.first: int | None = None
+        self.kill_requested = False
+        self.process: subprocess.Popen[bytes] | None = None
+        self.wake_read, self.wake_write = os.pipe()
+        os.set_blocking(self.wake_read, False)
+        os.set_blocking(self.wake_write, False)
+        self._previous: dict[int, Any] = {}
+
+    def install(self) -> None:
+        for number in INTERRUPTING:
+            self._previous[number] = signal.signal(number, self._handle)
+
+    def restore(self) -> None:
+        for number, handler in self._previous.items():
+            signal.signal(number, handler)
+        self._previous.clear()
+        os.close(self.wake_read)
+        os.close(self.wake_write)
+
+    def attach(self, process: subprocess.Popen[bytes]) -> None:
+        """Start forwarding to the new child, including a signal that arrived during the launch."""
+        self.process = process
+        if self.first is not None:
+            self.forward(self.first)
+
+    def forward(self, number: int) -> None:
+        """Signal only the process group this run created, and only while its leader is unreaped."""
+        process = self.process
+        if process is not None and process.returncode is None:
+            try:
+                os.killpg(process.pid, number)
+            except OSError:
+                pass
+
+    def clear_wake(self) -> None:
+        try:
+            while os.read(self.wake_read, 64):
+                pass
+        except OSError:
+            pass
+
+    def _handle(self, number: int, _frame: object) -> None:
+        if self.first is None:
+            self.first = number
+            self.forward(number)
+        else:
+            self.kill_requested = True
+        try:
+            os.write(self.wake_write, b"\0")
+        except OSError:
+            pass
+
+
+class Supervision(NamedTuple):
+    """What happened while the child ran: a timeout and the first unexpected error, if any."""
+
+    timed_out: bool
+    error: Exception | None
+
+
+def accept_chunk(state: StreamState, data: bytes, discarding: bool) -> Exception | None:
+    """Store one chunk; after an unexpected error only count it so the child never blocks."""
+    if discarding:
+        state.observed += len(data)
+        return None
+    try:
+        state.consume(data)
+    except Exception as error:  # an OSError from store_write is handled inside consume
+        return error
+    return None
+
+
+def force_finish(process: subprocess.Popen[bytes], pipes: Mapping[int, str], open_fds: set[int],
+                 states: Mapping[str, StreamState], discarding: bool) -> Exception | None:
+    """Kill the process group, reap the child, then read at most one chunk per open pipe without blocking."""
+    if process.returncode is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    process.wait()
+    error = None
+    for fd in sorted(open_fds):
+        os.set_blocking(fd, False)
+        try:
+            data = os.read(fd, CHUNK)
+        except OSError:
+            continue
+        if not data:
+            states[pipes[fd]].drained = True
+            continue
+        error = error or accept_chunk(states[pipes[fd]], data, discarding or error is not None)
+    open_fds.clear()
+    return error
+
+
+def supervise(process: subprocess.Popen[bytes], states: Mapping[str, StreamState], interrupts: Interrupts,
+              deadline: float | None) -> Supervision:
+    """Drain both pipes, wait for the child, and enforce the timeout and interrupting signals throughout."""
+    assert process.stdout is not None and process.stderr is not None
+    pipes = {process.stdout.fileno(): "stdout", process.stderr.fileno(): "stderr"}
+    open_fds = set(pipes)
+    timed_out = False
+    error: Exception | None = None
     with selectors.DefaultSelector() as selector:
-        for name, pipe in pipes.items():
-            assert pipe is not None
-            selector.register(pipe.fileno(), selectors.EVENT_READ, name)
-        while selector.get_map():
-            for key, _ in selector.select():
+        for fd, name in pipes.items():
+            selector.register(fd, selectors.EVENT_READ, name)
+        selector.register(interrupts.wake_read, selectors.EVENT_READ, None)
+        while True:
+            now = time.monotonic()
+            expired = deadline is not None and now >= deadline
+            # The child is polled only after both pipes closed, so its group id stays reserved while signalled.
+            if interrupts.kill_requested or (expired and (open_fds or process.poll() is None)):
+                timed_out = expired and not interrupts.kill_requested
+                error = force_finish(process, pipes, open_fds, states, error is not None) or error
+                break
+            if not open_fds and process.poll() is not None:
+                break
+            if open_fds:
+                wait = None if deadline is None else max(0.0, min(MAX_WAIT_SECONDS, deadline - now))
+            else:
+                wait = WAIT_POLL_SECONDS if deadline is None else max(0.0, min(WAIT_POLL_SECONDS, deadline - now))
+            for key, _ in selector.select(wait):
+                if key.data is None:
+                    interrupts.clear_wake()
+                    continue
                 data = os.read(key.fd, CHUNK)
                 if not data:
                     selector.unregister(key.fd)
+                    open_fds.discard(key.fd)
                     states[key.data].drained = True
                     continue
-                states[key.data].consume(data)
-    for pipe in pipes.values():
-        assert pipe is not None
-        pipe.close()
+                error = error or accept_chunk(states[key.data], data, error is not None)
+    process.stdout.close()
+    process.stderr.close()
+    process.wait()
+    return Supervision(timed_out, error)
 
 
-def command_status(started: bool, returncode: int | None, launch_error: str | None) -> dict[str, Any]:
+def command_status(started: bool, returncode: int | None, launch_error: str | None,
+                   interrupted_by: int | None = None, timeout: int | None = None) -> dict[str, Any]:
+    """The first matching outcome: launch error, interruption, timeout, then the child's own end."""
     status: dict[str, Any] = {"started": started, "kind": "exit", "exit_code": None, "signal": None,
                               "signal_name": None, "launch_error": None, "interrupted_by": None}
     if launch_error is not None:
         status.update(kind="launch-error", launch_error=launch_error, label=f"launch-error:{launch_error}")
-    elif returncode is not None and returncode < 0:
+        return status
+    if returncode is not None and returncode < 0:
         name = signal_name(-returncode)
         status.update(kind="signal", signal=-returncode, signal_name=name, label=f"signal:{name}")
     else:
         status.update(exit_code=returncode, label=f"exit:{returncode}")
+    if interrupted_by is not None:
+        name = signal_name(interrupted_by)
+        status.update(kind="interrupted", interrupted_by=name, label=f"interrupted:{name}")
+    elif timeout is not None:
+        status.update(kind="timeout", label=f"timeout:{timeout}s")
     return status
 
 
@@ -620,12 +759,14 @@ def exit_code_for(command: Mapping[str, Any], capture: str) -> int:
 
 def parse_run_options(arguments: list[str]) -> tuple[dict[str, str], list[str]]:
     options: dict[str, str] = {}
-    choices = {"--limit-bytes": None, "--purpose": PURPOSES, "--parser": ("auto", "none")}
+    choices = {"--limit-bytes": None, "--purpose": PURPOSES, "--parser": ("auto", "none"),
+               "--timeout-seconds": None}
     index = 0
     while index < len(arguments) and arguments[index] != "--":
         option = arguments[index]
         if option not in choices or option in options or index + 1 >= len(arguments):
-            raise Refusal("usage", "options are --limit-bytes, --purpose and --parser, each at most once, before --")
+            raise Refusal("usage", "options are --limit-bytes, --purpose, --parser and --timeout-seconds, "
+                                   "each at most once, before --")
         value = arguments[index + 1]
         allowed = choices[option]
         if allowed is not None and value not in allowed:
@@ -642,6 +783,9 @@ def parse_run_options(arguments: list[str]) -> tuple[dict[str, str], list[str]]:
 
 def prelaunch(arguments: list[str]) -> dict[str, Any]:
     options, argv = parse_run_options(arguments)
+    raw_timeout = options.get("--timeout-seconds")
+    if raw_timeout is not None and not TIMEOUT_RE.fullmatch(raw_timeout):
+        raise Refusal("usage", "--timeout-seconds takes a decimal integer from 1 to 999999999")
     if os.environ.get("ORCHESTRAIL_OUTPUT_CAPTURE", "") not in ("", "on"):
         raise Refusal("disabled", "ORCHESTRAIL_OUTPUT_CAPTURE disables capture; run the command directly")
     if any(GIT_WORD_RE.search(word) for word in argv):
@@ -664,45 +808,94 @@ def prelaunch(arguments: list[str]) -> dict[str, Any]:
     head = git_read(cwd, "rev-parse", "--verify", "-q", "HEAD")
     return {"argv": argv, "limit": limit, "purpose": options.get("--purpose", "other"),
             "parser": options.get("--parser", "auto"), "cwd": cwd,
+            "timeout": None if raw_timeout is None else int(raw_timeout),
             "git_common_dir": os.path.realpath(common),
             "worktree": os.path.realpath(toplevel) if toplevel else None, "head": head or None}
 
 
-def capture(settings: dict[str, Any], store: int, artifact_id: str, staging: int,
-            files: dict[str, int], caller_umask: int) -> int:
-    states = {name: StreamState(files[name]) for name in STREAMS}
-    started_at = utc_now()
-    clock = time.monotonic()
+UNPUBLISHED_DETAILS = {
+    "publish-failed": "the artifact could not be published; nothing was kept",
+    "internal-error": "an unexpected error stopped the capture after launch; nothing was kept",
+}
+
+
+def settle(process: subprocess.Popen[bytes] | None) -> int | None:
+    """Close the pipes and wait for the child without signalling it."""
+    if process is None:
+        return None
+    for pipe in (process.stdout, process.stderr):
+        try:
+            if pipe is not None:
+                pipe.close()
+        except OSError:
+            pass
+    return process.wait()
+
+
+def launch_and_supervise(settings: Mapping[str, Any], states: Mapping[str, StreamState], caller_umask: int,
+                         clock: float) -> tuple[dict[str, Any], str | None]:
+    """Start the child once and follow it to its end; return its outcome and any failure code."""
+    interrupts = Interrupts()
+    interrupts.install()
+    process: subprocess.Popen[bytes] | None = None
     launch_error: str | None = None
     returncode: int | None = None
+    timed_out = False
+    failure: str | None = None
     try:
-        process = subprocess.Popen(settings["argv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, process_group=0, shell=False,
-                                   umask=caller_umask)
-    except OSError as error:
-        launch_error = errno_name(error.errno)
-    else:
-        drain(process, states)
-        returncode = process.wait()
-    for fd in files.values():
-        os.fsync(fd)
-    command = command_status(launch_error is None, returncode, launch_error)
-    if launch_error is not None:
-        status = "not_started"
-    elif all(state.drained and state.write_error is None and state.stored == state.observed
-             for state in states.values()):
-        status = "complete"
-    else:
-        status = "partial"
-    records = {name: state.record() for name, state in states.items()}
+        try:
+            process = subprocess.Popen(settings["argv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, process_group=0, shell=False,
+                                       umask=caller_umask)
+        except OSError as error:
+            launch_error = errno_name(error.errno)
+        else:
+            interrupts.attach(process)
+            deadline = None if settings["timeout"] is None else clock + settings["timeout"]
+            supervision = supervise(process, states, interrupts, deadline)
+            timed_out = supervision.timed_out
+            if supervision.error is not None:
+                failure = "internal-error"
+            returncode = process.returncode
+    except Exception:
+        failure = "internal-error"
+        returncode = settle(process)
+    finally:
+        interrupts.restore()
+    interrupted_by = interrupts.first if launch_error is None else None
+    command = command_status(launch_error is None, returncode, launch_error, interrupted_by,
+                             settings["timeout"] if timed_out else None)
+    return command, failure
+
+
+def capture_status_of(command: Mapping[str, Any], records: Mapping[str, Mapping[str, Any]]) -> str:
+    if command["kind"] == "launch-error":
+        return "not_started"
+    if all(record["drained"] and record["write_error"] is None
+           and record["stored_bytes"] == record["observed_bytes"] for record in records.values()):
+        return "complete"
+    return "partial"
+
+
+def stream_lines_of(records: Mapping[str, Mapping[str, Any]]) -> dict[str, tuple[Any, Any, Any, bool]]:
+    return {name: (records[name]["observed_bytes"], records[name]["stored_bytes"],
+                   records[name]["lines"], records[name]["binary"]) for name in STREAMS}
+
+
+def publish_artifact(settings: Mapping[str, Any], store: int, artifact_id: str, staging: int,
+                     files: dict[str, int], command: Mapping[str, Any], records: Mapping[str, Mapping[str, Any]],
+                     diagnostics: dict[str, Any], started_at: str, clock: float) -> tuple[bytes, str]:
+    """Parse, lay out, write and publish the artifact; return its preview and capture status.
+
+    Any OSError while syncing, writing or renaming the staged files raises PublishFailed.
+    """
+    status = capture_status_of(command, records)
     found = parse({name: {**records[name], "fd": files[name]} for name in STREAMS},
                   settings["limit"], settings["parser"])
-    diagnostics = {"parser": found["parser"],
-                   "selection": "auto" if settings["parser"] == "auto" else "explicit",
-                   "records": len(found["records"]), "failed": found["failed"], "errors": found["errors"],
-                   "passed": found["passed"], "skipped": found["skipped"], "long_lines": found["long_lines"]}
-    stream_lines = {name: (records[name]["observed_bytes"], records[name]["stored_bytes"],
-                           records[name]["lines"], records[name]["binary"]) for name in STREAMS}
+    diagnostics.update(parser=found["parser"], records=len(found["records"]), failed=found["failed"],
+                       errors=found["errors"], passed=found["passed"], skipped=found["skipped"],
+                       long_lines=found["long_lines"])
+    stream_lines = stream_lines_of(records)
     label = command["label"]
     budget_header = header_text(artifact_id, label, status, stream_lines, diagnostics, WIDE_NUMBER,
                                 "stderr:" + WIDE_NUMBER, True)
@@ -719,33 +912,91 @@ def capture(settings: dict[str, Any], store: int, artifact_id: str, staging: int
         "cwd": settings["cwd"], "worktree": settings["worktree"],
         "git_common_dir": settings["git_common_dir"], "head": settings["head"],
         "started_at": started_at, "ended_at": utc_now(),
-        "duration_ms": max(0, int((time.monotonic() - clock) * 1000)), "timeout_seconds": None,
+        "duration_ms": max(0, int((time.monotonic() - clock) * 1000)), "timeout_seconds": settings["timeout"],
         "command_status": command, "capture_status": status, "streams": records,
         "diagnostics": diagnostics,
         "preview": {"limit_bytes": settings["limit"], "layout": layout, "truncated": truncated,
                     "records_shown": shown, "next_record": None, "ranges": ranges},
     }
     manifest_bytes = canonical(manifest) + b"\n"
-    write_new_file(staging, "manifest.json", manifest_bytes)
     digest = hashlib.sha256(manifest_bytes).hexdigest()
     preview = (header_text(artifact_id, label, status, stream_lines, diagnostics, str(shown), "none", truncated)
                + body + trailer_text(artifact_id, digest, label, status))
-    write_new_file(staging, "preview.txt", preview)
-    for fd in files.values():
-        os.close(fd)
+    try:
+        for fd in files.values():
+            os.fsync(fd)
+        write_new_file(staging, "manifest.json", manifest_bytes)
+        write_new_file(staging, "preview.txt", preview)
+        close_files(files)
+        os.fsync(staging)
+        if exists_at(store, artifact_id):
+            raise FileExistsError(errno.EEXIST, "artifact name already in use")
+        publish(Entry(store, f".tmp-{artifact_id}"), Entry(store, artifact_id))
+    except OSError as error:
+        raise PublishFailed("the staged artifact could not be published") from error
+    return preview, status
+
+
+def close_files(files: dict[str, int]) -> None:
+    descriptors = list(files.values())
     files.clear()
-    os.fsync(staging)
-    if exists_at(store, artifact_id):
-        raise FileExistsError(errno.EEXIST, "artifact name already in use")
-    publish(Entry(store, f".tmp-{artifact_id}"), Entry(store, artifact_id))
+    for fd in descriptors:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def deliver(preview: bytes, exit_code: int) -> int:
+    """Print the preview; a delivery failure keeps a nonzero exit and turns zero into 125."""
+    try:
+        deliver_preview(preview)
+    except Exception:
+        diagnose("preview-io-error", "the preview could not be written to standard output", True)
+        return exit_code or 125
+    return exit_code
+
+
+def report_unpublished(store: int, artifact_id: str, files: dict[str, int], command: Mapping[str, Any],
+                       records: Mapping[str, Mapping[str, Any]], diagnostics: Mapping[str, Any], code: str) -> int:
+    """Remove this run's staging, then print the unpublished preview with capture status failed."""
+    close_files(files)
+    remove_staging(store, f".tmp-{artifact_id}", ["stdout", "stderr", "manifest.json", "preview.txt"])
+    diagnose(code, UNPUBLISHED_DETAILS[code], True)
+    truncated = any(records[name]["observed_bytes"] for name in STREAMS)
+    preview = (header_text("unpublished", command["label"], "failed", stream_lines_of(records), diagnostics,
+                           "0", "none", truncated)
+               + unpublished_trailer(code))
+    return deliver(preview, exit_code_for(command, "failed"))
+
+
+def capture(settings: dict[str, Any], store: int, artifact_id: str, staging: int,
+            files: dict[str, int], caller_umask: int) -> int:
+    states = {name: StreamState(files[name]) for name in STREAMS}
+    started_at = utc_now()
+    clock = time.monotonic()
+    command, failure = launch_and_supervise(settings, states, caller_umask, clock)
+    records = {name: state.record() for name, state in states.items()}
+    diagnostics: dict[str, Any] = {
+        "parser": None, "selection": "auto" if settings["parser"] == "auto" else "explicit", "records": 0,
+        "failed": None, "errors": None, "passed": None, "skipped": None, "long_lines": 0}
+    if failure is None:
+        try:
+            preview, status = publish_artifact(settings, store, artifact_id, staging, files, command, records,
+                                               diagnostics, started_at, clock)
+        except PublishFailed:
+            failure = "publish-failed"
+        except Exception:
+            failure = "internal-error"
+    if failure is not None:
+        return report_unpublished(store, artifact_id, files, command, records, diagnostics, failure)
     try:
         store_sync(store)
     except OSError:
         diagnose("store-sync-failed", "the store directory could not be synced after publication", True)
     if status == "partial":
         diagnose("capture-partial", "some output was not stored; the preview reports what was kept", True)
-    deliver_preview(preview)
-    return exit_code_for(command, status)
+    return deliver(preview, exit_code_for(command, status))
 
 
 def run(arguments: list[str]) -> int:
