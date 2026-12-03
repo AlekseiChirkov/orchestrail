@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Observe deterministic checkpoint facts without changing the repository.
 
-Usage: python3 -I scripts/controller-step.py version|inspect|attempt|compose|render [options].
+Usage: python3 -I scripts/controller-step.py <command> [options].
+Commands: version, inspect, attempt, compose, render, receipt, reconcile, summary.
 Exit 0: completed; 1: rejected or incomplete facts; 2: invalid invocation;
 3: unavailable runtime. JSON is canonical UTF-8; diagnostics contain no inputs.
 """
@@ -198,8 +199,8 @@ def git_environment() -> dict[str, str]:
 
 
 def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
-                    data: bytes | None = None) -> tuple[int, bytes]:
-    """Bound pipe output and process lifetime; never create a temporary output file."""
+                    data: bytes | None = None, *, hash_stdout: bool = False) -> tuple[int, bytes]:
+    """Bound captured output and lifetime, or stream product stdout into its digest."""
     try:
         process = subprocess.Popen(argv, cwd=cwd, env=environment, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -207,6 +208,7 @@ def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
     except OSError as error:
         raise ReadError("git-failed", cwd) from error
     output = bytearray()
+    hasher = hashlib.sha256() if hash_stdout else None
     total = 0
     pending = memoryview(data or b"")
     deadline = time.monotonic() + GIT_TIMEOUT
@@ -239,6 +241,9 @@ def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
                         selector.unregister(stream)
                         stream.close()
                         continue
+                    if stream is process.stdout and hasher is not None:
+                        hasher.update(chunk)
+                        continue
                     total += len(chunk)
                     if total > GIT_LIMIT:
                         raise ReadError("too-large", "git output")
@@ -246,7 +251,8 @@ def capture_process(argv: list[str], cwd: Path, environment: dict[str, str],
                         output.extend(chunk)
             status = process.wait(timeout=max(0.01, deadline - time.monotonic()))
             completed = True
-        return status, bytes(output)
+        result = ("sha256:" + hasher.hexdigest()).encode("ascii") if hasher is not None else bytes(output)
+        return status, result
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ReadError("git-failed", cwd) from error
     finally:
@@ -268,16 +274,19 @@ class Git:
     environment: dict[str, str] = field(default_factory=git_environment)
 
     def run(self, *args: str, data: bytes | None = None,
-            config: tuple[str, ...] = (), allow_failure: bool = False) -> tuple[int, bytes]:
+            config: tuple[str, ...] = (), allow_failure: bool = False,
+            hash_stdout: bool = False) -> tuple[int, bytes]:
         allowed = {"rev-parse", "status", "merge-base", "cat-file", "diff-tree", "ls-files", "check-attr"}
-        if not args or args[0] not in allowed:
+        if (not args or args[0] not in allowed
+                or hash_stdout and (len(args) != 3 or args[:2] != ("cat-file", "blob"))):
             raise ReadError("git-failed", self.work)
         options = ("core.fsmonitor=false", "core.untrackedCache=false", "core.hooksPath=" + os.devnull,
                    "core.pager=cat", "gc.auto=0", "maintenance.auto=false", "submodule.recurse=false")
         argv = [self.executable, "--no-pager", "--literal-pathspecs"]
         for option in options + config:
             argv.extend(("-c", option))
-        status, output = capture_process(argv + list(args), self.work, self.environment, data)
+        status, output = capture_process(argv + list(args), self.work, self.environment, data,
+                                         hash_stdout=hash_stdout)
         if status and not allow_failure:
             raise ReadError("git-failed", "git " + args[0])
         return status, output
@@ -717,7 +726,9 @@ def read_journal(task: Path, *, parse_records: bool = True) -> Journal:
                             raise ReadError("parse-error", path)
                     journal.records[name] = record
                 elif directory == "reports" and path.suffix == ".md":
-                    decode(data, path)
+                    # Composition classifies report decoding failures as a boundary
+                    # fallback. Inspection must retain those same raw observations.
+                    pass
                 elif directory != "proposals" or path.suffix != ".patch":
                     raise ReadError("parse-error", path)
     except OSError as error:
@@ -725,7 +736,7 @@ def read_journal(task: Path, *, parse_records: bool = True) -> Journal:
     return journal
 
 
-def journal_document(journal: Journal, leaf: str | None) -> dict | None:
+def journal_document(journal: Journal, leaf: str | None, context: Context | None = None) -> dict | None:
     if leaf is None:
         return None
     active = {role: None for role in ROLES}
@@ -740,12 +751,24 @@ def journal_document(journal: Journal, leaf: str | None) -> dict | None:
             raise ReadError("parse-error", "journal attempt")
         if active[role] is None or int(active[role].rsplit(".", 1)[1]) < attempt:
             active[role] = identifier
-    # Event projection is supplied by the reconciliation boundary. Until that
-    # reader is available, never certify event facts from file presence alone.
+    projected = {}
     if any(re.match(r"(?:reports|messages|proposals|receipts)/" + re.escape(leaf) + r"\.", name)
            for name in journal.files):
-        raise ReadError("parse-error", "journal event projection unavailable")
-    return {"active_attempts": active, "events": {}}
+        try:
+            _, schemas = require_environment()
+            document = recovery_document(context, schemas, journal)[0]
+            for event in document["events"]:
+                if event["event_id"] is None or event["attempt_id"].rsplit(".", 2)[0] != leaf:
+                    continue
+                if event["state"] == "invalid":
+                    raise ReadError("parse-error", "checkpoint event")
+                kind = event["expected"]
+                previous = projected.get(kind)
+                if previous is None or int(event["attempt_id"].rsplit(".", 1)[1]) > int(previous["event_id"].rsplit(".", 2)[1]):
+                    projected[kind] = {"event_id": event["event_id"], "state": event["state"]}
+        except (CheckpointRejected, ControllerError) as error:
+            raise ReadError("parse-error", "checkpoint event") from error
+    return {"active_attempts": active, "events": projected}
 
 
 @dataclass
@@ -850,11 +873,11 @@ def branch_obstacles(git: Git, selected: dict | None, repository: dict) -> set[s
     return obstacles
 
 
-def observe_journal(facts: Inspection, task: Path, leaf: str | None) -> dict | None:
+def observe_journal(facts: Inspection, task: Path, leaf: str | None, context: Context) -> dict | None:
     def read_events() -> tuple[dict | None, bytes | None]:
         journal = read_journal(task)
         inventory = canonical({name: digest(data) for name, data in journal.files.items()})
-        return journal_document(journal, leaf), inventory if (task / "checkpoints").exists() else None
+        return journal_document(journal, leaf, context), inventory if (task / "checkpoints").exists() else None
     events = facts.observe("journal", "task:checkpoints", read_events, None)
     if facts.has_error("journal"):
         facts.obstacles.add("journal-record-invalid")
@@ -901,7 +924,7 @@ def inspect_document(context: Context, leaf: str | None) -> tuple[dict, int]:
         rows = observe_plan(facts, task, leaf)
         selected = observe_leaf(facts, task, leaf) if leaf is not None else None
         facts.obstacles.update(branch_obstacles(context.git, selected, repository))
-        events = observe_journal(facts, task, leaf)
+        events = observe_journal(facts, task, leaf, context)
     sufficient = all(read["status"] == "ok" for read in facts.reads)
     document = {"schema_version": 1, "kind": "controller_inspection", "reads": facts.reads,
                 "repository": repository, "task": task_info, "plan_rows": rows, "leaf": selected,
@@ -1743,9 +1766,10 @@ def message_document(context: Context, attempt: dict, kind: str, repository: dic
     return message, reasons
 
 
-def compose_document(context: Context, options: dict, schemas: dict[str, list[str]]) -> dict:
-    repository = boundary_repository(context)
-    journal = checkpoint_journal(context.task)
+def compose_document(context: Context, options: dict, schemas: dict[str, list[str]], *,
+                     repository: dict | None = None, journal: Journal | None = None) -> dict:
+    repository = boundary_repository(context) if repository is None else repository
+    journal = checkpoint_journal(context.task) if journal is None else journal
     identifier, kind = options["attempt-id"], options["checkpoint"]
     leaf = identifier.rsplit(".", 2)[0]
     event = identifier + "." + kind
@@ -1868,6 +1892,9 @@ def checkpoint_message(journal: Journal, event: str) -> dict:
                     delta_operation(canonical(raw))
                 except ReadError:
                     valid = False
+    if valid:
+        records = message["test_paths"] if kind in ("red", "pinned") else message["changed_paths"]
+        valid = message["stage_paths"] == [item["path"][5:] for item in records]
     if not valid:
         refuse("journal-record-invalid", name)
     return message
@@ -2305,6 +2332,508 @@ def render_document(context: Context, options: dict) -> tuple[dict, bytes]:
     return render_message(context, message, journal, repository)
 
 
+RECEIPT_FIELDS = {
+    "schema_version", "kind", "event_id", "payload_digest", "seq", "proposal_ids", "files",
+    "manual_deltas", "commit", "state_sha256", "plan_sha256", "output_handoff_digest",
+}
+BOUNDARY_FALLBACKS = {
+    "report-form-missing", "attempt-unknown", "report-not-canonical", "unsupported-line-endings",
+    "invalid-utf8", "unsupported-content", "unlisted-changes", "test-paths-unreported",
+}
+
+
+def commit_info(git: Git, revision: str) -> tuple[list[str], bytes] | None:
+    if not matches(revision, REVISION_PATTERN):
+        return None
+    status, data = git.run("cat-file", "commit", revision, allow_failure=True)
+    if status:
+        return None
+    header, separator, body = data.partition(b"\n\n")
+    parents = [line[7:].decode("ascii") for line in header.split(b"\n")
+               if re.fullmatch(rb"parent (?:[0-9a-f]{40}|[0-9a-f]{64})", line)]
+    return (parents, body) if separator else None
+
+
+def commit_paths(context: Context, message: dict, repository: dict) -> list[dict]:
+    records = message["test_paths"] if message["checkpoint"] in ("red", "pinned") else message["changed_paths"]
+    if [item["path"][5:] for item in records] != message["stage_paths"]:
+        refuse("journal-record-invalid", "message stage paths")
+    prefix = context.work.relative_to(Path(repository["top_level"])).as_posix()
+    prefix = "" if prefix == "." else prefix + "/"
+    return [{"path": prefix + item["path"][5:], "sha256": item["sha256"]} for item in records]
+
+
+def verified_commit(context: Context, message: dict, repository: dict, revision: str) -> dict | None:
+    """Bind one parent, the exact product paths and their committed blob bytes."""
+    info = commit_info(context.git, revision)
+    if info is None or info[0] != [message["expected_parent"]]:
+        return None
+    paths = commit_paths(context, message, repository)
+    expected = {item["path"]: item["sha256"] for item in paths}
+    raw = context.git.output("diff-tree", "-r", "-z", "--no-commit-id", "--name-status",
+                             "--no-renames", "--no-relative", message["expected_parent"], revision)
+    parts = raw.split(b"\x00")
+    if parts[-1] or (len(parts) - 1) % 2:
+        return None
+    seen, bookkeeping = set(), []
+    for status, encoded in zip(parts[0:-1:2], parts[1:-1:2]):
+        try:
+            path = encoded.decode("utf-8")
+        except UnicodeError:
+            return None
+        if relative_path(path) is None or path in seen or status not in (b"A", b"D", b"M", b"T"):
+            return None
+        seen.add(path)
+        if path not in expected:
+            if not bookkeeping_path(Path(repository["top_level"]) / path, context):
+                return None
+            bookkeeping.append(path)
+            continue
+        if status == b"D":
+            if expected[path] is not None:
+                return None
+        else:
+            code, actual_digest = context.git.run("cat-file", "blob", revision + ":" + path,
+                                                   allow_failure=True, hash_stdout=True)
+            if code or expected[path] != actual_digest.decode("ascii"):
+                return None
+    if not set(expected) <= seen:
+        return None
+    return {"sha": revision, "parent": message["expected_parent"], "paths": paths,
+            "bookkeeping_paths": sorted(bookkeeping)}
+
+
+def event_proposals(journal: Journal, message: dict) -> list[dict]:
+    event = message["event_id"]
+    pattern = r"proposals/" + re.escape(event) + r"\.([1-9][0-9]*)\.(json|patch)"
+    proposals, patches = {}, {}
+    for name, data in journal.files.items():
+        match = re.fullmatch(pattern, name)
+        if match is None:
+            continue
+        sequence = int(match[1])
+        if match[2] == "patch":
+            patches[sequence] = data
+            continue
+        proposal = checkpoint_proposal(data, name, message)
+        if proposal["proposal_seq"] != sequence:
+            refuse("journal-record-invalid", name)
+        proposals[sequence] = proposal
+    if sorted(proposals) != list(range(1, len(proposals) + 1)) or not patches.keys() <= proposals.keys():
+        refuse("journal-record-invalid", "proposal sequence for " + event)
+    for sequence, patch in patches.items():
+        if proposals[sequence]["patch_sha256"] != digest(patch):
+            refuse("journal-record-invalid", "proposal patch for " + event)
+    return [proposals[key] for key in sorted(proposals)]
+
+
+def checkpoint_receipt(context: Context, journal: Journal, message: dict, repository: dict,
+                       proposals: list[dict]) -> dict | None:
+    name = "receipts/" + message["event_id"] + ".json"
+    if name not in journal.files:
+        return None
+    data = journal.files[name]
+    receipt = journal_object(data, name, kind="checkpoint_receipt", fields=RECEIPT_FIELDS)
+    valid = (canonical(receipt) == data and receipt["event_id"] == message["event_id"]
+             and receipt["payload_digest"] == message["payload_digest"]
+             and type(receipt["seq"]) is int and receipt["seq"] >= 1 and bool(proposals)
+             and receipt["proposal_ids"] == [item["proposal_id"] for item in proposals]
+             and receipt["files"] == (proposals[-1]["files"] if proposals else [])
+             and receipt["manual_deltas"] == [dict(item, applied="asserted") for item in message["manual_deltas"]]
+             and all(matches(receipt[key], DIGEST_PATTERN) for key in ("state_sha256", "plan_sha256"))
+             and matches(receipt["output_handoff_digest"], r"[0-9a-f]{64}", nullable=True))
+    commit = receipt["commit"]
+    if message["checkpoint"] == "review":
+        valid &= commit is None
+    else:
+        shape = (exact_fields(commit, {"sha", "parent", "paths", "bookkeeping_paths"})
+                 and matches(commit["sha"], REVISION_PATTERN)
+                 and commit["sha"] != commit["parent"]
+                 and commit["parent"] == message["expected_parent"]
+                 and commit["paths"] == commit_paths(context, message, repository)
+                 and isinstance(commit["bookkeeping_paths"], list))
+        valid &= shape
+        if shape:
+            names = commit["bookkeeping_paths"]
+            valid &= (all(relative_path(path) is not None
+                          and bookkeeping_path(Path(repository["top_level"]) / path, context)
+                          and path not in {item["path"] for item in commit["paths"]} for path in names)
+                      and names == sorted(set(names)))
+    if not valid:
+        refuse("journal-record-invalid", name)
+    return receipt
+
+
+def receipt_document(context: Context, options: dict) -> dict:
+    message, journal, repository = render_inputs(context, options["event"])
+    proposals = event_proposals(journal, message)
+    if not proposals:
+        refuse("proposal-missing", message["event_id"])
+    revision = options.get("commit")
+    commit = None
+    if message["checkpoint"] == "review":
+        if revision is not None:
+            refuse("commit-mismatch", "review takes no commit")
+    else:
+        if revision is None:
+            refuse("commit-missing", message["event_id"])
+        if revision != repository["head_revision"]:
+            refuse("commit-mismatch", "commit is not HEAD")
+        commit = verified_commit(context, message, repository, revision)
+        if commit is None:
+            refuse("commit-mismatch", "commit parent, paths or blob digests")
+    if bool(options.get("manual-applied")) != bool(message["manual_deltas"]):
+        refuse("manual-unconfirmed", "manual delta confirmation")
+    current = {target: render_target(context, repository, target) for target in ("task:state.md", "task:plan.md")}
+    latest = proposals[-1]
+    states = []
+    for item in latest["files"]:
+        observed = digest(current[item["target"]])
+        states.append("after" if observed == item["after_sha256"] else "before" if observed == item["before_sha256"] else "diverged")
+    if "diverged" in states:
+        refuse("diverged", "proposal target digest")
+    if "before" in states:
+        refuse("partial" if "after" in states else "not-applied", "proposal target digest")
+    fresh, _ = render_message(context, message, journal, repository)
+    if any(item["op"] != "request" and item["classification"] == "apply" for item in fresh["operations"]):
+        refuse("not-applied", "event operations")
+    existing = checkpoint_receipt(context, journal, message, repository, proposals)
+    if existing is not None:
+        return existing
+    sequences = []
+    for name in journal.files:
+        if not name.startswith("receipts/"):
+            continue
+        event = record_event(name)
+        if event is None:
+            refuse("journal-record-invalid", name)
+        prior_message = checkpoint_message(journal, event)
+        prior = checkpoint_receipt(context, journal, prior_message, repository,
+                                   event_proposals(journal, prior_message))
+        sequences.append(prior["seq"])
+    if sorted(sequences) != list(range(1, len(sequences) + 1)):
+        refuse("journal-record-invalid", "receipt sequence")
+    count = len(sequences)
+    return {"schema_version": 1, "kind": "checkpoint_receipt", "event_id": message["event_id"],
+            "payload_digest": message["payload_digest"], "seq": count + 1,
+            "proposal_ids": [item["proposal_id"] for item in proposals], "files": latest["files"],
+            "manual_deltas": [dict(item, applied="asserted") for item in message["manual_deltas"]],
+            "commit": commit, "state_sha256": digest(current["task:state.md"]),
+            "plan_sha256": digest(current["task:plan.md"]),
+            "output_handoff_digest": options.get("output-handoff-digest")}
+
+
+@dataclass
+class RecoveryJournal:
+    journal: Journal = field(default_factory=Journal)
+    issues: dict[str, str] = field(default_factory=dict)
+    attempts: dict[str, dict] = field(default_factory=dict)
+    event_names: dict[str, list[str]] = field(default_factory=dict)
+
+
+def record_event(name: str) -> str | None:
+    directory, _, filename = name.partition("/")
+    suffix = {"reports": r"(?:\.conflict-[0-9a-f]{12})?\.md", "messages": r"\.json",
+              "proposals": r"\.[1-9][0-9]*\.(?:json|patch)", "receipts": r"\.json"}.get(directory)
+    match = re.fullmatch("(" + EVENT_PATTERN + ")" + suffix, filename) if suffix else None
+    return match[1] if match else None
+
+
+def recovery_journal(task: Path, journal: Journal | None = None) -> RecoveryJournal:
+    """Retain independently readable neighboring events when one record is unusable."""
+    recovery = RecoveryJournal(journal=journal or Journal())
+    if journal is None:
+        root = checked_path(task / "checkpoints", task)
+        if root.exists():
+            for directory in JOURNAL_DIRS:
+                parent = checked_path(root / directory, task)
+                if not parent.exists():
+                    continue
+                try:
+                    paths = sorted(parent.iterdir())
+                except OSError as error:
+                    raise ReadError("unreadable", parent) from error
+                for path in paths:
+                    if path.name.endswith(".tmp"):
+                        continue
+                    name = directory + "/" + path.name
+                    try:
+                        recovery.journal.files[name] = read_bytes(path, root=task)
+                    except ReadError as error:
+                        recovery.issues[name] = "input-too-large" if error.code == "too-large" else "journal-record-invalid"
+    for name in sorted(recovery.journal.files.keys() | recovery.issues.keys()):
+        if name.startswith("attempts/"):
+            identifier = name[len("attempts/"):-5]
+            if not name.endswith(".json") or not matches(identifier, ATTEMPT_PATTERN):
+                refuse("journal-record-invalid", name)
+            if name not in recovery.issues:
+                try:
+                    recovery.attempts.update(attempts_in(Journal(files={name: recovery.journal.files[name]})))
+                except CheckpointRejected:
+                    recovery.issues[name] = "journal-record-invalid"
+        else:
+            event = record_event(name)
+            if event is None:
+                refuse("journal-record-invalid", name)
+            recovery.event_names.setdefault(event, []).append(name)
+    return recovery
+
+
+def recovered_event(context: Context, recovery: RecoveryJournal, repository: dict, event: str) -> dict:
+    result = {"message": None, "proposals": [], "receipt": None, "errors": []}
+    names = recovery.event_names.get(event, [])
+    attempt_name = "attempts/" + event.rsplit(".", 1)[0] + ".json"
+    result["errors"] = sorted({recovery.issues[name] for name in names + [attempt_name] if name in recovery.issues})
+    if result["errors"]:
+        return result
+    journal = recovery.journal
+    try:
+        if "messages/" + event + ".json" in journal.files:
+            message = checkpoint_message(journal, event)
+            result["message"] = message
+            attempt = recovery.attempts.get(message["attempt_id"])
+            if attempt is None or message["role"] != ("validator" if message["checkpoint"] == "review" else "implementer"):
+                refuse("journal-record-invalid", "message attempt or role")
+            report = journal.files.get("reports/" + event + ".md")
+            if report is None or digest(report) != message["report_sha256"]:
+                refuse("journal-record-invalid", "report digest for " + event)
+            result["proposals"] = event_proposals(journal, message)
+            result["receipt"] = checkpoint_receipt(context, journal, message, repository, result["proposals"])
+        elif any(name.startswith(("proposals/", "receipts/")) for name in names):
+            refuse("journal-record-invalid", "message missing for " + event)
+    except CheckpointRejected as error:
+        result["errors"] = sorted({item["code"] for item in error.reasons})
+    except ControllerError as error:
+        result["errors"] = [error.code]
+    return result
+
+
+def recovery_sources(context: Context) -> tuple[dict[str, dict], dict[str, dict]]:
+    try:
+        blocks = read_task_blocks(context.task)
+        leaves = {key: leaf_document(block, blocks) for key, block in blocks.items() if not block.composite}
+    except ReadError:
+        leaves = {}
+    try:
+        rows = {row["id"]: row for row in parse_plan(decode(read_bytes(context.task / "plan.md", root=context.task), "task:plan.md"))}
+    except ReadError:
+        rows = {}
+    return leaves, rows
+
+
+def branch_tip(context: Context, selected: dict) -> str | None:
+    branch = selected.get("branch")
+    if not branch or not single_line(branch):
+        return None
+    status, raw = context.git.run("rev-parse", "--verify", "refs/heads/" + branch, allow_failure=True)
+    value = raw.decode("ascii", errors="replace").strip()
+    return value if not status and matches(value, REVISION_PATTERN) else None
+
+
+def is_ancestor(git: Git, older: str, newer: str) -> bool:
+    return git.run("merge-base", "--is-ancestor", older, newer, allow_failure=True)[0] == 0
+
+
+def canonical_completion(context: Context, kind: str, selected: dict, row: dict) -> bool:
+    commits = [commit_info(context.git, revision) for revision in selected.get("commits", [])]
+    tests = [bool(re.match(rb"^test(?:\([^)]*\))?!?: ", item[1])) for item in commits if item is not None]
+    if kind in ("red", "pinned", "test-boundary"):
+        return any(tests)
+    if kind == "green":
+        return (selected.get("atomic_execution") == "complete" and row.get("status") in ("done", "reviewed")
+                and False in tests)
+    return selected.get("atomic_validation") in ("complete", "failed") and row.get("status") in ("reviewed", "blocked")
+
+
+def recovery_result(attempt: str, event: str | None, expected: str, state: str, action: str,
+                    reasons: list[str] = (), commit: str | None = None) -> dict:
+    return {"attempt_id": attempt, "event_id": event, "expected": expected, "state": state,
+            "next_action": action, "details": {"reasons": sorted(set(reasons)), "commit": commit}}
+
+
+def boundary_failure(error: Exception) -> tuple[list[str], bool]:
+    if isinstance(error, CheckpointRejected):
+        codes = sorted({item["code"] for item in error.reasons})
+    elif isinstance(error, ControllerError):
+        codes = [error.code]
+    else:
+        codes = ["block-invalid"]
+    return codes, bool(codes) and set(codes) <= BOUNDARY_FALLBACKS
+
+
+def recover_one(context: Context, recovery: RecoveryJournal, repository: dict, schemas: dict,
+                attempt: dict, event: str | None, kind: str, facts: dict, selected: dict,
+                row: dict, active: bool) -> dict:
+    identifier = attempt["attempt_id"]
+    expected = kind if event else "test-boundary" if kind in ("red", "pinned") else kind
+
+    def result(state: str, action: str, reasons: list[str] = (), commit: str | None = None) -> dict:
+        return recovery_result(identifier, event, expected, state, action, reasons, commit)
+
+    if facts.get("errors"):
+        return result("invalid", "stop", facts["errors"])
+    receipt = facts.get("receipt")
+    tip = None
+    if receipt is not None:
+        if row.get("status") != "reviewed":
+            tip = branch_tip(context, selected)
+            commit = receipt["commit"]
+            if tip is None or (commit is not None and not is_ancestor(context.git, commit["sha"], tip)):
+                return result("receipt-contradicted", "stop", ["commit-mismatch"], commit["sha"] if commit else None)
+            if commit is not None and verified_commit(context, facts["message"], repository, commit["sha"]) != commit:
+                return result("invalid", "stop", ["journal-record-invalid"])
+        return result("receipted", "none")
+    if not active:
+        return result("superseded", "none")
+    complete = canonical_completion(context, kind, selected, row)
+    if event and any(name.startswith("reports/" + event + ".conflict-") for name in recovery.event_names[event]):
+        return result("conflicted", "stop", ["conflict"])
+    message, fresh = facts.get("message"), None
+    observed = dict(repository, branch=selected.get("branch") or attempt["dispatched"]["branch"])
+    if message is not None:
+        try:
+            if (message["task_id"] != context.task.name or any(message[key] != attempt["dispatched"][key]
+                    or message[key] != observed[key] for key in ("repository_id", "worktree_id", "branch"))):
+                refuse("worktree-changed", "repository, worktree or branch identity")
+            fresh, _ = render_message(context, message, recovery.journal, observed)
+        except (CheckpointRejected, ControllerError, ReadError) as error:
+            codes, fallback = boundary_failure(error)
+            return result("manual-route" if fallback else "conflicted", "none" if fallback and complete else "manual" if fallback else "stop", codes)
+    elif complete:
+        return result("manual-route", "none")
+    elif event and "reports/" + event + ".md" in recovery.journal.files:
+        try:
+            observed["head_revision"] = branch_tip(context, selected) or attempt["dispatched"]["head_revision"]
+            clean = Journal(files={name: data for name, data in recovery.journal.files.items()
+                                   if name not in recovery.issues})
+            compose_document(context, {"attempt-id": identifier, "checkpoint": kind}, schemas,
+                             repository=observed, journal=clean)
+        except (CheckpointRejected, ControllerError, ReadError) as error:
+            codes, fallback = boundary_failure(error)
+            if fallback:
+                return result("manual-route", "manual", codes)
+            # No operation has been proposed yet. A failed source read or a
+            # composition stop does not turn the saved report into a conflict.
+            # Keep its compose action; inspection can retain this independent fact.
+    if message is not None:
+        requirement = kind == "review"
+        if not requirement:
+            tip = branch_tip(context, selected)
+            commits = selected.get("commits", [])
+            if tip and tip not in commits and verified_commit(context, message, repository, tip) is not None:
+                return result("commit-found", "record-commit", commit=tip)
+            for revision in commits:
+                if (tip and revision != attempt["dispatched"]["head_revision"] and matches(revision, REVISION_PATTERN)
+                        and is_ancestor(context.git, attempt["dispatched"]["head_revision"], revision)
+                        and is_ancestor(context.git, revision, tip)
+                        and verified_commit(context, message, repository, revision) is not None):
+                    requirement = True
+                    break
+        if not requirement:
+            return result("received", "commit", ["commit-missing"])
+        if not facts["proposals"]:
+            return result("committed", "manual-then-render" if message["manual_deltas"] else "render-and-apply")
+        effects = [item["classification"] for item in fresh["operations"] if item["op"] != "request"]
+        if "apply" not in effects:
+            return result("applied-unreceipted", "receipt")
+        if "already-applied" in effects:
+            return result("partially-applied", "render-and-apply")
+        return result("proposed", "render-and-apply")
+    return result("reported", "compose") if event else result("dispatched", "await-or-recreate")
+
+
+def recovery_document(context: Context, schemas: dict, journal: Journal | None = None) -> tuple[dict, RecoveryJournal, dict]:
+    repository = context.git.repository()[0]
+    if not contained(context.task, Path(repository["top_level"])):
+        raise ControllerError("target-outside-repository", 2, "task directory")
+    recovery = recovery_journal(context.task, journal)
+    observed = {event: recovered_event(context, recovery, repository, event) for event in recovery.event_names}
+    sequences = {}
+    for event, facts in observed.items():
+        if facts["receipt"] is not None:
+            sequences.setdefault(facts["receipt"]["seq"], []).append(event)
+    for events in sequences.values():
+        if len(events) > 1:
+            for event in events:
+                observed[event]["errors"] = ["journal-record-invalid"]
+    leaves, rows = recovery_sources(context)
+    events = []
+    for identifier, attempt in sorted(recovery.attempts.items()):
+        leaf, role = attempt["leaf_id"], attempt["role"]
+        selected, row = leaves.get(leaf, {}), rows.get(leaf, {})
+        active = active_attempt(recovery.attempts, leaf, role)["attempt_id"] == identifier
+        recorded = {event.rsplit(".", 1)[1] for event in observed if event.rsplit(".", 1)[0] == identifier}
+        earlier = any(facts["receipt"] is not None and not facts["errors"]
+                      and event.startswith(leaf + ".implementer.") and event.endswith((".red", ".pinned"))
+                      and int(event.rsplit(".", 2)[1]) < attempt["attempt"] for event, facts in observed.items())
+        if role == "validator":
+            due = ["review"]
+        elif earlier or selected.get("atomic_tests") in (None, "n-a"):
+            due = ["green"]
+        else:
+            due = ["pinned" if selected.get("atomic_tests") == "pinned" or "pinned" in recorded else "red", "green"]
+        missing = False
+        for kind in sorted(set(due) | recorded, key=CHECKPOINT_KINDS.index):
+            event = identifier + "." + kind
+            if event not in observed:
+                if kind not in due or not active or missing:
+                    continue
+                missing = True
+                event = None
+            facts = observed.get(event, {})
+            events.append(recover_one(context, recovery, repository, schemas, attempt, event, kind,
+                                      facts, selected, row, active))
+    for event in sorted(observed):
+        identifier, kind = event.rsplit(".", 1)
+        if identifier not in recovery.attempts:
+            events.append(recovery_result(identifier, event, kind, "invalid", "stop", ["journal-record-invalid"]))
+    for name in recovery.issues:
+        if name.startswith("attempts/"):
+            identifier = name[len("attempts/"):-5]
+            if not any(item["attempt_id"] == identifier for item in events):
+                events.append(recovery_result(identifier, None, "review" if ".validator." in identifier else "test-boundary",
+                                              "invalid", "stop", [recovery.issues[name]]))
+    order = {"test-boundary": 0, "red": 0, "pinned": 0, "green": 1, "review": 2}
+    events.sort(key=lambda item: (item["attempt_id"], order[item["expected"]]))
+    document = {"schema_version": 1, "kind": "checkpoint_reconciliation",
+                "journal": "present" if (context.task / "checkpoints").exists() else "absent", "events": events}
+    return document, recovery, observed
+
+
+def summary_document(context: Context, schemas: dict) -> dict:
+    reconciliation, recovery, observed = recovery_document(context, schemas)
+    if any(item["state"] == "invalid" for item in reconciliation["events"]):
+        refuse("journal-record-invalid", "summary journal")
+    totals = {name: 0 for name in ("attempts", "reports", "messages", "proposals", "derived_proposals",
+                                  "receipts", "operations_applied", "operations_already_applied", "manual_deltas", "conflict_reports")}
+    leaves = {}
+    for attempt in recovery.attempts.values():
+        leaf = leaves.setdefault(attempt["leaf_id"], {"attempts": {role: 0 for role in ROLES}, "events": {}})
+        leaf["attempts"][attempt["role"]] += 1
+        totals["attempts"] += 1
+    for name in recovery.journal.files:
+        if name.startswith("reports/"):
+            totals["conflict_reports" if ".conflict-" in name else "reports"] += 1
+    for facts in observed.values():
+        message = facts["message"]
+        if message is not None:
+            totals["messages"] += 1
+            totals["manual_deltas"] += len(message["manual_deltas"])
+        totals["receipts"] += int(facts["receipt"] is not None)
+        for proposal in facts["proposals"]:
+            totals["proposals"] += 1
+            totals["derived_proposals"] += int(proposal["derived"])
+            for operation in proposal["operations"]:
+                if operation["op"] != "request":
+                    totals["operations_applied" if operation["classification"] == "apply" else "operations_already_applied"] += 1
+    for event in reconciliation["events"]:
+        if event["event_id"] is not None:
+            leaf = event["attempt_id"].rsplit(".", 2)[0]
+            leaves[leaf]["events"][event["event_id"]] = event["state"]
+    return {"schema_version": 1, "kind": "checkpoint_summary", "task_id": context.task.name,
+            "leaves": leaves, "totals": totals}
+
+
 def parse_arguments(values: list[str]) -> tuple[str, dict[str, str | bool]]:
     required = {
         "version": (), "inspect": ("work", "task"), "attempt": ("work", "task", "leaf", "role"),
@@ -2398,14 +2927,13 @@ def main(values: list[str] | None = None) -> int:
                     sys.stdout.buffer.write(patch)
                     return 0
                 status = 0
-            else:
-                try:
-                    repository = git.repository()[0]
-                except ReadError as error:
-                    raise ControllerError("invalid-arguments", 2, "work repository unavailable") from error
-                if not contained(task, Path(repository["top_level"])):
-                    raise ControllerError("target-outside-repository", 2, "task directory")
-                raise ControllerError("invalid-arguments", 2, "command not implemented in this build")
+            elif command == "receipt":
+                document, status = receipt_document(Context(work, task, git), options), 0
+            elif command == "reconcile":
+                document = recovery_document(Context(work, task, git), forms)[0]
+                status = 0
+            elif command == "summary":
+                document, status = summary_document(Context(work, task, git), forms), 0
         sys.stdout.buffer.write(canonical(document))
         if status == 1:
             for read in document["reads"]:
