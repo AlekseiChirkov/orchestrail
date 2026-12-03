@@ -115,19 +115,24 @@ T-05 | Integrate checkpoints into the review workflow | atomic-tests: green | at
   branch: feat/checkpoint-workflow
   base_branch: feat/checkpoint-recovery
   base_commit: 468f3999a9d681bc42f643239023fa741ee032ff
-  commits: ded1c3e28b27eb6530c673e927c3106d5fdffc40, a5fd84610a78be2a84c0dae4c9c9984f93a6a387, 525e230ca158314f90c6f8db68a2fb47d62d65e5, 3a14cac33205ec0e8b4bcdc779f6d2aa67d46858
+  commits: ded1c3e28b27eb6530c673e927c3106d5fdffc40, a5fd84610a78be2a84c0dae4c9c9984f93a6a387, 525e230ca158314f90c6f8db68a2fb47d62d65e5, 3a14cac33205ec0e8b4bcdc779f6d2aa67d46858, 111d1684ca9978a9cdde95e9f89bc8f7bb482c89
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/222
+
+T-06 | Document and verify checkpoint delivery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: scripts/check-controller-step.py, .gitignore, scripts/setup-new-project.sh, docs/USAGE.md, docs/SPEC-RUN-QUICKSTART.md, scripts/README.md, .ai/context/runbook.md, .ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md, .ai/adr/index.md, scripts/finalization_archive.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes: context-packet: implementer sha256:1860425be7d14e95804e0f728540647ef78c6f999882784d0d6cf61663e42f60
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 23e5f9cd5e010f124bbdacd2bd1998c0d045f78201376a349b5bc885de5d1874. Six delivery tests produced 33 expected failures and the archive regression produced one expected archive-link-broken failure. All prior 150 controller and 106 finalization tests passed at the base. Archive test SHA-256 9edee0d53ed7c735c284d8d930ed3caf5b7f42125c1259a20867347ac8240b95.
+  notes: The six focused delivery tests and the archive regression pass with frozen test bytes. The existing guard failed for the four pinned setup call sites before their exact hashes and the manifest seal were refreshed. The fresh source guard passed. Full verification runs from the sealed checkout.; context-receipt: implementer packet sha256:7472d7a1934134e5f530dc669f6ec5bc140db125c8fc0cdaa699c767b357fafe fresh epoch 1; context-expansion: implementer rules/contract-checkpoints.md and rules/contract-checkpoint-manual.md — interface; context-expansion: implementer scripts/finalization_archive.py → moving link plan and recovery snapshot — interface; context-packet: validator sha256:a358bcfab8532fe11630e237ab4f808648f993bf74b8cad475f76d0e60d3da8f; context-receipt: validator packet sha256:a358bcfab8532fe11630e237ab4f808648f993bf74b8cad475f76d0e60d3da8f fresh epoch 1; context-expansion: validator task:state.md — resume; context-expansion: validator .ai/specs/015-orchestrator-overhead.md → DM-1, C-9, AC-05, AC-12 and AC-14 — interface; context-expansion: validator workflows/spec-run.md → Step 0 and checkpoint routes — interface; context-expansion: validator rules/contract-checkpoint-manual.md and rules/contract-checkpoint-stops.md — interface; context-expansion: validator scripts/finalization_archive.py → moving_link_plans and archive byte checks — interface
+  notes: Independent DONE at 748acd98d5ee3e129a17d4ccfb1f610de1740a85. All 156 controller and 107 finalization tests passed. The actual RED reproduced 33 expected delivery failures and one expected archive-link-broken failure. The documented archive invocation recovered the prior isolated-import invocation error. Two additional probes confirmed raw invalid UTF-8 checkpoint bytes survive both archive and snapshot and an ordinary nested broken-link refusal preserves the source. Source guard, shell syntax, direct instruction lint, unchanged log contract and exact seven dependency digests and seal verified. Independent review SHA-256 810192900bb09e093b15ff10938b9e8938520c95a3378c1b79b40b5c3a13ad69. No findings or proposals.
+  branch: docs/controller-delivery
+  base_branch: feat/checkpoint-workflow
+  base_commit: 111d1684ca9978a9cdde95e9f89bc8f7bb482c89
+  commits: 19c38f81e5f1e8a4b8b4d634cd89fb4b0f997720, 748acd98d5ee3e129a17d4ccfb1f610de1740a85
   pr:
 
-T-06 | Document and verify checkpoint delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Discovery complete.
-  target_files: scripts/check-controller-step.py, .gitignore, scripts/setup-new-project.sh, docs/USAGE.md, docs/SPEC-RUN-QUICKSTART.md, scripts/README.md, .ai/context/runbook.md, .ai/adr/0035-deterministic-checkpoint-boundaries.md, .ai/adr/index.md, scripts/finalization_archive.py, scripts/check-phase-finalize.py
-  blocker: none
-  notes:
-  branch:
-  base_branch:
-  base_commit:
-  commits:
-  pr:
+adr: .ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md (Accepted)
 
 ## Model Selection
 
@@ -142,7 +147,7 @@ actual execution identity and effort: unobserved
 - T-03: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: f20ef8d32cf495d1365dbb2c1cfb1484cd395d89cefcf2995ac96ca4e4e7ae2d, row_sha256: f29934c85c3a349f5a5134071bba3a6284a5e6b4cb79effee98fd2052d8d55d1
 - T-04: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 1340968054c0254b7cb82140a9bfe557ae5e3702b3c19c4774ad3d4d024ea31e, row_sha256: deda3e790ce16d32fb4a032305eeca60bb553c8c064e9d85e316a3b9fa432383
 - T-05: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 37573596d765ba267493168e7d9a1a274f225616f5ab3a0a42c19842fedf67e9, row_sha256: 48da0ba503ada3837b5563a0a0f18fa4bf424ef4b671c65ec36390a51e596b8e
-- T-06: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 1e847fdc4b4cda519a940cac37da2ae62d016f9933965e02c91cb5b890174683, row_sha256: 7170fc2ae3376e5e25fafb72f4bd289626c3490b8f264d97d99ba088d6bc2a96
+- T-06: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 046ba9f2f675ecfebf1c641e96b0ab4136f22874455a1870c37d870a5a6a012e, row_sha256: 7170fc2ae3376e5e25fafb72f4bd289626c3490b8f264d97d99ba088d6bc2a96
 
 ## Solution Design
 
