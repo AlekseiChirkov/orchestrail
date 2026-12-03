@@ -1,0 +1,25 @@
+.ai/specs/017-scoped-verification.md
+  s_3f8849c1d50935::t_525f278ab9eaa8 1147
+.ai/specs/027-parallel-execution-program.md
+  s_3f8849c1d50935::t_10c255312a4880 75-77
+.ai/specs/029-test-suite-optimization.md
+  s_3f8849c1d50935::t_cde821fc8d2277 1-1383
+.ai/specs/README.md
+  s_3f8849c1d50935::t_72dc898c10265f 39-47,132,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "73ac326357d5294c65cc8643036224b86df01ca1",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
