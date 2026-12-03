@@ -71,7 +71,7 @@ STARTING_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], dict[str
     ("audit-instructions-suite", "unittest",
      ("{python}", "-I", "scripts/check-audit-instructions.py"), (), {}),
     ("deploy-skills", "unittest", ("{python}", "-I", "scripts/check-deploy-skills.py"), (), {}),
-    ("phase-finalize", "unittest", ("{python}", "scripts/check-phase-finalize.py"), (), {}),
+    ("finalization-coordinator", "unittest", ("{python}", "scripts/check-phase-finalize.py"), (), {}),
     ("finalization-safety", "unittest", ("{python}", "scripts/check-finalization-safety.py"),
      (), {}),
     ("finalization-workflow", "unittest",
