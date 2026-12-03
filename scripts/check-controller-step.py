@@ -1109,7 +1109,7 @@ class ControllerCompositionTests(unittest.TestCase):
         self.seed_attempt()
         operations = [
             {"op": "plan-status", "row": LEAF, "from": "in-progress", "to": "done"},
-            {"op": "block-field", "block": "T-02", "field": "rollup", "from": "pending", "to": "done"},
+            {"op": "block-field", "block": "T-02", "field": "rollup", "from": "not-started", "to": "done"},
             {"op": "block-notes-append", "block": "T-02", "text": "Retain target identity."},
             {"op": "section-append", "section": "## Improvement Proposals (" + LEAF + ")", "lines": ["Exact addition."]},
             {"op": "request", "action": "compress-state"},
