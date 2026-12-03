@@ -103,14 +103,19 @@ T-03 | Surface failing records first in captured previews | atomic-tests: green 
   branch: feat/captured-failure-diagnostics
   base_branch: feat/capture-interruption-and-failure
   base_commit: 10d25013b4bdc8545e82b640d5225e8355e09da6
-  commits: b687b437d92b58f61886a8d004940568a58a2835, 44effd8483a6db48df48b90d6c890e96990fd042, cb11405c34c3316cb978951e33d39e38e83520b3
-  pr:
+  commits: b687b437d92b58f61886a8d004940568a58a2835, 44effd8483a6db48df48b90d6c890e96990fd042, cb11405c34c3316cb978951e33d39e38e83520b3, 2880fda870d997281dfd3de628a3a215f0dafe3d
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/216
 
 T-04 | Retrieve and verify exact captured bytes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
   target_files: scripts/capture-output.py, scripts/capture-output.sh, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:c6277514badefd2dd97ff1a88e79db37a60627a052a6b7fac575a4bdec9097cf
+  branch: feat/captured-output-retrieval
+  base_branch: feat/captured-failure-diagnostics
+  base_commit: 2880fda870d997281dfd3de628a3a215f0dafe3d
+  commits:
+  pr:
 
 T-05 | Recognize the capture wrapper in git rails | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
