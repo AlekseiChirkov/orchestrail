@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${ORCHESTRAIL_HOME:-$SCRIPT_DIR/..}"
 STAGE_ROOT=""
-FORCE=()
+FORCE=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --from)
@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
         shift
       fi ;;
     --force)
-      FORCE=(--force); shift ;;
+      FORCE=true; shift ;;
     -h|--help)
       echo "Usage: scripts/sync.sh [--from <source-tree>] [--force] [--stage <output-directory>]"
       echo "  --from <dir>  deploy from <dir> instead of the repository root (or ORCHESTRAIL_HOME)"
@@ -93,8 +93,11 @@ else
   done || exit 1
 fi
 
+if [ "$FORCE" = true ]; then
+  set -- --force
+fi
 status=0
-python3 -I "$ENGINE" deploy --from "$ROOT" --hook-result "$HOOK_INSTALL_RESULT" "${FORCE[@]}" || status=$?
+python3 -I "$ENGINE" deploy --from "$ROOT" --hook-result "$HOOK_INSTALL_RESULT" "$@" || status=$?
 case "$status" in
   0) ;;
   3) exit 3 ;;
