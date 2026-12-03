@@ -4,8 +4,10 @@
 Covers the launcher `scripts/run-tests.sh`, the engine `scripts/run-tests.py`, the unit
 bootstrap `scripts/run_tests_unit.py` and the tracked definition `scripts/test-set.json`:
 definition validation, the command line, the delivered unit list, the completeness of the
-definition against the tracked suites of the repository, and the bootstrap's parity with
-direct execution, its test records and its shard selection.
+definition against the tracked suites of the repository, the bootstrap's parity with
+direct execution, its test records and its shard selection, and the sequential execution
+of the units with their preconditions, statuses, coverage records, report, output, exit
+codes and lock.
 
 Every fixture runs in its own temporary git checkout holding a copy of the runner and a
 synthetic definition whose units only write marker files, in an environment from which
@@ -21,19 +23,29 @@ Standalone; Python 3.11+ standard library and git.
 
 from __future__ import annotations
 
+import builtins
+import contextlib
+import errno
 import hashlib
 import importlib.util
+import io
+import itertools
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from types import ModuleType
-from typing import Any
+from typing import Any, Callable
 import unittest
+from unittest import mock
+import uuid
 
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
@@ -1485,6 +1497,1208 @@ class BootstrapShardTest(BootstrapAssertions):
                 self.assertEqual(sharded.returncode, 0, sharded.describe())
                 union += self.recorded(sharded)
         self.assertEqual(sorted(union), sorted(everything))
+
+
+# Sequential execution and reporting. Fixture runs start the launcher in a committed
+# temporary checkout whose units append to counter and journal files outside the checkout;
+# the validator unit is a stub that writes results records like the contract validator.
+
+UNIT_STATUSES = ("pass", "fail", "timeout", "missing-dependency", "empty", "error", "interrupted", "not-run")
+VERDICTS = ("within", "within-margin-warning", "exceeded", "exceeded-busy", "not-applicable", "not-enforced")
+COVERAGE_OUTCOMES = ("pass", "fail", "error", "skip")
+LOCK_NAME = "orchestrail-run-tests.lock"
+RESULTS_NAME = "validator-results.bin"
+RUN_LAYOUT = {"report.json", "logs", "records", "tmp", "bin", RESULTS_NAME, RESULTS_NAME + ".groups"}
+VALIDATOR_ID = "contract-validator"
+VALIDATOR_VARIABLES = ("ORCHESTRAIL_TEST_JOBS", "ORCHESTRAIL_TEST_TIMINGS", "ORCHESTRAIL_TEST_RESULTS")
+FAKE_PYTEST_VERSION = "0.0.0+fixture"
+
+PASS_LINE = re.compile(r"\[PASS\] (?P<id>\S+) (?P<duration>\d+\.\d)s")
+FAIL_LINE = re.compile(r"\[FAIL\] (?P<id>\S+) (?P<duration>\d+\.\d)s (?P<status>\S+) exit=(?P<exit>\d+|none)")
+EXCERPT_HEADER = re.compile(r"--- (?P<id>\S+): last 60 lines ---")
+COVERAGE_LINE = re.compile(r"COVERAGE \S+ .+ \S+")
+SUMMARY_LINES = (
+    re.compile(r"=== All tests ==="),
+    re.compile(r"  Units: (?P<passed>\d+) passed, (?P<not_passed>\d+) not passed"),
+    re.compile(r"  Coverage: (?:(?P<violations>\d+) violations|(?P<not_compared>not compared))"),
+    re.compile(r"  Wall: \d+\.\d{3}s; ceiling 900s: [a-z-]+(?: \([a-z-]+\))?"),
+    re.compile(r"  Report: (?P<report>/.+)"),
+)
+START_LINE = re.compile(r"start (?P<id>\S+)")
+DONE_LINE = re.compile(r"done (?P<id>\S+) (?P<status>\S+) \d+\.\ds")
+UTC_MILLISECONDS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:Z|\+00:00)")
+HEX_REVISION = re.compile(r"[0-9a-f]{40}")
+
+REPORT_KEYS = {
+    "schema_version", "run_id", "mode", "selection", "jobs", "jobs_source", "revision", "host",
+    "interpreter", "tools", "started_at", "ended_at", "wall_seconds", "boottime_seconds",
+    "ceiling", "units", "validator_groups", "coverage", "coverage_comparison",
+    "leaked_processes", "exit_code",
+}
+UNIT_REPORT_KEYS = {
+    "id", "status", "exit_code", "start_offset_seconds", "duration_seconds", "user_seconds",
+    "system_seconds", "effective_slots", "logs", "peak_tree_rss_mib", "counts", "shards",
+}
+SHARD_REPORT_KEYS = {
+    "index", "status", "exit_code", "start_offset_seconds", "duration_seconds", "user_seconds",
+    "system_seconds", "peak_tree_rss_mib", "logs",
+}
+COUNT_KEYS = {"ran", "skipped", "failures", "errors"}
+GROUP_KEYS = {"ordinal", "name", "time_ms", "inner_ran", "inner_skipped"}
+COVERAGE_KEYS = {"unit", "identity", "outcome", "duration_seconds"}
+
+# A stand-in interpreter forwards every invocation to the real one; for `-c` code it first
+# runs a prelude, so the runner's interpreter probe observes another version or no pytest.
+STUB_DRIVER = '''import os
+import sys
+
+REAL = {real!r}
+PRELUDE = {prelude!r}
+arguments = sys.argv[1:]
+if "-c" in arguments:
+    index = arguments.index("-c")
+    arguments[index + 1] = PRELUDE + arguments[index + 1]
+os.execv(REAL, [REAL, *arguments])
+'''
+PYTHON_3_10_PRELUDE = '''import sys
+class _Version(tuple):
+    major, minor, micro, releaselevel, serial = 3, 10, 14, "final", 0
+sys.version_info = _Version((3, 10, 14, "final", 0))
+sys.hexversion = 0x030A0EF0
+sys.version = "3.10.14 (fixture stand-in)"
+'''
+NO_PYTEST_PRELUDE = '''import sys
+sys.modules["pytest"] = None
+'''
+
+MIXED_SUITE = '''import unittest
+
+
+class Mixed(unittest.TestCase):
+    def test_error(self):
+        raise RuntimeError("an error")
+
+    def test_fail(self):
+        self.fail("a failure")
+
+    def test_pass(self):
+        pass
+
+    @unittest.skip("skipped on purpose")
+    def test_skip(self):
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def is_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def dm3_violations(report: Any) -> list[str]:
+    """Return every way the report departs from the report schema, version 1."""
+    problems: list[str] = []
+
+    def need(condition: bool, message: str) -> None:
+        if not condition:
+            problems.append(message)
+
+    def exact_keys(value: Any, keys: set[str], where: str) -> bool:
+        if not isinstance(value, dict):
+            problems.append(f"{where} is not an object")
+            return False
+        need(set(value) == keys, f"{where} keys differ: {sorted(set(value) ^ keys)}")
+        return set(value) == keys
+
+    def number_or_null(value: Any) -> bool:
+        return value is None or is_number(value)
+
+    if not exact_keys(report, REPORT_KEYS, "report"):
+        return problems
+    need(report["schema_version"] == 1 and is_integer(report["schema_version"]), "schema_version is not 1")
+    try:
+        need(uuid.UUID(str(report["run_id"])).version == 4 and isinstance(report["run_id"], str),
+             "run_id is not a UUID4 string")
+    except ValueError:
+        problems.append("run_id is not a UUID")
+    need(report["mode"] in ("parallel", "sequential"), f"mode {report['mode']!r}")
+    need(report["selection"] in ("full", "partial"), f"selection {report['selection']!r}")
+    need(is_integer(report["jobs"]) and report["jobs"] >= 1, f"jobs {report['jobs']!r}")
+    need(report["jobs_source"] in ("default", "option", "environment"), f"jobs_source {report['jobs_source']!r}")
+    revision = report["revision"]
+    if exact_keys(revision, {"head", "dirty_paths"}, "revision"):
+        need(revision["head"] is None or (isinstance(revision["head"], str)
+                                          and HEX_REVISION.fullmatch(revision["head"]) is not None),
+             f"revision.head {revision['head']!r}")
+        need(isinstance(revision["dirty_paths"], list)
+             and all(isinstance(path, str) for path in revision["dirty_paths"]), "revision.dirty_paths")
+    need(isinstance(report["host"], dict), "host is not an object")
+    interpreter = report["interpreter"]
+    if exact_keys(interpreter, {"path", "version", "pytest_version"}, "interpreter"):
+        need(isinstance(interpreter["path"], str) and os.path.isabs(interpreter["path"]), "interpreter.path")
+        need(isinstance(interpreter["version"], str) and bool(interpreter["version"]), "interpreter.version")
+        need(interpreter["pytest_version"] is None or isinstance(interpreter["pytest_version"], str),
+             "interpreter.pytest_version")
+    tools = report["tools"]
+    if exact_keys(tools, {"bash", "git"}, "tools"):
+        need(all(value is None or isinstance(value, str) for value in tools.values()), "tools values")
+    for key in ("started_at", "ended_at"):
+        need(isinstance(report[key], str) and UTC_MILLISECONDS.fullmatch(report[key]) is not None,
+             f"{key} {report[key]!r} is not UTC ISO-8601 with milliseconds")
+    for key in ("wall_seconds", "boottime_seconds"):
+        need(is_number(report[key]), f"{key} is not a number")
+    ceiling = report["ceiling"]
+    if exact_keys(ceiling, {"limit_seconds", "warning_seconds", "verdict", "reason"}, "ceiling"):
+        need(ceiling["verdict"] in VERDICTS, f"ceiling.verdict {ceiling['verdict']!r}")
+        need(ceiling["reason"] is None or isinstance(ceiling["reason"], str), "ceiling.reason")
+    units = report["units"]
+    need(isinstance(units, list), "units is not an array")
+    for index, unit in enumerate(units if isinstance(units, list) else []):
+        where = f"units[{index}]"
+        if not exact_keys(unit, UNIT_REPORT_KEYS, where):
+            continue
+        need(isinstance(unit["id"], str), f"{where}.id")
+        need(unit["status"] in UNIT_STATUSES, f"{where}.status {unit['status']!r}")
+        need(unit["exit_code"] is None or is_integer(unit["exit_code"]), f"{where}.exit_code")
+        for key in ("start_offset_seconds", "duration_seconds"):
+            need(is_number(unit[key]) and unit[key] >= 0, f"{where}.{key}")
+        for key in ("user_seconds", "system_seconds"):
+            if unit["exit_code"] is None:
+                need(number_or_null(unit[key]), f"{where}.{key}")
+            else:
+                need(is_number(unit[key]) and unit[key] >= 0, f"{where}.{key} of a started unit")
+        need(is_integer(unit["effective_slots"]) and unit["effective_slots"] >= 1, f"{where}.effective_slots")
+        need(isinstance(unit["logs"], list) and all(isinstance(path, str) for path in unit["logs"]),
+             f"{where}.logs")
+        need(number_or_null(unit["peak_tree_rss_mib"]), f"{where}.peak_tree_rss_mib")
+        if exact_keys(unit["counts"], COUNT_KEYS, f"{where}.counts"):
+            need(all(value is None or is_integer(value) for value in unit["counts"].values()), f"{where}.counts values")
+        need(isinstance(unit["shards"], list), f"{where}.shards")
+        for shard_index, shard in enumerate(unit["shards"] if isinstance(unit["shards"], list) else []):
+            shard_where = f"{where}.shards[{shard_index}]"
+            if exact_keys(shard, SHARD_REPORT_KEYS, shard_where):
+                need(shard["status"] in UNIT_STATUSES, f"{shard_where}.status")
+    groups = report["validator_groups"]
+    need(isinstance(groups, list), "validator_groups is not an array")
+    for index, group in enumerate(groups if isinstance(groups, list) else []):
+        where = f"validator_groups[{index}]"
+        if exact_keys(group, GROUP_KEYS, where):
+            need(is_integer(group["ordinal"]) and isinstance(group["name"], str), f"{where} ordinal or name")
+            need(all(group[key] is None or is_integer(group[key]) for key in ("time_ms", "inner_ran", "inner_skipped")),
+                 f"{where} counts")
+    coverage = report["coverage"]
+    need(isinstance(coverage, list), "coverage is not an array")
+    for index, record in enumerate(coverage if isinstance(coverage, list) else []):
+        where = f"coverage[{index}]"
+        if exact_keys(record, COVERAGE_KEYS, where):
+            need(isinstance(record["unit"], str) and isinstance(record["identity"], str), f"{where} names")
+            need(record["outcome"] in COVERAGE_OUTCOMES, f"{where}.outcome {record['outcome']!r}")
+            need(number_or_null(record["duration_seconds"]), f"{where}.duration_seconds")
+    comparison = report["coverage_comparison"]
+    if comparison is not None:
+        exact_keys(comparison, {"baseline_revision", "relaxed_conditions", "violations"}, "coverage_comparison")
+    need(is_integer(report["leaked_processes"]) and report["leaked_processes"] >= 0, "leaked_processes")
+    need(is_integer(report["exit_code"]), "exit_code")
+    return problems
+
+
+class RunOutput:
+    """The parsed stdout block of one test run."""
+
+    def __init__(self, results: list[tuple[str, str, str | None]], excerpts: dict[str, list[str]],
+                 coverage: list[str], summary: dict[str, str]) -> None:
+        self.results = results
+        self.excerpts = excerpts
+        self.excerpt_order = list(excerpts)
+        self.coverage = coverage
+        self.summary = summary
+
+
+def parse_output(test: unittest.TestCase, stdout: str, context: str) -> RunOutput:
+    """Parse stdout against the output grammar: results, excerpts, coverage lines, summary."""
+    lines = stdout.splitlines()
+    test.assertGreaterEqual(len(lines), len(SUMMARY_LINES), f"stdout ends without the summary block\n{context}")
+    summary: dict[str, str] = {}
+    for pattern, line in zip(SUMMARY_LINES, lines[-len(SUMMARY_LINES):]):
+        match = pattern.fullmatch(line)
+        test.assertIsNotNone(match, f"summary line {line!r} does not match {pattern.pattern!r}\n{context}")
+        assert match is not None
+        summary.update({key: value for key, value in match.groupdict().items() if value is not None})
+    body = lines[:-len(SUMMARY_LINES)]
+    results: list[tuple[str, str, str | None]] = []
+    index = 0
+    while index < len(body):
+        passed = PASS_LINE.fullmatch(body[index])
+        failed = FAIL_LINE.fullmatch(body[index])
+        if passed:
+            results.append((passed["id"], "pass", None))
+        elif failed:
+            results.append((failed["id"], failed["status"], failed["exit"]))
+        else:
+            break
+        index += 1
+    excerpts: dict[str, list[str]] = {}
+    coverage: list[str] = []
+    current: str | None = None
+    for line in body[index:]:
+        header = EXCERPT_HEADER.fullmatch(line)
+        if header:
+            current = header["id"]
+            test.assertNotIn(current, excerpts, f"two excerpts for {current}\n{context}")
+            excerpts[current] = []
+        elif current is not None:
+            excerpts[current].append(line)
+        elif COVERAGE_LINE.fullmatch(line):
+            coverage.append(line)
+        else:
+            test.fail(f"unexpected stdout line {line!r}\n{context}")
+    for line in lines:
+        test.assertIsNone(START_LINE.fullmatch(line), f"progress line on stdout: {line!r}")
+        test.assertIsNone(DONE_LINE.fullmatch(line), f"progress line on stdout: {line!r}")
+    return RunOutput(results, excerpts, coverage, summary)
+
+
+class RunResult:
+    """One finished launcher run of a fixture checkout."""
+
+    def __init__(self, test: unittest.TestCase, returncode: int, stdout: str, stderr: str) -> None:
+        self.test = test
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+    def describe(self) -> str:
+        return f"exit {self.returncode}\nstdout:\n{self.stdout[-4000:]}\nstderr:\n{self.stderr[-4000:]}"
+
+    def output(self) -> RunOutput:
+        return parse_output(self.test, self.stdout, self.describe())
+
+    def report_path(self) -> Path:
+        value = self.output().summary["report"]
+        self.test.assertTrue(os.path.isabs(value), f"Report: {value!r} is not absolute")
+        return Path(value)
+
+    def report(self) -> dict[str, Any]:
+        path = self.report_path()
+        self.test.assertTrue(path.is_file(), f"{path} does not exist\n{self.describe()}")
+        report = json.loads(path.read_text(encoding="utf-8"))
+        self.test.assertEqual(dm3_violations(report), [], f"the report departs from its schema\n{self.describe()}")
+        self.test.assertEqual(report["exit_code"], self.returncode, "the report records the exit code")
+        return report
+
+    def progress(self) -> list[str]:
+        return [line for line in self.stderr.splitlines()
+                if START_LINE.fullmatch(line) or DONE_LINE.fullmatch(line)]
+
+    def error_lines(self) -> list[str]:
+        return [line for line in self.stderr.splitlines() if line.startswith("ERROR: ")]
+
+
+def unit_report(test: unittest.TestCase, report: dict[str, Any], unit_id: str) -> dict[str, Any]:
+    for unit in report["units"]:
+        if unit["id"] == unit_id:
+            return unit
+    test.fail(f"the report holds no unit {unit_id}")
+
+
+def coverage_of(report: dict[str, Any]) -> list[tuple[str, str, str]]:
+    return [(record["unit"], record["identity"], record["outcome"]) for record in report["coverage"]]
+
+
+def validator_program(markers: Path, records: str = r"PASS\tstub result\0",
+                      stdout: str = "[PASS] stub result", groups: dict[str, str] | None = None,
+                      index: str | None = None, status: int = 0) -> str:
+    """Return a validator stub that writes results records like the contract validator.
+
+    It saves the test variables it received, counts its runs, appends the records (a printf
+    format) to the results file, optionally writes acceptance group logs and their index,
+    prints the given stdout and exits with the given status.
+    """
+    lines = [
+        "#!/bin/bash",
+        "for name in " + " ".join(VALIDATOR_VARIABLES) + "; do",
+        '    printf \'%s=%s\\n\' "$name" "${!name-<unset>}"',
+        f"done > '{markers}/{VALIDATOR_ID}.env'",
+        f"printf '%s\\n' \"$PWD\" >> '{markers}/{VALIDATOR_ID}.count'",
+        f"printf '{records}' >> \"${{ORCHESTRAIL_TEST_RESULTS:?}}\"",
+    ]
+    if groups is not None or index is not None:
+        lines.append('mkdir -p "$ORCHESTRAIL_TEST_RESULTS.groups"')
+    if index is not None:
+        lines.append(f"printf '{index}' > \"$ORCHESTRAIL_TEST_RESULTS.groups/index.tsv\"")
+    for name, text in (groups or {}).items():
+        lines.append(f"printf '%s' {shlex.quote(text)} > \"$ORCHESTRAIL_TEST_RESULTS.groups/{name}\"")
+    lines.append(f"printf '%s' {shlex.quote(stdout + chr(10))}")
+    lines.append(f"exit {status}")
+    return "\n".join(lines) + "\n"
+
+
+def counting_unit(markers: Path, unit_id: str, status: int = 0, extra: str = "") -> str:
+    """Return a shell unit body that appends one line to its counter and exits with status."""
+    return f"printf '%s\\n' run >> '{markers}/{unit_id}.count'\n{extra}exit {status}\n"
+
+
+def wait_for(test: unittest.TestCase, path: Path, process: subprocess.Popen[str]) -> None:
+    """Wait for a handshake file, failing when the process ends first or the watchdog expires."""
+    deadline = time.monotonic() + WATCHDOG_SECONDS
+    while not path.exists():
+        if process.poll() is not None:
+            stdout, stderr = process.communicate()
+            test.fail(f"the run ended with {process.returncode} before {path.name} appeared\n"
+                      f"stdout:\n{stdout[-3000:]}\nstderr:\n{stderr[-3000:]}")
+        if time.monotonic() > deadline:
+            test.fail(f"watchdog: {path.name} did not appear")
+        time.sleep(0.02)
+
+
+def make_pytest_environment(directory: Path) -> Path:
+    """Create a virtual environment whose site-packages holds a stand-in pytest module."""
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(directory)], check=True,
+                   capture_output=True, env=scrubbed_environment(), timeout=WATCHDOG_SECONDS)
+    python = directory / "bin" / "python"
+    purelib = subprocess.run(
+        [str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        check=True, capture_output=True, text=True, env=scrubbed_environment(), timeout=WATCHDOG_SECONDS,
+    ).stdout.strip()
+    Path(purelib, "pytest.py").write_text(f"__version__ = {FAKE_PYTEST_VERSION!r}\n", encoding="utf-8")
+    return python
+
+
+def interpreter_stub(directory: Path, name: str, prelude: str) -> Path:
+    """Return an executable stand-in interpreter that runs `prelude` before `-c` code."""
+    directory.mkdir(parents=True, exist_ok=True)
+    driver = directory / f"{name}-driver.py"
+    driver.write_text(STUB_DRIVER.format(real=sys.executable, prelude=prelude), encoding="utf-8")
+    stub = directory / name
+    stub.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {shlex.quote(str(driver))} \"$@\"\n",
+                    encoding="utf-8")
+    stub.chmod(0o755)
+    return stub
+
+
+class RunFixture:
+    """A committed temporary checkout whose definition lists the units a test adds."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        self.test = test
+        self.fixture = Fixture(test)
+        self.root = self.fixture.root
+        self.markers = self.fixture.markers
+        self.base = self.root.parent
+        self.tmp = self.base / "tmp"
+        self.tmp.mkdir()
+        self.units: list[dict[str, Any]] = []
+
+    def add(self, unit_id: str, kind: str, source: str, text: str, argv: list[str] | None = None,
+            **overrides: Any) -> str:
+        self.fixture.write(source, text)
+        unit = fixture_unit(unit_id, kind, source, **overrides)
+        if argv is not None:
+            unit["argv"] = argv
+        self.units.append(unit)
+        return source
+
+    def shell(self, unit_id: str, body: str, kind: str = "check", **overrides: Any) -> str:
+        return self.add(unit_id, kind, f"scripts/check-{unit_id}.sh", "#!/bin/bash\n" + body, **overrides)
+
+    def python(self, unit_id: str, text: str, kind: str = "unittest", flags: tuple[str, ...] = ("-I",),
+               **overrides: Any) -> str:
+        source = f"scripts/check-{unit_id}.py"
+        return self.add(unit_id, kind, source, text, argv=["{python}", *flags, source], **overrides)
+
+    def counter(self, unit_id: str, status: int = 0, extra: str = "", **overrides: Any) -> str:
+        return self.shell(unit_id, counting_unit(self.markers, unit_id, status, extra), **overrides)
+
+    def validator(self, program: str | None = None) -> None:
+        text = program if program is not None else validator_program(self.markers)
+        self.add(VALIDATOR_ID, "validator", "scripts/validate-contracts.sh", text)
+
+    def python_validator(self) -> None:
+        text = (
+            "import os\n\n"
+            "with open(os.environ['ORCHESTRAIL_TEST_RESULTS'], 'ab') as handle:\n"
+            "    handle.write(b'PASS\\tstub result\\0')\n"
+            "print('[PASS] stub result')\n"
+        )
+        source = "scripts/validate-contracts.py"
+        self.add(VALIDATOR_ID, "validator", source, text, argv=["{python}", "-I", source])
+
+    def commit(self) -> None:
+        definition = base_definition()
+        definition["units"] = self.units
+        self.fixture.write_definition(definition)
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "--no-gpg-sign", "-m", "units")
+
+    def environment(self, **extra: str) -> dict[str, str]:
+        return scrubbed_environment(TMPDIR=str(self.tmp), **extra)
+
+    def run(self, *arguments: str, environment: dict[str, str] | None = None,
+            cwd: Path | None = None) -> RunResult:
+        completed = subprocess.run(
+            [BASH, LAUNCHER_REL, *arguments], cwd=cwd or self.root,
+            env=environment if environment is not None else self.environment(),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=WATCHDOG_SECONDS,
+        )
+        return RunResult(self.test, completed.returncode, completed.stdout, completed.stderr)
+
+    def run_in_process(self, *arguments: str, patches: tuple[Any, ...] = ()) -> RunResult:
+        """Run the fixture's engine in this process, with the given patches applied."""
+        path = self.root / ENGINE_REL
+        spec = importlib.util.spec_from_file_location(f"run_tests_engine_{uuid.uuid4().hex}", path)
+        assert spec is not None and spec.loader is not None
+        engine = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(engine)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, self.environment(), clear=True))
+            stack.enter_context(contextlib.redirect_stdout(stdout))
+            stack.enter_context(contextlib.redirect_stderr(stderr))
+            for patch in patches:
+                stack.enter_context(patch)
+            try:
+                code = engine.main(list(arguments))
+            except SystemExit as exit_request:
+                code = exit_request.code if isinstance(exit_request.code, int) else 1
+        return RunResult(self.test, code, stdout.getvalue(), stderr.getvalue())
+
+    def lines(self, name: str) -> list[str]:
+        path = self.markers / name
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def counts(self, *unit_ids: str) -> dict[str, int]:
+        return {unit_id: len(self.lines(f"{unit_id}.count")) for unit_id in unit_ids}
+
+    def head(self) -> str:
+        return subprocess.run(
+            [GIT, "rev-parse", "HEAD"], cwd=self.root, env=git_environment(), check=True,
+            capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+        ).stdout.strip()
+
+
+class PytestEnvironmentTestCase(unittest.TestCase):
+    """Provides one virtual environment with a stand-in pytest per test class."""
+
+    pytest_python: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        directory = tempfile.TemporaryDirectory(prefix="run-tests-venv-")
+        cls.addClassCleanup(directory.cleanup)
+        cls.pytest_python = make_pytest_environment(Path(directory.name) / "venv")
+
+
+class SequentialRunTest(unittest.TestCase):
+    """Units run once each, one at a time in test-set order, with their output kept apart."""
+
+    def test_each_unit_runs_exactly_once_when_one_unit_fails(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        for unit_id, status in (("first", 0), ("second", 1), ("third", 0)):
+            fixture.counter(unit_id, status)
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        self.assertEqual(fixture.counts(VALIDATOR_ID, "first", "second", "third"),
+                         {VALIDATOR_ID: 1, "first": 1, "second": 1, "third": 1})
+
+    def test_units_run_one_at_a_time_in_test_set_order(self) -> None:
+        for arguments in ((), ("--sequential",)):
+            with self.subTest(arguments=arguments):
+                fixture = RunFixture(self)
+                journal = fixture.markers / "journal"
+                fixture.validator()
+                order = ["zeta", "alpha", "middle"]
+                for unit_id in order:
+                    fixture.shell(unit_id, f"printf 'start {unit_id}\\n' >> '{journal}'\n"
+                                           f"printf 'end {unit_id}\\n' >> '{journal}'\n")
+                fixture.commit()
+                result = fixture.run(*arguments)
+                self.assertEqual(result.returncode, 0, result.describe())
+                self.assertEqual(fixture.lines("journal"),
+                                 [f"{event} {unit_id}" for unit_id in order for event in ("start", "end")])
+                started = [START_LINE.fullmatch(line)["id"] for line in result.progress()
+                           if START_LINE.fullmatch(line)]
+                self.assertEqual(started, [VALIDATOR_ID, *order])
+                report = result.report()
+                self.assertEqual(report["mode"], "sequential")
+                self.assertEqual(report["jobs"], 1)
+                self.assertEqual([unit["id"] for unit in report["units"]], [VALIDATOR_ID, *order])
+                self.assertEqual({unit["effective_slots"] for unit in report["units"]}, {1})
+
+    def test_the_validator_receives_one_job_its_results_file_and_timings(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        dump = "".join(
+            f"printf '%s=%s\\n' {name} \"${{{name}-<unset>}}\" >> '{fixture.markers}/other.env'\n"
+            for name in VALIDATOR_VARIABLES
+        )
+        fixture.shell("other", dump)
+        fixture.commit()
+        report_dir = fixture.base / "report"
+        result = fixture.run("--report-dir", str(report_dir))
+        self.assertEqual(result.returncode, 0, result.describe())
+        received = dict(line.split("=", 1) for line in fixture.lines(f"{VALIDATOR_ID}.env"))
+        self.assertEqual(received["ORCHESTRAIL_TEST_JOBS"], "1")
+        self.assertEqual(received["ORCHESTRAIL_TEST_TIMINGS"], "1")
+        self.assertEqual(os.path.realpath(received["ORCHESTRAIL_TEST_RESULTS"]),
+                         os.path.realpath(report_dir / RESULTS_NAME))
+        self.assertEqual(fixture.lines("other.env"), [f"{name}=<unset>" for name in VALIDATOR_VARIABLES])
+
+    def test_stdout_holds_only_the_summary_block_and_stderr_the_progress(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("passing", 0)
+        fixture.counter("failing", 4)
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        output = result.output()
+        self.assertEqual(output.results, [(VALIDATOR_ID, "pass", None), ("passing", "pass", None),
+                                          ("failing", "fail", "4")])
+        self.assertEqual(output.summary["passed"], "2")
+        self.assertEqual(output.summary["not_passed"], "1")
+        progress = [(match.group(0).split()[0], match["id"], match.groupdict().get("status"))
+                    for line in result.progress()
+                    for match in (START_LINE.fullmatch(line) or DONE_LINE.fullmatch(line),) if match]
+        self.assertEqual(progress, [
+            ("start", VALIDATOR_ID, None), ("done", VALIDATOR_ID, "pass"),
+            ("start", "passing", None), ("done", "passing", "pass"),
+            ("start", "failing", None), ("done", "failing", "fail"),
+        ])
+
+    def test_unit_output_stays_in_its_own_log_files(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("chatty", "printf 'chatty-stdout-line\\n'\nprintf 'chatty-stderr-line\\n' >&2\n")
+        fixture.python("suite", "import unittest\n\n\nclass Quiet(unittest.TestCase):\n"
+                                "    def test_quiet(self):\n        print('suite-stdout-line')\n\n\n"
+                                "if __name__ == '__main__':\n    unittest.main()\n")
+        fixture.commit()
+        report_dir = fixture.base / "report"
+        result = fixture.run("--report-dir", str(report_dir))
+        self.assertEqual(result.returncode, 0, result.describe())
+        for marker in ("chatty-stdout-line", "chatty-stderr-line", "suite-stdout-line", "Ran 1 test"):
+            self.assertNotIn(marker, result.stdout)
+            self.assertNotIn(marker, result.stderr)
+        report = result.report()
+        logs = {Path(path).name: Path(path) for path in unit_report(self, report, "chatty")["logs"]}
+        self.assertEqual(set(logs), {"chatty.out", "chatty.err"})
+        for path in logs.values():
+            self.assertEqual(os.path.realpath(path.parent), os.path.realpath(report_dir / "logs"))
+        self.assertEqual(logs["chatty.out"].read_text(encoding="utf-8"), "chatty-stdout-line\n")
+        self.assertEqual(logs["chatty.err"].read_text(encoding="utf-8"), "chatty-stderr-line\n")
+        suite_logs = {Path(path).name: Path(path) for path in unit_report(self, report, "suite")["logs"]}
+        self.assertIn("suite-stdout-line", suite_logs["suite.out"].read_text(encoding="utf-8"))
+        self.assertIn("Ran 1 test", suite_logs["suite.err"].read_text(encoding="utf-8"))
+
+    def test_a_unit_runs_from_the_repository_root_with_its_source_as_written(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        observation = fixture.markers / "where.json"
+        source = fixture.python("where", (
+            "import json\nimport os\nimport sys\nimport unittest\n\n\n"
+            "class Where(unittest.TestCase):\n    def test_where(self):\n        pass\n\n\n"
+            "if __name__ == '__main__':\n"
+            f"    with open({str(observation)!r}, 'w', encoding='utf-8') as handle:\n"
+            "        json.dump({'cwd': os.getcwd(), 'argv0': sys.argv[0], 'file': __file__,\n"
+            "                   'resolved': os.path.realpath(__file__)}, handle)\n"
+            "    unittest.main()\n"
+        ), flags=())
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 0, result.describe())
+        observed = json.loads(observation.read_text(encoding="utf-8"))
+        self.assertEqual(os.path.realpath(observed["cwd"]), os.path.realpath(fixture.root))
+        self.assertEqual(observed["argv0"], source)
+        self.assertEqual(observed["file"], source)
+        self.assertEqual(observed["resolved"], os.path.realpath(fixture.root / source))
+
+    def test_a_sharded_unit_runs_once_without_shards(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        counter = fixture.markers / "sharded.count"
+        tests = "".join(f"    def test_{name}(self):\n        pass\n\n" for name in ("a", "b", "c", "d"))
+        source = fixture.python("sharded", (
+            "import unittest\n\n"
+            f"with open({str(counter)!r}, 'a', encoding='utf-8') as handle:\n    handle.write('run\\n')\n\n\n"
+            f"class Many(unittest.TestCase):\n{tests}\n"
+            "if __name__ == '__main__':\n    unittest.main()\n"
+        ), shards=3)
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(fixture.lines("sharded.count"), ["run"])
+        report = result.report()
+        self.assertEqual(unit_report(self, report, "sharded")["shards"], [])
+        self.assertEqual([identity for unit, identity, _ in coverage_of(report) if unit == "sharded"],
+                         [f"{source}::Many.test_{name}" for name in ("a", "b", "c", "d")])
+
+    def test_only_runs_the_named_units_in_test_set_order(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        for unit_id in ("first", "second", "third"):
+            fixture.counter(unit_id)
+        fixture.commit()
+        result = fixture.run("--only", "third,first")
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(fixture.counts(VALIDATOR_ID, "first", "second", "third"),
+                         {VALIDATOR_ID: 0, "first": 1, "second": 0, "third": 1})
+        output = result.output()
+        self.assertEqual([unit_id for unit_id, _, _ in output.results], ["first", "third"])
+        self.assertIn("not_compared", output.summary)
+        report = result.report()
+        self.assertEqual(report["selection"], "partial")
+        self.assertEqual([unit["id"] for unit in report["units"]], ["first", "third"])
+        self.assertIsNone(report["coverage_comparison"])
+
+    def test_only_with_an_unknown_id_is_a_usage_error(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("first")
+        fixture.commit()
+        result = fixture.run("--only", "first,nope")
+        self.assertEqual(result.returncode, 2, result.describe())
+        self.assertNotIn("unrecognized arguments", result.stderr)
+        self.assertTrue(any(re.search(r"\bnope\b", line) for line in result.error_lines()), result.describe())
+        self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
+
+    def test_a_unit_that_prints_nothing_passes_on_its_exit_code(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("silent", "exit 0\n")
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        silent = unit_report(self, result.report(), "silent")
+        self.assertEqual(silent["status"], "pass")
+        self.assertEqual(sorted(Path(path).read_text(encoding="utf-8") for path in silent["logs"]), ["", ""])
+
+
+class PreconditionTest(PytestEnvironmentTestCase):
+    """The platform, the run interpreter, pytest and every unit source are checked first."""
+
+    def fixture_with_counters(self, *unit_ids: str, requires_pytest: bool = False) -> RunFixture:
+        fixture = RunFixture(self)
+        fixture.validator()
+        for unit_id in unit_ids:
+            fixture.counter(unit_id, requires=["pytest"] if requires_pytest else [])
+        fixture.commit()
+        return fixture
+
+    def assert_nothing_ran(self, fixture: RunFixture, *unit_ids: str) -> None:
+        self.assertEqual(set(fixture.counts(VALIDATOR_ID, *unit_ids).values()), {0}, "no unit may start")
+
+    def test_a_missing_unit_source_stops_the_run_before_any_unit(self) -> None:
+        cases = {"one source": ("gone",), "two sources": ("gone", "lost")}
+        for name, missing in cases.items():
+            with self.subTest(case=name):
+                fixture = self.fixture_with_counters("present", *missing)
+                for unit_id in missing:
+                    (fixture.root / f"scripts/check-{unit_id}.sh").unlink()
+                result = fixture.run()
+                self.assertEqual(result.returncode, 3, result.describe())
+                for unit_id in missing:
+                    self.assertTrue(any(f"scripts/check-{unit_id}.sh" in line for line in result.error_lines()),
+                                    result.describe())
+                self.assertEqual(len(result.error_lines()), len(missing), result.describe())
+                self.assert_nothing_ran(fixture, "present")
+
+    def test_an_interpreter_older_than_3_11_stops_the_run(self) -> None:
+        fixture = self.fixture_with_counters("present")
+        stub = interpreter_stub(fixture.base / "interpreters", "python3.10", PYTHON_3_10_PRELUDE)
+        result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(stub)))
+        self.assertEqual(result.returncode, 3, result.describe())
+        self.assertTrue(any("3.10" in line and "3.11" in line for line in result.error_lines()), result.describe())
+        self.assert_nothing_ran(fixture, "present")
+
+    def test_a_missing_pytest_stops_the_run_with_the_provisioning_line(self) -> None:
+        fixture = self.fixture_with_counters("golden", requires_pytest=True)
+        stub = interpreter_stub(fixture.base / "interpreters", "python-without-pytest", NO_PYTEST_PRELUDE)
+        result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(stub)))
+        self.assertEqual(result.returncode, 3, result.describe())
+        lines = result.stderr.splitlines()
+        positions = [index for index, line in enumerate(lines) if line.startswith("ERROR: ") and "pytest" in line]
+        self.assertEqual(len(positions), 1, result.describe())
+        provisioning = lines[positions[0] + 1] if positions[0] + 1 < len(lines) else ""
+        self.assertIn("-m venv", provisioning)
+        self.assertIn("pip install pytest", provisioning)
+        self.assert_nothing_ran(fixture, "golden")
+
+    def test_pytest_is_not_required_when_no_unit_lists_it(self) -> None:
+        fixture = self.fixture_with_counters("plain")
+        stub = interpreter_stub(fixture.base / "interpreters", "python-without-pytest", NO_PYTEST_PRELUDE)
+        result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(stub)))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(fixture.counts("plain"), {"plain": 1})
+
+    def test_a_missing_or_non_executable_interpreter_stops_the_run(self) -> None:
+        fixture = self.fixture_with_counters("present")
+        not_executable = fixture.base / "not-executable-python"
+        not_executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        not_executable.chmod(0o644)
+        for path in (fixture.base / "no-such-python", not_executable):
+            with self.subTest(interpreter=path.name):
+                result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(path)))
+                self.assertEqual(result.returncode, 3, result.describe())
+                self.assertTrue(any(str(path) in line for line in result.error_lines()), result.describe())
+                self.assert_nothing_ran(fixture, "present")
+
+    def test_a_relative_interpreter_path_is_a_usage_error(self) -> None:
+        fixture = self.fixture_with_counters("present")
+        for value in ("python3", "venv/bin/python"):
+            with self.subTest(value=value):
+                result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=value))
+                self.assertEqual(result.returncode, 2, result.describe())
+                self.assertTrue(any("ORCHESTRAIL_TEST_PYTHON" in line for line in result.error_lines()),
+                                result.describe())
+                self.assert_nothing_ran(fixture, "present")
+
+    def test_units_see_the_virtual_environment_of_the_run_interpreter(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("prefix-shell", "python3 -c 'import pytest, sys; print(sys.prefix)'\n")
+        fixture.python("prefix-python", "import pytest\nimport sys\n\nprint(sys.prefix)\n", kind="check")
+        fixture.commit()
+        report_dir = fixture.base / "report"
+        interpreter = str(self.pytest_python)
+        result = fixture.run("--report-dir", str(report_dir),
+                             environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=interpreter))
+        self.assertEqual(result.returncode, 0, result.describe())
+        report = result.report()
+        self.assertEqual(report["interpreter"]["path"], interpreter)
+        self.assertEqual(report["interpreter"]["pytest_version"], FAKE_PYTEST_VERSION)
+        prefix = os.path.realpath(self.pytest_python.parent.parent)
+        for unit_id in ("prefix-shell", "prefix-python"):
+            with self.subTest(unit=unit_id):
+                out = (report_dir / "logs" / f"{unit_id}.out").read_text(encoding="utf-8").strip()
+                self.assertEqual(os.path.realpath(out), prefix)
+        wrapper = report_dir / "bin" / "python3"
+        self.assertFalse(wrapper.is_symlink(), "bin/python3 is a script, not a symlink")
+        self.assertTrue(wrapper.is_file() and os.access(wrapper, os.X_OK))
+
+    def test_without_the_variable_the_interpreter_is_python3_on_the_path(self) -> None:
+        fixture = self.fixture_with_counters("present")
+        environment = fixture.environment()
+        expected = subprocess.run(
+            ["python3", "-c", "import sys; print(sys.executable); print(sys.version)"], env=environment,
+            check=True, capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+        ).stdout.splitlines()
+        result = fixture.run("--report-dir", str(fixture.base / "report"), environment=environment)
+        self.assertEqual(result.returncode, 0, result.describe())
+        interpreter = result.report()["interpreter"]
+        self.assertEqual(interpreter["path"], expected[0])
+        self.assertEqual(interpreter["version"], "\n".join(expected[1:]))
+
+    def test_a_platform_other_than_linux_stops_the_engine(self) -> None:
+        fixture = self.fixture_with_counters("present")
+        result = fixture.run_in_process(patches=(mock.patch.object(sys, "platform", "darwin"),))
+        self.assertEqual(result.returncode, 3, result.describe())
+        self.assertIn("ERROR: Linux is required", result.stderr.splitlines(), result.describe())
+        self.assert_nothing_ran(fixture, "present")
+
+
+class UnitStatusTest(PytestEnvironmentTestCase):
+    """Each unit ends with exactly one status derived from its exit, records and logs."""
+
+    def test_each_unit_outcome_maps_to_its_status(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("passes", 0)
+        fixture.counter("fails", 1)
+        fixture.counter("needs-pytest", 3, requires=["pytest"])
+        fixture.counter("exits-three", 3)
+        fixture.python("hollow", "print('no tests here')\n")
+        fixture.commit()
+        result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(self.pytest_python)))
+        self.assertEqual(result.returncode, 1, result.describe())
+        statuses = {unit["id"]: unit["status"] for unit in result.report()["units"]}
+        self.assertEqual(statuses, {
+            VALIDATOR_ID: "pass", "passes": "pass", "fails": "fail",
+            "needs-pytest": "missing-dependency", "exits-three": "fail", "hollow": "empty",
+        })
+        self.assertEqual(result.output().results, [
+            (VALIDATOR_ID, "pass", None), ("passes", "pass", None), ("fails", "fail", "1"),
+            ("needs-pytest", "missing-dependency", "3"), ("exits-three", "fail", "3"), ("hollow", "empty", "0"),
+        ])
+
+    def test_a_unit_that_cannot_be_launched_is_an_error(self) -> None:
+        fixture = RunFixture(self)
+        fixture.python_validator()
+        fixture.counter("shell")
+        fixture.commit()
+        tools = fixture.base / "tools-without-bash"
+        tools.mkdir()
+        for name in ("git", "dirname"):
+            found = shutil.which(name)
+            self.assertIsNotNone(found, f"{name} is required by this fixture")
+            (tools / name).symlink_to(str(found))
+        python = tools / "python3"
+        python.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} \"$@\"\n", encoding="utf-8")
+        python.chmod(0o755)
+        result = fixture.run(environment=fixture.environment(PATH=str(tools)))
+        self.assertEqual(result.returncode, 1, result.describe())
+        report = result.report()
+        shell = unit_report(self, report, "shell")
+        self.assertEqual((shell["status"], shell["exit_code"]), ("error", None))
+        self.assertEqual(unit_report(self, report, VALIDATOR_ID)["status"], "pass")
+        self.assertIn(("shell", "error", "none"), result.output().results)
+
+    def test_a_record_file_ending_mid_line_is_an_error_that_keeps_complete_records(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        source = fixture.python("partial", (
+            "import atexit\nimport os\nimport pathlib\nimport unittest\n\n\n"
+            "def cut_the_last_record():\n"
+            "    run_directory = pathlib.Path(os.environ['PATH'].split(os.pathsep)[0]).parent\n"
+            "    with open(run_directory / 'records' / 'partial.jsonl', 'a', encoding='utf-8') as handle:\n"
+            "        handle.write('{\"id\": \"__main__.Partial.test_cut\", \"outc')\n\n\n"
+            "atexit.register(cut_the_last_record)\n\n\n"
+            "class Partial(unittest.TestCase):\n    def test_kept(self):\n        pass\n\n\n"
+            "if __name__ == '__main__':\n    unittest.main()\n"
+        ))
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        report = result.report()
+        self.assertEqual(unit_report(self, report, "partial")["status"], "error")
+        self.assertEqual([entry for entry in coverage_of(report) if entry[0] == "partial"],
+                         [("partial", f"{source}::Partial.test_kept", "pass")])
+
+    def test_a_log_that_cannot_be_written_is_an_error(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("full", "printf 'output\\n'\n")
+        fixture.counter("after")
+        fixture.commit()
+        target = f"{os.sep}logs{os.sep}full.out"
+        real_open, real_os_open = builtins.open, os.open
+
+        def refuse(path: Any) -> None:
+            if isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith(target):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), os.fsdecode(path))
+
+        def full_open(file: Any, *arguments: Any, **keywords: Any) -> Any:
+            refuse(file)
+            return real_open(file, *arguments, **keywords)
+
+        def full_os_open(path: Any, *arguments: Any, **keywords: Any) -> int:
+            refuse(path)
+            return real_os_open(path, *arguments, **keywords)
+
+        report_dir = fixture.base / "report"
+        result = fixture.run_in_process("--report-dir", str(report_dir), patches=(
+            mock.patch("builtins.open", full_open), mock.patch("io.open", full_open),
+            mock.patch("os.open", full_os_open),
+        ))
+        self.assertEqual(result.returncode, 1, result.describe())
+        report = result.report()
+        self.assertEqual(unit_report(self, report, "full")["status"], "error")
+        self.assertEqual(unit_report(self, report, "after")["status"], "pass")
+        self.assertEqual(fixture.counts("after"), {"after": 1})
+
+
+class ReportTest(unittest.TestCase):
+    """The report follows its schema, excerpts show failures and the run directory is kept or removed as specified."""
+
+    def test_the_report_validates_and_its_path_is_the_summary_report_value(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        source = fixture.python("suite", MIXED_SUITE.replace("raise RuntimeError(\"an error\")", "pass")
+                                .replace("self.fail(\"a failure\")", "pass"))
+        fixture.counter("check")
+        fixture.commit()
+        (fixture.root / "notes.txt").write_text("untracked\n", encoding="utf-8")
+        report_dir = fixture.base / "report"
+        result = fixture.run("--report-dir", str(report_dir))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(os.path.realpath(result.report_path()), os.path.realpath(report_dir / "report.json"))
+        report = result.report()
+        self.assertEqual(report["selection"], "full")
+        self.assertEqual(report["revision"]["head"], fixture.head())
+        self.assertIn("notes.txt", report["revision"]["dirty_paths"])
+        self.assertEqual([(unit["id"], unit["status"]) for unit in report["units"]],
+                         [(VALIDATOR_ID, "pass"), ("suite", "pass"), ("check", "pass")])
+        self.assertTrue(set(path.name for path in report_dir.iterdir()) <= RUN_LAYOUT,
+                        sorted(path.name for path in report_dir.iterdir()))
+        self.assertTrue((report_dir / "records" / "suite.jsonl").is_file())
+        self.assertTrue((report_dir / RESULTS_NAME).is_file())
+        for unit in report["units"]:
+            for path in unit["logs"]:
+                self.assertTrue(Path(path).is_file(), path)
+        self.assertIn(f"{source}::Mixed.test_pass", [identity for _, identity, _ in coverage_of(report)])
+
+    def test_a_failing_unit_shows_its_last_60_lines_and_keeps_the_run_directory(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("noisy", "for number in $(seq 1 100); do printf '%s\\n' \"$number\"; done\nexit 1\n")
+        fixture.counter("quiet")
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        output = result.output()
+        self.assertEqual(output.excerpt_order, ["noisy"])
+        self.assertEqual(output.excerpts["noisy"], [str(number) for number in range(41, 101)])
+        self.assertTrue(result.report_path().parent.is_dir(), "the run directory remains")
+        self.assertEqual(os.path.realpath(result.report_path().parent.parent), os.path.realpath(fixture.tmp))
+        result.report()
+
+    def test_a_passing_run_removes_its_temporary_run_directory_unless_kept(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        removed = fixture.run()
+        self.assertEqual(removed.returncode, 0, removed.describe())
+        self.assertEqual(os.path.realpath(removed.report_path().parent.parent), os.path.realpath(fixture.tmp))
+        self.assertRegex(removed.report_path().parent.name, r"^orchestrail-tests\.")
+        self.assertFalse(removed.report_path().parent.exists(), "a passing run removes its run directory")
+        kept = fixture.run("--keep")
+        self.assertEqual(kept.returncode, 0, kept.describe())
+        self.assertTrue(kept.report_path().parent.is_dir(), "--keep keeps the run directory")
+        kept.report()
+
+    def test_an_empty_existing_report_directory_is_used(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        report_dir = fixture.base / "empty-report"
+        report_dir.mkdir()
+        result = fixture.run("--report-dir", str(report_dir))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(os.path.realpath(result.report_path()), os.path.realpath(report_dir / "report.json"))
+        result.report()
+
+    def test_an_unusable_report_directory_is_a_usage_error(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        non_empty = fixture.base / "non-empty"
+        non_empty.mkdir()
+        (non_empty / "keep.txt").write_text("keep\n", encoding="utf-8")
+        a_file = fixture.base / "a-file"
+        a_file.write_text("file\n", encoding="utf-8")
+        cases = {"non-empty directory": non_empty, "file": a_file}
+        if os.geteuid() != 0:
+            unwritable = fixture.base / "unwritable"
+            unwritable.mkdir()
+            unwritable.chmod(0o555)
+            self.addCleanup(unwritable.chmod, 0o755)
+            cases["unwritable directory"] = unwritable
+        for name, path in cases.items():
+            with self.subTest(case=name):
+                result = fixture.run("--report-dir", str(path))
+                self.assertEqual(result.returncode, 2, result.describe())
+                self.assertNotIn("unrecognized arguments", result.stderr)
+                self.assertTrue(any(str(path) in line for line in result.error_lines()), result.describe())
+                self.assertEqual(fixture.counts(VALIDATOR_ID, "only"), {VALIDATOR_ID: 0, "only": 0})
+        self.assertEqual(sorted(entry.name for entry in non_empty.iterdir()), ["keep.txt"])
+
+
+def expected_exit_code(case: dict[str, Any]) -> int:
+    """The exit code table and its precedence, written independently of the engine."""
+    if case.get("usage_error"):
+        return 2
+    if case.get("precondition_failed"):
+        return 3
+    if case.get("lock_held"):
+        return 5
+    if case.get("interrupted_by") == signal.SIGINT:
+        return 130
+    if case.get("interrupted_by") == signal.SIGTERM:
+        return 143
+    if not case.get("units_passed", True):
+        return 1
+    if case.get("coverage_violation"):
+        return 6
+    if case.get("verdict") == "exceeded":
+        return 4
+    return 0
+
+
+class ExitCodeTest(unittest.TestCase):
+    """Every outcome of a test run maps to one exit code with a fixed precedence."""
+
+    def test_the_exit_code_follows_every_outcome_and_its_precedence(self) -> None:
+        engine = load_engine(self)
+        exit_code: Callable[..., int] | None = getattr(engine, "exit_code", None)
+        if exit_code is None:
+            self.fail(f"{ENGINE_REL} does not provide exit_code(**outcome)")
+        cases: list[dict[str, Any]] = [{"usage_error": True}, {"precondition_failed": True}, {"lock_held": True}]
+        for interrupted_by, units_passed, coverage_violation, verdict in itertools.product(
+                (None, signal.SIGINT, signal.SIGTERM), (True, False), (False, True), VERDICTS):
+            cases.append({"interrupted_by": interrupted_by, "units_passed": units_passed,
+                          "coverage_violation": coverage_violation, "verdict": verdict})
+        for case in cases:
+            with self.subTest(**{key: str(value) for key, value in case.items()}):
+                self.assertEqual(exit_code(**case), expected_exit_code(case))
+
+    def test_a_run_exits_0_when_every_unit_passes_and_1_otherwise(self) -> None:
+        for failing, expected in ((False, 0), (True, 1)):
+            with self.subTest(failing=failing):
+                fixture = RunFixture(self)
+                fixture.validator()
+                fixture.counter("first")
+                fixture.counter("second", 1 if failing else 0)
+                fixture.commit()
+                result = fixture.run("--report-dir", str(fixture.base / "report"))
+                self.assertEqual(result.returncode, expected, result.describe())
+                self.assertEqual(result.report()["exit_code"], expected)
+
+
+class LockTest(unittest.TestCase):
+    """One test run per checkout holds the lock; other worktrees and read-only commands run."""
+
+    def test_a_second_run_of_the_same_checkout_exits_5_naming_the_holder(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        held, release = fixture.markers / "held", fixture.markers / "release"
+        fixture.shell("holder", (
+            f"printf '%s\\n' \"$PWD\" >> '{fixture.markers}/holder.count'\n"
+            "if [ -e hold ]; then\n"
+            f"    : > '{held}'\n"
+            f"    while [ ! -e '{release}' ]; do sleep 0.05; done\n"
+            "fi\n"
+        ))
+        fixture.commit()
+        (fixture.root / "hold").write_text("", encoding="utf-8")
+        first = subprocess.Popen(
+            [BASH, LAUNCHER_REL], cwd=fixture.root, env=fixture.environment(), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        )
+
+        def stop_first() -> None:
+            release.touch()
+            try:
+                first.communicate(timeout=WATCHDOG_SECONDS)
+            except subprocess.TimeoutExpired:
+                first.kill()
+                first.communicate()
+
+        self.addCleanup(stop_first)
+        wait_for(self, held, first)
+        git_dir = subprocess.run(
+            [GIT, "rev-parse", "--absolute-git-dir"], cwd=fixture.root, env=git_environment(), check=True,
+            capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+        ).stdout.strip()
+        self.assertTrue((Path(git_dir) / LOCK_NAME).exists(), "the lock file lives in the git directory")
+
+        second = fixture.run()
+        self.assertEqual(second.returncode, 5, second.describe())
+        self.assertRegex(second.stderr, rf"\b{first.pid}\b")
+        listed = fixture.run("--list")
+        self.assertEqual(listed.returncode, 0, listed.describe())
+
+        worktree = fixture.base / "second-worktree"
+        fixture.fixture.git("worktree", "add", "-q", "--detach", str(worktree))
+        other = fixture.run(cwd=worktree)
+        self.assertEqual(other.returncode, 0, other.describe())
+
+        release.touch()
+        stdout, stderr = first.communicate(timeout=WATCHDOG_SECONDS)
+        self.assertEqual(first.returncode, 0, f"stdout:\n{stdout}\nstderr:\n{stderr}")
+        self.assertEqual([os.path.realpath(line) for line in fixture.lines("holder.count")],
+                         [os.path.realpath(fixture.root), os.path.realpath(worktree)])
+        self.assertEqual(len(fixture.lines(f"{VALIDATOR_ID}.count")), 2)
+
+
+class CoverageRecordTest(unittest.TestCase):
+    """Coverage records come from bootstrap records, results records and check units."""
+
+    def test_coverage_holds_unittest_check_and_validator_records(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator(validator_program(
+            fixture.markers,
+            records=r"PASS\tfirst check\0PASS\tgroup one\0SKIP\tlast check\0",
+            stdout="[PASS] first check\n  time_ms=4\n[PASS] group one\n  time_ms=120\n"
+                   "[SKIP] last check: not applicable\n  time_ms=1",
+            index=r"01\tgroup one\n",
+            groups={"01.log": "Ran 7 tests in 0.010s\n\nOK (skipped=2)\n"},
+        ))
+        source = fixture.python("mixed", MIXED_SUITE)
+        fixture.counter("plain")
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        report = result.report()
+        self.assertEqual(coverage_of(report), [
+            (VALIDATOR_ID, "first check#1", "pass"),
+            (VALIDATOR_ID, "group one#1", "pass"),
+            (VALIDATOR_ID, "last check#1", "skip"),
+            ("mixed", f"{source}::Mixed.test_error", "error"),
+            ("mixed", f"{source}::Mixed.test_fail", "fail"),
+            ("mixed", f"{source}::Mixed.test_pass", "pass"),
+            ("mixed", f"{source}::Mixed.test_skip", "skip"),
+            ("plain", "plain", "pass"),
+        ])
+        self.assertEqual(report["validator_groups"], [
+            {"ordinal": 1, "name": "group one", "time_ms": 120, "inner_ran": 7, "inner_skipped": 2},
+        ])
+        mixed = unit_report(self, report, "mixed")
+        self.assertEqual(mixed["status"], "fail")
+        self.assertEqual(mixed["counts"], {"ran": 4, "skipped": 1, "failures": 1, "errors": 1})
+
+    def test_validator_identities_number_repeated_descriptions_and_keep_colons(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator(validator_program(
+            fixture.markers,
+            records=r"FAIL\talpha: beta\0PASS\tsame\0FAIL\tsame\0PASS\tother\0SKIP\tsame\0",
+            stdout="[FAIL] alpha: beta: gamma\n[PASS] same\n[FAIL] same: reason\n[PASS] other\n[SKIP] same: skipped",
+            status=1,
+        ))
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        self.assertEqual(coverage_of(result.report()), [
+            (VALIDATOR_ID, "alpha: beta#1", "fail"),
+            (VALIDATOR_ID, "same#1", "pass"),
+            (VALIDATOR_ID, "same#2", "fail"),
+            (VALIDATOR_ID, "other#1", "pass"),
+            (VALIDATOR_ID, "same#3", "skip"),
+        ])
+
+    def test_a_truncated_results_file_is_an_error_that_keeps_complete_records(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator(validator_program(fixture.markers, records=r"PASS\tkept\0FAIL\tcut"))
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        report = result.report()
+        self.assertEqual(unit_report(self, report, VALIDATOR_ID)["status"], "error")
+        self.assertEqual(coverage_of(report), [(VALIDATOR_ID, "kept#1", "pass")])
+
+    def test_validator_groups_take_names_from_the_index_and_times_from_the_validator_log(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator(validator_program(
+            fixture.markers,
+            records=r"PASS\tgroup one\0FAIL\tgroup two\0PASS\tgroup three\0",
+            stdout="[PASS] group one\n  time_ms=15\n[FAIL] group two: broken\n  time_ms=30\n[PASS] group three",
+            index=r"01\tgroup one\n02\tgroup two\n03\tgroup three\n",
+            groups={
+                "01.log": "Ran 1 test in 0.001s\n\nOK\nRan 2 tests in 0.002s\n\nFAILED (failures=1, skipped=1)\n",
+                "02.log": "no unittest summary here\n",
+                "03.log": "Ran 4 tests in 0.100s\n\nOK (skipped=3)\n",
+            },
+        ))
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(result.report()["validator_groups"], [
+            {"ordinal": 1, "name": "group one", "time_ms": 15, "inner_ran": 3, "inner_skipped": 1},
+            {"ordinal": 2, "name": "group two", "time_ms": 30, "inner_ran": None, "inner_skipped": None},
+            {"ordinal": 3, "name": "group three", "time_ms": None, "inner_ran": 4, "inner_skipped": 3},
+        ])
 
 
 if __name__ == "__main__":
