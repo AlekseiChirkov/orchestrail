@@ -10,14 +10,24 @@ of the units with their preconditions, statuses, coverage records, report, outpu
 codes and lock, and the runner's ownership of the processes it starts: private temporary
 and home directories, sessions and the unit marker, stopped and counted leaked processes,
 signals, watchdogs and the memory of a unit's process tree; the wall and boot clocks,
-the host facts, the test conditions and the ceiling verdict of a run; and the static test
-inventory, which parses test sources and here-documents without importing or running them.
+the host facts, the test conditions and the ceiling verdict of a run; the static test
+inventory, which parses test sources and here-documents without importing or running them;
+and the coverage baseline: writing it from a passing report of a clean checkout, comparing
+a report against it with approved changes and condition relaxations, the comparison after
+every full run, and the history check, which fails when the current baseline loses coverage
+that any committed version of it recorded.
 
 Ceiling verdicts, host facts and CPU counts are checked on the engine's functions with a
 fake /proc and cgroup tree. Runs whose clock, job count or host readings are replaced
 start the fixture's engine through a small driver program in a separate process, which
 also limits suite-process detection to the fixture's own processes, so other suites on
 the host never change a fixture's outcome.
+
+Coverage comparisons read hand-written baselines and reports of a committed fixture
+checkout; baseline writing and the comparison after a full run use real fixture runs. The
+history check reads committed baseline versions with read-only git: on this checkout it is
+one test, and history fixtures run that test from a copy of this suite inside their own
+temporary repositories.
 
 Every fixture runs in its own temporary git checkout holding a copy of the runner and a
 synthetic definition whose units only write marker files, in an environment from which
@@ -4893,6 +4903,1102 @@ class StaticInventoryRealTreeTest(unittest.TestCase):
 
         self.assertEqual(self.after, self.before, "the checkout changed")
         self.assertEqual(sorted(self.root.rglob("__pycache__")), [], "bytecode was written")
+
+
+# Coverage baseline, comparison and history. A violation is printed by `--compare-coverage`
+# as `<unit> <identity> <kind>`; a full run prints it as `COVERAGE <unit> <identity> <kind>`.
+
+BASELINE_REL = "scripts/test-coverage-baseline.json"
+SUITE_REL = "scripts/check-run-tests.py"
+EVIDENCE_REL = "docs/evidence.md"
+BASELINE_KEYS = {
+    "schema_version", "revision", "interpreter_version", "units", "runtime", "validator_groups",
+    "static", "environment", "approved_changes",
+}
+APPROVED_KEYS = ("unit", "identity", "kind", "replacements", "reason", "evidence", "approved_by",
+                 "approved_on", "approval_reference")
+UNRELATED_REVISION = "f" * 40
+HYGIENE = "hygiene-patterns"
+RELAXED_LINE = f"relaxed condition: {HYGIENE}"
+
+# The compare fixture: base_definition's units plus a unittest unit with six tests, the
+# validator unit `validator` with one acceptance group, and test conditions whose
+# `hygiene-patterns` entries guard two identities and the group.
+FIXTURE_VALIDATOR = "validator"
+COVER_UNIT = "cover-suite"
+COVER_REL = "scripts/check-cover.py"
+GROUP = "group one"
+SAMPLE_IDENTITY = "scripts/check-sample.py::SampleTest.test_sample"
+COVER_SUITE = '''import unittest
+
+
+class Cover(unittest.TestCase):
+    def test_alpha(self):
+        pass
+
+    def test_beta(self):
+        pass
+
+    def test_gamma(self):
+        pass
+
+    def test_hygiene_one(self):
+        pass
+
+    def test_hygiene_two(self):
+        pass
+
+    @unittest.skip("skipped in the baseline")
+    def test_marked(self):
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+def cover_identity(method: str) -> str:
+    return f"{COVER_REL}::Cover.{method}"
+
+
+ALPHA = cover_identity("test_alpha")
+BETA = cover_identity("test_beta")
+GAMMA = cover_identity("test_gamma")
+HYGIENE_ONE = cover_identity("test_hygiene_one")
+HYGIENE_TWO = cover_identity("test_hygiene_two")
+MARKED = cover_identity("test_marked")
+COVER_UNITS = (FIXTURE_VALIDATOR, "sample-suite", "sample-check", COVER_UNIT)
+BASELINE_RECORDS: tuple[tuple[str, str, str], ...] = (
+    (FIXTURE_VALIDATOR, "first check#1", "pass"),
+    (FIXTURE_VALIDATOR, f"{GROUP}#1", "pass"),
+    (FIXTURE_VALIDATOR, "optional check#1", "skip"),
+    ("sample-suite", SAMPLE_IDENTITY, "pass"),
+    ("sample-check", "sample-check", "pass"),
+    (COVER_UNIT, ALPHA, "pass"),
+    (COVER_UNIT, BETA, "pass"),
+    (COVER_UNIT, GAMMA, "pass"),
+    (COVER_UNIT, HYGIENE_ONE, "pass"),
+    (COVER_UNIT, HYGIENE_TWO, "pass"),
+    (COVER_UNIT, MARKED, "skip"),
+)
+BASELINE_GROUP = {"name": GROUP, "inner_ran": 5, "inner_skipped": 1}
+
+
+def without_method(text: str, method: str) -> str:
+    """Remove a `def <method>(self): pass` block, which must exist, from a fixture source."""
+    block = f"    def {method}(self):\n        pass\n\n"
+    if block not in text:
+        raise AssertionError(f"the fixture source holds no plain {method}")
+    return text.replace(block, "")
+
+
+def with_outcome(records: Iterable[tuple[str, str, str]], identity: str,
+                 outcome: str) -> list[tuple[str, str, str]]:
+    return [(unit, name, outcome if name == identity else value) for unit, name, value in records]
+
+
+def without_identity(records: Iterable[tuple[str, str, str]], identity: str) -> list[tuple[str, str, str]]:
+    return [record for record in records if record[1] != identity]
+
+
+def group_with(**fields: Any) -> list[dict[str, Any]]:
+    return [dict(BASELINE_GROUP, **fields)]
+
+
+def conditional_entry(unit: str, *, identity: str | None = None, group: str | None = None,
+                      condition_name: str = HYGIENE, max_extra_skips: int = 1) -> dict[str, Any]:
+    return {"unit": unit, "identity": identity, "group": group, "condition": condition_name,
+            "max_extra_skips": max_extra_skips}
+
+
+def approved_change(unit: str, identity: str, kind: str, approved_by: str = "owner",
+                    replacements: Iterable[str] = (), **fields: Any) -> dict[str, Any]:
+    """Return a complete approved-change record; `fields` replace or add values."""
+    record: dict[str, Any] = {
+        "unit": unit, "identity": identity, "kind": kind, "replacements": list(replacements),
+        "reason": f"fixture {kind} change", "evidence": EVIDENCE_REL, "approved_by": approved_by,
+        "approved_on": "2026-12-03", "approval_reference": EVIDENCE_REL,
+    }
+    record.update(fields)
+    return record
+
+
+def dm4_violations(baseline: Any) -> list[str]:
+    """Return every way a document departs from the coverage baseline schema, version 1."""
+    problems: list[str] = []
+
+    def need(condition: bool, message: str) -> None:
+        if not condition:
+            problems.append(message)
+
+    if not isinstance(baseline, dict):
+        return ["the baseline is not an object"]
+    if set(baseline) != BASELINE_KEYS:
+        return [f"baseline keys differ: {sorted(set(baseline) ^ BASELINE_KEYS)}"]
+    need(is_integer(baseline["schema_version"]) and baseline["schema_version"] == 1, "schema_version is not 1")
+    need(isinstance(baseline["revision"], str) and HEX_REVISION.fullmatch(baseline["revision"]) is not None,
+         f"revision {baseline['revision']!r}")
+    need(isinstance(baseline["interpreter_version"], str) and bool(baseline["interpreter_version"]),
+         "interpreter_version")
+    units = baseline["units"]
+    need(isinstance(units, list) and all(isinstance(unit, str) for unit in units)
+         and len(set(units)) == len(units), f"units {units!r}")
+    runtime = baseline["runtime"]
+    need(isinstance(runtime, list), "runtime is not an array")
+    seen: set[tuple[str, str]] = set()
+    for index, record in enumerate(runtime if isinstance(runtime, list) else []):
+        where = f"runtime[{index}]"
+        if not (isinstance(record, dict) and set(record) == {"unit", "identity", "outcome"}):
+            problems.append(f"{where} is not a unit, identity and outcome")
+            continue
+        need(isinstance(record["unit"], str) and isinstance(record["identity"], str), f"{where} names")
+        need(record["outcome"] in COVERAGE_OUTCOMES, f"{where}.outcome {record['outcome']!r}")
+        need((record["unit"], record["identity"]) not in seen, f"{where} repeats an identity")
+        seen.add((record["unit"], record["identity"]))
+    groups = baseline["validator_groups"]
+    need(isinstance(groups, list), "validator_groups is not an array")
+    for index, group in enumerate(groups if isinstance(groups, list) else []):
+        where = f"validator_groups[{index}]"
+        if not (isinstance(group, dict) and set(group) == {"name", "inner_ran", "inner_skipped"}):
+            problems.append(f"{where} is not a name and inner counts")
+            continue
+        need(isinstance(group["name"], str), f"{where}.name")
+        need(all(group[key] is None or (is_integer(group[key]) and group[key] >= 0)
+                 for key in ("inner_ran", "inner_skipped")), f"{where} counts")
+    static = baseline["static"]
+    need(isinstance(static, list), "static is not an array")
+    for index, entry in enumerate(static if isinstance(static, list) else []):
+        where = f"static[{index}]"
+        if not (isinstance(entry, dict) and set(entry) == INVENTORY_KEYS):
+            problems.append(f"{where} is not a path, identity and skip marker count")
+            continue
+        need(isinstance(entry["path"], str) and isinstance(entry["identity"], str), f"{where} names")
+        need(is_integer(entry["skip_markers"]) and entry["skip_markers"] >= 0, f"{where}.skip_markers")
+    environment = baseline["environment"]
+    need(isinstance(environment, dict) and all(
+        isinstance(name, str) and isinstance(value, bool) for name, value in environment.items()),
+        f"environment {environment!r} holds a value other than true or false")
+    approved = baseline["approved_changes"]
+    need(isinstance(approved, list) and all(
+        isinstance(record, dict) and set(record) == set(APPROVED_KEYS) for record in approved),
+        "approved_changes")
+    return problems
+
+
+def fixture_host(conditions: dict[str, Any]) -> dict[str, Any]:
+    """Return host facts of a quiet reference host with the given condition values."""
+    return {
+        "cpu_model": FIXTURE_CPU_MODEL, "usable_cpus": 8, "affinity_cpus": 8, "cgroup_cpu_limit": None,
+        "mem_total_mib": 16000, "mem_available_mib": 8000, "loadavg_1m": 0.5, "kernel": "6.0.0-fixture",
+        "other_suite_processes": 0, "other_suite_processes_during_run": 0, "reference": True,
+        "quiet": True, "cold_start": False, "conditions": dict(conditions),
+    }
+
+
+def report_unit(unit_id: str) -> dict[str, Any]:
+    return {
+        "id": unit_id, "status": "pass", "exit_code": 0, "start_offset_seconds": 0.0,
+        "duration_seconds": 0.1, "user_seconds": 0.05, "system_seconds": 0.01, "effective_slots": 1,
+        "logs": [], "peak_tree_rss_mib": 10.0,
+        "counts": {"ran": None, "skipped": None, "failures": None, "errors": None}, "shards": [],
+    }
+
+
+def coverage_report(head: str, units: Iterable[str], records: Iterable[tuple[str, str, str]],
+                    groups: Iterable[dict[str, Any]], conditions: dict[str, Any], *,
+                    interpreter_version: str = "3.12.16", jobs: int = 1,
+                    jobs_source: str = "default") -> dict[str, Any]:
+    """Return a complete report of a passing sequential full run with the given coverage."""
+    return {
+        "schema_version": 1, "run_id": str(uuid.uuid4()), "mode": "sequential", "selection": "full",
+        "jobs": jobs, "jobs_source": jobs_source, "revision": {"head": head, "dirty_paths": []},
+        "host": fixture_host(conditions),
+        "interpreter": {"path": "/usr/bin/python3", "version": interpreter_version, "pytest_version": None},
+        "tools": {"bash": "5.2.21", "git": "2.45.0"},
+        "started_at": "2026-12-03T10:00:00.000Z", "ended_at": "2026-12-03T10:01:00.000Z",
+        "wall_seconds": 60.0, "boottime_seconds": 60.0,
+        "ceiling": {"limit_seconds": 900, "warning_seconds": 810, "verdict": "not-enforced",
+                    "reason": "sequential-fallback"},
+        "units": [report_unit(unit_id) for unit_id in units],
+        "validator_groups": [
+            {"ordinal": ordinal, "name": group["name"], "time_ms": 10, "inner_ran": group["inner_ran"],
+             "inner_skipped": group["inner_skipped"]}
+            for ordinal, group in enumerate(groups, start=1)
+        ],
+        "coverage": [{"unit": unit, "identity": identity, "outcome": outcome, "duration_seconds": 0.01}
+                     for unit, identity, outcome in records],
+        "coverage_comparison": None, "leaked_processes": 0, "exit_code": 0,
+    }
+
+
+def head_of(root: Path) -> str:
+    return subprocess.run(
+        [GIT, "rev-parse", "HEAD"], cwd=root, env=git_environment(), check=True,
+        capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+    ).stdout.strip()
+
+
+def commit_all(fixture: Fixture, message: str) -> None:
+    fixture.git("add", "-A")
+    fixture.git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", message)
+
+
+def describe(result: subprocess.CompletedProcess[str]) -> str:
+    return f"exit {result.returncode}\nstdout:\n{result.stdout[-4000:]}\nstderr:\n{result.stderr[-4000:]}"
+
+
+def static_inventory_of(test: unittest.TestCase, fixture: Fixture) -> list[dict[str, Any]]:
+    result = fixture.run("--static-inventory")
+    test.assertEqual(result.returncode, 0, describe(result))
+    return json.loads(result.stdout)
+
+
+class CoverageFixture(Fixture):
+    """A committed checkout for coverage comparisons with hand-written baselines and reports."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        super().__init__(test)
+        self.base = self.root.parent
+        self.write(COVER_REL, COVER_SUITE)
+        self.write(EVIDENCE_REL, "Fixture review record.\n")
+        self.write(CONDITIONS_REL, conditions_text([condition(HYGIENE, ["bash", "-c", "exit 0"])], [
+            conditional_entry(COVER_UNIT, identity=HYGIENE_ONE),
+            conditional_entry(COVER_UNIT, identity=HYGIENE_TWO),
+            conditional_entry(FIXTURE_VALIDATOR, group=GROUP, max_extra_skips=3),
+        ]))
+        definition = base_definition()
+        definition["units"].append(fixture_unit(COVER_UNIT, "unittest", COVER_REL))
+        self.write_definition(definition)
+        commit_all(self, "coverage fixture")
+        self.revision = head_of(self.root)
+        self.static = static_inventory_of(test, self)
+        self.serial = itertools.count(1)
+
+    def baseline(self, approved: Iterable[dict[str, Any]] = (), **fields: Any) -> dict[str, Any]:
+        document: dict[str, Any] = {
+            "schema_version": 1, "revision": self.revision, "interpreter_version": "3.12.16",
+            "units": list(COVER_UNITS),
+            "runtime": [{"unit": unit, "identity": identity, "outcome": outcome}
+                        for unit, identity, outcome in BASELINE_RECORDS],
+            "validator_groups": [dict(BASELINE_GROUP)],
+            "static": [dict(entry) for entry in self.static],
+            "environment": {HYGIENE: True},
+            "approved_changes": list(approved),
+        }
+        document.update(fields)
+        return document
+
+    def report(self, records: Iterable[tuple[str, str, str]] = BASELINE_RECORDS,
+               groups: Iterable[dict[str, Any]] = (BASELINE_GROUP,),
+               conditions: dict[str, Any] | None = None, units: Iterable[str] = COVER_UNITS,
+               **settings: Any) -> dict[str, Any]:
+        report = coverage_report(self.revision, units, records, groups,
+                                 {HYGIENE: True} if conditions is None else conditions, **settings)
+        problems = dm3_violations(report)
+        if problems:
+            raise AssertionError(f"the fixture report departs from its schema: {problems}")
+        return report
+
+    def save(self, name: str, document: Any) -> Path:
+        path = self.base / f"{name}-{next(self.serial)}.json"
+        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        return path
+
+    def compare(self, baseline: Any, report: Any) -> subprocess.CompletedProcess[str]:
+        return self.run("--compare-coverage", str(self.save("baseline", baseline)), str(self.save("report", report)))
+
+
+class CoverageAssertions(unittest.TestCase):
+    """Checks shared by the comparison tests."""
+
+    def assert_violations(self, result: subprocess.CompletedProcess[str],
+                          expected: Iterable[tuple[str, str, str]]) -> None:
+        """The comparison exits 1 with exactly the expected violation lines, or 0 without any."""
+        lines = sorted(f"{unit} {identity} {kind}" for unit, identity, kind in expected)
+        self.assertNotIn("unrecognized arguments", result.stderr, describe(result))
+        self.assertEqual(result.returncode, 1 if lines else 0, describe(result))
+        self.assertEqual(sorted(result.stdout.splitlines()), lines, describe(result))
+
+    def assert_refused(self, result: subprocess.CompletedProcess[str], *names: str) -> None:
+        """The command exits 2 with an `ERROR:` line naming each given name and prints nothing."""
+        self.assertNotIn("unrecognized arguments", result.stderr, describe(result))
+        self.assertEqual(result.returncode, 2, describe(result))
+        errors = [line for line in result.stderr.splitlines() if line.startswith("ERROR: ")]
+        self.assertTrue(errors, f"no ERROR line\n{describe(result)}")
+        for name in names:
+            self.assertTrue(any(name in line for line in errors), f"no ERROR line names {name}\n{describe(result)}")
+        self.assertEqual(result.stdout, "", describe(result))
+
+
+class BaselineCommandLineTest(unittest.TestCase):
+    """The baseline and comparison options are part of the command line."""
+
+    def test_help_names_the_baseline_and_comparison_options(self) -> None:
+        result = Fixture(self).run("--help")
+
+        self.assertEqual(result.returncode, 0, describe(result))
+        for option in ("--compare-coverage", "--write-baseline", "--previous"):
+            self.assertIn(option, result.stdout)
+
+    def test_previous_without_write_baseline_is_a_usage_error(self) -> None:
+        result = Fixture(self).run("--previous", "previous.json")
+
+        self.assertEqual(result.returncode, 2, describe(result))
+        self.assertNotIn("unrecognized arguments", result.stderr, describe(result))
+        self.assertTrue(any(line.startswith("ERROR: ") and "--previous" in line
+                            for line in result.stderr.splitlines()), describe(result))
+
+    def test_the_baseline_commands_exclude_the_listing_commands(self) -> None:
+        fixture = Fixture(self)
+        for arguments in (("--list", "--compare-coverage", "a.json", "b.json"),
+                          ("--static-inventory", "--write-baseline", "a.json", "b.json"),
+                          ("--compare-coverage", "a.json", "b.json", "--write-baseline", "c.json", "d.json")):
+            with self.subTest(arguments=arguments):
+                result = fixture.run(*arguments)
+                self.assertEqual(result.returncode, 2, describe(result))
+                self.assertNotIn("unrecognized arguments", result.stderr, describe(result))
+
+
+class CompareCoverageTest(CoverageAssertions):
+    """`--compare-coverage` names each loss of coverage against the baseline by its kind."""
+
+    def test_each_loss_prints_exactly_one_violation_of_its_kind(self) -> None:
+        fixture = CoverageFixture(self)
+        baseline = fixture.baseline()
+        cases: dict[str, tuple[dict[str, Any], list[tuple[str, str, str]]]] = {
+            "missing identity": ({"records": without_identity(BASELINE_RECORDS, ALPHA)},
+                                 [(COVER_UNIT, ALPHA, "missing")]),
+            "fail outcome": ({"records": with_outcome(BASELINE_RECORDS, BETA, "fail")},
+                             [(COVER_UNIT, BETA, "not-pass")]),
+            "error outcome": ({"records": with_outcome(BASELINE_RECORDS, BETA, "error")},
+                              [(COVER_UNIT, BETA, "not-pass")]),
+            "new skip": ({"records": with_outcome(BASELINE_RECORDS, GAMMA, "skip")},
+                         [(COVER_UNIT, GAMMA, "newly-skipped")]),
+            "unit absent": ({"units": [unit for unit in COVER_UNITS if unit != COVER_UNIT],
+                             "records": [record for record in BASELINE_RECORDS if record[0] != COVER_UNIT]},
+                            [(COVER_UNIT, COVER_UNIT, "unit-missing")]),
+            "fewer run": ({"groups": group_with(inner_ran=4)}, [(FIXTURE_VALIDATOR, GROUP, "fewer-run")]),
+            "more skipped": ({"groups": group_with(inner_skipped=2)}, [(FIXTURE_VALIDATOR, GROUP, "more-skipped")]),
+            "counts unavailable": ({"groups": group_with(inner_ran=None, inner_skipped=None)},
+                                   [(FIXTURE_VALIDATOR, GROUP, "counts-unavailable")]),
+        }
+        for name, (settings, expected) in cases.items():
+            with self.subTest(case=name):
+                self.assert_violations(fixture.compare(baseline, fixture.report(**settings)), expected)
+
+        tree_cases = {
+            "static method removed": (without_method(COVER_SUITE, "test_gamma"),
+                                      [(COVER_UNIT, GAMMA, "static-missing")]),
+            "extra skip marker": (COVER_SUITE.replace(
+                "    def test_alpha(self):", "    @unittest.skip(\"extra\")\n    def test_alpha(self):"),
+                [(COVER_UNIT, ALPHA, "more-skip-markers")]),
+        }
+        for name, (source, expected) in tree_cases.items():
+            with self.subTest(case=name):
+                fixture.write(COVER_REL, source)
+                try:
+                    self.assert_violations(fixture.compare(baseline, fixture.report()), expected)
+                finally:
+                    fixture.write(COVER_REL, COVER_SUITE)
+
+    def test_reports_of_the_same_tests_have_no_violation(self) -> None:
+        fixture = CoverageFixture(self)
+        cases = {
+            "one job given as an option, records in another order":
+                (fixture.baseline(), fixture.report(records=list(reversed(BASELINE_RECORDS)), jobs=1,
+                                                    jobs_source="option")),
+            "report from another interpreter with equal conditions":
+                (fixture.baseline(), fixture.report(interpreter_version="3.14.4")),
+            "baseline revision that is not an ancestor":
+                (fixture.baseline(revision=UNRELATED_REVISION), fixture.report()),
+        }
+        for name, (baseline, report) in cases.items():
+            with self.subTest(case=name):
+                result = fixture.compare(baseline, report)
+                self.assert_violations(result, [])
+                self.assertNotIn(RELAXED_LINE, result.stderr.splitlines())
+
+    def test_a_differing_condition_relaxes_only_its_conditional_identities(self) -> None:
+        fixture = CoverageFixture(self)
+        baseline = fixture.baseline()
+        skipped = with_outcome(with_outcome(BASELINE_RECORDS, HYGIENE_ONE, "skip"), HYGIENE_TWO, "skip")
+
+        relaxed = fixture.compare(baseline, fixture.report(records=skipped, conditions={HYGIENE: False}))
+
+        self.assert_violations(relaxed, [])
+        self.assertIn(RELAXED_LINE, relaxed.stderr.splitlines(), describe(relaxed))
+        with self.subTest(case="an unconditional identity skipped under the same difference"):
+            self.assert_violations(
+                fixture.compare(baseline, fixture.report(records=with_outcome(skipped, BETA, "skip"),
+                                                         conditions={HYGIENE: False})),
+                [(COVER_UNIT, BETA, "newly-skipped")])
+        with self.subTest(case="a conditional identity that fails"):
+            self.assert_violations(
+                fixture.compare(baseline, fixture.report(records=with_outcome(skipped, HYGIENE_ONE, "fail"),
+                                                         conditions={HYGIENE: False})),
+                [(COVER_UNIT, HYGIENE_ONE, "not-pass")])
+
+    def test_the_same_skips_with_equal_conditions_are_newly_skipped(self) -> None:
+        fixture = CoverageFixture(self)
+        skipped = with_outcome(with_outcome(BASELINE_RECORDS, HYGIENE_ONE, "skip"), HYGIENE_TWO, "skip")
+
+        result = fixture.compare(fixture.baseline(), fixture.report(records=skipped, conditions={HYGIENE: True}))
+
+        self.assert_violations(result, [(COVER_UNIT, HYGIENE_ONE, "newly-skipped"),
+                                        (COVER_UNIT, HYGIENE_TWO, "newly-skipped")])
+        self.assertNotIn(RELAXED_LINE, result.stderr.splitlines())
+
+    def test_extra_group_skips_under_a_differing_condition_are_bounded_by_max_extra_skips(self) -> None:
+        fixture = CoverageFixture(self)
+        baseline = fixture.baseline()
+
+        within = fixture.compare(baseline, fixture.report(groups=group_with(inner_skipped=4),
+                                                          conditions={HYGIENE: False}))
+        beyond = fixture.compare(baseline, fixture.report(groups=group_with(inner_skipped=5),
+                                                          conditions={HYGIENE: False}))
+
+        self.assert_violations(within, [])
+        self.assert_violations(beyond, [(FIXTURE_VALIDATOR, GROUP, "more-skipped")])
+
+    def test_an_unknown_condition_counts_as_differing(self) -> None:
+        fixture = CoverageFixture(self)
+        skipped = with_outcome(with_outcome(BASELINE_RECORDS, HYGIENE_ONE, "skip"), HYGIENE_TWO, "skip")
+
+        result = fixture.compare(fixture.baseline(), fixture.report(
+            records=skipped, groups=group_with(inner_skipped=4), conditions={HYGIENE: "unknown"}))
+
+        self.assert_violations(result, [])
+        self.assertIn(RELAXED_LINE, result.stderr.splitlines(), describe(result))
+
+    def test_unreadable_or_invalid_input_exits_2_naming_the_file(self) -> None:
+        fixture = CoverageFixture(self)
+        report = fixture.save("report", fixture.report())
+        baseline = fixture.save("baseline", fixture.baseline())
+        duplicated = fixture.baseline()
+        duplicated["runtime"].append(dict(duplicated["runtime"][0]))
+        invalid_json = fixture.base / "invalid.json"
+        invalid_json.write_text("{\n", encoding="utf-8")
+        missing = fixture.base / "absent.json"
+        cases = {
+            "missing baseline": (missing, report, missing),
+            "baseline that is not JSON": (invalid_json, report, invalid_json),
+            "baseline with an unknown key": (fixture.save("baseline", fixture.baseline(unexpected=True)), report, None),
+            "baseline of schema version 2": (fixture.save("baseline", fixture.baseline(schema_version=2)), report, None),
+            "baseline environment with an unknown condition":
+                (fixture.save("baseline", fixture.baseline(environment={HYGIENE: "unknown"})), report, None),
+            "baseline repeating a runtime identity": (fixture.save("baseline", duplicated), report, None),
+            "missing report": (baseline, missing, missing),
+            "report that is not JSON": (baseline, invalid_json, invalid_json),
+        }
+        for name, (baseline_path, report_path, named) in cases.items():
+            with self.subTest(case=name):
+                result = fixture.run("--compare-coverage", str(baseline_path), str(report_path))
+                self.assert_refused(result, str(named if named is not None else baseline_path))
+
+    def test_the_comparison_takes_no_lock(self) -> None:
+        fixture = CoverageFixture(self)
+        (git_dir_of(fixture.root) / LOCK_NAME).mkdir()
+
+        self.assert_violations(fixture.compare(fixture.baseline(), fixture.report()), [])
+
+
+class ApprovedChangeTest(CoverageAssertions):
+    """Approved changes are accepted only when complete and approved by the permitted approver."""
+
+    def complete_changes(self) -> list[dict[str, Any]]:
+        return [
+            approved_change(COVER_UNIT, BETA, "reduced-scale", approved_by="independent-review"),
+            approved_change(COVER_UNIT, cover_identity("test_retired"), "removed"),
+        ]
+
+    def test_a_record_lacking_any_field_exits_2_naming_its_index(self) -> None:
+        fixture = CoverageFixture(self)
+        report = fixture.report()
+        for field in APPROVED_KEYS:
+            with self.subTest(field=field):
+                changes = self.complete_changes()
+                del changes[1][field]
+                self.assert_refused(fixture.compare(fixture.baseline(changes), report), "approved_changes[1]")
+
+    def test_a_wrong_approver_or_an_invalid_value_exits_2_naming_its_index(self) -> None:
+        fixture = CoverageFixture(self)
+        (fixture.base / "outside.md").write_text("Outside the checkout.\n", encoding="utf-8")
+        retired = cover_identity("test_retired")
+        cases = {
+            "removed by independent review": approved_change(COVER_UNIT, retired, "removed",
+                                                             approved_by="independent-review"),
+            "skipped by independent review": approved_change(COVER_UNIT, retired, "skipped",
+                                                             approved_by="independent-review"),
+            "count reduced by independent review": approved_change(FIXTURE_VALIDATOR, GROUP, "count-reduced",
+                                                                   approved_by="independent-review"),
+            "unit removed by independent review": approved_change("sample-check", "sample-check", "unit-removed",
+                                                                  approved_by="independent-review"),
+            "renamed by the owner": approved_change(COVER_UNIT, retired, "renamed", replacements=[ALPHA]),
+            "clock injected by the owner": approved_change(COVER_UNIT, retired, "clock-injected",
+                                                           replacements=[ALPHA]),
+            "renamed without replacements": approved_change(COVER_UNIT, retired, "renamed",
+                                                            approved_by="independent-review"),
+            "clock injected without replacements": approved_change(COVER_UNIT, retired, "clock-injected",
+                                                                   approved_by="independent-review"),
+            "reduced scale with a missing evidence file": approved_change(
+                COVER_UNIT, BETA, "reduced-scale", approved_by="independent-review", evidence="docs/absent.md"),
+            "reduced scale with evidence outside the tree": approved_change(
+                COVER_UNIT, BETA, "reduced-scale", approved_by="owner", evidence="../outside.md"),
+            "approval date in another format": approved_change(COVER_UNIT, retired, "removed",
+                                                               approved_on="03.12.2026"),
+            "approval date that does not exist": approved_change(COVER_UNIT, retired, "removed",
+                                                                 approved_on="2026-13-01"),
+            "unknown kind": approved_change(COVER_UNIT, retired, "deleted"),
+            "unknown approver": approved_change(COVER_UNIT, retired, "removed", approved_by="maintainer"),
+            "empty approval reference": approved_change(COVER_UNIT, retired, "removed", approval_reference=""),
+            "unknown field": approved_change(COVER_UNIT, retired, "removed", note="extra"),
+        }
+        report = fixture.report()
+        for name, record in cases.items():
+            with self.subTest(case=name):
+                changes = self.complete_changes()
+                changes[1] = record
+                self.assert_refused(fixture.compare(fixture.baseline(changes), report), "approved_changes[1]")
+
+    def test_a_complete_owner_removed_change_permits_the_matching_absence(self) -> None:
+        fixture = CoverageFixture(self)
+        fixture.write(COVER_REL, without_method(COVER_SUITE, "test_alpha"))
+        report = fixture.report(records=without_identity(BASELINE_RECORDS, ALPHA))
+
+        unapproved = fixture.compare(fixture.baseline(), report)
+        approved = fixture.compare(fixture.baseline([approved_change(COVER_UNIT, ALPHA, "removed")]), report)
+
+        self.assert_violations(unapproved, [(COVER_UNIT, ALPHA, "missing"), (COVER_UNIT, ALPHA, "static-missing")])
+        self.assert_violations(approved, [])
+
+    def test_a_complete_owner_skipped_change_permits_the_matching_skip(self) -> None:
+        fixture = CoverageFixture(self)
+        report = fixture.report(records=with_outcome(BASELINE_RECORDS, GAMMA, "skip"))
+
+        approved = fixture.compare(fixture.baseline([approved_change(COVER_UNIT, GAMMA, "skipped")]), report)
+
+        self.assert_violations(approved, [])
+
+    def test_reduced_scale_changes_by_either_approver_are_accepted(self) -> None:
+        fixture = CoverageFixture(self)
+        changes = [
+            approved_change(COVER_UNIT, BETA, "reduced-scale", approved_by="independent-review"),
+            approved_change(COVER_UNIT, GAMMA, "reduced-scale", approved_by="owner"),
+        ]
+
+        self.assert_violations(fixture.compare(fixture.baseline(changes), fixture.report()), [])
+
+
+class UnitMissingTest(CoverageAssertions):
+    """A baseline unit missing from the test set is `unit-missing` unless its removal is approved."""
+
+    def remove_sample_check(self, fixture: CoverageFixture) -> dict[str, Any]:
+        definition = base_definition()
+        definition["units"] = [unit for unit in definition["units"] if unit["id"] != "sample-check"]
+        definition["units"].append(fixture_unit(COVER_UNIT, "unittest", COVER_REL))
+        fixture.write_definition(definition)
+        commit_all(fixture, "remove the sample check unit")
+        return fixture.report(units=[unit for unit in COVER_UNITS if unit != "sample-check"],
+                              records=[record for record in BASELINE_RECORDS if record[0] != "sample-check"])
+
+    def test_a_unit_removed_from_the_test_set_is_unit_missing(self) -> None:
+        fixture = CoverageFixture(self)
+        report = self.remove_sample_check(fixture)
+
+        self.assert_violations(fixture.compare(fixture.baseline(), report),
+                               [("sample-check", "sample-check", "unit-missing")])
+
+    def test_a_complete_unit_removed_change_permits_the_missing_unit(self) -> None:
+        fixture = CoverageFixture(self)
+        report = self.remove_sample_check(fixture)
+        change = approved_change("sample-check", "sample-check", "unit-removed")
+
+        self.assert_violations(fixture.compare(fixture.baseline([change]), report), [])
+
+
+BASELINE_SUITE = '''import unittest
+
+
+class Baseline(unittest.TestCase):
+    def test_kept(self):
+        pass
+
+    @unittest.skip("skipped on purpose")
+    def test_skipped(self):
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+def baseline_validator(markers: Path) -> str:
+    """Return a validator stub with two results and one acceptance group of 5 tests, 1 skipped."""
+    return validator_program(
+        markers, records=r"PASS\tfirst check\0PASS\tgroup one\0",
+        stdout="[PASS] first check\n  time_ms=3\n[PASS] group one\n  time_ms=40",
+        index=r"01\tgroup one\n", groups={"01.log": "Ran 5 tests in 0.010s\n\nOK (skipped=1)\n"},
+    )
+
+
+def kept_report(test: unittest.TestCase, fixture: RunFixture, name: str, *arguments: str) -> Path:
+    """Run the fixture with a kept report directory, require exit 0 and return the report path."""
+    result = fixture.run("--report-dir", str(fixture.base / name), *arguments)
+    test.assertEqual(result.returncode, 0, result.describe())
+    result.report()
+    return result.report_path()
+
+
+class WriteBaselineTest(CoverageAssertions):
+    """`--write-baseline` writes a baseline only from a passing full report of the clean HEAD."""
+
+    def make_fixture(self) -> tuple[RunFixture, str]:
+        fixture = RunFixture(self)
+        fixture.validator(baseline_validator(fixture.markers))
+        source = fixture.python("suite", BASELINE_SUITE)
+        fixture.counter("check")
+        fixture.commit()
+        commit_conditions(fixture, conditions_text([
+            condition("holds", ["bash", "-c", "exit 0"]),
+            condition("fails", ["bash", "-c", "exit 1"]),
+        ]))
+        return fixture, source
+
+    def test_a_passing_report_of_the_clean_head_becomes_a_valid_baseline(self) -> None:
+        fixture, source = self.make_fixture()
+        report_path = kept_report(self, fixture, "report")
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        before = checkout_status(fixture.root)
+        lock = git_dir_of(fixture.root) / LOCK_NAME
+        lock.unlink(missing_ok=True)
+        lock.mkdir()
+        output = fixture.base / "baseline.json"
+
+        written = fixture.run("--write-baseline", str(report_path), str(output))
+
+        self.assertEqual(written.returncode, 0, written.describe())
+        self.assertTrue(output.is_file(), written.describe())
+        baseline = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(dm4_violations(baseline), [])
+        self.assertEqual(baseline["revision"], fixture.head())
+        self.assertEqual(baseline["revision"], report["revision"]["head"])
+        self.assertEqual(baseline["interpreter_version"], report["interpreter"]["version"])
+        self.assertEqual(baseline["units"], [unit["id"] for unit in report["units"]])
+        self.assertEqual(baseline["runtime"], [
+            {"unit": VALIDATOR_ID, "identity": "first check#1", "outcome": "pass"},
+            {"unit": VALIDATOR_ID, "identity": "group one#1", "outcome": "pass"},
+            {"unit": "suite", "identity": f"{source}::Baseline.test_kept", "outcome": "pass"},
+            {"unit": "suite", "identity": f"{source}::Baseline.test_skipped", "outcome": "skip"},
+            {"unit": "check", "identity": "check", "outcome": "pass"},
+        ])
+        self.assertEqual(baseline["runtime"], [
+            {"unit": record["unit"], "identity": record["identity"], "outcome": record["outcome"]}
+            for record in report["coverage"]])
+        self.assertEqual(baseline["validator_groups"], [{"name": "group one", "inner_ran": 5, "inner_skipped": 1}])
+        self.assertEqual(baseline["environment"], {"holds": True, "fails": False})
+        self.assertEqual(baseline["environment"], report["host"]["conditions"])
+        self.assertEqual(baseline["static"], static_inventory_of(self, fixture.fixture))
+        self.assertEqual(baseline["approved_changes"], [])
+        self.assertEqual(checkout_status(fixture.root), before, "writing a baseline changed the checkout")
+
+    def test_each_refusal_exits_2_and_writes_nothing(self) -> None:
+        fixture, _source = self.make_fixture()
+        report_path = kept_report(self, fixture, "report")
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        serial = itertools.count(1)
+
+        def refused(source: Path, case: str) -> None:
+            output = fixture.base / f"refused-{next(serial)}.json"
+            with self.subTest(case=case):
+                result = fixture.run("--write-baseline", str(source), str(output))
+                self.assert_refused(result)
+                self.assertFalse(output.exists(), f"a refused baseline was written\n{describe(result)}")
+
+        def mutated(name: str, change: Callable[[dict[str, Any]], None]) -> Path:
+            document = json.loads(json.dumps(report))
+            change(document)
+            path = fixture.base / f"{name}.json"
+            path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+            return path
+
+        def failing_unit(document: dict[str, Any]) -> None:
+            document["units"][1].update(status="fail", exit_code=1)
+            document["exit_code"] = 1
+
+        refused(mutated("failing-unit", failing_unit), "a unit that did not pass")
+        refused(mutated("unknown-condition", lambda document: document["host"]["conditions"].update(holds="unknown")),
+                "an unknown condition")
+        refused(mutated("missing-condition", lambda document: document["host"]["conditions"].pop("fails")),
+                "a condition missing from the report")
+        refused(kept_report(self, fixture, "partial", "--only", "suite"), "a partial selection")
+
+        scratch = fixture.root / "scratch.txt"
+        scratch.write_text("scratch\n", encoding="utf-8")
+        dirty_report = kept_report(self, fixture, "dirty-run")
+        scratch.unlink()
+        refused(dirty_report, "a report of a dirty tree")
+
+        existing = fixture.base / "existing.json"
+        existing.write_text("keep\n", encoding="utf-8")
+        with self.subTest(case="an existing output"):
+            result = fixture.run("--write-baseline", str(report_path), str(existing))
+            self.assert_refused(result)
+            self.assertEqual(existing.read_text(encoding="utf-8"), "keep\n")
+
+        edited = fixture.root / "scripts/check-check.sh"
+        original = edited.read_text(encoding="utf-8")
+        edited.write_text(original + "# edited\n", encoding="utf-8")
+        try:
+            refused(report_path, "a dirty tree")
+        finally:
+            edited.write_text(original, encoding="utf-8")
+
+        commit_all(fixture.fixture, "a later revision")
+        refused(report_path, "a report of another revision")
+
+
+TURNED_SUITE = '''import unittest
+
+
+class Turned(unittest.TestCase):
+    def test_kept(self):
+        pass
+
+    def test_turned(self):
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+class AutomaticComparisonTest(unittest.TestCase):
+    """A full run compares its coverage with the committed baseline and exits 6 on a violation."""
+
+    def make_fixture(self, condition_argv: list[str], conditional: list[dict[str, Any]] | None = None,
+                     suite: str = TURNED_SUITE) -> tuple[RunFixture, str]:
+        fixture = RunFixture(self)
+        fixture.validator()
+        source = fixture.python("suite", suite)
+        fixture.counter("check")
+        fixture.commit()
+        commit_conditions(fixture, conditions_text([condition(HYGIENE, condition_argv)], conditional))
+        return fixture, source
+
+    def commit_baseline(self, fixture: RunFixture) -> str:
+        """Write the baseline from a kept report of HEAD into the checkout, commit it and return its revision."""
+        report_path = kept_report(self, fixture, "baseline-run")
+        revision = fixture.head()
+        written = fixture.run("--write-baseline", str(report_path), str(fixture.root / BASELINE_REL))
+        self.assertEqual(written.returncode, 0, written.describe())
+        commit_all(fixture.fixture, "coverage baseline")
+        return revision
+
+    def test_a_full_run_compares_with_the_committed_baseline_and_a_partial_run_does_not(self) -> None:
+        fixture, source = self.make_fixture(["bash", "-c", "exit 0"])
+        revision = self.commit_baseline(fixture)
+
+        clean = fixture.run("--report-dir", str(fixture.base / "clean"))
+        self.assertEqual(clean.returncode, 0, clean.describe())
+        self.assertEqual(clean.report()["coverage_comparison"],
+                         {"baseline_revision": revision, "relaxed_conditions": [], "violations": []})
+        self.assertEqual(clean.output().summary.get("violations"), "0", clean.describe())
+        self.assertEqual(clean.output().coverage, [])
+
+        fixture.fixture.write(source, TURNED_SUITE.replace(
+            "    def test_turned(self):\n        pass\n",
+            "    def test_turned(self):\n        raise unittest.SkipTest(\"turned into a skip\")\n"))
+        commit_all(fixture.fixture, "turn a test into a skip")
+        identity = f"{source}::Turned.test_turned"
+
+        skipped = fixture.run()
+        self.assertEqual(skipped.returncode, 6, skipped.describe())
+        output = skipped.output()
+        self.assertEqual(output.coverage, [f"COVERAGE suite {identity} newly-skipped"])
+        self.assertEqual(output.summary.get("violations"), "1", skipped.describe())
+        self.assertTrue(skipped.report_path().is_file(), "a run with a coverage violation keeps its run directory")
+        self.assertEqual(skipped.report()["coverage_comparison"], {
+            "baseline_revision": revision, "relaxed_conditions": [],
+            "violations": [{"unit": "suite", "identity": identity, "kind": "newly-skipped"}],
+        })
+
+        partial = fixture.run("--only", "suite", "--report-dir", str(fixture.base / "partial"))
+        self.assertEqual(partial.returncode, 0, partial.describe())
+        self.assertIsNone(partial.report()["coverage_comparison"])
+        self.assertEqual(partial.output().summary.get("not_compared"), "not compared", partial.describe())
+        self.assertEqual(partial.output().coverage, [])
+
+    def test_a_differing_condition_is_listed_in_the_reports_relaxed_conditions(self) -> None:
+        patterns = Path(tempfile.mkdtemp(prefix="run-tests-patterns-")) / "patterns.txt"
+        self.addCleanup(shutil.rmtree, patterns.parent, True)
+        patterns.write_text("pattern\n", encoding="utf-8")
+        suite = (
+            "import os\nimport unittest\n\n\n"
+            "class Guarded(unittest.TestCase):\n"
+            f"    @unittest.skipUnless(os.path.exists({str(patterns)!r}), \"no hygiene patterns\")\n"
+            "    def test_guarded(self):\n"
+            "        pass\n\n"
+            "    def test_plain(self):\n"
+            "        pass\n\n\n"
+            "if __name__ == \"__main__\":\n"
+            "    unittest.main()\n"
+        )
+        identity = "scripts/check-suite.py::Guarded.test_guarded"
+        fixture, source = self.make_fixture(["bash", "-c", f"test -e {shlex.quote(str(patterns))}"],
+                                            [conditional_entry("suite", identity=identity)], suite)
+        self.assertEqual(f"{source}::Guarded.test_guarded", identity)
+        revision = self.commit_baseline(fixture)
+        patterns.unlink()
+
+        result = fixture.run("--report-dir", str(fixture.base / "relaxed"))
+
+        self.assertEqual(result.returncode, 0, result.describe())
+        report = result.report()
+        self.assertEqual(report["host"]["conditions"], {HYGIENE: False})
+        self.assertIn(("suite", identity, "skip"), coverage_of(report))
+        self.assertEqual(report["coverage_comparison"],
+                         {"baseline_revision": revision, "relaxed_conditions": [HYGIENE], "violations": []})
+        self.assertEqual(result.output().coverage, [])
+
+
+HISTORY_SUITE = '''import unittest
+
+
+class History(unittest.TestCase):
+    def test_a(self):
+        pass
+
+    def test_b(self):
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+HISTORY_UNIT = "history"
+HISTORY_REL = "scripts/check-history.py"
+HISTORY_GROUP = "history acceptance group"
+
+
+def history_identity(method: str) -> str:
+    return f"{HISTORY_REL}::History.{method}"
+
+
+TEST_A = history_identity("test_a")
+TEST_B = history_identity("test_b")
+TEST_C = history_identity("test_c")
+TEST_D = history_identity("test_d")
+REMOVED_D = approved_change(HISTORY_UNIT, TEST_D, "removed")
+
+
+class PreviousBaselineTest(unittest.TestCase):
+    """`--write-baseline --previous` refuses a baseline that silently loses a test or a pass."""
+
+    def test_a_regenerated_baseline_keeps_every_test_and_pass_unless_a_change_approves_it(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        source = fixture.python(HISTORY_UNIT, HISTORY_SUITE)
+        self.assertEqual(source, HISTORY_REL)
+        fixture.fixture.write(EVIDENCE_REL, "Fixture review record.\n")
+        fixture.commit()
+        commit_conditions(fixture, conditions_text([condition("holds", ["bash", "-c", "exit 0"])]))
+        first = fixture.base / "first.json"
+        written = fixture.run("--write-baseline", str(kept_report(self, fixture, "first-run")), str(first))
+        self.assertEqual(written.returncode, 0, written.describe())
+        previous = json.loads(first.read_text(encoding="utf-8"))
+        skip_approved = dict(previous, approved_changes=previous["approved_changes"]
+                             + [approved_change(HISTORY_UNIT, TEST_A, "skipped")])
+        removal_approved = dict(previous, approved_changes=previous["approved_changes"]
+                                + [approved_change(HISTORY_UNIT, TEST_B, "removed")])
+        saved: dict[str, Path] = {}
+        for name, document in (("skip-approved", skip_approved), ("removal-approved", removal_approved)):
+            saved[name] = fixture.base / f"{name}.json"
+            saved[name].write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+
+        def regenerate(report: Path, name: str, previous_path: Path) -> tuple[RunResult, Path]:
+            output = fixture.base / f"{name}.json"
+            return fixture.run("--write-baseline", str(report), str(output), "--previous", str(previous_path)), output
+
+        fixture.fixture.write(source, HISTORY_SUITE.replace(
+            "    def test_a(self):\n        pass\n",
+            "    def test_a(self):\n        raise unittest.SkipTest(\"now skipped\")\n"))
+        commit_all(fixture.fixture, "skip test a")
+        skip_report = kept_report(self, fixture, "skip-run")
+        with self.subTest(case="a pass recorded as skip"):
+            refused, output = regenerate(skip_report, "skip-refused", first)
+            self.assertEqual(refused.returncode, 1, refused.describe())
+            self.assertNotIn("unrecognized arguments", refused.stderr)
+            self.assertIn(TEST_A, refused.stderr)
+            self.assertNotIn(TEST_B, refused.stderr)
+            self.assertFalse(output.exists(), "a refused baseline was written")
+        with self.subTest(case="a pass recorded as skip with an owner-approved skip"):
+            accepted, output = regenerate(skip_report, "skip-accepted", saved["skip-approved"])
+            self.assertEqual(accepted.returncode, 0, accepted.describe())
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["approved_changes"],
+                             skip_approved["approved_changes"])
+
+        fixture.fixture.write(source, without_method(HISTORY_SUITE, "test_b"))
+        commit_all(fixture.fixture, "drop test b")
+        drop_report = kept_report(self, fixture, "drop-run")
+        with self.subTest(case="a test dropped silently"):
+            refused, output = regenerate(drop_report, "drop-refused", first)
+            self.assertEqual(refused.returncode, 1, refused.describe())
+            self.assertNotIn("unrecognized arguments", refused.stderr)
+            self.assertIn(TEST_B, refused.stderr)
+            self.assertNotIn(TEST_A, refused.stderr)
+            self.assertFalse(output.exists(), "a refused baseline was written")
+        with self.subTest(case="a test dropped with an owner-approved removal"):
+            accepted, output = regenerate(drop_report, "drop-accepted", saved["removal-approved"])
+            self.assertEqual(accepted.returncode, 0, accepted.describe())
+            baseline = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(dm4_violations(baseline), [])
+            self.assertEqual(baseline["approved_changes"], removal_approved["approved_changes"])
+            self.assertNotIn(TEST_B, [record["identity"] for record in baseline["runtime"]])
+            self.assertNotIn(TEST_B, [entry["identity"] for entry in baseline["static"]])
+
+
+def history_version(tests: Iterable[str] = ("test_a", "test_b"), *, outcomes: dict[str, str] | None = None,
+                    inner_ran: int = 5, inner_skipped: int = 1, skip_markers: dict[str, int] | None = None,
+                    environment: dict[str, bool] | None = None,
+                    approved: Iterable[dict[str, Any]] = (REMOVED_D,)) -> dict[str, Any]:
+    """Return one committed baseline version of the history fixture."""
+    names = list(tests)
+    return {
+        "schema_version": 1, "revision": "0123456789abcdef" * 2 + "01234567",
+        "interpreter_version": "3.12.16", "units": [FIXTURE_VALIDATOR, HISTORY_UNIT],
+        "runtime": [{"unit": HISTORY_UNIT, "identity": history_identity(name),
+                     "outcome": (outcomes or {}).get(name, "pass")} for name in names],
+        "validator_groups": [{"name": HISTORY_GROUP, "inner_ran": inner_ran, "inner_skipped": inner_skipped}],
+        "static": [{"path": HISTORY_REL, "identity": history_identity(name),
+                    "skip_markers": (skip_markers or {}).get(name, 0)} for name in names],
+        "environment": {"holds": True} if environment is None else environment,
+        "approved_changes": list(approved),
+    }
+
+
+class HistoryFixture(Fixture):
+    """A repository holding a copy of this suite; each version of the baseline is one commit."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        super().__init__(test)
+        self.test = test
+        self.base = self.root.parent
+        shutil.copy2(SOURCE_ROOT / SUITE_REL, self.root / SUITE_REL)
+        self.write(HISTORY_REL, HISTORY_SUITE)
+        self.write(EVIDENCE_REL, "Fixture review record.\n")
+        commit_all(self, "history fixture")
+
+    def commit_versions(self, *versions: dict[str, Any]) -> None:
+        for number, version in enumerate(versions, start=1):
+            self.write(BASELINE_REL, json.dumps(version, indent=2) + "\n")
+            commit_all(self, f"coverage baseline version {number}")
+
+    def check(self, root: Path | None = None) -> subprocess.CompletedProcess[str]:
+        """Run this suite's history check from the copy inside the checkout at root."""
+        return subprocess.run(
+            [sys.executable, "-I", SUITE_REL, "BaselineHistoryTest"], cwd=root or self.root,
+            env=git_environment(), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=WATCHDOG_SECONDS,
+        )
+
+
+class BaselineHistoryFixtureTest(unittest.TestCase):
+    """The history check fails naming every coverage item a later baseline version lost."""
+
+    def assert_fails_naming(self, result: subprocess.CompletedProcess[str], named: Iterable[str],
+                            unnamed: Iterable[str] = ()) -> None:
+        self.assertEqual(result.returncode, 1, describe(result))
+        for name in named:
+            self.assertIn(name, result.stderr, f"the failure does not name {name}\n{describe(result)}")
+        for name in unnamed:
+            self.assertNotIn(name, result.stderr, f"the failure names {name}\n{describe(result)}")
+
+    def assert_passes(self, result: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual(result.returncode, 0, describe(result))
+        self.assertRegex(result.stderr, r"\bOK\b", describe(result))
+
+    def test_a_test_dropped_silently_is_named(self) -> None:
+        fixture = HistoryFixture(self)
+        fixture.commit_versions(history_version(), history_version(("test_a",)))
+
+        self.assert_fails_naming(fixture.check(), [TEST_B], [TEST_A])
+
+    def test_a_dropped_approved_change_is_named(self) -> None:
+        fixture = HistoryFixture(self)
+        fixture.commit_versions(history_version(), history_version(approved=()))
+
+        self.assert_fails_naming(fixture.check(), [TEST_D], [TEST_A, TEST_B])
+
+    def test_a_test_and_a_count_lost_after_a_later_version_are_named(self) -> None:
+        fixture = HistoryFixture(self)
+        fixture.commit_versions(history_version(), history_version(("test_a", "test_b", "test_c"), inner_ran=6),
+                                history_version())
+
+        self.assert_fails_naming(fixture.check(), [TEST_C, HISTORY_GROUP], [TEST_A, TEST_B])
+
+    def test_a_skip_after_a_pass_is_named_unless_an_owner_approved_it(self) -> None:
+        unapproved = HistoryFixture(self)
+        unapproved.commit_versions(history_version(), history_version(outcomes={"test_a": "skip"}))
+        approved = HistoryFixture(self)
+        approved.commit_versions(history_version(), history_version(
+            outcomes={"test_a": "skip"}, approved=(REMOVED_D, approved_change(HISTORY_UNIT, TEST_A, "skipped"))))
+
+        self.assert_fails_naming(unapproved.check(), [TEST_A], [TEST_B])
+        self.assert_passes(approved.check())
+
+    def test_a_removal_with_a_complete_owner_approved_change_passes(self) -> None:
+        fixture = HistoryFixture(self)
+        fixture.commit_versions(history_version(), history_version(
+            ("test_a",), approved=(REMOVED_D, approved_change(HISTORY_UNIT, TEST_B, "removed"))))
+
+        self.assert_passes(fixture.check())
+
+    def test_higher_skip_counts_and_skip_markers_are_named(self) -> None:
+        skipped = HistoryFixture(self)
+        skipped.commit_versions(history_version(), history_version(inner_skipped=2))
+        marked = HistoryFixture(self)
+        marked.commit_versions(history_version(), history_version(skip_markers={"test_a": 1}))
+
+        self.assert_fails_naming(skipped.check(), [HISTORY_GROUP], [TEST_A, TEST_B])
+        self.assert_fails_naming(marked.check(), [TEST_A], [TEST_B])
+
+    def test_skips_are_compared_only_with_versions_of_the_same_environment(self) -> None:
+        fixture = HistoryFixture(self)
+        fixture.commit_versions(history_version(), history_version(
+            outcomes={"test_a": "skip"}, inner_skipped=3, environment={"holds": False}))
+
+        self.assert_passes(fixture.check())
+
+    def test_without_git_history_the_check_fails_with_history_unavailable(self) -> None:
+        fixture = HistoryFixture(self)
+        fixture.commit_versions(history_version())
+        copy = fixture.base / "copy-without-history"
+        shutil.copytree(fixture.root, copy, ignore=shutil.ignore_patterns(".git"))
+
+        result = fixture.check(copy)
+
+        self.assertEqual(result.returncode, 1, describe(result))
+        self.assertIn("baseline history unavailable", result.stderr, describe(result))
+
+    def test_without_a_committed_baseline_the_check_passes(self) -> None:
+        fixture = HistoryFixture(self)
+
+        self.assert_passes(fixture.check())
+
+
+class BaselineHistoryTest(unittest.TestCase):
+    """The current coverage baseline keeps everything any committed version of it recorded."""
+
+    def test_the_current_baseline_keeps_every_committed_version(self) -> None:
+        engine = load_engine(self)
+        check = engine_function(self, engine, "baseline_history_violations", "root")
+
+        violations = list(check(SOURCE_ROOT))
+
+        self.assertEqual(violations, [], "the coverage baseline lost committed coverage:\n" + "\n".join(violations))
 
 
 if __name__ == "__main__":
