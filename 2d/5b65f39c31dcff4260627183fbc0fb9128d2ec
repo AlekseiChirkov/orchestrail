@@ -1,0 +1,43 @@
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_387f4b23a357a2 116-117,493-495
+.ai/tasks/todo/task-016-bounded-tool-output/plan.md
+  s_3f8849c1d50935::t_45307428b8c730 11
+hooks/git_rails.py
+  s_d60382accbbbca::t_7415a30fd657c0 118-128,1219-1220,1254-1255,1259-1277,1438-1475
+harness/claude/capabilities.md
+  s_1618132a6c9689::t_746a2c7cc110d3 53
+hooks/git-rails.sh
+  s_1618132a6c9689::t_aa61088c0d73a9 4-6,54-57,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d5b65f39c31dcff4260627183fbc0fb9128d2ec",
+  "prompts": {},
+  "sessions": {
+    "s_1618132a6c9689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-adac7fe8d933234ee",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
