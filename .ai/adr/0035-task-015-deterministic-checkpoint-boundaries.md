@@ -10,7 +10,7 @@ Accepted
 
 ## Related Task
 
-- [Orchestrator overhead](../tasks/todo/task-015-orchestrator-overhead/state.md)
+- [Orchestrator overhead](../tasks/completed/task-015-orchestrator-overhead/state.md)
 - [Checkpoint workflow integration](https://github.com/AlekseiChirkov/orchestrail/pull/222)
 - Related files include `scripts/controller-step.py`, `workflows/spec-run.md`, and the checkpoint and delta rules.
 

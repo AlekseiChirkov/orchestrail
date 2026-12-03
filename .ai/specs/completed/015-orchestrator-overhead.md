@@ -7,7 +7,7 @@ completed_at: 2026-12-03
 # 015. Orchestrator overhead: deterministic checkpoints, inspection and delta rendering
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
-> [the parallel execution specification](027-parallel-execution-program.md). References
+> [the parallel execution specification](../027-parallel-execution-program.md). References
 > below to its numbered requirements or data models describe a historical design preserved
 > at Git revision `42325d2` and require reconciliation before implementation.
 > **Reconciled 2026-12-02:** this revision carries no requirement that depends on the former
