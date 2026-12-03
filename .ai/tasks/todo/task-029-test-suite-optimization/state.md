@@ -318,12 +318,17 @@ T-04a | Controller helper under Python 3.11 and later | atomic-tests: green | at
   context-packet: implementer sha256:7334c00cf8390bd4595f4a7039435f2cef87591d0bdd2e073ed91deac29aed9a
   commits: a9a6404, a4edfb2, 7dcf50a
   context-packet: validator sha256:221490c13cb080e5777831cb02f0e74002718f6ac8abc092d533917f41b8c256
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/238
 
 T-04b | Lint suite under CPU contention | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: test/lint-suite-under-contention
+  base_branch: fix/controller-helper-python-311
+  base_commit: 2b1bdeaed437e570a25b4533bb382def14e3a3b6
   target_files: scripts/check-lint-instructions.py, docs/analysis/<date>-test-suite-prerequisite-results/
   blocker: none
   notes:
+  context-packet: implementer sha256:4b3cbc13133c6e69956a5f751d1578ef04b0494e46a94275f4b49714ad203c02
 
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
