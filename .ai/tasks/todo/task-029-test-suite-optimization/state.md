@@ -197,6 +197,7 @@ T-01e | Wall clock, host facts, conditions and ceiling verdicts | atomic-tests: 
   context-packet: implementer sha256:fae57ca0f182d4d08474af39f3e213050047b659d79d2bc742870cb39487f112
   commits: d14d464, bba9f22
   context-packet: validator sha256:32eb025d4f4310ee3a40d084124d2488aabace0cd1b09ec3f9b89590f2848a0a
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/234
 
 [composite] T-02 | Coverage invariant tooling | rollup: not-started | integration-validation: not-started
   children: T-02a, T-02b
@@ -205,9 +206,13 @@ T-01e | Wall clock, host facts, conditions and ceiling verdicts | atomic-tests: 
 
 T-02a | Static test inventory | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/static-test-inventory
+  base_branch: feat/test-run-ceiling-verdicts
+  base_commit: e69fffcd24c7c34e7cef940ddaec52eea9e5f9e7
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
   notes:
+  context-packet: implementer sha256:4f2c11af61ef05118ed4ad5ccc098e3df32c1e7485ae0702e82ccbb6fd9472a1
 
 T-02b | Coverage baseline writing, comparison and history guard | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
