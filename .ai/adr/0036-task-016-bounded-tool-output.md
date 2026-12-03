@@ -11,7 +11,7 @@ Accepted
 ## Related Task
 
 - Task: [task-016-bounded-tool-output](../tasks/completed/task-016-bounded-tool-output/state.md)
-- Specification: [016 Bounded tool output with full local evidence](../specs/016-bounded-tool-output.md)
+- Specification: [016 Bounded tool output with full local evidence](../specs/completed/016-bounded-tool-output.md)
 - Related pull requests: #213, #215, #216, #218, #219, #221 and the documentation step of the same stack
 - Related files: `scripts/capture-output.sh`, `scripts/capture-output.py`, `scripts/check-capture-output.py`, `rules/contract-output.md`, `hooks/git-rails.sh`, `hooks/git_rails.py`, `harness/claude/capabilities.md`, five check-running workflows
 
@@ -120,5 +120,5 @@ Long check output either floods the worker's context or is cut by the harness, a
 ## References
 
 - Task: [state](../tasks/completed/task-016-bounded-tool-output/state.md)
-- Specification: [016](../specs/016-bounded-tool-output.md)
+- Specification: [016](../specs/completed/016-bounded-tool-output.md)
 - Related decisions: ADR-0001, ADR-0009, ADR-0017, ADR-0033, ADR-0034
