@@ -1,4 +1,4 @@
-spec_path: .ai/specs/016-bounded-tool-output.md
+spec_path: .ai/specs/completed/016-bounded-tool-output.md
 contract_version: 0.9.0
 flow: full
 
@@ -350,9 +350,13 @@ None
 
 ### Optional
 1. Close the staging directory descriptor in `create_staging` when `fchmod` or file creation fails after `os.open`, before `remove_staging` (`scripts/capture-output.py:493-502`).
+   Outcome (2026-12-03): applied in 01b70c1 (RED case in f470e56): `create_staging` and `create_file` close every opened descriptor before removing the staging entries.
 2. Cap the diagnostic `<detail>` itself at 200 UTF-8 bytes instead of truncating the whole line at 400 characters (`scripts/capture-output.py:117`).
+   Outcome (2026-12-03): applied in 01b70c1 (RED case in f470e56): `capped_detail` cuts the detail at 200 UTF-8 bytes on a character boundary; specification C-2 states it.
 3. Replace the "F1:" and "F3:" docstring prefixes in the capture suite with plain descriptions (`scripts/check-capture-output.py:555`, `:1263`).
+   Outcome (2026-12-03): applied in c79b18d: both suite docstrings carry plain descriptions.
 4. Reword "no parser is available yet" and "records are not rendered yet" when the parser subtask changes those functions (`scripts/capture-output.py:84`, `:323`).
+   Outcome (2026-12-03): closed earlier (the parser and preview subtasks replaced both texts; neither occurs in `scripts/capture-output.py`).
 
 ## Improvement Proposals (T-02)
 
@@ -361,10 +365,13 @@ None
 
 ### Do Later
 - Launcher usage comment: the usage line in the `scripts/capture-output.sh` header does not list `--timeout-seconds`; update it in the subtask that owns the launcher.
+  Outcome (2026-12-03): closed earlier (the retrieval subtask added `--timeout-seconds` to the launcher usage line).
 
 ### Optional
 - Loop-escape fallback (`settle()` and the except branch of `launch_and_supervise` in `scripts/capture-output.py`): when an exception escapes the drain loop itself, keep enforcing the deadline and a second interrupting signal, and read-and-discard the pipes instead of closing them, so a still-writing child is not ended by a broken pipe. Probe evidence: an 8 s sleeper under `--timeout-seconds 2` ran 9 s and was reported `exit:0`; a 1 MiB writer ended with exit 120 after the pipes were closed. No declared fault seam reaches this path.
+  Outcome (2026-12-03): applied in 01b70c1 (RED cases in f470e56): `settle` reads and discards both pipes without a selector, keeps the pipes open, and still enforces the deadline and a second interrupting signal.
 - Late interrupting signal: record `interrupted_by` only while a forward can still reach the unreaped child, so a signal arriving between reaping and handler restoration does not override a timeout that already fired or turn a normal end into 128 + n.
+  Outcome (2026-12-03): applied in 01b70c1 (RED cases in f470e56): a signal is recorded and forwarded only while the child is not yet reaped; specification C-3 states it.
 
 ## Improvement Proposals (T-03)
 
@@ -373,11 +380,15 @@ None
 
 ### Do Later
 - Memory fixture for many records: the records half of the 64 MiB peak-memory criterion (one 64 MiB stdout stream of short `FAILED test_example.py::test_item` lines selecting `pytest@1`, peak RSS below 32 MiB, byte-exact stored stream) had no owning leaf; the existing memory case writes a single record, so the record cap in `parse` is never exercised. Assigned by the orchestrator to the retrieval subtask, which owns the read half of the same criterion. Probe evidence at cb11405 with `--parser pytest@1`: records=1973760, shown=72, next=stdout:2448, peak RSS 19.9 MiB.
+  Outcome (2026-12-03): closed earlier (the retrieval subtask pinned `test_parsing_many_short_records_stays_below_memory_bound`).
 
 ### Optional
 - Unpublished header after parsing (`report_unpublished` in `scripts/capture-output.py`): when publication fails after `parse` has updated the diagnostics, the header shows `records=<n> shown=0 … next=none`; either report `next` as the first record or document that an unpublished preview never points into stored bytes.
+  Outcome (2026-12-03): applied as documentation: specification DM-4.1 states that an unpublished preview has `shown` 0 and `next` `none`; the `report_unpublished` docstring says so in 01b70c1, and f470e56 pins it (`test_unpublished_preview_after_parsing_points_into_no_stored_bytes`).
 - Validator duplicate summary lines (`Collector.visit`): a repeated `  Passed:`, `  Failed:` or `  Skipped:` line after the last `=== Contract Validation ===` takes the first value; DM-5 also says duplicate numeric fields within a summary are unknown — record which reading applies.
+  Outcome (2026-12-03): applied in 01b70c1 (RED case in f470e56) after the owner decided Q-07 ("duplicates are unknown"): a repeated count line after the last heading makes that count unknown; the specification DM-5 parser row states it.
 - Type `scan_lines`'s `visit` parameter as `Callable[[int, int, str], None]` instead of `Any`.
+  Outcome (2026-12-03): applied in 01b70c1.
 
 ## Improvement Proposals (T-04)
 
@@ -389,9 +400,13 @@ None
 
 ### Optional
 - Response file crash window (`create_response` in `scripts/capture-output.py`): a reader killed between creating `.read-<hex>` and unlinking it leaves a private file in the store that nothing removes; open the response with `O_TMPFILE` on the store descriptor where the platform supports it, keeping the named create-and-unlink path as the fallback.
+  Outcome (2026-12-03): applied in 01b70c1 (RED cases in f470e56): `create_response` opens the response with `O_TMPFILE` and falls back to the named create-and-unlink path only when unnamed files are unsupported; specification C-3 states it.
 - Response write failure detail (`check_stream` in `scripts/capture-output.py`): an `OSError` while writing the private response (for example `ENOSPC` in the store) is reported as `io-error: a stored stream cannot be read`; give response-write failures their own detail so the stored artifact is not implied to be unreadable.
+  Outcome (2026-12-03): applied in 01b70c1 (RED case in f470e56): a response write failure is `io-error` with its own detail; specification C-3 states it.
 - Spec label in the suite (`RetrievalCase.read_records` docstring in `scripts/check-capture-output.py`): replace "DM-7 records" with a plain description such as "read-log records".
+  Outcome (2026-12-03): applied in c79b18d.
 - Lock-wait assertion (`test_read_waits_for_a_held_log_lock`): the waiting check depends on a 1.5-second sleep; also assert that the log still holds exactly one record while the lock is held, so a slow start cannot satisfy the case without the read actually waiting.
+  Outcome (2026-12-03): applied in c79b18d: the case also asserts that the log holds exactly one record while the lock is held.
 
 ## Improvement Proposals (T-05)
 
@@ -400,9 +415,11 @@ None
 
 ### Do Later
 - Residual-risk documentation, assigned by the orchestrator to the delivery subtask: in `harness/claude/capabilities.md`, (a) record as an X1 example that outside the wrapper `bash <other script> … bash -c 'git status'` stays allowed because the nested string is not a git program word; (b) extend X12 to say the prefilter also matches only the literal `capture-output.sh` text, so JSON-escaped letters in the name skip the core (deliberate evasion, outside the threat model); (c) add to the `capture-wrapper:` line that an event naming `capture-output.sh` anywhere, the description included, gets the core's ordinary decision, so an opaque form in it (`bash -c "$CMD"`, `… | bash`) denies in a registered project as it does with a git word.
+  Outcome (2026-12-03): closed earlier (the delivery subtask recorded all three notes in the capability record).
 
 ### Optional
 - Spec label in the suite (`HookRecognitionTests` docstring in `scripts/check-capture-output.py`): replace "F4:" with a plain description, as earlier leaves were advised for F1, F3 and DM-7.
+  Outcome (2026-12-03): applied in c79b18d.
 
 ## Improvement Proposals (T-06)
 
@@ -414,8 +431,11 @@ None
 
 ### Optional
 - Spec AC-32 / C-5 row 3b case: the delivered `green` item keeps the original lowercase "run" after the list label (orchestrator reading R1), while row 3b's quoted text starts with "Run". Record through /spec-sync that AC-32's normalized comparison treats that sentence-initial case as equivalent.
+  Outcome (2026-12-03): closed earlier (the specification sync recorded the lowercase reading in C-5 row 3b and AC-32).
 - The `capture-wrapper:` line in `harness/claude/capabilities.md` (`## git-rails`) is now excluded from the prior-text digest, and the capture suite only asserts that it appears once inside `## git-rails`; consider pinning its exact text (or a digest) in `scripts/check-capture-output.py` so content drift is caught.
+  Outcome (2026-12-03): applied in c79b18d: `test_capture_wrapper_line_keeps_its_recorded_text` pins the line's byte size and SHA-256 digest.
 - `python3 -I scripts/check-lint-instructions.py` gave 3 errors in a run that overlapped `python3 -I scripts/check-capture-output.py`, and passed 87/87 alone; capture the error text in a future overlapped run and harden the affected cases or document "run alone" in the runbook.
+  Outcome (2026-12-03): applied in c79b18d: reproduced as the 15-second subprocess timeout of the full-tree lint runs under concurrent load; the limit is now a 120-second hang guard.
 
 ## Improvement Proposals (T-07)
 
@@ -424,10 +444,13 @@ None
 
 ### Do Later
 - Integration onto main: the stack is based on `e732e29`, and `main` now contains the checkpoint delivery. A trial `git merge-tree main HEAD` reports content conflicts in `.ai/adr/index.md`, `.ai/memory/architecture.md`, `.ai/memory/progress.md`, `.ai/principles/domain.md`, `scripts/README.md` and `scripts/check-lint-instructions.py`. When merging, keep the index rows in order 0035 then 0036, recompute the architecture inventory counts from the merged tree, keep both rule inventories in `scripts/check-lint-instructions.py`, and rerun the capture, context-pack and lint-instructions suites on the merged result.
+  Outcome (2026-12-03): closed earlier (the integration merges ending at ea966b0 and the final tip 42be61f resolved these conflicts).
 
 ### Optional
 - Run the full `bash scripts/validate-contracts.sh` alone on the final integrated tree before integration; the recorded 880/0/2 came from the staging preflight while another session's validator was running on the host, and it predates the documentation-only rework.
+  Outcome (2026-12-03): closed earlier (run alone on the final tip 42be61f: 895 passed, 0 failed, 2 skipped).
 - Runbook `### Manage captured output`: state explicitly that in a linked worktree `<git-common-dir>` is the main checkout's `.git`, so captures made from a scratch or orchestrated worktree land in the primary checkout's `.git/orchestrail-output/` and survive removal of that worktree.
+  Outcome (2026-12-03): applied in ae7e80f.
 
 ## Contract Check
 
@@ -516,9 +539,34 @@ Created: none
 
 ## Deferred
 
-- [source: issues] [1] Strict `--limit-bytes` grammar — optional finding, deferred by the automatic `/spec-run` split.
-- [source: issues] [2] Wrapper-name prefilter forwarding — optional; documented residual risk.
-- [source: issues] [3] Retained leaf proposals (19 Optional items) — optional; post-delivery review.
+(none)
+
+## Deferred Resolution
+
+Resolved on 2026-12-03 by owner instruction ("fix the bug, apply all proposals, then move the
+spec to completed") on the follow-up branch `fix/bounded-output-follow-ups`, based on main at
+868f847. The three items formerly listed under `## Deferred`:
+
+- [1] Strict `--limit-bytes` grammar — fixed test-first: f470e56 adds the failing cases (a
+  limit, timeout or reader value with a trailing line feed is `usage`), 01b70c1 matches
+  `LIMIT_RE` with `fullmatch`. Specification C-1 now states that every value grammar matches
+  the whole argument and lists the `--limit-bytes` form.
+- [2] Wrapper-name prefilter forwarding — accepted by the owner as the documented residual risk
+  on the `capture-wrapper:` line of `harness/claude/capabilities.md`; no behaviour change.
+  c79b18d pins that line's exact size and SHA-256 digest
+  (`test_capture_wrapper_line_keeps_its_recorded_text`), so any drift of the recorded risk
+  fails the capture suite.
+- [3] Retained leaf proposals (19 Optional items) — each is now applied or was already closed;
+  the outcome is recorded under its proposal in `## Improvement Proposals (T-01)` to `(T-07)`.
+  Applied: 01b70c1 (RED cases in f470e56) for the engine items, c79b18d for the suite items,
+  ae7e80f for the runbook note. Q-07 was resolved by owner decision ("duplicates are
+  unknown").
+
+Follow-up verification (2026-12-03, MISE_PYTHON_VERSION=3.12.16): check-capture-output 183
+OK; check-lint-instructions 87 OK; check-context-pack 128 OK; check-context-tiering 288 OK.
+The specification was reconciled (DM-4.1, DM-5, C-1, C-2, C-3, Q-07 and the change log; no
+identifier added, removed or renumbered) and moved to
+`.ai/specs/completed/016-bounded-tool-output.md`.
 
 ## Final Verification
 

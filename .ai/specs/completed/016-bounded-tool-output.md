@@ -25,7 +25,7 @@ completed_at: 2026-12-03
   `## Traceability → Original bundles`).
 
 - **Scope reconciliation, 2026-11-25.** Former spec 23 was consolidated into
-  [the parallel execution specification](027-parallel-execution-program.md). The former
+  [the parallel execution specification](../027-parallel-execution-program.md). The former
   design remains available at Git revision `42325d2` for historical reference.
 - **2026-12-02 refinement.** Owner-authorized in-place refinement in autonomous mode.
   Preserve the workstream, prior provenance and identifiers. Reconcile the integrated
@@ -37,7 +37,7 @@ completed_at: 2026-12-03
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** Existing workflow guidance favors targeted source reads and retained command evidence.
 - **Outstanding scope and limits:** A repository-owned complete stdout/stderr artifact capture, 8192-byte preview contract, exact range retrieval, integrity manifest, and separate capture/child statuses are not delivered. Tool-provider truncation is not implementation evidence.
-- **Sources:** `rules/global-claude.md` at the verified revision above, [`workflows/pv-review.md`](../../workflows/pv-review.md), [`scripts/README.md`](../../scripts/README.md).
+- **Sources:** `rules/global-claude.md` at the verified revision above, [`workflows/pv-review.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-review.md), [`scripts/README.md`](../../../scripts/README.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 The sentence "Existing requirement and acceptance identifiers remain binding" above refers to
@@ -86,7 +86,7 @@ and changing the non-blocking behaviour of the canonical log write."
 5. Arguments are passed as an array, without `eval` and without implicit construction of a
    command line.
 6. The wrapper does not hide the operation from permissions and the rules of
-   [007](completed/007-harness-git-rails.md); when verification is impossible, an allowed
+   [007](007-harness-git-rails.md); when verification is impossible, an allowed
    native path or a refusal is used.
 7. The content of output and artifact is data, not a new instruction to the agent or a
    permission to run another command."
@@ -297,7 +297,7 @@ compatibility with permissions/06, separately commands with side effects and dis
 not create a new billable model unit. 5. Describe local storage, disabling and recovery; run
 the checks of 10 without a model and network.
 
-Dependencies: 06, 10, 12. G1–G8 are mandatory, see the [guide](README.md#shared-acceptance-gates).
+Dependencies: 06, 10, 12. G1–G8 are mandatory, see the [guide](../README.md#shared-acceptance-gates).
 The 8 KiB limit is a configurable initial policy, not a measured optimum and not a limit on
 the evidence available to the agent. The monetary effect, including additional retrievals,
 is evaluated only through 05/10."
@@ -347,7 +347,7 @@ Current-source facts verified on 2026-12-02 at `a91f627abecc5044f4e7ad29138c807f
    `tool_output.full_bytes`, `tool_output.shown_bytes` and
    `tool_output.additional_read_bytes` with unit `bytes`
    (`scripts/usage_telemetry_contract.py:304-313`); opaque identifiers use a keyed mapping
-   ([ADR-0016](../adr/0016-task-05-additive-usage-telemetry.md), Decision 3).
+   ([ADR-0016](../../adr/0016-task-05-additive-usage-telemetry.md), Decision 3).
 8. **The planned report contract keeps the existing evidence boundary.** Spec 013
    REQ-07 allows verbatim evidence or its DM-7 references. DM-7 and Q-06 reserve the
    reference format for the supported `work` and `task` paths and exclude `OUTPUT` lines.
@@ -807,6 +807,8 @@ The `retrieve:` line keeps the literal placeholders `<absolute helper path>`,
 absolute launcher path as one quoted word before running the command. Unpublished form (REQ-18): line 1 is
 `capture: v1 unpublished`, the `retrieve:` line is `retrieve: none — <code>` and the last line
 is `OUTPUT none — <code>`; the stream and diagnostics lines report what was observed.
+In the unpublished form `shown` is 0 and `next` is `none`, because no stored bytes remain to
+point into.
 `shown` is `records` in the `whole` layout and the number of rendered records otherwise;
 `next` is the first unshown record (`<stream>:<start>`) or `none`.
 
@@ -880,7 +882,7 @@ unknown.
 |---|---|---|
 | `pytest@1` | `^(FAILED\|ERROR) (\S+)` | Last line matching `^=+ (?P<body>.+?) in [0-9]+(?:\.[0-9]+)?s(?: \([0-9:.]+\))? =+$`; the body split at `, ` into items `^(?P<n>[0-9]+) (?P<word>[a-z]+)$`; `failed` = n of `failed`, `errors` = n of `error`/`errors`, `passed` = n of `passed`, `skipped` = n of `skipped`; an item that does not match is ignored; a word absent from a matched summary counts 0 (so `no tests ran` gives all four counts 0) |
 | `unittest@1` | `^(FAIL\|ERROR): (\S+)` | Last `^Ran (?P<ran>[0-9]+) tests? in [0-9]+(?:\.[0-9]+)?s$` and the first later line matching `^(OK\|FAILED)(?: \((?P<items>[^)]*)\))?$`; items `key=n` separated by `, ` with keys `failures`, `errors`, `skipped`, `expected failures`, `unexpected successes` (absent = 0); `failed` = failures, `errors`, `skipped`; `passed` = ran minus the five item counts, or unknown when negative or when no result line follows |
-| `orchestrail-validator@1` | `^\[FAIL\] ` | After the last line `^=== Contract Validation ===$`, the first lines `^  Passed: ([0-9]+)$`, `^  Failed: ([0-9]+)$`, `^  Skipped: ([0-9]+)$` give `passed`, `failed`, `skipped`; `errors` unknown |
+| `orchestrail-validator@1` | `^\[FAIL\] ` | After the last line `^=== Contract Validation ===$`, the lines `^  Passed: ([0-9]+)$`, `^  Failed: ([0-9]+)$`, `^  Skipped: ([0-9]+)$` give `passed`, `failed`, `skipped`; a count whose line is absent or occurs more than once is unknown; `errors` unknown |
 | `locations@1` | `^[^\s:][^:]*:[0-9]+(?::[0-9]+)?: \S` | None; all counts unknown |
 
 A summary pattern "occurs" (REQ-31) when its first line pattern matches any line: the pytest
@@ -967,7 +969,9 @@ bash <absolute helper path> limits
   `exec python3 -I "$script_dir/capture-output.py" "$@"`.
 - Options are recognized only before `--` in `run`; `--` and a nonempty executable word
   after it are required. Options are accepted at most once and must match their declared
-  forms and enum values. An unknown option or subcommand is `usage`. `--timeout-seconds` is a decimal integer 1–999999999. `--offset` and `--length`
+  forms and enum values. An unknown option or subcommand is `usage`. Each value grammar
+  matches the whole argument, so a value with a trailing LF or space is `usage`.
+  `--limit-bytes` is a decimal integer of 1–12 digits. `--timeout-seconds` is a decimal integer 1–999999999. `--offset` and `--length`
   are decimal integers of 1–20 digits; `--length` ≥ 1; `--full` excludes both.
 - `--work` (default the current directory) selects the repository whose store `read` and
   `verify` use. `run` always uses the current directory.
@@ -1009,8 +1013,8 @@ Diagnostic line (stderr, at most one per code per invocation):
 `publish-failed`, `internal-error`, `store-sync-failed`, `preview-io-error` (all
 `started=yes` to prohibit fallback after a launch attempt, even if the application
 process never started); `read`: `read-log-failed`. `<detail>`
-is one line of at most 200 bytes and interpolates no user-provided argument or
-output data.
+is one line of at most 200 UTF-8 bytes, cut only at a character boundary, and interpolates no
+user-provided argument or output data.
 
 ### C-3 Run procedure
 
@@ -1037,7 +1041,8 @@ REQ-14, or a second interrupting signal): send `SIGKILL` to the process group, r
 child, then attempt one nonblocking drain of up to one chunk per open pipe before
 closing it. A stream whose end of file was not observed gets `drained: false`. **R4**
 wait for the child and record its status, enforcing the timeout after both pipes close
-as well. Keep the first forwarded signal as `interrupted_by`. An interruption already
+as well. Keep the first forwarded signal as `interrupted_by`. A signal that arrives after the
+child was reaped reaches no process and changes no recorded outcome. An interruption already
 recorded takes precedence over a subsequent timeout in DM-3. **R5** fsync the stream files. **R6** (interruption,
 REQ-15): after forwarding the signal, continue R2–R5 normally; a second signal of the three
 proceeds as R3.
@@ -1071,8 +1076,12 @@ or malformed manifest or stream gives `artifact-corrupt`. A stream with mismatch
 bytes or size gives `artifact-changed`. A non-integrity I/O error gives `io-error`. For
 `read`, validate the range against the manifest, hash the entire opened stream, and copy
 the requested bytes from that same pass into a private temporary response under the
-store using bounded memory. Only after comparing the whole size and digest, emit that
-response and then append the read log. An I/O failure on stdout can leave a partial
+store using bounded memory. Open the response with `O_TMPFILE` on the store descriptor, so it
+never has a name; only when that open fails with `EOPNOTSUPP`, `EISDIR` or `EINVAL` (unnamed
+files unsupported) create it under a random `.read-<hex>` name and unlink it at once. Any other
+failure to create it is `io-error`. A failure to write the response is `io-error` with its own
+detail, which does not claim the stored stream is unreadable. Only after comparing the whole
+size and digest, emit that response and then append the read log. An I/O failure on stdout can leave a partial
 response, returns `io-error`, and skips the append. Every earlier retrieval failure
 leaves stdout empty. `verify` checks both streams and emits one DM-8 result for a
 syntactically recognized invocation, including an error result.
@@ -1851,10 +1860,11 @@ source and peer boundaries resolve the gaps recorded under Assumptions.
 - Q-06 | non-blocker | Should the delivery ship recommended allow rules for the helper per
   runbook command? Impact: without them, autonomous workers in `default` mode may wait on
   permission prompts for captured commands that were allowlisted directly.
-- Q-07 | non-blocker | For `orchestrail-validator@1`, should a repeated `  Passed:`, `  Failed:`
-  or `  Skipped:` line after the last `=== Contract Validation ===` heading make that count
-  unknown (the general DM-5 duplicate rule) instead of taking the first line (the parser row)?
-  Impact: the delivered parser takes the first line; the validator prints each line once.
+- Q-07 | resolved 2026-12-03 by owner decision ("duplicates are unknown") | For
+  `orchestrail-validator@1`, should a repeated `  Passed:`, `  Failed:` or `  Skipped:` line
+  after the last `=== Contract Validation ===` heading make that count unknown (the general
+  DM-5 duplicate rule) instead of taking the first line? Yes: the DM-5 parser row now applies
+  the general rule, and a repeated count line makes that count unknown.
 
 ## Notes
 
@@ -1981,6 +1991,19 @@ verifiable. Resume by restoring the configured launcher path and unsetting the s
   of AC-39 selects `pytest@1` with `--parser pytest@1`, because `auto` selects no parser
   without a summary line.
 - Q-07 added from the parser leaf's validation proposal (duplicate validator count lines).
+
+#### 2026-12-03 — post-delivery hardening
+
+- Q-07 resolved by owner decision: a repeated validator count line after the last heading makes
+  that count unknown (DM-5 parser row aligned with the general duplicate rule).
+- DM-4.1: the unpublished form states `shown` 0 and `next` `none`.
+- C-1: every value grammar matches the whole argument; `--limit-bytes` is listed with its form.
+- C-2: the 200-byte detail limit counts UTF-8 bytes and cuts only at a character boundary.
+- C-3: a signal after the child was reaped changes no outcome; the read response is opened
+  unnamed with `O_TMPFILE`, falling back to the named create-and-unlink path only when unnamed
+  files are unsupported; a response write failure has its own `io-error` detail.
+- No requirement, acceptance criterion, assumption or question identifier was added, removed or
+  renumbered.
 
 ## Readiness Checklist
 

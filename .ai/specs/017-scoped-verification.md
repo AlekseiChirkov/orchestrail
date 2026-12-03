@@ -266,7 +266,7 @@ They write free-text findings and give no receipt or stable handoff for recheck
 **Planned interfaces.** [Context tiering](completed/013-context-tiering.md) supplies the Check report
 and load discipline. [Task context](completed/014-task-context-and-reuse.md) supplies the Validator packet.
 [Orchestrator overhead](completed/015-orchestrator-overhead.md) supplies shared data conventions.
-[Bounded output](016-bounded-tool-output.md) supplies capture and artifact verification.
+[Bounded output](completed/016-bounded-tool-output.md) supplies capture and artifact verification.
 C-6 states the integration boundaries.
 
 ## Goal

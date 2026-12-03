@@ -26,7 +26,7 @@ import stat
 import subprocess
 import sys
 import time
-from typing import Any, Mapping, NamedTuple, Sequence
+from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
 
 DEFAULT_LIMIT = 8192
@@ -41,7 +41,8 @@ STORE_NAME = "orchestrail-output"
 TOOL = "capture-output@1"
 ID_ATTEMPTS = 16
 WIDE_NUMBER = "9" * 20
-LIMIT_RE = re.compile(r"^[0-9]{1,12}$")
+DETAIL_LIMIT = 200
+LIMIT_RE = re.compile(r"[0-9]{1,12}")
 TIMEOUT_RE = re.compile(r"[1-9][0-9]{0,8}")
 INTERRUPTING = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 WAIT_POLL_SECONDS = 0.05
@@ -134,13 +135,21 @@ def write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view):]
 
 
+def capped_detail(detail: str) -> str:
+    """The longest prefix of detail whose UTF-8 encoding fits DETAIL_LIMIT bytes, never splitting a character."""
+    data = detail.encode("utf-8", "replace")
+    if len(data) <= DETAIL_LIMIT:
+        return detail
+    return data[:DETAIL_LIMIT].decode("utf-8", "ignore")
+
+
 def diagnose(code: str, detail: str, started: bool | None = None) -> None:
     """One stderr line per code; never carries argument or output bytes."""
     if code in _reported:
         return
     _reported.add(code)
     phase = "" if started is None else f"started={'yes' if started else 'no'}: "
-    line = f"capture-output: {code}: {phase}{detail}"[:400]
+    line = f"capture-output: {code}: {phase}{capped_detail(detail)}"
     try:
         write_all(2, (line + "\n").encode("utf-8", "replace"))
     except OSError:
@@ -434,7 +443,7 @@ VALIDATOR_COUNT_RES = {"passed": re.compile(r"^  Passed: ([0-9]+)$"), "failed": 
 SUMMARY_PARSERS = ("pytest@1", "unittest@1", "orchestrail-validator@1")
 
 
-def scan_lines(fd: int, size: int, limit: int, visit: Any) -> int:
+def scan_lines(fd: int, size: int, limit: int, visit: Callable[[int, int, str], None]) -> int:
     """Call visit(start, end, text) for each line of at most limit raw bytes; return the number of longer lines.
 
     Lines are split at LF and the final line may lack one; end excludes the LF. A line is
@@ -503,7 +512,7 @@ class Collector:
         self.pytest: dict[str, int | None] | None = None
         self.ran: tuple[str, str] | None = None
         self.result: str | None = None
-        self.validator: tuple[str, dict[str, str]] | None = None
+        self.validator: tuple[str, dict[str, str | None]] | None = None
 
     def visit(self, stream: str, start: int, end: int, text: str) -> None:
         for name, pattern in RECORD_PATTERNS.items():
@@ -531,8 +540,8 @@ class Collector:
         elif self.validator is not None and self.validator[0] == stream:
             for name, pattern in VALIDATOR_COUNT_RES.items():
                 found = pattern.match(text)
-                if found and name not in self.validator[1]:
-                    self.validator[1][name] = found[1]
+                if found:  # a repeated count line makes that count unknown
+                    self.validator[1][name] = None if name in self.validator[1] else found[1]
 
     def occurs(self, parser: str) -> bool:
         return {"pytest@1": self.pytest is not None, "unittest@1": self.ran is not None,
@@ -568,9 +577,10 @@ class Collector:
                     "skipped": values["skipped"]}
         if parser == "orchestrail-validator@1" and self.validator is not None:
             found = self.validator[1]
-            return {"failed": count_value(found["failed"]) if "failed" in found else None, "errors": None,
-                    "passed": count_value(found["passed"]) if "passed" in found else None,
-                    "skipped": count_value(found["skipped"]) if "skipped" in found else None}
+            known = {name: None if (digits := found.get(name)) is None else count_value(digits)
+                     for name in ("failed", "passed", "skipped")}
+            return {"failed": known["failed"], "errors": None, "passed": known["passed"],
+                    "skipped": known["skipped"]}
         return unknown
 
 
@@ -708,7 +718,11 @@ def remove_staging(store: int, name: str, files: list[str]) -> None:
 
 def create_file(directory: int, name: str) -> int:
     fd = os.open(name, NEW_FILE_FLAGS, 0o600, dir_fd=directory)
-    os.fchmod(fd, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    except OSError:
+        os.close(fd)
+        raise
     return fd
 
 
@@ -725,17 +739,19 @@ def create_staging(store: int) -> tuple[str, int, dict[str, int]]:
             continue
         except OSError as error:
             raise Refusal("store-unavailable", "the staging directory cannot be created") from error
-        created: list[str] = []
+        staging: int | None = None
+        files: dict[str, int] = {}
         try:
             staging = os.open(name, DIRECTORY_FLAGS, dir_fd=store)
             os.fchmod(staging, 0o700)
-            files = {}
             for stream in STREAMS:
                 files[stream] = create_file(staging, stream)
-                created.append(stream)
             return artifact_id, staging, files
-        except OSError as error:
-            remove_staging(store, name, created)
+        except OSError as error:  # the directory is this invocation's own, so both stream names are safe to remove
+            close_files(files)
+            if staging is not None:
+                os.close(staging)
+            remove_staging(store, name, list(STREAMS))
             raise Refusal("store-unavailable", "the staging files cannot be created") from error
     raise Refusal("store-unavailable", "no unused artifact identifier was found")
 
@@ -849,10 +865,16 @@ class Interrupts:
         except OSError:
             pass
 
+    def reachable(self) -> bool:
+        """Whether a forward can still reach the child: it is not launched yet, or launched and unreaped."""
+        return self.process is None or self.process.returncode is None
+
     def _handle(self, number: int, _frame: object) -> None:
         if self.first is None:
-            self.first = number
-            self.forward(number)
+            # A signal after the child was reaped reaches nobody, so it changes no recorded outcome.
+            if self.reachable():
+                self.first = number
+                self.forward(number)
         else:
             self.kill_requested = True
         try:
@@ -1024,7 +1046,7 @@ def prelaunch(arguments: list[str]) -> dict[str, Any]:
     if os.name != "posix":
         raise Refusal("platform-unsupported", "capture requires a POSIX platform")
     raw_limit = options.get("--limit-bytes", str(DEFAULT_LIMIT))
-    if not LIMIT_RE.match(raw_limit):
+    if not LIMIT_RE.fullmatch(raw_limit):
         raise Refusal("usage", "--limit-bytes takes a decimal integer of 1 to 12 digits")
     limit = int(raw_limit)
     if limit < minimum_limit():
@@ -1048,17 +1070,59 @@ UNPUBLISHED_DETAILS = {
 }
 
 
-def settle(process: subprocess.Popen[bytes] | None) -> int | None:
-    """Close the pipes and wait for the child without signalling it."""
+def settle(process: subprocess.Popen[bytes] | None, states: Mapping[str, StreamState], interrupts: Interrupts,
+           deadline: float | None) -> tuple[int | None, bool]:
+    """Fallback after an error escaped the drain loop: read and discard both pipes until end of file, then wait.
+
+    Uses plain nonblocking reads polled at WAIT_POLL_SECONDS, never a selector, so it works when the
+    selector itself failed. The pipes stay open, so a still-writing child is never ended by a broken
+    pipe. The timeout and a second interrupting signal are still enforced by killing the process group.
+    Returns the child's return code and whether the timeout fired.
+    """
     if process is None:
-        return None
+        return None, False
+    pipes: dict[int, str] = {}
+    for name, pipe in (("stdout", process.stdout), ("stderr", process.stderr)):
+        if pipe is not None and not pipe.closed:
+            pipes[pipe.fileno()] = name
+    open_fds = set(pipes)
+    for fd in open_fds:
+        os.set_blocking(fd, False)
+    timed_out = False
+    while True:
+        now = time.monotonic()
+        expired = deadline is not None and now >= deadline
+        if interrupts.kill_requested or (expired and (open_fds or process.poll() is None)):
+            timed_out = expired and not interrupts.kill_requested
+            force_finish(process, pipes, open_fds, states, True)
+            break
+        if not open_fds and process.poll() is not None:
+            break
+        interrupts.clear_wake()
+        progressed = False
+        for fd in sorted(open_fds):
+            try:
+                data = os.read(fd, CHUNK)
+            except BlockingIOError:
+                continue
+            except OSError:
+                data = b""
+            if not data:
+                open_fds.discard(fd)
+                states[pipes[fd]].drained = True
+                continue
+            accept_chunk(states[pipes[fd]], data, True)
+            progressed = True
+        if not progressed:
+            time.sleep(WAIT_POLL_SECONDS if deadline is None
+                       else max(0.0, min(WAIT_POLL_SECONDS, deadline - time.monotonic())))
     for pipe in (process.stdout, process.stderr):
         try:
             if pipe is not None:
                 pipe.close()
         except OSError:
             pass
-    return process.wait()
+    return process.wait(), timed_out
 
 
 def launch_and_supervise(settings: Mapping[str, Any], states: Mapping[str, StreamState], caller_umask: int,
@@ -1071,6 +1135,7 @@ def launch_and_supervise(settings: Mapping[str, Any], states: Mapping[str, Strea
     returncode: int | None = None
     timed_out = False
     failure: str | None = None
+    deadline = None if settings["timeout"] is None else clock + settings["timeout"]
     try:
         try:
             process = subprocess.Popen(settings["argv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -1080,7 +1145,6 @@ def launch_and_supervise(settings: Mapping[str, Any], states: Mapping[str, Strea
             launch_error = errno_name(error.errno)
         else:
             interrupts.attach(process)
-            deadline = None if settings["timeout"] is None else clock + settings["timeout"]
             supervision = supervise(process, states, interrupts, deadline)
             timed_out = supervision.timed_out
             if supervision.error is not None:
@@ -1088,7 +1152,7 @@ def launch_and_supervise(settings: Mapping[str, Any], states: Mapping[str, Strea
             returncode = process.returncode
     except Exception:
         failure = "internal-error"
-        returncode = settle(process)
+        returncode, timed_out = settle(process, states, interrupts, deadline)
     finally:
         interrupts.restore()
     interrupted_by = interrupts.first if launch_error is None else None
@@ -1193,7 +1257,12 @@ def deliver(preview: bytes, exit_code: int) -> int:
 
 def report_unpublished(store: int, artifact_id: str, files: dict[str, int], command: Mapping[str, Any],
                        records: Mapping[str, Mapping[str, Any]], diagnostics: Mapping[str, Any], code: str) -> int:
-    """Remove this run's staging, then print the unpublished preview with capture status failed."""
+    """Remove this run's staging, then print the unpublished preview with capture status failed.
+
+    The stream and diagnostics lines report what was observed, but an unpublished preview never
+    points into stored bytes: no stored bytes remain, so it renders no records (shown=0) and its
+    next pointer is always none, whatever the parser found.
+    """
     close_files(files)
     remove_staging(store, f".tmp-{artifact_id}", ["stdout", "stderr", "manifest.json", "preview.txt"])
     diagnose(code, UNPUBLISHED_DETAILS[code], True)
@@ -1278,6 +1347,7 @@ LABEL_RE = re.compile(LABEL_PATTERN)
 REFERENCE_RE = re.compile(r"OUTPUT ([0-9a-f]{32}) \| sha256:([0-9a-f]{64}) \| (" + LABEL_PATTERN
                           + r") \| capture:(complete|partial|not_started)")
 READ_LOG = "reads.jsonl"
+UNNAMED_UNSUPPORTED = (errno.EOPNOTSUPP, errno.EISDIR, errno.EINVAL)
 MANIFEST_LIMIT = 16 * 1024 * 1024
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 LOG_FLAGS = os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -1565,7 +1635,11 @@ def check_stream(directory: int, name: str, record: Mapping[str, Any], response:
             if response is not None:
                 low, high = max(start, position), min(end, position + len(chunk))
                 if low < high:
-                    write_all(response, chunk[low - position:high - position])
+                    try:
+                        write_all(response, chunk[low - position:high - position])
+                    except OSError as error:  # the store is short of space or failing, not the stored stream
+                        raise ReaderError("io-error", "the requested bytes cannot be written to the private "
+                                                      "response file") from error
             position += len(chunk)
     except OSError as error:
         raise ReaderError("io-error", "a stored stream cannot be read") from error
@@ -1576,7 +1650,21 @@ def check_stream(directory: int, name: str, record: Mapping[str, Any], response:
 
 
 def create_response(store: int) -> int:
-    """A private unnamed temporary file under the store that holds the requested bytes."""
+    """A private unnamed temporary file under the store that holds the requested bytes.
+
+    Where the platform and file system support it, the file is opened with O_TMPFILE and never has a
+    name, so a reader killed at any point leaves nothing in the store. When the unnamed open is refused
+    as unsupported (UNNAMED_UNSUPPORTED), the file is created under a random name and unlinked at once;
+    a reader killed between those two steps leaves that private file behind. Any other failure is an
+    I/O error, as it would be for the named file.
+    """
+    unnamed = getattr(os, "O_TMPFILE", 0)
+    if unnamed:
+        try:
+            return os.open(".", unnamed | os.O_RDWR, 0o600, dir_fd=store)
+        except OSError as error:
+            if error.errno not in UNNAMED_UNSUPPORTED:
+                raise ReaderError("io-error", "the response file cannot be created in the store") from error
     for _ in range(ID_ATTEMPTS):
         name = f".read-{secrets.token_hex(16)}"
         try:

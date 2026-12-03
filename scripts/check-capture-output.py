@@ -44,6 +44,8 @@ LAUNCHER = SOURCE / "scripts" / "capture-output.sh"
 ENGINE = SOURCE / "scripts" / "capture-output.py"
 HOOK = SOURCE / "hooks" / "git-rails.sh"
 CLAUDE_CAPABILITIES = SOURCE / "harness" / "claude" / "capabilities.md"
+# Byte size and SHA-256 of the capture-wrapper line of the Claude capability record, without its LF.
+CAPTURE_WRAPPER_LINE = (1178, "8f29b187e4ecc7475423ae15563956a353a2d41471734a5b6c83d37925447ad6")
 CASE_TIMEOUT = 120
 DEFAULT_LIMIT = 8192
 STREAMS = ("stderr", "stdout")
@@ -261,6 +263,98 @@ with open(sys.argv[1], "wb") as out, open(sys.argv[2], "wb") as err:
     code = subprocess.run(sys.argv[3:], stdout=out, stderr=err).returncode
 peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024
 print(json.dumps({"returncode": code, "peak": peak}))
+'''
+
+RUNTIME_FAULT_DRIVER = r'''
+import errno, importlib.util, json, os, selectors, signal, sys
+engine_path, fault, record_path = sys.argv[1], sys.argv[2], sys.argv[3]
+spec = importlib.util.spec_from_file_location("capture_output_engine", engine_path)
+engine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(engine)
+record = {"unnamed_attempts": 0}
+
+
+class FailingSelector(selectors.DefaultSelector):
+    def select(self, timeout=None):
+        raise RuntimeError("selector failed (injected)")
+
+
+def failing_selector():
+    engine.selectors.DefaultSelector = FailingSelector
+
+
+def late_terminate_signal():
+    original = engine.supervise
+
+    def supervise(process, states, interrupts, deadline):
+        result = original(process, states, interrupts, deadline)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return result
+
+    engine.supervise = supervise
+
+
+def killed_before_response_unlink():
+    def killing_unlink(*args, **kwargs):
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    os.unlink = killing_unlink
+
+
+def unnamed_response_refused(number):
+    original_open = os.open
+
+    def guarded_open(path, flags, mode=0o777, *, dir_fd=None):
+        unnamed = getattr(os, "O_TMPFILE", 0)
+        if unnamed and flags & unnamed == unnamed:
+            record["unnamed_attempts"] += 1
+            raise OSError(number, "unnamed files are not supported (injected)")
+        return original_open(path, flags, mode, dir_fd=dir_fd)
+
+    os.open = guarded_open
+
+
+def response_write_no_space():
+    original_create = engine.create_response
+    original_write_all = engine.write_all
+    responses = set()
+
+    def create_response(store):
+        fd = original_create(store)
+        responses.add(fd)
+        return fd
+
+    def write_all(fd, data):
+        if fd in responses:
+            raise OSError(errno.ENOSPC, "no space left (injected)")
+        return original_write_all(fd, data)
+
+    engine.create_response = create_response
+    engine.write_all = write_all
+
+
+faults = {
+    "selector-runtime-error": failing_selector,
+    "late-terminate-signal": late_terminate_signal,
+    "killed-before-response-unlink": killed_before_response_unlink,
+    "unnamed-response-eopnotsupp": lambda: unnamed_response_refused(errno.EOPNOTSUPP),
+    "unnamed-response-eisdir": lambda: unnamed_response_refused(errno.EISDIR),
+    "response-write-enospc": response_write_no_space,
+}
+faults[fault]()
+code = engine.main(sys.argv[4:])
+with open(record_path, "w", encoding="utf-8") as handle:
+    json.dump(record, handle)
+sys.exit(code)
+'''
+
+DIAGNOSE_DRIVER = r'''
+import importlib.util, sys
+engine_path, code, detail, started = sys.argv[1:5]
+spec = importlib.util.spec_from_file_location("capture_output_engine", engine_path)
+engine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(engine)
+engine.diagnose(code, detail, {"yes": True, "no": False, "none": None}[started])
 '''
 
 
@@ -703,7 +797,7 @@ class Artifact:
 
 
 class Fixture:
-    """F1: a disposable root with an isolated home, a one-commit repository and the emitter."""
+    """A disposable root with an isolated home, a one-commit repository and the emitter."""
 
     def __init__(self, case: unittest.TestCase) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="capture-output-suite-")
@@ -831,7 +925,7 @@ class CaptureCase(unittest.TestCase):
         self.assertRegex(result.stderr, pattern)
 
     def install_logging_git(self) -> tuple[Path, dict[str, str]]:
-        """F3: a fake git first on PATH that logs its argument vector and runs the real git."""
+        """A fake git first on PATH that logs its argument vector and runs the real git."""
         fake_dir = self.fx.root / "fake-bin"
         fake_dir.mkdir()
         log = self.fx.root / "git.log"
@@ -1371,6 +1465,20 @@ class RefusalTests(CaptureCase):
         self.assert_captured(self.fx.capture(argv, ("--limit-bytes", str(minimum))), argv=argv,
                              streams={"stdout": b"ran\n"}, limit=minimum)
 
+    def test_limit_with_a_trailing_line_feed_is_usage(self) -> None:
+        counter, argv = self.counting()
+        for value in ("8192\n", f"{self.minimum()}\n"):
+            with self.subTest(value=value):
+                self.assert_refused(self.fx.capture(argv, ("--limit-bytes", value)), "usage")
+                self.assertFalse(counter.exists())
+        self.assert_no_artifacts(self.fx.store())
+
+    def test_timeout_with_a_trailing_line_feed_is_usage(self) -> None:
+        counter, argv = self.counting()
+        self.assert_refused(self.fx.capture(argv, ("--timeout-seconds", "5\n")), "usage")
+        self.assertFalse(counter.exists())
+        self.assert_no_artifacts(self.fx.store())
+
     def test_option_grammar_refusals(self) -> None:
         counter, argv = self.counting()
         cases = [
@@ -1557,6 +1665,72 @@ class EngineContractTests(CaptureCase):
               file=sys.stderr)
 
 
+def open_descriptors() -> list[str]:
+    return sorted(os.listdir("/proc/self/fd"))
+
+
+class EngineHelperTests(CaptureCase):
+    """Engine functions called directly, with one dependency replaced to inject a failure."""
+
+    def private_store(self) -> tuple[Path, int]:
+        path = self.fx.root / "private-store"
+        path.mkdir(mode=0o700)
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, fd)
+        return path, fd
+
+    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "open descriptors are listed from /proc/self/fd")
+    def test_staging_failure_after_opening_the_directory_closes_it(self) -> None:
+        engine = load_engine()
+        path, store = self.private_store()
+        real_create_file = engine.create_file
+        calls = {"files": 0}
+
+        def second_file_fails(directory: int, name: str) -> int:
+            calls["files"] += 1
+            if calls["files"] == 2:
+                raise OSError(errno.EIO, "file creation failed (injected)")
+            return real_create_file(directory, name)
+
+        def failing_fchmod(fd: int, mode: int) -> None:
+            raise OSError(errno.EPERM, "fchmod failed (injected)")
+
+        for name, target, replacement in (("file creation", engine, ("create_file", second_file_fails)),
+                                          ("fchmod", engine.os, ("fchmod", failing_fchmod))):
+            with self.subTest(failure=name):
+                calls["files"] = 0
+                before = open_descriptors()
+                original = getattr(target, replacement[0])
+                setattr(target, replacement[0], replacement[1])
+                try:
+                    with self.assertRaises(engine.Refusal) as caught:
+                        engine.create_staging(store)
+                finally:
+                    setattr(target, replacement[0], original)
+                self.assertEqual(caught.exception.code, "store-unavailable")
+                self.assertEqual(os.listdir(path), [])
+                self.assertEqual(open_descriptors(), before, "a staging descriptor stayed open")
+
+    def diagnose(self, code: str, detail: str, started: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["python3", "-I", "-c", DIAGNOSE_DRIVER, str(ENGINE), code, detail, started],
+                              cwd=self.fx.root, env=self.fx.env, capture_output=True, timeout=CASE_TIMEOUT)
+
+    def test_diagnostic_detail_is_capped_at_200_bytes_without_splitting_a_character(self) -> None:
+        cases = [
+            ("usage", "é" * 300, "none", "capture-output: usage: " + "é" * 100),
+            ("internal-error", "€" * 100, "yes", "capture-output: internal-error: started=yes: " + "€" * 66),
+            ("usage", "a" * 199 + "é", "no", "capture-output: usage: started=no: " + "a" * 199),
+            ("io-error", "x" * 200, "none", "capture-output: io-error: " + "x" * 200),
+            ("io-error", "short detail", "none", "capture-output: io-error: short detail"),
+        ]
+        for code, detail, started, expected in cases:
+            with self.subTest(code=code, detail=detail[:12], started=started):
+                result = self.diagnose(code, detail, started)
+                self.assertEqual(result.returncode, 0, self.describe(result))
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr.decode("utf-8"), expected + "\n")
+
+
 # ------------------------------------------------- faults, timeouts and signals
 
 
@@ -1579,6 +1753,22 @@ class OutcomeCase(CaptureCase):
         process = subprocess.Popen([BASH, str(LAUNCHER), "run", *options, "--", *argv], cwd=self.fx.repo,
                                    env=self.fx.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return process, time.monotonic()
+
+    def start_runtime_fault(self, fault: str, *args: str | bytes) -> tuple[subprocess.Popen[bytes], float]:
+        """Start the engine through the driver that installs the named runtime fault before main runs."""
+        record = self.fx.root / "runtime-fault.json"
+        record.unlink(missing_ok=True)
+        process = subprocess.Popen(["python3", "-I", "-c", RUNTIME_FAULT_DRIVER, str(ENGINE), fault, str(record),
+                                    *args], cwd=self.fx.repo, env=self.fx.env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return process, time.monotonic()
+
+    def runtime_fault(self, fault: str, *args: str | bytes
+                      ) -> tuple[subprocess.CompletedProcess[bytes], float, dict[str, Any] | None]:
+        """Run one subcommand under the named runtime fault; return its result, duration and driver record."""
+        result, elapsed = self.finish(*self.start_runtime_fault(fault, *args))
+        record = self.fx.root / "runtime-fault.json"
+        return result, elapsed, json.loads(record.read_text(encoding="utf-8")) if record.exists() else None
 
     @staticmethod
     def finish(process: subprocess.Popen[bytes], started: float) -> tuple[subprocess.CompletedProcess[bytes], float]:
@@ -1691,6 +1881,15 @@ class FaultHandlingTests(OutcomeCase):
         self.assertIn(f"stdout: bytes={len(data)} stored={len(data)} lines=1 binary=no", lines)
         self.assertEqual(counter.read_bytes(), b"1")
         self.assertNotIn(data, result.stderr)
+
+    def test_unpublished_preview_after_parsing_points_into_no_stored_bytes(self) -> None:
+        stdout, _ = joined([b"FAILED tests/t.py::test_a - x", b"FAILED tests/t.py::test_b - y",
+                            b"==== 2 failed in 0.10s ===="])
+        argv = self.fx.emitter(self.fx.plan([write("stdout", stdout), exit_with(1)]))
+        result = self.fault_run("publish-oserror", argv)
+        lines = self.assert_unpublished(result, code="publish-failed", label="exit:1", exit_code=1)
+        self.assertIn("diagnostics: parser=pytest@1 records=2 shown=0 failed=2 errors=0 passed=0 skipped=0 "
+                      "next=none", lines)
 
     def test_parse_failure_is_internal_error_and_keeps_child_exit(self) -> None:
         counter = self.fx.root / "counter"
@@ -1869,6 +2068,60 @@ class TimeoutAndSignalTests(OutcomeCase):
         self.assertEqual(artifact.manifest["command_status"], ended_status(
             "interrupted", "interrupted:SIGTERM", ended_by=signal.SIGKILL, interrupted_by="SIGTERM"))
         self.assert_stderr_matches_capture_status(result, artifact)
+
+    def test_signal_after_the_child_was_reaped_keeps_its_normal_end(self) -> None:
+        data = b"ended before the signal\n"
+        argv = self.fx.emitter(self.fx.plan([write("stdout", data)]))
+        result, _, _ = self.runtime_fault("late-terminate-signal", "run", "--", *argv)
+        self.assertEqual(result.returncode, 0, self.describe(result))
+        artifact = self.published(result, label="exit:0")
+        self.assertEqual(artifact.manifest["command_status"], exit_status(0))
+        self.assertEqual((artifact.path / "stdout").read_bytes(), data)
+        self.assertEqual(result.stderr, b"", self.describe(result))
+
+    def test_signal_after_the_child_was_reaped_keeps_an_earlier_timeout(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([sleep(30)]))
+        result, elapsed, _ = self.runtime_fault("late-terminate-signal", "run", "--timeout-seconds", "1", "--", *argv)
+        self.assertEqual(result.returncode, 124, self.describe(result))
+        self.assertLess(elapsed, 10)
+        artifact = self.published(result, label="timeout:1s", timeout_seconds=1)
+        self.assertEqual(artifact.manifest["command_status"],
+                         ended_status("timeout", "timeout:1s", ended_by=signal.SIGKILL))
+        self.assert_stderr_matches_capture_status(result, artifact)
+
+
+class DrainLoopFailureTests(OutcomeCase):
+    """An error that escapes the drain loop itself still honours the timeout, signals and a writing child."""
+
+    def test_timeout_is_enforced_after_the_drain_loop_fails(self) -> None:
+        counter = self.fx.root / "counter"
+        argv = self.fx.emitter(self.fx.plan([count(counter), sleep(8)]))
+        result, elapsed, _ = self.runtime_fault("selector-runtime-error", "run", "--timeout-seconds", "2",
+                                                "--", *argv)
+        self.assert_unpublished(result, code="internal-error", label="timeout:2s", exit_code=124)
+        self.assertLess(elapsed, 6)
+        self.assertEqual(counter.read_bytes(), b"1")
+
+    def test_writing_child_reaches_its_own_end_after_the_drain_loop_fails(self) -> None:
+        counter = self.fx.root / "counter"
+        argv = self.fx.emitter(self.fx.plan([count(counter), write("stdout", b"o" * MIB),
+                                             write("stderr", b"e" * MIB), exit_with(0)]))
+        result, _, _ = self.runtime_fault("selector-runtime-error", "run", "--", *argv)
+        lines = self.assert_unpublished(result, code="internal-error", label="exit:0", exit_code=125)
+        for name in STREAMS:
+            with self.subTest(stream=name):
+                self.assertIn(f"{name}: bytes={MIB} stored=0 lines=0 binary=no", lines)
+        self.assertEqual(counter.read_bytes(), b"1")
+
+    def test_second_signal_kills_the_group_after_the_drain_loop_fails(self) -> None:
+        process, started = self.start_runtime_fault("selector-runtime-error", "run", "--",
+                                                    BASH, "-c", "trap '' TERM; sleep 12")
+        for _ in range(2):
+            time.sleep(1)
+            process.send_signal(signal.SIGTERM)
+        result, elapsed = self.finish(process, started)
+        self.assert_unpublished(result, code="internal-error", label="interrupted:SIGTERM", exit_code=143)
+        self.assertLess(elapsed, 8)
 
 
 # ------------------------------------------------- diagnostic parsers and placement
@@ -2176,6 +2429,21 @@ class DiagnosticsTests(CaptureCase):
                 self.check({"stdout": stdout}, Diagnostics("orchestrail-validator@1", records=records,
                                                            passed=passed, failed=failed, skipped=skipped), code=1)
 
+    def test_validator_repeated_count_line_after_last_heading_is_unknown(self) -> None:
+        heading = b"=== Contract Validation ==="
+        earlier = [b"[FAIL] a: b", heading, b"  Passed: 1", b"  Passed: 1", b"[FAIL] c: d", heading]
+        cases = [
+            ("passed twice", [b"  Passed: 7", b"  Failed: 2", b"  Skipped: 1", b"  Passed: 8"], (None, 2, 1)),
+            ("failed twice with one value", [b"  Passed: 7", b"  Failed: 2", b"  Failed: 2", b"  Skipped: 1"],
+             (7, None, 1)),
+            ("skipped twice", [b"  Passed: 7", b"  Skipped: 1", b"  Failed: 2", b"  Skipped: 3"], (7, 2, None)),
+        ]
+        for name, tail, (passed, failed, skipped) in cases:
+            with self.subTest(case=name):
+                stdout, records = picked("stdout", earlier + tail, [0, 4])
+                self.check({"stdout": stdout}, Diagnostics("orchestrail-validator@1", records=records,
+                                                           passed=passed, failed=failed, skipped=skipped), code=1)
+
     def test_binary_streams_supply_no_diagnostics(self) -> None:
         stdout = b"\0bin\0\nFAILED tests/t.py::test_hidden - x\n==== 1 failed in 0.10s ====\n"
         stderr, records = picked("stderr", [b"FAILED tests/t.py::test_visible - boom"], [0])
@@ -2269,6 +2537,19 @@ FRAGMENT = b'{"at":"2026-'
 def diagnostic_pattern(code: str) -> re.Pattern[bytes]:
     """The single reader diagnostic line: no started= phase, a detail of at most 200 bytes."""
     return re.compile(rb"^capture-output: " + code.encode("ascii") + rb": (?!started=)[^\n]{1,200}\n$")
+
+
+def unnamed_files_supported(directory: Path) -> bool:
+    """Whether an unnamed file can be opened in the directory on this platform and file system."""
+    flag = getattr(os, "O_TMPFILE", 0)
+    if not flag:
+        return False
+    try:
+        fd = os.open(directory, flag | os.O_RDWR, 0o600)
+    except OSError:
+        return False
+    os.close(fd)
+    return True
 
 
 def flip_byte(path: Path, offset: int) -> None:
@@ -2370,7 +2651,7 @@ class RetrievalCase(OutcomeCase):
         self.assertRegex(result.stderr, diagnostic_pattern(code))
 
     def read_records(self, path: Path) -> list[dict[str, Any]]:
-        """The complete DM-7 records of an artifact's read log; none when the log does not exist."""
+        """The complete read-log records of an artifact; none when the log does not exist."""
         log = path / "reads.jsonl"
         if not os.path.lexists(log):
             return []
@@ -2694,6 +2975,59 @@ class RetrievalTests(RetrievalCase):
         logged = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(logged, [["-C", work, "rev-parse", "--path-format=absolute", "--git-common-dir"]] * 2)
 
+    def test_reader_values_with_a_trailing_line_feed_are_usage(self) -> None:
+        artifact = self.artifact({"stdout": b"line feed\n"})
+        identifier = artifact.artifact_id
+        cases = [
+            ("--artifact", identifier + "\n", "--stream", "stdout", "--full"),
+            ("--artifact", identifier, "--stream", "stdout", "--offset", "0\n", "--length", "1"),
+            ("--artifact", identifier, "--stream", "stdout", "--offset", "0", "--length", "1\n"),
+            ("--artifact", identifier, "--stream", "stdout", "--full", "--manifest-sha256", artifact.digest + "\n"),
+        ]
+        for args in cases:
+            with self.subTest(args=args[2:]):
+                self.assert_read_failed(self.fx.run("read", *args), "usage", 2)
+        self.assertEqual(self.read_records(artifact.path), [])
+
+    def store_entries_besides_artifacts(self) -> list[str]:
+        return [entry for entry in self.fx.artifact_entries(self.fx.store()) if not HEX32_RE.match(entry)]
+
+    def test_reader_killed_after_opening_its_response_leaves_no_store_entry(self) -> None:
+        data = b"unnamed response\n"
+        artifact = self.artifact({"stdout": data})
+        if not unnamed_files_supported(self.fx.store()):
+            self.skipTest("the store's file system does not support unnamed files")
+        result, _, _ = self.runtime_fault("killed-before-response-unlink", "read", "--artifact", artifact.artifact_id,
+                                          "--stream", "stdout", "--full")
+        self.assertEqual(self.store_entries_besides_artifacts(), [], self.describe(result))
+        self.assert_read(result, data)
+        self.assertEqual(len(self.read_records(artifact.path)), 1)
+
+    @unittest.skipUnless(hasattr(os, "O_TMPFILE"), "the platform defines no unnamed-file open flag")
+    def test_read_falls_back_to_a_named_response_when_unnamed_files_are_refused(self) -> None:
+        data = b"named response\n"
+        artifact = self.artifact({"stdout": data})
+        for fault in ("unnamed-response-eopnotsupp", "unnamed-response-eisdir"):
+            with self.subTest(fault=fault):
+                result, _, record = self.runtime_fault(fault, "read", "--artifact", artifact.artifact_id,
+                                                       "--stream", "stdout", "--full")
+                self.assert_read(result, data)
+                self.assertEqual(self.store_entries_besides_artifacts(), [])
+                self.assertEqual(record, {"unnamed_attempts": 1})
+        self.assertEqual(len(self.read_records(artifact.path)), 2)
+
+    def test_response_write_failure_has_its_own_io_error_detail(self) -> None:
+        artifact = self.artifact({"stdout": b"no room for the response\n"})
+        result, _, _ = self.runtime_fault("response-write-enospc", "read", "--artifact", artifact.artifact_id,
+                                          "--stream", "stdout", "--full")
+        self.assertEqual(result.returncode, 3, self.describe(result))
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr,
+                         b"capture-output: io-error: the requested bytes cannot be written to the private response file\n")
+        self.assertEqual(self.read_records(artifact.path), [])
+        self.assertEqual(self.store_entries_besides_artifacts(), [])
+        self.assert_verified(self.verify(self.reference(artifact.preview)), artifact)
+
 
 class VerificationTests(RetrievalCase):
     def test_preview_reference_verifies_with_success_object(self) -> None:
@@ -2905,6 +3239,7 @@ class ReadLogTests(RetrievalCase):
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             time.sleep(1.5)
             waiting = process.poll() is None
+            log_while_held = (artifact.path / "reads.jsonl").read_bytes()
             fcntl.lockf(fd, fcntl.LOCK_UN)
             fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
@@ -2912,6 +3247,8 @@ class ReadLogTests(RetrievalCase):
         stdout, stderr = process.communicate(timeout=CASE_TIMEOUT)
         result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
         self.assertTrue(waiting, "the read ended while another holder kept the log lock: " + self.describe(result))
+        self.assertTrue(log_while_held.endswith(b"\n"), log_while_held[-80:])
+        self.assertEqual(log_while_held.count(b"\n"), 1, "the read log changed while another holder kept its lock")
         self.assert_read(result, b"locked\n")
         self.assertEqual(len(self.read_records(artifact.path)), 2)
 
@@ -3175,7 +3512,7 @@ VERIFY_REFERENCE = ("OUTPUT 0123456789abcdef0123456789abcdef | sha256:" + "ab" *
 
 
 class HookRecognitionTests(CaptureCase):
-    """F4: the git-rails entry point decides capture-wrapper events of a registered project.
+    """The git-rails entry point decides capture-wrapper events of a registered project.
 
     The helper path is a stub that records any launch, so a decision that ran its command
     would leave a marker behind.
@@ -3318,6 +3655,14 @@ class CapabilityRecordTests(unittest.TestCase):
         self.assertEqual(len(mentions), 1, f"capture-output.sh lines: {mentions}")
         heading = max(number for number, line in enumerate(lines[:mentions[0]]) if line.startswith("## "))
         self.assertEqual(lines[heading], "## git-rails")
+
+    def test_capture_wrapper_line_keeps_its_recorded_text(self) -> None:
+        lines = [line for line in CLAUDE_CAPABILITIES.read_text(encoding="utf-8").splitlines()
+                 if line.startswith("capture-wrapper: ")]
+        self.assertEqual(len(lines), 1)
+        encoded = lines[0].encode("utf-8")
+        self.assertEqual((len(encoded), hashlib.sha256(encoded).hexdigest()), CAPTURE_WRAPPER_LINE,
+                         "the capture-wrapper line changed; review it and record its new size and digest")
 
 
 OUTPUT_RULE = SOURCE / "rules" / "contract-output.md"

@@ -233,7 +233,7 @@ loses coverage.
 | Approved change | A DM-4 record that permits a baseline coverage identity or count to be absent, lower, skipped, renamed, reduced in scale or clock-injected. | REQ-22 |
 | Watchdog | A time limit that only stops hangs; its expiry is a failure of the unit, not a performance verdict. | ADR-0020 |
 | Frozen inventory | The ordered outer result inventory of the contract validator pinned in `tests/fixtures/validator-runtime/source-inventory.json.gz` and amended only through `tests/fixtures/validator-runtime/inventory-amendment.json` (schema 2). | ADR-0018, ADR-0029 Decision 2 |
-| Identity ledger | The `### Exact Identity Match Ledger` table in `.ai/tasks/completed/task-002-git-source-of-truth/state.md:184`, checked by `scripts/validate-contracts.sh:4909–5169`. | Existing |
+| Identity ledger | The exact identity match ledger table (a third-level heading; the validator discovers it as the only file carrying that heading, so do not quote it verbatim) in `.ai/tasks/completed/task-002-git-source-of-truth/state.md:184`, checked by `scripts/validate-contracts.sh:4909–5169`. | Existing |
 
 ## Requirements
 

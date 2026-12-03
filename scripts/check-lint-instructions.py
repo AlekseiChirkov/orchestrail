@@ -17,6 +17,9 @@ import unittest
 
 
 CHECKER = Path(__file__).resolve().with_name("lint-instructions.py")
+# A hang guard, not a speed limit: linting the whole repository takes about 10 s alone and
+# longer when other suites share the host, so a tight limit fails healthy runs.
+CHECKER_TIMEOUT = 120
 SOURCE = CHECKER.parents[1]
 RULE = '---\ndescription: Check the contract\nload: on-demand\n---\n'
 CAPABILITY_KEYS = (
@@ -126,7 +129,7 @@ class InstructionMetadataTests(unittest.TestCase):
             capture_output=True,
             text=True,
             check=False,
-            timeout=15,
+            timeout=CHECKER_TIMEOUT,
         )
         self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
         return result
@@ -240,7 +243,8 @@ class InstructionMetadataTests(unittest.TestCase):
 
         result = subprocess.run(
             [sys.executable, "-I", str(scripts / "lint-instructions.py"), "--root", str(self.root)],
-            cwd=self.workspace, env=self.environment, capture_output=True, text=True, check=False, timeout=15,
+            cwd=self.workspace, env=self.environment, capture_output=True, text=True, check=False,
+            timeout=CHECKER_TIMEOUT,
         )
 
         self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
