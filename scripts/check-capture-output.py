@@ -3786,5 +3786,264 @@ class WorkflowOutputLoadTests(unittest.TestCase):
                     self.assertIn(OUTPUT_RULE_PATH, [entry["path"] for entry in row["files"]], row["harness"])
 
 
+USAGE = "docs/USAGE.md"
+SCRIPT_INDEX = "scripts/README.md"
+RUNBOOK = ".ai/context/runbook.md"
+DOMAIN = ".ai/principles/domain.md"
+ARCHITECTURE = ".ai/memory/architecture.md"
+ADR_INDEX = ".ai/adr/index.md"
+IDENTITY_LEDGER = ".ai/tasks/completed/task-002-git-source-of-truth/state.md"
+OUTPUT_TERMS = ("Captured run", "Output artifact", "Preview", "Output reference")
+CAPTURE_SCRIPTS = ("capture-output.sh", "capture-output.py", "check-capture-output.py")
+STORE_PATH = "<git-common-dir>/orchestrail-output/"
+DISABLE_SWITCH = "ORCHESTRAIL_OUTPUT_CAPTURE=off"
+SUITE_COMMAND = "python3 -I scripts/check-capture-output.py"
+USAGE_HEADING_RE = re.compile(r"^## (?:[0-9]+\. )?Bounded tool output$", re.IGNORECASE)
+PLANNING_IDENTIFIER_RE = re.compile(r"\.ai/|\bADR-[0-9]|\bT-[0-9]|\b(?:spec|task)[ -]?0[0-9]{2}\b|\b(?:REQ|AC)-[0-9]",
+                                    re.IGNORECASE)
+OUTPUT_MARKER_RE = re.compile(r"capture-output|orchestrail-output|output_capture|captured run|output artifact"
+                              r"|output reference|bounded tool output|preview", re.IGNORECASE)
+PARAGRAPH_START_RE = re.compile(r"^(?:[-*] |[0-9]+\. |\||#)")
+SENTENCE_END_RE = re.compile(r"(?<=[.!?])(?:\s+|$)")
+
+
+def repository_text(relative: str) -> str:
+    return (SOURCE / relative).read_text(encoding="utf-8")
+
+
+def markdown_paragraphs(text: str) -> list[str]:
+    """Blank-line separated blocks; a list item, table row or heading also starts a block."""
+    blocks: list[str] = []
+    current: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if (not stripped or PARAGRAPH_START_RE.match(stripped)) and current:
+            blocks.append(" ".join(current))
+            current = []
+        if stripped:
+            current.append(stripped)
+    if current:
+        blocks.append(" ".join(current))
+    return blocks
+
+
+def sentences(paragraph: str) -> list[str]:
+    """Pieces of one paragraph split at '.', '!' or '?' followed by whitespace or the end."""
+    return [piece for piece in SENTENCE_END_RE.split(paragraph) if piece.strip()]
+
+
+def savings_sentences(text: str) -> list[str]:
+    """Sentences holding 'sav' together with 'token', 'cost' or 'time', case-insensitively."""
+    return [sentence for paragraph in markdown_paragraphs(text) for sentence in sentences(paragraph)
+            if re.search("sav", sentence, re.IGNORECASE) and re.search("token|cost|time", sentence, re.IGNORECASE)]
+
+
+def sentence_holding(text: str, *patterns: str) -> str | None:
+    """The first sentence of the text that matches every pattern, case-insensitively."""
+    for paragraph in markdown_paragraphs(text):
+        for sentence in sentences(paragraph):
+            if all(re.search(pattern, sentence, re.IGNORECASE) for pattern in patterns):
+                return sentence
+    return None
+
+
+def table_rows(text: str, term: str) -> list[str]:
+    """Table rows whose first cell, without emphasis or code marks, is the term."""
+    rows = []
+    for line in text.splitlines():
+        if line.startswith("|"):
+            cells = line.split("|")
+            if len(cells) > 2 and cells[1].strip().strip("*`") == term:
+                rows.append(line)
+    return rows
+
+
+def usage_section() -> str:
+    text = repository_text(USAGE)
+    headings = [line for line in text.splitlines() if USAGE_HEADING_RE.match(line)]
+    if len(headings) != 1:
+        raise AssertionError(f"{USAGE}: expected one bounded tool output section, found {headings}")
+    return section_text(text, headings[0])
+
+
+def architecture_section() -> str:
+    text = repository_text(ARCHITECTURE)
+    headings = [line for line in text.splitlines() if line.startswith("## Bounded tool output")]
+    if len(headings) != 1:
+        raise AssertionError(f"{ARCHITECTURE}: expected one bounded tool output section, found {headings}")
+    return section_text(text, headings[0])
+
+
+def output_decision() -> tuple[str, str, str]:
+    """The index row, number and record text of the bounded tool output decision."""
+    rows = [line for line in repository_text(ADR_INDEX).splitlines()
+            if line.startswith("|") and "bounded" in line.lower() and "output" in line.lower()]
+    if len(rows) != 1:
+        raise AssertionError(f"{ADR_INDEX}: expected one bounded tool output decision row, found {len(rows)}")
+    links = re.findall(r"\]\(([^)]+)\)", rows[0])
+    if len(links) != 1 or not re.fullmatch(r"[0-9]{4}-[a-z0-9-]*bounded-tool-output\.md", links[0]):
+        raise AssertionError(f"{ADR_INDEX}: the decision row must link one bounded-tool-output record: {links}")
+    record = SOURCE / ".ai" / "adr" / links[0]
+    if not record.is_file():
+        raise AssertionError(f"{ADR_INDEX}: broken decision link {links[0]}")
+    return rows[0], links[0][:4], record.read_text(encoding="utf-8")
+
+
+class DeliveryDocumentationTests(unittest.TestCase):
+    """The delivered knowledge base and manuals describe bounded tool output."""
+
+    def require(self, text: str, value: str, location: str) -> None:
+        self.assertTrue(value in text, f"{location}: missing {value!r}")
+
+    def one_row(self, text: str, term: str, location: str) -> str:
+        rows = table_rows(text, term)
+        self.assertEqual(len(rows), 1, f"{location}: expected one row for {term!r}")
+        self.assertTrue(rows[0].split("|")[2].strip(), f"{location}: {term!r} has an empty description")
+        return rows[0]
+
+    def test_domain_vocabulary_defines_the_four_output_terms(self) -> None:
+        vocabulary = section_text(repository_text(DOMAIN), "## Vocabulary")
+        for term in OUTPUT_TERMS:
+            with self.subTest(term=term):
+                self.one_row(vocabulary, term, DOMAIN)
+
+    def test_scripts_index_lists_the_helper_engine_and_suite(self) -> None:
+        text = repository_text(SCRIPT_INDEX)
+        for script in CAPTURE_SCRIPTS:
+            with self.subTest(script=script):
+                row = self.one_row(text, script, SCRIPT_INDEX)
+                self.assertIsNone(PLANNING_IDENTIFIER_RE.search(row), row)
+
+    def test_runbook_names_the_suite_disable_switch_and_store_removal(self) -> None:
+        text = repository_text(RUNBOOK)
+        self.require(normalized(section_text(text, "## Commands")), SUITE_COMMAND, f"{RUNBOOK} ## Commands")
+        flat = normalized(text)
+        for value in (DISABLE_SWITCH, STORE_PATH):
+            self.require(flat, value, RUNBOOK)
+        self.assertIsNotNone(sentence_holding(text, r"remov|delet", re.escape(STORE_PATH), "no task runs"),
+                             f"{RUNBOOK}: no sentence removes {STORE_PATH} while no task runs")
+
+    def test_usage_manual_documents_bounded_tool_output(self) -> None:
+        section = usage_section()
+        flat = normalized(section)
+        required = {
+            "capture": ("capture-output.sh run", "--purpose", "--limit-bytes", "--timeout-seconds", " -- "),
+            "preview lines": ("capture: v1", "command:", "capture-status:", "truncated:", "retrieve:", "OUTPUT "),
+            "retrieval": ("capture-output.sh read", "--artifact", "--manifest-sha256", "--offset", "--length",
+                          "--full"),
+            "verification": ("capture-output.sh verify", "--reference"),
+            "limits": ("capture-output.sh limits",),
+            "disable switch": (DISABLE_SWITCH,),
+            "storage": (STORE_PATH,),
+        }
+        for item, values in required.items():
+            with self.subTest(item=item):
+                for value in values:
+                    self.require(flat, value, f"{USAGE} {item}")
+        with self.subTest(item="manual removal"):
+            self.assertIsNotNone(sentence_holding(section, r"remov|delet", re.escape(STORE_PATH)),
+                                 f"{USAGE}: no sentence describes removing {STORE_PATH}")
+        with self.subTest(item="size diagnostics"):
+            self.assertIsNotNone(sentence_holding(section, r"size diagnostics?"),
+                                 f"{USAGE}: sizes are not described as size diagnostics")
+        with self.subTest(item="no planning identifiers"):
+            self.assertIsNone(PLANNING_IDENTIFIER_RE.search(section), PLANNING_IDENTIFIER_RE.search(section))
+
+    def test_architecture_describes_the_delivered_output_components(self) -> None:
+        text = repository_text(ARCHITECTURE)
+        self.assertFalse("## Bounded tool output — planned" in text.splitlines(), "the planned section remains")
+        section = normalized(architecture_section())
+        for stale in ("planned", "in flight", "not yet implemented"):
+            self.assertNotIn(stale, section.lower())
+        for value in ("rules/contract-output.md", STORE_PATH, "scripts/check-capture-output.py", "unsupported-form",
+                      DISABLE_SWITCH):
+            self.require(section, value, f"{ARCHITECTURE} bounded tool output")
+        scripts = section_text(text, "### Layer 5 — scripts")
+        for script in CAPTURE_SCRIPTS:
+            with self.subTest(script=script):
+                self.one_row(scripts, f"scripts/{script}", f"{ARCHITECTURE} Layer 5")
+        self.one_row(section_text(text, "### Layer 1 — `rules/` (rule skills)"), "contract-output.md",
+                     f"{ARCHITECTURE} Layer 1")
+
+    def test_architecture_inventory_counts_match_the_tree(self) -> None:
+        text = normalized(repository_text(ARCHITECTURE))
+        match = re.search(r"Current inventory: ([0-9]+) workflows, ([0-9]+) rules, ([0-9]+) principles, "
+                          r"([0-9]+) shell and ([0-9]+) Python files", text)
+        self.assertIsNotNone(match, f"{ARCHITECTURE}: inventory sentence missing")
+        expected = tuple(len(list((SOURCE / directory).glob(pattern))) for directory, pattern in (
+            ("workflows", "*.md"), ("rules", "*.md"), ("principles", "*.md"), ("scripts", "*.sh"),
+            ("scripts", "*.py")))
+        self.assertEqual(tuple(map(int, match.groups())), expected)
+        references = re.search(r"`rules/reference/` adds ([0-9]+) reference files", text)
+        nested = re.search(r"gives ([0-9]+) shell scripts", text)
+        self.assertIsNotNone(references)
+        self.assertIsNotNone(nested)
+        self.assertEqual(int(references.group(1)), len(list((SOURCE / "rules" / "reference").glob("*.md"))))
+        self.assertEqual(int(nested.group(1)), len(list((SOURCE / "scripts").rglob("*.sh"))))
+
+    def test_decision_record_is_indexed_as_accepted(self) -> None:
+        row, number, record = output_decision()
+        cells = [cell.strip() for cell in row.split("|")]
+        self.assertEqual((cells[1], cells[3]), (number, "Accepted"))
+        lines = record.splitlines()
+        self.assertTrue(lines and lines[0].startswith(f"# ADR-{number}: "), lines[:1])
+        self.assertEqual(section_text(record, "## Status").split(), ["Accepted"])
+
+    def test_decision_record_states_each_required_decision(self) -> None:
+        _, _, record = output_decision()
+        flat = normalized(record)
+        required = {
+            "optional helper and native fallback": (r"optional", r"native path"),
+            "store location": (re.escape(STORE_PATH),),
+            "git, gh and log-step refusal": (r"git-command-refused", r"log-step-refused", r"\bgh\b"),
+            "exit mapping": (r"\b124\b", r"\b125\b", r"\b126\b", r"\b127\b", r"128 \+"),
+            "initial preview limit": (r"\b8192\b",),
+            "no automatic deletion": (r"never deletes|no automatic deletion",),
+            "no evidence format registration": (r"not registered[^.]*evidence format",),
+            "disable switch": (re.escape(DISABLE_SWITCH),),
+            "not a permission boundary": (r"not a permission boundary",),
+            "git-rails wrapper recognition": (r"git-rails", r"unsupported-form"),
+        }
+        for item, patterns in required.items():
+            with self.subTest(item=item):
+                for pattern in patterns:
+                    self.assertIsNotNone(re.search(pattern, flat, re.IGNORECASE), f"ADR {item}: {pattern!r}")
+
+    def test_documentation_never_claims_that_the_helper_saves_tokens_cost_or_time(self) -> None:
+        self.assertEqual(len(savings_sentences("The helper\nsaves tokens. It stores bytes.")), 1)
+        self.assertEqual(savings_sentences("Nothing is saved. Tokens and time are not measured."), [])
+        delivered = {USAGE: usage_section(), ARCHITECTURE: architecture_section(),
+                     "decision record": output_decision()[2]}
+        for relative in (USAGE, SCRIPT_INDEX, RUNBOOK, DOMAIN, ARCHITECTURE, ADR_INDEX,
+                         "harness/claude/capabilities.md"):
+            marked = [paragraph for paragraph in markdown_paragraphs(repository_text(relative))
+                      if OUTPUT_MARKER_RE.search(paragraph)]
+            delivered[f"{relative} output paragraphs"] = "\n\n".join(marked)
+        for location, text in delivered.items():
+            with self.subTest(location=location):
+                self.assertEqual(savings_sentences(text), [])
+
+    def test_capture_wrapper_capability_line_records_its_residual_risks(self) -> None:
+        lines = [line for line in CLAUDE_CAPABILITIES.read_text(encoding="utf-8").splitlines()
+                 if line.startswith("capture-wrapper: ")]
+        self.assertEqual(len(lines), 1)
+        for pattern in (r"\bX1\b", r"bash -c 'git status'", r"\bX12\b", r"JSON-escaped", r"description"):
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(re.search(pattern, lines[0]), pattern)
+
+    def test_identity_ledger_rows_of_the_usage_manual_still_match(self) -> None:
+        manual = repository_text(USAGE).splitlines()
+        rows = table_rows(repository_text(IDENTITY_LEDGER), USAGE)
+        self.assertTrue(rows, f"{IDENTITY_LEDGER}: no {USAGE} row")
+        for row in rows:
+            cells = [cell.strip() for cell in row.split("|")]
+            tokens = re.findall(r"`([^`]+)` × ([0-9]+)", cells[3])
+            self.assertTrue(tokens, row)
+            for number in (int(value) for value in cells[2].split(",")):
+                with self.subTest(line=number):
+                    for token, occurrences in tokens:
+                        self.assertEqual(manual[number - 1].count(token), int(occurrences), manual[number - 1])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
