@@ -1,0 +1,19 @@
+scripts/check-controller-step.py
+  s_4c9cf66cad5d93::t_b07cdabd661ef6 13,23,251-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a9a6404f39e1016eb0b99675c31bc80eb4fa8dca",
+  "prompts": {},
+  "sessions": {
+    "s_4c9cf66cad5d93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a5bd4c5c58737a250",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
