@@ -1018,6 +1018,39 @@ if __name__ == "__main__":
     unittest.main()
 '''
 
+# Records the program file exactly as the interpreter set it, then resolves a sibling of that
+# file after leaving the start directory, as suites that locate helpers from `__file__` do.
+FILE_FORM = '''import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+_observation = os.environ.get("FIXTURE_OBSERVATION")
+if _observation:
+    Path(_observation).write_text(json.dumps({
+        "argv": sys.argv, "file": __file__, "cwd": os.getcwd(),
+    }), encoding="utf-8")
+
+HELPER = Path(__file__).with_name("sibling_helper.py")
+
+
+class FileAfterDirectoryChange(unittest.TestCase):
+    def test_sibling_resolves_after_a_directory_change(self):
+        start = os.getcwd()
+        with tempfile.TemporaryDirectory() as elsewhere:
+            os.chdir(elsewhere)
+            try:
+                self.assertTrue(HELPER.is_file(), f"{HELPER} is not a file outside {start}")
+            finally:
+                os.chdir(start)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
 UNICODE_FORM = OBSERVE + '''
 
 class Dotted(unittest.TestCase):
@@ -1339,6 +1372,26 @@ class BootstrapParityTest(BootstrapAssertions):
                 else:
                     self.assertEqual(direct.returncode, 0, direct.describe())
                     self.assertEqual(self.recorded(booted), [("__main__.UsesSibling.test_value", "pass")])
+
+    def test_the_program_file_is_absolute_as_under_direct_execution(self) -> None:
+        fixture = BootstrapFixture(self)
+        written = fixture.program("suites/file_form.py", FILE_FORM)
+        for source in (written, f"./{written}"):
+            for flags in FLAG_FORMS:
+                with self.subTest(source=source, flags=flags):
+                    direct = fixture.direct(source, flags)
+                    booted = fixture.bootstrap(source, flags)
+                    expected = direct.observed()
+                    self.assertIsNotNone(expected, direct.describe())
+                    self.assertEqual(direct.returncode, 0, direct.describe())
+                    self.assertEqual(expected["file"], os.path.join(expected["cwd"], source))
+                    self.assertEqual(booted.observed(), expected,
+                                     "the program file must equal direct execution's absolute "
+                                     "path while argv keeps the source as written")
+                    self.assertEqual(booted.returncode, 0, booted.describe())
+                    self.assertEqual(self.recorded(booted), [(
+                        "__main__.FileAfterDirectoryChange."
+                        "test_sibling_resolves_after_a_directory_change", "pass")])
 
 
 class BootstrapEdgeCaseTest(BootstrapAssertions):
