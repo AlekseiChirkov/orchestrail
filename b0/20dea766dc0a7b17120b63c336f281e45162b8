@@ -1,0 +1,103 @@
+.ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md
+  s_3f8849c1d50935::t_dfd0fe684280cf 1-88
+.ai/adr/index.md
+  s_3f8849c1d50935::t_6e6d24995a7388 47
+.ai/context/runbook.md
+  s_3f8849c1d50935::t_92a14fbbb30df3 87-92
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_a16e90f21299e8 24,124-125
+.ai/memory/progress.md
+  s_3f8849c1d50935::t_ef9ff094bd53f2 439-448
+.ai/memory/state.md
+  s_3f8849c1d50935::t_20b5cdf8b76154 31
+.ai/principles/domain.md
+  s_3f8849c1d50935::t_8521195d05ef94 91-96
+.ai/specs/015-orchestrator-overhead.md
+  s_3f8849c1d50935::t_e2380e4cf56d5f 1-6,630-635,676,1057-1076,1081-1084,1171,1406-1409,1769-1793,1812,1815-1816
+.ai/tasks/todo/task-015-orchestrator-overhead/T-01-controller-inspection/description.md
+  s_3f8849c1d50935::t_8154319ab0cb2d 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-02-checkpoint-composition/description.md
+  s_3f8849c1d50935::t_20138a095c56e6 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-03-checkpoint-rendering/description.md
+  s_3f8849c1d50935::t_de6dfc55651a4f 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-04-checkpoint-recovery/description.md
+  s_3f8849c1d50935::t_8a24f1703e8345 1-36
+.ai/tasks/todo/task-015-orchestrator-overhead/T-05-checkpoint-workflow/description.md
+  s_3f8849c1d50935::t_bad79e27a72f6d 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-06-controller-delivery/description.md
+  s_3f8849c1d50935::t_3e02291a0eed50 1-36
+.ai/tasks/todo/task-015-orchestrator-overhead/plan.md
+  s_3f8849c1d50935::t_9f157cd97031d4 1-27
+.ai/tasks/todo/task-015-orchestrator-overhead/state-archive.md
+  s_3f8849c1d50935::t_53e8f8653a2031 1-5
+.ai/tasks/todo/task-015-orchestrator-overhead/state.md
+  s_3f8849c1d50935::t_3e3a760e8f3796 1-330
+.gitignore
+  s_3f8849c1d50935::t_e6596399da9c7a 18-21
+docs/SPEC-RUN-QUICKSTART.md
+  s_3f8849c1d50935::t_8022ce56142109 253-282
+docs/USAGE.md
+  s_3f8849c1d50935::t_c8e038c4f2e7b3 303,1307-1366
+docs/audits/2026-11-25-rule-migration-map.md
+  s_3f8849c1d50935::t_3fdb455ec1b49a 135,144,146
+rules/contract-checkpoint-manual.md
+  s_3f8849c1d50935::t_f5be28b90395d9 1-36
+rules/contract-checkpoint-stops.md
+  s_3f8849c1d50935::t_56ed16abe12ab6 1-29
+rules/contract-checkpoints.md
+  s_3f8849c1d50935::t_935f69e627137b 1-83
+rules/contract-delta-operations.md
+  s_3f8849c1d50935::t_108fa1e101c3e6 1-36
+rules/contract-delta-policy.md
+  s_3f8849c1d50935::t_93b8ebb35a53d3 1-25
+rules/contract-orchestration-state.md
+  s_3f8849c1d50935::t_09b1c4be350024 8-10
+rules/protocol-orchestration-escalation.md
+  s_3f8849c1d50935::t_b15390584ad0ab 52-53
+scripts/README.md
+  s_3f8849c1d50935::t_f8ba24c068cf52 26-27,37-55
+scripts/check-context-pack.py
+  s_3f8849c1d50935::t_1a80faf8a94dfe 2367,2371,2386
+scripts/check-controller-step.py
+  s_3f8849c1d50935::t_ec196d9c04eeb1 1-3548
+scripts/check-lint-instructions.py
+  s_3f8849c1d50935::t_bc722c840bfb3f 1155-1156,1694-1696,1843-1846,1849
+scripts/check-phase-finalize.py
+  s_3f8849c1d50935::t_33f818260f9b06 1149-1207
+scripts/controller-step.py
+  s_3f8849c1d50935::t_14fc4963525e16 1-2960
+scripts/finalization_archive.py
+  s_3f8849c1d50935::t_63c41897cdf64c 482,485
+scripts/setup-new-project.sh
+  s_3f8849c1d50935::t_4e7624ba101270 186-187,204-206,217-221
+tests/fixtures/validator-runtime/source_guard.py
+  s_3f8849c1d50935::t_4fe7e9c854cc72 966
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_3f8849c1d50935::t_945f996684280a 335,350,364,3590,3612,4614,4881
+workflows/atomic-execution-finalize.md
+  s_3f8849c1d50935::t_b041a4add1633e 8-9,63-69
+workflows/atomic-validation-close.md
+  s_3f8849c1d50935::t_3cc0ae637ce633 8-9,62-68
+workflows/atomic-validation-propose.md
+  s_3f8849c1d50935::t_3be7a8163625e5 8-9,68-74
+workflows/composite-validation.md
+  s_3f8849c1d50935::t_ba1b4cdba300a7 8-9,64-70
+workflows/spec-run.md
+  s_3f8849c1d50935::t_e72992c1589a86 8-12,60,86,97-98,154-162,172-186,192,348-350,354-375,448-449,463,479-481,514-515,545-548,559,572-575,611-614
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b020dea766dc0a7b17120b63c336f281e45162b8",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
