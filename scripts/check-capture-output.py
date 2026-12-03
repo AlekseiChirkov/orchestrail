@@ -1,0 +1,1399 @@
+#!/usr/bin/env python3
+"""Acceptance suite for the bounded output capture helper.
+
+Run with Python 3.11 or newer: python3 -I scripts/check-capture-output.py.
+Every case runs the real launcher, or a small driver that loads the engine by
+path, inside a disposable root with its own HOME, XDG_CONFIG_HOME and Git
+configuration. Nothing touches the real home or this repository's .git.
+Each helper invocation has a 120-second timeout. Exit zero when every case
+passes, one otherwise.
+"""
+
+from __future__ import annotations
+
+import ast
+import base64
+import bisect
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import errno
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from types import ModuleType
+from typing import Any
+import unittest
+
+
+SOURCE = Path(__file__).resolve().parents[1]
+LAUNCHER = SOURCE / "scripts" / "capture-output.sh"
+ENGINE = SOURCE / "scripts" / "capture-output.py"
+CASE_TIMEOUT = 120
+DEFAULT_LIMIT = 8192
+STREAMS = ("stderr", "stdout")
+PARSERS = ["pytest@1", "unittest@1", "orchestrail-validator@1", "locations@1"]
+PURPOSES = ["test", "lint", "build", "validate", "search", "other"]
+SEAMS = ("store_write", "publish", "store_sync", "parse", "deliver_preview", "append_read_record")
+FORBIDDEN_KEY_PARTS = ("token", "cost", "price", "cache")
+NETWORK_MODULES = {"socket", "ssl", "http", "urllib", "ftplib", "smtplib", "xmlrpc"}
+PROCESS_FUNCTIONS = {
+    "system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp",
+    "execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp", "execvpe",
+    "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp", "spawnvpe",
+}
+SUBPROCESS_FUNCTIONS = {
+    "Popen", "run", "call", "check_call", "check_output", "getoutput", "getstatusoutput",
+}
+BASH = shutil.which("bash") or "/bin/bash"
+REAL_GIT = shutil.which("git") or "/usr/bin/git"
+PYTHON_UNAVAILABLE = "Python 3.11 or newer is required"
+OUTPUT_RE = re.compile(
+    rb"^OUTPUT ([0-9a-f]{32}) \| sha256:([0-9a-f]{64}) \| "
+    rb"(exit:[0-9]{1,3}|signal:[A-Z0-9+]+|interrupted:[A-Z0-9+]+|timeout:[0-9]{1,9}s"
+    rb"|launch-error:[A-Z0-9]+) \| capture:(complete|partial|not_started)$"
+)
+TIME_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$")
+HEX32_RE = re.compile(r"^[0-9a-f]{32}$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+TOP_KEYS = {
+    "schema_version", "tool", "artifact_id", "purpose", "argv", "argv_sha256", "cwd",
+    "worktree", "git_common_dir", "head", "started_at", "ended_at", "duration_ms",
+    "timeout_seconds", "command_status", "capture_status", "streams", "diagnostics", "preview",
+}
+COMMAND_KEYS = {
+    "started", "kind", "exit_code", "signal", "signal_name", "launch_error",
+    "interrupted_by", "label",
+}
+STREAM_KEYS = {"observed_bytes", "stored_bytes", "sha256", "lines", "binary", "drained", "write_error"}
+DIAGNOSTIC_KEYS = {"parser", "selection", "records", "failed", "errors", "passed", "skipped", "long_lines"}
+PREVIEW_KEYS = {"limit_bytes", "layout", "truncated", "records_shown", "next_record", "ranges"}
+RANGE_KEYS = {"stream", "kind", "start", "end"}
+PLAIN_BYTES = bytes(range(0x20, 0x7F)) + b"\t\n"
+FIXTURE_TEXT = (
+    b"plain text\r\n"
+    b"\x1b[31mred\x1b[0m\n"
+    b"bad \xff\xfe bytes\n"
+    b"del \x7f here\n"
+    b"c1 \xc2\x85 next\n"
+    b"cut \xe2\x82 end\n"
+    b"tab\there\n"
+)
+FIXTURE_TEXT_RENDERED = (
+    b"plain text\\x0d\n"
+    b"\\x1b[31mred\\x1b[0m\n"
+    b"bad \\xff\\xfe bytes\n"
+    b"del \\x7f here\n"
+    b"c1 \\x85 next\n"
+    b"cut \\xe2\\x82 end\n"
+    b"tab\there\n"
+)
+
+EMITTER = '''\
+"""Fixture emitter: execute the actions of a JSON plan in order."""
+import base64
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+FDS = {"stdout": 1, "stderr": 2}
+
+
+def write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def main():
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        plan = json.load(handle)
+    for action in plan["actions"]:
+        kind = action["action"]
+        if kind == "write":
+            data = base64.b64decode(action["data_b64"])
+            for _ in range(action.get("repeat", 1)):
+                write_all(FDS[action["stream"]], data)
+        elif kind == "sleep":
+            time.sleep(action["seconds"])
+        elif kind == "count":
+            with open(action["path"], "ab") as handle:
+                handle.write(b"1")
+        elif kind == "env":
+            with open(action["path"], "w", encoding="utf-8") as handle:
+                json.dump({name: os.environ.get(name) for name in action["names"]}, handle)
+        elif kind == "argv":
+            with open(action["path"], "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(sys.argv[2:]))
+        elif kind == "spawn":
+            subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), action["plan"]])
+        elif kind == "trap":
+            signal.signal(getattr(signal, action["signal"]),
+                          lambda *_, code=action["code"]: os._exit(code))
+        elif kind == "kill":
+            os.kill(os.getpid(), getattr(signal, action["signal"]))
+            time.sleep(5)
+        elif kind == "close":
+            os.close(FDS[action["stream"]])
+        elif kind == "exit":
+            os._exit(action["code"])
+    os._exit(0)
+
+
+main()
+'''
+
+SEAM_DRIVER = r'''
+import base64, importlib.util, json, sys
+engine_path, record_path = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("capture_output_engine", engine_path)
+engine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(engine)
+names = ("store_write", "publish", "store_sync", "parse", "deliver_preview", "append_read_record")
+record = {"missing": [name for name in names if not callable(getattr(engine, name, None))],
+          "written": 0, "delivered": ""}
+delivered = bytearray()
+original_write = engine.store_write
+original_deliver = engine.deliver_preview
+
+
+def store_write(fd, data):
+    written = original_write(fd, data)
+    record["written"] += written
+    return written
+
+
+def deliver_preview(data):
+    delivered.extend(data)
+    return original_deliver(data)
+
+
+engine.store_write = store_write
+engine.deliver_preview = deliver_preview
+code = engine.main(sys.argv[3:])
+record["delivered"] = base64.b64encode(bytes(delivered)).decode("ascii")
+with open(record_path, "w", encoding="utf-8") as handle:
+    json.dump(record, handle)
+sys.exit(code)
+'''
+
+RSS_DRIVER = r'''
+import json, resource, subprocess, sys
+with open(sys.argv[1], "wb") as out, open(sys.argv[2], "wb") as err:
+    code = subprocess.run(sys.argv[3:], stdout=out, stderr=err).returncode
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024
+print(json.dumps({"returncode": code, "peak": peak}))
+'''
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def line_count(data: bytes) -> int:
+    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def write(stream: str, data: bytes, repeat: int = 1) -> dict[str, Any]:
+    return {"action": "write", "stream": stream, "data_b64": b64(data), "repeat": repeat}
+
+
+def count(path: Path) -> dict[str, Any]:
+    return {"action": "count", "path": str(path)}
+
+
+def record_argv(path: Path) -> dict[str, Any]:
+    return {"action": "argv", "path": str(path)}
+
+
+def record_env(names: list[str], path: Path) -> dict[str, Any]:
+    return {"action": "env", "names": names, "path": str(path)}
+
+
+def sleep(seconds: float) -> dict[str, Any]:
+    return {"action": "sleep", "seconds": seconds}
+
+
+def kill(name: str) -> dict[str, Any]:
+    return {"action": "kill", "signal": name}
+
+
+def exit_with(code: int) -> dict[str, Any]:
+    return {"action": "exit", "code": code}
+
+
+def exit_status(code: int) -> dict[str, Any]:
+    return {"started": True, "kind": "exit", "exit_code": code, "signal": None,
+            "signal_name": None, "launch_error": None, "interrupted_by": None,
+            "label": f"exit:{code}"}
+
+
+def signal_status(number: signal.Signals) -> dict[str, Any]:
+    return {"started": True, "kind": "signal", "exit_code": None, "signal": int(number),
+            "signal_name": number.name, "launch_error": None, "interrupted_by": None,
+            "label": f"signal:{number.name}"}
+
+
+def launch_status(name: str) -> dict[str, Any]:
+    return {"started": False, "kind": "launch-error", "exit_code": None, "signal": None,
+            "signal_name": None, "launch_error": name, "interrupted_by": None,
+            "label": f"launch-error:{name}"}
+
+
+def all_keys(value: object) -> list[str]:
+    if isinstance(value, dict):
+        keys = list(value)
+        for item in value.values():
+            keys.extend(all_keys(item))
+        return keys
+    if isinstance(value, list):
+        return [key for item in value for key in all_keys(item)]
+    return []
+
+
+def file_sha256(path: Path) -> tuple[int, str]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        while chunk := handle.read(1 << 20):
+            digest.update(chunk)
+            size += len(chunk)
+    return size, digest.hexdigest()
+
+
+def snapshot(path: Path) -> dict[str, Any] | None:
+    """Bytes, modes and mtimes of every regular file plus the set of directory names."""
+    if not os.path.lexists(path):
+        return None
+    files: dict[str, tuple[bytes, int, int]] = {}
+    directories: set[str] = set()
+    for current, dirnames, filenames in os.walk(path):
+        for name in dirnames:
+            directories.add(os.path.relpath(os.path.join(current, name), path))
+        for name in filenames:
+            full = os.path.join(current, name)
+            info = os.lstat(full)
+            if stat.S_ISREG(info.st_mode):
+                files[os.path.relpath(full, path)] = (
+                    Path(full).read_bytes(), info.st_mode, info.st_mtime_ns)
+    return {"files": files, "directories": directories}
+
+
+def base_environment(home: Path, binary_dir: Path) -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("GIT_") and key != "ORCHESTRAIL_OUTPUT_CAPTURE"}
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), GIT_CONFIG_NOSYSTEM="1",
+               PATH=f"{binary_dir}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}")
+    return env
+
+
+def load_engine() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("capture_output_engine_under_test", ENGINE)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# ------------------------------------------------- independent preview oracle
+
+
+def unit_at(data: bytes, index: int) -> tuple[int, bytes]:
+    """Width and rendering of the rendering unit starting at index."""
+    lead = data[index]
+    if lead < 0x80:
+        width = 1
+    elif 0xC2 <= lead <= 0xDF:
+        width = 2
+    elif 0xE0 <= lead <= 0xEF:
+        width = 3
+    elif 0xF0 <= lead <= 0xF4:
+        width = 4
+    else:
+        width = 0
+    if width and index + width <= len(data):
+        chunk = data[index:index + width]
+        try:
+            character = chunk.decode("utf-8")
+        except UnicodeDecodeError:
+            character = ""
+        if character:
+            point = ord(character)
+            if character in "\t\n":
+                return width, chunk
+            if point <= 0x1F or 0x7F <= point <= 0x9F:
+                return width, f"\\x{point:02x}".encode("ascii")
+            return width, chunk
+    return 1, f"\\x{lead:02x}".encode("ascii")
+
+
+class Units:
+    """Rendering units of one stored stream, computed left to right."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.size = len(data)
+        self.binary = b"\0" in data
+        self.plain = not data.translate(None, PLAIN_BYTES)
+        self.bounds: list[int] = []
+        self.cumulative: list[int] = []
+        if not self.plain and not self.binary:
+            bounds, cumulative, index = [0], [0], 0
+            while index < self.size:
+                width, rendered = unit_at(data, index)
+                index += width
+                bounds.append(index)
+                cumulative.append(cumulative[-1] + len(rendered))
+            self.bounds, self.cumulative = bounds, cumulative
+
+    def _unit(self, offset: int) -> int:
+        position = bisect.bisect_left(self.bounds, offset)
+        assert self.bounds[position] == offset, "offset is not a unit boundary"
+        return position
+
+    def is_boundary(self, offset: int) -> bool:
+        if self.plain:
+            return 0 <= offset <= self.size
+        position = bisect.bisect_left(self.bounds, offset)
+        return position < len(self.bounds) and self.bounds[position] == offset
+
+    def rendered_size(self, start: int, end: int) -> int:
+        if self.plain:
+            return end - start
+        return self.cumulative[self._unit(end)] - self.cumulative[self._unit(start)]
+
+    def render(self, start: int, end: int) -> bytes:
+        if self.plain:
+            return self.data[start:end]
+        parts, index = [], start
+        while index < end:
+            width, rendered = unit_at(self.data, index)
+            parts.append(rendered)
+            index += width
+        assert index == end, "range does not end on a unit boundary"
+        return b"".join(parts)
+
+    def prefix_end(self, budget: int) -> int:
+        if self.plain:
+            return min(budget, self.size)
+        return self.bounds[bisect.bisect_right(self.cumulative, budget) - 1]
+
+    def suffix_start(self, after: int, budget: int) -> int:
+        if self.plain:
+            return max(after, self.size - budget)
+        first = bisect.bisect_left(self.cumulative, self.cumulative[-1] - budget)
+        return self.bounds[max(first, self._unit(after))]
+
+
+def excerpt(units: Units, header: str, start: int, end: int) -> bytes:
+    rendered = units.render(start, end)
+    return header.encode("ascii") + b"\n" + rendered + (b"" if rendered.endswith(b"\n") else b"\n")
+
+
+def whole_block_size(name: str, units: Units) -> int:
+    newline = 0 if units.data.endswith(b"\n") else 1
+    return len(f"--- {name} [0,{units.size}) ---\n") + units.rendered_size(0, units.size) + newline
+
+
+def layout_body(budget: int, units: dict[str, Units]) -> tuple[str, bytes, list[dict[str, Any]]]:
+    """Expected layout, body and ranges for a body budget with no diagnostic records."""
+    order = [name for name in STREAMS if units[name].size]
+    markers = {name: f"--- {name} binary, not shown ---\n".encode("ascii")
+               for name in order if units[name].binary}
+    whole_total = sum(len(markers[name]) if name in markers else whole_block_size(name, units[name])
+                      for name in order)
+    body: list[bytes] = []
+    ranges: list[dict[str, Any]] = []
+    if whole_total <= budget:
+        for name in order:
+            if name in markers:
+                body.append(markers[name])
+                continue
+            body.append(excerpt(units[name], f"--- {name} [0,{units[name].size}) ---",
+                                0, units[name].size))
+            ranges.append({"stream": name, "kind": "whole", "start": 0, "end": units[name].size})
+        return "whole", b"".join(body), ranges
+    remaining = budget - sum(len(marker) for marker in markers.values())
+    pending = [name for name in order if name not in markers]
+    for name in order:
+        if name in markers:
+            body.append(markers[name])
+            continue
+        share = remaining // len(pending)
+        pending.remove(name)
+        stream = units[name]
+        size = stream.size
+        emitted = b""
+        if whole_block_size(name, stream) <= share:
+            emitted = excerpt(stream, f"--- {name} [0,{size}) ---", 0, size)
+            ranges.append({"stream": name, "kind": "whole", "start": 0, "end": size})
+        else:
+            wide = "9" * len(str(size))
+            head_header = len(f"--- {name} head [0,{wide}) of {size} ---\n")
+            tail_header = len(f"--- {name} tail [{wide},{size}) of {size} ---\n")
+            content = share - head_header - tail_header - 2
+            if content > 0:
+                head_end = stream.prefix_end(content // 2)
+                head_size = stream.rendered_size(0, head_end)
+                tail_start = stream.suffix_start(head_end, content - head_size)
+                if head_end > 0:
+                    emitted += excerpt(stream, f"--- {name} head [0,{head_end}) of {size} ---",
+                                       0, head_end)
+                    ranges.append({"stream": name, "kind": "head", "start": 0, "end": head_end})
+                if tail_start < size:
+                    emitted += excerpt(stream, f"--- {name} tail [{tail_start},{size}) of {size} ---",
+                                       tail_start, size)
+                    ranges.append({"stream": name, "kind": "tail", "start": tail_start, "end": size})
+        body.append(emitted)
+        remaining -= len(emitted)
+    return "excerpts", b"".join(body), ranges
+
+
+def header_lines(artifact_id: str, label: str, status: str, stats: dict[str, tuple[int, int, int, bool]],
+                 shown: str, next_record: str, truncated: str) -> bytes:
+    lines = [f"capture: v1 {artifact_id}", f"command: {label}", f"capture-status: {status}"]
+    for name in STREAMS:
+        observed, stored, lines_count, binary = stats[name]
+        lines.append(f"{name}: bytes={observed} stored={stored} lines={lines_count} "
+                     f"binary={'yes' if binary else 'no'}")
+    lines.append(f"diagnostics: parser=none records=0 shown={shown} failed=unknown errors=unknown "
+                 f"passed=unknown skipped=unknown next={next_record}")
+    lines.append(f"truncated: {truncated}")
+    return "".join(line + "\n" for line in lines).encode("ascii")
+
+
+def trailer_lines(artifact_id: str, digest: str, label: str, status: str) -> bytes:
+    return (f"retrieve: bash '<absolute helper path>' read --artifact {artifact_id} "
+            f"--manifest-sha256 {digest} --stream <stdout|stderr> --offset <byte> --length <bytes>\n"
+            f"OUTPUT {artifact_id} | sha256:{digest} | {label} | capture:{status}\n").encode("ascii")
+
+
+def stats_of(streams: dict[str, bytes]) -> dict[str, tuple[int, int, int, bool]]:
+    return {name: (len(data), len(data), line_count(data), b"\0" in data)
+            for name, data in streams.items()}
+
+
+def body_budget(limit: int, label: str, status: str, stats: dict[str, tuple[int, int, int, bool]]) -> int:
+    header = header_lines("0" * 32, label, status, stats, "9" * 20, "stderr:" + "9" * 20, "yes")
+    return limit - len(header) - len(trailer_lines("0" * 32, "0" * 64, label, status))
+
+
+def expected_preview(artifact_id: str, digest: str, label: str, status: str,
+                     units: dict[str, Units], limit: int) -> tuple[bytes, dict[str, Any]]:
+    stats = stats_of({name: units[name].data for name in STREAMS})
+    layout, body, ranges = layout_body(body_budget(limit, label, status, stats), units)
+    truncated = layout == "excerpts" or any(units[name].binary for name in STREAMS if units[name].size)
+    header = header_lines(artifact_id, label, status, stats, "0", "none", "yes" if truncated else "no")
+    preview = header + body + trailer_lines(artifact_id, digest, label, status)
+    return preview, {"limit_bytes": limit, "layout": layout, "truncated": truncated,
+                     "records_shown": 0, "next_record": None, "ranges": ranges}
+
+
+def minimum_limit_bounds() -> tuple[int, int]:
+    """Lower bound from the named outcome labels, upper bound with 20-digit fallback labels."""
+    named = ["exit:255", "timeout:999999999s"]
+    named += [f"signal:{item.name}" for item in signal.Signals]
+    named += [f"interrupted:{name}" for name in ("SIGINT", "SIGTERM", "SIGHUP")]
+    named += [f"launch-error:{name}" for name in errno.errorcode.values()]
+    shortest = max(len(label) for label in named)
+    widest = max(shortest, len("signal:SIG" + "9" * 20), len("launch-error:E" + "9" * 20))
+
+    def skeleton(label_width: int) -> int:
+        identifier, number, label = "f" * 32, "9" * 20, "X" * label_width
+        parser = max(PARSERS + ["none"], key=len)
+        lines = [f"capture: v1 {identifier}", f"command: {label}", "capture-status: not_started"]
+        lines += [f"{name}: bytes={number} stored={number} lines={number} binary=yes" for name in STREAMS]
+        lines.append(f"diagnostics: parser={parser} records={number} shown={number} failed={number} "
+                     f"errors={number} passed={number} skipped={number} next=stderr:{number}")
+        lines += ["truncated: yes", "--- stderr binary, not shown ---", "--- stdout binary, not shown ---"]
+        lines.append(f"retrieve: bash '<absolute helper path>' read --artifact {identifier} "
+                     f"--manifest-sha256 {'f' * 64} --stream <stdout|stderr> --offset <byte> "
+                     f"--length <bytes>")
+        lines.append(f"OUTPUT {identifier} | sha256:{'f' * 64} | {label} | capture:not_started")
+        return sum(len(line.encode("utf-8")) + 1 for line in lines)
+
+    return skeleton(shortest), skeleton(widest)
+
+
+# ---------------------------------------------------------------- fixture
+
+
+@dataclass
+class Artifact:
+    artifact_id: str
+    digest: str
+    path: Path
+    manifest: dict[str, Any]
+    preview: bytes
+
+
+class Fixture:
+    """F1: a disposable root with an isolated home, a one-commit repository and the emitter."""
+
+    def __init__(self, case: unittest.TestCase) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="capture-output-suite-")
+        case.addCleanup(self._cleanup)
+        self.root = Path(os.path.realpath(self._tmp.name))
+        self.home = self.root / "home"
+        (self.home / ".config").mkdir(parents=True)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        (self.bin / "python3").symlink_to(sys.executable)
+        self.emit = self.root / "emit.py"
+        self.emit.write_text(EMITTER, encoding="utf-8")
+        self.plans = self.root / "plans"
+        self.plans.mkdir()
+        self._plan_number = 0
+        self._git_cache: dict[tuple[tuple[str, ...], str], str] = {}
+        self.env = base_environment(self.home, self.bin)
+        self.repo = self.make_repository("repo")
+        self._minimum: int | None = None
+
+    def _cleanup(self) -> None:
+        for current, dirnames, _ in os.walk(self.root):
+            for name in dirnames:
+                full = os.path.join(current, name)
+                if not os.path.islink(full):
+                    os.chmod(full, 0o700)
+        os.chmod(self.root, 0o700)
+        self._tmp.cleanup()
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        result = subprocess.run([REAL_GIT, *args], cwd=cwd or self.root, env=self.env,
+                                capture_output=True, text=True, timeout=CASE_TIMEOUT)
+        if result.returncode != 0:
+            raise RuntimeError(f"fixture git {args} failed: {result.stderr}")
+        return result.stdout
+
+    def make_repository(self, name: str) -> Path:
+        path = self.root / name
+        path.mkdir()
+        self.git("init", "-q", cwd=path)
+        self.git("config", "user.name", "Fixture", cwd=path)
+        self.git("config", "user.email", "fixture@example.invalid", cwd=path)
+        self.git("config", "commit.gpgsign", "false", cwd=path)
+        (path / "README").write_text("fixture\n", encoding="utf-8")
+        self.git("add", "README", cwd=path)
+        self.git("commit", "-q", "-m", "initial", cwd=path)
+        return path
+
+    def add_worktree(self, name: str) -> Path:
+        path = self.root / name
+        self.git("worktree", "add", "-q", str(path), cwd=self.repo)
+        return path
+
+    def cached_git(self, *args: str, cwd: Path | None = None) -> str:
+        """Read-only lookups whose answer does not change during a case."""
+        key = (args, str(cwd or self.root))
+        if key not in self._git_cache:
+            self._git_cache[key] = self.git(*args, cwd=cwd)
+        return self._git_cache[key]
+
+    def common_dir(self, cwd: Path | None = None) -> Path:
+        output = self.cached_git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd or self.repo)
+        return Path(os.path.realpath(output.strip()))
+
+    def store(self, cwd: Path | None = None) -> Path:
+        return self.common_dir(cwd) / "orchestrail-output"
+
+    def plan(self, actions: list[dict[str, Any]]) -> Path:
+        self._plan_number += 1
+        path = self.plans / f"plan-{self._plan_number:04d}.json"
+        path.write_text(json.dumps({"actions": actions}), encoding="utf-8")
+        return path
+
+    def emitter(self, plan: Path, *extra: str | bytes) -> list[str | bytes]:
+        return ["python3", "-I", str(self.emit), str(plan), *extra]
+
+    def run(self, *args: str | bytes, cwd: Path | None = None, env: dict[str, str] | None = None,
+            umask: int = -1, launcher_command: list[str] | None = None) -> subprocess.CompletedProcess[bytes]:
+        command = launcher_command or [BASH, str(LAUNCHER)]
+        return subprocess.run([*command, *args], cwd=cwd or self.repo, env=env or self.env,
+                              capture_output=True, timeout=CASE_TIMEOUT, umask=umask)
+
+    def capture(self, argv: list[str | bytes], options: tuple[str, ...] = (), **kwargs: Any
+                ) -> subprocess.CompletedProcess[bytes]:
+        return self.run("run", *options, "--", *argv, **kwargs)
+
+    def with_env(self, **values: str) -> dict[str, str]:
+        return {**self.env, **values}
+
+    def artifact_entries(self, store: Path) -> list[str]:
+        if not store.is_dir():
+            return []
+        return sorted(os.listdir(store))
+
+
+# ---------------------------------------------------------------- base case
+
+
+class CaptureCase(unittest.TestCase):
+    maxDiff = 4000
+
+    def setUp(self) -> None:
+        self.fx = Fixture(self)
+
+    # -- diagnostics
+
+    @staticmethod
+    def describe(result: subprocess.CompletedProcess[bytes]) -> str:
+        return (f"exit={result.returncode} stderr={result.stderr[:600]!r} "
+                f"stdout_tail={result.stdout[-400:]!r}")
+
+    def minimum(self) -> int:
+        if self.fx._minimum is None:
+            result = self.fx.run("limits")
+            self.assertEqual(result.returncode, 0, "limits failed: " + self.describe(result))
+            value = json.loads(result.stdout)["minimum_limit_bytes"]
+            self.assertIsInstance(value, int)
+            self.fx._minimum = value
+        return self.fx._minimum
+
+    def assert_refused(self, result: subprocess.CompletedProcess[bytes], code: str) -> None:
+        self.assertEqual(result.returncode, 125, self.describe(result))
+        self.assertEqual(result.stdout, b"", self.describe(result))
+        pattern = re.compile(rb"^capture-output: " + code.encode("ascii") + rb": started=no: [^\n]{1,200}\n$")
+        self.assertRegex(result.stderr, pattern)
+
+    def assert_no_artifacts(self, store: Path) -> None:
+        entries = self.fx.artifact_entries(store)
+        self.assertEqual([entry for entry in entries if HEX32_RE.match(entry) or entry.startswith(".tmp-")],
+                         [], f"unexpected store entries {entries}")
+
+    def assert_manifest_shape(self, manifest: dict[str, Any]) -> None:
+        self.assertEqual(set(manifest), TOP_KEYS)
+        self.assertIs(type(manifest["schema_version"]), int)
+        self.assertEqual(manifest["schema_version"], 1)
+        self.assertEqual(manifest["tool"], "capture-output@1")
+        self.assertRegex(manifest["artifact_id"], HEX32_RE)
+        self.assertIn(manifest["purpose"], PURPOSES)
+        self.assertIsInstance(manifest["argv"], list)
+        self.assertGreaterEqual(len(manifest["argv"]), 1)
+        self.assertTrue(all(isinstance(word, str) for word in manifest["argv"]))
+        self.assertRegex(manifest["argv_sha256"], HEX64_RE)
+        self.assertTrue(os.path.isabs(manifest["cwd"]))
+        self.assertTrue(manifest["worktree"] is None or os.path.isabs(manifest["worktree"]))
+        self.assertTrue(os.path.isabs(manifest["git_common_dir"]))
+        self.assertTrue(manifest["head"] is None or re.match(r"^[0-9a-f]{40}([0-9a-f]{24})?$", manifest["head"]))
+        self.assertRegex(manifest["started_at"], TIME_RE)
+        self.assertRegex(manifest["ended_at"], TIME_RE)
+        self.assertLessEqual(manifest["started_at"], manifest["ended_at"])
+        self.assertIs(type(manifest["duration_ms"]), int)
+        self.assertGreaterEqual(manifest["duration_ms"], 0)
+        self.assertIsNone(manifest["timeout_seconds"])
+        self.assertEqual(set(manifest["command_status"]), COMMAND_KEYS)
+        self.assertIn(manifest["capture_status"], {"complete", "partial", "not_started"})
+        self.assertEqual(set(manifest["streams"]), set(STREAMS))
+        for name in STREAMS:
+            self.assertEqual(set(manifest["streams"][name]), STREAM_KEYS)
+        self.assertEqual(set(manifest["diagnostics"]), DIAGNOSTIC_KEYS)
+        self.assertIs(type(manifest["diagnostics"]["long_lines"]), int)
+        self.assertEqual(set(manifest["preview"]), PREVIEW_KEYS)
+        for item in manifest["preview"]["ranges"]:
+            self.assertEqual(set(item), RANGE_KEYS)
+        for key in all_keys(manifest):
+            self.assertFalse(any(part in key for part in FORBIDDEN_KEY_PARTS), key)
+
+    def assert_captured(self, result: subprocess.CompletedProcess[bytes], *, argv: list[str | bytes],
+                        streams: dict[str, bytes], limit: int = DEFAULT_LIMIT,
+                        command: dict[str, Any] | None = None, status: str = "complete",
+                        exit_code: int = 0, cwd: Path | None = None, purpose: str = "other",
+                        selection: str = "auto", oracle: bool = True) -> Artifact:
+        """Check exit, stdout/stderr discipline, stored bytes, manifest and the exact preview."""
+        command = command or exit_status(0)
+        cwd = cwd or self.fx.repo
+        self.assertEqual(result.returncode, exit_code, self.describe(result))
+        self.assertEqual(result.stderr, b"", self.describe(result))
+        self.assertTrue(result.stdout.endswith(b"\n"), self.describe(result))
+        self.assertLessEqual(len(result.stdout), limit)
+        match = OUTPUT_RE.match(result.stdout[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match, self.describe(result))
+        assert match is not None
+        artifact_id, digest = match.group(1).decode(), match.group(2).decode()
+        self.assertEqual(match.group(3).decode(), command["label"])
+        self.assertEqual(match.group(4).decode(), status)
+        path = self.fx.store(cwd) / artifact_id
+        self.assertEqual(sorted(os.listdir(path)), ["manifest.json", "preview.txt", "stderr", "stdout"])
+        raw = (path / "manifest.json").read_bytes()
+        self.assertEqual(sha256(raw), digest)
+        manifest = json.loads(raw)
+        self.assertEqual(raw, canonical(manifest) + b"\n")
+        self.assert_manifest_shape(manifest)
+        words = [os.fsdecode(word) for word in argv]
+        self.assertEqual(manifest["artifact_id"], artifact_id)
+        self.assertEqual(manifest["argv"], words)
+        self.assertEqual(manifest["argv_sha256"], sha256(canonical(words)))
+        self.assertEqual(manifest["cwd"], os.path.realpath(cwd))
+        self.assertEqual(manifest["purpose"], purpose)
+        self.assertEqual(manifest["git_common_dir"], str(self.fx.common_dir(cwd)))
+        self.assertEqual(manifest["worktree"], os.path.realpath(
+            self.fx.cached_git("rev-parse", "--show-toplevel", cwd=cwd).strip()))
+        self.assertEqual(manifest["head"], self.fx.cached_git("rev-parse", "HEAD", cwd=cwd).strip())
+        self.assertEqual(manifest["command_status"], command)
+        self.assertEqual(manifest["capture_status"], status)
+        self.assertEqual(manifest["diagnostics"], {
+            "parser": None, "selection": selection, "records": 0, "failed": None, "errors": None,
+            "passed": None, "skipped": None, "long_lines": manifest["diagnostics"]["long_lines"]})
+        for name in STREAMS:
+            data = streams.get(name, b"")
+            self.assertEqual((path / name).read_bytes(), data, f"{name} bytes differ")
+            record = dict(manifest["streams"][name])
+            expected = {"observed_bytes": len(data), "stored_bytes": len(data), "sha256": sha256(data),
+                        "lines": line_count(data), "binary": b"\0" in data, "drained": True,
+                        "write_error": None}
+            if not command["started"]:
+                record.pop("drained")
+                expected.pop("drained")
+            self.assertEqual(record, expected, name)
+        preview = (path / "preview.txt").read_bytes()
+        self.assertEqual(preview, result.stdout)
+        self.assertEqual(manifest["preview"]["limit_bytes"], limit)
+        if oracle:
+            units = {name: Units(streams.get(name, b"")) for name in STREAMS}
+            expected_bytes, expected_meta = expected_preview(
+                artifact_id, digest, command["label"], status, units, limit)
+            self.assertEqual(manifest["preview"], expected_meta)
+            self.assertEqual(result.stdout, expected_bytes)
+        return Artifact(artifact_id, digest, path, manifest, result.stdout)
+
+    def assert_preview_text(self, preview: bytes, manifest: dict[str, Any], units: dict[str, Units]) -> None:
+        text = preview.decode("utf-8", errors="strict")
+        controls = [character for character in text
+                    if (ord(character) <= 0x1F or 0x7F <= ord(character) <= 0x9F) and character not in "\t\n"]
+        self.assertEqual(controls, [])
+        for item in manifest["preview"]["ranges"]:
+            stream = units[item["stream"]]
+            self.assertTrue(stream.is_boundary(item["start"]), item)
+            self.assertTrue(stream.is_boundary(item["end"]), item)
+
+    # -- sweeps
+
+    def sweep(self, streams: dict[str, bytes], *, extra_limits: tuple[int, ...] = ()) -> None:
+        """Run one emitter plan at every limit from M to M+300 and at M+512."""
+        minimum = self.minimum()
+        actions = [write(name, data) for name, data in streams.items() if data]
+        plan = self.fx.plan(actions)
+        argv = self.fx.emitter(plan)
+        units = {name: Units(streams.get(name, b"")) for name in STREAMS}
+        limits = list(range(minimum, minimum + 301)) + [minimum + 512, *extra_limits]
+
+        def one(limit: int) -> tuple[int, str | None]:
+            result = self.fx.capture(argv, ("--limit-bytes", str(limit)))
+            try:
+                artifact = self.assert_captured(result, argv=argv, streams=streams, limit=limit)
+                self.assert_preview_text(artifact.preview, artifact.manifest, units)
+                shutil.rmtree(artifact.path)
+            except AssertionError as error:
+                return limit, str(error)[:1500]
+            return limit, None
+
+        with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
+            failures = [(limit, error) for limit, error in pool.map(one, limits) if error]
+        self.assertEqual(failures[:3], [], f"{len(failures)} of {len(limits)} limits failed")
+
+
+# ------------------------------------------------- capture, preview and layout
+
+
+class CaptureRunTests(CaptureCase):
+    def test_sweep_empty_output(self) -> None:
+        self.sweep({"stderr": b"", "stdout": b""})
+
+    def test_sweep_ascii_lines_on_both_streams(self) -> None:
+        stdout = b"".join(b"out line %010d\n" % index for index in range(15360))
+        stderr = b"".join(b"err line %010d\n" % index for index in range(2560))
+        self.assertEqual((len(stdout), len(stderr)), (300 * 1024, 50 * 1024))
+        self.sweep({"stderr": stderr, "stdout": stdout})
+
+    def test_sweep_single_long_line_without_newline(self) -> None:
+        self.sweep({"stderr": b"", "stdout": b"x" * (1 << 20)})
+
+    def test_sweep_multibyte_text(self) -> None:
+        line = ("ä€" * 30 + "ö—й字\n").encode("utf-8")
+        self.sweep({"stderr": line * 20, "stdout": line * 200})
+
+    def test_sweep_all_byte_values(self) -> None:
+        self.sweep({"stderr": b"", "stdout": bytes(range(256)) * 64})
+
+    def test_sweep_malformed_text_and_controls(self) -> None:
+        self.sweep({"stderr": b"", "stdout": FIXTURE_TEXT * 40})
+
+    def test_malformed_text_whole_block_shows_expected_escapes(self) -> None:
+        data = FIXTURE_TEXT * 40
+        limit = self.minimum() + 4 * len(data)
+        plan = self.fx.plan([write("stdout", data)])
+        argv = self.fx.emitter(plan)
+        result = self.fx.capture(argv, ("--limit-bytes", str(limit)))
+        artifact = self.assert_captured(result, argv=argv, streams={"stdout": data}, limit=limit)
+        self.assertEqual(artifact.manifest["preview"]["layout"], "whole")
+        block = f"--- stdout [0,{len(data)}) ---\n".encode("ascii") + FIXTURE_TEXT_RENDERED * 40
+        self.assertIn(block, artifact.preview)
+        self.assertIn(b"truncated: no\n", artifact.preview)
+
+    def test_special_argument_words_reach_child_unchanged(self) -> None:
+        recorded = self.fx.root / "argv.json"
+        plan = self.fx.plan([record_argv(recorded)])
+        words: list[str | bytes] = ["$(touch pwned)", "a;b", "x|y", "*", "'q'", '"', "line1\nline2",
+                                    "--limit-bytes", "1", b"raw\xffbyte"]
+        argv = self.fx.emitter(plan, *words)
+        result = self.fx.capture(argv)
+        self.assert_captured(result, argv=argv, streams={})
+        self.assertEqual(json.loads(recorded.read_text(encoding="utf-8")),
+                         [os.fsdecode(word) for word in words])
+        self.assertFalse((self.fx.repo / "pwned").exists())
+        self.assertFalse((self.fx.root / "pwned").exists())
+
+    def test_alternating_large_writes_on_both_pipes_are_exact(self) -> None:
+        block_err, block_out = b"e" * (1 << 20), b"o" * (1 << 20)
+        actions = []
+        for _ in range(4):
+            actions += [write("stderr", block_err), write("stdout", block_out)]
+        argv = self.fx.emitter(self.fx.plan(actions))
+        result = self.fx.capture(argv)
+        self.assert_captured(result, argv=argv, streams={"stderr": block_err * 4, "stdout": block_out * 4})
+
+    def test_exit_codes_and_signal_map_to_helper_exit(self) -> None:
+        for code in (0, 1, 125, 255):
+            with self.subTest(code=code):
+                data = b"exit case %d\n" % code
+                argv = self.fx.emitter(self.fx.plan([write("stdout", data), exit_with(code)]))
+                artifact = self.assert_captured(self.fx.capture(argv), argv=argv, streams={"stdout": data},
+                                                command=exit_status(code), exit_code=code)
+                self.assertIn(f"command: exit:{code}\n".encode(), artifact.preview)
+                self.assertIn(b"capture-status: complete\n", artifact.preview)
+        data = b"before signal\n"
+        argv = self.fx.emitter(self.fx.plan([write("stdout", data), kill("SIGTERM")]))
+        artifact = self.assert_captured(self.fx.capture(argv), argv=argv, streams={"stdout": data},
+                                        command=signal_status(signal.SIGTERM), exit_code=143)
+        self.assertIn(b"command: signal:SIGTERM\n", artifact.preview)
+
+    def test_successful_run_prints_only_preview(self) -> None:
+        marker = "unique-argument-marker-7c1f"
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"secret-out\n"), write("stderr", b"secret-err\n")]),
+                               marker)
+        result = self.fx.capture(argv)
+        artifact = self.assert_captured(result, argv=argv,
+                                        streams={"stdout": b"secret-out\n", "stderr": b"secret-err\n"})
+        self.assertEqual(result.stdout, artifact.preview)
+        self.assertEqual(result.stderr, b"")
+
+    def test_missing_program_is_launch_error_enoent(self) -> None:
+        argv = [str(self.fx.root / "missing")]
+        artifact = self.assert_captured(self.fx.capture(argv), argv=argv, streams={},
+                                        command=launch_status("ENOENT"), status="not_started", exit_code=127)
+        self.assertIn(b"command: launch-error:ENOENT\n", artifact.preview)
+        self.assertIn(b"capture-status: not_started\n", artifact.preview)
+
+    def test_non_executable_program_is_launch_error_eacces(self) -> None:
+        program = self.fx.root / "noexec"
+        program.write_text("#!/bin/sh\necho never\n", encoding="utf-8")
+        program.chmod(0o644)
+        argv = [str(program)]
+        artifact = self.assert_captured(self.fx.capture(argv), argv=argv, streams={},
+                                        command=launch_status("EACCES"), status="not_started", exit_code=126)
+        self.assertIn(b"command: launch-error:EACCES\n", artifact.preview)
+
+    def test_whole_layout_boundary_and_one_byte_more(self) -> None:
+        limit = self.minimum() + 1024
+
+        def whole_fits(size: int) -> bool:
+            stats = stats_of({"stderr": b"", "stdout": b"a" * size})
+            budget = body_budget(limit, "exit:0", "complete", stats)
+            return len(f"--- stdout [0,{size}) ---\n") + size + 1 <= budget
+
+        boundary = next(size for size in range(limit, 0, -1) if whole_fits(size))
+        self.assertFalse(whole_fits(boundary + 1))
+        for size, layout in ((boundary, "whole"), (boundary + 1, "excerpts")):
+            with self.subTest(size=size):
+                data = b"a" * size
+                argv = self.fx.emitter(self.fx.plan([write("stdout", data)]))
+                artifact = self.assert_captured(self.fx.capture(argv, ("--limit-bytes", str(limit))),
+                                                argv=argv, streams={"stdout": data}, limit=limit)
+                self.assertEqual(artifact.manifest["preview"]["layout"], layout)
+                if layout == "whole":
+                    self.assertIn(f"--- stdout [0,{size}) ---\n".encode(), artifact.preview)
+                    self.assertIn(b"truncated: no\n", artifact.preview)
+                    continue
+                self.assertIn(b"truncated: yes\n", artifact.preview)
+                stats = stats_of({"stderr": b"", "stdout": data})
+                share = body_budget(limit, "exit:0", "complete", stats)
+                wide = "9" * len(str(size))
+                content = (share - len(f"--- stdout head [0,{wide}) of {size} ---\n")
+                           - len(f"--- stdout tail [{wide},{size}) of {size} ---\n") - 2)
+                head_end = content // 2
+                tail_start = size - (content - head_end)
+                self.assertIn(f"--- stdout head [0,{head_end}) of {size} ---\n".encode(), artifact.preview)
+                self.assertIn(f"--- stdout tail [{tail_start},{size}) of {size} ---\n".encode(), artifact.preview)
+
+    def test_stderr_shown_before_large_stdout(self) -> None:
+        limit = self.minimum() + 1024
+        stdout = b"".join(b"ok %d\n" % index for index in range(150000))
+        stderr = b"ERROR: database unreachable\n"
+        self.assertGreaterEqual(len(stdout), 1 << 20)
+        argv = self.fx.emitter(self.fx.plan([write("stdout", stdout), write("stderr", stderr), exit_with(1)]))
+        result = self.fx.capture(argv, ("--parser", "none", "--limit-bytes", str(limit)))
+        artifact = self.assert_captured(result, argv=argv, streams={"stdout": stdout, "stderr": stderr},
+                                        limit=limit, command=exit_status(1), exit_code=1, selection="explicit")
+        block = b"--- stderr [0,28) ---\nERROR: database unreachable\n"
+        self.assertIn(block, artifact.preview)
+        self.assertLess(artifact.preview.index(block), artifact.preview.index(b"--- stdout "))
+        self.assertRegex(artifact.preview, rb"--- stdout head \[0,[0-9]+\) of %d ---\n" % len(stdout))
+        self.assertRegex(artifact.preview, rb"--- stdout tail \[[0-9]+,%d\) of %d ---\n" % (len(stdout), len(stdout)))
+
+    def test_layout_budget_c_zero_and_one(self) -> None:
+        self.assertTrue(ENGINE.is_file(), "engine scripts/capture-output.py is missing")
+        engine = load_engine()
+        self.assertTrue(callable(getattr(engine, "layout_body", None)), "engine has no layout_body")
+        size = 100
+        stdout = self.fx.root / "layout-stdout"
+        stdout.write_bytes(b"a" * size)
+        stderr = self.fx.root / "layout-stderr"
+        stderr.write_bytes(b"")
+        paths = {"stderr": str(stderr), "stdout": str(stdout)}
+        overhead = (len(f"--- stdout head [0,999) of {size} ---\n")
+                    + len(f"--- stdout tail [999,{size}) of {size} ---\n") + 2)
+        self.assertGreater(len(f"--- stdout [0,{size}) ---\n") + size + 1, overhead + 1)
+        self.assertEqual(engine.layout_body(overhead, paths), ("excerpts", b"", []))
+        self.assertEqual(engine.layout_body(overhead + 1, paths), (
+            "excerpts", f"--- stdout tail [99,{size}) of {size} ---\na\n".encode("ascii"),
+            [{"stream": "stdout", "kind": "tail", "start": 99, "end": size}]))
+
+    def test_binary_stream_shows_marker_only(self) -> None:
+        data = b"abc\0def\n"
+        argv = self.fx.emitter(self.fx.plan([write("stdout", data)]))
+        artifact = self.assert_captured(self.fx.capture(argv), argv=argv, streams={"stdout": data})
+        self.assertIn(b"binary=yes\n", artifact.preview)
+        self.assertIn(b"--- stdout binary, not shown ---\n", artifact.preview)
+        self.assertEqual(artifact.preview.count(b"--- stdout"), 1)
+        self.assertIn(b"truncated: yes\n", artifact.preview)
+
+    def test_binary_marker_at_minimum_limit(self) -> None:
+        minimum = self.minimum()
+        stderr = b"".join(b"stderr text %06d\n" % index for index in range(2000))
+        stdout = b"\0binary\0" * 64
+        argv = self.fx.emitter(self.fx.plan([write("stderr", stderr), write("stdout", stdout)]))
+        result = self.fx.capture(argv, ("--limit-bytes", str(minimum)))
+        artifact = self.assert_captured(result, argv=argv, streams={"stderr": stderr, "stdout": stdout},
+                                        limit=minimum)
+        self.assertEqual(artifact.manifest["preview"]["layout"], "excerpts")
+        self.assertIn(b"--- stdout binary, not shown ---\n", artifact.preview)
+
+    def test_stderr_excerpts_precede_binary_marker(self) -> None:
+        limit = self.minimum() + 1024
+        stderr = b"".join(b"stderr text %06d\n" % index for index in range(2000))
+        stdout = b"\0binary\0" * 64
+        argv = self.fx.emitter(self.fx.plan([write("stderr", stderr), write("stdout", stdout)]))
+        artifact = self.assert_captured(self.fx.capture(argv, ("--limit-bytes", str(limit))), argv=argv,
+                                        streams={"stderr": stderr, "stdout": stdout}, limit=limit)
+        marker = artifact.preview.index(b"--- stdout binary, not shown ---\n")
+        stderr_blocks = [found.start() for found in re.finditer(rb"--- stderr ", artifact.preview)]
+        self.assertGreaterEqual(len(stderr_blocks), 1)
+        self.assertTrue(all(position < marker for position in stderr_blocks))
+
+    def test_identical_runs_give_identical_previews(self) -> None:
+        limit = self.minimum() + 200
+        stdout = b"".join(b"same line %05d\n" % index for index in range(500))
+        argv = self.fx.emitter(self.fx.plan([write("stdout", stdout), write("stderr", b"warning\n")]))
+        previews = []
+        for _ in range(2):
+            artifact = self.assert_captured(self.fx.capture(argv, ("--limit-bytes", str(limit))), argv=argv,
+                                            streams={"stdout": stdout, "stderr": b"warning\n"}, limit=limit)
+            self.assertEqual((artifact.path / "preview.txt").read_bytes(), artifact.preview)
+            previews.append(artifact.preview.replace(artifact.artifact_id.encode(), b"<ID>")
+                            .replace(artifact.digest.encode(), b"<DIGEST>"))
+        self.assertEqual(previews[0], previews[1])
+
+
+# ------------------------------------------------- store, modes and concurrency
+
+
+class StoreTests(CaptureCase):
+    def test_store_location_and_modes_and_byte_accounting(self) -> None:
+        stdout, stderr = b"stored out\n" * 10, b"stored err\n" * 3
+        argv = self.fx.emitter(self.fx.plan([write("stdout", stdout), write("stderr", stderr)]))
+        result = self.fx.capture(argv, umask=0)
+        artifact = self.assert_captured(result, argv=argv, streams={"stdout": stdout, "stderr": stderr})
+        store = self.fx.store()
+        self.assertEqual(artifact.path.parent, store)
+        self.assertEqual(stat.S_IMODE(os.lstat(store).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.lstat(artifact.path).st_mode), 0o700)
+        for name in ("stdout", "stderr", "manifest.json", "preview.txt"):
+            info = os.lstat(artifact.path / name)
+            self.assertTrue(stat.S_ISREG(info.st_mode), name)
+            self.assertEqual(stat.S_IMODE(info.st_mode), 0o600, name)
+        self.assertEqual(self.fx.git("status", "--porcelain", cwd=self.fx.repo), "")
+        streams = artifact.manifest["streams"]
+        self.assertEqual(streams["stdout"]["observed_bytes"] + streams["stderr"]["observed_bytes"],
+                         len(stdout) + len(stderr))
+        self.assertEqual((artifact.path / "preview.txt").stat().st_size, len(result.stdout))
+
+    def test_disable_switch_values_refuse_or_capture(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"first\n")]))
+        self.assert_captured(self.fx.capture(argv), argv=argv, streams={"stdout": b"first\n"})
+        store = self.fx.store()
+        before = snapshot(store)
+        counter = self.fx.root / "counter"
+        counting = self.fx.emitter(self.fx.plan([count(counter), write("stdout", b"counted\n")]))
+        for value in ("off", "0", "false"):
+            with self.subTest(value=value):
+                env = self.fx.with_env(ORCHESTRAIL_OUTPUT_CAPTURE=value)
+                self.assert_refused(self.fx.capture(counting, env=env), "disabled")
+                self.assertFalse(counter.exists())
+                self.assertEqual(snapshot(store), before)
+                limits = self.fx.run("limits", env=env)
+                self.assertEqual(limits.returncode, 0, self.describe(limits))
+        for value in ("", "on"):
+            with self.subTest(value=value):
+                env = self.fx.with_env(ORCHESTRAIL_OUTPUT_CAPTURE=value)
+                self.assert_captured(self.fx.capture(counting, env=env), argv=counting,
+                                     streams={"stdout": b"counted\n"})
+        self.assertEqual(counter.read_bytes(), b"11")
+
+    def test_concurrent_runs_across_worktrees_publish_distinct_artifacts(self) -> None:
+        worktree = self.fx.add_worktree("wt")
+        store = self.fx.store()
+        self.assertFalse(os.path.lexists(store))
+        argv = self.fx.emitter(self.fx.plan([sleep(0.5), write("stdout", b"concurrent\n")]))
+        processes = [subprocess.Popen([BASH, str(LAUNCHER), "run", "--", *argv], cwd=cwd, env=self.fx.env,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                     for cwd in [self.fx.repo] * 4 + [worktree] * 4]
+        outputs = []
+        for process in processes:
+            stdout, stderr = process.communicate(timeout=CASE_TIMEOUT)
+            outputs.append(subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr))
+        identifiers = []
+        for result, cwd in zip(outputs, [self.fx.repo] * 4 + [worktree] * 4):
+            artifact = self.assert_captured(result, argv=argv, streams={"stdout": b"concurrent\n"}, cwd=cwd)
+            identifiers.append(artifact.artifact_id)
+        self.assertEqual(len(set(identifiers)), 8)
+        entries = self.fx.artifact_entries(store)
+        self.assertEqual(sorted(entries), sorted(identifiers))
+        self.assertFalse(any(entry.startswith(".tmp-") for entry in entries))
+        self.assertFalse((self.fx.common_dir() / "worktrees" / "wt" / "orchestrail-output").exists())
+
+    def test_git_environment_redirection_keeps_working_directory_store(self) -> None:
+        other = self.fx.make_repository("other")
+        recorded = self.fx.root / "env.json"
+        argv = self.fx.emitter(self.fx.plan([record_env(["GIT_DIR", "GIT_COMMON_DIR"], recorded)]))
+        values = {"GIT_DIR": str(other / ".git"), "GIT_COMMON_DIR": str(other / ".git")}
+        result = self.fx.capture(argv, env=self.fx.with_env(**values))
+        artifact = self.assert_captured(result, argv=argv, streams={})
+        self.assertEqual(artifact.path.parent, self.fx.repo / ".git" / "orchestrail-output")
+        self.assertFalse(os.path.lexists(other / ".git" / "orchestrail-output"))
+        self.assertEqual(json.loads(recorded.read_text(encoding="utf-8")), values)
+
+
+# ---------------------------------------------------------------- refusals
+
+
+class RefusalTests(CaptureCase):
+    def counting(self) -> tuple[Path, list[str | bytes]]:
+        counter = self.fx.root / "counter"
+        return counter, self.fx.emitter(self.fx.plan([count(counter), write("stdout", b"ran\n")]))
+
+    def test_outside_repository_refuses(self) -> None:
+        outside = self.fx.root / "outside"
+        outside.mkdir()
+        counter, argv = self.counting()
+        env = self.fx.with_env(GIT_CEILING_DIRECTORIES=str(self.fx.root))
+        self.assert_refused(self.fx.capture(argv, cwd=outside, env=env), "not-a-git-repository")
+        self.assertFalse(counter.exists())
+        self.assertEqual(sorted(os.listdir(outside)), [])
+
+    def test_symbolic_link_store_refuses_unchanged(self) -> None:
+        elsewhere = self.fx.root / "elsewhere"
+        elsewhere.mkdir(mode=0o700)
+        store = self.fx.store()
+        store.symlink_to(elsewhere)
+        before = (os.lstat(elsewhere).st_mode, sorted(os.listdir(elsewhere)))
+        counter, argv = self.counting()
+        self.assert_refused(self.fx.capture(argv), "store-unsafe")
+        self.assertFalse(counter.exists())
+        self.assertTrue(store.is_symlink())
+        self.assertEqual(os.readlink(store), str(elsewhere))
+        self.assertEqual((os.lstat(elsewhere).st_mode, sorted(os.listdir(elsewhere))), before)
+
+    def test_store_with_wrong_mode_or_type_refuses(self) -> None:
+        store = self.fx.store()
+        counter, argv = self.counting()
+        store.mkdir(mode=0o755)
+        store.chmod(0o755)
+        self.assert_refused(self.fx.capture(argv), "store-unsafe")
+        self.assertEqual(sorted(os.listdir(store)), [])
+        store.rmdir()
+        store.write_bytes(b"not a directory\n")
+        self.assert_refused(self.fx.capture(argv), "store-unsafe")
+        self.assertEqual(store.read_bytes(), b"not a directory\n")
+        self.assertFalse(counter.exists())
+
+    @unittest.skipIf(os.geteuid() == 0, "a read-only directory does not stop the superuser")
+    def test_read_only_common_directory_refuses(self) -> None:
+        common = self.fx.common_dir()
+        counter, argv = self.counting()
+        common.chmod(0o555)
+        try:
+            self.assert_refused(self.fx.capture(argv), "store-unavailable")
+        finally:
+            common.chmod(0o755)
+        self.assertFalse(counter.exists())
+        self.assertFalse(os.path.lexists(common / "orchestrail-output"))
+        self.assertFalse(any(entry.startswith(".tmp-") for entry in os.listdir(common)))
+
+    def test_limits_prints_exact_json(self) -> None:
+        result = self.fx.run("limits")
+        self.assertEqual(result.returncode, 0, self.describe(result))
+        self.assertEqual(result.stderr, b"")
+        value = json.loads(result.stdout)
+        minimum = value.get("minimum_limit_bytes")
+        self.assertIs(type(minimum), int)
+        expected = {"command": "limits", "default_limit_bytes": 8192, "minimum_limit_bytes": minimum,
+                    "parsers": PARSERS, "purposes": PURPOSES, "schema_version": 1}
+        self.assertEqual(result.stdout, canonical(expected) + b"\n")
+        lower, upper = minimum_limit_bounds()
+        self.assertGreaterEqual(minimum, lower)
+        self.assertLessEqual(minimum, upper)
+
+    def test_default_limit_is_recorded(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"default\n")]))
+        artifact = self.assert_captured(self.fx.capture(argv), argv=argv, streams={"stdout": b"default\n"})
+        self.assertEqual(artifact.manifest["preview"]["limit_bytes"], 8192)
+
+    def test_limit_minimum_and_malformed_values(self) -> None:
+        minimum = self.minimum()
+        counter, argv = self.counting()
+        for value, code in (("abc", "usage"), ("-5", "usage"), ("1e3", "usage"), ("1" * 13, "usage"),
+                            (str(minimum - 1), "limit-too-small")):
+            with self.subTest(value=value):
+                self.assert_refused(self.fx.capture(argv, ("--limit-bytes", value)), code)
+                self.assertFalse(counter.exists())
+        self.assert_captured(self.fx.capture(argv, ("--limit-bytes", str(minimum))), argv=argv,
+                             streams={"stdout": b"ran\n"}, limit=minimum)
+
+    def test_option_grammar_refusals(self) -> None:
+        counter, argv = self.counting()
+        cases = [
+            ("run", *argv),
+            ("run", "--"),
+            ("run", "--", ""),
+            ("run", "--limit-bytes", "9000", "--limit-bytes", "9000", "--", *argv),
+            ("run", "--purpose", "test", "--purpose", "test", "--", *argv),
+            ("run", "--unknown", "--", *argv),
+            ("run", "--purpose", "nonsense", "--", *argv),
+            ("run", "--parser", "nonsense", "--", *argv),
+            ("run", "--limit-bytes", "--", *argv),
+        ]
+        for args in cases:
+            with self.subTest(args=args[:4]):
+                self.assert_refused(self.fx.run(*args), "usage")
+                self.assertFalse(counter.exists())
+        self.assert_no_artifacts(self.fx.store())
+
+    def test_purpose_and_explicit_parser_are_recorded(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"purpose\n")]))
+        self.assert_captured(self.fx.capture(argv, ("--purpose", "test", "--parser", "none")), argv=argv,
+                             streams={"stdout": b"purpose\n"}, purpose="test", selection="explicit")
+        self.assert_captured(self.fx.capture(argv, ("--parser", "auto")), argv=argv,
+                             streams={"stdout": b"purpose\n"})
+
+    def test_unknown_subcommand_is_usage(self) -> None:
+        for args in (("frobnicate",), ()):
+            with self.subTest(args=args):
+                result = self.fx.run(*args)
+                self.assertEqual(result.returncode, 2, self.describe(result))
+                self.assertEqual(result.stdout, b"")
+                self.assertRegex(result.stderr, rb"^capture-output: usage: [^\n]{1,200}\n$")
+
+    def minimal_path(self, python: bool) -> Path:
+        directory = self.fx.root / ("old-python-bin" if python else "minimal-bin")
+        directory.mkdir()
+        for tool in ("bash", "head", "tr", "dirname"):
+            located = shutil.which(tool)
+            self.assertIsNotNone(located, tool)
+            (directory / tool).symlink_to(str(located))
+        if python:
+            fake = directory / "python3"
+            fake.write_text(f"#!{BASH}\nexit 1\n", encoding="utf-8")
+            fake.chmod(0o755)
+        return directory
+
+    def assert_python_unavailable(self, directory: Path) -> None:
+        env = self.fx.with_env(PATH=str(directory))
+        launcher = [str(directory / "bash"), str(LAUNCHER)]
+        result = self.fx.run("run", "--", "true", env=env, launcher_command=launcher)
+        self.assertEqual(result.returncode, 125, self.describe(result))
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr,
+                         f"capture-output: python-unavailable: started=no: {PYTHON_UNAVAILABLE}\n".encode())
+        result = self.fx.run("limits", env=env, launcher_command=launcher)
+        self.assertEqual(result.returncode, 3, self.describe(result))
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr, f"capture-output: python-unavailable: {PYTHON_UNAVAILABLE}\n".encode())
+
+    def test_missing_python_prints_launcher_line(self) -> None:
+        self.assert_python_unavailable(self.minimal_path(python=False))
+
+    def test_old_python_prints_launcher_line(self) -> None:
+        self.assert_python_unavailable(self.minimal_path(python=True))
+
+    def install_logging_git(self) -> tuple[Path, dict[str, str]]:
+        """F3: a fake git first on PATH that logs its argument vector and runs the real git."""
+        fake_dir = self.fx.root / "fake-bin"
+        fake_dir.mkdir()
+        log = self.fx.root / "git.log"
+        fake = fake_dir / "git"
+        fake.write_text(
+            f"#!{sys.executable} -I\n"
+            "import json, os, sys\n"
+            f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:\n"
+            "    handle.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            f"os.execv({REAL_GIT!r}, [{REAL_GIT!r}, *sys.argv[1:]])\n",
+            encoding="utf-8")
+        fake.chmod(0o755)
+        return log, self.fx.with_env(PATH=f"{fake_dir}{os.pathsep}{self.fx.env['PATH']}")
+
+    def test_refusal_words_refuse_before_any_git_call(self) -> None:
+        log, env = self.install_logging_git()
+        vectors = [
+            ("git-command-refused", ["git", "status"]),
+            ("git-command-refused", ["gh", "pr", "list"]),
+            ("git-command-refused", ["/usr/bin/git", "log"]),
+            ("git-command-refused", ["bash", "-c", "git push"]),
+            ("git-command-refused", ["env", "git", "x"]),
+            ("git-command-refused", ["python3", "-c", "x", "gh"]),
+            ("log-step-refused", ["bash", "scripts/log-step.sh", "step"]),
+            ("log-step-refused", ["/opt/x/log-step-hook.sh"]),
+            ("log-step-refused", ["bash", "-c", "scripts/log-step.sh x"]),
+        ]
+        for code, argv in vectors:
+            with self.subTest(argv=argv):
+                self.assert_refused(self.fx.capture(argv, env=env), code)
+                self.assertFalse(log.exists(), "a git command ran before the refusal")
+        self.assert_no_artifacts(self.fx.store())
+
+    def test_delimiter_joined_words_capture_normally(self) -> None:
+        log, env = self.install_logging_git()
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"joined\n")]),
+                               "tests/git-rails.sh", "--git-rails-only", "test_git_utils.py", "GIT_DIR")
+        self.assert_captured(self.fx.capture(argv, env=env), argv=argv, streams={"stdout": b"joined\n"})
+        cwd = str(self.fx.repo)
+        expected = [
+            ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            ["-C", cwd, "rev-parse", "--show-toplevel"],
+            ["-C", cwd, "rev-parse", "--verify", "-q", "HEAD"],
+        ]
+        logged = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(Counter(map(tuple, logged)), Counter(map(tuple, expected)))
+
+
+# ---------------------------------------------------------------- engine contract
+
+
+class EngineContractTests(CaptureCase):
+    def engine_tree(self) -> ast.Module:
+        self.assertTrue(ENGINE.is_file(), "engine scripts/capture-output.py is missing")
+        return ast.parse(ENGINE.read_text(encoding="utf-8"))
+
+    def test_engine_imports_standard_library_only(self) -> None:
+        modules: set[str] = set()
+        for node in ast.walk(self.engine_tree()):
+            if isinstance(node, ast.Import):
+                modules.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                self.assertEqual(node.level, 0)
+                modules.add((node.module or "").split(".")[0])
+        self.assertEqual(sorted(modules - set(sys.stdlib_module_names)), [])
+        self.assertEqual(sorted(modules & NETWORK_MODULES), [])
+
+    def test_engine_starts_processes_only_through_subprocess(self) -> None:
+        tree = self.engine_tree()
+        subprocess_sites, forbidden = [], []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+                forbidden.append(f"from subprocess import at line {node.lineno}")
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            owner = node.func.value
+            if isinstance(owner, ast.Name) and owner.id == "os" and node.func.attr in PROCESS_FUNCTIONS:
+                forbidden.append(f"os.{node.func.attr} at line {node.lineno}")
+            if isinstance(owner, ast.Name) and owner.id == "subprocess" and node.func.attr in SUBPROCESS_FUNCTIONS:
+                subprocess_sites.append(node.lineno)
+        self.assertEqual(forbidden, [])
+        self.assertGreaterEqual(len(subprocess_sites), 2)
+        self.assertLessEqual(len(subprocess_sites), 4)
+
+    def test_engine_exposes_replaceable_seams(self) -> None:
+        self.assertTrue(ENGINE.is_file(), "engine scripts/capture-output.py is missing")
+        stdout = b"seam out\n" * 50
+        argv = self.fx.emitter(self.fx.plan([write("stdout", stdout), write("stderr", b"seam err\n")]))
+        record_path = self.fx.root / "seams.json"
+        result = subprocess.run(["python3", "-I", "-c", SEAM_DRIVER, str(ENGINE), str(record_path),
+                                 "run", "--", *argv], cwd=self.fx.repo, env=self.fx.env,
+                                capture_output=True, timeout=CASE_TIMEOUT)
+        artifact = self.assert_captured(result, argv=argv, streams={"stdout": stdout, "stderr": b"seam err\n"})
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        self.assertEqual(record["missing"], [])
+        self.assertEqual(record["written"], len(stdout) + len(b"seam err\n"))
+        self.assertEqual(base64.b64decode(record["delivered"]), artifact.preview)
+
+    def test_json_keys_exclude_accounting_words(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"keys\n")]))
+        artifact = self.assert_captured(self.fx.capture(argv), argv=argv, streams={"stdout": b"keys\n"})
+        limits = self.fx.run("limits")
+        self.assertEqual(limits.returncode, 0, self.describe(limits))
+        for key in all_keys(artifact.manifest) + all_keys(json.loads(limits.stdout)):
+            self.assertFalse(any(part in key for part in FORBIDDEN_KEY_PARTS), key)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "peak memory is read from Linux rusage")
+    def test_large_single_line_run_stays_below_memory_bound(self) -> None:
+        chunk, repeat = b"y" * (64 * 1024), 1024
+        size = len(chunk) * repeat
+        timings = {}
+        for label, plan in (("1 byte", [write("stdout", b"z")]),
+                            ("64 MiB", [write("stdout", chunk, repeat)])):
+            argv = self.fx.emitter(self.fx.plan(plan))
+            out, err = self.fx.root / "rss-out", self.fx.root / "rss-err"
+            started = time.monotonic()
+            driver = subprocess.run(["python3", "-I", "-c", RSS_DRIVER, str(out), str(err), BASH, str(LAUNCHER),
+                                     "run", "--", *argv], cwd=self.fx.repo, env=self.fx.env,
+                                    capture_output=True, timeout=CASE_TIMEOUT)
+            timings[label] = time.monotonic() - started
+            self.assertEqual(driver.returncode, 0, driver.stderr)
+            report = json.loads(driver.stdout)
+            self.assertEqual(report["returncode"], 0, err.read_bytes()[:600])
+            self.assertEqual(err.read_bytes(), b"")
+        self.assertLess(report["peak"], 32 * 1024 * 1024)
+        match = OUTPUT_RE.match(out.read_bytes()[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match)
+        assert match is not None
+        stored = self.fx.store() / match.group(1).decode() / "stdout"
+        self.assertEqual(file_sha256(stored), (size, sha256(chunk * repeat)))
+        print(f"\nrun elapsed: 1 byte {timings['1 byte']:.2f}s, 64 MiB {timings['64 MiB']:.2f}s",
+              file=sys.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
