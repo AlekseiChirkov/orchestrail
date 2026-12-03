@@ -23,6 +23,8 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `context-pack.sh` | Launch the optional Python 3.11+ context engine for `check`, `build`, `packet`, `verify` and `basis`. |
 | `context-pack.py` | Build verbatim stable packs and immutable role packets, verify content hashes by part, and print design-basis records. Uses the standard library. [Command reference](../docs/USAGE.md#context-packs-and-role-packets) |
 | `check-context-pack.py` | Run standalone offline packet acceptance and documentation checks in isolated fixtures. Run the repository validator and deployment separately. |
+| `controller-step.py` | Read-only checkpoint helper for `version`, `inspect`, `attempt`, `compose`, `render`, `receipt`, `reconcile` and `summary`; Python 3.11+ standard library only. The orchestrator saves immutable records and applies verified effects. [Operating instructions](../docs/USAGE.md#deterministic-checkpoints) |
+| `check-controller-step.py` | Run standalone offline checkpoint acceptance checks in disposable repositories and private homes; outside the frozen validator inventory. |
 | `capture-output.sh` | Launch the optional Python 3.11+ capture engine for `run`, `read`, `verify` and `limits`; refuses `run` with exit 125 when Python is missing. [Command reference](../docs/USAGE.md#12-bounded-tool-output) |
 | `capture-output.py` | Run one check once, store both streams byte for byte under `<git-common-dir>/orchestrail-output/` with an integrity manifest, print a bounded preview ending in an `OUTPUT` reference, and read back or verify exact stored bytes. Refuses git, gh and logging commands; never deletes an artifact. Uses the standard library. |
 | `check-capture-output.py` | Run the standalone capture acceptance suite: isolated fixture repositories for capture, faults, parsers, retrieval and git-rails wrapper decisions, plus read-only text contracts of the output rule, workflows and documentation. Run the repository validator and deployment separately. |
@@ -34,6 +36,25 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `audit-instructions.py` | Read-only audit tool for rules, workflows and harness adapters: `extract` writes a deterministic inventory of the audited and reader files, their reference edges and candidate findings; `verify` checks the inventory, its hand-written assessment and the audit report and prints one line per violation; `render --write` regenerates the report's generated region. Python 3.11+ standard library only; standalone, outside the validator inventory. |
 | `check-audit-instructions.py` | Acceptance suite for `audit-instructions.py`, against disposable fixture roots and git repositories; standalone, outside the validator inventory. |
 | `audit-git-matrix/` | `run.sh` runs the `check-audit-instructions.py` suite in one container per git release that the audit tool's git isolation names (git built from its kernel.org source tarball by the `Dockerfile`; the build needs network access and Docker); standalone, outside the validator inventory. |
+
+## Checkpoint acceptance
+
+From the source checkout, run:
+
+```bash
+python3 -I scripts/controller-step.py version
+python3 -I scripts/check-controller-step.py
+python3 scripts/check-phase-finalize.py
+```
+
+The controller suite checks the helper contract, interruption recovery, instruction
+boundaries, operating documentation and ignore defaults. The finalization suite also checks
+that ignored checkpoint evidence, including empty directories and historical Markdown links,
+remains byte-identical in the recovery snapshot and archived task. These standalone checks
+complement the repository validator and offline Golden Runs.
+
+No token, cost or time saving of the helper route has been measured; comparisons belong to
+the Golden Runs measurement framework.
 
 ## Exact run timing
 

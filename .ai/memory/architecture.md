@@ -21,7 +21,7 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 68 rules, 4 principles, 15 shell and 72 Python files
+Current inventory: 42 workflows, 73 rules, 4 principles, 15 shell and 74 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
 audit runner gives 16 shell scripts. Automated consistency and smoke checks cover the layers.
@@ -122,6 +122,8 @@ their current bytes differ from the recorded digest.
 | `scripts/context-pack.sh` | Optional Bash launcher for the adjacent Python 3.11+ standard-library context engine. Resolves its own source directory and supports the disable switch. |
 | `scripts/context-pack.py` | Verbatim rendering, SHA-256 content-hash verification by part, strict source containment, atomic stable-pack replacement and immutable role-packet publication. Exposes `check`, `build`, `packet`, `verify` and `basis`. |
 | `scripts/check-context-pack.py` | Standalone offline acceptance for stable packs, role packets, instruction contracts and delivery documentation. Uses isolated fixtures. |
+| `scripts/controller-step.py` | Read-only checkpoint inspection, attempt and message composition, delta rendering, receipt verification, recovery and journal summary for single-repository specification runs. The workflow publishes records and applies authorized effects. |
+| `scripts/check-controller-step.py` | Standalone acceptance for checkpoint records, operation policy, interruption recovery and workflow contracts in temporary Git fixtures. |
 | `scripts/capture-output.sh` | Optional Bash launcher for the adjacent Python 3.11+ standard-library capture engine; refuses `run` with exit 125 (`python-unavailable`) and readers with exit 3 when Python is missing. |
 | `scripts/capture-output.py` | Capture engine with `run`, `read`, `verify` and `limits`: one child launch per run, a private descriptor-anchored store, manifest schema 1, bounded previews with diagnostics parsers, exit mapping, refusals of git, gh and logging commands, verified retrieval and a locked read log. Replaceable seams for fault fixtures. |
 | `scripts/check-capture-output.py` | Standalone acceptance suite for the capture helper, the git-rails wrapper decisions, the output rule and workflow text contracts and the delivery documentation. Uses isolated fixture repositories. |

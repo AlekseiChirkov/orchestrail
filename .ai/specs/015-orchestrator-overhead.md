@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: task-015-orchestrator-overhead
+completed_at: 2026-12-03
+---
+
 # 015. Orchestrator overhead: deterministic checkpoints, inspection and delta rendering
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
@@ -621,8 +627,12 @@ starting with X. `amendment_notes`, the C-4 note checks and REQ-51 use this rule
 Created by the Orchestrator on the first helper-route spawn of the task. Files are created
 once and never rewritten; readers ignore names ending in `.tmp`. The journal moves with the
 task directory and is never committed (REQ-37); `/finalization` snapshots and renames every
-file of the task directory, ignored files included, so archival keeps it
-(`scripts/finalization_archive.py:134-143`, `scripts/finalization_support.py:144-152`).
+file of the task directory, ignored files included, so archival keeps it. Finalization
+excludes this top-level subtree from Markdown link rewriting and preserves every report
+byte, including historical links, in the archive and its task snapshot. Git ignores
+the journal in both task locations and under `.ai/context/finalization/*/snapshot/task/checkpoints/`.
+Consumer setup lists both narrow patterns and installs them for tracked knowledge.
+In the default consumer layout its existing `.ai/` or `.ai` rule already covers both paths.
 `/compress-state` does not touch it. No cleanup is defined. Migration: none; a task without
 a journal is a manual-route task.
 
@@ -663,7 +673,7 @@ a journal is a manual-route task.
 | `acceptance_criteria`, `findings`, `blockers`, `decisions_needed`, `evidence` | lists of strings | Verbatim list items of the corresponding form fields, all forms in report order |
 | `empty_reasons` | object | For each of the five lists above that is empty: the verbatim field value (`none`, `unknown — …`, `not applicable — …`) of the first form |
 | `next_gate` | string | `Next:` value of the last form |
-| `proposed_delta` | list | Structured operations (DM-4) in report order, each with an added `block` (0-based index of its `delta` block) and `line` (1-based line within the block) |
+| `proposed_delta` | list | Structured operations (DM-4) in report order, each with its original DM-4 fields plus `block_index` (0-based index of its `delta` block) and `line` (1-based line within the block) |
 | `manual_deltas` | list of `{"block", "sha256", "reason"}` | Unstructured or empty `delta` blocks; `reason` ∈ `delta-unstructured`, `delta-empty` |
 | `packet_digest`, `task_contract_hash` | digest or `null` | Packet in effect when `compose` runs (REQ-51); differs from the attempt record after a spec 014 successor packet at the RED continuation |
 | `context_receipt` | string or `null` | The leaf's latest worker `context-receipt:` notes entry for the role, verbatim (spec 014 DM-11) |
@@ -1044,18 +1054,34 @@ block state.
 `sh checkpoint-save`, holding this function (AC-08 extracts and runs it):
 
 ```sh
-checkpoint_save() {  # checkpoint_save TMP FINAL KEEP_CONFLICT(yes|no); prints the outcome
-  if ln "$1" "$2" 2>/dev/null; then rm -f "$1"; echo saved
-  elif [ -e "$2" ] && cmp -s "$1" "$2"; then rm -f "$1"; echo duplicate
-  elif [ -e "$2" ] && [ "$3" = yes ]; then
-    d=$({ sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -c1-12)
-    mv "$1" "${2%.md}.conflict-$d.md"; echo conflict
-  elif [ -e "$2" ]; then rm -f "$1"; echo conflict
+checkpoint_save() {  # checkpoint_save TMP FINAL KEEP_CONFLICT(yes|no)
+  if [ ! -e "$2" ] && [ ! -L "$2" ] && ln "$1" "$2" 2>/dev/null; then
+    rm -f "$1"; echo saved
+  elif [ ! -L "$2" ] && [ -f "$2" ] && cmp -s "$1" "$2"; then
+    rm -f "$1"; echo duplicate
+  elif [ -e "$2" ] || [ -L "$2" ]; then
+    if [ "$3" = yes ]; then
+      if h=$(sha256sum "$1" 2>/dev/null) || h=$(shasum -a 256 "$1" 2>/dev/null); then
+        d=$(printf '%s' "$h" | cut -c1-12)
+        case "$d" in ''|*[!0-9a-f]*) ;; *)
+          if [ "${#d}" -eq 12 ]; then
+            c="${2%.md}.conflict-$d.md"
+            if [ ! -e "$c" ] && [ ! -L "$c" ] && ln "$1" "$c" 2>/dev/null; then
+              rm -f "$1"
+            elif [ ! -L "$c" ] && [ -f "$c" ] && cmp -s "$1" "$c"; then rm -f "$1"; fi
+          fi ;;
+        esac
+      fi
+    else rm -f "$1"; fi
+    echo conflict
   else rm -f "$1"; echo link-failed; fi
 }
 ```
 
-`KEEP_CONFLICT` is `yes` for reports and `no` for every other record. A report is written to
+`KEEP_CONFLICT` is `yes` for reports and `no` for every other record. An already published
+regular copy may be reused only on byte equality. A conflict name collision, invalid hash
+or unpublishable conflict preserves the existing copy and incoming temporary evidence.
+Symlinks are never accepted as matching copies. A report is written to
 `<final>.tmp` with the harness file-write tool in canonical form (C-4); helper output is
 written as `python3 -I … > <final>.tmp` and saved only when the helper exited 0. The journal
 directories are created with `mkdir -p` on the first save.
@@ -1142,6 +1168,7 @@ Unreceipted reports: on the manual route, for every reports/<event_id>.md of an 
 | `docs/USAGE.md`, `docs/SPEC-RUN-QUICKSTART.md`, `scripts/README.md`, `.ai/context/runbook.md` | REQ-46, REQ-47; script row; command for the suite |
 | `.gitignore`, `scripts/setup-new-project.sh` (`GITIGNORE_ENTRIES`, `:177-186`); the entry list at `docs/USAGE.md:303` | REQ-37 |
 | `.ai/principles/domain.md`, `.ai/adr/` | REQ-48, REQ-38 |
+| `scripts/finalization_archive.py`, `scripts/check-phase-finalize.py` | Preserve and verify the immutable DM-1 subtree during the existing snapshot and archive operation |
 
 ### C-10 Contracts exposed to and consumed from other specs
 
@@ -1376,7 +1403,10 @@ passes and the receipt is printed; given a `green` event without `--commit`, `co
   scripts/validate-contracts.sh` and `python3 -I tests/golden-runs.py` (offline) run, Then both
   finish with zero failures; `tests/fixtures/validator-runtime/oracle.py` passes with no new
   `inventory-amendment.json` entry; `scripts/log-step.sh contract` prints the same bytes as at
-  the parent revision; and no file under `tests/` is added or changed.
+  the parent revision. An exact byte comparison preserves the validator, every test
+  expression, the inventory and all expectations. Under `tests/`, only three existing
+  workflow dependency digests, four existing setup dependency digests and their single
+  manifest seal are refreshed to bind the required source bytes.
 - **AC-13** (REQ-32, REQ-49) — Given the delivered rules, `version` prints exactly the C-1
   document and each registry equals its anchored line split by the C-1 rule; given a temporary copy with one anchored value changed, the suite fails naming that
   line; spec 013's `measure-context.sh check` reports no `rule-size-exceeded` for any of the
@@ -1736,6 +1766,31 @@ an existing file is stated as a section, sentence or `loads:` entry, cited as
   REQ-27, REQ-40 and REQ-49 restated; A-28 superseded by A-61; A-61–A-65 and Q-06 added;
   output fields of DM-8, DM-9 and C-3 defined.
 
+
+- 2026-12-03 — Verified delivery reconciliation at `6e2c52baee24afeb019c65ce9ee7b13e7ae9c187`. The complete task
+  retained independent reviews and frozen acceptance evidence for all 22 criteria.
+  The cited prerequisite paths above describe the original design evidence.
+  - DM-3: `block_index` distinguishes source coordinates from the string DM-4 `block`
+    target. Both values are preserved and independently exercised.
+  - C-2/C-4: the read-only Git command family now suppresses configured filters, hooks,
+    filesystem monitors and lazy fetch during observation. Unknown repository roots
+    cannot authorize task reads. Branch drift stops composition; ambiguous active
+    conversion attributes and nonregular selected content yield the manual boundary.
+  - C-5: canonical and conflict names are write-once. The portable publication procedure
+    retains incoming bytes when a conflicting copy cannot be safely published.
+  - DM-1/C-9: finalization snapshots the complete journal and retains its original
+    checkpoint bytes and historical links through archive. The default broad ignore
+    covers both directories for untracked knowledge. Tracked knowledge gets both
+    narrow entries with distinct diagnostics. The existing installer suite verifies
+    the original defaults and their exact diagnostic boundary unchanged.
+  - AC-12: the existing guard rejected seven source-bound references on the required
+    workflow and setup edits. The seven dependency digests and dependent manifest seal
+    were refreshed exactly. Validator expressions, inventory, all prior test assertions
+    and Golden Runs expectations retain their original bytes.
+  - C-9: existing source-slice hashes, exact instruction fixture inventories and the
+    migration audit map were updated to the actual approved reader sources. Exact
+    comparisons and standalone suites preserve their previous checks.
+
 ## Readiness Checklist
 
 Result of 2026-12-02 (replaces the result of 2026-11-14).
@@ -1754,8 +1809,8 @@ Result of 2026-12-02 (replaces the result of 2026-11-14).
 | 10 | No blocker question | PASS |
 | 11 | Existing-code claims cited and verified | PASS — every citation re-verified against main `09b8e5e` by the author and sampled by the critic |
 | 12 | Terminology matches the domain | PASS — domain terms reused; six new terms, including "Checkpoint receipt", added by REQ-48 |
-| 13 | Feature-sized (1–8 subtasks) | PASS — about seven subtasks (Notes → Implementation hints); implementation waits for specs 013 and 014 (A-60) |
+| 13 | Feature-sized (1–8 subtasks) | PASS — about seven subtasks (Notes → Implementation hints); Discovery verified both integrated prerequisites (A-60) |
 | 14 | Devil's Advocate review | PASS — Review: 5 rounds, score 99/100, critic: sub-agent, open: none (minor F-46 applied after the final round) |
 
-Verdict: **READY FOR DEVELOPMENT**. Automated readiness is not sign-off; review before
-implementation.
+Authoring verdict: **READY FOR DEVELOPMENT**. The completed delivery and independent
+verification are recorded in the task named by the frontmatter.

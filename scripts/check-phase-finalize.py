@@ -1146,6 +1146,65 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertIn('(delivery.md)', (Path(prior['snapshot_path']) / 'current-links/.ai/specs/README.md').read_text())
         self.assertEqual('complete', self.checkpoint('finish', result)['status'])
 
+    def test_archive_keeps_ignored_checkpoint_tree_byte_exact_and_private(self) -> None:
+        patterns = (
+            '/.ai/tasks/*/*/checkpoints/\n'
+            '/.ai/context/finalization/*/snapshot/task/checkpoints/\n'
+        )
+        (self.repo / '.gitignore').write_text('evidence.json\n' + patterns)
+        checkpoints = self.task / 'checkpoints'
+        report = checkpoints / 'reports/event.md'
+        report.parent.mkdir(parents=True)
+        (checkpoints / 'empty').mkdir()
+        report.write_bytes(
+            b'# Original checkpoint report\n\n'
+            b'[Specification](../../../../../specs/delivery.md)\n'
+            b'[Historical evidence](missing-historical-report.md)\n'
+            b'[Outside checkpoint](../../../../../../retired-outside-evidence.md)\n'
+        )
+        (checkpoints / 'attempts').mkdir()
+        (checkpoints / 'attempts/attempt.json').write_bytes(b'{"original":"evidence"}\n')
+        description = self.task / 'T-01-deliver/description.md'
+        description.write_text(description.read_text() + '\n[Specification](../../../../specs/delivery.md)\n')
+        original = {path.relative_to(checkpoints).as_posix(): path.read_bytes()
+                    for path in checkpoints.rglob('*') if path.is_file()}
+        directories = sorted(path.relative_to(checkpoints).as_posix()
+                             for path in checkpoints.rglob('*') if path.is_dir())
+        original_description = description.read_bytes()
+        self.git(self.repo, 'add', '.gitignore', '.ai')
+        self.git(self.repo, 'commit', '-m', 'docs: retain reviewed knowledge with private checkpoints')
+        self.assertEqual('', self.git(self.repo, 'ls-files', '--', str(checkpoints)))
+        for relative in original:
+            self.git(self.repo, 'check-ignore', '--', str(checkpoints / relative))
+        prior = self.attested(self.clean_actions(self.prepare()))
+        snapshot = Path(prior['snapshot_path']) / 'task/checkpoints'
+        for relative, content in original.items():
+            self.assertEqual(content, (snapshot / relative).read_bytes())
+            self.git(self.repo, 'check-ignore', '--', str(snapshot / relative))
+            self.assertEqual(hashlib.sha256(content).hexdigest(),
+                             prior['manifest']['task_files']['checkpoints/' + relative])
+        self.assertEqual(directories, sorted(path.relative_to(snapshot).as_posix()
+                                           for path in snapshot.rglob('*') if path.is_dir()))
+        result = self.checkpoint('archive', prior)
+        self.assertEqual('archived', result['status'], result)
+        destination = self.root / '.ai/tasks/completed' / self.task.name
+        archived = destination / 'checkpoints'
+        self.assertFalse(checkpoints.exists())
+        self.assertEqual(original, {path.relative_to(archived).as_posix(): path.read_bytes()
+                                    for path in archived.rglob('*') if path.is_file()})
+        self.assertEqual(directories, sorted(path.relative_to(archived).as_posix()
+                                           for path in archived.rglob('*') if path.is_dir()))
+        for relative, content in original.items():
+            self.assertEqual(content, (snapshot / relative).read_bytes())
+            self.git(self.repo, 'check-ignore', '--', str(archived / relative))
+        self.assertEqual(original_description.replace(b'specs/delivery.md', b'specs/completed/delivery.md'),
+                         (destination / 'T-01-deliver/description.md').read_bytes())
+        journal = json.loads(Path(result['journal_path']).read_bytes())
+        self.assertFalse(any(row['kind'] == 'task' and row['name'].startswith('checkpoints/')
+                             for row in journal['archive_intent']['moving_links']))
+        self.assertEqual(prior['manifest'], result['manifest'])
+        self.assertEqual('complete', self.checkpoint('finish', result)['status'])
+
     def test_archive_pins_retired_sources_only_in_a_verified_historical_review(self) -> None:
         from finalization_archive import moving_link_plans
         from finalization_support import Refusal
