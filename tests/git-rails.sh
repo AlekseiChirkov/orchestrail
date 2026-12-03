@@ -4521,7 +4521,7 @@ def link_programs(directory: Path, target: Path) -> None:
         link = target / program.name
         if program.name.startswith('python') or link.exists() or link.is_symlink():
             continue
-        if program.is_file() and os.access(program, os.X_OK):
+        if os.access(program, os.X_OK) and program.is_file():
             link.symlink_to(program)
 
 
@@ -5156,7 +5156,7 @@ def link_kept(directory: Path, target: Path, keep: Callable[[str], bool]) -> Non
         link = target / program.name
         if not keep(program.name) or link.exists() or link.is_symlink():
             continue
-        if program.is_file() and os.access(program, os.X_OK):
+        if os.access(program, os.X_OK) and program.is_file():
             link.symlink_to(program)
 
 

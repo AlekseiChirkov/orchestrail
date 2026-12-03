@@ -9900,8 +9900,8 @@
           "after": [
             {
               "path": "tests/git-rails.sh",
-              "provenance": "direct lexical reference",
-              "sha256": "d4a3241e8b7e47fd738c9686c8ef04bfccf4f24c4479113f8ea1d92f2dac978c"
+              "sha256": "a4809fdcd61a8a9187f5073ddf3f5112a2bf4f4b7ad8010a00f9127d8e71e459",
+              "provenance": "direct lexical reference"
             }
           ],
           "before": [
