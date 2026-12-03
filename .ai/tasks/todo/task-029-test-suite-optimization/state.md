@@ -104,12 +104,17 @@ T-01b | Unit bootstrap | atomic-tests: green | atomic-execution: complete | atom
   context-packet: implementer sha256:2e479eb74d52931c1550edeeae09f0d3c2489bef8d01fc71405f1f3c0b6882e9
   commits: d90186b, e28cb16, e929ac9
   context-packet: validator sha256:199b59baf0c8534a420a9cfac867b8ad509e60fba0c86156c8586774f2b5e928
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/231
 
 T-01c | Sequential execution and reporting | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/sequential-test-runs
+  base_branch: feat/test-unit-bootstrap
+  base_commit: 7b716fa61449794fe1d2949e316b133da0ea2dc8
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
   notes:
+  context-packet: implementer sha256:d4b1c35ba21e19792cfb3746e578602a9e0e08a747f8d01523a09cd7f988a768
 
 T-01d | Process ownership and watchdogs | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
