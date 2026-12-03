@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run one check once, keep its full output locally and print a bounded preview.
 
+The run subcommand captures; read prints exact stored bytes and verify checks an
+output reference, both only after the whole stored stream matches its manifest.
 Started by scripts/capture-output.sh, which checks for Python 3.11 or newer.
 Standard library only; no network. The only subprocesses are the launched child
 and three read-only Git lookups. The module-level functions store_write,
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -1261,6 +1264,508 @@ def run(arguments: list[str]) -> int:
         os.umask(caller_umask)
 
 
+# ------------------------------------------------------------------ retrieval and verification
+
+
+ARTIFACT_ID_RE = re.compile(r"[0-9a-f]{32}")
+DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+HEAD_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+BYTE_COUNT_RE = re.compile(r"[0-9]{1,20}")
+TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
+LABEL_PATTERN = (r"exit:[0-9]{1,3}|signal:[A-Z0-9+]+|interrupted:[A-Z0-9+]+|timeout:[0-9]{1,9}s"
+                 r"|launch-error:[A-Z0-9]+")
+LABEL_RE = re.compile(LABEL_PATTERN)
+REFERENCE_RE = re.compile(r"OUTPUT ([0-9a-f]{32}) \| sha256:([0-9a-f]{64}) \| (" + LABEL_PATTERN
+                          + r") \| capture:(complete|partial|not_started)")
+READ_LOG = "reads.jsonl"
+MANIFEST_LIMIT = 16 * 1024 * 1024
+FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+LOG_FLAGS = os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+UNSAFE_ENTRY_ERRNOS = (errno.ENOENT, errno.ELOOP, errno.ENOTDIR, errno.ENXIO, errno.EISDIR, errno.EACCES)
+MANIFEST_KEYS = ("schema_version", "tool", "artifact_id", "purpose", "argv", "argv_sha256", "cwd", "worktree",
+                 "git_common_dir", "head", "started_at", "ended_at", "duration_ms", "timeout_seconds",
+                 "command_status", "capture_status", "streams", "diagnostics", "preview")
+COMMAND_KEYS = ("started", "kind", "exit_code", "signal", "signal_name", "launch_error", "interrupted_by", "label")
+COMMAND_KINDS = ("exit", "signal", "timeout", "interrupted", "launch-error")
+STREAM_KEYS = ("observed_bytes", "stored_bytes", "sha256", "lines", "binary", "drained", "write_error")
+DIAGNOSTIC_KEYS = ("parser", "selection", "records", "failed", "errors", "passed", "skipped", "long_lines")
+PREVIEW_KEYS = ("limit_bytes", "layout", "truncated", "records_shown", "next_record", "ranges")
+READER_EXITS = {"artifact-missing": 1, "artifact-corrupt": 1, "artifact-changed": 1, "reference-mismatch": 1,
+                "usage": 2, "range-invalid": 2, "reference-malformed": 2, "not-a-git-repository": 2,
+                "io-error": 3, "platform-unsupported": 3}
+READ_USAGE = ("read takes --artifact ID, --stream stdout or stderr, and --full or --offset B with --length N, "
+              "plus optional --manifest-sha256 HEX and --work DIR, each at most once")
+VERIFY_USAGE = "verify takes one --reference value and an optional --work DIR"
+
+
+class ReaderError(Exception):
+    """A read or verify failure with its diagnostic code; the exit status follows from the code."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+        self.exit_code = READER_EXITS[code]
+
+
+def parse_reader_options(arguments: list[str], valued: tuple[str, ...], flags: tuple[str, ...],
+                         detail: str) -> dict[str, Any]:
+    """Options in any order, each at most once; anything else is usage."""
+    options: dict[str, Any] = {}
+    index = 0
+    while index < len(arguments):
+        option = arguments[index]
+        if option in flags and option not in options:
+            options[option] = True
+            index += 1
+            continue
+        if option not in valued or option in options or index + 1 >= len(arguments):
+            raise ReaderError("usage", detail)
+        options[option] = arguments[index + 1]
+        index += 2
+    return options
+
+
+def read_request(arguments: list[str]) -> dict[str, Any]:
+    options = parse_reader_options(
+        arguments, ("--artifact", "--stream", "--offset", "--length", "--manifest-sha256", "--work"), ("--full",),
+        READ_USAGE)
+    full = "--full" in options
+    ranged = "--offset" in options and "--length" in options
+    if ("--artifact" not in options or options.get("--stream") not in STREAMS or full == ranged
+            or ("--offset" in options) != ("--length" in options)):
+        raise ReaderError("usage", READ_USAGE)
+    offset = length = None
+    if ranged:
+        if not (BYTE_COUNT_RE.fullmatch(options["--offset"]) and BYTE_COUNT_RE.fullmatch(options["--length"])):
+            raise ReaderError("usage", "--offset and --length take decimal integers of 1 to 20 digits")
+        offset, length = int(options["--offset"]), int(options["--length"])
+        if length < 1:
+            raise ReaderError("usage", "--length must be at least 1")
+    digest = options.get("--manifest-sha256")
+    if digest is not None and not DIGEST_RE.fullmatch(digest):
+        raise ReaderError("usage", "--manifest-sha256 takes 64 lowercase hexadecimal characters")
+    if not ARTIFACT_ID_RE.fullmatch(options["--artifact"]):
+        raise ReaderError("usage", "an artifact identifier is 32 lowercase hexadecimal characters")
+    return {"artifact": options["--artifact"], "stream": options["--stream"], "offset": offset, "length": length,
+            "digest": digest, "work": options.get("--work")}
+
+
+def open_reader_store(work: str | None) -> int:
+    """Select the store of the repository at work (default the current directory); never create it."""
+    if work is None:
+        try:
+            work = os.getcwd()
+        except OSError as error:
+            raise ReaderError("io-error", "the working directory cannot be resolved") from error
+    common_dir = git_read(work, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common_dir:
+        raise ReaderError("not-a-git-repository", "the selected directory is not inside a Git repository")
+    try:
+        common = os.open(common_dir, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as error:
+        raise ReaderError("io-error", "the Git common directory cannot be opened") from error
+    try:
+        store = os.open(STORE_NAME, DIRECTORY_FLAGS, dir_fd=common)
+    except FileNotFoundError as error:
+        raise ReaderError("artifact-missing", "no output artifact is stored in this repository") from error
+    except OSError as error:
+        raise ReaderError("io-error", "the output store is not a private real directory") from error
+    finally:
+        os.close(common)
+    info = os.fstat(store)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        os.close(store)
+        raise ReaderError("io-error", "the output store must be a private directory owned by this user")
+    return store
+
+
+def open_artifact(store: int, artifact_id: str) -> int:
+    """Open a published artifact directory; anything but a private real directory is missing."""
+    try:
+        directory = os.open(artifact_id, DIRECTORY_FLAGS, dir_fd=store)
+    except OSError as error:
+        if error.errno in UNSAFE_ENTRY_ERRNOS:
+            raise ReaderError("artifact-missing", "the artifact is not in the store") from error
+        raise ReaderError("io-error", "the artifact directory cannot be opened") from error
+    info = os.fstat(directory)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        os.close(directory)
+        raise ReaderError("artifact-missing", "the artifact is not a private directory owned by this user")
+    return directory
+
+
+def open_artifact_file(directory: int, name: str) -> int:
+    """Open a manifest or stream without following links or blocking; require a private single-link file."""
+    try:
+        fd = os.open(name, FILE_FLAGS, dir_fd=directory)
+    except OSError as error:
+        if error.errno in UNSAFE_ENTRY_ERRNOS:
+            raise ReaderError("artifact-corrupt", "an artifact file is missing or unsafe") from error
+        raise ReaderError("io-error", "an artifact file cannot be opened") from error
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        os.close(fd)
+        raise ReaderError("artifact-corrupt", "an artifact file is not a private regular file with one link")
+    return fd
+
+
+def _unique_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in items]
+    if len(set(keys)) != len(keys):
+        raise ValueError("duplicate key")
+    return dict(items)
+
+
+def _reject_constant(name: str) -> Any:
+    raise ValueError(f"non-finite number {name}")
+
+
+def decode_manifest(raw: bytes) -> dict[str, Any] | None:
+    """The manifest object when raw is exactly its canonical encoding plus LF, otherwise None."""
+    try:
+        value = json.loads(raw.decode("ascii"), object_pairs_hook=_unique_pairs, parse_constant=_reject_constant)
+        if not isinstance(value, dict) or canonical(value) + b"\n" != raw:
+            return None
+    except (UnicodeDecodeError, ValueError, TypeError, RecursionError):
+        return None
+    return value
+
+
+def _count(value: Any, minimum: int = 0) -> bool:
+    return type(value) is int and value >= minimum
+
+
+def _optional_count(value: Any) -> bool:
+    return value is None or _count(value)
+
+
+def _text(value: Any, pattern: re.Pattern[str] | None = None) -> bool:
+    return isinstance(value, str) and (pattern is None or pattern.fullmatch(value) is not None)
+
+
+def _absolute(value: Any) -> bool:
+    return isinstance(value, str) and os.path.isabs(value)
+
+
+def _exact(value: Any, keys: tuple[str, ...]) -> bool:
+    return isinstance(value, dict) and set(value) == set(keys)
+
+
+def _one_of(value: Any, allowed: tuple[Any, ...]) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
+def valid_command(command: Any) -> bool:
+    return (_exact(command, COMMAND_KEYS) and type(command["started"]) is bool
+            and _one_of(command["kind"], COMMAND_KINDS)
+            and (command["exit_code"] is None or (_count(command["exit_code"]) and command["exit_code"] <= 255))
+            and (command["signal"] is None or _count(command["signal"], 1))
+            and all(command[key] is None or _text(command[key])
+                    for key in ("signal_name", "launch_error", "interrupted_by"))
+            and _text(command["label"], LABEL_RE))
+
+
+def valid_stream(record: Any) -> bool:
+    return (_exact(record, STREAM_KEYS) and _count(record["observed_bytes"]) and _count(record["stored_bytes"])
+            and _text(record["sha256"], DIGEST_RE) and _count(record["lines"])
+            and type(record["binary"]) is bool and type(record["drained"]) is bool
+            and (record["write_error"] is None or _text(record["write_error"])))
+
+
+def valid_diagnostics(diagnostics: Any) -> bool:
+    return (_exact(diagnostics, DIAGNOSTIC_KEYS)
+            and (diagnostics["parser"] is None or _one_of(diagnostics["parser"], PARSERS))
+            and _one_of(diagnostics["selection"], ("auto", "explicit")) and _count(diagnostics["records"])
+            and all(_optional_count(diagnostics[key]) for key in COUNT_FIELDS)
+            and _count(diagnostics["long_lines"]))
+
+
+def valid_range(item: Any) -> bool:
+    return (_exact(item, ("stream", "kind", "start", "end")) and _one_of(item["stream"], STREAMS)
+            and _one_of(item["kind"], ("whole", "head", "tail")) and _count(item["start"]) and _count(item["end"]))
+
+
+def valid_preview(preview: Any) -> bool:
+    if not (_exact(preview, PREVIEW_KEYS) and _count(preview["limit_bytes"], 1)
+            and _one_of(preview["layout"], ("whole", "excerpts")) and type(preview["truncated"]) is bool
+            and _count(preview["records_shown"]) and isinstance(preview["ranges"], list)
+            and all(valid_range(item) for item in preview["ranges"])):
+        return False
+    pointer = preview["next_record"]
+    return pointer is None or (_exact(pointer, ("stream", "start")) and _one_of(pointer["stream"], STREAMS)
+                               and _count(pointer["start"]))
+
+
+def valid_manifest(manifest: dict[str, Any], artifact_id: str) -> bool:
+    """Manifest schema version 1: exact keys at every level, exact types and literal values."""
+    if not _exact(manifest, MANIFEST_KEYS):
+        return False
+    argv = manifest["argv"]
+    streams = manifest["streams"]
+    return (type(manifest["schema_version"]) is int and manifest["schema_version"] == 1
+            and manifest["tool"] == TOOL and manifest["artifact_id"] == artifact_id
+            and _one_of(manifest["purpose"], PURPOSES)
+            and isinstance(argv, list) and len(argv) >= 1 and all(isinstance(word, str) for word in argv)
+            and _text(manifest["argv_sha256"], DIGEST_RE) and _absolute(manifest["cwd"])
+            and (manifest["worktree"] is None or _absolute(manifest["worktree"]))
+            and _absolute(manifest["git_common_dir"])
+            and (manifest["head"] is None or _text(manifest["head"], HEAD_RE))
+            and _text(manifest["started_at"], TIME_RE) and _text(manifest["ended_at"], TIME_RE)
+            and _count(manifest["duration_ms"])
+            and (manifest["timeout_seconds"] is None or _count(manifest["timeout_seconds"], 1))
+            and valid_command(manifest["command_status"])
+            and _one_of(manifest["capture_status"], ("complete", "partial", "not_started"))
+            and _exact(streams, STREAMS) and all(valid_stream(streams[name]) for name in STREAMS)
+            and valid_diagnostics(manifest["diagnostics"]) and valid_preview(manifest["preview"]))
+
+
+def load_manifest(directory: int, artifact_id: str) -> tuple[dict[str, Any], str]:
+    """The strictly valid manifest of an open artifact and the digest of its exact bytes."""
+    fd = open_artifact_file(directory, "manifest.json")
+    try:
+        if os.fstat(fd).st_size > MANIFEST_LIMIT:
+            raise ReaderError("artifact-corrupt", "the manifest is larger than any valid manifest")
+        parts, size = [], 0
+        while size <= MANIFEST_LIMIT:
+            piece = os.read(fd, CHUNK)
+            if not piece:
+                break
+            parts.append(piece)
+            size += len(piece)
+    except OSError as error:
+        raise ReaderError("io-error", "the manifest cannot be read") from error
+    finally:
+        os.close(fd)
+    raw = b"".join(parts)
+    manifest = None if len(raw) > MANIFEST_LIMIT else decode_manifest(raw)
+    if manifest is None or not valid_manifest(manifest, artifact_id):
+        raise ReaderError("artifact-corrupt", "the manifest does not match manifest schema version 1")
+    return manifest, hashlib.sha256(raw).hexdigest()
+
+
+def check_stream(directory: int, name: str, record: Mapping[str, Any], response: int | None = None,
+                 start: int = 0, end: int = 0) -> None:
+    """Hash the whole stored stream in one pass, copying bytes [start, end) to response; compare the manifest."""
+    fd = open_artifact_file(directory, name)
+    expected = record["stored_bytes"]
+    digest = hashlib.sha256()
+    position = 0
+    try:
+        if os.fstat(fd).st_size != expected:
+            raise ReaderError("artifact-changed", "a stored stream differs from its manifest")
+        while position <= expected:
+            chunk = os.read(fd, CHUNK)
+            if not chunk:
+                break
+            digest.update(chunk)
+            if response is not None:
+                low, high = max(start, position), min(end, position + len(chunk))
+                if low < high:
+                    write_all(response, chunk[low - position:high - position])
+            position += len(chunk)
+    except OSError as error:
+        raise ReaderError("io-error", "a stored stream cannot be read") from error
+    finally:
+        os.close(fd)
+    if position != expected or digest.hexdigest() != record["sha256"]:
+        raise ReaderError("artifact-changed", "a stored stream differs from its manifest")
+
+
+def create_response(store: int) -> int:
+    """A private unnamed temporary file under the store that holds the requested bytes."""
+    for _ in range(ID_ATTEMPTS):
+        name = f".read-{secrets.token_hex(16)}"
+        try:
+            fd = os.open(name, NEW_FILE_FLAGS, 0o600, dir_fd=store)
+        except FileExistsError:
+            continue
+        except OSError as error:
+            raise ReaderError("io-error", "the response file cannot be created in the store") from error
+        try:
+            os.unlink(name, dir_fd=store)
+        except OSError as error:
+            os.close(fd)
+            raise ReaderError("io-error", "the response file cannot be made private") from error
+        return fd
+    raise ReaderError("io-error", "no unused response name was found")
+
+
+def emit_response(response: int) -> None:
+    try:
+        os.lseek(response, 0, os.SEEK_SET)
+        while chunk := os.read(response, CHUNK):
+            write_all(1, chunk)
+    except OSError as error:
+        raise ReaderError("io-error", "the requested bytes could not be written to standard output") from error
+
+
+def open_read_log(directory: int) -> int | None:
+    """Open or create reads.jsonl; None when the entry is not a private single-link regular file."""
+    try:
+        fd = os.open(READ_LOG, LOG_FLAGS | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+    except FileExistsError:
+        fd = os.open(READ_LOG, LOG_FLAGS, dir_fd=directory)
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        os.close(fd)
+        return None
+    return fd
+
+
+def complete_length(fd: int) -> int:
+    """The length of the log up to and including its last LF; zero when it holds no complete record."""
+    end = os.fstat(fd).st_size
+    while end > 0:
+        start = max(0, end - CHUNK)
+        block = os.pread(fd, end - start, start)
+        if len(block) != end - start:
+            raise OSError(errno.EIO, "the read log changed while it was locked")
+        found = block.rfind(b"\n")
+        if found >= 0:
+            return start + found + 1
+        end = start
+    return 0
+
+
+def record_read(directory: int, record: Mapping[str, Any]) -> bool:
+    """Append one read-log record under an exclusive lock after removing an incomplete tail; True on success."""
+    data = canonical(record) + b"\n"
+    try:
+        fd = open_read_log(directory)
+    except OSError:
+        return False
+    if fd is None:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            keep = complete_length(fd)
+            if keep != os.fstat(fd).st_size:
+                os.ftruncate(fd, keep)
+            try:
+                written = append_read_record(fd, data)
+            except OSError:
+                written = -1
+            if written != len(data):
+                try:
+                    os.ftruncate(fd, keep)
+                except OSError:
+                    pass
+                return False
+            return True
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def retrieve(request: Mapping[str, Any]) -> int:
+    store = open_reader_store(request["work"])
+    try:
+        directory = open_artifact(store, request["artifact"])
+        try:
+            manifest, digest = load_manifest(directory, request["artifact"])
+            if request["digest"] is not None and request["digest"] != digest:
+                raise ReaderError("reference-mismatch", "the manifest digest differs from the requested one")
+            record = manifest["streams"][request["stream"]]
+            full = request["offset"] is None
+            offset, length = (0, record["stored_bytes"]) if full else (request["offset"], request["length"])
+            if offset + length > record["stored_bytes"]:
+                raise ReaderError("range-invalid", "the range ends after the end of the stored stream")
+            response = create_response(store)
+            try:
+                check_stream(directory, request["stream"], record, response, offset, offset + length)
+                emit_response(response)
+            finally:
+                os.close(response)
+            logged = record_read(directory, {
+                "at": utc_now(), "bytes": length, "length": None if full else length,
+                "mode": "full" if full else "range", "offset": None if full else offset, "schema_version": 1,
+                "stream": request["stream"]})
+            if not logged:
+                diagnose("read-log-failed", "the bytes were printed but the read log could not be appended")
+            return 0
+        finally:
+            os.close(directory)
+    finally:
+        os.close(store)
+
+
+def read(arguments: list[str]) -> int:
+    previous = os.umask(0o077)
+    try:
+        request = read_request(arguments)
+        if os.name != "posix":
+            raise ReaderError("platform-unsupported", "retrieval requires a POSIX platform")
+        return retrieve(request)
+    except ReaderError as error:
+        diagnose(error.code, error.detail)
+        return error.exit_code
+    except OSError:
+        diagnose("io-error", "an unexpected I/O error stopped the read")
+        return 3
+    finally:
+        os.umask(previous)
+
+
+def check_reference(match: re.Match[str], work: str | None) -> dict[str, Any]:
+    """Compare a well-formed reference with its artifact and check both stored streams."""
+    artifact_id, digest, label, status = match.groups()
+    store = open_reader_store(work)
+    try:
+        directory = open_artifact(store, artifact_id)
+        try:
+            manifest, actual = load_manifest(directory, artifact_id)
+            if (digest, label, status) != (actual, manifest["command_status"]["label"], manifest["capture_status"]):
+                raise ReaderError("reference-mismatch", "the reference differs from the stored artifact")
+            for name in STREAMS:
+                check_stream(directory, name, manifest["streams"][name])
+        finally:
+            os.close(directory)
+    finally:
+        os.close(store)
+    return {"artifact_id": artifact_id, "capture_status": status, "command": "verify", "error": None,
+            "label": label, "manifest_sha256": digest, "schema_version": 1, "status": "ok"}
+
+
+def verify(arguments: list[str]) -> int:
+    try:
+        options = parse_reader_options(arguments, ("--reference", "--work"), (), VERIFY_USAGE)
+        if "--reference" not in options:
+            raise ReaderError("usage", VERIFY_USAGE)
+    except ReaderError as error:
+        diagnose(error.code, error.detail)
+        return error.exit_code
+    match = REFERENCE_RE.fullmatch(options["--reference"])
+    try:
+        if os.name != "posix":
+            raise ReaderError("platform-unsupported", "verification requires a POSIX platform")
+        if match is None:
+            raise ReaderError("reference-malformed", "the reference does not match the OUTPUT line grammar")
+        result, exit_code = check_reference(match, options.get("--work")), 0
+    except (ReaderError, OSError) as failure:
+        error = failure if isinstance(failure, ReaderError) else ReaderError(
+            "io-error", "an unexpected I/O error stopped the verification")
+        diagnose(error.code, error.detail)
+        result = {"artifact_id": match.group(1) if match else None, "capture_status": None, "command": "verify",
+                  "error": error.code, "label": None, "manifest_sha256": None, "schema_version": 1,
+                  "status": "error"}
+        exit_code = error.exit_code
+    try:
+        write_all(1, canonical(result) + b"\n")
+    except OSError:
+        diagnose("io-error", "the verification result could not be written to standard output")
+        return 3
+    return exit_code
+
+
 # ------------------------------------------------------------------ limits and entry point
 
 
@@ -1278,16 +1783,14 @@ def limits(arguments: list[str]) -> int:
     return 0
 
 
+SUBCOMMANDS = {"run": run, "read": read, "verify": verify, "limits": limits}
+
+
 def main(argv: list[str]) -> int:
-    if not argv:
-        diagnose("usage", "subcommands are run and limits")
+    if not argv or argv[0] not in SUBCOMMANDS:
+        diagnose("usage", "subcommands are run, read, verify and limits")
         return 2
-    if argv[0] == "run":
-        return run(argv[1:])
-    if argv[0] == "limits":
-        return limits(argv[1:])
-    diagnose("usage", "subcommands are run and limits")
-    return 2
+    return SUBCOMMANDS[argv[0]](argv[1:])
 
 
 if __name__ == "__main__":

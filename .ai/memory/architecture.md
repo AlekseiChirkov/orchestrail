@@ -490,8 +490,10 @@ sync and preview-delivery failures) and diagnostics (the versioned parsers `pyte
 `unittest@1`, `orchestrail-validator@1` and `locations@1`, auto-selection by summary, counts
 only from tool summaries, long-line exclusion, and a failure-first records block with a
 pointer to the first unshown record, parsed in one streaming pass with memory bounded by the
-limit); retrieval, the rule, workflow citations and git-rails recognition are not yet
-implemented. Components: an optional capture helper,
+limit) and retrieval (`read` of an exact range or a whole stream and `verify` of an output
+reference, both only after the whole stored stream matches its strictly validated
+manifest, with a locked, self-repairing `reads.jsonl` log); the rule, workflow citations
+and git-rails recognition are not yet implemented. Components: an optional capture helper,
 `scripts/capture-output.sh` with the engine `scripts/capture-output.py` and the standalone
 suite `scripts/check-capture-output.py`; an artifact store under
 `<git-common-dir>/orchestrail-output/`; an on-demand rule `rules/contract-output.md` cited
