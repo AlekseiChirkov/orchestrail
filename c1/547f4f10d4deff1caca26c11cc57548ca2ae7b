@@ -1,0 +1,35 @@
+.ai/adr/0036-task-016-bounded-tool-output.md
+  s_3f8849c1d50935::t_7749b7a44b848b 14,123
+.ai/memory/progress.md
+  s_3f8849c1d50935::t_26192c5e06fb5f 460-461
+.ai/memory/state.md
+  s_3f8849c1d50935::t_d144203da6371f 31
+.ai/specs/017-scoped-verification.md
+  s_3f8849c1d50935::t_66a404080207ca 269
+.ai/specs/019-local-repair-and-escalation.md
+  s_3f8849c1d50935::t_07b49434dda293 2678
+.ai/specs/020-cost-aware-decomposition.md
+  s_3f8849c1d50935::t_bff133e53b78b5 774
+.ai/specs/README.md
+  s_3f8849c1d50935::t_91dadefded8e52 68,137,178
+.ai/specs/completed/016-bounded-tool-output.md
+  s_3f8849c1d50935::t_6daa1cbed0c53a 28,40,89,300,350,810-811,885,972-974,1016-1017,1044-1045,1079-1084,1863-1867,1995-2007
+.ai/tasks/completed/task-016-bounded-tool-output/state.md
+  s_3f8849c1d50935::t_6c0465a2ebe18c 1,353,355,357,359,368,372,374,383,387,389,391,403,405,407,409,418,422,434,436,438,447,451,453,542-569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1547f4f10d4deff1caca26c11cc57548ca2ae7b",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
