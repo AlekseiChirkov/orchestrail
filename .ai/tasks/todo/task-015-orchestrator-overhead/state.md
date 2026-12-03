@@ -46,18 +46,25 @@ T-01 | Build bounded checkpoint inspection | atomic-tests: green | atomic-execut
   branch: feat/controller-inspection
   base_branch: main
   base_commit: e732e29db8ba93dd0a090d4dfe2d46cd1186d823
-  commits: f7ee55309046e942f28fe745106b92ba46afff94, df3b6e46061e0b6b77fe18bccc471c795b92d22d, 0c7e678e39942a2f11f0712911b1452ce5f9ae74, 5f8e14849f4808ed8c1af7c0ed3b23a5a5666144, 43c855b4cadb67a8da6dc67bfae2565bcebcdc40
-  pr:
+  commits: f7ee55309046e942f28fe745106b92ba46afff94, df3b6e46061e0b6b77fe18bccc471c795b92d22d, 0c7e678e39942a2f11f0712911b1452ce5f9ae74, 5f8e14849f4808ed8c1af7c0ed3b23a5a5666144, 43c855b4cadb67a8da6dc67bfae2565bcebcdc40, acb1e22e8215bd8d4dccbc8c85d04e18d7535d75
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/212
 
-T-02 | Compose checkpoint attempts and messages | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Discovery complete.
-  target_files: scripts/controller-step.py, scripts/check-controller-step.py
+T-02 | Compose checkpoint attempts and messages | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: scripts/check-controller-step.py, scripts/controller-step.py
   blocker: none
-  notes:
-  branch:
-  base_branch:
-  base_commit:
-  commits:
+  notes: context-packet: implementer sha256:964ebd56559057bb01e9201b6c7a86650528da6b1ee48be4503e4dd2b3daf3b7
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 6b4037aefd84d75fea28b21cc42ec13038e4db2dd8a39950b100eee373081662. All 27 new methods exposed 66 expected failed assertions against the missing composition commands. All 31 prior tests passed with byte-identical assertions. Raw stderr SHA-256 d7814ba7f2fa8e3ae7bc839aca85950a366d6f1a2d3da9cb08b03e971dae8dc7.; context-receipt: implementer packet sha256:964ebd56559057bb01e9201b6c7a86650528da6b1ee48be4503e4dd2b3daf3b7 fresh epoch 1
+  notes: The valid operation fixture used a noncanonical prior rollup. The test-only correction changes that one literal to not-started, preserves every assertion, and still fails against the unimplemented command. Extended test SHA-256 c06dac546df326b515db49242c7276a8c2d54a5687e6dee5f4a9da103cc425aa.
+  notes: All 58 focused standalone tests passed. Both original and one-line corrected test checkpoints are retained. Final stderr SHA-256 c73b48be8782776b0794674dacdb1f5a01234f11fbdb24c5d47b3807fb2b8efb. Independently validate the exact candidate.; context-expansion: implementer .ai/specs/015-orchestrator-overhead.md → DM-1–DM-4, DM-7, C-2–C-4 and scoped acceptance criteria — interface; context-expansion: implementer .ai/specs/completed/014-task-context-and-reuse.md → DM-11 — reference; context-expansion: implementer rules/contract-reports.md — interface; context-expansion: implementer task:state.md — resume; context-packet: validator sha256:3f12d9e987f5fd2ca49bb7d580b4bf2d316cc148af4946590e0d9fed9d8f37d9
+  notes: Independent NEEDS WORK at 6febefa6ef1ba20350cf621f4f62c83b291a6771. All 58 existing tests passed. Six additional probes reproduced Unicode physical-line drift, lost rejection reasons, unrelated symlink refusal, partial packet manifest acceptance, noncanonical scalar empty reasons, and omitted bookkeeping evidence inside the work directory. Retain exact original and amended test-only commits.
+  notes: Recovery RED — six independently reproduced boundary cases failed in 107 assertions with zero errors. All 58 earlier methods passed. The approved complete packet fixture replaces truncated metadata while preserving every prior assertion. Extended test SHA-256 bc0b00860880ebda0cd98e620e1fed633c549f5b749f20381c1713d58f4d7f37; stderr SHA-256 98969d6dda37b22fa0f2c1a0fbcf284175f700701fba5a994a3263fd39316f1a.; context-expansion: implementer .ai/specs/completed/014-task-context-and-reuse.md → DM-4 and scripts/context-pack.py → validate_manifest — acceptance-failure
+  notes: Recovery GREEN — all 64 frozen tests pass after exact evidence repairs. Direct previous probe conditions pass with no fixture writes. Final stderr SHA-256 764ee52def85a8d728a48450db93eaf79af59ca0a436f4c2a68d27cc0edb5ae5. Await independent read-back.; context-receipt: validator packet sha256:3f12d9e987f5fd2ca49bb7d580b4bf2d316cc148af4946590e0d9fed9d8f37d9 fresh epoch 1; context-expansion: validator task:state.md — resume; context-packet: validator sha256:daa5dc128820cb20214725eeaf57718accde4d06631ed3f43ae8647ed7fcc6d5; context-receipt: validator packet sha256:daa5dc128820cb20214725eeaf57718accde4d06631ed3f43ae8647ed7fcc6d5 fresh epoch 1
+  notes: Independent DONE at e3a2739a5741df5eaa63f46908ebdc9bc7c919ae. All 64 tests and six direct probes passed, including positive complete and negative partial packet verification and exact fixture before/after snapshots. Actual test-only repair reproduced 107 expected assertion failures; all prior assertions and frozen hashes retained. Stderr SHA-256 0e8f14fa81e58474bed6ae8e55e884ec783d017efcdd9fb02a2e1afb31a0be1e. No proposals.
+  branch: feat/checkpoint-composition
+  base_branch: feat/controller-inspection
+  base_commit: acb1e22e8215bd8d4dccbc8c85d04e18d7535d75
+  commits: f8611d01fda4abcbdf7a5391e970b6ff55fb7909, 072aae8bfda5ba2af200944a41418fadab882534, 6febefa6ef1ba20350cf621f4f62c83b291a6771, fc9d32a72237cd14bace3a7d833e206b01dd3ca4, e3a2739a5741df5eaa63f46908ebdc9bc7c919ae
   pr:
 
 T-03 | Render exact protected checkpoint deltas | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

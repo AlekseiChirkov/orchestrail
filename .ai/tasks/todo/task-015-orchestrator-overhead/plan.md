@@ -5,7 +5,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |---|---|---|---|---|---|---|
 | T-01 | Build bounded checkpoint inspection | Observe scoped failures → implement → independently verify | — | reviewed |  | gpt-6-astra |
-| T-02 | Compose checkpoint attempts and messages | Observe scoped failures → implement → independently verify | T-01 | pending |  | gpt-6-astra |
+| T-02 | Compose checkpoint attempts and messages | Observe scoped failures → implement → independently verify | T-01 | reviewed |  | gpt-6-astra |
 | T-03 | Render exact protected checkpoint deltas | Observe scoped failures → implement → independently verify | T-02 | pending |  | gpt-6-astra |
 | T-04 | Verify receipts and recover interrupted checkpoints | Observe scoped failures → implement → independently verify | T-03 | pending |  | gpt-6-astra |
 | T-05 | Integrate checkpoints into the review workflow | Observe scoped failures → implement → independently verify | T-04 | pending |  | gpt-6-astra |
