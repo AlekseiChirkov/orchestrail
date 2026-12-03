@@ -46,3 +46,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0034 | Reuse project context through verified packets | Accepted | 2026-12-03 | [0034-task-014-reusable-context-packets.md](0034-task-014-reusable-context-packets.md) |
 | 0035 | Deterministic checkpoint boundaries | Accepted | 2026-12-03 | [0035-task-015-deterministic-checkpoint-boundaries.md](0035-task-015-deterministic-checkpoint-boundaries.md) |
 | 0036 | Bounded tool output with full local evidence: optional capture helper, Git common-directory store, refusal of Git and logging commands, literal wrapper recognition in git rails | Accepted | 2026-12-03 | [0036-task-016-bounded-tool-output.md](0036-task-016-bounded-tool-output.md) |
+| 0037 | Native no-replace filesystem operations for macOS | Accepted | 2026-12-03 | [0037-macos-host-compatibility.md](0037-macos-host-compatibility.md) |

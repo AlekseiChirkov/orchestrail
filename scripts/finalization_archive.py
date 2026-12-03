@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-import ctypes
 import errno
 import os
 from pathlib import Path
 import re
 from urllib.parse import quote, unquote, urlsplit
 
+from atomic_filesystem import rename_no_replace
 from finalization_evidence import ancestor, commit, git
 from finalization_support import Refusal, atomic_write, digest, encoded, field, fsync_dir, manifest, normalized_state, read_json, require, safe_path, section, text
 from finalization_knowledge import integrity as knowledge_integrity
@@ -171,19 +171,16 @@ def integrity(root: Path, task: Path, spec: Path, journal: dict, *, indexes: boo
 
 
 def move_no_replace(source: Path, destination: Path, root: Path) -> None:
-    """Linux renameat2 is atomic and refuses any existing destination. No copy fallback."""
+    """Archive atomically while refusing any existing destination."""
     safe_path(source, root)
     safe_path(destination, root)
     require(source.stat().st_dev == destination.parent.stat().st_dev, 'archive-cross-device', 'Archive must remain on the same filesystem')
-    libc = ctypes.CDLL(None, use_errno=True)
-    rename = getattr(libc, 'renameat2', None)
-    require(rename is not None, 'archive-unavailable', 'Atomic no-overwrite rename is unavailable')
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    if rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1) != 0:
-        code = ctypes.get_errno()
+    try:
+        rename_no_replace(source, destination)
+    except OSError as error:
+        code = error.errno
         check = 'archive-collision' if code in (errno.EEXIST, errno.ENOTEMPTY) else 'archive-cross-device' if code == errno.EXDEV else 'archive-unavailable'
-        raise Refusal(check, f'No-overwrite rename failed: {os.strerror(code)}')
+        raise Refusal(check, f'No-overwrite rename failed: {error.strerror}') from None
     fsync_dir(source.parent)
     fsync_dir(destination.parent)
 

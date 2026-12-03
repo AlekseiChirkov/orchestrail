@@ -3768,6 +3768,7 @@ import sys
 import tempfile
 
 scenario, helper = sys.argv[1:]
+bash = shutil.which("bash")
 base = dict(event="step", ts="2026-01-01T00:00:00Z", run_id="1234abcd",
             seq=1, pipeline="execution", flow="unknown", step="retired-workflow", outcome="ok")
 with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
@@ -3786,7 +3787,7 @@ with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
         return hashes
     def invoke(*args, extra=None):
         before_read = snapshot()
-        result = subprocess.run(['/bin/bash', helper, 'lint', *args], env=env | (extra or {}),
+        result = subprocess.run([bash, helper, 'lint', *args], env=env | (extra or {}),
                                 text=True, capture_output=True, timeout=10)
         assert snapshot() == before_read, "lint changed historical fixture checksums"
         assert result.returncode == 0, result
@@ -5039,7 +5040,9 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     status=0
-    grep -aEion -- "$identity_pattern" "$scratch/normalized" > "$scratch/matches" || status=$?
+    { grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
+      printf 'Identity scan failed on %s\n' "$file"; return 1;
+    }
     case "$status" in
       0|1) ;;
       *) printf 'Identity scan failed on %s\n' "$file"; return 1 ;;

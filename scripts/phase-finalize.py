@@ -120,7 +120,7 @@ hashes, complete manifests (empty directories included), byte-exact snapshots,
 current paths, explicit action plan, independently attributed attestations, phase
 outcomes, archive intent and per-action observations. flock serializes writers;
 expected revisions are mandatory even on replay. Writes fsync files, atomically
-replace, then fsync the directory. Archive uses renameat2(RENAME_NOREPLACE) with
+replace, then fsync the directory. Archive uses a native no-replace rename with
 same-device checks and no copy/delete fallback. Interrupted intents resolve old
 paths and resume; unknown/missing destinations never prove success. Current
 spec_path and the additive finalization phase marker are the only state edits.
