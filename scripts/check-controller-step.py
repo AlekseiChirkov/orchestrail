@@ -766,17 +766,41 @@ class ControllerCompositionTests(unittest.TestCase):
         return message
 
     def packet(self, label: str, contract: str, *, large: bool = False) -> str:
-        identity = hashlib.sha256(label.encode()).hexdigest()
+        local = self.fixture.work / ".ai"
+        roots = [
+            {"name": "local", "path": str(local), "real_path": str(local), "present": True},
+            {"name": "task", "path": str(self.fixture.task), "real_path": str(self.fixture.task), "present": True},
+            {"name": "umbrella", "path": str(self.fixture.work.parent / ".ai"), "real_path": None, "present": False},
+            {"name": "work", "path": str(self.fixture.work), "real_path": str(self.fixture.work), "present": True},
+        ]
+        description = "task:" + self.fixture.description.relative_to(self.fixture.task).as_posix()
+        sources = []
+        for relative in ("principles/architecture.md", "principles/coding.md", "principles/domain.md",
+                         "memory/architecture.md", "adr/index.md", "context/runbook.md"):
+            sources.append({"label": "local:" + relative, "path": str(local / relative),
+                            "part": "stable", "present": False, "sha256": None})
+        sources.append({"label": "local:memory/state.md", "path": str(local / "memory/state.md"),
+                        "part": "view", "present": False, "sha256": None})
+        for part, name, path in (("contract", description, self.fixture.description),
+                                 ("contract", "task:state.md", self.fixture.state),
+                                 ("view", "task:state.md", self.fixture.state),
+                                 ("view", "task:plan.md", self.fixture.plan)):
+            sources.append({"label": name, "path": str(path), "part": part, "present": True,
+                            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+        body = (b"x" * (LIMIT + 10) + b"\n" if large else b"# Packet\n") + label.encode() + b"\n"
         manifest = {"schema_version": 1, "kind": "role-packet", "hash": "sha256",
-                    "parts": {"stable": {"bytes": 0, "sha256": "a" * 64},
-                              "contract": {"bytes": 0, "sha256": contract}, "view": None},
-                    "body_sha256": "b" * 64, "role": "implementer", "roots": [], "sources": [],
-                    "task": {"description": None, "leaf": LEAF}, "git": {},
+                    "parts": {"stable": {"bytes": 1, "sha256": "a" * 64},
+                              "contract": {"bytes": 1, "sha256": contract},
+                              "view": {"bytes": 1, "sha256": "c" * 64}},
+                    "body_sha256": hashlib.sha256(body).hexdigest(), "role": "implementer",
+                    "roots": roots, "sources": sorted(sources, key=lambda item: (item["part"], item["label"])),
+                    "task": {"description": description, "leaf": LEAF},
+                    "git": {"head": self.fixture.base, "branch": "main", "base_commit": None, "changed_paths": None},
                     "derivation": "verbatim-sections@1", "predecessor": None,
                     "design_basis": "unrecorded"}
+        identity = hashlib.sha256(canonical(manifest).rstrip(b"\n")).hexdigest()
         write(self.fixture.work / f".git/orchestrail-context/packets/{identity}.md",
-              (b"x" * (LIMIT + 10) + b"\n" if large else b"# Packet\n") +
-              b"<!-- manifest\n" + canonical(manifest) + b"-->\n")
+              body + b"<!-- manifest\n" + canonical(manifest) + b"-->\n")
         return "sha256:" + identity
 
     def test_attempt_exact_schema_untracked_handoff_and_no_effect(self) -> None:
@@ -1265,6 +1289,198 @@ class ControllerCompositionTests(unittest.TestCase):
         before = snapshot(self.fixture.root)
         observed_command("compose", "--attempt-id", attempt["attempt_id"], "--checkpoint", "green")
         self.assertEqual(snapshot(self.fixture.root), before)
+
+
+class ControllerCompositionRepairTests(unittest.TestCase):
+    setUp = ControllerCompositionTests.setUp
+    document = ControllerCompositionTests.document
+    rejected = ControllerCompositionTests.rejected
+    state = ControllerCompositionTests.state
+    seed_attempt = ControllerCompositionTests.seed_attempt
+    attempt_command = ControllerCompositionTests.attempt_command
+    compose = ControllerCompositionTests.compose
+    packet = ControllerCompositionTests.packet
+
+    def test_report_and_delta_lines_preserve_inline_unicode_separators(self) -> None:
+        for separator in ("\u2028", "\u2029", "\x85", "\v", "\f"):
+            for placement in ("list", "scalar", "delta", "notes"):
+                with self.subTest(separator=repr(separator), placement=placement):
+                    literal = "Preserve" + separator + "this item exactly."
+                    notes = "  notes: tdd: none — Documentation only.\n"
+                    if placement == "notes":
+                        notes += "  notes: tdd: test amended — " + literal + "\n"
+                    self.state("n-a", execution="complete", notes=notes)
+                    self.seed_attempt()
+                    overrides = {"Findings": [literal]} if placement == "list" else {"Next": literal} if placement == "scalar" else {}
+                    body = report_form("GREEN", **overrides)
+                    if placement == "delta":
+                        operation = {"op": "block-notes-append", "block": "T-02", "text": literal}
+                        body += "```delta\n" + canonical(operation).decode() + "```\n"
+                    report = self.fixture.task / f"checkpoints/reports/{LEAF}.implementer.1.green.md"
+                    write(report, body)
+                    before = snapshot(self.fixture.root)
+                    data = self.document(self.compose("green"))
+                    if placement == "list":
+                        self.assertEqual(data["findings"], [literal])
+                    elif placement == "scalar":
+                        self.assertEqual(data["next_gate"], literal)
+                    elif placement == "delta":
+                        self.assertEqual(data["proposed_delta"], [dict(operation, block_index=0, line=1)])
+                    else:
+                        self.assertEqual(data["block"]["amendment_notes"], 1)
+                        observed = json.loads(self.fixture.inspect().stdout)
+                        self.assertIn("tdd: test amended — " + literal, observed["leaf"]["notes"])
+                    self.assertEqual(data["report_sha256"], digest(body.encode()))
+                    self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_invalid_target_paths_do_not_short_circuit_content_reasons(self) -> None:
+        self.state("not-started", targets="../invalid.py, tests/test_example.py")
+        self.seed_attempt()
+        write(self.fixture.work / "tests/test_example.py", "assert 2 + 2 == 4\n")
+        write(self.fixture.work / "src/example.py", "VALUE = 2\n")
+        body = 'No forms.\n\n```delta\n{"op":"request","action":"invalid"}\n```\n'
+        write(self.fixture.task / f"checkpoints/reports/{LEAF}.implementer.1.red.md", body)
+        before = snapshot(self.fixture.root)
+        data = self.rejected(self.compose(), "checkpoint-mismatch", "delta-invalid",
+                             "report-form-missing", "test-paths-unreported", "unlisted-changes",
+                             "unsupported-content")
+        self.assertTrue(all(item["index"] is None for item in data["reasons"]))
+        self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_unrelated_untracked_symlinks_hash_raw_targets_without_dereference(self) -> None:
+        for label, target in (("relative", "src/example.py"), ("dangling", "missing-target"),
+                              ("external", str(self.root / "outside-private")),
+                              ("unicode", "missing-α-target")):
+            with self.subTest(target=label):
+                self.fixture = ProjectFixture(self.root / ("link-" + label))
+                self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.\n")
+                link = self.fixture.work / "scratch-link"
+                link.symlink_to(target)
+                if label == "external":
+                    write(Path(target), b"Sensitive outside bytes.\n").chmod(0)
+                before = snapshot(self.fixture.root)
+                attempt = self.document(self.attempt_command())
+                self.assertEqual(attempt["dispatched"]["untracked"],
+                                 [{"path": "scratch-link", "sha256": digest(os.fsencode(target))}])
+                self.assertEqual(snapshot(self.fixture.root), before)
+                write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+                self.document(self.compose("green", body=report_form("GREEN")))
+                if label == "external":
+                    Path(target).chmod(0o600)
+                    write(Path(target), "Different outside bytes.\n")
+                    self.document(self.compose("green"))
+                link.unlink()
+                link.symlink_to(target + "-changed")
+                self.rejected(self.compose("green"), "unlisted-changes")
+                self.state("red", targets="scratch-link")
+                self.rejected(self.compose("red", body=report_form("RED", Tests=["scratch-link test_link"])),
+                              "unsupported-content")
+
+    def test_packet_fields_require_the_complete_manifest_schema(self) -> None:
+        packet = self.packet("complete-schema", "6" * 64)
+        path = self.fixture.work / (".git/orchestrail-context/packets/" + packet[7:] + ".md")
+        original = json.loads(path.read_bytes().split(b"\n")[-3])
+        variants = []
+        for key in ("derivation", "roots", "sources", "body_sha256", "role", "task", "git", "design_basis", "predecessor"):
+            manifest = json.loads(json.dumps(original))
+            del manifest[key]
+            variants.append(("missing-" + key, manifest))
+        for label, changes in (
+                ("empty-roots", {"roots": []}), ("empty-sources", {"sources": []}),
+                ("empty-git", {"git": {}}), ("null-task", {"task": None}),
+                ("unsupported-derivation", {"derivation": "future@2"}),
+                ("unknown-top-level-field", {"extension": True}),
+                ("wrong-body-digest", {"body_sha256": "not-a-digest"}),
+                ("wrong-role", {"role": "reviewer"}),
+                ("wrong-design-basis", {"design_basis": "accepted"}),
+                ("wrong-predecessor", {"predecessor": "invalid"})):
+            variants.append((label, dict(original, **changes)))
+        for label, part in (("missing-view", "view"), ("missing-stable", "stable")):
+            manifest = json.loads(json.dumps(original))
+            del manifest["parts"][part]
+            variants.append((label, manifest))
+        for value in (None, 0, -1, True, "1"):
+            manifest = json.loads(json.dumps(original))
+            manifest["parts"]["contract"]["bytes"] = value
+            variants.append(("invalid-part-length-" + str(value), manifest))
+        manifest = json.loads(json.dumps(original))
+        manifest["task"]["description"] = None
+        variants.append(("missing-description-label", manifest))
+        manifest = json.loads(json.dumps(original))
+        manifest["git"]["changed_paths"] = []
+        variants.append(("implementer-with-diff", manifest))
+        for label, manifest in variants:
+            for command in ("attempt", "compose"):
+                with self.subTest(manifest=label, command=command):
+                    write(path, b"<!-- manifest\n" + canonical(manifest) + b"-->\n")
+                    self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.; context-packet: implementer " + packet + "\n")
+                    self.seed_attempt()
+                    if command == "compose":
+                        write(self.fixture.task / f"checkpoints/reports/{LEAF}.implementer.1.green.md", report_form("GREEN"))
+                    before = snapshot(self.fixture.root)
+                    result = self.attempt_command() if command == "attempt" else self.compose("green")
+                    data = self.document(result)
+                    self.assertEqual((data["packet_digest"], data["task_contract_hash"]), (None, None))
+                    self.assertEqual(snapshot(self.fixture.root), before)
+
+    def test_report_list_scalars_require_canonical_empty_reasons(self) -> None:
+        self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.\n")
+        self.seed_attempt()
+        for field in ("Acceptance criteria", "Findings", "Blockers", "Decisions needed", "Evidence"):
+            for value in ("Unrecognized scalar.", "unknown", "unknown — ", "not applicable — ", "None"):
+                with self.subTest(field=field, value=value):
+                    body = report_form("GREEN", **{field: value})
+                    write(self.fixture.task / f"checkpoints/reports/{LEAF}.implementer.1.green.md", body)
+                    before = snapshot(self.fixture.root)
+                    self.rejected(self.compose("green"), "report-form-unexpected")
+                    self.assertEqual(snapshot(self.fixture.root), before)
+        self.state("green", execution="complete", validation="complete")
+        self.seed_attempt("validator")
+        body = report_form("Check", Findings=["An observed finding."])
+        body += report_form("Completion", Findings="Unrecognized scalar.")
+        self.rejected(self.compose("review", body=body), "report-form-unexpected")
+
+    def test_manual_test_commit_retains_every_representable_work_path(self) -> None:
+        with self.subTest(work="repository-root"):
+            self.state()
+            self.seed_attempt()
+            write(self.fixture.work / "tests/test_example.py", "assert 3 + 3 == 6\n")
+            write(self.fixture.plan, self.fixture.plan.read_bytes() + b"\n")
+            plan_path = self.fixture.plan.relative_to(self.fixture.work).as_posix()
+            self.fixture.git("add", "--", "tests/test_example.py", plan_path)
+            self.fixture.git("commit", "-qm", "test(checkpoints): preserve test and bookkeeping evidence")
+            revision = self.fixture.git("rev-parse", "HEAD").stdout.decode().strip()
+            self.state("green", execution="complete", commits=revision)
+            data = self.document(self.compose("green", body=report_form("GREEN")))
+            self.assertEqual(data["test_paths"], [
+                {"path": "work:" + plan_path, "sha256": digest(self.fixture.plan.read_bytes())},
+                {"path": "work:tests/test_example.py", "sha256": digest(b"assert 3 + 3 == 6\n")},
+            ])
+            self.assertEqual(data["frozen_tests"], "unknown")
+            self.assertEqual(data["stage_paths"], [])
+        with self.subTest(work="repository-subdirectory"):
+            self.fixture = ProjectFixture(self.root / "subdirectory", ignored=True)
+            repository = self.fixture.work
+            self.fixture.work = repository / "component"
+            self.fixture.work.mkdir()
+            self.state()
+            attempt = self.document(self.attempt_command())
+            write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+            write(self.fixture.work / "tests/test_example.py", "assert 4 + 4 == 8\n")
+            write(self.fixture.work / ".ai/bookkeeping.md", "Exact local bookkeeping.\n")
+            write(repository / "outside.py", "OUTSIDE = 1\n")
+            self.fixture.git("add", "--", "tests/test_example.py", "../outside.py")
+            self.fixture.git("add", "-f", "--", ".ai/bookkeeping.md", str(self.fixture.plan))
+            self.fixture.git("commit", "-qm", "test(checkpoints): retain work-relative evidence")
+            revision = self.fixture.git("rev-parse", "HEAD").stdout.decode().strip()
+            self.state("green", execution="complete", commits=revision)
+            data = self.document(self.compose("green", body=report_form("GREEN")))
+            self.assertEqual(data["test_paths"], [
+                {"path": "work:.ai/bookkeeping.md", "sha256": digest(b"Exact local bookkeeping.\n")},
+                {"path": "work:tests/test_example.py", "sha256": digest(b"assert 4 + 4 == 8\n")},
+            ])
+            self.assertTrue(all(".." not in item["path"].split("/") for item in data["test_paths"]))
+            self.assertEqual(data["stage_paths"], [])
 
 
 if __name__ == "__main__":
