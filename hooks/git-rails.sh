@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Decide one Claude Code PreToolUse event for the Bash tool against the git safety rails.
 # Contract: reads the hook event JSON from stdin, at most 1 MiB plus one byte, and writes
-# no file. Without a project registry, or when the raw event holds no git or gh word, it
-# exits 0 without starting Python and without output. Otherwise it needs python3 3.11 or
+# no file. Without a project registry, or when the raw event holds neither a git or gh word
+# nor the capture wrapper's name capture-output.sh, it exits 0 without starting Python and
+# without output. Otherwise it needs python3 3.11 or
 # newer and replaces itself with the isolated decision core (python3 -I git_rails.py),
 # which answers in the harness protocol. A missing or older python3 denies with
 # runtime-unavailable; the rule line and next step of that diagnostic are read from the
@@ -50,13 +51,15 @@ read_tools_ready() {
   command -v head >/dev/null 2>&1 && command -v tr >/dev/null 2>&1
 }
 
-# A git or gh word in the raw JSON. A JSON escape such as \n or \u0009 before the word
-# also counts as a boundary, so an escaped separator cannot hide an invocation.
+# A git or gh word in the raw JSON, or the literal name of the capture wrapper, whose
+# supported and unsupported forms only the core can tell apart. A JSON escape such as \n or
+# \u0009 before the word also counts as a boundary, so an escaped separator cannot hide an
+# invocation.
 relevant() {
   local LC_ALL=C
   local before='(^|[^A-Za-z0-9_.-]|\\[bfnrt]|\\u[0-9A-Fa-f]{4})'
   local after='([^A-Za-z0-9_.-]|$)'
-  [[ $GIT_RAILS_EVENT =~ ${before}(git|gh)${after} ]]
+  [[ $GIT_RAILS_EVENT =~ ${before}(git|gh)${after} ]] || [[ $GIT_RAILS_EVENT == *capture-output.sh* ]]
 }
 
 python_ready() {

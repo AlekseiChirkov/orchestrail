@@ -115,6 +115,17 @@ REDIRECTING_GLOBAL_OPTIONS = ('--git-dir', '--work-tree')
 DATA_PROGRAMS = frozenset({'echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg', 'cat', 'head', 'tail',
                            'less', 'more', 'man', 'which', 'type', 'wc', 'file', 'ls', 'test', '['})
 
+# The bounded-output capture wrapper. Its one supported form is `bash <literal absolute path
+# ending in /scripts/capture-output.sh> <subcommand> …`; every other spelling that names it as
+# the program or the Bash script operand is unsupported. `run` takes the helper's options,
+# each at most once with one word, then `--` and the child argument vector; a child word
+# holding a git or gh word (the prefilter's delimiter class) is refused, as the helper does.
+CAPTURE_WRAPPER = 'capture-output.sh'
+CAPTURE_WRAPPER_SUFFIX = '/scripts/' + CAPTURE_WRAPPER
+CAPTURE_DATA_SUBCOMMANDS = frozenset({'read', 'verify', 'limits'})
+CAPTURE_RUN_OPTIONS = frozenset({'--limit-bytes', '--purpose', '--parser', '--timeout-seconds'})
+CAPTURE_GIT_WORD = re.compile(r'(^|[^A-Za-z0-9_.-])(git|gh)([^A-Za-z0-9_.-]|$)')
+
 SEVERITY = {'not_applicable': 0, 'allow': 1, 'ask': 2, 'deny': 3}
 
 # Redirections that write a file, and the devices whose writes no later read can observe.
@@ -1205,6 +1216,8 @@ class Walker:
         name, base, arguments = command.name, command.base, command.words[1:]
         if base in ('git', 'gh'):
             self.invocation(command, scope)
+        elif base == CAPTURE_WRAPPER:
+            self.opaque(scope)
         elif is_opaque_program(name, base, arguments):
             self.opaque(scope)
         elif base in COMMAND_SHELLS:
@@ -1238,7 +1251,28 @@ class Walker:
             self.walk_script(parse_script(arguments[1].text, self.budget, depth), inner)
         elif shell_runs_string(arguments) or shell_reads_stdin(arguments):
             self.opaque(scope)
+        elif names_capture_wrapper(arguments):
+            self.capture(command, scope)
         elif runs_git_word(command.base, arguments):
+            self.opaque(scope)
+
+    def capture(self: Walker, command: Command, scope: Scope) -> None:
+        """A shell whose script operand names the capture wrapper. Data subcommands pass with
+        their arguments unexamined; `run` passes only when its literal child holds no git or
+        gh word and walking the child, `bash -c '<literal>'` included, finds no invocation or
+        opaque construct. Every other form is opaque."""
+        arguments = command.words[1:]
+        subcommand = capture_subcommand(arguments) if command.base == 'bash' else None
+        if subcommand in CAPTURE_DATA_SUBCOMMANDS:
+            return
+        child = capture_child(arguments[2:]) if subcommand == 'run' else None
+        if child is None or any(word.dynamic or CAPTURE_GIT_WORD.search(word.text) for word in child):
+            self.opaque(scope)
+            return
+        known = len(self.items)
+        self.walk_command(Simple(command.node.depth, words=list(child)), scope.copy())
+        if len(self.items) > known:
+            del self.items[known:]
             self.opaque(scope)
 
     def export(self: Walker, arguments: Sequence[Word], scope: Scope) -> None:
@@ -1399,6 +1433,44 @@ def is_opaque_program(name: str, base: str, arguments: list[Word]) -> bool:
     if base == 'find' and any(word.text in FIND_EXECUTION for word in arguments):
         return True
     return base in OTHER_SHELLS and (shell_runs_string(arguments) or shell_reads_stdin(arguments))
+
+
+def names_capture_wrapper(arguments: Sequence[Word]) -> bool:
+    """A literal shell script operand whose base name is the capture wrapper's."""
+    operand = scan_shell(arguments).operand
+    if operand is None or arguments[operand].dynamic:
+        return False
+    return arguments[operand].text.rsplit('/', 1)[-1] == CAPTURE_WRAPPER
+
+
+def capture_subcommand(arguments: Sequence[Word]) -> str | None:
+    """The literal subcommand of the supported wrapper form: the script operand comes first
+    and is a literal absolute path ending in /scripts/capture-output.sh."""
+    if len(arguments) < 2 or arguments[0].dynamic or arguments[1].dynamic:
+        return None
+    path = arguments[0].text
+    return arguments[1].text if path.startswith('/') and path.endswith(CAPTURE_WRAPPER_SUFFIX) else None
+
+
+def capture_child(arguments: Sequence[Word]) -> Sequence[Word] | None:
+    """The child argument vector of `run`: known options, each at most once with one literal
+    word, then `--` and a non-empty program word; None for any other form."""
+    seen: set[str] = set()
+    index = 0
+    while index < len(arguments):
+        word = arguments[index]
+        if word.dynamic:
+            return None
+        if word.text == '--':
+            child = arguments[index + 1:]
+            return child if child and child[0].text else None
+        if word.text not in CAPTURE_RUN_OPTIONS or word.text in seen or index + 1 >= len(arguments):
+            return None
+        if arguments[index + 1].dynamic:
+            return None
+        seen.add(word.text)
+        index += 2
+    return None
 
 
 def runs_git_word(base: str, arguments: Sequence[Word]) -> bool:
