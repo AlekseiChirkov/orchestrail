@@ -9,7 +9,14 @@ direct execution, its test records and its shard selection, and the sequential e
 of the units with their preconditions, statuses, coverage records, report, output, exit
 codes and lock, and the runner's ownership of the processes it starts: private temporary
 and home directories, sessions and the unit marker, stopped and counted leaked processes,
-signals, watchdogs and the memory of a unit's process tree.
+signals, watchdogs and the memory of a unit's process tree; and the wall and boot clocks,
+the host facts, the test conditions and the ceiling verdict of a run.
+
+Ceiling verdicts, host facts and CPU counts are checked on the engine's functions with a
+fake /proc and cgroup tree. Runs whose clock, job count or host readings are replaced
+start the fixture's engine through a small driver program in a separate process, which
+also limits suite-process detection to the fixture's own processes, so other suites on
+the host never change a fixture's outcome.
 
 Every fixture runs in its own temporary git checkout holding a copy of the runner and a
 synthetic definition whose units only write marker files, in an environment from which
@@ -1547,6 +1554,13 @@ SHARD_REPORT_KEYS = {
     "index", "status", "exit_code", "start_offset_seconds", "duration_seconds", "user_seconds",
     "system_seconds", "peak_tree_rss_mib", "logs",
 }
+HOST_KEYS = {
+    "cpu_model", "usable_cpus", "affinity_cpus", "cgroup_cpu_limit", "mem_total_mib",
+    "mem_available_mib", "loadavg_1m", "kernel", "other_suite_processes",
+    "other_suite_processes_during_run", "reference", "quiet", "cold_start", "conditions",
+}
+CEILING_REASONS = ("interrupted", "sequential-fallback", "partial-selection", "jobs-override",
+                   "host-below-reference", "suspended")
 COUNT_KEYS = {"ran", "skipped", "failures", "errors"}
 GROUP_KEYS = {"ordinal", "name", "time_ms", "inner_ran", "inner_skipped"}
 COVERAGE_KEYS = {"unit", "identity", "outcome", "duration_seconds"}
@@ -1606,6 +1620,48 @@ def is_integer(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def has_three_decimals(value: Any) -> bool:
+    return is_number(value) and round(value, 3) == value
+
+
+def host_violations(host: dict[str, Any], keys: set[str] = HOST_KEYS) -> list[str]:
+    """Return every way a host object departs from its types and the reference and quiet rules."""
+    problems: list[str] = []
+
+    def need(condition: bool, message: str) -> None:
+        if not condition:
+            problems.append(message)
+
+    missing = sorted(keys - set(host))
+    if missing:
+        return [f"host lacks {missing}"]
+    need(host["cpu_model"] is None or isinstance(host["cpu_model"], str), f"host.cpu_model {host['cpu_model']!r}")
+    for key in ("usable_cpus", "affinity_cpus"):
+        need(is_integer(host[key]) and host[key] >= 1, f"host.{key} {host[key]!r}")
+    limit = host["cgroup_cpu_limit"]
+    need(limit is None or (is_number(limit) and limit > 0), f"host.cgroup_cpu_limit {limit!r}")
+    for key in ("mem_total_mib", "mem_available_mib", "loadavg_1m"):
+        need(is_number(host[key]) and host[key] >= 0, f"host.{key} {host[key]!r}")
+    need(isinstance(host["kernel"], str) and bool(host["kernel"]), f"host.kernel {host['kernel']!r}")
+    for key in ("other_suite_processes", "other_suite_processes_during_run"):
+        need(is_integer(host[key]) and host[key] >= 0, f"host.{key} {host[key]!r}")
+    for key in ("reference", "quiet", "cold_start"):
+        need(isinstance(host[key], bool), f"host.{key} {host[key]!r} is not a boolean")
+    if "conditions" in keys:
+        conditions = host["conditions"]
+        need(isinstance(conditions, dict) and all(
+            isinstance(name, str) and (value is True or value is False or value == "unknown")
+            for name, value in conditions.items()), f"host.conditions {conditions!r}")
+    if problems:
+        return problems
+    reference = host["usable_cpus"] >= 8 and host["mem_total_mib"] >= 14336
+    need(host["reference"] is reference, "host.reference does not follow the usable CPUs and MemTotal")
+    quiet = (host["loadavg_1m"] <= 1.0 and host["mem_available_mib"] >= 6144
+             and host["other_suite_processes"] == 0 and host["other_suite_processes_during_run"] == 0)
+    need(host["quiet"] is quiet, "host.quiet does not follow the load, MemAvailable and the foreign suite processes")
+    return problems
+
+
 def dm3_violations(report: Any) -> list[str]:
     """Return every way the report departs from the report schema, version 1."""
     problems: list[str] = []
@@ -1643,7 +1699,8 @@ def dm3_violations(report: Any) -> list[str]:
              f"revision.head {revision['head']!r}")
         need(isinstance(revision["dirty_paths"], list)
              and all(isinstance(path, str) for path in revision["dirty_paths"]), "revision.dirty_paths")
-    need(isinstance(report["host"], dict), "host is not an object")
+    if exact_keys(report["host"], HOST_KEYS, "host"):
+        problems.extend(host_violations(report["host"]))
     interpreter = report["interpreter"]
     if exact_keys(interpreter, {"path", "version", "pytest_version"}, "interpreter"):
         need(isinstance(interpreter["path"], str) and os.path.isabs(interpreter["path"]), "interpreter.path")
@@ -1658,10 +1715,20 @@ def dm3_violations(report: Any) -> list[str]:
              f"{key} {report[key]!r} is not UTC ISO-8601 with milliseconds")
     for key in ("wall_seconds", "boottime_seconds"):
         need(is_number(report[key]), f"{key} is not a number")
+        need(has_three_decimals(report[key]) and report[key] >= 0,
+             f"{key} {report[key]!r} is not a number of seconds with three decimals")
     ceiling = report["ceiling"]
     if exact_keys(ceiling, {"limit_seconds", "warning_seconds", "verdict", "reason"}, "ceiling"):
         need(ceiling["verdict"] in VERDICTS, f"ceiling.verdict {ceiling['verdict']!r}")
         need(ceiling["reason"] is None or isinstance(ceiling["reason"], str), "ceiling.reason")
+        need((ceiling["limit_seconds"], ceiling["warning_seconds"]) == (900, 810), "ceiling limits")
+        if ceiling["verdict"] == "not-enforced":
+            need(ceiling["reason"] == "sequential-fallback", f"ceiling.reason {ceiling['reason']!r} for not-enforced")
+        elif ceiling["verdict"] == "not-applicable":
+            need(ceiling["reason"] in CEILING_REASONS and ceiling["reason"] != "sequential-fallback",
+                 f"ceiling.reason {ceiling['reason']!r} for not-applicable")
+        else:
+            need(ceiling["reason"] is None, f"ceiling.reason {ceiling['reason']!r} for {ceiling['verdict']}")
     units = report["units"]
     need(isinstance(units, list), "units is not an array")
     for index, unit in enumerate(units if isinstance(units, list) else []):
@@ -1772,11 +1839,13 @@ def parse_output(test: unittest.TestCase, stdout: str, context: str) -> RunOutpu
 class RunResult:
     """One finished launcher run of a fixture checkout."""
 
-    def __init__(self, test: unittest.TestCase, returncode: int, stdout: str, stderr: str) -> None:
+    def __init__(self, test: unittest.TestCase, returncode: int, stdout: str, stderr: str,
+                 clocks_stubbed: bool = False) -> None:
         self.test = test
         self.returncode = returncode
         self.stdout = stdout
         self.stderr = stderr
+        self.clocks_stubbed = clocks_stubbed
 
     def describe(self) -> str:
         return f"exit {self.returncode}\nstdout:\n{self.stdout[-4000:]}\nstderr:\n{self.stderr[-4000:]}"
@@ -1795,6 +1864,9 @@ class RunResult:
         report = json.loads(path.read_text(encoding="utf-8"))
         self.test.assertEqual(dm3_violations(report), [], f"the report departs from its schema\n{self.describe()}")
         self.test.assertEqual(report["exit_code"], self.returncode, "the report records the exit code")
+        if not self.clocks_stubbed:
+            gap = round(report["boottime_seconds"] - report["wall_seconds"], 3)
+            self.test.assertTrue(0 <= gap <= 1.0, f"boottime_seconds - wall_seconds is {gap}, not between 0 and 1.000")
         return report
 
     def progress(self) -> list[str]:
@@ -3637,6 +3709,735 @@ class HygienePathTest(unittest.TestCase):
         self.assertNotEqual(seen, "<unset>")
         self.assertTrue(os.path.isabs(seen), f"{seen!r} is absolute")
         self.assertEqual(os.path.realpath(seen), os.path.realpath(patterns))
+
+
+# Wall clock, host facts, conditions and ceiling verdicts.
+
+CONDITIONS_REL = "scripts/test-conditions.json"
+SEQUENTIAL_BANNER = "CEILING NOT ENFORCED: sequential fallback"
+FIXTURE_CPU_MODEL = "Fixture CPU 9000"
+RUNNER_PID = 1000
+PARALLEL_DEFAULT_JOBS = [8, "default"]
+
+# A fake process table: the runner, its ancestors and its descendants run suite programs and
+# never count; an unrelated process never counts; FOREIGN_PROCESS is another suite's.
+FAKE_PROCESSES: tuple[tuple[int, int, str, tuple[str, ...]], ...] = (
+    (1, 0, "S", ("/sbin/init",)),
+    (900, 1, "S", ("bash", "scripts/validate-contracts.sh")),
+    (950, 900, "S", ("python3", "-I", "scripts/check-run-tests.py")),
+    (RUNNER_PID, 950, "S", ("python3", "-I", "scripts/run-tests.py")),
+    (1001, RUNNER_PID, "S", ("bash", "scripts/validate-contracts.sh")),
+    (1002, 1001, "S", ("python3", "-I", "tests/golden-runs.py")),
+    (3000, 1, "S", ("sleep", "100")),
+)
+FOREIGN_PROCESS = (2000, 1, "S", ("bash", "/srv/other-checkout/scripts/validate-contracts.sh"))
+
+# Runs the fixture's engine in this separate process with test doubles named in a settings
+# file: a clock whose first reading is the start of the run and every later reading its end,
+# a fixed job count, host readings from a fake /proc and cgroup tree with a fixed CPU
+# affinity, and suite-process detection limited to processes of the fixture directory. When a
+# double cannot be installed it prints why and exits 99, which no run outcome uses.
+PATCHED_ENGINE_PROGRAM = '''import contextlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import traceback
+from unittest import mock
+
+settings = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("run_tests_engine_patched", settings["engine"])
+engine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(engine)
+
+
+def in_scope(pid, marker):
+    try:
+        if marker in Path(f"/proc/{pid}/cmdline").read_bytes():
+            return True
+        if marker in Path(f"/proc/{pid}/environ").read_bytes():
+            return True
+        return (os.fsencode(os.readlink(f"/proc/{pid}/cwd")) + os.fsencode(os.sep)).startswith(marker)
+    except OSError:
+        return False
+
+
+def doubles():
+    patches = []
+    clock = settings.get("clock")
+    if clock is not None:
+        readings = []
+
+        def read_clocks():
+            readings.append(True)
+            if len(readings) == 1:
+                return (0.0, 0.0)
+            return (clock["monotonic"], clock["boottime"])
+
+        patches.append(mock.patch.object(engine, "read_clocks", read_clocks))
+    jobs = settings.get("jobs")
+    if jobs is not None:
+        patches.append(mock.patch.object(engine, "resolve_jobs", lambda *args, **kwargs: (jobs[0], jobs[1])))
+    host = settings.get("host")
+    if host is not None:
+        collect_host = engine.collect_host
+
+        def stubbed_host(*args, **kwargs):
+            kwargs.update(proc=Path(host["proc"]), cgroup=Path(host["cgroup"]),
+                          affinity=lambda: set(range(host["cpus"])))
+            return collect_host(*args, **kwargs)
+
+        patches.append(mock.patch.object(engine, "collect_host", stubbed_host))
+    scope = settings.get("scope")
+    if scope is not None:
+        marker = os.fsencode(scope + os.sep)
+        suite_process_ids = engine.suite_process_ids
+
+        def scoped(*args, **kwargs):
+            return {pid for pid in suite_process_ids(*args, **kwargs) if in_scope(pid, marker)}
+
+        patches.append(mock.patch.object(engine, "suite_process_ids", scoped))
+    return patches
+
+
+stack = contextlib.ExitStack()
+try:
+    for patch in doubles():
+        stack.enter_context(patch)
+except Exception:
+    traceback.print_exc()
+    sys.exit(99)
+with stack:
+    code = engine.main(settings["arguments"])
+sys.exit(code)
+'''
+
+# Stands in for another suite: writes its process id into the handshake file and runs until
+# the stop file appears.
+FOREIGN_SUITE_PROGRAM = '''import os
+import sys
+import time
+from pathlib import Path
+
+ready, stop = Path(sys.argv[1]), Path(sys.argv[2])
+partial = Path(str(ready) + ".partial")
+partial.write_text(str(os.getpid()), encoding="utf-8")
+os.replace(partial, ready)
+deadline = time.monotonic() + 120
+while not stop.exists() and time.monotonic() < deadline:
+    time.sleep(0.05)
+'''
+
+
+def fake_system(directory: Path, *, loadavg: str = "0.50", mem_total_mib: int = 15000,
+                mem_available_mib: int = 8000, cpu_max: str | None = "max 100000\n",
+                cgroup_path: str | None = "/fixture.slice",
+                processes: Iterable[tuple[int, int, str, tuple[str, ...]]] = ()) -> tuple[Path, Path]:
+    """Write a fake /proc and cgroup tree; return their roots."""
+    proc, cgroup = directory / "proc", directory / "cgroup"
+    (proc / "self").mkdir(parents=True, exist_ok=True)
+    cgroup.mkdir(parents=True, exist_ok=True)
+    (proc / "loadavg").write_text(f"{loadavg} 0.40 0.30 1/200 4000\n", encoding="utf-8")
+    (proc / "meminfo").write_text(
+        f"MemTotal:       {mem_total_mib * 1024} kB\nMemFree:          1024 kB\n"
+        f"MemAvailable:   {mem_available_mib * 1024} kB\n", encoding="utf-8")
+    (proc / "cpuinfo").write_text(f"processor\t: 0\nmodel name\t: {FIXTURE_CPU_MODEL}\n\n", encoding="utf-8")
+    if cgroup_path is not None:
+        (proc / "self" / "cgroup").write_text(f"0::{cgroup_path}\n", encoding="utf-8")
+        slice_directory = cgroup / cgroup_path.lstrip("/")
+        slice_directory.mkdir(parents=True, exist_ok=True)
+        if cpu_max is not None:
+            (slice_directory / "cpu.max").write_text(cpu_max, encoding="utf-8")
+    uid = os.getuid()
+    for pid, ppid, state, argv in processes:
+        entry = proc / str(pid)
+        entry.mkdir(exist_ok=True)
+        name = Path(argv[0]).name[:15]
+        fields = [state, str(ppid), *("0" for _ in range(17)), str(10000 + pid), "0", "0", "0"]
+        (entry / "stat").write_text(f"{pid} ({name}) {' '.join(fields)}\n", encoding="utf-8")
+        (entry / "cmdline").write_bytes(b"\0".join(os.fsencode(part) for part in argv) + b"\0")
+        (entry / "status").write_text(f"Name:\t{name}\nState:\t{state}\nPPid:\t{ppid}\n"
+                                      f"Uid:\t{uid}\t{uid}\t{uid}\t{uid}\n", encoding="utf-8")
+        (entry / "environ").write_bytes(b"")
+    return proc, cgroup
+
+
+def engine_function(test: unittest.TestCase, engine: ModuleType, name: str, signature: str) -> Callable[..., Any]:
+    function = getattr(engine, name, None)
+    if not callable(function):
+        test.fail(f"{ENGINE_REL} does not provide {name}({signature})")
+    return function
+
+
+def expected_verdict(case: dict[str, Any]) -> tuple[str, str | None]:
+    """The ceiling verdict and reason, written independently of the engine."""
+    if case["interrupted"]:
+        return ("not-applicable", "interrupted")
+    if case["mode"] == "sequential":
+        return ("not-enforced", "sequential-fallback")
+    if case["selection"] == "partial":
+        return ("not-applicable", "partial-selection")
+    if case["jobs_source"] != "default":
+        return ("not-applicable", "jobs-override")
+    if not case["reference"]:
+        return ("not-applicable", "host-below-reference")
+    if case["boottime_seconds"] - case["wall_seconds"] > 1.0:
+        return ("not-applicable", "suspended")
+    if case["wall_seconds"] > 900.0:
+        return ("exceeded" if case["quiet"] else "exceeded-busy", None)
+    if case["wall_seconds"] > 810.0:
+        return ("within-margin-warning", None)
+    return ("within", None)
+
+
+def patched_command(fixture: RunFixture, arguments: Iterable[str], settings: dict[str, Any]) -> list[str]:
+    driver = fixture.program("patched-engine.py", PATCHED_ENGINE_PROGRAM)
+    path = fixture.base / f"settings-{uuid.uuid4().hex}.json"
+    path.write_text(json.dumps(dict(settings, engine=str(fixture.root / ENGINE_REL), arguments=list(arguments))),
+                    encoding="utf-8")
+    return [sys.executable, "-I", "-B", str(driver), str(path)]
+
+
+def run_patched(fixture: RunFixture, arguments: Iterable[str], **settings: Any) -> RunResult:
+    """Run the fixture's engine with the given test doubles until it ends."""
+    completed = subprocess.run(
+        patched_command(fixture, arguments, settings), cwd=fixture.root, env=fixture.environment(),
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=WATCHDOG_SECONDS,
+    )
+    return RunResult(fixture.test, completed.returncode, completed.stdout, completed.stderr,
+                     clocks_stubbed="clock" in settings)
+
+
+def start_patched(fixture: RunFixture, arguments: Iterable[str], **settings: Any) -> subprocess.Popen[str]:
+    """Start the fixture's engine with the given test doubles in its own session."""
+    process = subprocess.Popen(
+        patched_command(fixture, arguments, settings), cwd=fixture.root, env=fixture.environment(),
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        encoding="utf-8", errors="replace", start_new_session=True,
+    )
+
+    def stop() -> None:
+        if process.poll() is None:
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+
+    fixture.test.addCleanup(stop)
+    return process
+
+
+def host_settings(fixture: RunFixture, name: str, *, cpus: int = 8, **readings: Any) -> dict[str, Any]:
+    proc, cgroup = fake_system(fixture.base / name, **readings)
+    return {"proc": str(proc), "cgroup": str(cgroup), "cpus": cpus}
+
+
+def ceiling_lines(stderr: str) -> list[str]:
+    return [line for line in stderr.splitlines() if line.startswith("CEILING ")]
+
+
+def gate_unit(fixture: RunFixture) -> None:
+    """Add a unit that passes unless the marker file `gate.fail` exists."""
+    fixture.shell("gate", f"if [ -e {shlex.quote(str(fixture.markers / 'gate.fail'))} ]; then exit 1; fi\n")
+
+
+def set_gate(fixture: RunFixture, failing: bool) -> None:
+    flag = fixture.markers / "gate.fail"
+    if failing:
+        flag.touch()
+    elif flag.exists():
+        flag.unlink()
+
+
+class CeilingVerdictTest(unittest.TestCase):
+    """The verdict takes the first matching reason, then the wall time against 810 and 900 s."""
+
+    def test_the_verdict_takes_the_first_matching_reason_before_the_wall_time_limits(self) -> None:
+        engine = load_engine(self)
+        verdict = engine_function(self, engine, "ceiling_verdict", "**run")
+        times = ((810.000, 810.000), (810.001, 810.001), (900.000, 900.000), (900.001, 900.001),
+                 (900.001, 900.000), (2000.000, 2001.000), (2000.000, 2002.000))
+        for interrupted, mode, selection, jobs_source, reference, quiet, (wall, boottime) in itertools.product(
+                (False, True), ("parallel", "sequential"), ("full", "partial"), ("default", "option", "environment"),
+                (True, False), (True, False), times):
+            case = {"interrupted": interrupted, "mode": mode, "selection": selection, "jobs_source": jobs_source,
+                    "reference": reference, "quiet": quiet, "wall_seconds": wall, "boottime_seconds": boottime}
+            with self.subTest(**{key: str(value) for key, value in case.items()}):
+                self.assertEqual(tuple(verdict(**case)), expected_verdict(case))
+
+
+class HostFactsTest(unittest.TestCase):
+    """The host object follows the readings: reference, quiet, cold start and foreign suite processes."""
+
+    def collect(self, directory: Path, *, cpus: int = 8, foreign: bool = False, pycache: bool = False,
+                affinity: Callable[[], Iterable[int]] | None = None, **readings: Any) -> dict[str, Any]:
+        engine = load_engine(self)
+        collect_host = engine_function(self, engine, "collect_host",
+                                       "root, definition, *, proc, cgroup, affinity, runner_pid")
+        processes = FAKE_PROCESSES + ((FOREIGN_PROCESS,) if foreign else ())
+        proc, cgroup = fake_system(directory / "system", processes=processes, **readings)
+        root = directory / "checkout"
+        (root / "scripts").mkdir(parents=True)
+        if pycache:
+            (root / "scripts" / "nested" / "__pycache__").mkdir(parents=True)
+        return collect_host(root, base_definition(), proc=proc, cgroup=cgroup,
+                            affinity=affinity or (lambda: set(range(cpus))), runner_pid=RUNNER_PID)
+
+    def test_reference_quiet_and_cold_start_follow_the_readings_and_foreign_suites(self) -> None:
+        for load, available, total, cpus, foreign, pycache in itertools.product(
+                ("0.50", "2.00"), (8000, 4000), (15000, 8000), (8, 4), (False, True), (False, True)):
+            with self.subTest(load=load, available=available, total=total, cpus=cpus, foreign=foreign,
+                              pycache=pycache), tempfile.TemporaryDirectory(prefix="run-tests-host-") as name:
+                host = self.collect(Path(name), cpus=cpus, foreign=foreign, pycache=pycache, loadavg=load,
+                                    mem_total_mib=total, mem_available_mib=available)
+                self.assertEqual(host_violations(host, HOST_KEYS - {"conditions"}), [], host)
+                expected = {
+                    "cpu_model": FIXTURE_CPU_MODEL, "usable_cpus": cpus, "affinity_cpus": cpus,
+                    "cgroup_cpu_limit": None, "mem_total_mib": total, "mem_available_mib": available,
+                    "loadavg_1m": float(load), "other_suite_processes": 1 if foreign else 0,
+                    "other_suite_processes_during_run": 0,
+                    "reference": cpus >= 8 and total >= 14336,
+                    "quiet": float(load) <= 1.0 and available >= 6144 and not foreign,
+                    "cold_start": not pycache,
+                }
+                self.assertEqual({key: host.get(key) for key in expected}, expected)
+
+    def test_the_reference_and_quiet_limits_are_inclusive(self) -> None:
+        cases = {
+            "every reading at its limit": ("1.00", 6144, 14336, 8, True, True),
+            "load above 1.00": ("1.01", 6144, 14336, 8, True, False),
+            "MemAvailable below 6144 MiB": ("1.00", 6143, 14336, 8, True, False),
+            "MemTotal below 14336 MiB": ("1.00", 6144, 14335, 8, False, True),
+            "seven usable CPUs": ("1.00", 6144, 14336, 7, False, True),
+        }
+        for name, (load, available, total, cpus, reference, quiet) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory(prefix="run-tests-host-") as directory:
+                host = self.collect(Path(directory), cpus=cpus, loadavg=load, mem_total_mib=total,
+                                    mem_available_mib=available)
+                self.assertEqual((host.get("reference"), host.get("quiet")), (reference, quiet), host)
+
+    def test_usable_cpus_follow_the_affinity_reduced_by_the_cgroup_quota(self) -> None:
+        cases: dict[str, tuple[dict[str, Any], int, float | None]] = {
+            "no quota": ({"cpu_max": "max 100000\n"}, 8, None),
+            "a two-CPU quota": ({"cpu_max": "200000 100000\n"}, 2, 2.0),
+            "a fractional quota rounds up": ({"cpu_max": "150000 100000\n"}, 2, 1.5),
+            "a quota above the affinity": ({"cpu_max": "1600000 100000\n"}, 8, 16.0),
+            "no cpu.max file": ({"cpu_max": None}, 8, None),
+            "no cgroup line": ({"cgroup_path": None}, 8, None),
+        }
+        for name, (readings, usable, limit) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory(prefix="run-tests-host-") as directory:
+                host = self.collect(Path(directory), **readings)
+                self.assertEqual((host.get("usable_cpus"), host.get("affinity_cpus"), host.get("cgroup_cpu_limit")),
+                                 (usable, 8, limit), host)
+                self.assertIs(host.get("reference"), usable >= 8)
+
+        def failing_affinity() -> Iterable[int]:
+            raise OSError(errno.EINVAL, "affinity unavailable")
+
+        with self.subTest(case="affinity detection fails"), \
+                tempfile.TemporaryDirectory(prefix="run-tests-host-") as directory:
+            host = self.collect(Path(directory), affinity=failing_affinity)
+            self.assertEqual(host.get("usable_cpus"), 1, host)
+            self.assertIs(host.get("reference"), False)
+
+
+class WallClockTest(unittest.TestCase):
+    """Wall and boot times are taken over one interval and recorded with three decimals."""
+
+    def test_wall_and_boottime_are_measured_over_one_interval_with_three_decimals(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        stubbed = run_patched(fixture, ["--report-dir", str(fixture.base / "stubbed")],
+                              clock={"monotonic": 123.4567, "boottime": 123.9871})
+        self.assertEqual(stubbed.returncode, 0, stubbed.describe())
+        report = stubbed.report()
+        self.assertEqual((report["wall_seconds"], report["boottime_seconds"]), (123.457, 123.987))
+        self.assertIn("  Wall: 123.457s; ceiling 900s: not-enforced (sequential-fallback)",
+                      stubbed.stdout.splitlines(), stubbed.describe())
+        real = fixture.run("--report-dir", str(fixture.base / "real"))
+        self.assertEqual(real.returncode, 0, real.describe())
+        real.report()
+
+
+class CeilingRunTest(unittest.TestCase):
+    """A full parallel run at default jobs on a reference host gets its verdict, stderr line and exit code."""
+
+    def test_the_wall_time_decides_the_verdict_line_and_exit_code_on_quiet_and_busy_hosts(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        gate_unit(fixture)
+        fixture.commit()
+        hosts = {"quiet": host_settings(fixture, "quiet-system", loadavg="0.50"),
+                 "busy": host_settings(fixture, "busy-system", loadavg="2.00")}
+        exceeded = "CEILING EXCEEDED: 900.001s > 900s"
+        warning = "CEILING WARNING: 900.001s > 900s on a busy host"
+        cases = (
+            ("quiet", 900.001, False, "exceeded", [exceeded], 4),
+            ("quiet", 900.000, False, "within-margin-warning", ["CEILING MARGIN: 900.000s of 900s"], 0),
+            ("quiet", 810.001, False, "within-margin-warning", ["CEILING MARGIN: 810.001s of 900s"], 0),
+            ("quiet", 810.000, False, "within", [], 0),
+            ("quiet", 900.001, True, "exceeded", [exceeded], 1),
+            ("busy", 900.001, False, "exceeded-busy", [warning], 0),
+            ("busy", 900.001, True, "exceeded-busy", [warning], 1),
+            ("busy", 900.000, False, "within-margin-warning", ["CEILING MARGIN: 900.000s of 900s"], 0),
+        )
+        for index, (host, wall, failing, verdict, lines, code) in enumerate(cases):
+            with self.subTest(host=host, wall=f"{wall:.3f}", failing=failing):
+                set_gate(fixture, failing)
+                result = run_patched(fixture, ["--report-dir", str(fixture.base / f"report-{index}")],
+                                     clock={"monotonic": wall, "boottime": wall}, jobs=PARALLEL_DEFAULT_JOBS,
+                                     host=hosts[host], scope=str(fixture.base))
+                self.assertEqual(result.returncode, code, result.describe())
+                report = result.report()
+                self.assertEqual((report["mode"], report["selection"], report["jobs"], report["jobs_source"]),
+                                 ("parallel", "full", 8, "default"))
+                self.assertEqual((report["host"]["reference"], report["host"]["quiet"]), (True, host == "quiet"))
+                self.assertEqual(report["wall_seconds"], wall)
+                self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]), (verdict, None))
+                self.assertEqual(ceiling_lines(result.stderr), lines, result.describe())
+                self.assertIn(f"  Wall: {wall:.3f}s; ceiling 900s: {verdict}", result.stdout.splitlines())
+
+
+class CeilingReasonTest(unittest.TestCase):
+    """Runs that cannot be held to the ceiling name the first matching reason; units and coverage decide the exit."""
+
+    def test_each_reason_leaves_the_exit_code_to_the_units(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        gate_unit(fixture)
+        fixture.commit()
+        reference = host_settings(fixture, "reference-system")
+        small = host_settings(fixture, "small-system", cpus=4)
+        cases = {
+            "partial-selection": (["--only", "gate"], reference, 2000.000),
+            "host-below-reference": ([], small, 2000.000),
+            "suspended": ([], reference, 2002.000),
+        }
+        for index, ((reason, (arguments, host, boottime)), failing) in enumerate(
+                itertools.product(cases.items(), (False, True))):
+            with self.subTest(reason=reason, failing=failing):
+                set_gate(fixture, failing)
+                result = run_patched(fixture, [*arguments, "--report-dir", str(fixture.base / f"report-{index}")],
+                                     clock={"monotonic": 2000.000, "boottime": boottime}, jobs=PARALLEL_DEFAULT_JOBS,
+                                     host=host, scope=str(fixture.base))
+                self.assertEqual(result.returncode, 1 if failing else 0, result.describe())
+                report = result.report()
+                self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
+                                 ("not-applicable", reason))
+                self.assertEqual((report["wall_seconds"], report["boottime_seconds"]), (2000.0, boottime))
+                self.assertEqual(ceiling_lines(result.stderr), [], result.describe())
+                self.assertIn(f"  Wall: 2000.000s; ceiling 900s: not-applicable ({reason})",
+                              result.stdout.splitlines())
+
+    def test_an_interrupted_run_is_not_applicable_and_exits_130(self) -> None:
+        for context, jobs in (("parallel", PARALLEL_DEFAULT_JOBS), ("sequential", None)):
+            with self.subTest(context=context):
+                fixture = RunFixture(self)
+                fixture.validator()
+                fixture.shell("waiting", fixture.script(": > @MARK@/waiting.ready\nwait_file @MARK@/never\n"))
+                fixture.counter("later")
+                fixture.commit()
+                report_dir = fixture.base / "report"
+                settings: dict[str, Any] = {"clock": {"monotonic": 2000.000, "boottime": 2000.000},
+                                            "host": host_settings(fixture, "system"), "scope": str(fixture.base)}
+                if jobs is not None:
+                    settings["jobs"] = jobs
+                process = start_patched(fixture, ["--report-dir", str(report_dir)], **settings)
+                wait_for(self, fixture.markers / "waiting.ready", process)
+                os.kill(process.pid, signal.SIGINT)
+                try:
+                    stdout, stderr = process.communicate(timeout=INTERRUPT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    self.fail(f"the run did not exit within {INTERRUPT_SECONDS:.0f} s of SIGINT")
+                result = RunResult(self, process.returncode, stdout, stderr, clocks_stubbed=True)
+                self.assertEqual(process.returncode, 130, result.describe())
+                report = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+                self.assertEqual(dm3_violations(report), [], result.describe())
+                self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
+                                 ("not-applicable", "interrupted"))
+                self.assertEqual(report["exit_code"], 130)
+                self.assertEqual([line for line in ceiling_lines(stderr) if line != SEQUENTIAL_BANNER], [],
+                                 result.describe())
+
+    def test_the_sequential_fallback_banner_precedes_the_first_unit_and_follows_the_summary(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("first")
+        gate_unit(fixture)
+        fixture.commit()
+        cases = (([], False), (["--sequential"], False), (["--sequential", "--only", "first,gate"], False),
+                 ([], True))
+        for index, (arguments, failing) in enumerate(cases):
+            with self.subTest(arguments=arguments, failing=failing):
+                set_gate(fixture, failing)
+                result = fixture.run(*arguments, "--report-dir", str(fixture.base / f"report-{index}"))
+                self.assertEqual(result.returncode, 1 if failing else 0, result.describe())
+                self.assertEqual(ceiling_lines(result.stderr), [SEQUENTIAL_BANNER, SEQUENTIAL_BANNER],
+                                 result.describe())
+                report = result.report()
+                self.assertEqual(report["mode"], "sequential")
+                self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
+                                 ("not-enforced", "sequential-fallback"))
+        set_gate(fixture, False)
+        merged = subprocess.run(
+            [BASH, LAUNCHER_REL, "--sequential", "--report-dir", str(fixture.base / "merged")], cwd=fixture.root,
+            env=fixture.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", timeout=WATCHDOG_SECONDS,
+        )
+        lines = merged.stdout.splitlines()
+        self.assertEqual(merged.returncode, 0, merged.stdout)
+        banners = [index for index, line in enumerate(lines) if line == SEQUENTIAL_BANNER]
+        starts = [index for index, line in enumerate(lines) if START_LINE.fullmatch(line)]
+        reports = [index for index, line in enumerate(lines) if line.startswith("  Report: ")]
+        self.assertEqual(len(banners), 2, merged.stdout)
+        self.assertTrue(starts and reports, merged.stdout)
+        self.assertLess(banners[0], starts[0], "the banner precedes the first unit")
+        self.assertGreater(banners[1], reports[-1], "the banner follows the summary")
+
+
+class ForeignSuiteProcessTest(unittest.TestCase):
+    """Suite processes of the run never make the host busy; another suite appearing mid-run does."""
+
+    def test_suite_processes_started_by_units_leave_the_host_quiet(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        suites = fixture.base / "suites"
+        suites.mkdir()
+        (suites / "validate-contracts.sh").write_text("#!/bin/bash\n: > \"$1\"\nsleep 2\n", encoding="utf-8")
+        (suites / "run-tests.py").write_text(
+            "import pathlib\nimport sys\nimport time\n\npathlib.Path(sys.argv[1]).touch()\ntime.sleep(2)\n",
+            encoding="utf-8")
+        quote = lambda path: shlex.quote(str(path))
+        fixture.shell("spawner", f"bash {quote(suites / 'validate-contracts.sh')} {quote(fixture.markers / 'child.ready')}\n")
+        fixture.shell("nesting", f"{quote(sys.executable)} -I {quote(suites / 'run-tests.py')} "
+                                 f"{quote(fixture.markers / 'nested.ready')}\n")
+        fixture.commit()
+        result = run_patched(fixture, ["--report-dir", str(fixture.base / "report")], jobs=PARALLEL_DEFAULT_JOBS,
+                             host=host_settings(fixture, "system"), scope=str(fixture.base))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertTrue((fixture.markers / "child.ready").exists() and (fixture.markers / "nested.ready").exists())
+        host = result.report()["host"]
+        self.assertEqual((host["other_suite_processes"], host["other_suite_processes_during_run"], host["quiet"]),
+                         (0, 0, True), host)
+        self.assertEqual(result.report()["ceiling"]["verdict"], "within")
+
+    def test_a_foreign_suite_appearing_mid_run_makes_the_host_busy(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("waiting", fixture.script(": > @MARK@/waiting.ready\nwait_file @MARK@/foreign.ready\nsleep 2\n"))
+        fixture.commit()
+        suites = fixture.base / "suites" / "tests"
+        suites.mkdir(parents=True)
+        foreign_program = suites / "golden-runs.py"
+        foreign_program.write_text(FOREIGN_SUITE_PROGRAM, encoding="utf-8")
+        stop = fixture.markers / "foreign.stop"
+        process = start_patched(fixture, ["--report-dir", str(fixture.base / "report")],
+                                clock={"monotonic": 900.001, "boottime": 900.001}, jobs=PARALLEL_DEFAULT_JOBS,
+                                host=host_settings(fixture, "system"), scope=str(fixture.base))
+        wait_for(self, fixture.markers / "waiting.ready", process)
+        foreign = subprocess.Popen(
+            [sys.executable, "-I", str(foreign_program), str(fixture.markers / "foreign.ready"), str(stop)],
+            cwd=fixture.base, env=fixture.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        def stop_foreign() -> None:
+            stop.touch()
+            try:
+                foreign.wait(timeout=WATCHDOG_SECONDS)
+            except subprocess.TimeoutExpired:
+                foreign.kill()
+                foreign.wait()
+
+        self.addCleanup(stop_foreign)
+        try:
+            stdout, stderr = process.communicate(timeout=WATCHDOG_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.fail("watchdog: the run did not end")
+        stop_foreign()
+        result = RunResult(self, process.returncode, stdout, stderr, clocks_stubbed=True)
+        self.assertEqual(result.returncode, 0, result.describe())
+        report = result.report()
+        host = report["host"]
+        self.assertEqual(host["other_suite_processes"], 0, host)
+        self.assertGreaterEqual(host["other_suite_processes_during_run"], 1, host)
+        self.assertIs(host["quiet"], False)
+        self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]), ("exceeded-busy", None))
+        self.assertEqual(ceiling_lines(stderr), ["CEILING WARNING: 900.001s > 900s on a busy host"],
+                         result.describe())
+
+
+def raw_report(result: RunResult) -> dict[str, Any]:
+    """Read the report a run names, before checking it against its schema."""
+    path = result.report_path()
+    result.test.assertTrue(path.is_file(), f"{path} does not exist\n{result.describe()}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def condition(name: str, argv: list[str], home: str = "inherit") -> dict[str, Any]:
+    return {"name": name, "argv": argv, "home": home, "description": f"fixture condition {name}"}
+
+
+def conditions_text(definitions: list[dict[str, Any]], conditional: list[dict[str, Any]] | None = None,
+                    **top: Any) -> str:
+    document: dict[str, Any] = {"schema_version": 1, "condition_definitions": definitions,
+                                "conditional": conditional or []}
+    document.update(top)
+    return json.dumps(document, indent=2) + "\n"
+
+
+def commit_conditions(fixture: RunFixture, text: str) -> None:
+    fixture.fixture.write(CONDITIONS_REL, text)
+    fixture.fixture.git("add", "-A")
+    fixture.fixture.git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "conditions")
+
+
+def make_marker_environment(directory: Path) -> Path:
+    """Create a virtual environment whose site-packages holds the module `fixture_marker`."""
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(directory)], check=True,
+                   capture_output=True, env=scrubbed_environment(), timeout=WATCHDOG_SECONDS)
+    python = directory / "bin" / "python"
+    purelib = subprocess.run(
+        [str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        check=True, capture_output=True, text=True, env=scrubbed_environment(), timeout=WATCHDOG_SECONDS,
+    ).stdout.strip()
+    Path(purelib, "fixture_marker.py").write_text("MARKER = True\n", encoding="utf-8")
+    return python
+
+
+class ConditionTest(unittest.TestCase):
+    """Test conditions are read, validated and evaluated at start in the unit environment."""
+
+    def test_conditions_are_evaluated_at_start_in_the_unit_environment(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        journal = fixture.markers / "journal"
+        fixture.shell("first", f"printf 'unit\\n' >> {shlex.quote(str(journal))}\n")
+        fixture.commit()
+        absent = fixture.run("--report-dir", str(fixture.base / "absent"))
+        self.assertEqual(absent.returncode, 0, absent.describe())
+        self.assertEqual(raw_report(absent)["host"]["conditions"], {}, "without the conditions file the map is empty")
+
+        marker_python = make_marker_environment(fixture.base / "marker-venv")
+        home = fixture.base / "caller-home"
+        home.mkdir()
+        caller = caller_environment(fixture, home, ORCHESTRAIL_TEST_PYTHON=str(marker_python))
+        probe = subprocess.run(["python3", "-c", "import fixture_marker"], env=caller, cwd=fixture.base,
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=WATCHDOG_SECONDS)
+        self.assertEqual(probe.returncode, 1, "the caller's python3 lacks the module")
+        seen = lambda name: shlex.quote(str(fixture.markers / name))
+        commit_conditions(fixture, conditions_text([
+            condition("holds", ["bash", "-c", "exit 0"]),
+            condition("fails", ["bash", "-c", "exit 1"]),
+            condition("exits-two", ["bash", "-c", "exit 2"]),
+            condition("marker-module", ["python3", "-c", "import fixture_marker"]),
+            condition("tmpdir-git", ["bash", "-c",
+                                     f"printf 'condition\\n' >> {shlex.quote(str(journal))}\n"
+                                     f"printf 'TMPDIR=%s\\nPWD=%s\\nHOME=%s\\n' \"$TMPDIR\" \"$PWD\" \"$HOME\" "
+                                     f"> {seen('inherit.env')}\n"
+                                     "case \"$TMPDIR\" in *git*) exit 0;; esac\nexit 1\n"]),
+            condition("private-home", ["bash", "-c",
+                                       f"printf 'TMPDIR=%s\\nHOME=%s\\n' \"$TMPDIR\" \"$HOME\" > {seen('private.env')}\n"],
+                      home="private"),
+        ]))
+        journal.unlink(missing_ok=True)
+        report_dir = fixture.base / "git-run"
+        result = fixture.run("--report-dir", str(report_dir), environment=caller)
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(raw_report(result)["host"]["conditions"], {
+            "holds": True, "fails": False, "exits-two": "unknown", "marker-module": True,
+            "tmpdir-git": True, "private-home": True,
+        })
+        self.assertEqual(fixture.lines("journal"), ["condition", "unit"], "conditions are evaluated before any unit")
+        inherit = read_assignments(fixture.markers / "inherit.env")
+        private = read_assignments(fixture.markers / "private.env")
+        for values in (inherit, private):
+            self.assertTrue(is_inside(values["TMPDIR"], report_dir), values)
+            self.assertFalse(os.path.lexists(values["TMPDIR"]), "a condition's temporary directory is removed")
+        self.assertNotEqual(inherit["TMPDIR"], private["TMPDIR"], "each condition gets a fresh temporary directory")
+        self.assertEqual(os.path.realpath(inherit["PWD"]), os.path.realpath(fixture.root))
+        self.assertEqual(inherit["HOME"], str(home))
+        self.assertTrue(is_inside(private["HOME"], report_dir), private)
+        self.assertTrue(set(path.name for path in report_dir.iterdir()) <= RUN_LAYOUT,
+                        sorted(path.name for path in report_dir.iterdir()))
+        result.report()
+
+    def test_a_condition_running_longer_than_ten_seconds_is_unknown_and_stopped(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        sleeper = fixture.program("sleeper.py", SLEEPER_PROGRAM)
+        ready = fixture.markers / "hang.ready"
+        commit_conditions(fixture, conditions_text([
+            condition("hangs", ["bash", "-c",
+                                f"{shlex.quote(sys.executable)} -I {shlex.quote(str(sleeper))} "
+                                f"{shlex.quote(str(ready))} 600 &\nwait\n"]),
+            condition("holds", ["bash", "-c", "exit 0"]),
+        ]))
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        report = raw_report(result)
+        self.assertEqual(report["host"]["conditions"], {"hangs": "unknown", "holds": True})
+        self.assertGreaterEqual(report["wall_seconds"], 10.0, "the condition had 10 s before it became unknown")
+        self.assertTrue(ready.exists(), "the hanging condition started its child")
+        self.assertIn(process_state(fixture.pid("hang.ready")), STOPPED_STATES, "the condition's processes are stopped")
+        result.report()
+
+    def test_an_invalid_conditions_file_is_a_configuration_error_before_any_unit(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+        good = condition("holds", ["bash", "-c", "exit 0"])
+
+        def entry(**fields: Any) -> dict[str, Any]:
+            value: dict[str, Any] = {"unit": "only", "identity": "only", "group": None, "condition": "holds",
+                                     "max_extra_skips": 1}
+            value.update(fields)
+            return value
+
+        cases: dict[str, tuple[str, str, str | None]] = {
+            "invalid JSON": ("{", r"\$", None),
+            "unknown top-level key": (conditions_text([good], unexpected=True), r"\$\.unexpected", "unknown-key"),
+            "schema version 2": (conditions_text([good], schema_version=2), r"\$\.schema_version", None),
+            "unknown definition key": (conditions_text([dict(good, unexpected=True)]),
+                                       r"\$\.condition_definitions\[0\]\.unexpected", "unknown-key"),
+            "name with a space": (conditions_text([dict(good, name="Bad name")]),
+                                  r"\$\.condition_definitions\[0\]\.name", None),
+            "duplicate name": (conditions_text([good, good]), r"\$\.condition_definitions\[1\]\.name", None),
+            "empty argv": (conditions_text([dict(good, argv=[])]), r"\$\.condition_definitions\[0\]\.argv", None),
+            "argv with a number": (conditions_text([dict(good, argv=["bash", 1])]),
+                                   r"\$\.condition_definitions\[0\]\.argv\[1\]", None),
+            "unknown home mode": (conditions_text([dict(good, home="shared")]),
+                                  r"\$\.condition_definitions\[0\]\.home", None),
+            "missing description": (conditions_text([{key: value for key, value in good.items()
+                                                      if key != "description"}]),
+                                    r"\$\.condition_definitions\[0\]\.description", None),
+            "identity and group both set": (conditions_text([good], [entry(group="a group")]),
+                                            r"\$\.conditional\[0\](?:\.(?:identity|group))?", None),
+            "undefined condition": (conditions_text([good], [entry(condition="missing")]),
+                                    r"\$\.conditional\[0\]\.condition", None),
+            "negative extra skips": (conditions_text([good], [entry(max_extra_skips=-1)]),
+                                     r"\$\.conditional\[0\]\.max_extra_skips", None),
+            "unknown conditional key": (conditions_text([good], [entry(unexpected=True)]),
+                                        r"\$\.conditional\[0\]\.unexpected", "unknown-key"),
+        }
+        for index, (name, (text, json_path, rule)) in enumerate(cases.items()):
+            with self.subTest(case=name):
+                commit_conditions(fixture, text)
+                result = fixture.run("--report-dir", str(fixture.base / f"report-{index}"))
+                self.assertEqual(result.returncode, 2, result.describe())
+                pattern = re.compile(r"^ERROR: " + re.escape(CONDITIONS_REL) + ": " + json_path + ": "
+                                     + (re.escape(rule) if rule else r"[a-z][a-z-]*") + r"(?:$|[: ])")
+                self.assertTrue(any(pattern.match(line) for line in result.error_lines()),
+                                f"no error line matches {pattern.pattern}\n{result.describe()}")
+                self.assertEqual(fixture.counts(VALIDATOR_ID, "only"), {VALIDATOR_ID: 0, "only": 0})
 
 
 if __name__ == "__main__":
