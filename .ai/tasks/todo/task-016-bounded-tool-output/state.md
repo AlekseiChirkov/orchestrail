@@ -134,14 +134,19 @@ T-04 | Retrieve and verify exact captured bytes | atomic-tests: green | atomic-e
   branch: feat/captured-output-retrieval
   base_branch: feat/captured-failure-diagnostics
   base_commit: 2880fda870d997281dfd3de628a3a215f0dafe3d
-  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15
-  pr:
+  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15, ad42f510e52c7f36b949d73493bc0ef9c738e364
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/218
 
 T-05 | Recognize the capture wrapper in git rails | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
   target_files: hooks/git-rails.sh, hooks/git_rails.py, harness/claude/capabilities.md, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:6eb9323e4ebda4163a0bc8a86af5dd72eb317958091c448001d587c9718392a0
+  branch: feat/capture-wrapper-git-rails
+  base_branch: feat/captured-output-retrieval
+  base_commit: ad42f510e52c7f36b949d73493bc0ef9c738e364
+  commits:
+  pr:
 
 T-06 | Guide workers to capture and cite check output | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
