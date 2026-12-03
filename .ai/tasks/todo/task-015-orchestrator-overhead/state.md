@@ -3,8 +3,8 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: in-progress
-- validation: not-started
+- execution: complete
+- validation: complete
 
 ## Task Analysis
 
@@ -126,11 +126,15 @@ T-06 | Document and verify checkpoint delivery | atomic-tests: green | atomic-ex
   notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 23e5f9cd5e010f124bbdacd2bd1998c0d045f78201376a349b5bc885de5d1874. Six delivery tests produced 33 expected failures and the archive regression produced one expected archive-link-broken failure. All prior 150 controller and 106 finalization tests passed at the base. Archive test SHA-256 9edee0d53ed7c735c284d8d930ed3caf5b7f42125c1259a20867347ac8240b95.
   notes: The six focused delivery tests and the archive regression pass with frozen test bytes. The existing guard failed for the four pinned setup call sites before their exact hashes and the manifest seal were refreshed. The fresh source guard passed. Full verification runs from the sealed checkout.; context-receipt: implementer packet sha256:7472d7a1934134e5f530dc669f6ec5bc140db125c8fc0cdaa699c767b357fafe fresh epoch 1; context-expansion: implementer rules/contract-checkpoints.md and rules/contract-checkpoint-manual.md — interface; context-expansion: implementer scripts/finalization_archive.py → moving link plan and recovery snapshot — interface; context-packet: validator sha256:a358bcfab8532fe11630e237ab4f808648f993bf74b8cad475f76d0e60d3da8f; context-receipt: validator packet sha256:a358bcfab8532fe11630e237ab4f808648f993bf74b8cad475f76d0e60d3da8f fresh epoch 1; context-expansion: validator task:state.md — resume; context-expansion: validator .ai/specs/015-orchestrator-overhead.md → DM-1, C-9, AC-05, AC-12 and AC-14 — interface; context-expansion: validator workflows/spec-run.md → Step 0 and checkpoint routes — interface; context-expansion: validator rules/contract-checkpoint-manual.md and rules/contract-checkpoint-stops.md — interface; context-expansion: validator scripts/finalization_archive.py → moving_link_plans and archive byte checks — interface
   notes: Independent DONE at 748acd98d5ee3e129a17d4ccfb1f610de1740a85. All 156 controller and 107 finalization tests passed. The actual RED reproduced 33 expected delivery failures and one expected archive-link-broken failure. The documented archive invocation recovered the prior isolated-import invocation error. Two additional probes confirmed raw invalid UTF-8 checkpoint bytes survive both archive and snapshot and an ordinary nested broken-link refusal preserves the source. Source guard, shell syntax, direct instruction lint, unchanged log contract and exact seven dependency digests and seal verified. Independent review SHA-256 810192900bb09e093b15ff10938b9e8938520c95a3378c1b79b40b5c3a13ad69. No findings or proposals.
+  notes: Full Validation observed 891 successful default checks, one failed group with nine consumer setup assertions, and two optional skips. The inherited tests require exact existing broad ignore coverage. Repair preserves their original bytes, recognizes the default coverage of .ai/ or .ai, and explicitly installs journal patterns with distinct diagnostics in tracked-knowledge clones. The amended standalone test preserves the original RED and validation references. Five expected failures confirmed the new test-only checkpoint. Six delivery tests and all 12 unchanged consumer setup cases passed after repair. The same four raw setup pins and dependent seal were refreshed exactly. The fresh full release and independent review are in progress.
+  notes: Independent repair DONE at 40f7536b1802c0c51a033c0d71b153c505c9fda9. Reproduced five targeted failures at the test-only repair, passed six checkpoint delivery tests and all 12 unchanged installer cases, and verified exact expected source and dependency scope. The repaired draft retains its independent review. Full release validation remains active.
+  notes: The inherited Golden operating-manual check reproduced one failure because the script catalog acquired a second link to the same manual. The exact doc-only repair preserves the official catalog link and the measurement sentence. The focused Golden method passed at the corrected source. Full independent validation runs at the final revision.
+  notes: Independent documentation repair DONE at 6e2c52baee24afeb019c65ce9ee7b13e7ae9c187. The failing Golden catalog assertion passed after removing one duplicate reference. Exact state-tool, context and checkpoint catalog assertions independently pass. The only changed source after the setup repair is one line of the script catalog.
   branch: docs/controller-delivery
   base_branch: feat/checkpoint-workflow
   base_commit: 111d1684ca9978a9cdde95e9f89bc8f7bb482c89
-  commits: 19c38f81e5f1e8a4b8b4d634cd89fb4b0f997720, 748acd98d5ee3e129a17d4ccfb1f610de1740a85
-  pr:
+  commits: 19c38f81e5f1e8a4b8b4d634cd89fb4b0f997720, 748acd98d5ee3e129a17d4ccfb1f610de1740a85, c4dc73ca216ebd3ad95c49593cefa3df47ac6762, d25c2ea1a6615225f9b9a60eb6abda197cdc96a1, 40f7536b1802c0c51a033c0d71b153c505c9fda9, 6e2c52baee24afeb019c65ce9ee7b13e7ae9c187
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/223
 
 adr: .ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md (Accepted)
 
@@ -166,7 +170,11 @@ actual execution identity and effort: unobserved
 
 - Implement and independently verify all 22 criteria in the specification, including the complete interruption matrix and all exact workflow anchors.
 - Run the new standalone suite, full contract validation, offline Golden Runs, instruction lint and measurement, deployment acceptance and task artifact validation.
+### Integration and closure
+
 - Integrate every reviewed pull request in stack order and independently audit the actual task and specification archive.
+
+This requirement takes effect after Validation authorizes review. Keep the actual merge and archival evidence in the separate Finalization journal.
 
 ### Decision
 
@@ -179,3 +187,144 @@ Keep one public helper file with separately testable read, compose, render and r
 | One helper with explicit pure boundaries | 5 | 5 | 5 |
 | Mutating state-tool extension | 1 | 2 | 1 |
 | Full manual replay with additional prose | 2 | 2 | 3 |
+
+
+## Execution Report
+
+All six planned leaves have independent scoped reviews with preserved test-only
+commits. Targeted repairs retained the original assertions and separately observed
+failure. The delivery has no outstanding leaf proposal.
+
+| Leaf | Status | Evidence |
+| --- | --- | --- |
+| T-01 | reviewed | 31 inspection checks, including independent partial Git failures, containment, JSON and repeatable state notes. |
+| T-02 | reviewed | 64 checks for attempts, immutable report composition, context packets and exact read-only evidence, and six direct follow-up probes. |
+| T-03 | reviewed | 95 checks covering byte-exact deltas, closed roles and targets, composite transitions and patch applicability. |
+| T-04 | reviewed | 123 checks covering exact Git commits, nine interruptions, manual resume, summary and large blob streaming. |
+| T-05 | reviewed | 150 controller and 87 migration checks, scoped stop and portable write-once conflict cases, exact inherited source-slice preservation. |
+| T-06 | reviewed | 156 controller and 107 archival checks on the release source, journal privacy and immutable archival, accepted ADR and exact dependency pins. |
+
+The independent task-level review verifies the sealed release. Review promotion,
+integration and post-merge finalization follow the delivery gates in that order.
+
+## Contract Check
+
+contract-format: exact
+
+### Invariants
+
+| Invariant | Status |
+| --- | --- |
+| The Python 3.11 standard-library helper observes immutable inputs, invokes only the read-only Git operations and stripped environment defined by the specification, and emits deterministic outcomes. | PASS: Exact fixture snapshots, standardized Git subcommand observations and repeated outputs confirm read-only determinism and isolated failures. |
+| The coordinator owns authoritative mutations, write-once journal publication, explicit staging, commits, patches and receipt gates. Workers never share implementation evidence with validators. | PASS: Executable save fixtures prove write-once publication, conflicts preserve incoming bytes, and the workflow requires the receipt before accepting a boundary. |
+| Report and operation policy, role, branch, attempt lineage, stage paths and exact source bytes are validated before deriving a proposed effect. Duplicate or late results introduce no effect. | PASS: The controller verifies roles, branch, attempt, report and source identity, target policy, exact stage paths and commit blobs. Old or duplicate messages produce no extra effect. |
+| Existing manual, multi-repository, dry-run, logging, test-first and authorization paths retain their original contracts. | PASS: The helper route is additive. Independent fixture checks and the byte-identical log contract retain manual, multi-repository, dry-run, authorization and test-first semantics. |
+
+### Acceptance Criteria
+
+| Criterion | Status |
+| --- | --- |
+| Implement and independently verify all 22 criteria in the specification, including the complete interruption matrix and all exact workflow anchors. | PASS: Independent task-level review and the traceability table cover all 22 criteria, the nine actual interruption fixtures and exact canonical registry lines. |
+| Run the new standalone suite, full contract validation, offline Golden Runs, instruction lint and measurement, deployment acceptance and task artifact validation. | PASS: The sealed revision passed 156 controller, 107 archive, 318 Golden Runs, 892 required default checks, 87 instruction, 69 deployment and 128 context tests. The default validator recorded 2 optional skips. Direct lint, meter and source guard pass. |
+
+### Off-limits
+
+| Constraint | Status |
+| --- | --- |
+| Write infrastructure, state-tool integration, third-party dependencies, parallel execution, paid evaluations, modified frozen assertions or generalized state changes. | PASS: The exact protected-source comparison preserves executable assertions, default validator, log contract, sync engine and Golden baselines. No general mutation, parallelism, paid evaluation or added dependency ships. |
+
+## Code Review
+
+### Findings
+
+None remaining. Separate accepted repairs retained the previous RED and GREEN commits
+and were verified on the exact revised source. The independent task review confirmed
+the closed helper and workflow scope and the raw-archive preservation contract.
+
+### Summary
+
+The helper observes bounded inputs and deterministic repository facts. The Orchestrator
+owns every authoritative mutation and makes progress only on verified receipts. Exact
+source guards, compatibility fixtures and the release suites confirm the existing contracts.
+
+The first archive-suite invocation used Python isolated import mode and could not
+resolve three existing adjacent-module imports. The retained retry used the
+documented invocation in the same isolated environment and passed all 107 tests.
+The first default run found nine failures in the existing installer fixture. It
+requires the original broad ignores to remain sufficient for untracked knowledge.
+The repaired installer preserves every prior test byte and emits distinct narrow
+diagnostics for tracked knowledge. The resumed release independently verifies the
+repair and every original suite at the exact corrected revision. The existing
+Golden manual assertion also caught an extra catalog link. The exact documentation
+repair retains the canonical link and its unchanged assertion. Three instruction
+cases exceeded fixture subprocess deadlines during the parallel release run. The
+same full instruction suite passed in isolation after the other checks ended.
+The independent receipt binds the unchanged full-length run-log vocabulary.
+
+## Issue List
+
+### Approved
+
+(none)
+
+### Deferred
+
+(none)
+
+## Fix-Tasks
+
+fixes-created: complete
+fixes-count: 0
+Created: none
+
+## Deferred
+
+(none)
+
+## Specification Traceability
+
+Assertions below are in `scripts/check-controller-step.py` unless another path is named.
+Each cited test name uses the leading portion of the corresponding `test_` method name.
+The independent release review confirms the coverage on the recorded revision.
+
+| Criterion | Verified behavior and evidence |
+| --- | --- |
+| AC-01 | `complete_ordinary_pinned_exempt_and_legacy_ledger` checks the ten-event ledger; `receipt_exact_schema`, `existing_message_is_repeated_exactly` and `reconcile_receipts_use_recorded_branch` cover boundary identity and replay. |
+| AC-02 | `inspect_read_only_and_byte_identical` and `recovery_commands_are_repeatable` compare effects and Git calls; `plan_unreadable_keeps_every_other_read_ok` and `reconcile_invalid_event_keeps_independent_neighbor_facts` isolate errors. |
+| AC-03 | `checkpoint_consistency_collects`, `branch_identity_rejects`, `render_changed_cell`, `render_checkpoint_policy`, `render_protected_targets` and `unlisted_changes_compare` exercise stale state, wrong branch, invalid transition and disallowed changes. |
+| AC-04 | `reconcile_nine_interruptions_resume_to_exact_uninterrupted_bytes` verifies all nine interruptions and exact final bytes; `receipt_classifies_unapplied_partial`, `reconcile_commit_found` and `reconcile_manual_red_completion` verify classification and resume. |
+| AC-05 | `summary_counts_only_journal_records` and `summary_counts_derived_retries` verify exact totals, privacy and measurement scope; `usage_and_decision_record_state_measurement_limits` verifies the documented claims. |
+| AC-06 | `helper_transaction_orders`, `helper_kind_selection`, `stop_classes_preserve`, `helper_route_retains`, `stop_payload_covers` and `receipt_gates_context_continuation` check ordering, wait conditions, fallback and receipt gates. |
+| AC-07 | `superseded_attempt_precedes`, `attempt_lineage_ignores` and `reconcile_superseded_reports` verify latest-attempt selection and old-result no-ops. |
+| AC-08 | `save_to_free_name`, `save_equal_report`, `save_different_report`, `save_repeated_conflict`, `save_failed_free_name` and `save_portable_link` run the exact shell procedure in disposable fixtures. |
+| AC-09 | `inspect_preserves_every_atomic_tests_state`, `inspect_note_groups`, `inspect_duplicate_known_field`, `state_receipts_groups_remain`, `frozen_receipt_paths` and `manual_test_commit_retains` cover literal parsing and commit fallback. |
+| AC-10 | `deltas_preserve_operation_targets`, `delta_invalid_json`, `render_exact_proposal` and `delta_contract_defines` cover structured data, coordinates, manual blocks and forbidden effects. |
+| AC-11 | `render_patch_applies_to_tracked_ignored`, `render_exact_unified_diff`, `receipt_commit_predicate` and `receipt_requires_proposal_commit_and_manual_confirmation` verify real patch and commit receipts. |
+| AC-12 | Default validator, unchanged oracle inventory, offline Golden Runs, exact original log contract and the reviewed raw-dependency digest refresh. |
+| AC-13 | `public_registry_and_workflow_anchors_match_exactly`, `drift_checks_name_each`, `rule_owners_have_exact_single_sections` and the context meter verify registry, drift and rule size. |
+| AC-14 | `source_ignore_patterns_keep_only_checkpoint_evidence_private`, `setup_installs_private_defaults`, `accepted_decision_indexes`, the domain glossary and the archival regression verify active and archived privacy. |
+| AC-15 | `attempt_exact_schema_untracked_handoff` and `receipt_exact_schema_commit_digests_and_optional_handoff` check opaque input and output digests. |
+| AC-16 | `python_version_seam_rejects`, `compose_oversized_input`, `inspect_oversized_journal`, `attempt_and_message_packet_reads_are_bounded` and `large_product_blob_retains_exact_digest` check observation limits and runtime refusal. |
+| AC-17 | `inspect_reports_dependency_graph_and_composite_readiness`, `inspect_missing_type_defaults_leaf` and `reconcile_ordered_due_events` verify plan and composite ordering. |
+| AC-18 | `reconcile_manual_red_completion_and_green_fallback_do_not_reapply`, `receipt_manual_test_commit` and `manual_route_rejects_incomplete_deltas` cover continuity across routes. |
+| AC-19 | `packet_successors_and_receipts_use_latest_role_note`, `missing_unreadable_invalid_and_disabled_packets`, `packet_fields_require_the_complete_manifest_schema` and `receipt_gates_context_continuation` verify packet lineage and fallback. |
+| AC-20 | `single_repository_probe_and_resume_defer_only_tracked_clean_decision` verifies the route gate and `attempt_and_compose_containment_stays_inside_repository` verifies runtime refusal without effects; the separate repository-set acceptance evidence covers the existing route. |
+| AC-21 | `helper_kind_selection_and_waiting_triggers`, `inspect_preserves_every_atomic_tests_state`, `checkpoint_consistency_collects_state_and_form_failures` and `green_exemptions_need_exact_notes` verify the boundary selected and refused for each atomic test state. |
+| AC-22 | `manual_completion_uses_readable_scoped_test_commits`, `manual_route_rejects_incomplete_deltas` and `invalid_utf8_report_has_same_manual_route` verify the procedure and receiptless completion. |
+
+## Final Verification
+
+verification-record: {"commands":[{"argv":["/usr/bin/python3","-I","/tmp/orchestrail-release-review.hNGdUr/verify.py","/tmp/orchestrail-controller-delivery.KvnaQq","/tmp/orchestrail-checkpoint-final-release.8hTanz","6e2c52baee24afeb019c65ce9ee7b13e7ae9c187","6e2c52baee24afeb019c65ce9ee7b13e7ae9c187","/tmp/orchestrail-checkpoint-release.bUOvIK","/tmp/orchestrail-checkpoint-repair-release.cOVYlq","/tmp/orchestrail-controller-delivery.KvnaQq/t-06-docs-pr.json","--summary","/tmp/orchestrail-release-review.hNGdUr/release-audit-summary.json"],"exit_code":0,"stderr":"","stdout":"All three exact clean execution checkouts: 6e2c52baee24afeb019c65ce9ee7b13e7ae9c187 (tree 7f65be8b480d4a1d0a77d65286b9af345886489e).\nPublished reviewed draft tip: 6e2c52baee24afeb019c65ce9ee7b13e7ae9c187. It is the exact execution revision.\nDefault validator: 892 passed, 0 failed, 2 optional skips. Oracle and source guard passed.\nOffline Golden Runs: all 318 passed with original expectations.\nController: 156 passed. Finalization: 107 passed. Instruction, deployment and context suites passed 87, 69 and 128 tests.\nInstaller repair: previous full validator recorded nine setup assertion failures. Independent repair RED reproduced five; all six delivery and all 12 inherited setup tests now pass with unchanged inherited bytes.\nGolden documentation repair: independently reproduced the duplicate-link assertion, then passed it and all three affected script-catalog checks after one README line changed.\nArchive suite used its documented invocation in the final isolated checkout, with all 107 tests passing.\nIndependent focused review: 15 controller probes and the lossless archive regression passed.\nInstruction suite retried after three timeout errors under concurrency. Instruction lint, context limits and byte-identical log contract passed.\nTest-first history and all 22 acceptance areas reviewed. The only prior tests/ deltas are seven raw dependency pins and their seal.\nStructured verification receipt: /tmp/orchestrail-release-review.hNGdUr/release-audit-summary.json (SHA-256 a7a6a7a89213bad5e3876bf06995ed0aecc8dbb7e9f54b3c67ef9804f3d70b91).\n"},{"argv":["env","-u","ORCHESTRAIL_HOME","-u","ORCHESTRAIL_LOG_ROOT","PATH=/usr/bin:/bin","HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/home","XDG_CONFIG_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/config","XDG_STATE_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/state","XDG_CACHE_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/cache","bash","scripts/measure-context.sh","check","--root","."],"exit_code":0,"stderr":"root: /tmp/orchestrail-checkpoint-final-release.8hTanz/extras/source\n","stdout":"Instruction check: passed\n"},{"argv":["env","-u","ORCHESTRAIL_HOME","-u","ORCHESTRAIL_LOG_ROOT","PATH=/usr/bin:/bin","HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/home","XDG_CONFIG_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/config","XDG_STATE_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/state","XDG_CACHE_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/cache","/usr/bin/python3","-I","scripts/lint-instructions.py","--root","."],"exit_code":0,"stderr":"","stdout":"info reserved-names-absent claude\ninfo reserved-names-absent codex\n"},{"argv":["env","-u","ORCHESTRAIL_HOME","-u","ORCHESTRAIL_LOG_ROOT","PATH=/usr/bin:/bin","HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/home","XDG_CONFIG_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/config","XDG_STATE_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/state","XDG_CACHE_HOME=/tmp/orchestrail-checkpoint-final-release.8hTanz/extras/cache","/usr/bin/python3","-I","tests/fixtures/validator-runtime/source_guard.py","--root","."],"exit_code":0,"stderr":"","stdout":"nested validator source guard: pass\n"}],"coverage":"All acceptance criteria, interruption and privacy matrix, default validator and offline Golden Runs, instruction and deployment contracts, exact archive semantics and frozen dependency scope.","observed_at":"2026-12-03T10:31:18+06:00","provenance":"Independent release review reproduced the exact proof at 6e2c52baee24afeb019c65ce9ee7b13e7ae9c187 and verified the reviewed task-only checkpoint 6e2c52baee24afeb019c65ce9ee7b13e7ae9c187.","source_tips":{".":"6e2c52baee24afeb019c65ce9ee7b13e7ae9c187"}}
+
+
+## Spec Sync
+
+sync: complete
+synced_at: 2026-12-03T10:31:49+06:00
+deltas: 6 (implemented-differently: 5, not-implemented: 0, implemented-beyond: 1)
+spec: .ai/specs/015-orchestrator-overhead.md
+
+The owner authorized autonomous resolution of implementation blockers. Independent
+verification supports the six narrow compatibility decisions in the specification's
+change log. The test, contract and delivery requirements retain their identifiers and
+coverage. Actual integration and archival will be recorded by post-merge finalization.
