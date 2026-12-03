@@ -257,12 +257,17 @@ T-02b | Coverage baseline writing, comparison and history guard | atomic-tests: 
   commits: 9ffba9b, 78c058f, b53be9c, a242334, 7262c7e
   context-packet: validator sha256:95f4f9c981a3f4e05b03674345ef765614b0ec1519c5c50201e8ae9bc505482e
   context-packet: validator sha256:e9152a2119eef7436e8f0de402b74750d6551a55fea187c9e804c169de7aba1c
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/236
 
 T-03 | Validator results file, group logs and opt-in timing | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/validator-results-and-timing
+  base_branch: feat/coverage-baseline-comparison
+  base_commit: 20ed3fcf04ca3e5657dee152d014be4de19279d1
   target_files: scripts/validate-contracts.sh, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, .ai/tasks/completed/task-002-git-source-of-truth/state.md, scripts/check-run-tests.py, docs/analysis/<date>-test-suite-prerequisite-results/
   blocker: none
   notes:
+  context-packet: implementer sha256:d5601910d96cfb875510838c717702eca100bf06b3568ab8a317a3473a3524f0
 
 [composite] T-04 | Baseline prerequisites | rollup: not-started | integration-validation: not-started
   children: T-04a, T-04b
