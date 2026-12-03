@@ -134,14 +134,31 @@ T-04 | Retrieve and verify exact captured bytes | atomic-tests: green | atomic-e
   branch: feat/captured-output-retrieval
   base_branch: feat/captured-failure-diagnostics
   base_commit: 2880fda870d997281dfd3de628a3a215f0dafe3d
-  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15
-  pr:
+  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15, ad42f510e52c7f36b949d73493bc0ef9c738e364
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/218
 
-T-05 | Recognize the capture wrapper in git rails | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
+T-05 | Recognize the capture wrapper in git rails | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-01–AC-03 met; suite 140/140 OK in 127 s (test file byte-identical to 5a6cf10, 24 identities equal the red digest); --git-rails-only 2336 OK, exit 0, tests/ unchanged; lint-instructions exit 0; no critical or important findings; reviewed at 2d5b65f
   target_files: hooks/git-rails.sh, hooks/git_rails.py, harness/claude/capabilities.md, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:6eb9323e4ebda4163a0bc8a86af5dd72eb317958091c448001d587c9718392a0; context-receipt: implementer packet sha256:6eb9323e4ebda4163a0bc8a86af5dd72eb317958091c448001d587c9718392a0 fresh epoch 1; context-expansion: implementer spec:016-bounded-tool-output.md → C-1, C-6, C-8 F4, REQ-40, REQ-64, AC-38, AC-40 — reference
+         tdd: integration — 24 tests (11 RED, 13 pins), AC coverage 3/3; the real hook entry point runs end to end on F4 events with an isolated registry
+         tdd: characterize — 13 pins of capture-wrapper hook decisions verified passing before the change
+         tdd: red digest — AC-01 → pins test_hook_pin_wrapped_git_status_is_unsupported_form, test_hook_pin_wrapped_python_run_is_allowed, test_hook_pin_dynamic_helper_path_with_git_description_is_unsupported_form; AC-02 → red test_hook_denies_wrapped_runbook_git_status, test_hook_denies_dynamic_child_program, test_hook_denies_relative_helper_path, test_hook_denies_run_without_delimiter, pins test_hook_pin_literal_run_with_options_is_allowed, test_hook_pin_wrapped_runbook_command_without_git_is_allowed, test_hook_pin_read_verify_and_limits_are_allowed, test_hook_pin_native_harmless_git_keeps_its_decision, test_hook_pin_wrapper_name_only_in_description_keeps_its_decision; AC-03 → red test_capability_record_names_the_wrapper_form_once; edge → red test_hook_denies_dynamic_helper_path_without_git_word, test_hook_denies_nested_direct_git_path_in_runbook, test_hook_denies_dynamic_nested_command_string, test_hook_denies_child_argument_with_git_word, test_hook_denies_helper_in_executable_position, test_hook_denies_relative_helper_path_without_head_or_tr, pins test_hook_pin_quoted_literal_helper_paths_are_allowed, test_hook_pin_direct_git_path_and_gh_children_are_unsupported_form, test_hook_pin_wrapper_mention_outside_command_position_is_allowed, test_hook_pin_unregistered_project_keeps_its_decision, test_hook_pin_supported_run_without_head_or_tr_is_allowed
+         tdd: decision — the observed partition differs from the anticipated one: the unchanged hook allows the wrapped bash -c 'git status' runbook event (the nested string is not a git program word), so that event is RED, not a pin; the pins are written and observed with the RED set in the test-only change, as the orchestrator directed
+         decision: readings confirmed by the orchestrator against spec C-6 — the wrapped bash -c 'git status' event is RED; dynamic program word after -- is the dynamic child invocation; any dynamic word among the wrapper's own words (path, subcommand, options, direct child) is unsupported-form; inside a literal bash -c child the existing recursive walk decides (an inner dynamic program word is opaque, an inner dynamic argument of a non-git program is not); recognition is lexical and never reads the helper file; behaviour outside the wrapper is unchanged
+         residual-risk proposal: outside the wrapper, bash <other script> … bash -c 'git status' stays allowed (the nested string is not a git program word) — record as an X1 example, no behaviour change
+         tdd: green — python3 -I scripts/check-capture-output.py: 140 tests OK in 115 s (24 new: 11 RED now passing, 13 pins still passing); frozen set intact (test file byte-identical to 5a6cf10, no amendment); bash scripts/validate-contracts.sh --git-rails-only: 2336 tests OK in 292 s, exit 0, tests/git-rails.sh unchanged; python3 -I scripts/lint-instructions.py exit 0; bash scripts/measure-context.sh check --root . passed; runbook lint bash -n on scripts, hooks and tests OK (shellcheck not installed); no diff under tests/ or scripts/validate-contracts.sh
+         impl: no new reason code, rule id or NEXT_STEPS entry; the wrapper form is checked in Walker.shell before the git-word fallback, the wrapper basename in program position is opaque in dispatch, and the run child is walked as a simple command so bash -c '<literal>' reuses the recursive parser; any invocation or opaque item found in the child collapses to one opaque item, so the existing registry anchoring decides
+         architecture: delta proposed (orchestrator applies) — hook entrypoint, decision core and bounded-output status lines; context-packet: validator sha256:2f0f649ffcadcc89a0b8c2a8349493c5d3048a29d279b0971dc69194ddbaf27d; context-receipt: validator packet sha256:2f0f649ffcadcc89a0b8c2a8349493c5d3048a29d279b0971dc69194ddbaf27d fresh epoch 1
+         validation: DONE at 2d5b65f — packet fresh (stable,contract); python3 -I scripts/check-capture-output.py 140 OK in 127 s, no stray processes; bash scripts/validate-contracts.sh --git-rails-only 2336 OK in 286 s, exit 0; python3 -I scripts/lint-instructions.py exit 0; bash -n hooks/git-rails.sh OK; capture-output.sh appears on one line of harness/claude/capabilities.md, inside ## git-rails, and no exactly-once capability pattern of the validator matches the new capture-wrapper: key; RED re-observed independently (5a6cf10 suite against the unchanged hook from git archive: the 11 RED tests fail on assertions, the 13 pins pass); test file byte-identical to 5a6cf10, 24 names equal the red digest, no skip or amendment; no diff under tests/, scripts/validate-contracts.sh, permission files, the installer, log-step or the logging hook; no pipeline identifiers or attribution in hooks/, harness/ or the three commit messages
+         validation: probes (base hook vs changed hook, F4-style registry) — 39 events in a registered and an unregistered repository: every unregistered decision is unchanged; non-wrapper commands without the name keep their decisions; wrapper forms sh, bash -x, executable position, command-wrapped, a path outside /scripts/, unknown or missing subcommand, duplicate, unknown or = options, empty child, -- without child, tilde path, nested quoted git (g""it, two levels), nested eval and zsh -c all deny unsupported-form; read with a git data word changes deny → allow (data unexamined, C-6); env-prefixed and busybox sh -c children allow; an event naming capture-output.sh only in its description or as a non-command operand now reaches the core, so an opaque form in it (bash -c "$CMD", printf x | bash, cat scripts/capture-output.sh | bash) denies as it already did with a git word or without head and tr (optional)
+         validation: proposals — Do Now: none; Do Later: none; Optional: 3 (capability line sentence on core-decided name mentions, X12 wording for the wrapper name, F4 docstring label); residual-risk proposal: 1 (JSON-escaped wrapper name skips the prefilter); full text returned to the orchestrator as the proposals delta
+  branch: feat/capture-wrapper-git-rails
+  base_branch: feat/captured-output-retrieval
+  base_commit: ad42f510e52c7f36b949d73493bc0ef9c738e364
+  commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec
+  pr:
 
 T-06 | Guide workers to capture and cite check output | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
@@ -286,3 +303,14 @@ None
 - Response write failure detail (`check_stream` in `scripts/capture-output.py`): an `OSError` while writing the private response (for example `ENOSPC` in the store) is reported as `io-error: a stored stream cannot be read`; give response-write failures their own detail so the stored artifact is not implied to be unreadable.
 - Spec label in the suite (`RetrievalCase.read_records` docstring in `scripts/check-capture-output.py`): replace "DM-7 records" with a plain description such as "read-log records".
 - Lock-wait assertion (`test_read_waits_for_a_held_log_lock`): the waiting check depends on a 1.5-second sleep; also assert that the log still holds exactly one record while the lock is held, so a slow start cannot satisfy the case without the read actually waiting.
+
+## Improvement Proposals (T-05)
+
+### Do Now
+None
+
+### Do Later
+- Residual-risk documentation, assigned by the orchestrator to the delivery subtask: in `harness/claude/capabilities.md`, (a) record as an X1 example that outside the wrapper `bash <other script> … bash -c 'git status'` stays allowed because the nested string is not a git program word; (b) extend X12 to say the prefilter also matches only the literal `capture-output.sh` text, so JSON-escaped letters in the name skip the core (deliberate evasion, outside the threat model); (c) add to the `capture-wrapper:` line that an event naming `capture-output.sh` anywhere, the description included, gets the core's ordinary decision, so an opaque form in it (`bash -c "$CMD"`, `… | bash`) denies in a registered project as it does with a git word.
+
+### Optional
+- Spec label in the suite (`HookRecognitionTests` docstring in `scripts/check-capture-output.py`): replace "F4:" with a plain description, as earlier leaves were advised for F1, F3 and DM-7.
