@@ -1,0 +1,43 @@
+.ai/tasks/todo/task-015-orchestrator-overhead/T-01-controller-inspection/description.md
+  s_d60382accbbbca::t_db0a942642d408 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-02-checkpoint-composition/description.md
+  s_d60382accbbbca::t_1dab78ff86661f 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-03-checkpoint-rendering/description.md
+  s_d60382accbbbca::t_e975bc79af0894 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-05-checkpoint-workflow/description.md
+  s_d60382accbbbca::t_79176238158434 1-34
+.ai/tasks/todo/task-015-orchestrator-overhead/T-06-controller-delivery/description.md
+  s_d60382accbbbca::t_6df3549a869ffa 1-36
+.ai/tasks/todo/task-015-orchestrator-overhead/state-archive.md
+  s_d60382accbbbca::t_6830c2552307b8 1-5
+.ai/tasks/todo/task-015-orchestrator-overhead/T-04-checkpoint-recovery/description.md
+  s_0931d502788994::t_67275fae74ac61 1-36
+.ai/tasks/todo/task-015-orchestrator-overhead/plan.md
+  s_0931d502788994::t_dbfe575cba6c9f 1-27
+.ai/tasks/todo/task-015-orchestrator-overhead/state.md
+  s_0931d502788994::t_84ee25702816fc 1-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acb1e22e8215bd8d4dccbc8c85d04e18d7535d75",
+  "prompts": {},
+  "sessions": {
+    "s_0931d502788994": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23940-b6b4-7a63-83ab-0211e955efa6",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
