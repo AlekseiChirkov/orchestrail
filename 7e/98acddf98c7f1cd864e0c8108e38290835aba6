@@ -1,0 +1,19 @@
+scripts/check-run-tests.py
+  s_3f8849c1d50935::t_0d8b31344dafe5 18-20,40-43,2802-2811,6217-6541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e98acddf98c7f1cd864e0c8108e38290835aba6",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
