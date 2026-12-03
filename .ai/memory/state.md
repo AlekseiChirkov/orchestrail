@@ -15,7 +15,6 @@ inspection now verifies the exact archived paths when supplied with the recorded
 evidence. See [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 
 - [Parallel execution direction](../specs/027-parallel-execution-program.md) | status: planning | note: owner requested automatic parallel execution across the task graph in both execution entry points and parallel-aware Discovery, retaining stacked PRs; program-level specification and delivery map prepared, with Git materialization, capability enforcement and recovery contracts still blocking implementation; former spec 23 consolidated; specs 020 and 024 retain separate scope and require review. No runtime implementation started.
-- [task-016-bounded-tool-output](../tasks/todo/task-016-bounded-tool-output/state.md) | phase: validation | status: in-progress | note: Execution complete (seven leaves reviewed; 0 Do Now, 19 Optional proposals retained); task-level contract and review on the integrated tip ea966b0: 0 critical, 0 important, 3 optional deferred, no fix-tasks; full validator 895/0/2 on ea966b0; spec reconciliation prepared; final merge from main and validation finalization pending
 
 
 
@@ -28,6 +27,7 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Bounded tool output](../tasks/todo/task-016-bounded-tool-output/state.md) | completed | note: optional standard-library capture helper (run, read, verify, limits) with byte-exact artifacts under the Git common directory, bounded previews, four diagnostic parsers, git-rails wrapper recognition, rules/contract-output.md cited by five workflows, documentation and ADR-0036 Accepted. Seven reviewed stacked PRs (#213, #215, #216, #218, #219, #221, #224); task-level validation passed on 42be61f68edaf05b45487a1a7626dba20511b992: validator 895/0/2, golden runs 318 OK, capture suite 167 OK; no fix-tasks, 3 optional findings deferred, 19 optional proposals retained; spec reconciled and marked done. Integration and post-merge finalization pending.
 - [Deterministic checkpoints](../tasks/completed/task-015-orchestrator-overhead/state.md) | completed | note: read-only checkpoint inspection, composition, rendering, receipts and resume integrated at `5ed94179ede9413e4424401cfcc53ae4313664dc` through PRs #212, #214, #217, #220, #222, #223.
 - [Reusable project context](../tasks/completed/task-014-task-context-and-reuse/state.md) | completed | note: stable packs, role packets and direct-source fallback were integrated and verified at `ec03eeed41613888c3905b0caa877bf8b28bf1ec` through PRs #207–#211.
 - [Instruction tiering](../tasks/completed/task-013-context-tiering/state.md) | completed | note: integrated in main at `fc7ce91ebda3b3e2233f47b757193feb3e1b0134` on 2026-12-03 through PRs #199–#206. Fresh post-merge verification passed 874 default checks with two optional hygiene skips and verified the isolated installations for both providers. The validated offline suite passed 318 tests. Both measured workflows meet the half-baseline target in both harnesses.

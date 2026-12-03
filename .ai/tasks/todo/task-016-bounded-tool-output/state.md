@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: in-progress
+- validation: complete
 
 ## Task Analysis
 
@@ -218,7 +218,7 @@ T-07 | Document bounded output and pass the delivery gates | atomic-tests: green
   branch: docs/bounded-output-delivery
   base_branch: feat/capture-output-guidance
   base_commit: b8dac00e725b67324ef8f01d0f7cb449159fd428
-  commits: bdfdc2d939b129f4051de17799e8d39d5de52378, d646300b99f97144f1949e030aa90dccc636ae0c, 3df9ed37634cd6d6494e5eda498428dfbfbb1f02, 56399ac865aca433d683ede6791d222ca307c847, bb9fb477a483591251301da16374f51fef1f14ff, 914e3fc433e0aed910c173eec29dbc46a69f6ec7, 8197a80d33c5d34319d89685f43d10b2819e660d, 2b09cedf03e537a75607fc8eb36fb1abee9f5ed8, ee31585cb2d9e03d875b1b76f397f59800b695a6, 18708bb24e9c40a7c95557749c98643311b665ea
+  commits: bdfdc2d939b129f4051de17799e8d39d5de52378, d646300b99f97144f1949e030aa90dccc636ae0c, 3df9ed37634cd6d6494e5eda498428dfbfbb1f02, 56399ac865aca433d683ede6791d222ca307c847, bb9fb477a483591251301da16374f51fef1f14ff, 914e3fc433e0aed910c173eec29dbc46a69f6ec7, 8197a80d33c5d34319d89685f43d10b2819e660d, 2b09cedf03e537a75607fc8eb36fb1abee9f5ed8, ea966b067631afb10a8c8f4e64194204e138902e, ee31585cb2d9e03d875b1b76f397f59800b695a6, 18708bb24e9c40a7c95557749c98643311b665ea, 42be61f68edaf05b45487a1a7626dba20511b992
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/224
 
 ## Model Selection
@@ -433,8 +433,11 @@ None
 contract-format: exact
 
 Checked on the integrated stack tip ea966b067631afb10a8c8f4e64194204e138902e (branch
-`docs/bounded-output-delivery`, merge base with main 5ed94179ede9413e4424401cfcc53ae4313664dc).
-This delivery's own diff is `git diff 5ed9417 HEAD`.
+`docs/bounded-output-delivery`, merge base with main 5ed94179ede9413e4424401cfcc53ae4313664dc)
+and rechecked on the final tip 42be61f68edaf05b45487a1a7626dba20511b992, merged again with
+main at 5697482ec33420e70a4e04ef1d26bc5b97942487. Between the two tips only `.ai/` records
+changed (main's checkpoint archival and this task's records); the product files are identical.
+This delivery's own diff is `git diff 5697482 42be61f`.
 
 ### Invariants
 
@@ -453,7 +456,7 @@ This delivery's own diff is `git diff 5ed9417 HEAD`.
 | Criterion | Status |
 | --- | --- |
 | Every fixture criterion of spec 016 (AC-01–AC-33, AC-36, AC-38–AC-40) passes in `python3 -I scripts/check-capture-output.py`, each written and observed failing (or, for pins, passing) before its implementation. | PASS: 167 tests OK on the integrated tip (2026-12-03, MISE_PYTHON_VERSION=3.12.16); every leaf recorded a RED digest observed failing on assertions, and every leaf validator re-observed RED independently against the pre-change tree from `git archive`; pins were observed passing before their change and frozen with the RED set. |
-| The delivered tree passes the unchanged `bash scripts/validate-contracts.sh`, `bash scripts/measure-context.sh check --root .`, `python3 -I scripts/lint-instructions.py` and `python3 -I tests/golden-runs.py`, with no diff under `scripts/validate-contracts.sh` or `tests/` since the first leaf's base commit. | PENDING: measure-context check and lint-instructions exit 0 on the integrated tip; `git diff 5ed9417 HEAD -- scripts/validate-contracts.sh tests/` is empty (the merge base with main, as AC-34 allows; the two `tests/fixtures/validator-runtime/source_guard*` changes since e732e29 come from main's checkpoint delivery); the full default validator on this tip is running in the Orchestrator's session and its result is not yet observed; golden runs 318 OK and staging preflight 880/0/2 predate the integration merge with main. |
+| The delivered tree passes the unchanged `bash scripts/validate-contracts.sh`, `bash scripts/measure-context.sh check --root .`, `python3 -I scripts/lint-instructions.py` and `python3 -I tests/golden-runs.py`, with no diff under `scripts/validate-contracts.sh` or `tests/` since the first leaf's base commit. | PASS: On the final tip 42be61f68edaf05b45487a1a7626dba20511b992, each run alone with MISE_PYTHON_VERSION=3.12.16: `bash scripts/validate-contracts.sh` 895 passed, 0 failed, 2 skipped (exit 0; also 895/0/2 on ea966b0); `python3 -I tests/golden-runs.py` 318 tests OK in 654 s with pytest 9.2.0 provisioned; `bash scripts/measure-context.sh check --root .` "Instruction check: passed" and `python3 -I scripts/lint-instructions.py` exit 0. `git diff 5697482 42be61f -- scripts/validate-contracts.sh tests/` is empty (the merge base with main, as AC-34 allows; the two `tests/fixtures/validator-runtime/source_guard*` changes since e732e29 come from main's checkpoint delivery). |
 | Staging the declared adapters produces both `rule-contract-output/SKILL.md` files byte-identical to `rules/contract-output.md`. | PASS: The T-07 staging gate (`scripts/sync.sh --from <worktree> --stage <empty directory>`, exit 0) found both staged skills byte-identical; `rules/contract-output.md` and `scripts/sync.sh` are unchanged since that gate (only `scripts/setup-new-project.sh` changed, through main). |
 
 ### Off-limits
@@ -476,8 +479,8 @@ This delivery's own diff is `git diff 5ed9417 HEAD`.
 
 External observations, not defects of this delivery:
 - `scripts/check-controller-step.py` passes 156/156 under the system Python 3.14 but fails under Python 3.12 with `NameError: name 'Context' is not defined` at `scripts/controller-step.py:739`; it is pre-existing on main (checkpoint delivery) and outside this task's scope.
-- `origin/main` advanced after the integration merge (526fdf8 and 5697482 archive the checkpoint delivery); `git merge-tree --write-tree origin/main HEAD` reports a content conflict in `.ai/memory/progress.md`. The stack needs one more integration merge before pull request promotion.
-- The golden runs (318 OK) and the staging preflight (880/0/2) ran before the merge with main, which also changed `workflows/spec-run.md`, `scripts/setup-new-project.sh` and other shared files.
+- `origin/main` advanced after the first integration merge (526fdf8 and 5697482 archive the checkpoint delivery) and conflicted in `.ai/memory/progress.md`. Resolved: the Orchestrator merged main through the whole stack again (final tip 42be61f, both progress entries kept), and `git merge-tree --write-tree origin/main 42be61f` is now clean.
+- The golden runs and the full validator were rerun alone on the final tip 42be61f (318 OK; 895/0/2), replacing the pre-integration evidence (318 OK; staging preflight 880/0/2).
 
 ### Summary
 
@@ -500,9 +503,9 @@ None
 
 ### Deferred
 
-- [1] Strict `--limit-bytes` grammar (`scripts/capture-output.py:44`, `:1027`) — optional; use `fullmatch` so a trailing LF is a usage refusal.
-- [2] Wrapper-name prefilter forwarding (`hooks/git-rails.sh:62`) — optional; spec-required by C-6 and documented as a residual risk.
-- [3] Retained leaf proposals (19 Optional items, T-01 to T-07) — optional; kept for post-delivery review.
+1. Strict `--limit-bytes` grammar (`scripts/capture-output.py:44`, `:1027`) — optional; use `fullmatch` so a trailing LF is a usage refusal.
+2. Wrapper-name prefilter forwarding (`hooks/git-rails.sh:62`) — optional; spec-required by C-6 and documented as a residual risk.
+3. Retained leaf proposals (19 Optional items, T-01 to T-07) — optional; kept for post-delivery review.
 
 ## Fix-Tasks
 
@@ -515,3 +518,25 @@ Created: none
 - [source: issues] [1] Strict `--limit-bytes` grammar — optional finding, deferred by the automatic `/spec-run` split.
 - [source: issues] [2] Wrapper-name prefilter forwarding — optional; documented residual risk.
 - [source: issues] [3] Retained leaf proposals (19 Optional items) — optional; post-delivery review.
+
+## Final Verification
+
+verification-record: {"commands":[{"argv":["bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"=== Contract Validation ===\n  Passed: 895\n  Failed: 0\n  Skipped: 2\n\nAll required contracts valid.\n","stderr":""},{"argv":["/tmp/claude-1000/-home-scareface-Documents-projects-alterra-orchestrail/992277b8-4a42-49ee-a890-d3e821cbeb0f/scratchpad/pytest-venv/bin/python","-I","tests/golden-runs.py"],"exit_code":0,"stdout":"","stderr":"Ran 318 tests in 653.713s\n\nOK\n"},{"argv":["python3","-I","scripts/check-capture-output.py"],"exit_code":0,"stdout":"","stderr":"Ran 167 tests in 99.466s\n\nOK\n"},{"argv":["python3","-I","scripts/check-context-pack.py"],"exit_code":0,"stdout":"","stderr":"Ran 128 tests in 23.258s\n\nOK\n"},{"argv":["python3","-I","scripts/check-lint-instructions.py"],"exit_code":0,"stdout":"","stderr":"Ran 87 tests in 77.848s\n\nOK\n"},{"argv":["python3","-I","scripts/check-context-tiering.py"],"exit_code":0,"stdout":"","stderr":"Ran 288 tests in 56.538s\n\nOK\n"},{"argv":["python3","-I","scripts/lint-instructions.py"],"exit_code":0,"stdout":"info reserved-names-absent claude\ninfo reserved-names-absent codex\n","stderr":""},{"argv":["bash","scripts/measure-context.sh","check","--root","."],"exit_code":0,"stdout":"Instruction check: passed\n","stderr":""},{"argv":["python3","tests/workflow-instructions.py"],"exit_code":0,"stdout":"","stderr":""}],"coverage":"Changed surface of the delivery (git diff 5697482 42be61f): capture launcher, engine and acceptance suite; capture-wrapper recognition in hooks/git-rails.sh and hooks/git_rails.py and its capability line; rules/contract-output.md and the five citing workflows; scripts/check-lint-instructions.py inventories and prefix pin; usage manual, scripts index, runbook, domain vocabulary, architecture snapshot and ADR-0036. Every command ran alone on the clean committed tip with MISE_PYTHON_VERSION=3.12.16; the golden runs used a scratch virtual environment with Python 3.12.16 and pytest 9.2.0. stdout and stderr hold the summary lines of each run; full test listings are omitted. Not rerun: the isolated staging of rule-contract-output (verified byte-identical before integration; rules/contract-output.md and scripts/sync.sh unchanged since) and the git-rails-only suite (2336 OK at the hook step; hook files unchanged since). check-controller-step.py from the checkpoint delivery passes 156 under Python 3.14 and fails under 3.12 with a pre-existing NameError outside this task.","observed_at":"2026-12-03T12:05:00+06:00","provenance":"Commands run by the Orchestrator session alone on the exact tip; their logs were inspected and this record was written by the independent task-level validator, which built no part of the delivery.","source_tips":{".":"42be61f68edaf05b45487a1a7626dba20511b992"}}
+
+Earlier attempts are kept for reference: the pre-integration gates (golden runs 318 OK; staging
+preflight 880/0/2 with both `rule-contract-output/SKILL.md` files byte-identical) and the full
+validator on the first integrated tip ea966b0 (895/0/2). No failed attempt was recorded.
+
+## Spec Sync
+
+sync: complete
+synced_at: 2026-12-03T12:20:00+06:00
+deltas: 2 (implemented-differently: 1, not-implemented: 0, implemented-beyond: 1)
+spec: .ai/specs/016-bounded-tool-output.md
+
+C-5 row 3b and AC-32 record the preserved lowercase "run" after the `green` list label. C-9
+now lists the approved additive `scripts/check-lint-instructions.py` amendments. The ADR
+number 0036 and the orchestrator-confirmed readings changed no requirement and are recorded
+in the change log only. Q-07 (non-blocking) records the open choice for repeated validator
+count lines. The readiness checklist was rerun (14 of 14 PASS) and the completion marker
+was added, because every criterion passed and nothing in the specification was deferred.
