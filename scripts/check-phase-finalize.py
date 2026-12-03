@@ -1262,6 +1262,46 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertTrue(self.task.is_dir())
         self.assertTrue(self.spec.is_file())
 
+    def keep_spec_in_place_with_references(self, references: str) -> str:
+        self.write_state('\n## Deferred\n- Optional review finding deferred by the owner.\n')
+        value = self.spec.read_text() + '\n## References\n' + references
+        self.spec.write_text(value)
+        return value
+
+    def test_archive_leaves_unaffected_links_of_a_spec_kept_in_place_byte_exact(self) -> None:
+        original = self.keep_spec_in_place_with_references(
+            '[Retired workflow](../../workflows/retired-review.md)\n'
+            '[Current state](./../memory/state.md)\n'
+            '[Delivery state](../tasks/todo/task-delivery/state.md)\n')
+        prior = self.attested(self.clean_actions(self.prepare()))
+        result = self.checkpoint('archive', prior)
+        self.assertEqual('archived', result['status'], result)
+        self.assertEqual('unfinished-scope', result['outcomes']['spec_archival'])
+        self.assertFalse((self.root / '.ai/specs/completed' / self.spec.name).exists())
+        self.assertEqual(original.replace('../tasks/todo/task-delivery/state.md',
+                                          '../tasks/completed/task-delivery/state.md'), self.spec.read_text())
+        self.assertEqual('complete', self.checkpoint('finish', result)['status'])
+
+    def test_archive_rewrites_task_links_of_a_spec_kept_in_place(self) -> None:
+        original = self.keep_spec_in_place_with_references(
+            '[Delivery plan](../tasks/todo/task-delivery/plan.md#subtasks)\n')
+        prior = self.attested(self.clean_actions(self.prepare()))
+        result = self.checkpoint('archive', prior)
+        self.assertEqual('archived', result['status'], result)
+        self.assertEqual('unfinished-scope', result['outcomes']['spec_archival'])
+        self.assertEqual(original.replace('../tasks/todo/task-delivery/plan.md#subtasks',
+                                          '../tasks/completed/task-delivery/plan.md#subtasks'), self.spec.read_text())
+        self.assertEqual('complete', self.checkpoint('finish', result)['status'])
+
+    def test_broken_relative_link_in_a_moving_spec_blocks_before_any_archive_move(self) -> None:
+        value = self.spec.read_text() + '\n## References\n[Retired workflow](../../workflows/retired-review.md)\n'
+        self.spec.write_text(value)
+        prior = self.attested(self.clean_actions(self.prepare()))
+        self.blocked(self.checkpoint('archive', prior), 'archive-link-broken')
+        self.assertTrue(self.task.is_dir())
+        self.assertEqual(value, self.spec.read_text())
+        self.assertFalse((self.root / '.ai/specs/completed' / self.spec.name).exists())
+
     def test_historical_progress_and_historical_sections_remain_exact(self) -> None:
         historical = '## Historical\n- [Original delivery](../tasks/todo/task-delivery/state.md)\n'
         progress = self.root / '.ai/memory/progress.md'
