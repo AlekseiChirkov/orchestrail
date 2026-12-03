@@ -6292,7 +6292,7 @@ check "stub_streaming_acceptance" \
 check "stub failing: described" "reason: with colon"
 '''.replace("@SLEEP@", STUB_SLEEP)
 
-# The DM-5 records of the stub results, in result order.
+# The results records of the stub results, in result order.
 STUB_RECORDS = (
     (b"PASS", b"stub first check"),
     (b"SKIP", b"stub optional check"),
