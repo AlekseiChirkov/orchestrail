@@ -7,7 +7,7 @@ completed_at: 2026-12-03
 # 014. Reusable project context and fresh task packets
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
-> [the parallel execution specification](027-parallel-execution-program.md). References
+> [the parallel execution specification](../027-parallel-execution-program.md). References
 > below to its numbered requirements or data models describe a historical design preserved
 > at Git revision `42325d2` and require reconciliation before implementation.
 >
@@ -48,7 +48,7 @@ completed_at: 2026-12-03
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** The context-pack workflow reuses a derived shared cache and checks source set, sizes, and high-resolution mtimes; conditional direct reads remain explicit.
 - **Outstanding scope and limits:** Content-hash receipts, stable/dynamic separation, fresh role/leaf packets, and hash-bound architecture reuse are not delivered. The existing metadata-only cache must not be described as satisfying the content-hash contract.
-- **Sources:** [`workflows/context-pack.md`](../../workflows/context-pack.md), [`rules/workflow-globals.md`](../../rules/workflow-globals.md), [`rules/phase-execution.md`](../../rules/phase-execution.md).
+- **Sources:** [`workflows/context-pack.md`](../../../workflows/context-pack.md), [`rules/workflow-globals.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/rules/workflow-globals.md), [`rules/phase-execution.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/rules/phase-execution.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 The sentence "Existing requirement and acceptance identifiers remain binding" above refers to

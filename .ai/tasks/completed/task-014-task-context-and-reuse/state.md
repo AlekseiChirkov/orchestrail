@@ -1,4 +1,4 @@
-spec_path: .ai/specs/014-task-context-and-reuse.md
+spec_path: .ai/specs/completed/014-task-context-and-reuse.md
 flow: full
 
 ## Phases
@@ -6,6 +6,7 @@ flow: full
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 
 → archived to state-archive.md

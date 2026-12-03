@@ -52,7 +52,7 @@ consumers reference its contract rather than redefining it.
 | # | Workstream | Owning spec | Boundary and evidence |
 |---|---|---|---|
 | 1 | Telemetry and baseline | [006 — telemetry](completed/006-cost-and-duration-telemetry.md) | Actual usage, role/stage/attempt attribution, cache accounting, API-equivalent valuation, coverage and accepted-result cost |
-| 2 | Compact context preparation | [014 — task context](014-task-context-and-reuse.md) | Stable context reuse, fresh leaf views, task contracts, relevant files, load-once behavior, cache-compatible ordering |
+| 2 | Compact context preparation | [014 — task context](completed/014-task-context-and-reuse.md) | Stable context reuse, fresh leaf views, task contracts, relevant files, load-once behavior, cache-compatible ordering |
 | 3 | Shorter instructions and outputs | [013 — context tiering](completed/013-context-tiering.md) | Compact rules, on-demand reference, explicit loads, concise reports with evidence |
 | 4 | Orchestrator overhead | [015 — controller overhead](015-orchestrator-overhead.md) | Fewer status turns, bounded history, deterministic inspection and delta rendering; shared state stays single-writer |
 | 5 | Review overhead | [017 — scoped verification](017-scoped-verification.md) | Independent review, evidence reuse for unchanged inputs, finding-led repair review with impact expansion |
@@ -123,7 +123,7 @@ script names in historical context identify their earlier locations.
 | Closed; partial | [008 — validator runtime](completed/008-test-suite-runtime.md) | — | Owner closed the task after #77–#79 merged. Warning-prefix, per-file scan and bounded guard delivered; scheduling, timing and comparative targets remain unmet. No automatic resumption or passing AC claim |
 | Done | [012 — regression/evaluation](completed/012-golden-run-tests.md) | 002, 011, 006, 007 | Offline regression suite, approved runner, independent evaluation, reports and calculator delivered; PRs #171–#198 merged on 2026-12-01; 318 offline tests and 739 required checks passed after integration; paid live runs remain an owner decision |
 | Done | [013 — instructions/output](completed/013-context-tiering.md) | 011, 012 | Explicit loads, owned reference skills and concise reports delivered. PRs #199–#206 merged and the task archived. |
-| 8 | [014 — context](014-task-context-and-reuse.md) | 006, 013, 012 | New workstream 2 |
+| 8 | [014 — context](completed/014-task-context-and-reuse.md) | 006, 013, 012 | New workstream 2 |
 | 9 | [015 — orchestrator](015-orchestrator-overhead.md) | 007, 012, 014 | New workstream 4; no general state engine |
 | 10 | [016 — tool output](016-bounded-tool-output.md) | 007, 012, 014 | New workstream 6 |
 | 11 | [017 — verification](017-scoped-verification.md) | 012, 014, 015, 016 | New workstream 5 |
@@ -163,7 +163,7 @@ is recorded in ADR-0023.
 | 09 | 011 | [model-only-harnesses-and-rule-naming](completed/011-model-only-harnesses-and-rule-naming.md) |
 | 10 | 012 | [golden-run-tests](completed/012-golden-run-tests.md) |
 | 11 | 013 | [context-tiering](completed/013-context-tiering.md) |
-| 12 | 014 | [task-context-and-reuse](014-task-context-and-reuse.md) |
+| 12 | 014 | [task-context-and-reuse](completed/014-task-context-and-reuse.md) |
 | 13 | 015 | [orchestrator-overhead](015-orchestrator-overhead.md) |
 | 14 | 016 | [bounded-tool-output](016-bounded-tool-output.md) |
 | 15 | 017 | [scoped-verification](017-scoped-verification.md) |

@@ -433,3 +433,5 @@ initial packet, successor and validator packet. All 128 maintained tests, 318
 offline Golden Runs, 877 default checks, 87 instruction tests and 69 deployment
 tests passed on the sealed delivery revision. Two optional private hygiene checks
 were skipped.
+
+- **2026-12-03 — Reusable project context integrated and verified.** PRs #207–#211 were merged at `ec03eeed41613888c3905b0caa877bf8b28bf1ec`. Exact integrated-tree verification passed, including isolated synchronization for Claude Code and Codex. A verified recovery pack retains all five delivery tips. Read-back confirmed that the five local and five origin delivery branches were removed. The task and specification are eligible for lossless archival.
