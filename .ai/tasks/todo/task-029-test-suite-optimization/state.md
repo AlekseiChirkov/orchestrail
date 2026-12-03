@@ -79,12 +79,17 @@ T-01a | Test-set definition, launcher and completeness guard | atomic-tests: gre
   context-packet: implementer sha256:b914ef8932bfca558afa0dddcf7d66c98c246567b21e8e3a8741ccc256e3eb24
   commits: 66c2834, 2223c54, 319025a, ec3ea35
   context-packet: validator sha256:7bac0f6cdc617898b9c805f7aeec4c1201514b5dd2d6f96924ae19208c4ab860
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/230
 
 T-01b | Unit bootstrap | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/test-unit-bootstrap
+  base_branch: feat/test-set-definition
+  base_commit: 57ced1d6b356863f13c6c3f50ee9a9373050e178
   target_files: scripts/run_tests_unit.py, scripts/check-run-tests.py
   blocker: none
   notes:
+  context-packet: implementer sha256:2e479eb74d52931c1550edeeae09f0d3c2489bef8d01fc71405f1f3c0b6882e9
 
 T-01c | Sequential execution and reporting | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
