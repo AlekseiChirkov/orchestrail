@@ -88,6 +88,12 @@ appears in a rule.
 | **Context expansion** | A direct canonical-source read beyond the packet. Workers record it as `context-expansion:` with its trigger under `contract-context → ## Receipts and expansion`. |
 | **Context epoch** | A worker's context generation, starting at one and increasing after compaction or session resume. Reuse follows `contract-context → ## Epochs`. |
 | **Design basis** | Source digests recorded with the design decision. A packet reports whether those inputs changed under `contract-context → ## Design basis`. |
+| **Checkpoint report** | A worker's structured final response and complete delta blocks, saved in canonical text form for a checkpoint event. |
+| **Checkpoint message** | A versioned, self-digested record of one checkpoint event, composed from its saved report, active attempt, and observed task and repository facts. |
+| **Checkpoint journal** | The ignored, write-once task directory that retains attempts, reports, messages, proposals, and receipts through archival. |
+| **Proposal** | A versioned rendering of a checkpoint message against current bytes, including exact preconditions, the resulting patch digest, and any requested actions. |
+| **Checkpoint receipt** | A versioned record verifying that a proposal's effects and any required commit match the checkpoint message. |
+| **Attempt** | A numbered dispatch of a worker for one leaf and role, recorded before dispatch and carrying the evidence needed to supersede a previous attempt safely. |
 | **Umbrella** | The root `.ai/` of a multi-repo project; loaded before the service's own `.ai/`. |
 | **Sync** | `scripts/sync.sh` — validate then deploy this repository to all harness locations. |
 

@@ -332,7 +332,7 @@
       "scripts/deploy-skills.py": "cf59f6b3a69dd07b1c74ab3698817bb20e92533ffc6ef40893defab51020f1f1",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
       "scripts/setup-all-repos.sh": "ddeb59cad58bb1bdb722b7920d398be95682010b7f4fc39676560e7f65c3df6f",
-      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -347,7 +347,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "cf59f6b3a69dd07b1c74ab3698817bb20e92533ffc6ef40893defab51020f1f1",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
-      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -361,7 +361,7 @@
     "reason": "The relocated fixture iterates over a fixed list of setup scripts.",
     "dependencies": {
       "scripts/setup-all-repos.sh": "ddeb59cad58bb1bdb722b7920d398be95682010b7f4fc39676560e7f65c3df6f",
-      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -3587,7 +3587,7 @@
       "workflows/atomic-execution.md": "f1a4117474c12bb1450716efdb12272d3315b743c5486d8fae34b99428d51a8f",
       "workflows/discovery-select-model.md": "c6e7be37ec2e824b38203669f8f33701c3a1a130e5f6b7eb35efd1c801091645",
       "workflows/execution-execute.md": "911c650cea733c377699b8054791414cee5e23ce68d82ca80ced13b0143b8bc3",
-      "workflows/spec-run.md": "dc75394b495fe8b178751aa9e12a490abc6ffcfaf8f2fb55eb4d52fe8509eef3"
+      "workflows/spec-run.md": "d469e50df866e66a2b414f56ba60e538dc972fde9660e35b3965d80336416744"
     }
   },
   {
@@ -3609,7 +3609,7 @@
       "workflows/atomic-execution.md": "f1a4117474c12bb1450716efdb12272d3315b743c5486d8fae34b99428d51a8f",
       "workflows/discovery-select-model.md": "c6e7be37ec2e824b38203669f8f33701c3a1a130e5f6b7eb35efd1c801091645",
       "workflows/execution-execute.md": "911c650cea733c377699b8054791414cee5e23ce68d82ca80ced13b0143b8bc3",
-      "workflows/spec-run.md": "dc75394b495fe8b178751aa9e12a490abc6ffcfaf8f2fb55eb4d52fe8509eef3"
+      "workflows/spec-run.md": "d469e50df866e66a2b414f56ba60e538dc972fde9660e35b3965d80336416744"
     }
   },
   {
@@ -4611,7 +4611,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "cf59f6b3a69dd07b1c74ab3698817bb20e92533ffc6ef40893defab51020f1f1",
       "scripts/report-legacy-artifacts.sh": "c511658520fb154b818b833dca6650d68f48e91310d5de7a660583d00c010c71",
-      "scripts/setup-new-project.sh": "f2daaeade2285efde59edbc249106f844613b0c0b3069bdb9b407c8f1be04d78",
+      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     },
     "inventory_sha256": "9548091ff93368e0099720c00c02f044fb1eb30745a29e469ed4d232ee18c508"
@@ -4878,7 +4878,7 @@
       "scripts/golden-eval.py": "0d86c1593061b9822638ed052db7c75832a66a2bc474e1b3f806249251299810",
       "scripts/golden_cases.py": "1b50fd45dfd122c54766238847acc543a000f16fdb2d395e1ab359830e26d16a",
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9",
-      "workflows/spec-run.md": "dc75394b495fe8b178751aa9e12a490abc6ffcfaf8f2fb55eb4d52fe8509eef3"
+      "workflows/spec-run.md": "d469e50df866e66a2b414f56ba60e538dc972fde9660e35b3965d80336416744"
     },
     "inventory_sha256": "9548091ff93368e0099720c00c02f044fb1eb30745a29e469ed4d232ee18c508"
   },

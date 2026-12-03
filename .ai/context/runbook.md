@@ -84,6 +84,12 @@ Notes:
   standard library. Timing also requires jq-backed producer lint. Native hooks retain
   Bash/jq/flock dependencies; saved-state uninstall does not require jq/flock.
 
+- Run `python3 -I scripts/check-controller-step.py` for checkpoint command, Git interruption
+  and workflow acceptance. Its fixtures run offline in temporary repositories. The
+  standalone suite stays outside the default validator and sync preflight. For real
+  recovery, preserve the task's `checkpoints/` journal, review the reported next action,
+  and resume the current specification with the same branch and task.
+
 ## Local configuration
 
 Keep machine settings under `~/.config/orchestrail/`. Export `ORCHESTRAIL_HOME`
