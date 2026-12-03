@@ -1,0 +1,21 @@
+scripts/check-controller-step.py
+  s_7a2f27906d2af7::t_b8418a84611d12 3426-3545
+scripts/check-phase-finalize.py
+  s_7a2f27906d2af7::t_f83aa52f7de5fb 1149-1207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19c38f81e5f1e8a4b8b4d634cd89fb4b0f997720",
+  "prompts": {},
+  "sessions": {
+    "s_7a2f27906d2af7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239f4-dd4b-7372-a4eb-fda7aa6e8713",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
