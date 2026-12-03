@@ -13,6 +13,8 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/contract-reports.md
       sections: ["## GREEN report", "## Consuming reports"]
+    - path: rules/contract-output.md
+      sections: ["## Capture", "## Reading output", "## Evidence"]
     - path: rules/bootstrap-atomic-execution.md
     - path: rules/contract-state-files.md
     - path: rules/procedure-subtask-promotion.md
@@ -217,6 +219,12 @@ verification in `WORK_DIR` (from the umbrella root for an umbrella runbook):
    still requires its normal authorization; do not mistake it for a local build.
 5. Verify every Acceptance Criterion with actual evidence (use passing mapped tests),
    parent Invariants/Off-limits, and the allowed scope.
+
+Run every command above through `contract-output → ## Capture` and read it per
+`contract-output → ## Reading output`. After the captured run of the whole frozen set
+(item 2), add the `tdd: green output` line of `contract-output → ## Evidence`.
+Read captured check results per `contract-output → ## Reading output` and handle their
+evidence and gaps per `contract-output → ## Evidence`.
 
 Any failure → preserve the entry test status, set `atomic-execution: blocked` and
 `blocker: <command/criterion and observed failure>`, then **stop**: "Resolve verification
