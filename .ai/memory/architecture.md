@@ -362,6 +362,12 @@ deployment, price ledger or full harness migration is introduced.
 
 ## Contract validator runtime — partial delivery, owner-closed
 
+Planned (in flight, not implemented): a standalone runner for all tests (`scripts/run-tests.sh`,
+`scripts/run-tests.py`, `scripts/run_tests_unit.py`, `scripts/test-set.json`,
+`scripts/test-conditions.json`, `scripts/test-coverage-baseline.json`) under a 15-minute
+ceiling, and the contract validator's opt-in results file, timing and acceptance-group
+scheduler ([plan](../tasks/todo/task-029-test-suite-optimization/plan.md)).
+
 The [archived runtime plan](../tasks/completed/task-008-test-suite-runtime/plan.md)
 records the remaining design. Main contains the guarded real warning prefix, per-file
 identity matching, lighter isolated fixtures, and bounded source-reference protection

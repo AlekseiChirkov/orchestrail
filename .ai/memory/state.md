@@ -14,7 +14,7 @@ relocated the phase-one review task. Its journal records the former paths. Read-
 inspection now verifies the exact archived paths when supplied with the recorded relocation
 evidence. See [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 
-- [Test suite optimization](../specs/029-test-suite-optimization.md) | status: specified | note: owner request of 2026-12-03 to resume the undelivered runtime scope of spec 008 as a new specification that optimizes the whole local test set, not only parallelism; running all tests must finish within 15 minutes on the reference host as a hard acceptance requirement, with a permanent coverage guard so no check is removed or weakened; drafted with an independent critic (99/100 in 8 rounds), seven non-blocking owner questions; no implementation started.
+- [Test suite optimization](../tasks/todo/task-029-test-suite-optimization/state.md) | phase: discovery | status: complete | note: plan ready, 22 subtasks (9 top-level, 17 leaves, 5 composites); flow full; no open owner questions; the run stops at three decision points if the 900 s ceiling would need an owner-approved change.
 - [Parallel execution direction](../specs/027-parallel-execution-program.md) | status: planning | note: owner requested automatic parallel execution across the task graph in both execution entry points and parallel-aware Discovery, retaining stacked PRs; program-level specification and delivery map prepared, with Git materialization, capability enforcement and recovery contracts still blocking implementation; former spec 23 consolidated; specs 020 and 024 retain separate scope and require review. No runtime implementation started.
 
 
