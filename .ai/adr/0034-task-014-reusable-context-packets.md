@@ -10,7 +10,7 @@ Accepted
 
 ## Related Task
 
-- Task: [Reusable project context](../tasks/todo/task-014-task-context-and-reuse/state.md)
+- Task: [Reusable project context](../tasks/completed/task-014-task-context-and-reuse/state.md)
 - Related files: `scripts/context-pack.py`, `rules/contract-context.md`, `workflows/spec-run.md`
 
 ## Summary
