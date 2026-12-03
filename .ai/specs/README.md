@@ -54,7 +54,7 @@ consumers reference its contract rather than redefining it.
 | 1 | Telemetry and baseline | [006 — telemetry](completed/006-cost-and-duration-telemetry.md) | Actual usage, role/stage/attempt attribution, cache accounting, API-equivalent valuation, coverage and accepted-result cost |
 | 2 | Compact context preparation | [014 — task context](completed/014-task-context-and-reuse.md) | Stable context reuse, fresh leaf views, task contracts, relevant files, load-once behavior, cache-compatible ordering |
 | 3 | Shorter instructions and outputs | [013 — context tiering](completed/013-context-tiering.md) | Compact rules, on-demand reference, explicit loads, concise reports with evidence |
-| 4 | Orchestrator overhead | [015 — controller overhead](015-orchestrator-overhead.md) | Fewer status turns, bounded history, deterministic inspection and delta rendering; shared state stays single-writer |
+| 4 | Orchestrator overhead | [015 — controller overhead](completed/015-orchestrator-overhead.md) | Fewer status turns, bounded history, deterministic inspection and delta rendering; shared state stays single-writer |
 | 5 | Review overhead | [017 — scoped verification](017-scoped-verification.md) | Independent review, evidence reuse for unchanged inputs, finding-led repair review with impact expansion |
 | 6 | Bounded tool output | [016 — tool output](016-bounded-tool-output.md) | Bounded previews, full local artifacts, preserved errors and exit status, complete retrieval |
 | 7 | Reasoning effort | [018 — effort policy](018-reasoning-effort-policy.md) | Role/stage/complexity-based effort, capability checks, conservative fallback, measured quality |
@@ -124,7 +124,7 @@ script names in historical context identify their earlier locations.
 | Done | [012 — regression/evaluation](completed/012-golden-run-tests.md) | 002, 011, 006, 007 | Offline regression suite, approved runner, independent evaluation, reports and calculator delivered; PRs #171–#198 merged on 2026-12-01; 318 offline tests and 739 required checks passed after integration; paid live runs remain an owner decision |
 | Done | [013 — instructions/output](completed/013-context-tiering.md) | 011, 012 | Explicit loads, owned reference skills and concise reports delivered. PRs #199–#206 merged and the task archived. |
 | Done | [014 — context](completed/014-task-context-and-reuse.md) | 006, 013, 012 | Integrated at `ec03eeed41613888c3905b0caa877bf8b28bf1ec` through PRs #207–#211. Stable packs, role packets and direct-source fallback are verified. |
-| 9 | [015 — orchestrator](015-orchestrator-overhead.md) | 007, 012, 014 | New workstream 4; no general state engine |
+| Done | [015 — orchestrator](completed/015-orchestrator-overhead.md) | 007, 012, 014 | Integrated at `5ed94179ede9413e4424401cfcc53ae4313664dc` through PRs #212, #214, #217, #220, #222, #223. Verified checkpoint inspection, immutable receipts and recovery. |
 | 10 | [016 — tool output](016-bounded-tool-output.md) | 007, 012, 014 | New workstream 6 |
 | 11 | [017 — verification](017-scoped-verification.md) | 012, 014, 015, 016 | New workstream 5 |
 | 12 | [018 — effort](018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | New workstream 7 |
@@ -164,7 +164,7 @@ is recorded in ADR-0023.
 | 10 | 012 | [golden-run-tests](completed/012-golden-run-tests.md) |
 | 11 | 013 | [context-tiering](completed/013-context-tiering.md) |
 | 12 | 014 | [task-context-and-reuse](completed/014-task-context-and-reuse.md) |
-| 13 | 015 | [orchestrator-overhead](015-orchestrator-overhead.md) |
+| 13 | 015 | [orchestrator-overhead](completed/015-orchestrator-overhead.md) |
 | 14 | 016 | [bounded-tool-output](016-bounded-tool-output.md) |
 | 15 | 017 | [scoped-verification](017-scoped-verification.md) |
 | 16 | 018 | [reasoning-effort-policy](018-reasoning-effort-policy.md) |

@@ -446,4 +446,6 @@ optional skips. The instruction, context and isolated adapter suites passed.
 The specification now records exact digest scope and archive privacy evidence.
 Six reviewed pull requests are ready for the integration gate.
 
+- **2026-12-03 — Deterministic checkpoints integrated and verified.** PRs #212, #214, #217, #220, #222, #223 merged at `5ed94179ede9413e4424401cfcc53ae4313664dc`. The integrated tree passed fresh verification and isolated synchronization for Claude Code and Codex. A verified recovery pack retains all six original delivery tips. Read-back confirmed removal of all six local and six origin delivery branches. The task and specification are eligible for lossless archival.
+
 - **2026-12-03 — Discovery of spec 016 (bounded tool output).** Completed in autonomous orchestrated mode at `e732e29`: full flow, seven sequential leaves (capture run, interruption and failure, diagnostic parsers, retrieval and verification, git-rails wrapper recognition, output rule and workflow citations, documentation and delivery gates). Design: a single-file standard-library engine behind a Bash launcher. No owner questions. Model selection left at the session default because the fallback configuration lacks an Anthropic profile and a quality-floor-5 profile.
