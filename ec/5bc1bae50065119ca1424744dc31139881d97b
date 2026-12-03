@@ -1,0 +1,43 @@
+docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-after-groups.tsv
+  s_3f8849c1d50935::t_24a6c7150cf204 1-37
+docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-after.stderr
+  s_3f8849c1d50935::t_96fd55787bd492 1-56
+docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-after.stdout
+  s_3f8849c1d50935::t_7ad612f5d61e80 1-1801
+docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-before.stderr
+  s_3f8849c1d50935::t_5b7ebe0655a0fa 1-56
+docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-before.stdout
+  s_3f8849c1d50935::t_f98b4bd1b77f86 1-904
+docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-comparison.json
+  s_3f8849c1d50935::t_b3ca5544f66718 1-288
+docs/analysis/2026-12-03-test-suite-prerequisite-results/validator-results-and-timing.md
+  s_3f8849c1d50935::t_8984ac43be0721 1-96
+docs/README.md
+  s_9d127199043b2b::t_fdea95ba343175 29
+scripts/run-tests.py
+  s_9d127199043b2b::t_16bcd4793089dd 2333-2338,2351-2354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec5bc1bae50065119ca1424744dc31139881d97b",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_9d127199043b2b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a138af22781dd8a21",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
