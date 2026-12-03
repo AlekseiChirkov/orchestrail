@@ -1,0 +1,21 @@
+.ai/tasks/todo/task-015-orchestrator-overhead/plan.md
+  s_3f8849c1d50935::t_0098b801e739e9 8
+.ai/tasks/todo/task-015-orchestrator-overhead/state.md
+  s_3f8849c1d50935::t_3f7b2f897de7f1 49-50,52-54,56-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62e06c54d80815f6088dcc0d13ca978c9aef40eb",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
