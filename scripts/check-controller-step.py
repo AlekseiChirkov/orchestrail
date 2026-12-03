@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import inspect
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import typing
 import unittest
 
 
@@ -245,6 +247,50 @@ class ControllerInspectionTests(unittest.TestCase):
             self.assertIn("python-unsupported", str(error))
         else:
             self.fail("Python 3.10 must raise the unavailable result")
+
+    def test_version_runs_under_the_running_interpreter_outside_the_checkout(self) -> None:
+        outside = self.root / "outside"
+        outside.mkdir()
+        result = subprocess.run([PYTHON, "-I", str(ENGINE), "version"], cwd=outside,
+                                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                                capture_output=True, check=False, timeout=20)
+        interpreter = "Python " + ".".join(map(str, sys.version_info[:3]))
+        self.assertEqual(result.returncode, 0,
+                         interpreter + ": " + result.stderr.decode(errors="replace"))
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, canonical(VERSION))
+
+    def test_every_helper_annotation_resolves_under_the_running_interpreter(self) -> None:
+        interpreter = "Python " + ".".join(map(str, sys.version_info[:3]))
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        self.addCleanup(setattr, sys, "dont_write_bytecode", previous)
+        spec = importlib.util.spec_from_file_location("checkpoint_annotations", ENGINE)
+        self.assertIsNotNone(spec)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        try:
+            spec.loader.exec_module(module)
+        except Exception as error:
+            self.fail(interpreter + " cannot import the helper: " + type(error).__name__ + ": " + str(error))
+        annotated = []
+        for value in vars(module).values():
+            if getattr(value, "__module__", None) != spec.name:
+                continue
+            if inspect.isfunction(value):
+                annotated.append(value)
+            elif inspect.isclass(value):
+                annotated.append(value)
+                annotated += [member for member in vars(value).values() if inspect.isfunction(member)]
+        self.assertGreater(len(annotated), 100, "The helper's functions and classes must be inspected")
+        unresolved = []
+        for value in annotated:
+            try:
+                typing.get_type_hints(value)
+            except Exception as error:
+                unresolved.append(value.__qualname__ + ": " + type(error).__name__ + ": " + str(error))
+        self.assertEqual(unresolved, [], interpreter)
 
     def test_unknown_command_has_empty_stdout_and_one_reason(self) -> None:
         self.error(self.fixture.command("unexpected"), 2, "unknown-command")
