@@ -1,0 +1,35 @@
+.ai/memory/progress.md
+  s_d60382accbbbca::t_4067c57f1c9570 448-449
+.ai/memory/state.md
+  s_3f8849c1d50935::t_2253988c511ba7 30
+.ai/specs/README.md
+  s_3f8849c1d50935::t_01cbfc1458f606 57,127,167
+.ai/specs/completed/015-orchestrator-overhead.md
+  s_3f8849c1d50935::t_dd5e09760f6ada 10
+.ai/tasks/completed/task-015-orchestrator-overhead/state.md
+  s_d60382accbbbca::t_b3c5d7841910eb 1,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "526fdf81a22a718417874a1f51e75720d4a9a6b5",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
