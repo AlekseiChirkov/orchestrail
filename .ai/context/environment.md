@@ -68,10 +68,14 @@ source directory fails before project initialization. `scripts/log-step.sh path`
 the selected path and never creates the store; an empty log override uses `<root>/logs`.
 
 ## Host
-- Linux, bash, `jq` (required for run-log digests and `/retro`), `git`; `gh` is required
-  for authoritative finalization PR reads and for authorized PR publication.
-  `shellcheck` is optional. Finalization mechanics require Python 3.11+ and Linux
-  no-overwrite rename support; unavailable required mechanisms block mutations.
+- Linux and macOS use a current Bash, Python 3.11+, `jq`, Git and `flock`.
+  Use Bash 5 and GNU coreutils ahead of the macOS system tools, with the same
+  PATH available to the harness process for its hooks. See [initial setup](../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
+  `gh` is required for authoritative finalization PR reads and authorized PR
+  publication. `shellcheck` is optional.
+- Finalization requires atomic no-overwrite rename on the shared source and
+  archive filesystem. On macOS, use APFS for telemetry publication and
+  owner-controlled destination directories without extended ACLs.
 - Development host: the maintainer's workstation.
 - Local Git history exists. Publication authority is task-specific. On 2026-11-18
   the owner authorized merging the validated finalization stack and its pinned

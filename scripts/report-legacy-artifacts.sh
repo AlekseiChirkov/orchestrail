@@ -12,8 +12,8 @@ usage() {
 
 report() {
     local path="$1"
-    # Use a single observation of the object, including dangling links.
-    if stat -c '%f' -- "$path" >/dev/null 2>&1; then
+    # A dangling symlink is also a legacy object.
+    if [[ -L "$path" || -e "$path" ]]; then
         printf 'legacy: %q — created by an earlier Orchestrail version; review it, then remove it manually if unused: rm -r -- %q\n' \
             "$path" "$path"
     fi

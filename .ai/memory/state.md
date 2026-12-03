@@ -6,6 +6,9 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+The macOS host requirements and supported telemetry filesystems are recorded in
+[environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
+
 Specification references were reviewed against the three-digit mapping; corrections and
 the outstanding parallel-program reconciliation are recorded in [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 

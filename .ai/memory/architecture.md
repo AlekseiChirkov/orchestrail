@@ -21,7 +21,7 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 73 rules, 4 principles, 15 shell and 74 Python files
+Current inventory: 42 workflows, 73 rules, 4 principles, 15 shell and 75 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
 audit runner gives 16 shell scripts. Automated consistency and smoke checks cover the layers.
@@ -317,7 +317,9 @@ Report publication and warning delivery require operator-protected directories; 
 state has one authorized cooperative writer. The only built-in reviewed source profile is
 synthetic, and an independent signing authority is an external deployment requirement.
 Existing lifecycle logging remains nonblocking and optional telemetry failures preserve
-accepted evidence.
+accepted evidence. Linux links an anonymous staging file. macOS clones an unlinked file
+by descriptor into an owner-controlled, ACL-free APFS destination. Both platforms
+install the final name atomically and reject a conflicting existing artifact.
 
 ## Optional model catalog helpers
 

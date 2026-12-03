@@ -122,7 +122,9 @@ class FinalizationChecks(unittest.TestCase):
         self.git(path, 'commit', '-m', 'chore: establish baseline')
 
     def git(self, repo: Path, *args: str) -> str:
-        result = subprocess.run(['git', *args], cwd=repo, text=True, capture_output=True,
+        # Test snapshots include .git, so suppress housekeeping in fixture Git commands.
+        command = ['git', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', *args]
+        result = subprocess.run(command, cwd=repo, text=True, capture_output=True,
                                 env=self.environment())
         if result.returncode:
             self.fail(f'fixture git {args}: {result.stderr}')
