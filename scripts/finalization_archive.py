@@ -454,7 +454,8 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
             elif old_target.is_relative_to(task_source):
                 mapped = task_destination / old_target.relative_to(task_source)
             affected = mapped != old_target
-            if current_index and not affected:
+            # A document kept in place is affected only by links whose target moves.
+            if (current_index or source == destination) and not affected:
                 return match.group(0)
             safe_path(old_target, root)
             if old_target.exists() or mapped.exists():
