@@ -36,6 +36,15 @@ historical evidence. The state tool was merged and archived on 2026-11-16, as re
 [task state](../memory/state.md); the rules/workflows audit (08) was delivered, accepted and closed
 on 2026-11-19, and the post-merge closure implementation below does not advance other roadmap scope.
 
+## Test suite runtime, 2026-12-03
+
+The owner set an iron requirement: running all tests must take at most 15 minutes of
+wall-clock time. [Test suite optimization](029-test-suite-optimization.md) defines "all
+tests" as an explicit test set, makes the ceiling a verifiable acceptance requirement with
+a failing guard, forbids trading coverage for speed, and completes the concurrency and
+timing scope that [spec 008](completed/008-test-suite-runtime.md) left undelivered. It does
+not depend on spec 017 and is distinct from the pipeline parallelism of spec 027.
+
 ## Owner-scheduled post-merge closure
 
 On 2026-11-17 the owner approved [task finalization](completed/025-task-finalization.md) as a separate development task, outside the earlier roadmap ordering. Implementation was independently validated locally on 2026-11-18 on the pinned multi-repository support dependency: full validator 725/0/2 and all 156 finalization acceptance tests passed; staged provider outputs were generated in isolation. The owner authorized integration on 2026-11-18: the dependency and all three implementation branches were merged in order into main at 75168ca; 194 fresh post-merge acceptance tests passed. Live synchronization and this task's own finalization remain separate follow-ups. It does not advance unrelated roadmap scope or authorize deployment. Current execution evidence lives in [task state](../tasks/todo/task-025-task-finalization/state.md).
@@ -120,7 +129,7 @@ script names in historical context identify their earlier locations.
 | Done | [004 — logging](completed/004-hook-based-logging.md) | 003; minimal harness/registry scaffold | Reviewed explicit correlation, owned hooks and exact timing; minimal hook scaffold only, wider harness migration was pending at that checkpoint |
 | Done | [006 — telemetry](completed/006-cost-and-duration-telemetry.md) | 003, 004 | Reviewed offline telemetry and recovery; PRs #37–#63 merged; 619 required checks passed |
 | Done | [007 — git rails](completed/007-harness-git-rails.md) | 006 (011 not required, ADR-0017) | Integrated before 08/09: #64 marked merged, #65–#75 closed after local stack integration; historical 717 required checks passed; residual risks X1–X20 retained |
-| Closed; partial | [008 — validator runtime](completed/008-test-suite-runtime.md) | — | Owner closed the task after #77–#79 merged. Warning-prefix, per-file scan and bounded guard delivered; scheduling, timing and comparative targets remain unmet. No automatic resumption or passing AC claim |
+| Closed; partial | [008 — validator runtime](completed/008-test-suite-runtime.md) | — | Owner closed the task after #77–#79 merged. Warning-prefix, per-file scan and bounded guard delivered; scheduling, timing and comparative targets remain unmet. No automatic resumption or passing AC claim; the remaining runtime scope continues in 029 |
 | Done | [012 — regression/evaluation](completed/012-golden-run-tests.md) | 002, 011, 006, 007 | Offline regression suite, approved runner, independent evaluation, reports and calculator delivered; PRs #171–#198 merged on 2026-12-01; 318 offline tests and 739 required checks passed after integration; paid live runs remain an owner decision |
 | Done | [013 — instructions/output](completed/013-context-tiering.md) | 011, 012 | Explicit loads, owned reference skills and concise reports delivered. PRs #199–#206 merged and the task archived. |
 | Done | [014 — context](completed/014-task-context-and-reuse.md) | 006, 013, 012 | Integrated at `ec03eeed41613888c3905b0caa877bf8b28bf1ec` through PRs #207–#211. Stable packs, role packets and direct-source fallback are verified. |
@@ -137,6 +146,7 @@ script names in historical context identify their earlier locations.
 | Delivered | [025 — task finalization](completed/025-task-finalization.md) | Multi-repository support | Implementation integrated; task archival remains separate |
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Direction | [027 — parallel execution program](027-parallel-execution-program.md) | Reconcile peer contracts; resolve program blockers | Owner direction and staged plan; not an implementation-ready replacement for the dependent specs |
+| Owner priority | [029 — test suite optimization](029-test-suite-optimization.md) | — (independent of 017; requires no other open spec) | Owner requirement of 2026-12-03: all tests within 15 minutes on the reference host without coverage loss; drafted by `/spec-draft --auto-mode`, independent review 99/100 in 8 rounds, READY FOR DEVELOPMENT; owner questions Q-01–Q-07 open (non-blocking) |
 | Delivered | [009 — state tool](completed/009-state-tool.md) | — | Scheduled by the owner on 2026-11-13 (ADR-0021); delivered 2026-11-16 on stacked pull requests #80–#98, merged into main the same day (ADR-0022); specification archived; optional and unwired, not a prerequisite of the nine tasks |
 
 ## Renumbering — 2026-11-25
