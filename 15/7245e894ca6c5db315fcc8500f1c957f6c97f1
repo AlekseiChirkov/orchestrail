@@ -1,0 +1,19 @@
+scripts/check-phase-finalize.py
+  s_45659823a2de5b::t_8a976e08390078 1265-1304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "157245e894ca6c5db315fcc8500f1c957f6c97f1",
+  "prompts": {},
+  "sessions": {
+    "s_45659823a2de5b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa4bfaac0df225f0f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
