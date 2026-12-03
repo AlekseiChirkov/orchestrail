@@ -160,8 +160,8 @@ T-05 | Recognize the capture wrapper in git rails | atomic-tests: green | atomic
   commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec, 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/219
 
-T-06 | Guide workers to capture and cite check output | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — new on-demand rule rules/contract-output.md (C-4 text, 687 words) cited with section-selected mandatory loads by the five check-running workflows through the C-5 insertions; capability prior-text check amended for the git-rails capture-wrapper line
+T-06 | Guide workers to capture and cite check output | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-01–AC-04 met; check-capture-output 156/156 OK in 138 s (test file byte-identical to 9d8cda5, 18 identities equal the red digest); check-lint-instructions 87 OK; context-tiering 288 OK; lint-instructions, meter check and workflow-instructions exit 0; no critical or important findings; reviewed at 77275e3
   target_files: rules/contract-output.md, workflows/atomic-execution-tests.md, workflows/atomic-execution-implement.md, workflows/atomic-validation-check.md, workflows/bugfix.md, workflows/composite-validation.md, scripts/check-lint-instructions.py, scripts/check-capture-output.py
   blocker: none
   notes: context-packet: implementer sha256:c8890f76bbbfbdc3b5f68cbdd15a0c8855975e432538aa133301bd85fbcc4020; context-receipt: implementer packet sha256:c8890f76bbbfbdc3b5f68cbdd15a0c8855975e432538aa133301bd85fbcc4020 fresh epoch 1; context-expansion: implementer spec:016-bounded-tool-output.md → REQ-05, REQ-47–REQ-54, C-4, C-5, C-8, C-9, AC-31–AC-33 — interface
@@ -176,11 +176,15 @@ T-06 | Guide workers to capture and cite check output | atomic-tests: green | at
          impl: rules/contract-output.md holds only the C-4 front matter, ## Capture, ## Reading output, ## Evidence, the nine anchored lines and S1–S5; workflows/atomic-execution-tests.md rows 1a–1e and the shared sentence; atomic-execution-implement.md row 2 paragraph after item 5 and the shared sentence; atomic-validation-check.md rows 3a, 3b and the shared sentence; bugfix.md rows 4a–4f and the shared sentence; composite-validation.md row 5 and the shared sentence; each with a mandatory rules/contract-output.md load of the three sections
          verification: lint bash -n over scripts/*.sh hooks/*.sh tests/*.sh OK, shellcheck not installed; typecheck none configured; build not run (deploys); every earlier workflow word is retained in order (inline edits only add text); no diff under tests/ or scripts/validate-contracts.sh since 9ab9a2b; workflows/spec-run.md and orchestration rules untouched; no pipeline identifiers in the rule; full validator not run (delivery gate)
          architecture: delta proposed (orchestrator applies) — Bounded tool output paragraph: rule and workflow citations now implemented
-         plan: delta proposed (orchestrator applies) — T-06 → done; compress-state not run (shared state file; orchestrator decides)
+         plan: delta proposed (orchestrator applies) — T-06 → done; compress-state not run (shared state file; orchestrator decides); context-packet: validator sha256:4fa0251aa081c2305f8a37136808def4986d6e621e84d96b1880d45b3aec9845; context-receipt: validator packet sha256:4fa0251aa081c2305f8a37136808def4986d6e621e84d96b1880d45b3aec9845 fresh epoch 1
+         validation: DONE at 77275e3 — packet fresh (stable,contract); python3 -I scripts/check-capture-output.py 156 OK in 138 s; python3 -I scripts/check-lint-instructions.py 87 OK run alone (a run concurrent with the capture suite gave 3 errors that did not reproduce alone or with scripts/__pycache__ present); check-context-tiering 288 OK; lint-instructions exit 0; measure-context check passed and measure includes contract-output for all five workflows; tests/workflow-instructions.py exit 0; runbook lint bash -n OK, shellcheck not installed (evidence gap); full validator not run (delivery gate, evidence gap)
+         validation: text — the nine C-4 lines each once in their section, S1, S2, S4, S5 under ## Capture and S3 under ## Evidence verbatim (spec wrapping joined), nothing else, front matter exactly description and load: on-demand, 687 words; every base word of the five workflows retained in order (trailing punctuation aside where the spec inserts before a period); each C-5 text present once normalized; shared sentence once per workflow after its first Capture citation; no whole-line pin in scripts/validate-contracts.sh or tests/ touches a changed line; no diff under scripts/validate-contracts.sh, tests/, workflows/spec-run.md or orchestration rules; no pipeline identifiers or attribution in the product diff or the four commit messages
+         validation: tdd — RED re-observed on a 9d8cda5 archive: the 16 new suite tests fail on assertions (25 with subtests), the 2 inventory tests fail on assertions; the capability prior-text test fails at 9ab9a2b as recorded; amendment e1abac4 keeps length 11057 and digest c46c9d15… pinned over every pre-existing byte and tolerates exactly one capture-wrapper: line inside ## git-rails, so no earlier protection is weakened (the new line's content is left unpinned, optional)
+         validation: proposals — Do Now: none; Do Later: none; Optional: 3 (row 3b case reading, unpinned capture-wrapper line content, concurrent-run sensitivity of check-lint-instructions); full text returned to the orchestrator as the proposals delta
   branch: feat/capture-output-guidance
   base_branch: feat/capture-wrapper-git-rails
   base_commit: 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
-  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed
+  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed, e1abac4bb63c1fe83460b9b79d47804b37fa6a54, 77275e3b789c3dcca048dee38f02594451624d6e
   pr:
 
 T-07 | Document bounded output and pass the delivery gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -339,3 +343,16 @@ None
 
 ### Optional
 - Spec label in the suite (`HookRecognitionTests` docstring in `scripts/check-capture-output.py`): replace "F4:" with a plain description, as earlier leaves were advised for F1, F3 and DM-7.
+
+## Improvement Proposals (T-06)
+
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- Spec AC-32 / C-5 row 3b case: the delivered `green` item keeps the original lowercase "run" after the list label (orchestrator reading R1), while row 3b's quoted text starts with "Run". Record through /spec-sync that AC-32's normalized comparison treats that sentence-initial case as equivalent.
+- The `capture-wrapper:` line in `harness/claude/capabilities.md` (`## git-rails`) is now excluded from the prior-text digest, and the capture suite only asserts that it appears once inside `## git-rails`; consider pinning its exact text (or a digest) in `scripts/check-capture-output.py` so content drift is caught.
+- `python3 -I scripts/check-lint-instructions.py` gave 3 errors in a run that overlapped `python3 -I scripts/check-capture-output.py`, and passed 87/87 alone; capture the error text in a future overlapped run and harden the affected cases or document "run alone" in the runbook.
