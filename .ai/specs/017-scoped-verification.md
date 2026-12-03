@@ -265,7 +265,7 @@ They write free-text findings and give no receipt or stable handoff for recheck
 
 **Planned interfaces.** [Context tiering](completed/013-context-tiering.md) supplies the Check report
 and load discipline. [Task context](completed/014-task-context-and-reuse.md) supplies the Validator packet.
-[Orchestrator overhead](015-orchestrator-overhead.md) supplies shared data conventions.
+[Orchestrator overhead](completed/015-orchestrator-overhead.md) supplies shared data conventions.
 [Bounded output](016-bounded-tool-output.md) supplies capture and artifact verification.
 C-6 states the integration boundaries.
 
@@ -337,7 +337,7 @@ helper is unavailable, reviewers perform the full review and apply the same requ
 |---|---|---|
 | Review | One run of `/atomic-validation-check` (step `check`), `/validation-contract` (step `contract`), `/validation-review` (step `review`) or `/composite-validation` (step `integration`) | `workflows/atomic-validation-check.md:2`, `workflows/validation-contract.md:2`, `workflows/validation-review.md:2`, `workflows/composite-validation.md:2`; this spec |
 | Level | `leaf`, `task` or `composite` — what a review covers | This spec |
-| Scope key | The leaf or composite id (015's `leaf_id` form) for leaf and composite reviews; `task` for task-level reviews | `.ai/specs/015-orchestrator-overhead.md`, Data Model → Identifiers (`leaf_id`) |
+| Scope key | The leaf or composite id (015's `leaf_id` form) for leaf and composite reviews; `task` for task-level reviews | `.ai/specs/completed/015-orchestrator-overhead.md`, Data Model → Identifiers (`leaf_id`) |
 | Obligation | One item a review must judge: `AC-<n>`, `INV-<n>` or `OFF-<n>` (DM-2) | Original §5 "obligation" |
 | Coverage plan | The obligations, contract digest and check definitions of one review (DM-2) | Original §5 |
 | Change manifest | The changed paths the review must read, with content digests (DM-3) | Original §7 item 2 |
@@ -358,7 +358,7 @@ helper is unavailable, reviewers perform the full review and apply the same requ
 | Helper | `scripts/scoped-verification.py` | This spec |
 | Receipt store | `<git common dir>/orchestrail-verification/` (DM-1) | This spec |
 | `WORK_DIR`, `AI_DIR`, task directory | As resolved by the calling workflow | `workflows/atomic-validation-check.md:30-34`; `rules/bootstrap-atomic-validation.md:16-20` |
-| Canonical JSON, self-digest | As spec 015 defines them | `.ai/specs/015-orchestrator-overhead.md`, Data Model preamble |
+| Canonical JSON, self-digest | As spec 015 defines them | `.ai/specs/completed/015-orchestrator-overhead.md`, Data Model preamble |
 | Verdict, severity | `DONE`/`NEEDS WORK`; `critical`/`important`/`optional` — unchanged | `workflows/atomic-validation-check.md:103-104` |
 
 Rejected synonyms: "cache" or "cache hit" for reuse (no provider cache is involved); "tier" for a
@@ -941,7 +941,7 @@ verdict note of the same review, to the end of the last line of the last `notes`
 spec 014's append rule (014 DM-11); task → the last line of
 `## Contract Check` (step `contract`) or `## Code Review` (step `review`); composite → the
 composite block's notes in the same way (a delta under `/spec-run`). Reading uses spec 015's note
-entry parsing rule (`.ai/specs/015-orchestrator-overhead.md`, Data Model → Note entries): every `notes` field group and
+entry parsing rule (`.ai/specs/completed/015-orchestrator-overhead.md`, Data Model → Note entries): every `notes` field group and
 its continuation lines, split on `; `; the *last DM-8 entry* is the last entry, in file order,
 that starts with `verification: review <scope key> <step> `. Pattern:
 `^verification: review (T-[0-9]{2,}[a-z]?(-fix-[a-z0-9]+(-[a-z0-9]+)*)?|task) (check|contract|review|integration) (#[1-9][0-9]* (finding-led|full-leaf|full-task|full-integration) sha256:[0-9a-f]{64}|none — (unavailable|disabled|helper-error|multi-repository|native-required|blocked))$`.
@@ -1678,7 +1678,7 @@ no cost or time cap introduced).
 - A-11 | Obligation ids | Resolved: ordinal per kind, whole-section fallback | Source: `workflows/atomic-execution-tests.md:228` (`AC-1 →` digest convention); spec 015 note that descriptions carry no AC ids | Reversible: yes
 - A-12 | Relation to spec 014 digests | Resolved: own `contract_digest` always; 014's `task_contract_hash` compared only when both present; receipts independent of packet digests | Source: spec 014 C-8 rows 015 and 017, A-10; coordinator note | Reversible: yes
 - A-13 | Reviewer inputs beyond the validator packet | Resolved: diff content, untracked files, runbook, evidence paths, tdd notes, prior record | Source: 014 C-8 ("017 decides sufficiency"); original §7 | Reversible: yes
-- A-14 | Spec 015 facts | Resolved: not consumed; reviewer re-derives them | Source: `.ai/specs/015-orchestrator-overhead.md` REQ-30 and C-10 row for spec 017 (both say 15 declines the `green` messages and `red`/`pinned` receipts because REQ-30 forbids passing any Implementer report, checkpoint message, receipt or journal path to a Validator) | Reversible: yes
+- A-14 | Spec 015 facts | Resolved: not consumed; reviewer re-derives them | Source: `.ai/specs/completed/015-orchestrator-overhead.md` REQ-30 and C-10 row for spec 017 (both say 15 declines the `green` messages and `red`/`pinned` receipts because REQ-30 forbids passing any Implementer report, checkpoint message, receipt or journal path to a Validator) | Reversible: yes
 - A-15 | Output capture | Resolved: through spec 016's helper when available (DM-4a), own capture of complete streams otherwise; no preview | Source: coordinator ruling of the 2026-11-14 reconciliation; spec 016 C-7 row 017 and Q-05; roadmap order 016 before 017 (`.ai/specs/README.md` → "Dependency order") | Reversible: yes
 - A-16 | Notes entry | Resolved: `verification:` entry with spec 014's append rule, not protected; `none` marker on fallback | Source: spec 014 DM-11 append rule | Reversible: yes
 - A-17 | Finding ids | Resolved: `<scope key>/F<n>`, never reused, `same_as` for recurrences | Source: this spec (DM-7); spec 019 Context item 8 consumes it | Reversible: yes
