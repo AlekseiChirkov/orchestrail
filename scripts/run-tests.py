@@ -2330,7 +2330,12 @@ def read_results(path: Path) -> tuple[list[tuple[str, str]], bool]:
 
 
 def collect_validator(run: UnitRun, results_path: Path) -> None:
-    """Turn the validator's results records into coverage identities `<description>#<n>`."""
+    """Turn the validator's results records into coverage identities `<description>#<n>`.
+
+    The validator writes its results file on every default run, so a passing validator
+    without one is an error.
+    """
+    missing = not os.path.lexists(results_path)
     try:
         records, complete = read_results(results_path)
     except OSError:
@@ -2343,7 +2348,10 @@ def collect_validator(run: UnitRun, results_path: Path) -> None:
     statuses = [status for status, _ in records]
     run.counts = {"ran": len(statuses), "skipped": statuses.count("SKIP"),
                   "failures": statuses.count("FAIL"), "errors": None}
-    if run.status == "pass" and not complete:
+    if run.status == "pass" and missing:
+        run.status = "error"
+        run.diagnostic = "it exited 0 without writing its results file"
+    elif run.status == "pass" and not complete:
         run.status = "error"
         run.diagnostic = "its results file is unreadable or ends inside a record"
 
