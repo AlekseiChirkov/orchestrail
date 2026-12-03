@@ -3292,5 +3292,136 @@ class ControllerWorkflowTests(unittest.TestCase):
             self.assertEqual(list(root.iterdir()), [final])
 
 
+class ControllerWorkflowRepairTests(unittest.TestCase):
+    """Protect portable publication and exact manual recovery/reporting contracts."""
+
+    text = ControllerWorkflowTests.text
+    rule = ControllerWorkflowTests.rule
+    save_program = ControllerWorkflowTests.save_program
+    flat = ControllerWorkflowTests.flat
+
+    def run_save(self, program: str, incoming: Path, final: Path, functions: str = "") -> str:
+        result = subprocess.run(
+            ["/bin/sh", "-c", program + "\n" + functions + '\ncheckpoint_save "$1" "$2" yes',
+             "checkpoint-save", str(incoming), str(final)], capture_output=True, check=False,
+            timeout=10, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        return result.stdout.decode("utf-8").strip()
+
+    def test_save_portable_link_supports_free_names_without_linking_inside_directories(self) -> None:
+        program = self.save_program()
+        portable = 'ln() { for option do [ "$option" != -T ] || return 64; done; command ln "$@"; }'
+        for obstacle in ("absent", "directory", "conflict-directory"):
+            with self.subTest(obstacle=obstacle), tempfile.TemporaryDirectory(prefix="checkpoint-portable-") as directory:
+                root = Path(directory)
+                payload = b"incoming report\n"
+                incoming = write(root / "report.md.tmp", payload)
+                final = root / "report.md"
+                conflict = root / ("report.conflict-" + hashlib.sha256(payload).hexdigest()[:12] + ".md")
+                if obstacle == "directory":
+                    final.mkdir()
+                elif obstacle == "conflict-directory":
+                    write(final, b"stored report\n")
+                    conflict.mkdir()
+                self.assertEqual(self.run_save(program, incoming, final, portable),
+                                 "saved" if obstacle == "absent" else "conflict")
+                if obstacle == "absent":
+                    self.assertEqual(final.read_bytes(), payload)
+                    self.assertFalse(incoming.exists())
+                elif obstacle == "directory":
+                    self.assertEqual(list(final.iterdir()), [])
+                    self.assertTrue(incoming.exists() or conflict.is_file())
+                    self.assertEqual((incoming if incoming.exists() else conflict).read_bytes(), payload)
+                else:
+                    self.assertEqual(list(conflict.iterdir()), [])
+                    self.assertEqual(incoming.read_bytes(), payload)
+                    self.assertEqual(final.read_bytes(), b"stored report\n")
+
+    def test_canonical_symlink_with_matching_bytes_is_conflict_not_duplicate(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-symlink-") as directory:
+            root = Path(directory)
+            payload = b"same incoming bytes\n"
+            external = write(root / "stored-report", payload)
+            final = root / "report.md"
+            final.symlink_to(external.name)
+            incoming = write(root / "report.md.tmp", payload)
+            before = (external.stat().st_ino, external.read_bytes(), final.lstat().st_ino)
+            self.assertEqual(self.run_save(program, incoming, final), "conflict")
+            self.assertTrue(final.is_symlink())
+            self.assertEqual((external.stat().st_ino, external.read_bytes(), final.lstat().st_ino), before)
+            conflict = root / ("report.conflict-" + hashlib.sha256(payload).hexdigest()[:12] + ".md")
+            self.assertTrue(incoming.exists() or conflict.is_file())
+            retained = incoming if incoming.exists() else conflict
+            self.assertFalse(retained.is_symlink())
+            self.assertEqual(retained.read_bytes(), payload)
+
+    def test_conflict_symlink_with_matching_bytes_retains_incoming_temporary_evidence(self) -> None:
+        program = self.save_program()
+        with tempfile.TemporaryDirectory(prefix="checkpoint-symlink-") as directory:
+            root = Path(directory)
+            payload = b"same incoming bytes\n"
+            final = write(root / "report.md", b"canonical report\n")
+            external = write(root / "stored-conflict", payload)
+            conflict = root / ("report.conflict-" + hashlib.sha256(payload).hexdigest()[:12] + ".md")
+            conflict.symlink_to(external.name)
+            incoming = write(root / "report.md.tmp", payload)
+            before = snapshot(root)
+            inode = conflict.lstat().st_ino
+            self.assertEqual(self.run_save(program, incoming, final), "conflict")
+            self.assertEqual(snapshot(root), before)
+            self.assertEqual(conflict.lstat().st_ino, inode)
+
+    def test_conflict_digest_failure_never_publishes_an_empty_or_invalid_suffix(self) -> None:
+        program = self.save_program()
+        for output in ("", "0123", "not-a-hexadecimal-digest"):
+            with self.subTest(output=output), tempfile.TemporaryDirectory(prefix="checkpoint-hash-") as directory:
+                root = Path(directory)
+                final = write(root / "report.md", b"canonical report\n")
+                incoming = write(root / "report.md.tmp", b"incoming report\n")
+                before = snapshot(root)
+                functions = ("sha256sum() { return 1; }\n"
+                             "shasum() { printf '%s\\n' '" + output + "'; return 1; }")
+                self.assertEqual(self.run_save(program, incoming, final, functions), "conflict")
+                self.assertEqual(snapshot(root), before)
+
+    def test_manual_completion_uses_readable_scoped_test_commits_and_not_missing_objects(self) -> None:
+        text = self.rule("contract-checkpoint-manual")
+        pattern = re.search(r"`(\^test[^`]+)`", text)
+        self.assertIsNotNone(pattern, "The manual route must define the exact test-subject expression")
+        self.assertEqual(pattern.group(1), r"^test(\([^)]*\))?!?: ")
+        self.assertIn("`git cat-file commit <sha>`", text)
+        self.assertRegex(self.flat(text), r"(?i)unreadable commits are neither test nor non-test commits")
+        self.assertRegex(self.flat(text), r"(?i)last matching entry in `commits:` order")
+        with tempfile.TemporaryDirectory(prefix="checkpoint-manual-commits-") as directory:
+            fixture = ProjectFixture(Path(directory))
+            for subject, expected in (("test: cover parser", True), ("test(parser): cover parser", True),
+                                      ("test!: change fixtures", True), ("test(parser)!: change fixtures", True),
+                                      ("feat: implement parser", False), ("test:missing space", False),
+                                      ("testing: describe parser", False)):
+                with self.subTest(subject=subject):
+                    fixture.git("commit", "--allow-empty", "-qm", subject)
+                    body = fixture.git("cat-file", "commit", "HEAD").stdout
+                    observed = body.split(b"\n\n", 1)[1].splitlines()[0].decode()
+                    self.assertEqual(re.match(pattern.group(1), observed) is not None, expected)
+            missing = subprocess.run([GIT, "cat-file", "commit", "0" * 40], cwd=fixture.work,
+                                     env=fixture.env, capture_output=True, check=False, timeout=10)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertEqual(missing.stdout, b"")
+
+    def test_stop_payload_covers_helper_save_and_patch_without_changing_declared_stops(self) -> None:
+        stops = self.rule("contract-checkpoint-stops")
+        helper = self.rule("contract-checkpoints")
+        self.assertRegex(self.flat(stops),
+                         r"Every checkpoint stop report.{0,100}event ID.{0,100}numeric exit code.{0,100}all reason codes")
+        self.assertRegex(self.flat(stops), r"(?i)save.{0,100}conflict.{0,100}git apply --check")
+        self.assertIn("`contract-checkpoint-stops → ## Stop classes`", helper)
+        stop_line = next(line for line in stops.splitlines() if line.startswith("| stop |"))
+        patch_line = next(line for line in helper.splitlines() if '"Checkpoint patch failed twice;' in line)
+        self.assertEqual(hashlib.sha256(stop_line.encode()).hexdigest(), "242544d86bcb948ed48f164c58173e908792f509b00e4a280a30486a5ca2f7d1")
+        self.assertEqual(hashlib.sha256(patch_line.encode()).hexdigest(), "5907aea792d6996d1275e12da2c8746bd2181eb864de67dfccca71f450876dcc")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
