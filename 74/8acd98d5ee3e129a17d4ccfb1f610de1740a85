@@ -1,0 +1,47 @@
+.ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md
+  s_d60382accbbbca::t_5f77c7f805f195 1-88
+.ai/adr/index.md
+  s_d60382accbbbca::t_fb18919aebfeec 47
+.ai/context/runbook.md
+  s_d60382accbbbca::t_b925fd864f4595 87-92
+.gitignore
+  s_3f8849c1d50935::t_7d5847461e3a03 18-21
+docs/SPEC-RUN-QUICKSTART.md
+  s_3f8849c1d50935::t_d4fe6a2f9401e5 253-282
+docs/USAGE.md
+  s_3f8849c1d50935::t_daadd102ad3278 303,1307-1366
+scripts/README.md
+  s_3f8849c1d50935::t_2eb2863f0c3c64 26-27,37-55
+scripts/finalization_archive.py
+  s_3f8849c1d50935::t_ce67ed3ec8b6c3 482,485
+scripts/setup-new-project.sh
+  s_3f8849c1d50935::t_ff2085b98e8bf5 186-187
+tests/fixtures/validator-runtime/source_guard.py
+  s_d60382accbbbca::t_bbd86c77791fdb 966
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d60382accbbbca::t_202ba52eb31ff6 335,350,364,4614
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "748acd98d5ee3e129a17d4ccfb1f610de1740a85",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
