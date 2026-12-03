@@ -314,6 +314,19 @@ def unnamed_response_refused(number):
     os.open = guarded_open
 
 
+def unnamed_response_flags_recorded():
+    original_open = os.open
+    record["unnamed_flags"] = []
+
+    def recording_open(path, flags, mode=0o777, *, dir_fd=None):
+        unnamed = getattr(os, "O_TMPFILE", 0)
+        if unnamed and flags & unnamed == unnamed:
+            record["unnamed_flags"].append(flags)
+        return original_open(path, flags, mode, dir_fd=dir_fd)
+
+    os.open = recording_open
+
+
 def response_write_no_space():
     original_create = engine.create_response
     original_write_all = engine.write_all
@@ -339,6 +352,9 @@ faults = {
     "killed-before-response-unlink": killed_before_response_unlink,
     "unnamed-response-eopnotsupp": lambda: unnamed_response_refused(errno.EOPNOTSUPP),
     "unnamed-response-eisdir": lambda: unnamed_response_refused(errno.EISDIR),
+    "unnamed-response-einval": lambda: unnamed_response_refused(errno.EINVAL),
+    "unnamed-response-eio": lambda: unnamed_response_refused(errno.EIO),
+    "unnamed-response-flags": unnamed_response_flags_recorded,
     "response-write-enospc": response_write_no_space,
 }
 faults[fault]()
@@ -3015,6 +3031,41 @@ class RetrievalTests(RetrievalCase):
                 self.assertEqual(self.store_entries_besides_artifacts(), [])
                 self.assertEqual(record, {"unnamed_attempts": 1})
         self.assertEqual(len(self.read_records(artifact.path)), 2)
+
+    @unittest.skipUnless(hasattr(os, "O_TMPFILE"), "the platform defines no unnamed-file open flag")
+    def test_read_falls_back_to_a_named_response_when_the_unnamed_open_is_invalid(self) -> None:
+        data = b"named response after an invalid unnamed open\n"
+        artifact = self.artifact({"stdout": data})
+        result, _, record = self.runtime_fault("unnamed-response-einval", "read", "--artifact", artifact.artifact_id,
+                                               "--stream", "stdout", "--full")
+        self.assert_read(result, data)
+        self.assertEqual(self.store_entries_besides_artifacts(), [])
+        self.assertEqual(record, {"unnamed_attempts": 1})
+        self.assertEqual(len(self.read_records(artifact.path)), 1)
+
+    @unittest.skipUnless(hasattr(os, "O_TMPFILE"), "the platform defines no unnamed-file open flag")
+    def test_other_unnamed_open_failure_is_an_io_error_without_a_named_fallback(self) -> None:
+        artifact = self.artifact({"stdout": b"the unnamed open fails for another reason\n"})
+        result, _, record = self.runtime_fault("unnamed-response-eio", "read", "--artifact", artifact.artifact_id,
+                                               "--stream", "stdout", "--full")
+        self.assertEqual(result.returncode, 3, self.describe(result))
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr,
+                         b"capture-output: io-error: the response file cannot be created in the store\n")
+        self.assertEqual(record, {"unnamed_attempts": 1})
+        self.assertEqual(self.read_records(artifact.path), [])
+        self.assertEqual(self.store_entries_besides_artifacts(), [])
+
+    @unittest.skipUnless(hasattr(os, "O_TMPFILE"), "the platform defines no unnamed-file open flag")
+    def test_unnamed_response_is_opened_exclusive_so_it_can_never_be_linked(self) -> None:
+        data = b"never linked\n"
+        artifact = self.artifact({"stdout": data})
+        result, _, record = self.runtime_fault("unnamed-response-flags", "read", "--artifact", artifact.artifact_id,
+                                               "--stream", "stdout", "--full")
+        self.assert_read(result, data)
+        assert record is not None
+        self.assertEqual(len(record["unnamed_flags"]), 1, record)
+        self.assertEqual(record["unnamed_flags"][0] & os.O_EXCL, os.O_EXCL, record)
 
     def test_response_write_failure_has_its_own_io_error_detail(self) -> None:
         artifact = self.artifact({"stdout": b"no room for the response\n"})
