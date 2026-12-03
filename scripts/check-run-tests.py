@@ -2022,7 +2022,7 @@ class SequentialRunTest(unittest.TestCase):
                     fixture.shell(unit_id, f"printf 'start {unit_id}\\n' >> '{journal}'\n"
                                            f"printf 'end {unit_id}\\n' >> '{journal}'\n")
                 fixture.commit()
-                result = fixture.run(*arguments)
+                result = fixture.run(*arguments, "--keep")
                 self.assertEqual(result.returncode, 0, result.describe())
                 self.assertEqual(fixture.lines("journal"),
                                  [f"{event} {unit_id}" for unit_id in order for event in ("start", "end")])
@@ -2135,7 +2135,7 @@ class SequentialRunTest(unittest.TestCase):
             "if __name__ == '__main__':\n    unittest.main()\n"
         ), shards=3)
         fixture.commit()
-        result = fixture.run()
+        result = fixture.run("--keep")
         self.assertEqual(result.returncode, 0, result.describe())
         self.assertEqual(fixture.lines("sharded.count"), ["run"])
         report = result.report()
@@ -2149,7 +2149,7 @@ class SequentialRunTest(unittest.TestCase):
         for unit_id in ("first", "second", "third"):
             fixture.counter(unit_id)
         fixture.commit()
-        result = fixture.run("--only", "third,first")
+        result = fixture.run("--only", "third,first", "--keep")
         self.assertEqual(result.returncode, 0, result.describe())
         self.assertEqual(fixture.counts(VALIDATOR_ID, "first", "second", "third"),
                          {VALIDATOR_ID: 0, "first": 1, "second": 0, "third": 1})
@@ -2692,7 +2692,7 @@ class CoverageRecordTest(unittest.TestCase):
             },
         ))
         fixture.commit()
-        result = fixture.run()
+        result = fixture.run("--keep")
         self.assertEqual(result.returncode, 0, result.describe())
         self.assertEqual(result.report()["validator_groups"], [
             {"ordinal": 1, "name": "group one", "time_ms": 15, "inner_ran": 3, "inner_skipped": 1},
