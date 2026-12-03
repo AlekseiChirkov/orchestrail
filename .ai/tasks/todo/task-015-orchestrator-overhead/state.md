@@ -1,0 +1,151 @@
+spec_path: .ai/specs/015-orchestrator-overhead.md
+flow: full
+
+## Phases
+- discovery: complete
+- execution: in-progress
+- validation: not-started
+
+## Task Analysis
+
+The orchestrator currently derives checkpoint facts from whole-file reads and replays free-text bookkeeping manually. Add deterministic inspection, exact checkpoint evidence, bounded policy-based rendering and a resumable transaction whose only writer remains the coordinator.
+
+### Assumptions
+
+- The single specification has no multi-phase manifest. Run full autonomous orchestration with pull requests enabled, beginning at verified local and live remote main `e732e29db8ba93dd0a090d4dfe2d46cd1186d823`.
+- Archived prerequisite deliveries cover instruction tiers, exact worker forms and immutable task packets. Reuse the report contract and packet manifest directly from their canonical source.
+- Current orchestration anchors are in `rules/contract-orchestration-state.md` and `rules/protocol-orchestration-escalation.md`. Preserve log, rails, worker independence and the context route.
+- C-9 requires edits to the exact workflow and setup sources fingerprinted by existing immutable source guards. Only their seven recorded raw source digests and the single exception-manifest seal may be refreshed if the frozen guard rejects the authorized edits. Tests, assertions, validators, Golden expectations and inventory remain frozen. Record and verify the exact reconciliation before final validation.
+- The existing finalization helper rebases Markdown under a moving task, which would rewrite digest-bound checkpoint reports or refuse to archive their historical links. The smallest compatible delivery excludes the top-level checkpoint subtree from Markdown link planning while preserving its snapshot, full-tree movement and read-back. This implements the already-required DM-1 archival invariant. Record the additional two finalization files in delivery reconciliation. Keep the ignored checkpoint tree private both in its working location and when copied under the finalization snapshot.
+- Measure instruction rules within the 700-word bound. Test behaviors in the required standalone suite with disposable repositories and no paid comparisons.
+- Q-01, Q-02, Q-04, Q-05 and Q-06 are nonblocking follow-ups; Q-03 was withdrawn. Preserve their defaults and intentionally omit paid measurements, multi-repository helper dispatch and scheduled handoffs.
+
+## Open Questions (batch)
+
+None.
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06
+
+## Subtask Progress
+
+T-01 | Build bounded checkpoint inspection | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: scripts/check-controller-step.py, scripts/controller-step.py
+  blocker: none
+  notes: context-packet: implementer sha256:c68c8ac72af73eb27f3ced03005e18aa83ab0734aeb8059f5852da6344612b0f
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 0da835b2e9f06235bfb94cb1b20d6e72b12094c2fcd081c861937ad4b0b75a3d. 25 standalone methods exercised 54 failing assertions against the absent controller. Stderr SHA-256 8ac1759ed20c57ba336d30c0a32c96b4f6fffa9d70ef7cb724b0ecd33f4246ea.; context-receipt: implementer packet sha256:c68c8ac72af73eb27f3ced03005e18aa83ab0734aeb8059f5852da6344612b0f fresh epoch 1; context-expansion: implementer .ai/specs/015-orchestrator-overhead.md → DM-8 and C-1/C-2/C-3/C-6 — interface; context-expansion: implementer .ai/specs/completed/009-state-tool.md → Section and block grammar — reference; context-expansion: implementer rules/contract-reports.md — interface; context-packet: implementer successor sha256:c08c7ea93c54beab955a5e062c3f914cb006b095fb1605cb0cfee74d86eff6bb — source-changed
+  notes: The frozen 25-test suite passed. Stderr SHA-256 215352df4b552f31784659b15bcf7e6be6bf8872ffb3bc904925add302b26194. Independent review pending.; context-receipt: implementer packet sha256:c08c7ea93c54beab955a5e062c3f914cb006b095fb1605cb0cfee74d86eff6bb fresh epoch 1; context-packet: validator sha256:08d0e49a7482d454780fd5c51efb37da642ed6a09c51ca07df54c3f15b9261c5
+  notes: Independent NEEDS WORK at df3b6e46061e0b6b77fe18bccc471c795b92d22d. All 25 original tests passed. Three regressions reproduced: an unknown or incomplete Git root permitted external task reads, nonfinite or unencodable journal payloads escaped the independent read, and an external dangling journal link was accepted as absence. Preserve original commits and verify a separate regression test set before review.
+  notes: Recovery RED at the preserved branch. Five regression tests reproduced 14 failed assertions. All 25 original tests passed and were reconstructed byte-for-byte. Extended test SHA-256 92dd0488775cdf7f1565073a93b702b8482884f7427a008ce395a04ded9160d5. Stderr SHA-256 b4607ca2280b327fb67789cd937a99f1ed016a8b12986f1ba3b17f852c922749.
+  notes: An additional independent field-compatibility finding was frozen separately. The state receipts regression reported two failed assertions with no other code changes. Extended test SHA-256 032d47146c248e97391d8e4c0e9ba2abf48425acd64029461dcfaffd4fc7988b.
+  notes: Recovery GREEN — the 31-test suite passed, including six frozen reproductions. Fresh integration probes verified no task-file access when Git cannot prove containment. Stderr SHA-256 23473e92573c16629fc417716cf82607a0f6aeaae371c6d9e664689782d0e06c. Await independent read-back.; context-receipt: validator packet sha256:08d0e49a7482d454780fd5c51efb37da642ed6a09c51ca07df54c3f15b9261c5 fresh epoch 1; context-expansion: validator task:state.md — resume; context-packet: validator sha256:f28c6c878adaf95abd6d45159c6dbe879986be4e0c777580cb6cb917047337ec; context-receipt: validator packet sha256:f28c6c878adaf95abd6d45159c6dbe879986be4e0c777580cb6cb917047337ec fresh epoch 1
+  notes: Independent DONE at 43c855b4cadb67a8da6dc67bfae2565bcebcdc40. All 31 tests passed; exact additive test-only commits reproduced the failures and freeze was verified. Direct repros and scope, syntax, no-access checks passed. Stderr SHA-256 5ea57ee2ed10194e2f96afdadf446a09dd0b51cd05bcada6b7ecac50b28457cf. No proposals.
+  notes: Review disposition recorded before draft publication.
+  branch: feat/controller-inspection
+  base_branch: main
+  base_commit: e732e29db8ba93dd0a090d4dfe2d46cd1186d823
+  commits: f7ee55309046e942f28fe745106b92ba46afff94, df3b6e46061e0b6b77fe18bccc471c795b92d22d, 0c7e678e39942a2f11f0712911b1452ce5f9ae74, 5f8e14849f4808ed8c1af7c0ed3b23a5a5666144, 43c855b4cadb67a8da6dc67bfae2565bcebcdc40
+  pr:
+
+T-02 | Compose checkpoint attempts and messages | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Discovery complete.
+  target_files: scripts/controller-step.py, scripts/check-controller-step.py
+  blocker: none
+  notes:
+  branch:
+  base_branch:
+  base_commit:
+  commits:
+  pr:
+
+T-03 | Render exact protected checkpoint deltas | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Discovery complete.
+  target_files: scripts/controller-step.py, scripts/check-controller-step.py
+  blocker: none
+  notes:
+  branch:
+  base_branch:
+  base_commit:
+  commits:
+  pr:
+
+T-04 | Verify receipts and recover interrupted checkpoints | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Discovery complete.
+  target_files: scripts/controller-step.py, scripts/check-controller-step.py
+  blocker: none
+  notes:
+  branch:
+  base_branch:
+  base_commit:
+  commits:
+  pr:
+
+T-05 | Integrate checkpoints into the review workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Discovery complete.
+  target_files: scripts/check-controller-step.py, .ai/principles/domain.md, rules/contract-checkpoints.md, rules/contract-checkpoint-stops.md, rules/contract-checkpoint-manual.md, rules/contract-delta-operations.md, rules/contract-delta-policy.md, rules/contract-orchestration-state.md, rules/protocol-orchestration-escalation.md, workflows/spec-run.md, workflows/atomic-execution-finalize.md, workflows/atomic-validation-close.md, workflows/atomic-validation-propose.md, workflows/composite-validation.md
+  blocker: none
+  notes:
+  branch:
+  base_branch:
+  base_commit:
+  commits:
+  pr:
+
+T-06 | Document and verify checkpoint delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: Discovery complete.
+  target_files: scripts/check-controller-step.py, .gitignore, scripts/setup-new-project.sh, docs/USAGE.md, docs/SPEC-RUN-QUICKSTART.md, scripts/README.md, .ai/context/runbook.md, .ai/adr/0035-deterministic-checkpoint-boundaries.md, .ai/adr/index.md, scripts/finalization_archive.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+  branch:
+  base_branch:
+  base_commit:
+  commits:
+  pr:
+
+## Model Selection
+
+selection: complete
+provider: openai
+catalog: local owner-controlled model catalog
+refreshed: 2026-11-09 (dated notice retained)
+support: current collaboration override schema and same-day capability evidence (2026-12-03)
+actual execution identity and effort: unobserved
+- T-01: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: a51514a901f0b88c28a10af325d0a8490408891651572541aecfa23d1e78cf75, row_sha256: e97288ae324e4d76549d6588ea0e54a6c554d940432fdad4cab8434858bc9728
+- T-02: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 27c784375b6949dcf8a4022b0430da5697e62fa624f7cc66f81f8e9352752767, row_sha256: 5b1a68d011ea9d792da340f5b8327a5e77f8cdfb1982d941a730dfbfcbff0fef
+- T-03: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: f20ef8d32cf495d1365dbb2c1cfb1484cd395d89cefcf2995ac96ca4e4e7ae2d, row_sha256: f29934c85c3a349f5a5134071bba3a6284a5e6b4cb79effee98fd2052d8d55d1
+- T-04: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 1340968054c0254b7cb82140a9bfe557ae5e3702b3c19c4774ad3d4d024ea31e, row_sha256: deda3e790ce16d32fb4a032305eeca60bb553c8c064e9d85e316a3b9fa432383
+- T-05: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 37573596d765ba267493168e7d9a1a274f225616f5ab3a0a42c19842fedf67e9, row_sha256: 48da0ba503ada3837b5563a0a0f18fa4bf424ef4b671c65ec36390a51e596b8e
+- T-06: gpt-6-astra, verified, quality floor 5, reasoning recommendation xhigh, no qualified cost comparison, description_sha256: 1e847fdc4b4cda519a940cac37da2ae62d016f9933965e02c91cb5b890174683, row_sha256: 7170fc2ae3376e5e25fafb72f4bd289626c3490b8f264d97d99ba088d6bc2a96
+
+## Solution Design
+
+### Invariants
+
+- The Python 3.11 standard-library helper observes immutable inputs, invokes only the read-only Git operations and stripped environment defined by the specification, and emits deterministic outcomes.
+- The coordinator owns authoritative mutations, write-once journal publication, explicit staging, commits, patches and receipt gates. Workers never share implementation evidence with validators.
+- Report and operation policy, role, branch, attempt lineage, stage paths and exact source bytes are validated before deriving a proposed effect. Duplicate or late results introduce no effect.
+- Existing manual, multi-repository, dry-run, logging, test-first and authorization paths retain their original contracts.
+
+### Off-limits
+
+- Write infrastructure, state-tool integration, third-party dependencies, parallel execution, paid evaluations, modified frozen assertions or generalized state changes.
+
+### Acceptance Criteria
+
+- Implement and independently verify all 22 criteria in the specification, including the complete interruption matrix and all exact workflow anchors.
+- Run the new standalone suite, full contract validation, offline Golden Runs, instruction lint and measurement, deployment acceptance and task artifact validation.
+- Integrate every reviewed pull request in stack order and independently audit the actual task and specification archive.
+
+### Decision
+
+Keep one public helper file with separately testable read, compose, render and recover functions. The file has one bounded dispatch surface. Keep only canonical rules on demand and preserve the original executable manual route.
+
+### Autonomous Decision
+
+| Variant | Contract fit | Recovery safety | Scope |
+|---|---|---|---|
+| One helper with explicit pure boundaries | 5 | 5 | 5 |
+| Mutating state-tool extension | 1 | 2 | 1 |
+| Full manual replay with additional prose | 2 | 2 | 3 |
