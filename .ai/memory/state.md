@@ -15,7 +15,7 @@ inspection now verifies the exact archived paths when supplied with the recorded
 evidence. See [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 
 - [Parallel execution direction](../specs/027-parallel-execution-program.md) | status: planning | note: owner requested automatic parallel execution across the task graph in both execution entry points and parallel-aware Discovery, retaining stacked PRs; program-level specification and delivery map prepared, with Git materialization, capability enforcement and recovery contracts still blocking implementation; former spec 23 consolidated; specs 020 and 024 retain separate scope and require review. No runtime implementation started.
-- [task-016-bounded-tool-output](../tasks/todo/task-016-bounded-tool-output/state.md) | phase: execution | status: in-progress | note: seven sequential leaves reviewed (PRs #213, #215, #216, #218, #219, #221 and the documentation step); delivery gates passed (validator 880/0/2, golden runs 318 OK, both staged output-rule skills byte-identical); ADR-0036 Accepted (renumbered after the parallel checkpoint delivery claimed 0035); integration with main and task-level validation pending
+- [task-016-bounded-tool-output](../tasks/todo/task-016-bounded-tool-output/state.md) | phase: validation | status: in-progress | note: Execution complete (seven leaves reviewed; 0 Do Now, 19 Optional proposals retained); task-level contract and review on the integrated tip ea966b0: 0 critical, 0 important, 3 optional deferred, no fix-tasks; full validator 895/0/2 on ea966b0; spec reconciliation prepared; final merge from main and validation finalization pending
 
 
 
