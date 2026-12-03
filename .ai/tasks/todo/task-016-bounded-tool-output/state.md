@@ -75,14 +75,19 @@ T-02 | Keep capture outcomes truthful under interruption and failure | atomic-te
   branch: feat/capture-interruption-and-failure
   base_branch: feat/bounded-capture-run
   base_commit: 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
-  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f
-  pr:
+  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f, 10d25013b4bdc8545e82b640d5225e8355e09da6
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/215
 
 T-03 | Surface failing records first in captured previews | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
   target_files: scripts/capture-output.py, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:9a7d60a3ccbe6c070634abf1cd21e3662a887218c7efd551324ef0cb88040d3b
+  branch: feat/captured-failure-diagnostics
+  base_branch: feat/capture-interruption-and-failure
+  base_commit: 10d25013b4bdc8545e82b640d5225e8355e09da6
+  commits:
+  pr:
 
 T-04 | Retrieve and verify exact captured bytes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
