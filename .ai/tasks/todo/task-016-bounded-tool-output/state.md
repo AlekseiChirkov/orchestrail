@@ -50,14 +50,19 @@ T-01 | Capture a check once with a bounded preview | atomic-tests: green | atomi
   branch: feat/bounded-capture-run
   base_branch: main
   base_commit: e732e29db8ba93dd0a090d4dfe2d46cd1186d823
-  commits: b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569
-  pr:
+  commits: 7f803aece437606e6c8dcdba9498a4e10bc39c30, b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569, 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/213
 
 T-02 | Keep capture outcomes truthful under interruption and failure | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
   target_files: scripts/capture-output.py, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:a2cac2128a01b83fa617b7a50986ca99be5c86cd0daabc823efba03cdb4b50ed
+  branch: feat/capture-interruption-and-failure
+  base_branch: feat/bounded-capture-run
+  base_commit: 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
+  commits:
+  pr:
 
 T-03 | Surface failing records first in captured previews | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
