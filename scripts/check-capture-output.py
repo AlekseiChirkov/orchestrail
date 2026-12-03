@@ -16,7 +16,7 @@ import base64
 import bisect
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import errno
 import hashlib
 import importlib.util
@@ -495,8 +495,55 @@ def whole_block_size(name: str, units: Units) -> int:
     return len(f"--- {name} [0,{units.size}) ---\n") + units.rendered_size(0, units.size) + newline
 
 
-def layout_body(budget: int, units: dict[str, Units]) -> tuple[str, bytes, list[dict[str, Any]]]:
-    """Expected layout, body and ranges for a body budget with no diagnostic records."""
+@dataclass
+class Diagnostics:
+    """Expected diagnostics of one run, known from how the fixture output was built.
+
+    records holds (stream, start, end) for every recognized line in parser order.
+    """
+
+    parser: str | None
+    selection: str = "auto"
+    records: list[tuple[str, int, int]] = field(default_factory=list)
+    failed: int | None = None
+    errors: int | None = None
+    passed: int | None = None
+    skipped: int | None = None
+    long_lines: int = 0
+
+    def manifest(self) -> dict[str, Any]:
+        return {"parser": self.parser, "selection": self.selection, "records": len(self.records),
+                "failed": self.failed, "errors": self.errors, "passed": self.passed,
+                "skipped": self.skipped, "long_lines": self.long_lines}
+
+
+NO_DIAGNOSTICS = Diagnostics(None)
+
+
+def record_line(units: Units, stream: str, start: int, end: int) -> bytes:
+    return f"{stream}[{start},{end}) ".encode("ascii") + units.render(start, end) + b"\n"
+
+
+def diagnostics_block(allowance: int, units: dict[str, Units], diagnostics: Diagnostics) -> tuple[bytes, int]:
+    """The records block that fits allowance and the number of records it shows."""
+    if not diagnostics.records:
+        return b"", 0
+    lines = [record_line(units[stream], stream, start, end) for stream, start, end in diagnostics.records]
+    block = f"--- diagnostics {diagnostics.parser} ---\n".encode("ascii")
+    if len(block) + len(lines[0]) > allowance:
+        return b"", 0
+    shown = 0
+    for line in lines:
+        if len(block) + len(line) > allowance:
+            break
+        block += line
+        shown += 1
+    return block, shown
+
+
+def layout_body(budget: int, units: dict[str, Units], diagnostics: Diagnostics = NO_DIAGNOSTICS
+                ) -> tuple[str, bytes, list[dict[str, Any]], int]:
+    """Expected layout, body, ranges and shown record count for a body budget."""
     order = [name for name in STREAMS if units[name].size]
     markers = {name: f"--- {name} binary, not shown ---\n".encode("ascii")
                for name in order if units[name].binary}
@@ -512,8 +559,11 @@ def layout_body(budget: int, units: dict[str, Units]) -> tuple[str, bytes, list[
             body.append(excerpt(units[name], f"--- {name} [0,{units[name].size}) ---",
                                 0, units[name].size))
             ranges.append({"stream": name, "kind": "whole", "start": 0, "end": units[name].size})
-        return "whole", b"".join(body), ranges
+        return "whole", b"".join(body), ranges, len(diagnostics.records)
     remaining = budget - sum(len(marker) for marker in markers.values())
+    block, shown = diagnostics_block(remaining // 2, units, diagnostics)
+    body.append(block)
+    remaining -= len(block)
     pending = [name for name in order if name not in markers]
     for name in order:
         if name in markers:
@@ -546,18 +596,25 @@ def layout_body(budget: int, units: dict[str, Units]) -> tuple[str, bytes, list[
                     ranges.append({"stream": name, "kind": "tail", "start": tail_start, "end": size})
         body.append(emitted)
         remaining -= len(emitted)
-    return "excerpts", b"".join(body), ranges
+    return "excerpts", b"".join(body), ranges, shown
+
+
+def count_text(value: int | None) -> str:
+    return "unknown" if value is None else str(value)
 
 
 def header_lines(artifact_id: str, label: str, status: str, stats: dict[str, tuple[int, int, int, bool]],
-                 shown: str, next_record: str, truncated: str) -> bytes:
+                 shown: str, next_record: str, truncated: str,
+                 diagnostics: Diagnostics = NO_DIAGNOSTICS) -> bytes:
     lines = [f"capture: v1 {artifact_id}", f"command: {label}", f"capture-status: {status}"]
     for name in STREAMS:
         observed, stored, lines_count, binary = stats[name]
         lines.append(f"{name}: bytes={observed} stored={stored} lines={lines_count} "
                      f"binary={'yes' if binary else 'no'}")
-    lines.append(f"diagnostics: parser=none records=0 shown={shown} failed=unknown errors=unknown "
-                 f"passed=unknown skipped=unknown next={next_record}")
+    lines.append(f"diagnostics: parser={diagnostics.parser or 'none'} records={len(diagnostics.records)} "
+                 f"shown={shown} failed={count_text(diagnostics.failed)} errors={count_text(diagnostics.errors)} "
+                 f"passed={count_text(diagnostics.passed)} skipped={count_text(diagnostics.skipped)} "
+                 f"next={next_record}")
     lines.append(f"truncated: {truncated}")
     return "".join(line + "\n" for line in lines).encode("ascii")
 
@@ -573,20 +630,28 @@ def stats_of(streams: dict[str, bytes]) -> dict[str, tuple[int, int, int, bool]]
             for name, data in streams.items()}
 
 
-def body_budget(limit: int, label: str, status: str, stats: dict[str, tuple[int, int, int, bool]]) -> int:
-    header = header_lines("0" * 32, label, status, stats, "9" * 20, "stderr:" + "9" * 20, "yes")
+def body_budget(limit: int, label: str, status: str, stats: dict[str, tuple[int, int, int, bool]],
+                diagnostics: Diagnostics = NO_DIAGNOSTICS) -> int:
+    header = header_lines("0" * 32, label, status, stats, "9" * 20, "stderr:" + "9" * 20, "yes", diagnostics)
     return limit - len(header) - len(trailer_lines("0" * 32, "0" * 64, label, status))
 
 
-def expected_preview(artifact_id: str, digest: str, label: str, status: str,
-                     units: dict[str, Units], limit: int) -> tuple[bytes, dict[str, Any]]:
+def expected_preview(artifact_id: str, digest: str, label: str, status: str, units: dict[str, Units],
+                     limit: int, diagnostics: Diagnostics = NO_DIAGNOSTICS) -> tuple[bytes, dict[str, Any]]:
     stats = stats_of({name: units[name].data for name in STREAMS})
-    layout, body, ranges = layout_body(body_budget(limit, label, status, stats), units)
+    layout, body, ranges, shown = layout_body(body_budget(limit, label, status, stats, diagnostics), units,
+                                              diagnostics)
     truncated = layout == "excerpts" or any(units[name].binary for name in STREAMS if units[name].size)
-    header = header_lines(artifact_id, label, status, stats, "0", "none", "yes" if truncated else "no")
+    next_record = None
+    if layout == "excerpts" and shown < len(diagnostics.records):
+        stream, start, _ = diagnostics.records[shown]
+        next_record = {"stream": stream, "start": start}
+    next_text = "none" if next_record is None else f"{next_record['stream']}:{next_record['start']}"
+    header = header_lines(artifact_id, label, status, stats, str(shown), next_text,
+                          "yes" if truncated else "no", diagnostics)
     preview = header + body + trailer_lines(artifact_id, digest, label, status)
     return preview, {"limit_bytes": limit, "layout": layout, "truncated": truncated,
-                     "records_shown": 0, "next_record": None, "ranges": ranges}
+                     "records_shown": shown, "next_record": next_record, "ranges": ranges}
 
 
 def minimum_limit_bounds() -> tuple[int, int]:
@@ -800,8 +865,12 @@ class CaptureCase(unittest.TestCase):
                         command: dict[str, Any] | None = None, status: str = "complete",
                         exit_code: int = 0, cwd: Path | None = None, purpose: str = "other",
                         selection: str = "auto", oracle: bool = True,
-                        timeout_seconds: int | None = None) -> Artifact:
-        """Check exit, stdout/stderr discipline, stored bytes, manifest and the exact preview."""
+                        timeout_seconds: int | None = None,
+                        diagnostics: Diagnostics | None = None) -> Artifact:
+        """Check exit, stdout/stderr discipline, stored bytes, manifest and the exact preview.
+
+        Without diagnostics the run is expected to select no parser with the given selection.
+        """
         command = command or exit_status(0)
         cwd = cwd or self.fx.repo
         self.assertEqual(result.returncode, exit_code, self.describe(result))
@@ -833,9 +902,12 @@ class CaptureCase(unittest.TestCase):
         self.assertEqual(manifest["head"], self.fx.cached_git("rev-parse", "HEAD", cwd=cwd).strip())
         self.assertEqual(manifest["command_status"], command)
         self.assertEqual(manifest["capture_status"], status)
-        self.assertEqual(manifest["diagnostics"], {
-            "parser": None, "selection": selection, "records": 0, "failed": None, "errors": None,
-            "passed": None, "skipped": None, "long_lines": manifest["diagnostics"]["long_lines"]})
+        if diagnostics is None:
+            self.assertEqual(manifest["diagnostics"], {
+                "parser": None, "selection": selection, "records": 0, "failed": None, "errors": None,
+                "passed": None, "skipped": None, "long_lines": manifest["diagnostics"]["long_lines"]})
+        else:
+            self.assertEqual(manifest["diagnostics"], diagnostics.manifest())
         for name in STREAMS:
             data = streams.get(name, b"")
             self.assertEqual((path / name).read_bytes(), data, f"{name} bytes differ")
@@ -853,7 +925,7 @@ class CaptureCase(unittest.TestCase):
         if oracle:
             units = {name: Units(streams.get(name, b"")) for name in STREAMS}
             expected_bytes, expected_meta = expected_preview(
-                artifact_id, digest, command["label"], status, units, limit)
+                artifact_id, digest, command["label"], status, units, limit, diagnostics or NO_DIAGNOSTICS)
             self.assertEqual(manifest["preview"], expected_meta)
             self.assertEqual(result.stdout, expected_bytes)
         return Artifact(artifact_id, digest, path, manifest, result.stdout)
@@ -870,7 +942,8 @@ class CaptureCase(unittest.TestCase):
 
     # -- sweeps
 
-    def sweep(self, streams: dict[str, bytes], *, extra_limits: tuple[int, ...] = ()) -> None:
+    def sweep(self, streams: dict[str, bytes], *, extra_limits: tuple[int, ...] = (),
+              diagnostics: Diagnostics | None = None, options: tuple[str, ...] = ()) -> None:
         """Run one emitter plan at every limit from M to M+300 and at M+512."""
         minimum = self.minimum()
         actions = [write(name, data) for name, data in streams.items() if data]
@@ -880,9 +953,10 @@ class CaptureCase(unittest.TestCase):
         limits = list(range(minimum, minimum + 301)) + [minimum + 512, *extra_limits]
 
         def one(limit: int) -> tuple[int, str | None]:
-            result = self.fx.capture(argv, ("--limit-bytes", str(limit)))
+            result = self.fx.capture(argv, (*options, "--limit-bytes", str(limit)))
             try:
-                artifact = self.assert_captured(result, argv=argv, streams=streams, limit=limit)
+                artifact = self.assert_captured(result, argv=argv, streams=streams, limit=limit,
+                                                diagnostics=diagnostics)
                 self.assert_preview_text(artifact.preview, artifact.manifest, units)
                 shutil.rmtree(artifact.path)
             except AssertionError as error:
@@ -1785,6 +1859,387 @@ class TimeoutAndSignalTests(OutcomeCase):
         self.assertEqual(artifact.manifest["command_status"], ended_status(
             "interrupted", "interrupted:SIGTERM", ended_by=signal.SIGKILL, interrupted_by="SIGTERM"))
         self.assert_stderr_matches_capture_status(result, artifact)
+
+
+# ------------------------------------------------- diagnostic parsers and placement
+
+
+SAMPLE_CHECKS = '''\
+"""Checks for a real unittest run: three passes, one skip, two failures and one error."""
+import unittest
+
+
+class SampleChecks(unittest.TestCase):
+    def test_first_passes(self):
+        self.assertEqual(1, 1)
+
+    def test_second_passes(self):
+        self.assertTrue(True)
+
+    def test_third_passes(self):
+        self.assertIn("a", "abc")
+
+    @unittest.skip("not applicable here")
+    def test_is_skipped(self):
+        self.fail("never runs")
+
+    def test_first_fails(self):
+        self.assertEqual(1, 2)
+
+    def test_second_fails(self):
+        self.assertEqual("left", "right")
+
+    def test_raises(self):
+        raise RuntimeError("unexpected state")
+'''
+PYTEST_LINES = [b"tests/test_t.py::test_ok PASSED", b"FAILED tests/test_t.py::test_bad - AssertionError",
+                b"==== 1 failed, 1 passed in 0.05s ===="]
+VALIDATOR_LINES = [b"[PASS] a", b"[FAIL] x: y", b"[FAIL] z: w", b"=== Contract Validation ===",
+                   b"  Passed: 7", b"  Failed: 2", b"  Skipped: 1"]
+
+
+def joined(lines: list[bytes]) -> tuple[bytes, list[int]]:
+    """The lines, each followed by LF, and the start offset of each line."""
+    starts, offset = [], 0
+    for line in lines:
+        starts.append(offset)
+        offset += len(line) + 1
+    return b"".join(line + b"\n" for line in lines), starts
+
+
+def picked(stream: str, lines: list[bytes], indices: list[int]) -> tuple[bytes, list[tuple[str, int, int]]]:
+    """Joined lines and the records of the chosen lines, each range ending before its LF."""
+    data, starts = joined(lines)
+    return data, [(stream, starts[index], starts[index] + len(lines[index])) for index in indices]
+
+
+def noise(count: int, word: bytes = b"collected item") -> list[bytes]:
+    return [word + b" %05d" % index for index in range(count)]
+
+
+def line_records(stream: str, data: bytes, prefixes: tuple[bytes, ...]) -> list[tuple[str, int, int]]:
+    """Records of the lines starting with one of the prefixes, in offset order."""
+    records, start = [], 0
+    while start < len(data):
+        end = data.find(b"\n", start)
+        end = len(data) if end < 0 else end
+        if data[start:end].startswith(prefixes):
+            records.append((stream, start, end))
+        start = end + 1
+    return records
+
+
+class DiagnosticsTests(CaptureCase):
+    def check(self, streams: dict[str, bytes], expected: Diagnostics, *, options: tuple[str, ...] = (),
+              code: int = 0, limit: int = DEFAULT_LIMIT) -> Artifact:
+        """Capture an emitter writing the streams and compare manifest and preview with the oracle."""
+        actions = [write(name, data) for name, data in streams.items() if data] + [exit_with(code)]
+        argv = self.fx.emitter(self.fx.plan(actions))
+        if limit != DEFAULT_LIMIT:
+            options = (*options, "--limit-bytes", str(limit))
+        result = self.fx.capture(argv, options)
+        return self.assert_captured(result, argv=argv, streams=streams, limit=limit, command=exit_status(code),
+                                    exit_code=code, diagnostics=expected)
+
+    def stored_streams(self, result: subprocess.CompletedProcess[bytes]) -> dict[str, bytes]:
+        match = OUTPUT_RE.match(result.stdout[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match, self.describe(result))
+        assert match is not None
+        path = self.fx.store() / match.group(1).decode()
+        return {name: (path / name).read_bytes() for name in STREAMS}
+
+    def test_pytest_failures_are_shown_first_with_a_pointer_to_the_next(self) -> None:
+        limit = self.minimum() + 2048
+        failures = [b"FAILED tests/test_a.py::test_%d - AssertionError" % index for index in range(1, 501)]
+        lines = [b"tests/test_a.py::test_pass_%d PASSED" % index for index in range(1, 4001)]
+        lines += failures + [b"==== 500 failed, 4000 passed in 1.23s ===="]
+        stdout, records = picked("stdout", lines, list(range(4000, 4500)))
+        expected = Diagnostics("pytest@1", records=records, failed=500, errors=0, passed=4000, skipped=0)
+        artifact = self.check({"stdout": stdout}, expected, code=1, limit=limit)
+        preview = artifact.manifest["preview"]
+        shown = preview["records_shown"]
+        self.assertGreater(shown, 0)
+        self.assertLess(shown, 500)
+        self.assertEqual((preview["layout"], preview["truncated"]), ("excerpts", True))
+        start = records[shown][1]
+        self.assertEqual(preview["next_record"], {"stream": "stdout", "start": start})
+        self.assertIn(b"command: exit:1\n", artifact.preview)
+        self.assertIn(f"diagnostics: parser=pytest@1 records=500 shown={shown} failed=500 errors=0 passed=4000 "
+                      f"skipped=0 next=stdout:{start}\ntruncated: yes\n".encode("ascii"), artifact.preview)
+        block = b"--- diagnostics pytest@1 ---\n" + b"".join(
+            b"stdout[%d,%d) " % (begin, end) + failures[index] + b"\n"
+            for index, (_, begin, end) in enumerate(records[:shown]))
+        self.assertIn(b"truncated: yes\n" + block + b"--- stdout head ", artifact.preview)
+        stored = (artifact.path / "stdout").read_bytes()
+        self.assertTrue(stored[start:].startswith(b"FAILED tests/test_a.py::test_%d - " % (shown + 1)))
+
+    def test_record_that_cannot_fit_leaves_no_diagnostics_block(self) -> None:
+        limit = self.minimum()
+        record = b"FAILED test_zero_fit "
+        record += b"p" * (3 * limit // 4 - len(record))
+        lines = [record] + noise(limit // 10, b"ordinary output line")
+        stdout, records = picked("stdout", lines, [0])
+        self.assertGreater(len(stdout) - len(record), limit)
+        expected = Diagnostics("pytest@1", "explicit", records=records)
+        artifact = self.check({"stdout": stdout}, expected, options=("--parser", "pytest@1"), limit=limit)
+        preview = artifact.manifest["preview"]
+        self.assertEqual((preview["layout"], preview["records_shown"], preview["next_record"]),
+                         ("excerpts", 0, {"stream": "stdout", "start": 0}))
+        self.assertIn(b" records=1 shown=0 ", artifact.preview)
+        self.assertIn(b" next=stdout:0\n", artifact.preview)
+        self.assertNotIn(b"--- diagnostics", artifact.preview)
+
+    def test_parsers_are_selected_automatically_in_order(self) -> None:
+        location_lines = [b"src/app.py:3:1: E1 msg", b" indented.py:4: not a record",
+                          b"src/app.py:5:1:E2 no space", b"C:9: drive-like path", b"build finished"]
+        unittest_first = [b"Ran 2 tests in 0.010s", b"", b"OK"] + PYTEST_LINES
+        unittest_and_location = [b"src/a.py:1: E1 x", b"FAIL: test_a (m.C.test_a)", b"Ran 1 test in 0.010s", b"",
+                                 b"FAILED (failures=1)"]
+        validator_and_location = [b"src/a.py:1: E1 x", b"[FAIL] a: b", b"=== Contract Validation ===",
+                                  b"  Passed: 1", b"  Failed: 1", b"  Skipped: 0"]
+        cases = [
+            ("pytest", PYTEST_LINES, [1], dict(parser="pytest@1", failed=1, errors=0, passed=1, skipped=0)),
+            ("validator", VALIDATOR_LINES, [1, 2],
+             dict(parser="orchestrail-validator@1", passed=7, failed=2, skipped=1)),
+            ("locations", location_lines, [0, 3], dict(parser="locations@1")),
+            ("free text", [b"All tests passed"], [], dict(parser=None)),
+            ("pytest before unittest", unittest_first, [4],
+             dict(parser="pytest@1", failed=1, errors=0, passed=1, skipped=0)),
+            ("unittest before locations", unittest_and_location, [1],
+             dict(parser="unittest@1", failed=1, errors=0, passed=0, skipped=0)),
+            ("validator before locations", validator_and_location, [1],
+             dict(parser="orchestrail-validator@1", passed=1, failed=1, skipped=0)),
+        ]
+        for name, lines, indices, fields in cases:
+            with self.subTest(output=name):
+                stdout, records = picked("stdout", lines, indices)
+                self.check({"stdout": stdout}, Diagnostics(records=records, **fields), code=1)
+
+    def test_real_unittest_run_selects_unittest_parser_with_its_counts(self) -> None:
+        directory = self.fx.root / "unit"
+        directory.mkdir()
+        (directory / "sample_checks.py").write_text(SAMPLE_CHECKS, encoding="utf-8")
+        argv: list[str | bytes] = ["python3", "-I", "-m", "unittest", "discover", "-s", str(directory),
+                                   "-p", "sample_checks.py"]
+        result = self.fx.capture(argv)
+        streams = self.stored_streams(result)
+        self.assertEqual(streams["stdout"], b"")
+        self.assertRegex(streams["stderr"],
+                         rb"\nRan 7 tests in [0-9]+\.[0-9]+s\n\nFAILED \(failures=2, errors=1, skipped=1\)\n$")
+        records = line_records("stderr", streams["stderr"], (b"FAIL: ", b"ERROR: "))
+        self.assertEqual(len(records), 3)
+        expected = Diagnostics("unittest@1", records=records, failed=2, errors=1, passed=3, skipped=1)
+        artifact = self.assert_captured(result, argv=argv, streams=streams, command=exit_status(1),
+                                        exit_code=1, diagnostics=expected)
+        self.assertIn(b"diagnostics: parser=unittest@1 records=3 shown=3 failed=2 errors=1 passed=3 skipped=1 ",
+                      artifact.preview)
+
+    def test_explicit_none_leaves_pytest_output_unparsed(self) -> None:
+        stdout, _ = joined(PYTEST_LINES)
+        self.check({"stdout": stdout}, Diagnostics(None, "explicit"), options=("--parser", "none"), code=1)
+
+    def test_validator_summary_counts_leave_errors_unknown(self) -> None:
+        stdout, records = picked("stdout", VALIDATOR_LINES, [1, 2])
+        artifact = self.check({"stdout": stdout}, Diagnostics(
+            "orchestrail-validator@1", records=records, passed=7, failed=2, skipped=1), code=1)
+        self.assertIn(b" failed=2 errors=unknown passed=7 skipped=1 ", artifact.preview)
+
+    def test_free_text_success_claim_with_exit_one_selects_no_parser(self) -> None:
+        artifact = self.check({"stdout": b"All tests passed\n"}, Diagnostics(None), code=1)
+        self.assertIn(b"command: exit:1\n", artifact.preview)
+        self.assertIn(b"diagnostics: parser=none records=0 shown=0 failed=unknown errors=unknown passed=unknown "
+                      b"skipped=unknown next=none\n", artifact.preview)
+
+    def test_long_lines_are_never_matched_and_are_counted(self) -> None:
+        limit = self.minimum() + 512
+        stdout, records = picked("stdout", [b"FAILED x" + b"y" * 10240, b"FAILED z"], [1])
+        self.check({"stdout": stdout}, Diagnostics("pytest@1", "explicit", records=records, long_lines=1),
+                   options=("--parser", "pytest@1"), limit=limit)
+
+    def test_line_limit_counts_raw_bytes_including_carriage_return(self) -> None:
+        limit = self.minimum() + 512
+        at_limit = b"FAILED a " + b"p" * (limit - 9)
+        over_limit = b"FAILED b " + b"p" * (limit - 8)
+        over_with_return = b"FAILED d " + b"p" * (limit - 9) + b"\r"
+        self.assertEqual([len(at_limit), len(over_limit), len(over_with_return)], [limit, limit + 1, limit + 1])
+        last = b"FAILED c"
+        stdout, records = picked("stdout", [at_limit, over_limit, over_with_return, last], [0, 3])
+        stdout = stdout[:-1]
+        records[-1] = ("stdout", records[-1][1], len(stdout))
+        self.check({"stdout": stdout}, Diagnostics("pytest@1", "explicit", records=records, long_lines=2),
+                   options=("--parser", "pytest@1"), limit=limit)
+
+    def test_explicit_parser_identifiers_are_used_as_given(self) -> None:
+        for parser in PARSERS:
+            with self.subTest(parser=parser, output="free text"):
+                self.check({"stdout": b"nothing to report\n"}, Diagnostics(parser, "explicit"),
+                           options=("--parser", parser))
+        location_then_pytest = [b"src/x.py:2: E1 bad"] + PYTEST_LINES
+        unittest_shaped = [b"FAIL: test_a (m.C.test_a)", b"Ran 1 test in 0.100s", b"", b"FAILED (failures=1)"]
+        cases = [
+            ("locations@1", location_then_pytest, [0]),
+            ("unittest@1", PYTEST_LINES, []),
+            ("pytest@1", unittest_shaped, [3]),
+        ]
+        for parser, lines, indices in cases:
+            with self.subTest(parser=parser, output="another tool"):
+                stdout, records = picked("stdout", lines, indices)
+                self.check({"stdout": stdout}, Diagnostics(parser, "explicit", records=records),
+                           options=("--parser", parser), code=1)
+
+    def test_records_and_summaries_follow_stream_order(self) -> None:
+        err_record = b"FAILED tests/t.py::test_err - x"
+        both_err, err_records = picked("stderr", [err_record, b"==== 1 failed in 0.10s ===="], [0])
+        both_out, out_records = picked("stdout", [b"FAILED tests/t.py::test_out_1 - y",
+                                                  b"FAILED tests/t.py::test_out_2 - z",
+                                                  b"==== 3 failed, 1 passed in 0.20s ===="] + noise(2000), [0, 1])
+        artifact = self.check({"stderr": both_err, "stdout": both_out}, Diagnostics(
+            "pytest@1", records=err_records + out_records, failed=3, errors=0, passed=1, skipped=0), code=1)
+        self.assertIn(b"--- diagnostics pytest@1 ---\nstderr[0,%d) " % len(err_record) + err_record + b"\nstdout[0,",
+                      artifact.preview)
+        only_err, _ = joined([b"==== 2 failed, 5 passed in 0.30s ===="])
+        only_out, records = picked("stdout", [b"FAILED o1", b"FAILED o2"] + noise(2000), [0, 1])
+        self.check({"stderr": only_err, "stdout": only_out}, Diagnostics(
+            "pytest@1", records=records, failed=2, errors=0, passed=5, skipped=0), code=1)
+
+    def test_crlf_lines_match_after_one_carriage_return_is_removed(self) -> None:
+        first = b"FAILED tests/t.py::test_crlf - boom\r"
+        tail, _ = joined(noise(2000))
+        stdout = first + b"\n" + b"==== 2 failed, 1 passed in 0.50s ====\r\n" + b"==== 9 failed in 1.00s ====\r\r\n" + tail
+        artifact = self.check({"stdout": stdout}, Diagnostics(
+            "pytest@1", records=[("stdout", 0, len(first))], failed=2, errors=0, passed=1, skipped=0), code=1)
+        self.assertIn(b"stdout[0,%d) FAILED tests/t.py::test_crlf - boom\\x0d\n" % len(first), artifact.preview)
+
+    def test_pytest_summary_items_duplicates_and_wide_counts(self) -> None:
+        cases = [
+            (b"==== 3 failed, 1 passed, 2 skipped, 1 error, 4 warnings, 2 deselected in 1.50s (0:00:01) ====",
+             (3, 1, 1, 2)),
+            (b"==== no tests ran in 0.01s ====", (0, 0, 0, 0)),
+            (b"== 2 errors in 0.10s ==", (0, 2, 0, 0)),
+            (b"==== 1 failed, 2 failed, 3 passed in 1.00s ====", (None, 0, 3, 0)),
+            (b"==== 1 error, 2 errors, 1 passed in 1.00s ====", (0, None, 1, 0)),
+            (b"==== 123456789012345678901 failed, 2 passed in 1.00s ====", (None, 0, 2, 0)),
+            (b"==== 12345678901234567890 failed in 1.00s ====", (12345678901234567890, 0, 0, 0)),
+            (b"==== 2 Failed, 1 passed in 1s ====", (0, 0, 1, 0)),
+        ]
+        for summary, (failed, errors, passed, skipped) in cases:
+            with self.subTest(summary=summary):
+                stdout, records = picked("stdout", [b"FAILED tests/t.py::test_x - boom", summary], [0])
+                self.check({"stdout": stdout}, Diagnostics("pytest@1", records=records, failed=failed,
+                                                           errors=errors, passed=passed, skipped=skipped), code=1)
+        with self.subTest(summary="last of several"):
+            stdout, records = picked("stdout", [b"==== 5 failed in 1.00s ====", b"FAILED t::x",
+                                                b"==== 1 failed, 4 passed in 2.00s ===="], [1])
+            self.check({"stdout": stdout}, Diagnostics("pytest@1", records=records, failed=1, errors=0, passed=4,
+                                                       skipped=0), code=1)
+
+    def test_unittest_summary_variants(self) -> None:
+        cases = [
+            ([b"Ran 4 tests in 0.002s", b"", b"OK (skipped=1)"], [], (0, 0, 3, 1)),
+            ([b"Ran 5 tests in 0.100s", b"",
+              b"FAILED (failures=1, errors=1, skipped=1, expected failures=1, unexpected successes=1)"],
+             [], (1, 1, 0, 1)),
+            ([b"Ran 1 test in 0.100s", b"", b"FAILED (failures=3)"], [], (3, 0, None, 0)),
+            ([b"FAIL: test_a (m.C.test_a)", b"Ran 3 tests in 0.100s"], [0], (None, None, None, None)),
+            ([b"Ran 3 tests in 0.100s", b"", b"FAILED (failures=1, failures=2)"], [], (None, 0, None, 0)),
+            ([b"Ran 2 tests in 0.1s", b"OK", b"ERROR: test_b (m.C.test_b)", b"Ran 3 tests in 0.1s",
+              b"progress note", b"FAILED (errors=1)", b"OK"], [2], (0, 1, 2, 0)),
+            ([b"Ran 123456789012345678901 tests in 1s", b"OK"], [], (0, 0, None, 0)),
+        ]
+        for lines, indices, (failed, errors, passed, skipped) in cases:
+            with self.subTest(lines=lines):
+                stderr, records = picked("stderr", lines, indices)
+                self.check({"stderr": stderr}, Diagnostics("unittest@1", records=records, failed=failed,
+                                                           errors=errors, passed=passed, skipped=skipped), code=1)
+
+    def test_validator_summary_after_last_heading(self) -> None:
+        heading = b"=== Contract Validation ==="
+        earlier = [b"[FAIL] a: b", heading, b"  Passed: 1", b"  Failed: 1", b"  Skipped: 0", b"[FAIL] c: d", heading]
+        cases = [
+            ("missing skipped", earlier + [b"  Passed: 7", b"  Failed: 2"], (7, 2, None)),
+            ("wide skipped", earlier + [b"  Passed: 7", b"  Failed: 2", b"  Skipped: 123456789012345678901"],
+             (7, 2, None)),
+        ]
+        for name, lines, (passed, failed, skipped) in cases:
+            with self.subTest(case=name):
+                stdout, records = picked("stdout", lines, [0, 5])
+                self.check({"stdout": stdout}, Diagnostics("orchestrail-validator@1", records=records,
+                                                           passed=passed, failed=failed, skipped=skipped), code=1)
+
+    def test_binary_streams_supply_no_diagnostics(self) -> None:
+        stdout = b"\0bin\0\nFAILED tests/t.py::test_hidden - x\n==== 1 failed in 0.10s ====\n"
+        stderr, records = picked("stderr", [b"FAILED tests/t.py::test_visible - boom"], [0])
+        streams = {"stderr": stderr, "stdout": stdout}
+        with self.subTest(parser="auto"):
+            self.check(streams, Diagnostics(None), code=1)
+        with self.subTest(parser="pytest@1"):
+            self.check(streams, Diagnostics("pytest@1", "explicit", records=records),
+                       options=("--parser", "pytest@1"), code=1)
+
+    def test_whole_layout_counts_every_record_as_shown(self) -> None:
+        stdout, records = picked("stdout", PYTEST_LINES, [1])
+        artifact = self.check({"stdout": stdout}, Diagnostics(
+            "pytest@1", records=records, failed=1, errors=0, passed=1, skipped=0), code=1)
+        preview = artifact.manifest["preview"]
+        self.assertEqual((preview["layout"], preview["records_shown"], preview["next_record"]), ("whole", 1, None))
+        self.assertIn(b" records=1 shown=1 ", artifact.preview)
+        self.assertIn(b" next=none\ntruncated: no\n", artifact.preview)
+        self.assertNotIn(b"--- diagnostics", artifact.preview)
+
+    def test_excerpts_with_every_record_shown_have_no_next_pointer(self) -> None:
+        lines = [b"FAILED tests/t.py::test_%d - boom" % index for index in range(3)]
+        lines += noise(3000) + [b"==== 3 failed, 3000 passed in 2.00s ===="]
+        stdout, records = picked("stdout", lines, [0, 1, 2])
+        artifact = self.check({"stdout": stdout}, Diagnostics(
+            "pytest@1", records=records, failed=3, errors=0, passed=3000, skipped=0), code=1)
+        preview = artifact.manifest["preview"]
+        self.assertEqual((preview["layout"], preview["records_shown"], preview["next_record"]),
+                         ("excerpts", 3, None))
+        self.assertIn(b" records=3 shown=3 ", artifact.preview)
+        self.assertIn(b"--- diagnostics pytest@1 ---\n", artifact.preview)
+
+    def test_records_sweep_matches_oracle_at_every_limit(self) -> None:
+        minimum = self.minimum()
+        stderr, stderr_records = picked(
+            "stderr", [b"ERROR tests/test_s.py::test_setup - fixture 'db' not found"] + noise(30, b"warning line"),
+            [0])
+        failures = [b"FAILED tests/test_s.py::test_short - x",
+                    b"FAILED tests/test_s.py::test_long - AssertionError: " + b"q" * 300,
+                    b"FAILED tests/test_s.py::test_ctl - \x1b[31mred\x1b[0m \xc3\xa4\xe2\x82\xac",
+                    b"FAILED tests/test_s.py::test_tab - a\tb"]
+        failures += [b"FAILED tests/test_s.py::test_more_%d - e" % index for index in range(8)]
+        lines = noise(60, b"tests/test_s.py::test_ok PASSED") + failures + noise(100)
+        lines.append(b"==== 12 failed, 60 passed in 0.42s ====")
+        stdout, stdout_records = picked("stdout", lines, list(range(60, 72)))
+        expected = Diagnostics("pytest@1", records=stderr_records + stdout_records, failed=12, errors=0,
+                               passed=60, skipped=0)
+        self.sweep({"stderr": stderr, "stdout": stdout}, diagnostics=expected,
+                   extra_limits=(minimum + 1024, minimum + 2048, minimum + 4096, minimum + 16384))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "peak memory is read from Linux rusage")
+    def test_parsing_large_output_stays_below_memory_bound(self) -> None:
+        line = b"tests/test_bulk.py::test_case PASSED "
+        line += b"p" * (255 - len(line)) + b"\n"
+        repeat = 48 * MIB // len(line)
+        plan = [write("stdout", line, repeat), write("stdout", b"FAILED tests/test_bulk.py::test_last - boom\n"),
+                write("stdout", b"==== 1 failed, %d passed in 9.99s ====\n" % repeat), exit_with(1)]
+        argv = self.fx.emitter(self.fx.plan(plan))
+        out, err = self.fx.root / "rss-out", self.fx.root / "rss-err"
+        driver = subprocess.run(["python3", "-I", "-c", RSS_DRIVER, str(out), str(err), BASH, str(LAUNCHER),
+                                 "run", "--", *argv], cwd=self.fx.repo, env=self.fx.env,
+                                capture_output=True, timeout=CASE_TIMEOUT)
+        self.assertEqual(driver.returncode, 0, driver.stderr)
+        report = json.loads(driver.stdout)
+        self.assertEqual(report["returncode"], 1, err.read_bytes()[:600])
+        self.assertEqual(err.read_bytes(), b"")
+        match = OUTPUT_RE.match(out.read_bytes()[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match)
+        assert match is not None
+        manifest = json.loads((self.fx.store() / match.group(1).decode() / "manifest.json").read_bytes())
+        self.assertEqual(manifest["diagnostics"], {
+            "parser": "pytest@1", "selection": "auto", "records": 1, "failed": 1, "errors": 0,
+            "passed": repeat, "skipped": 0, "long_lines": 0})
+        self.assertLess(report["peak"], 32 * 1024 * 1024)
 
 
 if __name__ == "__main__":

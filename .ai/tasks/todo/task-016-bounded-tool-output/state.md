@@ -75,14 +75,36 @@ T-02 | Keep capture outcomes truthful under interruption and failure | atomic-te
   branch: feat/capture-interruption-and-failure
   base_branch: feat/bounded-capture-run
   base_commit: 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
-  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f
-  pr:
+  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f, 10d25013b4bdc8545e82b640d5225e8355e09da6
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/215
 
-T-03 | Surface failing records first in captured previews | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
+T-03 | Surface failing records first in captured previews | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-01–AC-04 met; frozen suite 79/79 OK in 72 s (test file byte-identical to 44effd8, 18 RED identities and 2 pins equal the red digest); bash -n lint OK; no critical or important findings; reviewed at cb11405
   target_files: scripts/capture-output.py, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:9a7d60a3ccbe6c070634abf1cd21e3662a887218c7efd551324ef0cb88040d3b; context-receipt: implementer packet sha256:9a7d60a3ccbe6c070634abf1cd21e3662a887218c7efd551324ef0cb88040d3b fresh epoch 1; context-expansion: implementer spec:016-bounded-tool-output.md → Preview, Diagnostics, DM-2, DM-4, DM-5, C-3, C-8, AC-02, AC-22–AC-24 — interface
+         tdd: integration — 20 tests (18 RED, 2 passing before the change), AC coverage 4/4; contract level added for the --parser identifiers, the diagnostics header line and block, and the manifest diagnostics, records_shown and next_record fields
+         tdd: red digest — AC-01 → test_pytest_failures_are_shown_first_with_a_pointer_to_the_next, test_record_that_cannot_fit_leaves_no_diagnostics_block; AC-02 → test_parsers_are_selected_automatically_in_order, test_real_unittest_run_selects_unittest_parser_with_its_counts; AC-03 → test_real_unittest_run_selects_unittest_parser_with_its_counts, test_validator_summary_counts_leave_errors_unknown; AC-04 → test_long_lines_are_never_matched_and_are_counted; edge → test_line_limit_counts_raw_bytes_including_carriage_return, test_explicit_parser_identifiers_are_used_as_given, test_records_and_summaries_follow_stream_order, test_crlf_lines_match_after_one_carriage_return_is_removed, test_pytest_summary_items_duplicates_and_wide_counts, test_unittest_summary_variants, test_validator_summary_after_last_heading, test_binary_streams_supply_no_diagnostics, test_whole_layout_counts_every_record_as_shown, test_excerpts_with_every_record_shown_have_no_next_pointer, test_records_sweep_matches_oracle_at_every_limit, test_parsing_large_output_stays_below_memory_bound
+         tdd: pins — passing before the change, proposed to stay frozen with the RED set: AC-02 → test_explicit_none_leaves_pytest_output_unparsed; AC-03 → test_free_text_success_claim_with_exit_one_selects_no_parser (explicit none and the no-parser result were delivered by the capture run); inside RED tests the free-text subtest of the auto-selection test and the auto subtest of the binary test also pass before the change for the same reason
+         tdd: decision needed — premature passes under contract-tdd-tests → ## RED — what counts; recommended option A (hold the two as pins beside the RED set, as decided for the fault-handling pins); see the RED report
+         tdd: helper — Diagnostics (expected parser, selection, records, counts, long lines), record_line and diagnostics_block added; layout_body, header_lines, body_budget, expected_preview, assert_captured and sweep gained an optional diagnostics argument (sweep also options) defaulting to no parser; the 59 earlier tests are otherwise unchanged and pass (59 OK in 56 s)
+         tdd: pins — option A decided by the orchestrator: test_explicit_none_leaves_pytest_output_unparsed and test_free_text_success_claim_with_exit_one_selects_no_parser stay frozen as pins of behaviour the capture run already delivered (explicit none is recorded as given; no selected parser reports zero records and unknown counts)
+         tdd: readings — orchestrator-confirmed against DM-5: (1) a record range ends before its LF, so a trailing CR stays in the range and renders as \x0d; (2) raw bytes before LF, CR included, are counted against the limit; a line of exactly the limit is eligible; (3) error and errors items in one pytest summary are one duplicated field, so errors is unknown; (4) a unittest Ran count over 20 digits makes passed unknown while the result-line counts stay known; (5) an explicit parser that recognizes nothing records its id with zero records and unknown counts; (6) a summary line in a binary stream does not occur for auto-selection; (7) a validator summary line missing after the last heading leaves that count unknown
+         tdd: green — python3 -I scripts/check-capture-output.py (all classes): 79 tests OK in 72 s, no skips; DiagnosticsTests 20 OK; test file byte-identical to the RED commit 44effd8 (sha256 bb005b31…8df16a), the 18 RED identities and 2 pins equal the red digest, no amendment
+         impl: one streaming pass (scan_lines) reads each stored text stream in 64 KiB chunks, counts and drops lines over the limit without buffering them, removes one CR before matching and lets a Collector gather every parser's records and summary evidence; selection runs after the pass; binary streams are skipped
+         impl: parse keeps only the first limit // 24 + 2 records of each parser (a block within half the limit holds fewer record lines of at least 12 bytes, plus one for the next pointer) and returns their total as record_count, so memory does not grow with the record count; layout_sources renders the fitting record prefix within half of the excerpts budget before the stream excerpts and returns the shown count; layout_body takes records as (parser id, records) and keeps its three-value result
+         impl: the stale wording "no parser is available yet" and "records are not rendered yet" was replaced by docstrings describing the finished parse and layout_body behaviour
+         verification: lint bash -n over scripts/*.sh hooks/*.sh tests/*.sh OK, shellcheck not installed; typecheck none configured; build not run (deploys); no diff under tests/, scripts/validate-contracts.sh, scripts/log-step.sh or hooks/ since the base commit; no pipeline identifiers in the engine diff; no stray emitter processes after the suite
+         architecture: delta proposed (orchestrator applies) — Bounded tool output paragraph: diagnostic parsers now implemented
+         plan: delta proposed (orchestrator applies) — T-03 → done; context-packet: validator sha256:f486231148ef46ad01d4eaa6d15667926b64977bac141fcd93938fd93f2d0054; context-receipt: validator packet sha256:f486231148ef46ad01d4eaa6d15667926b64977bac141fcd93938fd93f2d0054 fresh epoch 1
+         validation: DONE at cb11405 — packet fresh (stable,contract); python3 -I scripts/check-capture-output.py 79 OK in 72 s, DiagnosticsTests 20 OK, no skips, no stray processes; RED re-observed independently (44effd8 suite against the unchanged base engine from git archive: 18 tests fail on assertions, the 2 recorded pins pass); test file sha256 bb005b31…8df16a equals 44effd8, helper edits additive (the no-parser manifest assertion is kept when no diagnostics are expected), no added skip or xfail; runbook lint bash -n OK, shellcheck not installed (evidence gap); no diff under tests/, scripts/validate-contracts.sh, scripts/log-step.sh, hooks/, workflows/ or rules/; no pipeline identifiers or attribution in the added product lines or the three commit messages
+         validation: record cap — parse keeps limit // 24 + 2 records per parser; a block line is at least 19 bytes (12-byte range prefix, 6-byte shortest record, LF) and the block gets at most ⌊T/2⌋ < L/2, so shown ≤ L/38 and records[shown] always exists when shown < records; the whole layout never indexes records; probes: 20000 short records of locations@1, pytest@1 (ERROR x), orchestrail-validator@1 and pytest-shaped lines at about 48 limits from M to 400000 gave next_record exactly at record shown+1 and block starts equal to the first shown records; 64 MiB of FAILED test_example.py::test_item lines with --parser pytest@1 gave records=1973760, shown=72, next=stdout:2448 and peak RSS 19.9 MiB (auto without a summary correctly selects none)
+         validation: proposals — Do Now: none; Do Later: 1 (the records half of the 64 MiB memory fixture has no owning leaf and the suite never exercises the record cap); Optional: 3 (unpublished header after a post-parse failure shows records=n shown=0 next=none; validator duplicate summary lines take the first instead of unknown; scan_lines visit typed Any); full text returned to the orchestrator as the proposals delta
+  branch: feat/captured-failure-diagnostics
+  base_branch: feat/capture-interruption-and-failure
+  base_commit: 10d25013b4bdc8545e82b640d5225e8355e09da6
+  commits: b687b437d92b58f61886a8d004940568a58a2835, 44effd8483a6db48df48b90d6c890e96990fd042, cb11405c34c3316cb978951e33d39e38e83520b3
+  pr:
 
 T-04 | Retrieve and verify exact captured bytes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
@@ -212,3 +234,16 @@ None
 ### Optional
 - Loop-escape fallback (`settle()` and the except branch of `launch_and_supervise` in `scripts/capture-output.py`): when an exception escapes the drain loop itself, keep enforcing the deadline and a second interrupting signal, and read-and-discard the pipes instead of closing them, so a still-writing child is not ended by a broken pipe. Probe evidence: an 8 s sleeper under `--timeout-seconds 2` ran 9 s and was reported `exit:0`; a 1 MiB writer ended with exit 120 after the pipes were closed. No declared fault seam reaches this path.
 - Late interrupting signal: record `interrupted_by` only while a forward can still reach the unreaped child, so a signal arriving between reaping and handler restoration does not override a timeout that already fired or turn a normal end into 128 + n.
+
+## Improvement Proposals (T-03)
+
+### Do Now
+None
+
+### Do Later
+- Memory fixture for many records: the records half of the 64 MiB peak-memory criterion (one 64 MiB stdout stream of short `FAILED test_example.py::test_item` lines selecting `pytest@1`, peak RSS below 32 MiB, byte-exact stored stream) had no owning leaf; the existing memory case writes a single record, so the record cap in `parse` is never exercised. Assigned by the orchestrator to the retrieval subtask, which owns the read half of the same criterion. Probe evidence at cb11405 with `--parser pytest@1`: records=1973760, shown=72, next=stdout:2448, peak RSS 19.9 MiB.
+
+### Optional
+- Unpublished header after parsing (`report_unpublished` in `scripts/capture-output.py`): when publication fails after `parse` has updated the diagnostics, the header shows `records=<n> shown=0 … next=none`; either report `next` as the first record or document that an unpublished preview never points into stored bytes.
+- Validator duplicate summary lines (`Collector.visit`): a repeated `  Passed:`, `  Failed:` or `  Skipped:` line after the last `=== Contract Validation ===` takes the first value; DM-5 also says duplicate numeric fields within a summary are unknown — record which reading applies.
+- Type `scan_lines`'s `visit` parameter as `Callable[[int, int, str], None]` instead of `Any`.

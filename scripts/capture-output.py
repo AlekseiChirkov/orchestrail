@@ -23,7 +23,7 @@ import stat
 import subprocess
 import sys
 import time
-from typing import Any, Mapping, NamedTuple
+from typing import Any, Mapping, NamedTuple, Sequence
 
 
 DEFAULT_LIMIT = 8192
@@ -89,9 +89,24 @@ def store_sync(directory: int) -> None:
 
 
 def parse(manifest_streams: Mapping[str, Mapping[str, Any]], limit: int, parser: str) -> dict[str, Any]:
-    """Select a parser and collect diagnostic records; no parser is available yet."""
-    return {"parser": None, "records": [], "failed": None, "errors": None, "passed": None,
-            "skipped": None, "long_lines": 0}
+    """Select a parser and collect its records and summary counts from the stored text streams.
+
+    manifest_streams maps each stream name to its record plus an open descriptor `fd`.
+    `records` keeps only the first records a preview of this limit can show or point to;
+    `record_count` is the total.
+    """
+    collector = Collector(keep=limit // 24 + 2)
+    long_lines = 0
+    for name in STREAMS:
+        stream = manifest_streams[name]
+        if stream["binary"] or not stream["stored_bytes"]:
+            continue
+        long_lines += scan_lines(stream["fd"], stream["stored_bytes"], limit,
+                                 lambda start, end, text, name=name: collector.visit(name, start, end, text))
+    chosen = collector.select(parser)
+    counts = collector.counts(chosen)
+    return {"parser": chosen, "records": collector.kept[chosen] if chosen else [],
+            "record_count": collector.total[chosen] if chosen else 0, **counts, "long_lines": long_lines}
 
 
 def deliver_preview(data: bytes) -> None:
@@ -279,8 +294,38 @@ def whole_block(name: str, source: Source, cap: int) -> bytes | None:
     return content if len(content) <= cap else None
 
 
-def layout_sources(budget: int, sources: Mapping[str, Source]) -> tuple[str, bytes, list[dict[str, Any]]]:
-    """Choose the whole or excerpts layout for a body budget and render its blocks."""
+def diagnostics_block(allowance: int, sources: Mapping[str, Source], parser: str | None,
+                      records: Sequence[Record]) -> tuple[bytes, int]:
+    """The records block within allowance and the number of records it shows.
+
+    Empty when the heading and the first record line do not both fit; otherwise records
+    are added in order until the first one that does not fit.
+    """
+    if not records:
+        return b"", 0
+    content = f"--- diagnostics {parser} ---\n".encode("ascii")
+    shown = 0
+    for record in records:
+        prefix = f"{record.stream}[{record.start},{record.end}) ".encode("ascii")
+        room = allowance - len(content) - len(prefix) - 1
+        if record.end - record.start > room:  # a rendering is never shorter than its bytes
+            break
+        rendered = render(sources[record.stream].read(record.start, record.end - record.start))
+        if len(rendered) > room:
+            break
+        content += prefix + rendered + b"\n"
+        shown += 1
+    return (content, shown) if shown else (b"", 0)
+
+
+def layout_sources(budget: int, sources: Mapping[str, Source], parser: str | None = None,
+                   records: Sequence[Record] = (), record_count: int = 0
+                   ) -> tuple[str, bytes, list[dict[str, Any]], int]:
+    """Choose the whole or excerpts layout for a body budget; return it with the number of records shown.
+
+    The whole layout counts every record as shown and renders none; the excerpts layout
+    renders the fitting prefix of records before the stream excerpts.
+    """
     order = [name for name in STREAMS if name in sources and sources[name].size]
     markers = {name: f"--- {name} binary, not shown ---\n".encode("ascii")
                for name in order if sources[name].binary}
@@ -290,10 +335,12 @@ def layout_sources(budget: int, sources: Mapping[str, Source]) -> tuple[str, byt
         if sum(len(part) for part in body if part is not None) <= budget:
             ranges = [{"stream": name, "kind": "whole", "start": 0, "end": sources[name].size}
                       for name in order if name not in markers]
-            return "whole", b"".join(part for part in body if part is not None), ranges
+            return "whole", b"".join(part for part in body if part is not None), ranges, record_count
     remaining = budget - sum(len(marker) for marker in markers.values())
+    records_block, shown = diagnostics_block(remaining // 2, sources, parser, records)
+    remaining -= len(records_block)
     pending = [name for name in order if name not in markers]
-    parts: list[bytes] = []
+    parts: list[bytes] = [records_block]
     ranges: list[dict[str, Any]] = []
     for name in order:
         if name in markers:
@@ -323,12 +370,17 @@ def layout_sources(budget: int, sources: Mapping[str, Source]) -> tuple[str, byt
                     ranges.append({"stream": name, "kind": "tail", "start": tail_start, "end": size})
         parts.append(emitted)
         remaining -= len(emitted)
-    return "excerpts", b"".join(parts), ranges
+    return "excerpts", b"".join(parts), ranges, shown
 
 
 def layout_body(budget: int, stream_paths: Mapping[str, str | os.PathLike[str]],
-                records: Any = None) -> tuple[str, bytes, list[dict[str, Any]]]:
-    """Layout of stored stream files for a body budget; records are not rendered yet."""
+                records: tuple[str, Sequence[Record]] | None = None) -> tuple[str, bytes, list[dict[str, Any]]]:
+    """Layout, body and ranges of stored stream files for a body budget.
+
+    records, when given, is the parser id and its records in parser order; the excerpts
+    layout renders the fitting prefix of them before the stream excerpts.
+    """
+    parser, found = records if records is not None else (None, ())
     descriptors: list[int] = []
     try:
         sources = {}
@@ -339,10 +391,184 @@ def layout_body(budget: int, stream_paths: Mapping[str, str | os.PathLike[str]],
             binary = any(b"\0" in pread_all(fd, offset, min(CHUNK, size - offset))
                          for offset in range(0, size, CHUNK))
             sources[name] = Source(fd, size, binary)
-        return layout_sources(budget, sources)
+        layout, body, ranges, _ = layout_sources(budget, sources, parser, found, len(found))
+        return layout, body, ranges
     finally:
         for fd in descriptors:
             os.close(fd)
+
+
+# ------------------------------------------------------------------ diagnostic parsers
+
+
+class Record(NamedTuple):
+    """One recognized line: its stream and byte range without the terminating LF."""
+
+    stream: str
+    start: int
+    end: int
+
+
+COUNT_FIELDS = ("failed", "errors", "passed", "skipped")
+COUNT_DIGITS = 20
+RECORD_PATTERNS = {
+    "pytest@1": re.compile(r"^(FAILED|ERROR) (\S+)"),
+    "unittest@1": re.compile(r"^(FAIL|ERROR): (\S+)"),
+    "orchestrail-validator@1": re.compile(r"^\[FAIL\] "),
+    "locations@1": re.compile(r"^[^\s:][^:]*:[0-9]+(?::[0-9]+)?: \S"),
+}
+PYTEST_SUMMARY_RE = re.compile(r"^=+ (?P<body>.+?) in [0-9]+(?:\.[0-9]+)?s(?: \([0-9:.]+\))? =+$")
+PYTEST_ITEM_RE = re.compile(r"^(?P<n>[0-9]+) (?P<word>[a-z]+)$")
+PYTEST_WORDS = {"failed": "failed", "error": "errors", "errors": "errors", "passed": "passed", "skipped": "skipped"}
+UNITTEST_RAN_RE = re.compile(r"^Ran (?P<ran>[0-9]+) tests? in [0-9]+(?:\.[0-9]+)?s$")
+UNITTEST_RESULT_RE = re.compile(r"^(OK|FAILED)(?: \((?P<items>[^)]*)\))?$")
+UNITTEST_ITEM_RE = re.compile(
+    r"^(?P<key>failures|errors|skipped|expected failures|unexpected successes)=(?P<n>[0-9]+)$")
+UNITTEST_KEYS = ("failures", "errors", "skipped", "expected failures", "unexpected successes")
+VALIDATOR_HEADING_RE = re.compile(r"^=== Contract Validation ===$")
+VALIDATOR_COUNT_RES = {"passed": re.compile(r"^  Passed: ([0-9]+)$"), "failed": re.compile(r"^  Failed: ([0-9]+)$"),
+                       "skipped": re.compile(r"^  Skipped: ([0-9]+)$")}
+SUMMARY_PARSERS = ("pytest@1", "unittest@1", "orchestrail-validator@1")
+
+
+def scan_lines(fd: int, size: int, limit: int, visit: Any) -> int:
+    """Call visit(start, end, text) for each line of at most limit raw bytes; return the number of longer lines.
+
+    Lines are split at LF and the final line may lack one; end excludes the LF. A line is
+    decoded for matching after removing one trailing CR. Memory stays bounded by the chunk
+    size and the limit, whatever the stream size.
+    """
+    long_lines, offset, start = 0, 0, 0
+    pending = bytearray()
+    overflow = False
+
+    def finish(end: int) -> None:
+        nonlocal long_lines
+        if overflow:
+            long_lines += 1
+            return
+        raw = bytes(pending)
+        visit(start, end, raw.removesuffix(b"\r").decode("utf-8", "replace"))
+
+    while offset < size:
+        chunk = os.pread(fd, min(CHUNK, size - offset), offset)
+        if not chunk:
+            break
+        position = 0
+        while True:
+            newline = chunk.find(b"\n", position)
+            piece_end = len(chunk) if newline < 0 else newline
+            if not overflow:
+                pending += chunk[position:piece_end]
+                if len(pending) > limit:
+                    overflow = True
+                    pending.clear()
+            if newline < 0:
+                break
+            finish(offset + newline)
+            start = offset + newline + 1
+            pending.clear()
+            overflow = False
+            position = newline + 1
+        offset += len(chunk)
+    if start < offset:
+        finish(offset)
+    return long_lines
+
+
+def count_value(digits: str) -> int | None:
+    return int(digits) if len(digits) <= COUNT_DIGITS else None
+
+
+def tally(pairs: list[tuple[str, str]], fields: tuple[str, ...]) -> dict[str, int | None]:
+    """Counts per field: absent is 0, more than 20 digits or a duplicated field is unknown."""
+    values: dict[str, int | None] = {name: 0 for name in fields}
+    seen: dict[str, int] = {}
+    for name, digits in pairs:
+        seen[name] = seen.get(name, 0) + 1
+        values[name] = None if seen[name] > 1 else count_value(digits)
+    return values
+
+
+class Collector:
+    """One pass over the eligible lines in parser order, gathering every parser's evidence."""
+
+    def __init__(self, keep: int) -> None:
+        self.keep = keep
+        self.kept: dict[str, list[Record]] = {name: [] for name in PARSERS}
+        self.total: dict[str, int] = {name: 0 for name in PARSERS}
+        self.pytest: dict[str, int | None] | None = None
+        self.ran: tuple[str, str] | None = None
+        self.result: str | None = None
+        self.validator: tuple[str, dict[str, str]] | None = None
+
+    def visit(self, stream: str, start: int, end: int, text: str) -> None:
+        for name, pattern in RECORD_PATTERNS.items():
+            if pattern.match(text):
+                self.total[name] += 1
+                if len(self.kept[name]) < self.keep:
+                    self.kept[name].append(Record(stream, start, end))
+        summary = PYTEST_SUMMARY_RE.match(text)
+        if summary:
+            pairs = []
+            for item in summary["body"].split(", "):
+                found = PYTEST_ITEM_RE.match(item)
+                if found and found["word"] in PYTEST_WORDS:
+                    pairs.append((PYTEST_WORDS[found["word"]], found["n"]))
+            self.pytest = tally(pairs, COUNT_FIELDS)
+        ran = UNITTEST_RAN_RE.match(text)
+        if ran:
+            self.ran, self.result = (stream, ran["ran"]), None
+        elif self.ran is not None and self.result is None and self.ran[0] == stream:
+            result = UNITTEST_RESULT_RE.match(text)
+            if result:
+                self.result = result["items"] or ""
+        if VALIDATOR_HEADING_RE.match(text):
+            self.validator = (stream, {})
+        elif self.validator is not None and self.validator[0] == stream:
+            for name, pattern in VALIDATOR_COUNT_RES.items():
+                found = pattern.match(text)
+                if found and name not in self.validator[1]:
+                    self.validator[1][name] = found[1]
+
+    def occurs(self, parser: str) -> bool:
+        return {"pytest@1": self.pytest is not None, "unittest@1": self.ran is not None,
+                "orchestrail-validator@1": self.validator is not None}[parser]
+
+    def select(self, parser: str) -> str | None:
+        if parser == "none":
+            return None
+        if parser != "auto":
+            return parser
+        for name in SUMMARY_PARSERS:
+            if self.occurs(name):
+                return name
+        return "locations@1" if self.total["locations@1"] else None
+
+    def counts(self, parser: str | None) -> dict[str, int | None]:
+        unknown: dict[str, int | None] = {name: None for name in COUNT_FIELDS}
+        if parser == "pytest@1" and self.pytest is not None:
+            return dict(self.pytest)
+        if parser == "unittest@1" and self.ran is not None and self.result is not None:
+            items = []
+            for item in self.result.split(", ") if self.result else []:
+                found = UNITTEST_ITEM_RE.match(item)
+                if found:
+                    items.append((found["key"], found["n"]))
+            values = tally(items, UNITTEST_KEYS)
+            ran = count_value(self.ran[1])
+            passed = None
+            if ran is not None and all(value is not None for value in values.values()):
+                remainder = ran - sum(value for value in values.values() if value is not None)
+                passed = remainder if remainder >= 0 else None
+            return {"failed": values["failures"], "errors": values["errors"], "passed": passed,
+                    "skipped": values["skipped"]}
+        if parser == "orchestrail-validator@1" and self.validator is not None:
+            found = self.validator[1]
+            return {"failed": count_value(found["failed"]) if "failed" in found else None, "errors": None,
+                    "passed": count_value(found["passed"]) if "passed" in found else None,
+                    "skipped": count_value(found["skipped"]) if "skipped" in found else None}
+        return unknown
 
 
 # ------------------------------------------------------------------ preview text
@@ -759,7 +985,7 @@ def exit_code_for(command: Mapping[str, Any], capture: str) -> int:
 
 def parse_run_options(arguments: list[str]) -> tuple[dict[str, str], list[str]]:
     options: dict[str, str] = {}
-    choices = {"--limit-bytes": None, "--purpose": PURPOSES, "--parser": ("auto", "none"),
+    choices = {"--limit-bytes": None, "--purpose": PURPOSES, "--parser": ("auto", "none", *PARSERS),
                "--timeout-seconds": None}
     index = 0
     while index < len(arguments) and arguments[index] != "--":
@@ -892,7 +1118,7 @@ def publish_artifact(settings: Mapping[str, Any], store: int, artifact_id: str, 
     status = capture_status_of(command, records)
     found = parse({name: {**records[name], "fd": files[name]} for name in STREAMS},
                   settings["limit"], settings["parser"])
-    diagnostics.update(parser=found["parser"], records=len(found["records"]), failed=found["failed"],
+    diagnostics.update(parser=found["parser"], records=found["record_count"], failed=found["failed"],
                        errors=found["errors"], passed=found["passed"], skipped=found["skipped"],
                        long_lines=found["long_lines"])
     stream_lines = stream_lines_of(records)
@@ -902,10 +1128,15 @@ def publish_artifact(settings: Mapping[str, Any], store: int, artifact_id: str, 
     budget = settings["limit"] - len(budget_header) - len(trailer_text(artifact_id, "0" * 64, label, status))
     sources = {name: Source(files[name], records[name]["stored_bytes"], records[name]["binary"])
                for name in STREAMS}
-    layout, body, ranges = layout_sources(budget, sources)
+    layout, body, ranges, shown = layout_sources(budget, sources, found["parser"], found["records"],
+                                                 found["record_count"])
     truncated = layout == "excerpts" or any(records[name]["binary"] and records[name]["stored_bytes"]
                                             for name in STREAMS)
-    shown = diagnostics["records"] if layout == "whole" else 0
+    next_record = None
+    if shown < found["record_count"]:
+        first_unshown = found["records"][shown]
+        next_record = {"stream": first_unshown.stream, "start": first_unshown.start}
+    next_text = "none" if next_record is None else f"{next_record['stream']}:{next_record['start']}"
     manifest = {
         "schema_version": 1, "tool": TOOL, "artifact_id": artifact_id, "purpose": settings["purpose"],
         "argv": settings["argv"], "argv_sha256": hashlib.sha256(canonical(settings["argv"])).hexdigest(),
@@ -916,11 +1147,11 @@ def publish_artifact(settings: Mapping[str, Any], store: int, artifact_id: str, 
         "command_status": command, "capture_status": status, "streams": records,
         "diagnostics": diagnostics,
         "preview": {"limit_bytes": settings["limit"], "layout": layout, "truncated": truncated,
-                    "records_shown": shown, "next_record": None, "ranges": ranges},
+                    "records_shown": shown, "next_record": next_record, "ranges": ranges},
     }
     manifest_bytes = canonical(manifest) + b"\n"
     digest = hashlib.sha256(manifest_bytes).hexdigest()
-    preview = (header_text(artifact_id, label, status, stream_lines, diagnostics, str(shown), "none", truncated)
+    preview = (header_text(artifact_id, label, status, stream_lines, diagnostics, str(shown), next_text, truncated)
                + body + trailer_text(artifact_id, digest, label, status))
     try:
         for fd in files.values():
