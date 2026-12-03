@@ -68,11 +68,35 @@ host below the reference, suspended) or else compares the wall time with 900 and
 `CEILING EXCEEDED`, `CEILING WARNING` and `CEILING MARGIN` lines go to stderr, and a
 sequential fallback prints its banner before the first unit and after the summary.
 
+Coverage baseline (scripts/test-coverage-baseline.json, schema version 1):
+`--write-baseline REPORT OUTPUT` writes it from a report of a full run of the clean HEAD in
+which every unit passed and every condition of scripts/test-conditions.json is true or
+false: units, runtime records, validator group counts, revision, interpreter version and
+conditions from the report, the static inventory of the current tree and empty approved
+changes. It refuses with exit 2 and writes nothing otherwise, and never overwrites OUTPUT.
+With `--previous BASELINE` it copies that baseline's approved changes and refuses with
+exit 1, naming each item on stderr, when the new baseline loses a unit, a runtime or static
+identity, a group's run count, a pass or a skip count or marker without a matching change.
+`--compare-coverage BASELINE REPORT` prints one `<unit> <identity> <kind>` line per
+violation (missing, not-pass, newly-skipped, unit-missing, fewer-run, more-skipped,
+counts-unavailable, static-missing, more-skip-markers) and one stderr line
+`relaxed condition: <name>` per condition whose value differs from the baseline's
+(`unknown` always differs); such a condition lets its conditional identities be skipped and
+its groups skip up to the sum of their `max_extra_skips` more tests. An approved change
+counts only when complete and approved by its permitted approver; an invalid baseline,
+report or change exits 2 naming the file and its JSON path. A full run (no `--only`)
+compares itself with the committed baseline, records `coverage_comparison`, prints
+`COVERAGE` lines and exits 6 when every unit passed and a violation exists.
+`baseline_history_violations(root)` checks the current baseline against every committed
+version with read-only git. None of these commands takes the lock.
+
 Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition error,
 3 environment precondition failed (including an unusable lock or report file, or a test
 source the static inventory cannot read or parse),
 4 every unit passed and the ceiling was exceeded on a quiet reference host,
-5 another test run of the checkout holds the lock, 130/143 interrupted by SIGINT/SIGTERM.
+5 another test run of the checkout holds the lock, 6 every unit passed and a coverage
+violation exists, 130/143 interrupted by SIGINT/SIGTERM. A full run whose committed
+baseline cannot be read reports an `ERROR:` line and exits 2 unless a unit failed.
 Python 3.11+ standard library only.
 """
 
@@ -83,7 +107,7 @@ import ast
 from collections.abc import Callable, Iterable, Sequence
 import contextlib
 import ctypes
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import fcntl
 import hashlib
 import importlib.util
@@ -133,6 +157,28 @@ CONDITION_NAME = re.compile(r"[a-z0-9-]{1,48}")
 CONDITIONS_TOP_KEYS = ("schema_version", "condition_definitions", "conditional")
 CONDITION_KEYS = ("name", "argv", "home", "description")
 CONDITIONAL_KEYS = ("unit", "identity", "group", "condition", "max_extra_skips")
+BASELINE = "scripts/test-coverage-baseline.json"
+BASELINE_KEYS = ("schema_version", "revision", "interpreter_version", "units", "runtime", "validator_groups",
+                 "static", "environment", "approved_changes")
+RUNTIME_KEYS = ("unit", "identity", "outcome")
+BASELINE_GROUP_KEYS = ("name", "inner_ran", "inner_skipped")
+STATIC_KEYS = ("path", "identity", "skip_markers")
+APPROVED_KEYS = ("unit", "identity", "kind", "replacements", "reason", "evidence", "approved_by", "approved_on",
+                 "approval_reference")
+OWNER_KINDS = ("removed", "skipped", "count-reduced", "unit-removed")
+REVIEW_KINDS = ("renamed", "clock-injected")
+CHANGE_KINDS = (*OWNER_KINDS, "reduced-scale", *REVIEW_KINDS)
+APPROVERS = ("owner", "independent-review")
+OUTCOMES = ("pass", "fail", "error", "skip")
+OUTCOME_RANK = {"pass": 0, "skip": 1, "fail": 2, "error": 3}
+DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+REVISION_PATTERN = re.compile(r"[0-9a-f]{40}")
+HISTORY_UNAVAILABLE = "baseline history unavailable"
+REPORT_KEY_ORDER = (
+    "schema_version", "run_id", "mode", "selection", "jobs", "jobs_source", "revision", "host", "interpreter",
+    "tools", "started_at", "ended_at", "wall_seconds", "boottime_seconds", "ceiling", "units", "validator_groups",
+    "coverage", "coverage_comparison", "leaked_processes", "exit_code",
+)
 # A process of another suite: its command line names one of these.
 SUITE_PROGRAMS = (b"validate-contracts.sh", b"golden-runs.py", b"scripts/check-", b"run-tests.py")
 COUNT_KEYS = ("ran", "skipped", "failures", "errors")
@@ -571,14 +617,20 @@ def validate_conditions(document: Any) -> list[dict[str, Any]]:
     return definitions
 
 
-def read_conditions(root: Path) -> list[dict[str, Any]]:
-    """Read the test conditions under root; no file means no condition."""
+def read_condition_file(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the condition definitions and conditional entries under root; no file means none."""
     if not (root / CONDITIONS).exists():
-        return []
+        return [], []
     try:
-        return validate_conditions(read_definition(root, CONDITIONS))
+        document = read_definition(root, CONDITIONS)
+        return validate_conditions(document), list(document["conditional"])
     except DefinitionError as error:
         raise DefinitionError(error.path, error.rule, error.detail, CONDITIONS) from None
+
+
+def read_conditions(root: Path) -> list[dict[str, Any]]:
+    """Read the test conditions under root; no file means no condition."""
+    return read_condition_file(root)[0]
 
 
 def unit_value(unit: dict[str, Any], key: str) -> Any:
@@ -828,6 +880,389 @@ def static_inventory(root: Path) -> list[dict[str, Any]]:
         inventory.extend({"path": path, "identity": identity, "skip_markers": markers}
                          for identity, markers in tests)
     return inventory
+
+
+# Coverage baseline, comparison and history. A baseline or report problem is a
+# DefinitionError whose source is the file as named on the command line.
+
+def read_json_file(path: Path, label: str) -> Any:
+    """Read a JSON file under the definition's parsing rules, naming it as `label` on error."""
+    try:
+        return read_definition(Path.cwd(), str(path))
+    except DefinitionError as error:
+        raise DefinitionError(error.path, error.rule, error.detail, label) from None
+
+
+def relabelled(label: str, check: Callable[[], Any]) -> Any:
+    """Run a validation, naming `label` as the source of its first violation."""
+    try:
+        return check()
+    except DefinitionError as error:
+        raise DefinitionError(error.path, error.rule, error.detail, label) from None
+
+
+def require_text(value: Any, path: str) -> str:
+    text = require_string(value, path)
+    if not text:
+        raise DefinitionError(path, "non-empty", "an empty string is not allowed")
+    return text
+
+
+def require_count(value: Any, path: str) -> int | None:
+    """Return an inner count: null or an integer of at least 0."""
+    if value is None:
+        return None
+    return require_integer(value, path, 0)
+
+
+def check_object(value: Any, path: str, keys: Sequence[str]) -> dict[str, Any]:
+    entry = require_object(value, path)
+    check_keys(entry, path, keys, keys)
+    return entry
+
+
+def check_approved_change(value: Any, path: str, root: Path | None) -> dict[str, Any]:
+    """Validate one approved change; `root` checks that reduced-scale evidence exists there."""
+    record = check_object(value, path, APPROVED_KEYS)
+    for key in ("unit", "identity", "reason", "approval_reference"):
+        require_text(record[key], member(path, key))
+    kind = require_string(record["kind"], member(path, "kind"))
+    if kind not in CHANGE_KINDS:
+        raise DefinitionError(member(path, "kind"), "enum", f"{kind!r} is not one of {', '.join(CHANGE_KINDS)}")
+    replacements = require_array(record["replacements"], member(path, "replacements"))
+    for index, replacement in enumerate(replacements):
+        require_text(replacement, f"{member(path, 'replacements')}[{index}]")
+    evidence = require_text(record["evidence"], member(path, "evidence"))
+    parts = evidence.split("/")
+    if evidence.startswith("/") or any(part in ("", ".", "..") for part in parts):
+        raise DefinitionError(member(path, "evidence"), "repository-path",
+                              f"{evidence!r} is not a path inside the repository")
+    approver = require_string(record["approved_by"], member(path, "approved_by"))
+    if approver not in APPROVERS:
+        raise DefinitionError(member(path, "approved_by"), "enum", f"{approver!r} is not one of {', '.join(APPROVERS)}")
+    if kind in OWNER_KINDS and approver != "owner":
+        raise DefinitionError(member(path, "approved_by"), "approver", f"a {kind} change needs approved_by owner")
+    if kind in REVIEW_KINDS:
+        if approver != "independent-review":
+            raise DefinitionError(member(path, "approved_by"), "approver",
+                                  f"a {kind} change needs approved_by independent-review")
+        if not replacements:
+            raise DefinitionError(member(path, "replacements"), "non-empty", f"a {kind} change names its replacements")
+    if kind == "reduced-scale" and root is not None and not (root / evidence).is_file():
+        raise DefinitionError(member(path, "evidence"), "evidence-missing", f"{evidence} does not exist in the tree")
+    approved_on = require_string(record["approved_on"], member(path, "approved_on"))
+    try:
+        if not DATE_PATTERN.fullmatch(approved_on):
+            raise ValueError(approved_on)
+        date.fromisoformat(approved_on)
+    except ValueError:
+        raise DefinitionError(member(path, "approved_on"), "date", f"{approved_on!r} is not a YYYY-MM-DD date") from None
+    return record
+
+
+def validate_baseline(document: Any, root: Path | None) -> dict[str, Any]:
+    """Return a valid coverage baseline (schema version 1); raise on its first violation."""
+    top = check_object(document, "$", BASELINE_KEYS)
+    check_constant(top["schema_version"], "$.schema_version", 1)
+    if not REVISION_PATTERN.fullmatch(require_string(top["revision"], "$.revision")):
+        raise DefinitionError("$.revision", "revision", "expected 40 lowercase hexadecimal digits")
+    require_text(top["interpreter_version"], "$.interpreter_version")
+    units = require_array(top["units"], "$.units")
+    for index, unit_id in enumerate(units):
+        if require_text(unit_id, f"$.units[{index}]") in units[:index]:
+            raise DefinitionError(f"$.units[{index}]", "duplicate-unit", f"{unit_id} appears twice")
+    seen: set[tuple[str, str]] = set()
+    for index, value in enumerate(require_array(top["runtime"], "$.runtime")):
+        path = f"$.runtime[{index}]"
+        record = check_object(value, path, RUNTIME_KEYS)
+        key = (require_text(record["unit"], member(path, "unit")), require_text(record["identity"], member(path, "identity")))
+        if require_string(record["outcome"], member(path, "outcome")) not in OUTCOMES:
+            raise DefinitionError(member(path, "outcome"), "enum", f"{record['outcome']!r} is not an outcome")
+        if key in seen:
+            raise DefinitionError(path, "duplicate-identity", f"{key[0]} {key[1]} appears twice")
+        seen.add(key)
+    for index, value in enumerate(require_array(top["validator_groups"], "$.validator_groups")):
+        path = f"$.validator_groups[{index}]"
+        group = check_object(value, path, BASELINE_GROUP_KEYS)
+        require_text(group["name"], member(path, "name"))
+        require_count(group["inner_ran"], member(path, "inner_ran"))
+        require_count(group["inner_skipped"], member(path, "inner_skipped"))
+    for index, value in enumerate(require_array(top["static"], "$.static")):
+        path = f"$.static[{index}]"
+        entry = check_object(value, path, STATIC_KEYS)
+        require_text(entry["path"], member(path, "path"))
+        require_text(entry["identity"], member(path, "identity"))
+        require_integer(entry["skip_markers"], member(path, "skip_markers"), 0)
+    environment = require_object(top["environment"], "$.environment")
+    for name, value in environment.items():
+        require_boolean(value, member("$.environment", name))
+    for index, value in enumerate(require_array(top["approved_changes"], "$.approved_changes")):
+        check_approved_change(value, f"$.approved_changes[{index}]", root)
+    return top
+
+
+def validate_report(document: Any) -> dict[str, Any]:
+    """Check the report fields a comparison or a baseline reads; raise on the first violation."""
+    report = require_object(document, "$")
+    for key in ("units", "coverage", "validator_groups", "host"):
+        if key not in report:
+            raise DefinitionError(member("$", key), "required-key", "missing")
+    for index, value in enumerate(require_array(report["units"], "$.units")):
+        unit = require_object(value, f"$.units[{index}]")
+        require_text(unit.get("id"), f"$.units[{index}].id")
+    for index, value in enumerate(require_array(report["coverage"], "$.coverage")):
+        path = f"$.coverage[{index}]"
+        record = require_object(value, path)
+        require_text(record.get("unit"), member(path, "unit"))
+        require_text(record.get("identity"), member(path, "identity"))
+        if record.get("outcome") not in OUTCOMES:
+            raise DefinitionError(member(path, "outcome"), "enum", f"{record.get('outcome')!r} is not an outcome")
+    for index, value in enumerate(require_array(report["validator_groups"], "$.validator_groups")):
+        path = f"$.validator_groups[{index}]"
+        group = require_object(value, path)
+        require_text(group.get("name"), member(path, "name"))
+        require_count(group.get("inner_ran"), member(path, "inner_ran"))
+        require_count(group.get("inner_skipped"), member(path, "inner_skipped"))
+    host = require_object(report["host"], "$.host")
+    conditions = require_object(host.get("conditions"), "$.host.conditions")
+    for name, value in conditions.items():
+        if not (value is True or value is False or value == "unknown"):
+            raise DefinitionError(member("$.host.conditions", name), "enum", "expected true, false or unknown")
+    return report
+
+
+class Approvals:
+    """The approved changes of a baseline, looked up by kind."""
+
+    def __init__(self, records: Iterable[dict[str, Any]]) -> None:
+        self.records = list(records)
+
+    def matches(self, kinds: Iterable[str], unit: str | None, identity: str) -> list[dict[str, Any]]:
+        wanted = set(kinds)
+        return [record for record in self.records if record["kind"] in wanted and record["identity"] == identity
+                and (unit is None or record["unit"] == unit)]
+
+    def has(self, kinds: Iterable[str], unit: str | None, identity: str) -> bool:
+        return bool(self.matches(kinds, unit, identity))
+
+    def unit_removed(self, unit: str) -> bool:
+        return any(record["kind"] == "unit-removed" and record["unit"] == unit for record in self.records)
+
+    def replaced(self, unit: str | None, identity: str, present: Callable[[str], bool]) -> bool:
+        """True when a renamed or clock-injected change names replacements that are all present."""
+        return any(all(present(replacement) for replacement in record["replacements"])
+                   for record in self.matches(REVIEW_KINDS, unit, identity))
+
+
+def condition_differs(baseline: dict[str, Any], current: dict[str, Any], name: str) -> bool:
+    """A condition differs when its current value is unknown, missing or unequal to the baseline's."""
+    value = current.get(name)
+    if value is not True and value is not False:
+        return True
+    return baseline.get(name) is not value
+
+
+def compare_coverage(baseline: dict[str, Any], report: dict[str, Any], root: Path,
+                     definition: dict[str, Any]) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Compare a report and the current tree with a baseline.
+
+    Returns the violations as (unit, identity, kind) and the relaxed condition names.
+    """
+    _definitions, conditional = read_condition_file(root)
+    environment, current = baseline["environment"], report["host"]["conditions"]
+    differing = {entry["condition"] for entry in conditional if condition_differs(environment, current, entry["condition"])}
+    relaxed_identities = {(entry["unit"], entry["identity"]) for entry in conditional
+                          if entry["identity"] and entry["condition"] in differing}
+    allowance: dict[str, int] = {}
+    for entry in conditional:
+        if entry["group"] and entry["condition"] in differing:
+            allowance[entry["group"]] = allowance.get(entry["group"], 0) + entry["max_extra_skips"]
+    approvals = Approvals(baseline["approved_changes"])
+    validator = next(unit["id"] for unit in definition["units"] if unit["kind"] == "validator")
+    defined = {unit["id"] for unit in definition["units"]}
+    reported = {unit["id"] for unit in report["units"]}
+    violations: list[tuple[str, str, str]] = []
+    absent: set[str] = set()
+    for unit_id in baseline["units"]:
+        if unit_id in reported and unit_id in defined:
+            continue
+        absent.add(unit_id)
+        if not approvals.unit_removed(unit_id):
+            violations.append((unit_id, unit_id, "unit-missing"))
+
+    outcomes: dict[tuple[str, str], str] = {}
+    for record in report["coverage"]:
+        key = (record["unit"], record["identity"])
+        previous = outcomes.get(key)
+        if previous is None or OUTCOME_RANK[record["outcome"]] > OUTCOME_RANK[previous]:
+            outcomes[key] = record["outcome"]
+    for record in baseline["runtime"]:
+        unit_id, identity = record["unit"], record["identity"]
+        if unit_id in absent:
+            continue
+        outcome = outcomes.get((unit_id, identity))
+        if outcome is None:
+            if not (approvals.has(("removed",), unit_id, identity) or approvals.replaced(
+                    unit_id, identity, lambda name: outcomes.get((unit_id, name)) in ("pass", "skip"))):
+                violations.append((unit_id, identity, "missing"))
+        elif outcome == "skip":
+            if record["outcome"] != "skip" and (unit_id, identity) not in relaxed_identities \
+                    and not approvals.has(("skipped",), unit_id, identity):
+                violations.append((unit_id, identity, "newly-skipped"))
+        elif outcome != "pass":
+            violations.append((unit_id, identity, "not-pass"))
+
+    if validator not in absent:
+        groups = {group["name"]: group for group in report["validator_groups"]}
+        for group in baseline["validator_groups"]:
+            name = group["name"]
+            if group["inner_ran"] is None and group["inner_skipped"] is None:
+                continue
+            found = groups.get(name)
+            if found is None:
+                if not approvals.has(("removed", "count-reduced"), validator, name):
+                    violations.append((validator, name, "missing"))
+                continue
+            if found["inner_ran"] is None or found["inner_skipped"] is None:
+                violations.append((validator, name, "counts-unavailable"))
+                continue
+            reduced = approvals.has(("count-reduced",), validator, name)
+            if group["inner_ran"] is not None and found["inner_ran"] < group["inner_ran"] and not reduced:
+                violations.append((validator, name, "fewer-run"))
+            if group["inner_skipped"] is not None and not reduced \
+                    and found["inner_skipped"] > group["inner_skipped"] + allowance.get(name, 0) \
+                    and not approvals.has(("skipped",), validator, name):
+                violations.append((validator, name, "more-skipped"))
+
+    sources = {unit["source"]: unit["id"] for unit in definition["units"]}
+    current_static: dict[str, int] = {}
+    for entry in static_inventory(root):
+        current_static[entry["identity"]] = max(entry["skip_markers"], current_static.get(entry["identity"], 0))
+    for entry in baseline["static"]:
+        unit_id = sources.get(entry["path"], validator)
+        if unit_id in absent:
+            continue
+        identity = entry["identity"]
+        markers = current_static.get(identity)
+        if markers is None:
+            if not (approvals.has(("removed",), None, identity)
+                    or approvals.replaced(None, identity, lambda name: name in current_static)):
+                violations.append((unit_id, identity, "static-missing"))
+        elif markers > entry["skip_markers"] and not approvals.has(("skipped",), None, identity):
+            violations.append((unit_id, identity, "more-skip-markers"))
+    return violations, sorted(differing)
+
+
+def baseline_losses(older: dict[str, Any], newer: dict[str, Any], approvals: Approvals, *,
+                    compare_skips: bool) -> list[str]:
+    """Return one message per coverage item of `older` that `newer` loses without an approved change.
+
+    Skip outcomes and skip counts are compared only when `compare_skips` is true.
+    """
+    losses: list[str] = []
+    for unit_id in older["units"]:
+        if unit_id not in newer["units"] and not approvals.unit_removed(unit_id):
+            losses.append(f"unit {unit_id} is missing")
+    newer_units = set(newer["units"])
+    newer_runtime = {(record["unit"], record["identity"]): record["outcome"] for record in newer["runtime"]}
+    for record in older["runtime"]:
+        unit_id, identity = record["unit"], record["identity"]
+        outcome = newer_runtime.get((unit_id, identity))
+        if outcome is None:
+            if unit_id in newer_units or not approvals.unit_removed(unit_id):
+                if not (approvals.has(("removed",), unit_id, identity) or approvals.replaced(
+                        unit_id, identity, lambda name: (unit_id, name) in newer_runtime)):
+                    losses.append(f"runtime identity {unit_id} {identity} is missing")
+        elif compare_skips and record["outcome"] == "pass" and outcome == "skip" \
+                and not approvals.has(("skipped",), unit_id, identity):
+            losses.append(f"runtime identity {unit_id} {identity} is skip where an earlier baseline recorded pass")
+    newer_groups = {group["name"]: group for group in newer["validator_groups"]}
+    for group in older["validator_groups"]:
+        name = group["name"]
+        found = newer_groups.get(name)
+        reduced = approvals.has(("count-reduced", "removed"), None, name)
+        if found is None:
+            if not reduced:
+                losses.append(f"validator group {name} is missing")
+            continue
+        if group["inner_ran"] is not None and (found["inner_ran"] is None or found["inner_ran"] < group["inner_ran"]) \
+                and not reduced:
+            losses.append(f"validator group {name} ran {found['inner_ran']} tests where an earlier baseline "
+                          f"recorded {group['inner_ran']}")
+        if compare_skips and group["inner_skipped"] is not None and found["inner_skipped"] is not None \
+                and found["inner_skipped"] > group["inner_skipped"] and not reduced \
+                and not approvals.has(("skipped",), None, name):
+            losses.append(f"validator group {name} skipped {found['inner_skipped']} tests where an earlier baseline "
+                          f"recorded {group['inner_skipped']}")
+    newer_static = {entry["identity"]: entry["skip_markers"] for entry in newer["static"]}
+    for entry in older["static"]:
+        identity = entry["identity"]
+        markers = newer_static.get(identity)
+        if markers is None:
+            if not (approvals.has(("removed",), None, identity)
+                    or approvals.replaced(None, identity, lambda name: name in newer_static)):
+                losses.append(f"static identity {identity} is missing")
+        elif markers > entry["skip_markers"] and not approvals.has(("skipped",), None, identity):
+            losses.append(f"static identity {identity} has {markers} skip markers where an earlier baseline "
+                          f"recorded {entry['skip_markers']}")
+    return losses
+
+
+def git_text(root: Path, *arguments: str) -> str | None:
+    output = git_output(root, *arguments)
+    return None if output is None else output.decode("utf-8", "replace")
+
+
+def baseline_history_violations(root: Path) -> list[str]:
+    """Return one message per coverage item that the current baseline lost against any committed version.
+
+    Reads every version of the baseline in the history of HEAD with read-only git. Without
+    any committed version and without a current file, nothing is checked. When the history
+    cannot be read, the only message is `baseline history unavailable`.
+    """
+    root = Path(root)
+    shallow = git_text(root, "rev-parse", "--is-shallow-repository")
+    commits = git_text(root, "rev-list", "HEAD", "--", BASELINE)
+    if shallow is None or shallow.strip() != "false" or commits is None:
+        return [HISTORY_UNAVAILABLE]
+    versions: list[tuple[str, Any]] = []
+    messages: list[str] = []
+    for commit in commits.split():
+        text = git_text(root, "show", f"{commit}:{BASELINE}")
+        if text is None:
+            continue
+        try:
+            versions.append((commit, json.loads(text)))
+        except json.JSONDecodeError as error:
+            messages.append(f"{BASELINE} at {commit} is not valid JSON: {error.msg}")
+    path = root / BASELINE
+    if not path.exists():
+        if versions:
+            messages.append(f"{BASELINE} is missing although {len(versions)} committed versions exist")
+        return messages
+    try:
+        current = validate_baseline(read_json_file(path, BASELINE), root)
+    except DefinitionError as error:
+        return messages + [str(error)]
+    approvals = Approvals(current["approved_changes"])
+    for commit, document in versions:
+        try:
+            older = validate_baseline(document, None)
+        except DefinitionError as error:
+            messages.append(f"{BASELINE} at {commit}: {error.path}: {error.rule}: {error.detail}")
+            continue
+        for record in older["approved_changes"]:
+            if record not in current["approved_changes"]:
+                messages.append(f"approved change {record['kind']} of {record['unit']} {record['identity']} "
+                                f"from {commit} is missing")
+        same_environment = older["environment"] == current["environment"]
+        for loss in baseline_losses(older, current, approvals, compare_skips=same_environment):
+            messages.append(f"{loss} (committed in {commit})")
+    unique: list[str] = []
+    for message in messages:
+        if message not in unique:
+            unique.append(message)
+    return unique
 
 
 def exit_code(*, usage_error: bool = False, precondition_failed: bool = False, lock_held: bool = False,
@@ -2009,18 +2444,20 @@ def write_report(path: Path, report: dict[str, Any]) -> None:
 
 
 def summary_lines(runs: list[UnitRun], wall: float, verdict: str, reason: str | None,
-                  report_path: Path) -> list[str]:
-    """Return the stdout block: results, excerpts of units that did not pass, summary."""
+                  report_path: Path, comparison: dict[str, Any] | None = None) -> list[str]:
+    """Return the stdout block: results, excerpts of units that did not pass, coverage violations, summary."""
     lines = [result_line(run) for run in runs]
     for run in runs:
         if run.status != "pass":
             lines.append(f"--- {run.unit_id}: last {EXCERPT_LINES} lines ---")
             lines += excerpt(run)
+    violations = comparison["violations"] if comparison is not None else []
+    lines += [f"COVERAGE {item['unit']} {item['identity']} {item['kind']}" for item in violations]
     passed = sum(run.status == "pass" for run in runs)
     lines += [
         "=== All tests ===",
         f"  Units: {passed} passed, {len(runs) - passed} not passed",
-        "  Coverage: not compared",
+        f"  Coverage: {len(violations)} violations" if comparison is not None else "  Coverage: not compared",
         f"  Wall: {wall:.3f}s; ceiling 900s: {verdict}" + (f" ({reason})" if reason else ""),
         f"  Report: {report_path}",
     ]
@@ -2091,25 +2528,35 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
             host["quiet"] = False
         units_passed = all(run.status == "pass" for run in runs)
         limits = {"limit_seconds": definition["ceiling_seconds"], "warning_seconds": definition["warning_seconds"]}
+        validator = next((run for run in runs if run.unit["kind"] == "validator"), None)
+        report.update({
+            "units": [unit_report(run) for run in runs],
+            "validator_groups": validator_groups(validator, context.results_path),
+            "coverage": [record for run in runs for record in run.coverage],
+        })
+        comparison, comparison_failed = automatic_comparison(definition, report, selection,
+                                                             interrupted=signals.received is not None)
+        coverage_violation = bool(comparison and comparison["violations"])
 
         def outcome() -> tuple[str, str | None, int]:
             verdict, reason = ceiling_verdict(
                 interrupted=signals.received is not None, mode=mode, selection=selection,
                 jobs_source=jobs_source, reference=host["reference"], quiet=host["quiet"],
                 wall_seconds=wall, boottime_seconds=boottime, **limits)
-            code = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
+            code = exit_code(interrupted_by=signals.received, units_passed=units_passed,
+                             coverage_violation=coverage_violation, verdict=verdict)
+            if comparison_failed and code in (0, EXIT_CEILING):
+                code = EXIT_USAGE
             return verdict, reason, code
 
         verdict, reason, code = outcome()
-        validator = next((run for run in runs if run.unit["kind"] == "validator"), None)
         report.update({
             "ended_at": utc_now(), "wall_seconds": wall, "boottime_seconds": boottime,
             "ceiling": dict(limits, verdict=verdict, reason=reason),
-            "units": [unit_report(run) for run in runs],
-            "validator_groups": validator_groups(validator, context.results_path),
-            "coverage": [record for run in runs for record in run.coverage],
-            "coverage_comparison": None, "leaked_processes": context.leaked_processes, "exit_code": code,
+            "coverage_comparison": comparison, "leaked_processes": context.leaked_processes, "exit_code": code,
         })
+        # Keep the documented key order of the report.
+        report = {key: report[key] for key in REPORT_KEY_ORDER}
         report_path = run_dir / "report.json"
         try:
             write_report(report_path, report)
@@ -2122,17 +2569,40 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
         except OSError as error:
             print(f"ERROR: cannot write the report {report_path}: {error.strerror or error}", file=sys.stderr)
             return exit_code(precondition_failed=True)
-        print("\n".join(summary_lines(runs, wall, verdict, reason, report_path)), flush=True)
+        print("\n".join(summary_lines(runs, wall, verdict, reason, report_path, comparison)), flush=True)
         message = ceiling_message(verdict, wall, definition["ceiling_seconds"])
         if message is not None:
             print(message, file=sys.stderr, flush=True)
-        if units_passed and signals.received is None and report_dir is None and not arguments.keep:
+        if units_passed and not coverage_violation and not comparison_failed and signals.received is None \
+                and report_dir is None and not arguments.keep:
             shutil.rmtree(run_dir, ignore_errors=True)
         return code
     finally:
         reaper.restore()
         signals.restore()
         lock.release()
+
+
+def automatic_comparison(definition: dict[str, Any], report: dict[str, Any], selection: str, *,
+                         interrupted: bool) -> tuple[dict[str, Any] | None, bool]:
+    """Compare a finished full run with the committed coverage baseline, when one exists.
+
+    Returns the report's `coverage_comparison` (null without a comparison) and whether the
+    baseline or the tree could not be read, which is reported as an `ERROR:` line.
+    """
+    path = ROOT / BASELINE
+    if selection != "full" or interrupted or not path.exists():
+        return None, False
+    try:
+        baseline = validate_baseline(read_json_file(path, BASELINE), ROOT)
+        violations, relaxed = compare_coverage(baseline, report, ROOT, definition)
+    except (DefinitionError, InventoryError) as error:
+        print(f"ERROR: coverage not compared: {error}", file=sys.stderr, flush=True)
+        return None, True
+    return {
+        "baseline_revision": baseline["revision"], "relaxed_conditions": relaxed,
+        "violations": [{"unit": unit_id, "identity": identity, "kind": kind} for unit_id, identity, kind in violations],
+    }, False
 
 
 def run_in_order(context: RunContext, units: list[dict[str, Any]]) -> list[UnitRun]:
@@ -2177,6 +2647,107 @@ def load_bootstrap() -> ModuleType:
     return _BOOTSTRAP
 
 
+def compare_command(baseline_value: str, report_value: str, definition: dict[str, Any]) -> int:
+    """`--compare-coverage`: print each violation to stdout; exit 0, 1 or 2."""
+    try:
+        baseline = relabelled(baseline_value, lambda: validate_baseline(
+            read_json_file(Path(baseline_value), baseline_value), ROOT))
+        report = relabelled(report_value, lambda: validate_report(read_json_file(Path(report_value), report_value)))
+        violations, relaxed = compare_coverage(baseline, report, ROOT, definition)
+    except (DefinitionError, InventoryError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    for name in relaxed:
+        print(f"relaxed condition: {name}", file=sys.stderr)
+    for unit_id, identity, kind in violations:
+        print(f"{unit_id} {identity} {kind}")
+    return EXIT_UNIT_FAILED if violations else 0
+
+
+def baseline_refusals(report: dict[str, Any], root: Path) -> list[str]:
+    """Return why a report cannot become a baseline of the checkout at root."""
+    problems: list[str] = []
+    recorded = report.get("revision")
+    head_output = git_output(root, "rev-parse", "HEAD")
+    head = head_output.decode("ascii", "replace").strip() if head_output else None
+    if not isinstance(recorded, dict) or recorded.get("head") is None or recorded.get("head") != head:
+        problems.append(f"the report's revision is not HEAD {head}")
+    elif recorded.get("dirty_paths"):
+        problems.append("the report was taken from a dirty tree: " + ", ".join(map(str, recorded["dirty_paths"])))
+    current = revision(root)
+    if current["head"] is None:
+        problems.append("the checkout has no readable HEAD")
+    if current["dirty_paths"]:
+        problems.append("the tree is dirty: " + ", ".join(current["dirty_paths"]))
+    if report.get("selection") != "full":
+        problems.append(f"the report's selection is {report.get('selection')!r}, not full")
+    failed = [unit["id"] for unit in report["units"] if unit.get("status") != "pass"]
+    if failed:
+        problems.append("units did not pass: " + ", ".join(failed))
+    conditions = report["host"]["conditions"]
+    unknown = sorted(name for name, value in conditions.items() if value == "unknown")
+    if unknown:
+        problems.append("conditions are unknown: " + ", ".join(unknown))
+    missing = [entry["name"] for entry in read_conditions(root) if entry["name"] not in conditions]
+    if missing:
+        problems.append("conditions are missing from the report: " + ", ".join(missing))
+    interpreter = report.get("interpreter")
+    if not isinstance(interpreter, dict) or not isinstance(interpreter.get("version"), str) or not interpreter["version"]:
+        problems.append("the report names no interpreter version")
+    return problems
+
+
+def write_baseline(report_value: str, output_value: str, previous_value: str | None) -> int:
+    """`--write-baseline`: write a coverage baseline from a passing full report of the clean HEAD.
+
+    Refusals exit 2 and write nothing. With `--previous`, the previous approved changes are
+    copied and a baseline that loses coverage of the previous one is refused with exit 1.
+    """
+    output = Path(output_value)
+    try:
+        if output.exists() or output.is_symlink():
+            raise UsageError(f"{output_value} already exists; a baseline is never overwritten")
+        report = relabelled(report_value, lambda: validate_report(read_json_file(Path(report_value), report_value)))
+        previous = None
+        if previous_value is not None:
+            previous = relabelled(previous_value, lambda: validate_baseline(
+                read_json_file(Path(previous_value), previous_value), ROOT))
+        problems = baseline_refusals(report, ROOT)
+        if problems:
+            raise UsageError(f"{report_value} cannot become a baseline: " + "; ".join(problems))
+        baseline = {
+            "schema_version": 1, "revision": report["revision"]["head"],
+            "interpreter_version": report["interpreter"]["version"],
+            "units": [unit["id"] for unit in report["units"]],
+            "runtime": [{"unit": record["unit"], "identity": record["identity"], "outcome": record["outcome"]}
+                        for record in report["coverage"]],
+            "validator_groups": [{"name": group["name"], "inner_ran": group.get("inner_ran"),
+                                  "inner_skipped": group.get("inner_skipped")} for group in report["validator_groups"]],
+            "static": static_inventory(ROOT),
+            "environment": dict(report["host"]["conditions"]),
+            "approved_changes": [] if previous is None else list(previous["approved_changes"]),
+        }
+        relabelled(output_value, lambda: validate_baseline(json.loads(json.dumps(baseline)), ROOT))
+    except (UsageError, DefinitionError, InventoryError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    if previous is not None:
+        losses = baseline_losses(previous, baseline, Approvals(baseline["approved_changes"]), compare_skips=True)
+        if losses:
+            for loss in losses:
+                print(f"coverage lost: {loss}", file=sys.stderr)
+            print(f"ERROR: the new baseline loses {len(losses)} items of {previous_value} without an approved change",
+                  file=sys.stderr)
+            return EXIT_UNIT_FAILED
+    try:
+        with open(output, "x", encoding="utf-8") as handle:
+            handle.write(json.dumps(baseline, ensure_ascii=False, indent=2) + "\n")
+    except OSError as error:
+        print(f"ERROR: cannot write {output_value}: {error.strerror or error}", file=sys.stderr)
+        return EXIT_USAGE
+    return 0
+
+
 class UsageParser(argparse.ArgumentParser):
     """Argument parser whose usage errors exit 2 with a stderr message."""
 
@@ -2200,6 +2771,16 @@ def build_parser() -> UsageParser:
         "--static-inventory", action="store_true",
         help="print every test method found by parsing the test sources, as JSON, and exit",
     )
+    listing.add_argument(
+        "--compare-coverage", nargs=2, metavar=("BASELINE", "REPORT"),
+        help="compare a report and the current tree with a coverage baseline and print each violation",
+    )
+    listing.add_argument(
+        "--write-baseline", nargs=2, metavar=("REPORT", "OUTPUT"),
+        help="write a coverage baseline from a passing full report of the clean HEAD; never overwrites OUTPUT",
+    )
+    parser.add_argument("--previous", metavar="BASELINE",
+                        help="with --write-baseline: keep the approved changes of BASELINE and refuse to lose its coverage")
     parser.add_argument("--sequential", action="store_true",
                         help="run the units one at a time in test-set order")
     parser.add_argument("--only", metavar="ID[,ID...]", help="run only the named units")
@@ -2212,7 +2793,10 @@ def build_parser() -> UsageParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     clock_start = read_clocks()
-    arguments = build_parser().parse_args(argv)
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    if arguments.previous is not None and arguments.write_baseline is None:
+        parser.error("--previous requires --write-baseline")
     try:
         definition, _tracked = load_definition(ROOT)
     except DefinitionError as error:
@@ -2233,6 +2817,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_PRECONDITION
         print(json.dumps(inventory, ensure_ascii=False, indent=2))
         return 0
+    if arguments.compare_coverage is not None:
+        return compare_command(*arguments.compare_coverage, definition)
+    if arguments.write_baseline is not None:
+        return write_baseline(*arguments.write_baseline, arguments.previous)
     try:
         return run_units(definition, arguments, clock_start)
     except (UsageError, DefinitionError) as error:
