@@ -3498,5 +3498,146 @@ class RunnerFootprintTest(unittest.TestCase):
         self.assertTrue(report_dir.is_dir(), "the run directory remains")
 
 
+# Records, for every SIGTERM it receives, the state of the process whose id is in the
+# watched file at that moment, and keeps running until it is killed.
+WITNESS_PROGRAM = '''import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+ready, watched = Path(sys.argv[1]), Path(sys.argv[2])
+log = Path(str(ready) + ".witness")
+
+
+def state_of(pid):
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "absent"
+    fields = text.rpartition(")")[2].split()
+    return fields[0] if fields else "absent"
+
+
+def record(number, frame):
+    try:
+        state = state_of(int(watched.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        state = "unknown"
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write(f"{signal.Signals(number).name} {state}\\n")
+
+
+signal.signal(signal.SIGTERM, record)
+partial = Path(str(ready) + ".partial")
+partial.write_text(str(os.getpid()), encoding="utf-8")
+os.replace(partial, ready)
+deadline = time.monotonic() + 600
+while time.monotonic() < deadline:
+    time.sleep(0.2)
+'''
+
+
+class OwnedProcessStopTest(unittest.TestCase):
+    """A stop signal reaches every owned process at once; a unit's processes include the children of its marked processes."""
+
+    def test_a_stop_signal_stops_the_unit_and_every_other_owned_process_in_one_wave(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        witness = shlex.quote(str(fixture.program("witness.py", WITNESS_PROGRAM)))
+        fixture.shell("orphaning", fixture.script(
+            f"setsid env -i @PY@ -I {witness} @MARK@/orphan.ready @MARK@/stubborn.root &\n"
+            "wait_file @MARK@/orphan.ready\n"
+        ))
+        fixture.shell("stubborn", fixture.script(
+            "trap '' TERM\n"
+            "printf '%s' \"$$\" > @MARK@/stubborn.root\n"
+            "@PY@ -I @SLEEPER@ @MARK@/stubborn.ready 600 ignore-term &\n"
+            "wait_file @MARK@/stubborn.ready\n"
+            "wait\n"
+        ))
+        fixture.counter("later")
+        fixture.commit()
+        report_dir = fixture.base / "report"
+        process = subprocess.Popen(
+            [BASH, LAUNCHER_REL, "--report-dir", str(report_dir)], cwd=fixture.root,
+            env=fixture.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", start_new_session=True,
+        )
+
+        def stop_run() -> None:
+            if process.poll() is None:
+                process.kill()
+            process.communicate()
+
+        self.addCleanup(stop_run)
+        wait_for(self, fixture.markers / "stubborn.ready", process)
+        owned = {"unit root": fixture.pid("stubborn.root"), "unit child": fixture.pid("stubborn.ready"),
+                 "orphan of an earlier unit": fixture.pid("orphan.ready")}
+        sent = time.monotonic()
+        os.kill(process.pid, signal.SIGINT)
+        try:
+            stdout, stderr = process.communicate(timeout=INTERRUPT_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.fail(f"the run did not exit within {INTERRUPT_SECONDS:.0f} s of SIGINT")
+        result = RunResult(self, process.returncode, stdout, stderr)
+        self.assertEqual(process.returncode, 130, result.describe())
+        await_stopped(self, owned, sent + INTERRUPT_SECONDS, result.describe())
+        witnessed = (fixture.markers / "orphan.ready.witness").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(witnessed, "the orphan of an earlier unit received TERM")
+        name, _, state = witnessed[0].partition(" ")
+        self.assertEqual(name, "SIGTERM")
+        self.assertNotIn(state, (*STOPPED_STATES, "unknown"),
+                         "the running unit's root, which ignores TERM, still ran when the other owned "
+                         "process received TERM, so both were in the same stop wave")
+        report = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(dm3_violations(report), [], result.describe())
+        self.assertEqual(report["leaked_processes"], 1, "the orphan of an earlier unit counts as leaked")
+        self.assertEqual({unit["id"]: unit["status"] for unit in report["units"]},
+                         {VALIDATOR_ID: "pass", "orphaning": "pass", "stubborn": "interrupted", "later": "not-run"})
+
+    def test_an_unmarked_child_of_a_marked_process_is_stopped_when_its_unit_ends(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("nesting", fixture.script(
+            "bash -c 'env -i \"$1\" -I \"$2\" \"$3\" 60 & wait' middle @PY@ @SLEEPER@ @MARK@/grandchild.ready &\n"
+            "wait_file @MARK@/grandchild.ready\n"
+        ))
+        fixture.shell("observer", fixture.script(
+            "printf 'grandchild=%s\\n' \"$(state \"$(cat @MARK@/grandchild.ready)\")\" > @MARK@/observer.observed\n"
+        ))
+        fixture.commit()
+        result = fixture.run("--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertIn(read_assignments(fixture.markers / "observer.observed")["grandchild"], STOPPED_STATES,
+                      "the unmarked child of the unit's marked process is stopped before the next unit")
+        self.assertEqual(result.report()["leaked_processes"], 2)
+        self.assertIn("WARNING: 2 leaked processes stopped", result.stderr.splitlines(), result.describe())
+
+
+class HygienePathTest(unittest.TestCase):
+    """The hygiene pattern path reaches a private unit as an absolute path."""
+
+    def test_a_relative_hygiene_variable_is_passed_as_an_absolute_path(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("private", fixture.script(ENVIRONMENT_DUMP.replace(
+            "@OUT@", shlex.quote(str(fixture.markers / "private.env")))), isolation={"home": "private"})
+        fixture.commit()
+        home = fixture.base / "caller-home"
+        home.mkdir()
+        patterns = fixture.base / "relative-patterns.txt"
+        patterns.write_text("relative-pattern\n", encoding="utf-8")
+        relative = os.path.relpath(patterns, fixture.root)
+        report_dir = fixture.base / "report"
+        result = fixture.run("--report-dir", str(report_dir), environment=caller_environment(
+            fixture, home, ORCHESTRAIL_HYGIENE_DENYLIST=relative))
+        self.assertEqual(result.returncode, 0, result.describe())
+        seen = read_assignments(fixture.markers / "private.env")["ORCHESTRAIL_HYGIENE_DENYLIST"]
+        self.assertNotEqual(seen, "<unset>")
+        self.assertTrue(os.path.isabs(seen), f"{seen!r} is absolute")
+        self.assertEqual(os.path.realpath(seen), os.path.realpath(patterns))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
