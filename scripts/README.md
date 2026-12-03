@@ -23,6 +23,8 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `context-pack.sh` | Launch the optional Python 3.11+ context engine for `check`, `build`, `packet`, `verify` and `basis`. |
 | `context-pack.py` | Build verbatim stable packs and immutable role packets, verify content hashes by part, and print design-basis records. Uses the standard library. [Command reference](../docs/USAGE.md#context-packs-and-role-packets) |
 | `check-context-pack.py` | Run standalone offline packet acceptance and documentation checks in isolated fixtures. Run the repository validator and deployment separately. |
+| `controller-step.py` | Read-only checkpoint helper for `version`, `inspect`, `attempt`, `compose`, `render`, `receipt`, `reconcile` and `summary`; Python 3.11+ standard library only. The orchestrator saves immutable records and applies verified effects. [Operating instructions](../docs/USAGE.md#deterministic-checkpoints) |
+| `check-controller-step.py` | Run standalone offline checkpoint acceptance checks in disposable repositories and private homes; outside the frozen validator inventory. |
 | `golden-eval.py` | Build and check offline references, run approved experiments, and evaluate and report results. See the [operating manual](../docs/GOLDEN-RUNS.md). |
 | `state-tool.py` | Read and edit one task's subtask-progress section through a structural parser, with a per-task lock, an expected revision and one JSON result per call; optional, Python 3.11+ standard library only. See [the operating manual](../docs/USAGE.md#11-state-tool). |
 | `check-spec-draft.sh` | Check the specification-authoring review contract in milliseconds; standalone, outside the validator inventory. |
@@ -31,6 +33,25 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `audit-instructions.py` | Read-only audit tool for rules, workflows and harness adapters: `extract` writes a deterministic inventory of the audited and reader files, their reference edges and candidate findings; `verify` checks the inventory, its hand-written assessment and the audit report and prints one line per violation; `render --write` regenerates the report's generated region. Python 3.11+ standard library only; standalone, outside the validator inventory. |
 | `check-audit-instructions.py` | Acceptance suite for `audit-instructions.py`, against disposable fixture roots and git repositories; standalone, outside the validator inventory. |
 | `audit-git-matrix/` | `run.sh` runs the `check-audit-instructions.py` suite in one container per git release that the audit tool's git isolation names (git built from its kernel.org source tarball by the `Dockerfile`; the build needs network access and Docker); standalone, outside the validator inventory. |
+
+## Checkpoint acceptance
+
+From the source checkout, run:
+
+```bash
+python3 -I scripts/controller-step.py version
+python3 -I scripts/check-controller-step.py
+python3 scripts/check-phase-finalize.py
+```
+
+The controller suite checks the helper contract, interruption recovery, instruction
+boundaries, operating documentation and ignore defaults. The finalization suite also checks
+that ignored checkpoint evidence, including empty directories and historical Markdown links,
+remains byte-identical in the recovery snapshot and archived task. These standalone checks
+complement the repository validator and offline Golden Runs.
+
+No token, cost or time saving of the helper route has been measured; comparisons belong to
+the Golden Runs measurement framework.
 
 ## Exact run timing
 

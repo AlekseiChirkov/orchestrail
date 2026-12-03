@@ -3423,5 +3423,126 @@ class ControllerWorkflowRepairTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(patch_line.encode()).hexdigest(), "5907aea792d6996d1275e12da2c8746bd2181eb864de67dfccca71f450876dcc")
 
 
+class ControllerDeliveryTests(unittest.TestCase):
+    """Operating instructions and private journal defaults for delivered checkouts."""
+
+    JOURNAL_PATTERNS = (
+        ".ai/tasks/*/*/checkpoints/",
+        ".ai/context/finalization/*/snapshot/task/checkpoints/",
+    )
+
+    def assert_private_paths(self, fixture: ProjectFixture, *, knowledge_ignored: bool = False) -> None:
+        private = (
+            ".ai/tasks/todo/task-example/checkpoints/reports/event.md",
+            ".ai/tasks/completed/task-example/checkpoints/attempts/attempt.json",
+            ".ai/context/finalization/example/snapshot/task/checkpoints/reports/event.md",
+        )
+        public = (
+            ".ai/tasks/todo/task-example/description.md",
+            ".ai/context/finalization/example/journal.json",
+            ".ai/context/finalization/example/snapshot/task/state.md",
+        )
+        for relative in private + public:
+            write(fixture.work / relative, "Fixture evidence.\n")
+            result = subprocess.run([GIT, "check-ignore", "--no-index", "--", relative],
+                                    cwd=fixture.work, env=fixture.env, capture_output=True,
+                                    check=False, timeout=10)
+            with self.subTest(path=relative):
+                self.assertEqual(result.returncode, 0 if relative in private or knowledge_ignored else 1,
+                                 result.stderr.decode())
+
+    def test_source_ignore_patterns_keep_only_checkpoint_evidence_private(self) -> None:
+        contents = (SOURCE / ".gitignore").read_text(encoding="utf-8")
+        for pattern in self.JOURNAL_PATTERNS:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(contents.splitlines().count("/" + pattern), 1)
+        with tempfile.TemporaryDirectory(prefix="controller-delivery-ignore-") as temporary:
+            fixture = ProjectFixture(Path(temporary))
+            write(fixture.work / ".gitignore", contents)
+            self.assert_private_paths(fixture)
+
+    def test_setup_installs_private_defaults_for_new_and_tracked_knowledge_projects(self) -> None:
+        source = (SOURCE / "scripts/setup-new-project.sh").read_text(encoding="utf-8")
+        entries = re.search(r"(?m)^GITIGNORE_ENTRIES=\(\n(.*?)^\)", source, re.S)
+        self.assertIsNotNone(entries)
+        for pattern in self.JOURNAL_PATTERNS:
+            with self.subTest(pattern=pattern):
+                self.assertIn('"' + pattern + '"', entries.group(1))
+        for tracked in (False, True):
+            with self.subTest(tracked_knowledge=tracked):
+                with tempfile.TemporaryDirectory(prefix="controller-delivery-setup-") as temporary:
+                    fixture = ProjectFixture(Path(temporary), ignored=not tracked)
+                    write(fixture.work / ".gitignore", "# Existing consumer policy\n")
+                    environment = fixture.env | {
+                        "ORCHESTRAIL_HOME": str(SOURCE),
+                        "XDG_CONFIG_HOME": str(fixture.home / ".config"),
+                        "XDG_STATE_HOME": str(fixture.home / ".local/state"),
+                    }
+                    for repetition in range(2):
+                        result = subprocess.run(["/bin/bash", str(SOURCE / "scripts/setup-new-project.sh")],
+                                                cwd=fixture.work, env=environment, input=b"\n",
+                                                capture_output=True, check=False, timeout=30)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        lines = (fixture.work / ".gitignore").read_text(encoding="utf-8").splitlines()
+                        self.assertEqual(lines.count(".ai/"), 0 if tracked else 1)
+                        if tracked:
+                            self.assertNotIn(b"appended to .gitignore: .ai/", result.stdout)
+                        for pattern in self.JOURNAL_PATTERNS:
+                            with self.subTest(repetition=repetition, pattern=pattern):
+                                self.assertEqual(lines.count(pattern), int(tracked))
+                    self.assert_private_paths(fixture, knowledge_ignored=not tracked)
+
+    def test_operating_guides_explain_enable_disable_resume_and_private_evidence(self) -> None:
+        for relative in ("docs/USAGE.md", "docs/SPEC-RUN-QUICKSTART.md"):
+            contents = " ".join((SOURCE / relative).read_text(encoding="utf-8").split())
+            with self.subTest(document=relative):
+                for token in ("ORCHESTRAIL_CONTROLLER_STEP=on", "ORCHESTRAIL_CONTROLLER_STEP=off",
+                              "<task>/checkpoints/", "reconcile"):
+                    with self.subTest(token=token):
+                        self.assertIn(token, contents)
+                self.assertRegex(contents, r"/spec-run <[^>]+>")
+        usage = (SOURCE / "docs/USAGE.md").read_text(encoding="utf-8")
+        for pattern in self.JOURNAL_PATTERNS:
+            with self.subTest(pattern=pattern):
+                self.assertIn("`" + pattern + "`", usage)
+        self.assertRegex(" ".join(usage.split()), r"(?i)tracked.{0,100}knowledge.{0,180}checkpoint")
+
+    def test_usage_and_decision_record_state_measurement_limits(self) -> None:
+        for relative in ("docs/USAGE.md", ".ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md"):
+            with self.subTest(document=relative):
+                path = SOURCE / relative
+                self.assertTrue(path.is_file(), relative)
+                contents = " ".join(path.read_text(encoding="utf-8").split())
+                self.assertRegex(contents, r"(?i)no token, cost or time saving.{0,45}(?:has|have) been measured")
+                self.assertRegex(contents, r"(?i)comparisons belong to spec 012")
+
+    def test_accepted_decision_indexes_contract_archival_and_declined_proposals(self) -> None:
+        name = "0035-task-015-deterministic-checkpoint-boundaries.md"
+        index = (SOURCE / ".ai/adr/index.md").read_text(encoding="utf-8")
+        rows = [line for line in index.splitlines() if "(" + name + ")" in line]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Accepted", rows[0])
+        path = SOURCE / ".ai/adr" / name
+        self.assertTrue(path.is_file(), name)
+        contents = " ".join(path.read_text(encoding="utf-8").split())
+        self.assertIn("Accepted", contents)
+        for token in ("journal", "message", "delta", "helper route", "snapshot",
+                      "byte", "Checkpoint patch failed twice; reconcile current bytes before resuming."):
+            with self.subTest(token=token):
+                self.assertIn(token, contents)
+        for proposal, reason in (("AUD-08-045", "compression"), ("AUD-08-046", "notes:")):
+            with self.subTest(proposal=proposal):
+                self.assertRegex(contents, proposal + r".{0,100}(?i:declined).{0,750}" + re.escape(reason))
+
+    def test_script_catalog_and_runbook_publish_the_standalone_acceptance_command(self) -> None:
+        catalog = (SOURCE / "scripts/README.md").read_text(encoding="utf-8")
+        self.assertRegex(catalog, r"(?m)^\| `controller-step\.py` \|.*Python 3\.11.*\|$")
+        self.assertRegex(catalog, r"(?m)^\| `check-controller-step\.py` \|.*\|$")
+        for relative in ("scripts/README.md", ".ai/context/runbook.md"):
+            with self.subTest(document=relative):
+                self.assertIn("python3 -I scripts/check-controller-step.py",
+                              (SOURCE / relative).read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
