@@ -1,0 +1,21 @@
+docs/USAGE.md
+  s_d60382accbbbca::t_ac1fa84b2881ea 303,1351-1352
+scripts/setup-new-project.sh
+  s_d60382accbbbca::t_26b7b88bab987a 204-206,217-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40f7536b1802c0c51a033c0d71b153c505c9fda9",
+  "prompts": {},
+  "sessions": {
+    "s_d60382accbbbca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23643-3f49-7902-83d4-8a7a2b6800b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
