@@ -49,6 +49,8 @@ top of it, and in a stack it invalidates every branch above it too.
 
 ### Conditions that always stop the run, regardless of class
 
+- A checkpoint outcome classified stop by `contract-checkpoint-stops → ## Stop classes`.
+
 - A violated invariant or Off-limits breach (`/validation-contract` critical-failure gate).
 - `atomic-tests: failed` — RED was never established (see `contract-tdd`).
 - A composite-promotion tripwire firing in `/atomic-execution-implement`.

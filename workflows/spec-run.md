@@ -5,6 +5,11 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-checkpoints.md
+    - path: rules/contract-checkpoint-stops.md
+    - path: rules/contract-checkpoint-manual.md
+    - path: rules/contract-delta-operations.md
+    - path: rules/contract-delta-policy.md
     - path: rules/contract-project-files.md
     - path: rules/contract-flow-tiers.md
     - path: rules/contract-execution-control.md
@@ -52,6 +57,7 @@ Use `contract-phases → ## Capabilities` for the declared mechanisms and their 
   In multi-repository mode `--dry-run` runs only the read-only helper commands (`mode`,
   `preflight`, and `route` and `reconcile` when a plan exists) and prints one proposed stack
   per repository.
+  For `--dry-run`, run no controller helper subcommand and save no checkpoint journal record.
 - `--repo <directory>=<base-branch>` (repeatable) declares one participating repository of a
   multi-repository project. Without it the run is single-repository and every rule below
   applies as written. See `## Repository mode`.
@@ -77,7 +83,7 @@ still needs explicit authorization. A completed run with no remaining PR promoti
 After the Guard succeeds, classify the **project root** `ROOT`, the directory holding
 `.ai/specs/<spec>`. When no `--repo` flag was given and `git -C "$ROOT" rev-parse
 --is-inside-work-tree` prints `true`, the run is **single-repository**: `WORK_DIR = ROOT`,
-everything below applies unchanged, and the helper is never used. Otherwise classify with
+everything below applies unchanged, and `repo-set.py` is never used. Otherwise classify with
 `repo-set.py mode`, a read-only helper resolved from the configured or independently
 verified source root, never from CWD or an installed skill's location:
 
@@ -88,6 +94,8 @@ python3 -I "$REPO_HELPER" mode --root "$ROOT" [--repo <directory>=<base-branch> 
 
 - `single-repository` with `root-is-repository` — `--repo` was given for a root inside a
   git work tree → **stop**: rerun without `--repo`.
+- In multi-repository mode, run no availability probe and no helper subcommand for
+  `controller-step.py`; use `contract-checkpoint-manual → ## Manual route` throughout.
 - `multi-repository` — `ROOT` is not a git repository and the repository set comes from
   `--repo` or, on resume, from task `state.md → ## Repositories`
   (`contract-git-repositories → ## Multi-repository runs`). Each leaf's `WORK_DIR` is its own repository;
@@ -143,6 +151,15 @@ In multi-repository mode pass `--project "$ROOT"`.
 
 ## Step 0 — Preflight and resume
 
+For a single-repository, non-dry run with the controller switch unset, empty or `on`,
+collect all item 1 preflight results but defer only the tracked-clean decision until
+route selection after item 2. Every other failed preflight still stops immediately.
+On the actual helper route, reconcile before deciding tracked cleanliness; on the manual
+route apply the held clean-tree decision immediately. Multi-repository and dry-run
+preflight keep their existing order and stop behavior. No deferred decision authorizes
+unrelated changes: only tracked paths fully attributed to a recoverable checkpoint may
+proceed through its reconciliation action; report and stop on all other tracked dirt.
+
 1. Resolve the project `WORK_DIR` and run `contract-git-branches → ## Preflight (mandatory, before any branch is created)`. Report any failure
    and **stop**. Dry-run performs read-only checks and reads an existing plan if available;
    otherwise report "unknown until Discovery" and stop after closing telemetry.
@@ -152,11 +169,27 @@ In multi-repository mode pass `--project "$ROOT"`.
 2. Run `discovery` Step 0 in full for resolution only, adopting its working directory, task path,
    multi-phase selection and collision guards. Resolution itself writes nothing; let
    Discovery initialize a fresh task once.
+
+Checkpoint route: in a single-repository run, after Step 0 item 2, probe `$ORCHESTRAIL_HOME/scripts/controller-step.py version` once; use `contract-checkpoints → ## Helper route` only on exit 0 and only while `ORCHESTRAIL_CONTROLLER_STEP` is unset, empty or `on`; otherwise, in multi-repository mode and after any later exit 3, use `contract-checkpoint-manual → ## Manual route`.
+Checkpoint resume: on the helper route, run `controller-step.py reconcile` before item 3's clean-tree decision, name its next actions in any stop, and otherwise follow them before any other mutation.
+
+For the eligible single-repository, non-dry run, resolve
+`CONTROLLER_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/controller-step.py}"`;
+when nonempty, run `python3 -I "$CONTROLLER_HELPER" version` once. Empty or unavailable
+means manual. A nonempty switch other than `on` means manual without invocation.
+On the helper route with existing task state, run `reconcile --work "$WORK_DIR" --task <task-directory>`
+before item 3's clean-tree decision. Read its result without journal writes; report each
+stop with its next actions. Follow recoverable actions before any other mutation,
+retaining existing branch/commit reconciliation and the unrelated-dirt stop above.
+An absent journal uses existing reconciliation. Route changes follow
+`contract-checkpoint-stops → ## Stop classes`; report a run fallback once.
+
 3. If resolution found a new task without state, start at Step 1. Otherwise read
    `state.md` and reconcile recorded branches and commit tips. A missing branch or
    unexpected tip requires explicit reconciliation; never infer that missing means merged.
    In multi-repository mode `repo-set.py reconcile` compares every recorded checkpoint
    with its own repository; any failure stops with its repository, leaf and reason.
+   After any authorized helper reconciliation, apply the remaining preflight results.
    Clean-tree preflight also applies on resume. Uncommitted tracked work, including
    tracked task bookkeeping, stops before mutation: report exact paths and the pending
    checkpoint for user reconciliation. Never stash or commit it merely to clear this gate.
@@ -312,10 +345,33 @@ reuse its branch and skip completed checkpoints: existing RED resumes at its tes
 GREEN with execution complete resumes at finalization/implementation commit, and `done`
 resumes at Validator. Recreate a lost worker from current artifacts; never rewrite RED to
 recover conversation memory. Apply returned shared-file deltas after each checkpoint,
-before another worker or composite check depends on them. Re-read the plan and recompute
-the pending dependency order after each delta: approved integration siblings are runnable
+before another worker or composite check depends on them.
+On the manual route, re-read the plan and recompute the pending dependency order after each delta:
+approved integration siblings are runnable
 work, not entries to leave behind in the originally printed stack. Update remaining stack
 positions and PR totals; preserve already created branch points.
+
+Checkpoint waiting: while a worker runs, act only on the waiting triggers of `contract-checkpoints → ## Helper route`.
+Checkpoint acceptance: on the helper route, a leaf's next worker step, its Validator, the next branch and any pull request wait for the saved receipt of the preceding boundary.
+Checkpoint facts: on the helper route, take plan, leaf, branch and dependency facts after a boundary from `controller-step.py inspect`, not from whole-file reads.
+Checkpoint progress: report each accepted boundary in one line — event id, resulting statuses, next gate — without restating the worker report.
+Checkpoint isolation: never pass an Implementer report, checkpoint message, proposal, receipt or journal path to a Validator.
+Checkpoint final response: end the GREEN batch and the validation batch with every report form of the batch in step order, then every delta block.
+Checkpoint dry run: `--dry-run` saves no journal record.
+
+On the helper route, execute `contract-checkpoints → ## Helper route` at each boundary.
+Its transaction replaces the manual commit/delta mechanics below without duplicating
+commits or effects. Keep all report-evidence, logging, context-packet and status gates.
+Save each attempt after its context entry and before the actual spawn, including recreation;
+only a new spawn gets a new attempt, not the same Implementer's GREEN continuation.
+Consume a final response completely before saving a receipt; unavailable evidence cannot
+be accepted merely because helper composition succeeded. A manually handled boundary
+uses `contract-checkpoint-manual → ## Manual route`, with no fabricated receipt.
+For helper staging in `WORK_DIR`, use `git --literal-pathspecs add -- <paths>` and quote each path
+as an individual literal argument; never use shell expansion, command substitution or `eval`
+on `stage_paths`. Include only permitted bookkeeping paths and verify the staged diff.
+Use `inspect` for updated plan, leaf, branch and dependency facts and recompute the pending
+order after every accepted boundary. Insufficient inspection reads only needed source files.
 
 Resolve `CONTEXT_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/context-pack.sh}"`.
 An empty value or an unreadable file means unavailable. The helper is optional: unavailable,
@@ -389,6 +445,8 @@ On exit 0 retain the result path and digest, add the context packet path to the 
 and append `context-packet: implementer sha256:<hex>` using that digest. On non-zero exit
 spawn without a packet and append `context-packet: implementer none — <code>`; an unavailable
 launcher takes the same fallback without invoking it. Record the entry before spawning.
+On the helper route, save the Implementer attempt now under
+`contract-checkpoints → ## Helper route` before giving the worker its inputs.
 
 Give the fresh sub-agent: the path to
 `T-XX/description.md`, the resolved `WORK_DIR`, the branch name,
@@ -402,6 +460,7 @@ required test-only commit. Workers never run git:
 
 a. The agent runs `/atomic-execution-tests <path> --batch`, then **stops and reports**: the RED digest and the test files
    it wrote. At this point `target_files:` holds test files only.
+   On the helper route the commit takes `stage_paths` from `compose`.
    When a provisional envelope was supplied and RED was actually established, append
    one unindented canonical `ORCHESTRAIL_REPORT_V1` line outside code fences to this
    final response. Use the exact retained tuple with `"outcome":"ok","tests":"red"`,
@@ -417,7 +476,9 @@ a. The agent runs `/atomic-execution-tests <path> --batch`, then **stops and rep
 b. The orchestrator commits exactly those paths as `test: <what the tests assert>`. Stage
    explicit paths — never `git add -A`. Verify staged paths follow the repository-owned
    tracking policy in `contract-git-commits → ## Commits`. Append the sha to `commits:`.
-c. After the RED commit, prepare context before sending the continuation. If the initial
+c. After the RED commit, complete the helper transaction through its saved receipt before
+   preparing the continuation; a manual boundary follows its existing completion gates.
+   After the RED commit, prepare context before sending the continuation. If the initial
    spawn was without a packet, do not verify or attempt a successor: use the fallback below
    with `no-packet`. If a packet was passed but the launcher is now unavailable, use that
    fallback with `unavailable`. Otherwise run:
@@ -450,6 +511,8 @@ c. After the RED commit, prepare context before sending the continuation. If the
    `/atomic-execution-implement` → `/atomic-execution-finalize` in the context it already holds, so the GREEN step still
    reads the RED set it is satisfying — the reason tests and implementation share one agent
    (`contract-orchestration-roles → ## Roles → ### Implementer`).
+   Require its final response to contain every report form produced in step order (GREEN,
+   then finalize text), followed by every `delta` block produced by the GREEN batch.
    The GREEN batch must never reuse the RED marker or envelope for its return; retain
    approximate logging for `atomic-execution-implement`, `atomic-execution-finalize` and the existing aggregate.
 d. On the GREEN report, the orchestrator commits the implementation paths added to
@@ -479,6 +542,10 @@ the progress block is intact. On failed or unavailable evidence, reload or re-ru
 request the complete delta; stop this dispatch until acceptance is established. Preserve
 all TDD and review gates. The packet must observe those applied deltas, never just a
 worker's completion claim. Do not apply this accepted checkpoint again in Step 4.6.
+On the helper route, finish the GREEN transaction through its saved receipt before building
+the Validator packet. The transaction applies accepted deltas once, including manual deltas;
+this evidence gate verifies them without reapplying them. Preserve receipt and journal
+isolation when selecting the Validator's inputs.
 
 Use the same resolved leaf `WORK_DIR` and recorded `base_commit`, without `--ai-dir`.
 When the launcher is available, run:
@@ -489,6 +556,7 @@ On exit 0 retain the result path and digest, add the context packet path to the 
 and append `context-packet: validator sha256:<hex>`. On non-zero exit spawn without a
 packet and append `context-packet: validator none — <code>`; an unavailable launcher uses
 the same fallback without invoking it. Record the entry before spawning.
+On the helper route, save the Validator attempt now before the spawn.
 
 Spawn a **separate** sub-agent as a session-default role worker
 without a model override after checking fresh worker capabilities, permissions and
@@ -501,6 +569,10 @@ run inside the leaf's repository in multi-repository mode).
 Include the context packet path when available; otherwise retain the full bootstrap.
 Do **not** give it the Implementer's reasoning or report. Instruct it to run `/atomic-validation-check` →
 `/atomic-validation-propose --batch` → `/atomic-validation-close`.
+Require its final response to contain every report form in step order (Check, then Completion
+when closure ran), followed by every `delta` block produced by the validation batch.
+Accept the review transaction through its saved receipt before advancing to a PR or branch;
+manual-route boundaries retain the existing review and delta acceptance gates.
 
 Keep the three-skill validation batch and its internal prompt steps approximate under
 `contract-run-log-routing → ## Workflow coverage and routing`.
@@ -536,6 +608,10 @@ reject unterminated or elided blocks, and verify each evidence reference with th
 WORK_DIR and parent task directory. Failed or unavailable verification never proves
 acceptance. Request the complete delta or reload/re-run unavailable evidence; preserve
 existing TDD and review status gates without inferring completion from the report.
+On the helper route, apply each accepted checkpoint through its transaction only once;
+Step 4.6 still verifies evidence and compresses state, satisfying `request` operations.
+On the manual route, apply received deltas including the receiptless reports selected by
+`contract-checkpoint-manual → ## Manual route`.
 Apply accepted plan, composite and knowledge deltas per
 `contract-orchestration-state → ## Shared-file discipline`; verify each progress block is intact.
 Compress task state with `/compress-state --auto`. After all leaves are reviewed, run

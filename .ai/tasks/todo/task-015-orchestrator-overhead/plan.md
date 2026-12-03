@@ -8,7 +8,7 @@
 | T-02 | Compose checkpoint attempts and messages | Observe scoped failures → implement → independently verify | T-01 | reviewed |  | gpt-6-astra |
 | T-03 | Render exact protected checkpoint deltas | Observe scoped failures → implement → independently verify | T-02 | reviewed |  | gpt-6-astra |
 | T-04 | Verify receipts and recover interrupted checkpoints | Observe scoped failures → implement → independently verify | T-03 | reviewed |  | gpt-6-astra |
-| T-05 | Integrate checkpoints into the review workflow | Observe scoped failures → implement → independently verify | T-04 | pending |  | gpt-6-astra |
+| T-05 | Integrate checkpoints into the review workflow | Observe scoped failures → implement → independently verify | T-04 | reviewed |  | gpt-6-astra |
 | T-06 | Document and verify checkpoint delivery | Observe scoped failures → implement → independently verify | T-05 | pending |  | gpt-6-astra |
 
 ## Execution Strategy

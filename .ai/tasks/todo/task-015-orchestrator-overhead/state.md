@@ -98,18 +98,24 @@ T-04 | Verify receipts and recover interrupted checkpoints | atomic-tests: green
   branch: feat/checkpoint-recovery
   base_branch: feat/checkpoint-rendering
   base_commit: 4b87de89793143e79f48ab11b5fbd19a8aa8bb65
-  commits: ec281e08d98bb53ef817cee18a362875e5b15dd6, b336dd3c08000f4a1302163f8cf91c1c70fe313c, c1513202f58f5acb038d2c0cc56f37f207a1075f, 4ecaa2001ce3d7abad7efaff877ef31b0525bd4c
-  pr:
+  commits: ec281e08d98bb53ef817cee18a362875e5b15dd6, b336dd3c08000f4a1302163f8cf91c1c70fe313c, c1513202f58f5acb038d2c0cc56f37f207a1075f, 4ecaa2001ce3d7abad7efaff877ef31b0525bd4c, 468f3999a9d681bc42f643239023fa741ee032ff
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/220
 
-T-05 | Integrate checkpoints into the review workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Discovery complete.
-  target_files: scripts/check-controller-step.py, .ai/principles/domain.md, rules/contract-checkpoints.md, rules/contract-checkpoint-stops.md, rules/contract-checkpoint-manual.md, rules/contract-delta-operations.md, rules/contract-delta-policy.md, rules/contract-orchestration-state.md, rules/protocol-orchestration-escalation.md, workflows/spec-run.md, workflows/atomic-execution-finalize.md, workflows/atomic-validation-close.md, workflows/atomic-validation-propose.md, workflows/composite-validation.md
+T-05 | Integrate checkpoints into the review workflow | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently reviewed against the scoped acceptance and recorded evidence.
+  target_files: scripts/check-controller-step.py, rules/contract-checkpoints.md, rules/contract-checkpoint-stops.md, rules/contract-checkpoint-manual.md, rules/contract-delta-operations.md, rules/contract-delta-policy.md, rules/contract-orchestration-state.md, rules/protocol-orchestration-escalation.md, workflows/spec-run.md, workflows/atomic-execution-finalize.md, workflows/atomic-validation-close.md, workflows/atomic-validation-propose.md, workflows/composite-validation.md, .ai/principles/domain.md, .ai/memory/architecture.md, scripts/check-context-pack.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/check-lint-instructions.py, docs/audits/2026-11-25-rule-migration-map.md
   blocker: none
-  notes:
-  branch:
-  base_branch:
-  base_commit:
-  commits:
+  notes: context-packet: implementer sha256:a4adbe1a1d12ee9fc1173cb00ace950585e1a2330942728c4ce21cdb25cebde0
+  notes: tdd: contract and integration — standalone acceptance and effect isolation. tdd: red digest — 7a009d93e19858fac2a8d7b5cd1595cb88b58d644e50611ea812f4c20d1e0e4d. All 21 new workflow and rule methods produced 33 expected failed assertions without errors. Prior 123 tests pass unmodified. Raw stderr SHA-256 6339ed8a6cb50e28f911f829340347e1f41f779f42d1c0f036a44bbfc20c84ac.; context-receipt: implementer packet sha256:a4adbe1a1d12ee9fc1173cb00ace950585e1a2330942728c4ce21cdb25cebde0 fresh epoch 1; context-expansion: implementer .ai/specs/015-orchestrator-overhead.md → DM-4/DM-5 and C-1/C-5–C-9 — interface; context-packet: implementer successor sha256:56ba7a85e2fe29e4e0d05f40ff6e6857d329cab06ffae0c2fe27a8c7bd8b3af1 — source-changed
+  notes: All 144 scoped tests, lint, meter, repo-set and restored 128 context checks pass. Three context section pins, three nested guard raw dependency values and the manifest seal were refreshed exactly with reversible proof. The earlier standalone migration inventory and stop data need a separate focused reconciliation, and the portable save procedure needs independent review.; context-receipt: implementer packet sha256:56ba7a85e2fe29e4e0d05f40ff6e6857d329cab06ffae0c2fe27a8c7bd8b3af1 fresh epoch 1; context-expansion: implementer scripts/check-context-pack.py → protected workflow slices and architecture inventory — acceptance-failure; context-packet: validator sha256:323a265cfe82d44459c2c4b068e847996fae9feb1185fe6414090ec55365e476
+  notes: Independent NEEDS WORK at a5fd84610a78be2a84c0dae4c9c9984f93a6a387. All 144 controller and 128 context checks and exact guarded source pass. Four findings are nonportable GNU-only linking, symlink destinations treated as duplicate reports, manual test-commit regex and unreadable-object drift, and missing full stop reporting. Existing migration verification also needs exact inventory, current readers and two newly authorized literal stop anchors; preserve every former check.
+  notes: Recovery RED — six additive portable save and reporting regressions reproduced eight failed assertions, zero errors; the previous 144 tests passed exact. Frozen SHA-256 c1c8d33e49bb553bdee7bd97cb445578703d489aefd0df0d55b0f10553ba11f5, stderr SHA-256 ce493cfa01549f8679b7e5ae286f816f01f0183c16f8e38c628a6a4c7e220280.; context-packet: implementer successor sha256:7dbfa06e489aa5dd3b2da10924099eb86263754ffb1288420c16b6b6b7d5c662 — source-changed
+  notes: Recovery GREEN — all 150 frozen tests, direct lint/measure and all 87 historical instruction acceptance checks pass. Only portable safe publication and recovery rule semantics changed after review. The separately reconciled migration data adds the five exact on-demand names, two literal stop lines and four current reader citations without removing any earlier expected evidence.; context-receipt: implementer packet sha256:7dbfa06e489aa5dd3b2da10924099eb86263754ffb1288420c16b6b6b7d5c662 fresh epoch 1; context-receipt: validator packet sha256:323a265cfe82d44459c2c4b068e847996fae9feb1185fe6414090ec55365e476 fresh epoch 1; context-expansion: validator task:state.md — resume; context-packet: validator sha256:d2b6fc3674b91db861b65c1a1820b0cd299c3fffc3a70701b88b07f22a030cc8; context-receipt: validator packet sha256:d2b6fc3674b91db861b65c1a1820b0cd299c3fffc3a70701b88b07f22a030cc8 fresh epoch 1
+  notes: Independent DONE at 3a14cac33205ec0e8b4bcdc779f6d2aa67d46858. All 150 controller and 87 migration checks passed along with direct lint, meter and source guard. Four original portability, identity, manual predicate and stop-report findings resolved in exact probes. Scoped repair RED gave eight expected failures; test bytes, engine, protected workflow slices and raw guard fixture data preserved across repair. No proposals.
+  branch: feat/checkpoint-workflow
+  base_branch: feat/checkpoint-recovery
+  base_commit: 468f3999a9d681bc42f643239023fa741ee032ff
+  commits: ded1c3e28b27eb6530c673e927c3106d5fdffc40, a5fd84610a78be2a84c0dae4c9c9984f93a6a387, 525e230ca158314f90c6f8db68a2fb47d62d65e5, 3a14cac33205ec0e8b4bcdc779f6d2aa67d46858
   pr:
 
 T-06 | Document and verify checkpoint delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
