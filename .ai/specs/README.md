@@ -124,7 +124,7 @@ script names in historical context identify their earlier locations.
 | Done | [012 — regression/evaluation](completed/012-golden-run-tests.md) | 002, 011, 006, 007 | Offline regression suite, approved runner, independent evaluation, reports and calculator delivered; PRs #171–#198 merged on 2026-12-01; 318 offline tests and 739 required checks passed after integration; paid live runs remain an owner decision |
 | Done | [013 — instructions/output](completed/013-context-tiering.md) | 011, 012 | Explicit loads, owned reference skills and concise reports delivered. PRs #199–#206 merged and the task archived. |
 | Done | [014 — context](completed/014-task-context-and-reuse.md) | 006, 013, 012 | Integrated at `ec03eeed41613888c3905b0caa877bf8b28bf1ec` through PRs #207–#211. Stable packs, role packets and direct-source fallback are verified. |
-| 9 | [015 — orchestrator](completed/015-orchestrator-overhead.md) | 007, 012, 014 | New workstream 4; no general state engine |
+| Done | [015 — orchestrator](completed/015-orchestrator-overhead.md) | 007, 012, 014 | Integrated at `5ed94179ede9413e4424401cfcc53ae4313664dc` through PRs #212, #214, #217, #220, #222, #223. Verified checkpoint inspection, immutable receipts and recovery. |
 | 10 | [016 — tool output](016-bounded-tool-output.md) | 007, 012, 014 | New workstream 6 |
 | 11 | [017 — verification](017-scoped-verification.md) | 012, 014, 015, 016 | New workstream 5 |
 | 12 | [018 — effort](018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | New workstream 7 |

@@ -565,7 +565,7 @@ requires a containing project `.ai` root. A description missing for one subtask 
 explicitly passed by the caller. `--controller-summary` is one JSON object of schema version 1,
 kind `checkpoint_summary`, a string `task_id` and object `leaves`. The `task_id` must equal
 the basename of canonical task DIR, following spec 015's task identity
-(`.ai/specs/015-orchestrator-overhead.md:591`, `:851-856`). A mismatch gives `summary-mismatch`
+(`.ai/specs/completed/015-orchestrator-overhead.md:597`, `:861-866`). A mismatch gives `summary-mismatch`
 even when every leaf ID exists in the task. `--context-records` holds a series of JSON
 objects, one per nonblank line. The command reports an input error for a malformed option file
 as a whole and applies DM-9 to absent or unusable observations in a valid input.
@@ -770,7 +770,7 @@ existing validation suite as a compatibility test, with no new inventory entry.
 | 012 (completed) | Compare only through the golden-run process (completed 012, Variant switches and Promotion rule). A comparison holds task, seed, roles, gates and other policy fixed; document the one decomposition-policy difference in `strategy_details` and pin evidence of the actual policy used for each arm. The field is descriptive. This delivery defines no switch or evaluation runner. Follow the completed contract for approved, comparable attempts, its advisory `promote` verdict and the existing calculator. DM-9 can serve as diagnostic evidence for a captured attempt. A different production policy requires a separate owner decision and specification after `promote` (`.ai/specs/completed/012-golden-run-tests.md:376-379`, `:1186-1197`, `:1261-1274`; `docs/GOLDEN-RUNS.md:212`, `:469`). |
 | 013 | New or amended rule loads follow its on-demand schema and cap when available (C-5). Deliver independent text and helper tests even without the context meter. |
 | 014 | Use Task Contract DM-5 for the leaf description and invariant, and the peer's design-basis rule for workers. The owner may produce `--context-records` by saving stdout of `bash scripts/context-pack.sh verify --packet <stored-packet>` once per digest recorded in leaf notes, using the peer's DM-10 packet store. DM-9 takes DM-8 `digest`, `parts.*.bytes` and DM-11 notes (`.ai/specs/completed/014-task-context-and-reuse.md:992-1014`, `:1050-1072`, `:1082-1090`, `:1305`). |
-| 015 | The owner may save stdout of `python3 -I scripts/controller-step.py summary --work W --task T` as `--controller-summary`. Use DM-10 `leaves[<id>].attempts` (`.ai/specs/015-orchestrator-overhead.md:851-856`, `:928-945`, `:1159`). |
+| 015 | The owner may save stdout of `python3 -I scripts/controller-step.py summary --work W --task T` as `--controller-summary`. Use DM-10 `leaves[<id>].attempts` (`.ai/specs/completed/015-orchestrator-overhead.md:861-866`, `:938-955`, `:1186`). |
 | 016 | Artifact observations reach 006 only through its adapter. DM-9 reports no tool-output bytes (`.ai/specs/016-bounded-tool-output.md:1227`). |
 | 017 | Read DM-1 per-leaf and per-composite DM-7 records to count scopes and check actions. Reuse its C-3 Markdown conventions and DM-2 `INV-<n>` numbering. The verifier needs no review record and writes none (`.ai/specs/017-scoped-verification.md:621-644`, `:854-870`, `:1022-1039`, `:1145`). |
 | 018 | The model-selection workflow owns the `effort-input:` record with `quality_floor` and `hard_constraints`. Boundary codes carry no model-effort classification (`.ai/specs/018-reasoning-effort-policy.md:1034`). |
@@ -1170,7 +1170,7 @@ Every AC names at least one REQ above; AC-01–AC-26 appear as active mappings o
 - A-15 | Complexity classification | Resolved: rely on spec 018's own workflow | Source: `.ai/specs/018-reasoning-effort-policy.md:1034` | Reversible: yes
 - A-16 | Per-leaf money | Resolved: leave monetary valuation with 006's opaque-ID report | Source: `scripts/usage_telemetry_report.py:697-714`, `scripts/usage_telemetry_adapter.py:20-24` | Reversible: yes
 - A-17 | Review evidence | Resolved: read published per-subject records from the task directory | Source: `.ai/specs/017-scoped-verification.md:621-644`, `:1145` | Reversible: yes
-- A-18 | Attempt evidence | Resolved: consume a caller-provided 015 summary | Source: `.ai/specs/015-orchestrator-overhead.md:851-856`, `:1159` | Reversible: yes
+- A-18 | Attempt evidence | Resolved: consume a caller-provided 015 summary | Source: `.ai/specs/completed/015-orchestrator-overhead.md:861-866`, `:1186` | Reversible: yes
 - A-19 | Packet evidence | Resolved: count digest-bearing note entries and measure bytes from matching verified packet records | Source: `.ai/specs/completed/014-task-context-and-reuse.md:992-1014`, `:1050-1072` | Reversible: yes
 - A-22 | Frozen checks | Resolved: preserve anchors and run the inventory unchanged | Source: `.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`, C-5 | Reversible: yes
 - A-23 | Composite children | Resolved: read membership from recorded composite blocks | Source: `rules/contract-phases.md:233-239` | Reversible: yes
