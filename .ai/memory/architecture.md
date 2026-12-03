@@ -127,6 +127,10 @@ their current bytes differ from the recorded digest.
 | `scripts/capture-output.sh` | Optional Bash launcher for the adjacent Python 3.11+ standard-library capture engine; refuses `run` with exit 125 (`python-unavailable`) and readers with exit 3 when Python is missing. |
 | `scripts/capture-output.py` | Capture engine with `run`, `read`, `verify` and `limits`: one child launch per run, a private descriptor-anchored store, manifest schema 1, bounded previews with diagnostics parsers, exit mapping, refusals of git, gh and logging commands, verified retrieval and a locked read log. Replaceable seams for fault fixtures. |
 | `scripts/check-capture-output.py` | Standalone acceptance suite for the capture helper, the git-rails wrapper decisions, the output rule and workflow text contracts and the delivery documentation. Uses isolated fixture repositories. |
+| `scripts/run-tests.sh` | Bash launcher of the repository test runner in the style of `scripts/measure-context.sh`: checks for Python 3.11+ (exit 3 with `ERROR: Python 3.11 or newer is required.`) and runs the engine with `python3 -I`. |
+| `scripts/run-tests.py` | Standard-library engine: loads `scripts/test-set.json`, validates it against schema version 1 with git-tracked `source` and `excluded.path` checks, reports the first violation as `ERROR: scripts/test-set.json: <JSON path>: <rule>: <detail>` with exit 2, and provides `--list` (`id kind expected_seconds slots shards`), `-h`/`--help`, usage errors with exit 2 and `completeness_violations(root)`, which names each tracked `scripts/check-*.py|sh`, `tests/golden-runs.py` or top-level `tests/*.py|sh` the definition does not account for. Running units is not implemented yet. |
+| `scripts/test-set.json` | Tracked test-set definition (schema version 1): the 19 initial units in report order with provisional starting values and the one exclusion `scripts/audit-git-matrix/run.sh`. |
+| `scripts/check-run-tests.py` | Standalone acceptance suite for the runner and the definition, using temporary git fixture checkouts with an environment cleared of `ORCHESTRAIL_TEST_*`; unit `run-tests-suite` of the test set. |
 
 `harness/claude/hooks.json` contains the portable native hook fragment: the git-rails `PreToolUse` group for `Bash` (`onFailure: block`) and the Stop/SubagentStop logging groups (`onFailure: continue`). `harness/claude/permissions.json` is the deny-only permission fragment `{"permissions":{"deny":[…]}}`: five exact rules for blanket staging and commit-all, defence in depth beside the hook, each with a positive and a negative fixture under the recorded match semantics. Claude and Codex capability declarations under `harness/` distinguish mechanism support, current installation status and demonstrated checkpoint coverage. Sync rebuilds the existing global instruction bodies and appends each capability block and installation result once; installation unavailability does not interrupt the other deployment targets or consumer refresh. The Claude capability record also carries a verified `git-rails` section (PreToolUse/Bash exit and JSON protocol, the anchored `git-rails ask-capable modes:` allowlist, permission-rule match semantics, the blocking failure option, limitations and residual risks X1–X20); the Codex record declares `git-rails: none (textual rules only)`. Contract checks in `scripts/validate-contracts.sh` pin each field.
 
@@ -362,11 +366,14 @@ deployment, price ledger or full harness migration is introduced.
 
 ## Contract validator runtime — partial delivery, owner-closed
 
-Planned (in flight, not implemented): a standalone runner for all tests (`scripts/run-tests.sh`,
-`scripts/run-tests.py`, `scripts/run_tests_unit.py`, `scripts/test-set.json`,
-`scripts/test-conditions.json`, `scripts/test-coverage-baseline.json`) under a 15-minute
-ceiling, and the contract validator's opt-in results file, timing and acceptance-group
-scheduler ([plan](../tasks/todo/task-029-test-suite-optimization/plan.md)).
+In flight: a standalone runner for all tests under a 15-minute ceiling. Delivered so far:
+the launcher `scripts/run-tests.sh`, the engine `scripts/run-tests.py` (definition
+validation, `--list`, completeness scan) and the definition `scripts/test-set.json`, with
+the suite `scripts/check-run-tests.py`. Planned: the unit bootstrap
+`scripts/run_tests_unit.py`, unit execution and reporting, `scripts/test-conditions.json`,
+`scripts/test-coverage-baseline.json`, and the contract validator's opt-in results file,
+timing and acceptance-group scheduler
+([plan](../tasks/todo/task-029-test-suite-optimization/plan.md)).
 
 The [archived runtime plan](../tasks/completed/task-008-test-suite-runtime/plan.md)
 records the remaining design. Main contains the guarded real warning prefix, per-file

@@ -4,8 +4,8 @@
 
 | ID | Name | Type | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|------|---------------------|------------|--------| --- | --- |
-| T-01 | Sequential test runner | composite | (children: T-01a, T-01b, T-01c, T-01d, T-01e) | — | not-started |  |  |
-| T-01a | Test-set definition, launcher and completeness guard | leaf | fixture checkouts → DM-1 validation RED → launcher and engine skeleton → C-7 definition → --list and completeness scan | — | not-started |  |  |
+| T-01 | Sequential test runner | composite | (children: T-01a, T-01b, T-01c, T-01d, T-01e) | — | in-progress |  |  |
+| T-01a | Test-set definition, launcher and completeness guard | leaf | fixture checkouts → DM-1 validation RED → launcher and engine skeleton → C-7 definition → --list and completeness scan | — | reviewed |  |  |
 | T-01b | Unit bootstrap | leaf | AC-49 fixture suites → shard fixtures → runpy and import path → outermost-run recording → DM-6 merge | T-01a | not-started |  |  |
 | T-01c | Sequential execution and reporting | leaf | precondition and status fixtures → report and stdout fixtures → exit codes and lock → run directory and execution → DM-5 parsing and report | T-01a, T-01b | not-started |  |  |
 | T-01d | Process ownership and watchdogs | leaf | isolation fixtures → leak and signal fixtures → private directories → sessions, marker and subreaper → stops, timeouts and RSS | T-01c | not-started |  |  |
