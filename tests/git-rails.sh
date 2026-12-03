@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+import errno
 import importlib.util
 import os
 from pathlib import Path
@@ -4971,16 +4972,28 @@ class EntrypointDiagnostics(EntrypointFixture):
     def test_long_next_step_is_truncated_on_a_character_boundary(self) -> None:
         config = self.world.joinpath(*(['→' * 60, 'é' * 100] * 3))
         registry = config / 'orchestrail/projects'
-        registry.parent.mkdir(parents=True)
-        registry.write_text('relative/root\n')
         environ = {**self.environ, 'XDG_CONFIG_HOME': str(config)}
         full = 'fix or remove the invalid line in ' + str(registry)
         self.assertGreater(len(full.encode('utf-8')), DIAGNOSTIC_LIMIT)
-        run = self.hook_twice(self.payload('git status'), environ)
+        payload = self.payload('git status')
+        try:
+            registry.parent.mkdir(parents=True)
+            registry.write_text('relative/root\n')
+        except OSError as error:
+            if error.errno != errno.ENAMETOOLONG:
+                raise
+            # The renderer can display a path longer than this filesystem can create.
+            self.registry.write_text('relative/root\n')
+            event = json.loads(payload)
+            decision = self.api('decide')(event, self.environ)
+            run = HookRun(*self.api('respond')(decision, event, environ), elapsed=0.0)
+        else:
+            run = self.hook_twice(payload, environ)
         self.assertEqual((run.status, run.stdout), (2, b''), run.stderr[-300:])
         lines = self.assert_diagnostic(self.diagnostic_text(run), Expected('deny', 'registry-error'))
         body = lines[3][len('next: '):]
         self.assertLess(len(body), len(full))
+        self.assertTrue(body.endswith('…'), body)
         self.assertTrue(full.startswith(body.removesuffix('…')), body)
 
 
