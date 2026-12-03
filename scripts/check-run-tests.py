@@ -4075,6 +4075,28 @@ class WallClockTest(unittest.TestCase):
         real.report()
 
 
+class BootTimeRoundingTest(unittest.TestCase):
+    """The recorded boot time never falls below the recorded wall time through rounding."""
+
+    def test_a_boot_interval_read_slightly_shorter_than_the_wall_interval_is_never_below_it(self) -> None:
+        # The two clocks are read one after the other, so the boot-time interval can come out a
+        # fraction of a millisecond shorter; rounded separately, 1.0006 s and 1.0004 s would
+        # record a boot time 0.001 s below the wall time.
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("only")
+        fixture.commit()
+
+        result = run_patched(fixture, ["--report-dir", str(fixture.base / "report")],
+                             clock={"monotonic": 1.0006, "boottime": 1.0004})
+
+        self.assertEqual(result.returncode, 0, result.describe())
+        report = result.report()
+        gap = round(report["boottime_seconds"] - report["wall_seconds"], 3)
+        self.assertTrue(0 <= gap <= 1.0, f"boottime_seconds - wall_seconds is {gap}, not between 0 and 1.000")
+        self.assertEqual((report["wall_seconds"], report["boottime_seconds"]), (1.001, 1.001))
+
+
 class CeilingRunTest(unittest.TestCase):
     """A full parallel run at default jobs on a reference host gets its verdict, stderr line and exit code."""
 
