@@ -949,6 +949,13 @@ class InstructionMetadataTests(unittest.TestCase):
                     framed = heading + RECEIPT_HISTORY_FRAME.encode("utf-8")
                     self.assertEqual(declaration.count(framed), 1, relative)
                     original_declaration = declaration.replace(framed, heading, 1)
+                    # The git-rails record gained one capture-wrapper line after the prefix was pinned.
+                    wrapper = [line for line in original_declaration.splitlines(keepends=True)
+                               if line.startswith(b"capture-wrapper: ")]
+                    self.assertEqual(len(wrapper), 1, relative)
+                    rails = original_declaration.split(b"\n## git-rails\n", 1)[1].split(b"\n## ", 1)[0]
+                    self.assertIn(wrapper[0], rails)
+                    original_declaration = original_declaration.replace(wrapper[0], b"", 1)
                 self.assertEqual(hashlib.sha256(original_declaration[:length]).hexdigest(), digest)
                 lines = original_declaration[length:].decode("utf-8").lstrip("\n").splitlines()
                 self.assertTrue(lines and lines[0] == "## Capability records", f"Missing records in {relative}")
