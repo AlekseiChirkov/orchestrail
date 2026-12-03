@@ -226,12 +226,17 @@ T-02a | Static test inventory | atomic-tests: green | atomic-execution: complete
   context-packet: implementer sha256:4f2c11af61ef05118ed4ad5ccc098e3df32c1e7485ae0702e82ccbb6fd9472a1
   commits: 1191ca9, b9449e7
   context-packet: validator sha256:6d9ad02fbad7cfba06aba4188e6ed6c432df76a7c0e54d4483915081b551af46
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/235
 
 T-02b | Coverage baseline writing, comparison and history guard | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/coverage-baseline-comparison
+  base_branch: feat/static-test-inventory
+  base_commit: 8df6ea45fb9e9559dd14636947bd2d4ab7bad41b
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
   notes:
+  context-packet: implementer sha256:9657b3d5bb81c790e18cbb2322827a6e0dd0c87a0f29616b40407bf7a2005af9
 
 T-03 | Validator results file, group logs and opt-in timing | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
