@@ -15,7 +15,9 @@ inventory, which parses test sources and here-documents without importing or run
 and the coverage baseline: writing it from a passing report of a clean checkout, comparing
 a report against it with approved changes and condition relaxations, the comparison after
 every full run, and the history check, which fails when the current baseline loses coverage
-that any committed version of it recorded.
+that any committed version of it recorded. For the contract validator it covers the opt-in
+results file, acceptance group logs and timing lines and the focused flags' indifference to
+them.
 
 Ceiling verdicts, host facts and CPU counts are checked on the engine's functions with a
 fake /proc and cgroup tree. Runs whose clock, job count or host readings are replaced
@@ -35,8 +37,10 @@ every `ORCHESTRAIL_TEST_*` variable is removed. Bootstrap fixtures add small uni
 programs that run once directly and once through the bootstrap with the same interpreter
 flags. Units that start background processes use helper programs from the fixture's own
 directory and coordinate through handshake files; a teardown guard stops any process a
-fixture leaves behind and fails that test. No fixture starts the contract validator or
-touches the checkout that runs this suite.
+fixture leaves behind and fails that test. No fixture starts a complete contract validator
+run or touches the checkout that runs this suite: validator fixtures run a script assembled from
+the validator's prefix through its result helpers, stub results and its summary block, or a
+copy of the validator for its focused flags, in a temporary directory without its tests.
 
 Usage: python3 -I scripts/check-run-tests.py [-v] [unittest arguments]
 Exit 0 = every check passed, 1 = at least one failure.
@@ -2794,6 +2798,16 @@ class CoverageRecordTest(unittest.TestCase):
         report = result.report()
         self.assertEqual(unit_report(self, report, VALIDATOR_ID)["status"], "error")
         self.assertEqual(coverage_of(report), [(VALIDATOR_ID, "kept#1", "pass")])
+
+    def test_a_validator_that_exits_zero_without_its_results_file_is_an_error(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator("#!/bin/bash\nprintf '%s\\n' '[PASS] stub result'\n")
+        fixture.commit()
+        result = fixture.run()
+        self.assertEqual(result.returncode, 1, result.describe())
+        report = result.report()
+        self.assertEqual(unit_report(self, report, VALIDATOR_ID)["status"], "error")
+        self.assertEqual(coverage_of(report), [])
 
     def test_validator_groups_take_names_from_the_index_and_times_from_the_validator_log(self) -> None:
         fixture = RunFixture(self)
@@ -6198,6 +6212,331 @@ class BaselineHistoryTest(unittest.TestCase):
         violations = list(check(SOURCE_ROOT))
 
         self.assertEqual(violations, [], "the coverage baseline lost committed coverage:\n" + "\n".join(violations))
+
+
+# The contract validator's results file, acceptance group logs and timing. Fixtures
+# assemble a script from the validator's prefix through the line that ends its result
+# helpers, the stub results and groups below and the validator's summary block, and run
+# it with Bash in a temporary directory; focused flags run on a copy of the complete
+# validator whose test programs are absent. No fixture starts a complete validator run.
+
+VALIDATOR_REL = "scripts/validate-contracts.sh"
+RESULT_HELPERS_MARKER = "# <<< result helpers"
+VALIDATOR_SUMMARY = 'echo ""\necho "=== Contract Validation ==="\n'
+FOCUSED_FLAG = re.compile(r'^if \[ "\$\{1:-\}" = (--[a-z0-9-]+) \]; then$', re.MULTILINE)
+TIME_MS_LINE = re.compile(rb"  time_ms=(0|[1-9][0-9]*)")
+RESULT_LINE_PREFIXES = (b"[PASS] ", b"[FAIL] ", b"[SKIP] ")
+# Each sleeping stub sleeps this long; its measured time is at least the lower bound.
+STUB_SLEEP = "0.3"
+STUB_MIN_TIME_MS = 250
+
+# Stub results in the forms of the real validator: ordinary checks, a skip, a description
+# with a tab and a newline, and acceptance groups in the three wrapper forms of the
+# acceptance region. Each group sends its complete output to `$ACCEPTANCE_GROUP_LOG`,
+# which names the group's log or /dev/null: a group whose output is discarded, a group
+# that keeps its output and prints a tail on failure (once passing and once failing) and
+# a group whose diagnostics stream to stderr.
+STUB_RESULTS = r'''
+check "stub first check" "$(sleep @SLEEP@ && echo pass)"
+
+check "stub optional check" "skip: not applicable here"
+
+check $'stub framing: a\tb\nsecond line' "pass"
+
+stub_quiet_program() {
+  printf 'quiet stdout\n'
+  printf 'Ran 3 tests in 0.003s\n\nOK (skipped=1)\n' >&2
+}
+check "stub_quiet_acceptance" \
+  "$(stub_quiet_program >"$ACCEPTANCE_GROUP_LOG" 2>&1 && echo pass || echo 'quiet stub group must pass')"
+
+stub_captured_program() {
+  sleep @SLEEP@
+  printf 'captured stdout\n'
+  printf 'Ran 2 tests in 0.002s\n\nOK\n' >&2
+}
+stub_captured_acceptance() {
+  local output
+  output="$(stub_captured_program 2>&1)" || {
+    printf '%s\n' "$output" > "$ACCEPTANCE_GROUP_LOG"
+    printf '%s\n' "$output" | tail -n 3
+    return 1
+  }
+  printf '%s\n' "$output" > "$ACCEPTANCE_GROUP_LOG"
+}
+check "stub_captured_acceptance" \
+  "$(stub_captured_acceptance && echo pass || echo 'captured stub group must pass')"
+
+stub_failing_program() {
+  printf 'failing line 1\nfailing line 2\nRan 5 tests in 0.005s\n\nFAILED (failures=1)\nfailing line 6\n'
+  return 1
+}
+stub_failing_acceptance() {
+  local output
+  output="$(stub_failing_program 2>&1)" || {
+    printf '%s\n' "$output" > "$ACCEPTANCE_GROUP_LOG"
+    printf '%s\n' "$output" | tail -n 3
+    return 1
+  }
+  printf '%s\n' "$output" > "$ACCEPTANCE_GROUP_LOG"
+}
+check "stub_failing_acceptance" \
+  "$(stub_failing_acceptance && echo pass || echo 'failing stub group must pass')"
+
+stub_streaming_program() {
+  printf 'streamed diagnostics\nRan 4 tests in 0.004s\n\nOK (skipped=2)\n' >&2
+}
+check "stub_streaming_acceptance" \
+  "$( (stub_streaming_program 2>&1 >&3 3>&- | tee "$ACCEPTANCE_GROUP_LOG" >&2 3>&-; exit "${PIPESTATUS[0]}") 3>&1 && echo pass || echo 'streaming stub group must pass')"
+
+check "stub failing: described" "reason: with colon"
+'''.replace("@SLEEP@", STUB_SLEEP)
+
+# The DM-5 records of the stub results, in result order.
+STUB_RECORDS = (
+    (b"PASS", b"stub first check"),
+    (b"SKIP", b"stub optional check"),
+    (b"PASS", b"stub framing: a\tb\nsecond line"),
+    (b"PASS", b"stub_quiet_acceptance"),
+    (b"PASS", b"stub_captured_acceptance"),
+    (b"FAIL", b"stub_failing_acceptance"),
+    (b"PASS", b"stub_streaming_acceptance"),
+    (b"FAIL", b"stub failing: described"),
+)
+# The acceptance groups' index lines and complete logs, by two-digit ordinal.
+STUB_GROUP_INDEX = (
+    b"01\tstub_quiet_acceptance\n02\tstub_captured_acceptance\n"
+    b"03\tstub_failing_acceptance\n04\tstub_streaming_acceptance\n"
+)
+STUB_GROUP_LOGS = {
+    "01.log": b"quiet stdout\nRan 3 tests in 0.003s\n\nOK (skipped=1)\n",
+    "02.log": b"captured stdout\nRan 2 tests in 0.002s\n\nOK\n",
+    "03.log": b"failing line 1\nfailing line 2\nRan 5 tests in 0.005s\n\nFAILED (failures=1)\nfailing line 6\n",
+    "04.log": b"streamed diagnostics\nRan 4 tests in 0.004s\n\nOK (skipped=2)\n",
+}
+# Result indexes whose time includes one stub sleep: the first result, timed from the
+# warning call, and the captured group.
+SLEEPING_RESULTS = (0, 4)
+
+
+def assemble_validator(test: unittest.TestCase, root: Path, results: str) -> Path:
+    """Write the validator prefix through its result helpers, the results and its summary block."""
+    source = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8")
+    lines = source.splitlines(keepends=True)
+    markers = [index for index, line in enumerate(lines) if line.rstrip("\n") == RESULT_HELPERS_MARKER]
+    test.assertEqual(len(markers), 1, f"{VALIDATOR_REL} must hold the line {RESULT_HELPERS_MARKER!r} exactly once")
+    summary = source.rfind(VALIDATOR_SUMMARY)
+    test.assertNotEqual(summary, -1, f"{VALIDATOR_REL} has no summary block")
+    path = root / VALIDATOR_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(lines[:markers[0] + 1]) + results + "\n" + source[summary:], encoding="utf-8")
+    return path
+
+
+class ValidatorFixture:
+    """A temporary directory holding a validator script, a home and a place for results."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        directory = tempfile.TemporaryDirectory(prefix="validator-fixture-")
+        test.addCleanup(directory.cleanup)
+        self.test = test
+        self.base = Path(directory.name)
+        self.root = self.base / "checkout"
+        self.home = self.base / "home"
+        self.outputs = self.base / "outputs"
+        self.tmp = self.base / "tmp"
+        for path in (self.root, self.home, self.outputs, self.tmp):
+            path.mkdir()
+        self.script = self.root / VALIDATOR_REL
+
+    def assemble(self, results: str = STUB_RESULTS) -> None:
+        assemble_validator(self.test, self.root, results)
+
+    def copy(self) -> None:
+        self.script.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SOURCE_ROOT / VALIDATOR_REL, self.script)
+
+    def run(self, *arguments: str, **variables: str) -> subprocess.CompletedProcess[bytes]:
+        environment = scrubbed_environment(
+            HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"), TMPDIR=str(self.tmp),
+            **variables,
+        )
+        environment.pop("ORCHESTRAIL_HYGIENE_DENYLIST", None)
+        return subprocess.run(
+            [BASH, str(self.script), *arguments], cwd=self.base, env=environment,
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=WATCHDOG_SECONDS,
+        )
+
+    def tree(self) -> list[str]:
+        """Return every path below the fixture directory except the temporary directory."""
+        return sorted(str(path.relative_to(self.base)) for path in self.base.rglob("*")
+                      if self.tmp not in path.parents and path != self.tmp)
+
+
+def describe_run(completed: subprocess.CompletedProcess[bytes]) -> str:
+    return (f"exit {completed.returncode}\nstdout:\n{completed.stdout.decode('utf-8', 'replace')[-4000:]}\n"
+            f"stderr:\n{completed.stderr.decode('utf-8', 'replace')[-4000:]}")
+
+
+def without_time_lines(stdout: bytes) -> bytes:
+    return b"".join(line for line in stdout.splitlines(keepends=True)
+                    if not TIME_MS_LINE.fullmatch(line.rstrip(b"\n")))
+
+
+def expected_time_positions(plain: bytes) -> list[bytes]:
+    """Return the plain stdout lines with a time placeholder after every complete result block."""
+    lines = plain.splitlines()
+    summary = len(lines) - 1 - lines[::-1].index(b"=== Contract Validation ===")
+    starts = [index for index, line in enumerate(lines[:summary]) if line.startswith(RESULT_LINE_PREFIXES)]
+    expected: list[bytes] = []
+    for index, line in enumerate(lines):
+        if (index in starts and index != starts[0]) or index == summary - 1:
+            expected.append(b"<time>")
+        expected.append(line)
+    return expected
+
+
+def time_values(timed: bytes) -> list[int]:
+    return [int(match.group(1)) for line in timed.splitlines()
+            if (match := TIME_MS_LINE.fullmatch(line))]
+
+
+class ValidatorResultHelpersTest(unittest.TestCase):
+    """The validator marks the end of its result helpers so fixtures can assemble its prefix."""
+
+    def test_the_result_helpers_marker_follows_check(self) -> None:
+        source = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8")
+        lines = source.splitlines()
+        markers = [index for index, line in enumerate(lines) if line == RESULT_HELPERS_MARKER]
+        self.assertEqual(len(markers), 1, f"exactly one line {RESULT_HELPERS_MARKER!r}")
+        definition = lines.index("check() {")
+        first_call = next(index for index, line in enumerate(lines) if line.startswith('check "'))
+        self.assertLess(definition, markers[0], "the marker follows the definition of check")
+        self.assertLess(markers[0], first_call, "the marker precedes the first result")
+
+
+class ValidatorTimingAndResultsTest(unittest.TestCase):
+    """Opt-in timing lines, results records and group logs leave the validator's output unchanged."""
+
+    def setUp(self) -> None:
+        self.fixture = ValidatorFixture(self)
+        self.fixture.assemble()
+        self.plain = self.fixture.run()
+        self.assertEqual(self.plain.returncode, 1, describe_run(self.plain))
+
+    def assert_unchanged(self, completed: subprocess.CompletedProcess[bytes], strip_times: bool = False) -> None:
+        stdout = without_time_lines(completed.stdout) if strip_times else completed.stdout
+        self.assertEqual(stdout, self.plain.stdout, describe_run(completed))
+        self.assertEqual(completed.stderr, self.plain.stderr, describe_run(completed))
+        self.assertEqual(completed.returncode, self.plain.returncode, describe_run(completed))
+
+    def test_timings_add_one_time_line_after_each_result_block(self) -> None:
+        before = self.fixture.tree()
+        timed = self.fixture.run(ORCHESTRAIL_TEST_TIMINGS="1")
+
+        self.assert_unchanged(timed, strip_times=True)
+        marked = [b"<time>" if TIME_MS_LINE.fullmatch(line) else line for line in timed.stdout.splitlines()]
+        self.assertEqual(marked, expected_time_positions(self.plain.stdout), describe_run(timed))
+        self.assertEqual(len(time_values(timed.stdout)), len(STUB_RECORDS))
+        self.assertEqual(self.fixture.tree(), before, "timings alone write no file")
+
+    def test_the_first_result_and_a_slow_group_are_timed_in_milliseconds(self) -> None:
+        timed = self.fixture.run(ORCHESTRAIL_TEST_TIMINGS="1")
+
+        times = time_values(timed.stdout)
+        self.assertEqual(len(times), len(STUB_RECORDS), describe_run(timed))
+        for index in SLEEPING_RESULTS:
+            self.assertGreaterEqual(times[index], STUB_MIN_TIME_MS,
+                                    f"result {index} slept {STUB_SLEEP} s but took {times[index]} ms")
+
+    def test_the_results_file_holds_one_record_per_result_in_order(self) -> None:
+        results = self.fixture.outputs / "results.bin"
+
+        completed = self.fixture.run(ORCHESTRAIL_TEST_TIMINGS="1", ORCHESTRAIL_TEST_RESULTS=str(results))
+
+        self.assert_unchanged(completed, strip_times=True)
+        self.assertTrue(results.is_file(), "the results file is written")
+        self.assertEqual(results.read_bytes(),
+                         b"".join(status + b"\t" + description + b"\0" for status, description in STUB_RECORDS))
+
+    def test_each_group_log_holds_the_complete_output_of_its_group(self) -> None:
+        results = self.fixture.outputs / "results.bin"
+
+        completed = self.fixture.run(ORCHESTRAIL_TEST_RESULTS=str(results))
+
+        self.assert_unchanged(completed)
+        groups = Path(f"{results}.groups")
+        self.assertTrue(groups.is_dir(), "the group logs are written beside the results file")
+        self.assertEqual(sorted(path.name for path in groups.iterdir()), ["index.tsv", *sorted(STUB_GROUP_LOGS)])
+        self.assertEqual((groups / "index.tsv").read_bytes(), STUB_GROUP_INDEX)
+        for name, text in STUB_GROUP_LOGS.items():
+            with self.subTest(log=name):
+                self.assertEqual((groups / name).read_bytes(), text)
+
+    def test_a_failing_group_keeps_its_excerpt_while_its_log_holds_everything(self) -> None:
+        results = self.fixture.outputs / "results.bin"
+
+        completed = self.fixture.run(ORCHESTRAIL_TEST_RESULTS=str(results))
+
+        self.assertIn(b"[FAIL] stub_failing_acceptance: \nFAILED (failures=1)\nfailing line 6\n"
+                      b"failing stub group must pass\n", completed.stdout, describe_run(completed))
+        self.assertNotIn(b"failing line 1", completed.stdout)
+        log = Path(f"{results}.groups/03.log")
+        self.assertTrue(log.is_file(), "the failing group has its log")
+        self.assertEqual(log.read_bytes(), STUB_GROUP_LOGS["03.log"])
+
+    def test_a_timings_value_other_than_one_adds_no_line(self) -> None:
+        for value in ("yes", "", "0", "01", "true", "1 "):
+            with self.subTest(value=value):
+                completed = self.fixture.run(ORCHESTRAIL_TEST_TIMINGS=value)
+                self.assert_unchanged(completed)
+
+    def test_an_unusable_results_path_writes_nothing_and_changes_nothing(self) -> None:
+        directory = self.fixture.outputs / "directory"
+        directory.mkdir()
+        paths = {
+            "a directory": str(directory),
+            "a path in a missing directory": str(self.fixture.outputs / "missing" / "results.bin"),
+            "an empty value": "",
+        }
+        if os.path.exists("/dev/full"):
+            paths["a device that refuses writes"] = "/dev/full"
+        for name, value in paths.items():
+            with self.subTest(path=name):
+                before = self.fixture.tree()
+                completed = self.fixture.run(ORCHESTRAIL_TEST_RESULTS=value)
+                self.assert_unchanged(completed)
+                self.assertEqual(self.fixture.tree(), before, "an unusable path writes no file")
+                if value:
+                    self.assertFalse(os.path.lexists(f"{value}.groups"), "an unusable path gets no group logs")
+
+
+class ValidatorFocusedFlagTest(unittest.TestCase):
+    """Focused flags keep their dispatch and ignore the timing and results variables."""
+
+    def test_focused_flags_ignore_timing_and_results(self) -> None:
+        flags = FOCUSED_FLAG.findall((SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8"))
+        self.assertIn("--git-rails-only", flags)
+        fixture = ValidatorFixture(self)
+        fixture.copy()
+        directory = fixture.outputs / "directory"
+        directory.mkdir()
+        results = fixture.outputs / "results.bin"
+        variants = {
+            "valid values": {"ORCHESTRAIL_TEST_TIMINGS": "1", "ORCHESTRAIL_TEST_RESULTS": str(results)},
+            "invalid values": {"ORCHESTRAIL_TEST_TIMINGS": "yes", "ORCHESTRAIL_TEST_RESULTS": str(directory)},
+        }
+        for flag in flags:
+            plain = fixture.run(flag)
+            for name, variables in variants.items():
+                with self.subTest(flag=flag, variables=name):
+                    completed = fixture.run(flag, **variables)
+                    self.assertEqual(completed.stdout, plain.stdout, describe_run(completed))
+                    self.assertEqual(completed.stderr, plain.stderr, describe_run(completed))
+                    self.assertEqual(completed.returncode, plain.returncode, describe_run(completed))
+                    self.assertFalse(os.path.lexists(results), "a focused flag writes no results")
+                    self.assertFalse(os.path.lexists(f"{results}.groups"), "a focused flag writes no group log")
+                    self.assertFalse(os.path.lexists(f"{directory}.groups"), "a focused flag writes no group log")
 
 
 if __name__ == "__main__":
