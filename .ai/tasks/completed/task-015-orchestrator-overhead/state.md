@@ -1,4 +1,4 @@
-spec_path: .ai/specs/015-orchestrator-overhead.md
+spec_path: .ai/specs/completed/015-orchestrator-overhead.md
 flow: full
 
 ## Phases
@@ -6,6 +6,7 @@ flow: full
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 
 The orchestrator currently derives checkpoint facts from whole-file reads and replays free-text bookkeeping manually. Add deterministic inspection, exact checkpoint evidence, bounded policy-based rendering and a resumable transaction whose only writer remains the coordinator.

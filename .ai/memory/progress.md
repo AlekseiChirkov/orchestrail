@@ -445,3 +445,5 @@ The release passed 156 controller tests, 107 finalization tests,
 optional skips. The instruction, context and isolated adapter suites passed.
 The specification now records exact digest scope and archive privacy evidence.
 Six reviewed pull requests are ready for the integration gate.
+
+- **2026-12-03 — Deterministic checkpoints integrated and verified.** PRs #212, #214, #217, #220, #222, #223 merged at `5ed94179ede9413e4424401cfcc53ae4313664dc`. The integrated tree passed fresh verification and isolated synchronization for Claude Code and Codex. A verified recovery pack retains all six original delivery tips. Read-back confirmed removal of all six local and six origin delivery branches. The task and specification are eligible for lossless archival.
