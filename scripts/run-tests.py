@@ -27,12 +27,13 @@ unit in a new session with ORCHESTRAIL_TEST_UNIT=<run id>/<unit> and a private
 TMPDIR, TMP and TEMP `<run dir>/tmp/<unit>`, removed when the unit ends. A unit with
 `isolation.home: private` also gets private HOME and XDG directories, an empty git global
 file, GIT_CONFIG_NOSYSTEM=1 and the caller's hygiene pattern path when that file exists.
-A process belongs to a unit when it descends from the unit's root process or its initial
-environment holds the unit's marker. When a unit ends, the runner stops (TERM, then KILL
-after 2 s) its remaining processes; when the last unit ends, it stops every other process
-it adopted; it counts both as leaked processes and warns about them on stderr. A unit
-running longer than its `timeout_seconds` is stopped with status `timeout`. SIGINT or
-SIGTERM stops the running unit and every owned process, marks the running unit
+A process belongs to a unit when it is the unit's root process, its initial environment
+holds the unit's marker, or it descends from such a process. When a unit ends, the runner
+stops (TERM, then KILL after 2 s) its remaining processes; when the last unit ends, it
+stops every other process it adopted; it counts both as leaked processes and warns about
+them on stderr. A unit running longer than its `timeout_seconds` is stopped with status
+`timeout`. SIGINT or SIGTERM stops the running unit and every other owned process in one
+wave, counting the latter as leaked, marks the running unit
 `interrupted` and the others `not-run`, writes the report and exits 130 or 143. While a
 unit runs, the sum of VmRSS over its processes is sampled once per second.
 
@@ -884,7 +885,7 @@ def unit_command(context: RunContext, unit: dict[str, Any], records: Path | None
 
 
 def hygiene_patterns(environment: dict[str, str] | os._Environ[str]) -> str | None:
-    """Resolve the caller's hygiene pattern file; return it only when the file exists.
+    """Resolve the caller's hygiene pattern file; return its absolute path only when it exists.
 
     The variable ORCHESTRAIL_HYGIENE_DENYLIST wins when set; otherwise the file lies under
     XDG_CONFIG_HOME, or under HOME/.config, as the contract validator resolves it.
@@ -897,7 +898,7 @@ def hygiene_patterns(environment: dict[str, str] | os._Environ[str]) -> str | No
         candidate = os.path.join(environment["HOME"], ".config", *HYGIENE_FILE)
     else:
         return None
-    return candidate if candidate and os.path.exists(candidate) else None
+    return os.path.abspath(candidate) if candidate and os.path.exists(candidate) else None
 
 
 class UnitDirectories:
@@ -1090,12 +1091,17 @@ def owned_processes(table: dict[int, ProcessInfo]) -> set[int]:
 
 
 def attributed_processes(table: dict[int, ProcessInfo], root: int | None, marker: str) -> set[int]:
-    """Return the owned processes of a unit: descendants of its root or holders of its marker."""
+    """Return the owned processes of a unit.
+
+    They are its root, the holders of its marker, and every live descendant of either.
+    """
     owned = owned_processes(table)
-    found = {pid for pid in owned if holds_marker(pid, marker)}
+    heads = {pid for pid in owned if holds_marker(pid, marker)}
     if root is not None and root in table and table[root].alive:
-        found.add(root)
-        found |= descendants(table, root)
+        heads.add(root)
+    found = set(heads)
+    for head in heads:
+        found |= descendants(table, head)
     return found
 
 
@@ -1180,7 +1186,14 @@ def watch(context: RunContext, run: UnitRun, process: subprocess.Popen[bytes]) -
             run.stopped_by = "timeout"
         if run.stopped_by is not None:
             table = process_table()
-            stop_processes(identities_of(table, attributed_processes(table, root, marker)), unreaped=(root,))
+            unit_pids = attributed_processes(table, root, marker)
+            others: set[int] = set()
+            if run.stopped_by == "interrupted":
+                # A stop signal stops every owned process in the same wave as the unit's own;
+                # those outside the unit are leaked processes of earlier units.
+                others = owned_processes(table) - unit_pids
+                context.leaked_processes += sum(is_running(identity) for identity in identities_of(table, others))
+            stop_processes(identities_of(table, unit_pids | others), unreaped=(root,))
             _, wait_status, usage = os.wait4(root, 0)
             return wait_status, usage
         if now >= next_sample:
