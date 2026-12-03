@@ -190,6 +190,61 @@ with open(record_path, "w", encoding="utf-8") as handle:
 sys.exit(code)
 '''
 
+FAULT_DRIVER = r'''
+import errno, importlib.util, os, sys
+engine_path, fault = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("capture_output_engine", engine_path)
+engine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(engine)
+original_write = engine.store_write
+state = {"accepted": 0}
+
+
+def short_write_then_no_space(fd, data):
+    if state["accepted"] >= 1000:
+        raise OSError(errno.ENOSPC, "no space left (injected)")
+    written = original_write(fd, data[:1000 - state["accepted"]])
+    state["accepted"] += written
+    return written
+
+
+def failing_publish(staging, final):
+    raise OSError(errno.EIO, "publication failed (injected)")
+
+
+def failing_parse(manifest_streams, limit, parser):
+    raise RuntimeError("parser failed (injected)")
+
+
+def failing_write(fd, data):
+    raise RuntimeError("store write failed (injected)")
+
+
+def failing_sync(directory):
+    raise OSError(errno.EIO, "sync failed (injected)")
+
+
+def seven_lines_then_broken_pipe(data):
+    prefix = b"".join(line + b"\n" for line in data.split(b"\n")[:7])
+    view = memoryview(prefix)
+    while view:
+        view = view[os.write(1, view):]
+    raise BrokenPipeError(errno.EPIPE, "reader went away (injected)")
+
+
+faults = {
+    "store-write-short-then-enospc": ("store_write", short_write_then_no_space),
+    "publish-oserror": ("publish", failing_publish),
+    "parse-runtime-error": ("parse", failing_parse),
+    "store-write-runtime-error": ("store_write", failing_write),
+    "store-sync-eio": ("store_sync", failing_sync),
+    "deliver-preview-broken-pipe": ("deliver_preview", seven_lines_then_broken_pipe),
+}
+name, replacement = faults[fault]
+setattr(engine, name, replacement)
+sys.exit(engine.main(sys.argv[3:]))
+'''
+
 RSS_DRIVER = r'''
 import json, resource, subprocess, sys
 with open(sys.argv[1], "wb") as out, open(sys.argv[2], "wb") as err:
@@ -244,6 +299,27 @@ def kill(name: str) -> dict[str, Any]:
 
 def exit_with(code: int) -> dict[str, Any]:
     return {"action": "exit", "code": code}
+
+
+def spawn(plan: Path) -> dict[str, Any]:
+    return {"action": "spawn", "plan": str(plan)}
+
+
+def trap(name: str, code: int) -> dict[str, Any]:
+    return {"action": "trap", "signal": name, "code": code}
+
+
+def close(stream: str) -> dict[str, Any]:
+    return {"action": "close", "stream": stream}
+
+
+def ended_status(kind: str, label: str, *, exit_code: int | None = None, ended_by: signal.Signals | None = None,
+                 interrupted_by: str | None = None) -> dict[str, Any]:
+    """A started command outcome whose child ended with exit_code or by the signal ended_by."""
+    return {"started": True, "kind": kind, "exit_code": exit_code,
+            "signal": None if ended_by is None else int(ended_by),
+            "signal_name": None if ended_by is None else ended_by.name,
+            "launch_error": None, "interrupted_by": interrupted_by, "label": label}
 
 
 def exit_status(code: int) -> dict[str, Any]:
@@ -684,7 +760,7 @@ class CaptureCase(unittest.TestCase):
         self.assertEqual([entry for entry in entries if HEX32_RE.match(entry) or entry.startswith(".tmp-")],
                          [], f"unexpected store entries {entries}")
 
-    def assert_manifest_shape(self, manifest: dict[str, Any]) -> None:
+    def assert_manifest_shape(self, manifest: dict[str, Any], timeout_seconds: int | None = None) -> None:
         self.assertEqual(set(manifest), TOP_KEYS)
         self.assertIs(type(manifest["schema_version"]), int)
         self.assertEqual(manifest["schema_version"], 1)
@@ -704,7 +780,8 @@ class CaptureCase(unittest.TestCase):
         self.assertLessEqual(manifest["started_at"], manifest["ended_at"])
         self.assertIs(type(manifest["duration_ms"]), int)
         self.assertGreaterEqual(manifest["duration_ms"], 0)
-        self.assertIsNone(manifest["timeout_seconds"])
+        self.assertEqual(manifest["timeout_seconds"], timeout_seconds)
+        self.assertIs(type(manifest["timeout_seconds"]), int if timeout_seconds is not None else type(None))
         self.assertEqual(set(manifest["command_status"]), COMMAND_KEYS)
         self.assertIn(manifest["capture_status"], {"complete", "partial", "not_started"})
         self.assertEqual(set(manifest["streams"]), set(STREAMS))
@@ -722,7 +799,8 @@ class CaptureCase(unittest.TestCase):
                         streams: dict[str, bytes], limit: int = DEFAULT_LIMIT,
                         command: dict[str, Any] | None = None, status: str = "complete",
                         exit_code: int = 0, cwd: Path | None = None, purpose: str = "other",
-                        selection: str = "auto", oracle: bool = True) -> Artifact:
+                        selection: str = "auto", oracle: bool = True,
+                        timeout_seconds: int | None = None) -> Artifact:
         """Check exit, stdout/stderr discipline, stored bytes, manifest and the exact preview."""
         command = command or exit_status(0)
         cwd = cwd or self.fx.repo
@@ -742,7 +820,7 @@ class CaptureCase(unittest.TestCase):
         self.assertEqual(sha256(raw), digest)
         manifest = json.loads(raw)
         self.assertEqual(raw, canonical(manifest) + b"\n")
-        self.assert_manifest_shape(manifest)
+        self.assert_manifest_shape(manifest, timeout_seconds)
         words = [os.fsdecode(word) for word in argv]
         self.assertEqual(manifest["artifact_id"], artifact_id)
         self.assertEqual(manifest["argv"], words)
@@ -1393,6 +1471,320 @@ class EngineContractTests(CaptureCase):
         self.assertEqual(file_sha256(stored), (size, sha256(chunk * repeat)))
         print(f"\nrun elapsed: 1 byte {timings['1 byte']:.2f}s, 64 MiB {timings['64 MiB']:.2f}s",
               file=sys.stderr)
+
+
+# ------------------------------------------------- faults, timeouts and signals
+
+
+MIB = 1 << 20
+NUMBERED_MIB = b"".join(b"%07d\n" % index for index in range(MIB // 8))
+TERM_IGNORING_SLEEPER = [BASH, "-c", "trap '' TERM; sleep 30"]
+
+
+class OutcomeCase(CaptureCase):
+    """Checks shared by runs that end through a fault, a timeout or a forwarded signal."""
+
+    def fault_run(self, fault: str, argv: list[str | bytes], options: tuple[str, ...] = ()
+                  ) -> subprocess.CompletedProcess[bytes]:
+        """Run the engine through a driver that replaces one seam with the named fault."""
+        return subprocess.run(["python3", "-I", "-c", FAULT_DRIVER, str(ENGINE), fault,
+                               "run", *options, "--", *argv], cwd=self.fx.repo, env=self.fx.env,
+                              capture_output=True, timeout=CASE_TIMEOUT)
+
+    def start(self, argv: list[str | bytes], options: tuple[str, ...] = ()) -> tuple[subprocess.Popen[bytes], float]:
+        process = subprocess.Popen([BASH, str(LAUNCHER), "run", *options, "--", *argv], cwd=self.fx.repo,
+                                   env=self.fx.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return process, time.monotonic()
+
+    @staticmethod
+    def finish(process: subprocess.Popen[bytes], started: float) -> tuple[subprocess.CompletedProcess[bytes], float]:
+        stdout, stderr = process.communicate(timeout=CASE_TIMEOUT)
+        elapsed = time.monotonic() - started
+        return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr), elapsed
+
+    def assert_single_diagnostic(self, result: subprocess.CompletedProcess[bytes], code: str) -> None:
+        pattern = re.compile(rb"^capture-output: " + code.encode("ascii") + rb": started=yes: [^\n]{1,200}\n$")
+        self.assertRegex(result.stderr, pattern, self.describe(result))
+
+    def stored_artifact(self, artifact_id: str, *, timeout_seconds: int | None = None) -> Artifact:
+        """A published artifact whose manifest, digest, preview reference and capture status agree."""
+        store = self.fx.store()
+        path = store / artifact_id
+        self.assertEqual(sorted(os.listdir(path)), ["manifest.json", "preview.txt", "stderr", "stdout"])
+        raw = (path / "manifest.json").read_bytes()
+        manifest = json.loads(raw)
+        self.assertEqual(raw, canonical(manifest) + b"\n")
+        self.assert_manifest_shape(manifest, timeout_seconds)
+        self.assertEqual(manifest["artifact_id"], artifact_id)
+        preview = (path / "preview.txt").read_bytes()
+        match = OUTPUT_RE.match(preview[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match, preview[-300:])
+        assert match is not None
+        self.assertEqual(match.group(1).decode(), artifact_id)
+        self.assertEqual(match.group(2).decode(), sha256(raw))
+        self.assertEqual(match.group(3).decode(), manifest["command_status"]["label"])
+        self.assertEqual(match.group(4).decode(), manifest["capture_status"])
+        incomplete = any(not record["drained"] or record["write_error"] is not None
+                         or record["stored_bytes"] != record["observed_bytes"]
+                         for record in manifest["streams"].values())
+        self.assertEqual(manifest["capture_status"], "partial" if incomplete else "complete")
+        for name in STREAMS:
+            self.assertEqual(file_sha256(path / name),
+                             (manifest["streams"][name]["stored_bytes"], manifest["streams"][name]["sha256"]))
+        self.assertFalse(any(entry.startswith(".tmp-") for entry in os.listdir(store)))
+        return Artifact(artifact_id, sha256(raw), path, manifest, preview)
+
+    def published(self, result: subprocess.CompletedProcess[bytes], *, label: str,
+                  timeout_seconds: int | None = None) -> Artifact:
+        """The preview on stdout is the stored preview of a valid published artifact."""
+        self.assertTrue(result.stdout.endswith(b"\n"), self.describe(result))
+        self.assertLessEqual(len(result.stdout), DEFAULT_LIMIT)
+        match = OUTPUT_RE.match(result.stdout[:-1].rsplit(b"\n", 1)[-1])
+        self.assertIsNotNone(match, self.describe(result))
+        assert match is not None
+        self.assertEqual(match.group(3).decode(), label)
+        self.assertIn(f"command: {label}\n".encode("ascii"), result.stdout)
+        artifact = self.stored_artifact(match.group(1).decode(), timeout_seconds=timeout_seconds)
+        self.assertEqual(artifact.preview, result.stdout)
+        return artifact
+
+    def assert_stderr_matches_capture_status(self, result: subprocess.CompletedProcess[bytes],
+                                             artifact: Artifact) -> None:
+        if artifact.manifest["capture_status"] == "partial":
+            self.assert_single_diagnostic(result, "capture-partial")
+        else:
+            self.assertEqual(result.stderr, b"", self.describe(result))
+
+    def assert_unpublished(self, result: subprocess.CompletedProcess[bytes], *, code: str, label: str,
+                           exit_code: int) -> list[str]:
+        """The unpublished preview form, one started=yes diagnostic and an empty store."""
+        self.assertEqual(result.returncode, exit_code, self.describe(result))
+        self.assertTrue(result.stdout.endswith(b"\n"), self.describe(result))
+        self.assertLessEqual(len(result.stdout), DEFAULT_LIMIT)
+        lines = result.stdout.decode("utf-8")[:-1].split("\n")
+        self.assertEqual(lines[0], "capture: v1 unpublished")
+        self.assertEqual(lines[1], f"command: {label}")
+        self.assertEqual(lines[2], "capture-status: failed")
+        self.assertEqual(lines[-2], f"retrieve: none — {code}")
+        self.assertEqual(lines[-1], f"OUTPUT none — {code}")
+        self.assert_single_diagnostic(result, code)
+        self.assert_no_artifacts(self.fx.store())
+        return lines
+
+
+class FaultHandlingTests(OutcomeCase):
+    def test_short_write_then_no_space_keeps_prefix_and_reports_partial(self) -> None:
+        counter = self.fx.root / "counter"
+        marker = "unique-argument-marker-5d2e"
+        prefix = NUMBERED_MIB[:1000]
+        for code, expected_exit in ((0, 125), (3, 3)):
+            with self.subTest(code=code):
+                counter.unlink(missing_ok=True)
+                argv = self.fx.emitter(self.fx.plan([count(counter), write("stdout", NUMBERED_MIB),
+                                                     exit_with(code)]), marker)
+                result = self.fault_run("store-write-short-then-enospc", argv)
+                self.assertEqual(result.returncode, expected_exit, self.describe(result))
+                self.assertEqual(counter.read_bytes(), b"1")
+                self.assert_single_diagnostic(result, "capture-partial")
+                self.assertNotIn(marker.encode("ascii"), result.stderr)
+                self.assertNotIn(NUMBERED_MIB[:16], result.stderr)
+                artifact = self.published(result, label=f"exit:{code}")
+                self.assertIn(b"capture-status: partial\n", artifact.preview)
+                self.assertEqual(artifact.manifest["command_status"], exit_status(code))
+                self.assertEqual(artifact.manifest["streams"]["stdout"], {
+                    "observed_bytes": MIB, "stored_bytes": 1000, "sha256": sha256(prefix),
+                    "lines": line_count(prefix), "binary": False, "drained": True, "write_error": "ENOSPC"})
+                self.assertEqual((artifact.path / "stdout").read_bytes(), prefix)
+                self.assertIn(f"stdout: bytes={MIB} stored=1000 lines={line_count(prefix)} binary=no\n"
+                              .encode("ascii"), artifact.preview)
+
+    def test_publish_failure_prints_unpublished_preview_and_runs_child_once(self) -> None:
+        counter = self.fx.root / "counter"
+        data = b"not published\n"
+        argv = self.fx.emitter(self.fx.plan([count(counter), write("stdout", data)]))
+        result = self.fault_run("publish-oserror", argv)
+        lines = self.assert_unpublished(result, code="publish-failed", label="exit:0", exit_code=125)
+        self.assertIn(f"stdout: bytes={len(data)} stored={len(data)} lines=1 binary=no", lines)
+        self.assertEqual(counter.read_bytes(), b"1")
+        self.assertNotIn(data, result.stderr)
+
+    def test_parse_failure_is_internal_error_and_keeps_child_exit(self) -> None:
+        counter = self.fx.root / "counter"
+        for code, expected_exit in ((4, 4), (0, 125)):
+            with self.subTest(code=code):
+                counter.unlink(missing_ok=True)
+                argv = self.fx.emitter(self.fx.plan([count(counter), write("stdout", b"parsed\n"),
+                                                     exit_with(code)]))
+                result = self.fault_run("parse-runtime-error", argv)
+                self.assert_unpublished(result, code="internal-error", label=f"exit:{code}",
+                                        exit_code=expected_exit)
+                self.assertEqual(counter.read_bytes(), b"1")
+
+    def test_store_write_error_drains_full_pipes_and_waits_for_child(self) -> None:
+        counter = self.fx.root / "counter"
+        argv = self.fx.emitter(self.fx.plan([count(counter), write("stdout", b"o" * MIB),
+                                             write("stderr", b"e" * MIB), exit_with(5)]))
+        result = self.fault_run("store-write-runtime-error", argv)
+        self.assert_unpublished(result, code="internal-error", label="exit:5", exit_code=5)
+        self.assertEqual(counter.read_bytes(), b"1")
+
+    def test_post_publication_sync_failure_keeps_artifact(self) -> None:
+        data = b"synced\n"
+        argv = self.fx.emitter(self.fx.plan([write("stdout", data)]))
+        result = self.fault_run("store-sync-eio", argv)
+        self.assertEqual(result.returncode, 0, self.describe(result))
+        self.assert_single_diagnostic(result, "store-sync-failed")
+        artifact = self.published(result, label="exit:0")
+        self.assertEqual(artifact.manifest["capture_status"], "complete")
+        self.assertEqual((artifact.path / "stdout").read_bytes(), data)
+
+    def test_preview_delivery_failure_keeps_artifact_and_maps_exit(self) -> None:
+        store = self.fx.store()
+        for code, expected_exit in ((0, 125), (4, 4)):
+            with self.subTest(code=code):
+                before = set(self.fx.artifact_entries(store))
+                argv = self.fx.emitter(self.fx.plan([write("stdout", b"delivered\n"), exit_with(code)]))
+                result = self.fault_run("deliver-preview-broken-pipe", argv)
+                self.assertEqual(result.returncode, expected_exit, self.describe(result))
+                self.assert_single_diagnostic(result, "preview-io-error")
+                created = [entry for entry in set(self.fx.artifact_entries(store)) - before if HEX32_RE.match(entry)]
+                self.assertEqual(len(created), 1, self.fx.artifact_entries(store))
+                artifact = self.stored_artifact(created[0])
+                self.assertEqual(artifact.manifest["command_status"], exit_status(code))
+                self.assertEqual(result.stdout,
+                                 b"".join(line + b"\n" for line in artifact.preview.split(b"\n")[:7]))
+                self.assertNotIn(b"OUTPUT ", result.stdout)
+
+    def test_closed_stdout_reader_reports_preview_io_error(self) -> None:
+        store = self.fx.store()
+        argv = self.fx.emitter(self.fx.plan([write("stdout", b"nobody reads this\n")]))
+        errors = self.fx.root / "closed-reader-stderr"
+        with errors.open("wb") as sink:
+            process = subprocess.Popen([BASH, str(LAUNCHER), "run", "--", *argv], cwd=self.fx.repo,
+                                       env=self.fx.env, stdout=subprocess.PIPE, stderr=sink)
+            assert process.stdout is not None
+            process.stdout.close()
+            returncode = process.wait(timeout=CASE_TIMEOUT)
+        result = subprocess.CompletedProcess(process.args, returncode, b"", errors.read_bytes())
+        self.assertEqual(result.returncode, 125, self.describe(result))
+        self.assert_single_diagnostic(result, "preview-io-error")
+        created = [entry for entry in self.fx.artifact_entries(store) if HEX32_RE.match(entry)]
+        self.assertEqual(len(created), 1)
+        self.assertEqual(self.stored_artifact(created[0]).manifest["command_status"], exit_status(0))
+
+
+class TimeoutAndSignalTests(OutcomeCase):
+    def test_timeout_option_grammar_and_recorded_value(self) -> None:
+        counter = self.fx.root / "counter"
+        data = b"timed\n"
+        argv = self.fx.emitter(self.fx.plan([count(counter), write("stdout", data)]))
+        for value in ("1", "999999999"):
+            with self.subTest(value=value):
+                self.assert_captured(self.fx.capture(argv, ("--timeout-seconds", value)), argv=argv,
+                                     streams={"stdout": data}, timeout_seconds=int(value))
+        self.assertEqual(counter.read_bytes() if counter.exists() else b"", b"11")
+        counter.unlink(missing_ok=True)
+        refused = [("--timeout-seconds", value)
+                   for value in ("0", "1000000000", "-1", "1.5", "abc", "", "+5", " 5", "5 ")]
+        refused.append(("--timeout-seconds", "5", "--timeout-seconds", "5"))
+        for options in refused:
+            with self.subTest(options=options):
+                self.assert_refused(self.fx.capture(argv, options), "usage")
+                self.assertFalse(counter.exists())
+        self.assert_refused(self.fx.run("run", "--timeout-seconds", "--", *argv), "usage")
+        self.assertFalse(counter.exists())
+
+    def test_timeout_kills_child_and_grandchild_group(self) -> None:
+        late = self.fx.root / "late"
+        grandchild = self.fx.plan([sleep(3), count(late)])
+        argv = self.fx.emitter(self.fx.plan([spawn(grandchild), sleep(30)]))
+        result, elapsed = self.finish(*self.start(argv, ("--timeout-seconds", "1")))
+        self.assertEqual(result.returncode, 124, self.describe(result))
+        self.assertLess(elapsed, 10)
+        artifact = self.published(result, label="timeout:1s", timeout_seconds=1)
+        self.assertEqual(artifact.manifest["command_status"],
+                         ended_status("timeout", "timeout:1s", ended_by=signal.SIGKILL))
+        self.assert_stderr_matches_capture_status(result, artifact)
+        time.sleep(5)
+        self.assertFalse(late.exists(), "the grandchild survived the timeout")
+
+    def test_timeout_fires_on_pending_drain_after_child_exit(self) -> None:
+        holder = self.fx.plan([sleep(30)])
+        argv = self.fx.emitter(self.fx.plan([spawn(holder), exit_with(0)]))
+        result, elapsed = self.finish(*self.start(argv, ("--timeout-seconds", "2")))
+        self.assertEqual(result.returncode, 124, self.describe(result))
+        self.assertLess(elapsed, 10)
+        artifact = self.published(result, label="timeout:2s", timeout_seconds=2)
+        self.assertEqual(artifact.manifest["command_status"], ended_status("timeout", "timeout:2s", exit_code=0))
+        self.assert_stderr_matches_capture_status(result, artifact)
+
+    def test_timeout_fires_after_streams_close_early(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([close("stdout"), close("stderr"), sleep(30)]))
+        result, elapsed = self.finish(*self.start(argv, ("--timeout-seconds", "1")))
+        self.assertEqual(result.returncode, 124, self.describe(result))
+        self.assertLess(elapsed, 10)
+        artifact = self.published(result, label="timeout:1s", timeout_seconds=1)
+        self.assertEqual(artifact.manifest["command_status"],
+                         ended_status("timeout", "timeout:1s", ended_by=signal.SIGKILL))
+        self.assertEqual(artifact.manifest["capture_status"], "complete")
+        self.assertEqual(result.stderr, b"", self.describe(result))
+
+    def interrupt(self, argv: list[str | bytes], signals: tuple[signal.Signals, ...],
+                  options: tuple[str, ...] = ()) -> tuple[subprocess.CompletedProcess[bytes], float]:
+        """Start a capture and send each signal to the helper one second after the previous step."""
+        process, started = self.start(argv, options)
+        for number in signals:
+            time.sleep(1)
+            process.send_signal(number)
+        return self.finish(process, started)
+
+    def test_terminate_signal_is_forwarded_and_artifact_published(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([sleep(30)]))
+        result, _ = self.interrupt(argv, (signal.SIGTERM,))
+        self.assertEqual(result.returncode, 143, self.describe(result))
+        artifact = self.published(result, label="interrupted:SIGTERM")
+        self.assertEqual(artifact.manifest["command_status"], ended_status(
+            "interrupted", "interrupted:SIGTERM", ended_by=signal.SIGTERM, interrupted_by="SIGTERM"))
+        self.assertEqual(artifact.manifest["capture_status"], "complete")
+        self.assertEqual(result.stderr, b"", self.describe(result))
+
+    def test_trapped_terminate_signal_still_reports_interruption(self) -> None:
+        argv = self.fx.emitter(self.fx.plan([trap("SIGTERM", 0), sleep(30)]))
+        result, _ = self.interrupt(argv, (signal.SIGTERM,))
+        self.assertEqual(result.returncode, 143, self.describe(result))
+        artifact = self.published(result, label="interrupted:SIGTERM")
+        self.assertEqual(artifact.manifest["command_status"], ended_status(
+            "interrupted", "interrupted:SIGTERM", exit_code=0, interrupted_by="SIGTERM"))
+
+    def test_interrupt_and_hangup_signals_map_to_their_exit(self) -> None:
+        for number in (signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signal=number.name):
+                argv = self.fx.emitter(self.fx.plan([sleep(30)]))
+                result, _ = self.interrupt(argv, (number,))
+                self.assertEqual(result.returncode, 128 + int(number), self.describe(result))
+                label = f"interrupted:{number.name}"
+                command = self.published(result, label=label).manifest["command_status"]
+                self.assertEqual((command["kind"], command["interrupted_by"], command["label"]),
+                                 ("interrupted", number.name, label))
+
+    def test_second_signal_kills_process_group(self) -> None:
+        result, elapsed = self.interrupt(TERM_IGNORING_SLEEPER, (signal.SIGTERM, signal.SIGTERM))
+        self.assertEqual(result.returncode, 143, self.describe(result))
+        self.assertLess(elapsed, 10)
+        artifact = self.published(result, label="interrupted:SIGTERM")
+        self.assertEqual(artifact.manifest["command_status"], ended_status(
+            "interrupted", "interrupted:SIGTERM", ended_by=signal.SIGKILL, interrupted_by="SIGTERM"))
+        self.assert_stderr_matches_capture_status(result, artifact)
+
+    def test_interruption_takes_precedence_over_later_timeout(self) -> None:
+        result, elapsed = self.interrupt(TERM_IGNORING_SLEEPER, (signal.SIGTERM,), ("--timeout-seconds", "3"))
+        self.assertEqual(result.returncode, 143, self.describe(result))
+        self.assertGreaterEqual(elapsed, 2.5)
+        self.assertLess(elapsed, 10)
+        artifact = self.published(result, label="interrupted:SIGTERM", timeout_seconds=3)
+        self.assertEqual(artifact.manifest["command_status"], ended_status(
+            "interrupted", "interrupted:SIGTERM", ended_by=signal.SIGKILL, interrupted_by="SIGTERM"))
+        self.assert_stderr_matches_capture_status(result, artifact)
 
 
 if __name__ == "__main__":
