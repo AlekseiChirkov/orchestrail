@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 CHECKER = Path(__file__).resolve().with_name("lint-instructions.py")
@@ -1675,6 +1676,23 @@ class RuleSourceMigration(unittest.TestCase):
                 env={**os.environ, **paths, "PYTHONDONTWRITEBYTECODE": "1"},
                 capture_output=True, text=True, check=False, timeout=timeout,
             )
+
+    def test_isolated_commands_wait_for_the_whole_hang_guard(self) -> None:
+        # The frozen-inventory oracle check needs about 16 s of CPU alone and about twice
+        # that while every usable CPU is busy, so a shorter watchdog fails healthy runs.
+        calls: list[dict[str, object]] = []
+
+        def record(arguments: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+            calls.append(options)
+            return subprocess.CompletedProcess(arguments, 0, "", "")
+
+        with mock.patch.object(subprocess, "run", record):
+            result = self.isolated_command("-c", "pass")
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(calls), 1, calls)
+        self.assertGreaterEqual(calls[0]["timeout"], CHECKER_TIMEOUT,
+                                "An isolated command's watchdog must be the hang guard, not a speed limit.")
 
     def test_name_map_and_usage_declare_each_canonical_source(self) -> None:
         rows = name_map()["rows"]
