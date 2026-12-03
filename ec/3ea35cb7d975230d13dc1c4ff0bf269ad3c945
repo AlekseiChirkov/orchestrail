@@ -1,0 +1,31 @@
+scripts/run-tests.sh
+  s_3f8849c1d50935::t_cf64a9065f022f 1-13
+scripts/test-set.json
+  s_3f8849c1d50935::t_b63de72759d241 1-494
+scripts/run-tests.py
+  s_d3dd670115e5f0::t_077fb41d9babf1 1-515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec3ea35cb7d975230d13dc1c4ff0bf269ad3c945",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_d3dd670115e5f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa5bf4e4cc5e2446f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
