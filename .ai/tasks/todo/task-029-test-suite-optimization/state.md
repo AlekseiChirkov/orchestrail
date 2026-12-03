@@ -133,12 +133,17 @@ T-01c | Sequential execution and reporting | atomic-tests: green | atomic-execut
   context-packet: implementer sha256:d4b1c35ba21e19792cfb3746e578602a9e0e08a747f8d01523a09cd7f988a768
   commits: 9f35c3a, b8dd087, ffa30cc
   context-packet: validator sha256:5aab6dc7170fe2d9da5a6c5df70a050abf225a2ba70d7e8353119cb560fbb9a4
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/232
 
 T-01d | Process ownership and watchdogs | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/test-process-ownership
+  base_branch: feat/sequential-test-runs
+  base_commit: f950e2bcfc5d40b30d726e0c222c48c62feb232a
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
   notes:
+  context-packet: implementer sha256:8ed514c09c50e1dc7a77f57999b11511b76d51b26e9d8ecf8ab7b4ff978672ea
 
 T-01e | Wall clock, host facts, conditions and ceiling verdicts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
