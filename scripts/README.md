@@ -13,6 +13,7 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `setup-all-repos.sh` | Initialize service repositories under an umbrella. |
 | `link-skills.sh` | Link global Claude skills into a project that has local skills. Run from that project. |
 | `log-step.sh` | Append pipeline run and step events to the local log store. |
+| `atomic_filesystem.py` | Provide native no-replace publication and archive operations on Linux and macOS. |
 | `install-hooks.sh` | Install or uninstall owned user hook entries with the adjacent standard-library Python engine. |
 | `run-log-timing.sh` | Analyze only explicit run files with exact millisecond interval and coverage results. |
 | `validate-contracts.sh` | Check repository-wide workflow contracts. |
