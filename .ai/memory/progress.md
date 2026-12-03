@@ -436,4 +436,14 @@ were skipped.
 
 - **2026-12-03 — Reusable project context integrated and verified.** PRs #207–#211 were merged at `ec03eeed41613888c3905b0caa877bf8b28bf1ec`. Exact integrated-tree verification passed, including isolated synchronization for Claude Code and Codex. A verified recovery pack retains all five delivery tips. Read-back confirmed that the five local and five origin delivery branches were removed. The task and specification are eligible for lossless archival.
 
+
+## 2026-12-03 — Verified deterministic checkpoint delivery
+
+The read-only helper and exact checkpoint contracts passed independently on `6e2c52baee24afeb019c65ce9ee7b13e7ae9c187`.
+The release passed 156 controller tests, 107 finalization tests,
+318 offline Golden Runs and 892 required default contracts, with 2
+optional skips. The instruction, context and isolated adapter suites passed.
+The specification now records exact digest scope and archive privacy evidence.
+Six reviewed pull requests are ready for the integration gate.
+
 - **2026-12-03 — Discovery of spec 016 (bounded tool output).** Completed in autonomous orchestrated mode at `e732e29`: full flow, seven sequential leaves (capture run, interruption and failure, diagnostic parsers, retrieval and verification, git-rails wrapper recognition, output rule and workflow citations, documentation and delivery gates). Design: a single-file standard-library engine behind a Bash launcher. No owner questions. Model selection left at the session default because the fallback configuration lacks an Anthropic profile and a quality-floor-5 profile.

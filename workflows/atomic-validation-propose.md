@@ -5,6 +5,8 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delta-operations.md
+    - path: rules/contract-delta-policy.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-phase-control.md
     - path: rules/contract-phases.md
@@ -62,6 +64,13 @@ If `atomic-validation: failed` → **stop**: "Verdict is NEEDS WORK. Fix issues 
 If `last_action` is not `pav-check DONE` → **stop**: "Run `/atomic-validation-check` successfully before proposing improvements."
 
 ---
+
+Under `/spec-run`, return each shared-file change expressible by
+`contract-delta-operations → ## Delta operations` as one JSON operation per line in a
+fenced `delta` block, following `contract-delta-policy → ## Operation policy`.
+Return every other shared-file change, including rewrites of existing proposal lines and
+new fix-sibling artifacts, in a free-text `delta` block. Outside `/spec-run`, keep the
+existing direct-write behavior below.
 
 ## Instructions
 
