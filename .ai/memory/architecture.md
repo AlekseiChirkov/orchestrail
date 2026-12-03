@@ -481,8 +481,11 @@ owner integration and live deployment each require their own evidence.
 ## Bounded tool output — planned
 
 In flight: the capture run is implemented (`run` and `limits`, the private store, manifest
-schema 1, bounded previews and exit mapping); fault handling, parsers, retrieval, the rule,
-workflow citations and git-rails recognition are not yet implemented. Components: an optional capture helper,
+schema 1, bounded previews and exit mapping), and so is fault handling (`--timeout-seconds`
+with a process-group SIGKILL, forwarding of SIGINT, SIGTERM and SIGHUP, write-error
+accounting, the unpublished `publish-failed` and `internal-error` form, and post-publication
+sync and preview-delivery failures); parsers, retrieval, the rule, workflow citations and
+git-rails recognition are not yet implemented. Components: an optional capture helper,
 `scripts/capture-output.sh` with the engine `scripts/capture-output.py` and the standalone
 suite `scripts/check-capture-output.py`; an artifact store under
 `<git-common-dir>/orchestrail-output/`; an on-demand rule `rules/contract-output.md` cited

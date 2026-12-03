@@ -53,15 +53,27 @@ T-01 | Capture a check once with a bounded preview | atomic-tests: green | atomi
   commits: 7f803aece437606e6c8dcdba9498a4e10bc39c30, b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569, 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/213
 
-T-02 | Keep capture outcomes truthful under interruption and failure | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
+T-02 | Keep capture outcomes truthful under interruption and failure | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — --timeout-seconds with group SIGKILL across the child's life and pending drain, forwarding of SIGINT/SIGTERM/SIGHUP with a second signal killing the group, bounded forced drain, discard-and-wait after an unexpected error, unpublished publish-failed/internal-error form with own staging removed, and the preview-delivery exit rule; suite 59/59 OK
   target_files: scripts/capture-output.py, scripts/check-capture-output.py
   blocker: none
-  notes: context-packet: implementer sha256:a2cac2128a01b83fa617b7a50986ca99be5c86cd0daabc823efba03cdb4b50ed
+  notes: context-packet: implementer sha256:a2cac2128a01b83fa617b7a50986ca99be5c86cd0daabc823efba03cdb4b50ed; context-receipt: implementer packet sha256:a2cac2128a01b83fa617b7a50986ca99be5c86cd0daabc823efba03cdb4b50ed fresh epoch 1; context-expansion: implementer spec:016-bounded-tool-output.md → Requirements, Data Model, Contracts & Interfaces, Acceptance Criteria — interface
+         tdd: integration — 16 tests (14 RED, 2 passing before the change), AC coverage 5/5; contract level added for the --timeout-seconds grammar, the timeout_seconds and command_status manifest fields and the interrupted, timeout and failed exit rows
+         tdd: red digest — AC-01 → test_publish_failure_prints_unpublished_preview_and_runs_child_once; AC-02 → test_timeout_kills_child_and_grandchild_group, test_timeout_fires_on_pending_drain_after_child_exit, test_timeout_fires_after_streams_close_early; AC-03 → test_terminate_signal_is_forwarded_and_artifact_published, test_trapped_terminate_signal_still_reports_interruption; AC-05 → test_publish_failure_prints_unpublished_preview_and_runs_child_once, test_parse_failure_is_internal_error_and_keeps_child_exit, test_store_write_error_drains_full_pipes_and_waits_for_child, test_preview_delivery_failure_keeps_artifact_and_maps_exit; edge → test_timeout_option_grammar_and_recorded_value, test_interrupt_and_hangup_signals_map_to_their_exit, test_second_signal_kills_process_group, test_interruption_takes_precedence_over_later_timeout, test_closed_stdout_reader_reports_preview_io_error
+         tdd: pins — passing before the change, kept frozen with the RED set: AC-01 and AC-04 → test_short_write_then_no_space_keeps_prefix_and_reports_partial; AC-05 → test_post_publication_sync_failure_keeps_artifact (short-write prefix accounting with capture-partial and the post-rename store-sync-failed diagnostic were already delivered by the capture run)
+         tdd: decision needed — premature passes under contract-tdd-tests → ## RED — what counts; recommended option A (hold the two as pins beside the RED set); see the RED report
+         tdd: helper — assert_manifest_shape and assert_captured gained an optional timeout_seconds argument defaulting to None; the 43 earlier tests are otherwise unchanged and pass (43 OK in 48 s)
+         tdd: pins — option A decided by the orchestrator: the two tests above stay frozen as pins of behaviour the capture run already delivered (short-write prefix accounting with capture-partial, post-rename store-sync-failed); that code was kept, not re-implemented, and both pins stayed green through the drain and write rewrite
+         tdd: green — python3 -I scripts/check-capture-output.py (all classes): 59 tests OK in 75 s, no skips; FaultHandlingTests and TimeoutAndSignalTests repeated twice more, OK both times; test file byte-identical to the RED commit 2951ca5 (sha256 487fc949…12193), 16 new identities equal the red digest plus pins, no amendment
+         impl: supervise() replaces drain(): one selectors loop over both pipes plus a signal wake pipe; the child is polled only after both pipes closed, so its process-group id stays reserved while signalled; a deadline or second signal goes through force_finish (killpg SIGKILL, reap, one nonblocking read per open pipe, undrained streams keep drained false); each select wait is capped at 3600 s because select rejects a 999999999-second timeout
+         impl: unexpected errors inside the loop switch to count-and-discard until end of file under the same timeout and signals; an exception escaping the loop itself falls back to closing the pipes and waiting (no further signal); OSError while syncing, writing or renaming the staged files is publish-failed, any other post-launch exception is internal-error; handlers are installed just before launch, forward a signal that arrived during launch, and are restored after the child is reaped
+         impl: out of scope, noted for the retrieval step that owns the launcher — the usage line in the scripts/capture-output.sh header comment does not list --timeout-seconds yet
+         verification: lint bash -n over scripts/*.sh hooks/*.sh tests/*.sh OK, shellcheck not installed; typecheck none configured; build not run (deploys); no diff under tests/, scripts/validate-contracts.sh, scripts/log-step.sh or hooks/; no pipeline identifiers in the engine diff; no stray emitter processes after the suite
+         architecture: delta proposed (orchestrator applies) — Bounded tool output paragraph: fault handling now implemented
   branch: feat/capture-interruption-and-failure
   base_branch: feat/bounded-capture-run
   base_commit: 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
-  commits:
+  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4
   pr:
 
 T-03 | Surface failing records first in captured previews | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
