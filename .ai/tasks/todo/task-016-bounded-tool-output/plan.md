@@ -10,7 +10,7 @@
 | T-04 | Retrieve and verify exact captured bytes | read and verify grammar → safe store opening and strict manifest → verified range response → read log with lock and repair → verify result | T-01, T-02, T-03 | reviewed | |
 | T-05 | Recognize the capture wrapper in git rails | F4 hook fixture → pins observed on the unchanged hook → prefilter forwarding → wrapper grammar and nested inspection → capability record | T-01 | reviewed | |
 | T-06 | Guide workers to capture and cite check output | output rule verbatim → five workflow insertions → section-selected loads → closed rule inventories → text-contract cases | T-04, T-05 | reviewed | |
-| T-07 | Document bounded output and pass the delivery gates | documentation cases → usage, runbook, scripts index, domain terms, architecture → Accepted decision record → validator, meter, lint, offline and staging gates | T-01, T-02, T-03, T-04, T-05, T-06 | not-started | |
+| T-07 | Document bounded output and pass the delivery gates | documentation cases → usage, runbook, scripts index, domain terms, architecture → Accepted decision record → validator, meter, lint, offline and staging gates | T-01, T-02, T-03, T-04, T-05, T-06 | done | |
 
 ## Execution Strategy
 
