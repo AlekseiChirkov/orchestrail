@@ -2294,7 +2294,7 @@ class SequentialRunTest(unittest.TestCase):
         observed = json.loads(observation.read_text(encoding="utf-8"))
         self.assertEqual(os.path.realpath(observed["cwd"]), os.path.realpath(fixture.root))
         self.assertEqual(observed["argv0"], source)
-        self.assertEqual(observed["file"], source)
+        self.assertEqual(observed["file"], os.path.join(observed["cwd"], source))
         self.assertEqual(observed["resolved"], os.path.realpath(fixture.root / source))
 
     def test_a_sharded_unit_runs_once_without_shards(self) -> None:
