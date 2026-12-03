@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: task-016-bounded-tool-output
+completed_at: 2026-12-03
+---
+
 # 016. Bounded tool output with full local evidence
 
 ## Source
@@ -1178,7 +1184,7 @@ its own sentences (017 REQ-60 and REQ-61); row 3b remains in effect.
 | 1e | Same, `## Report` (`:237-244`) | Add after the existing mode report text: "Include the OUTPUT line of each captured run." |
 | 2 | `workflows/atomic-execution-implement.md` `## Final Verification`, new paragraph after item 5 (`:173-178`) | "Run every command above through `contract-output → ## Capture` and read it per `contract-output → ## Reading output`. After the captured run of the whole frozen set (item 2), add the `tdd: green output` line of `contract-output → ## Evidence`." |
 | 3a | `workflows/atomic-validation-check.md` step 5 (`:49-52`) | Add: "Run them through `contract-output → ## Capture`, read results per `contract-output → ## Reading output`, and cite them per `contract-output → ## Evidence`." |
-| 3b | Same, `green` TDD check (`:61`) | "Run the `test:` command over this subtask's tests through `contract-output → ## Capture` and confirm they still pass." Preserve the `green` list label and ensuing audit. |
+| 3b | Same, `green` TDD check (`:61`) | "Run the `test:` command over this subtask's tests through `contract-output → ## Capture` and confirm they still pass." Preserve the `green` list label and ensuing audit. After the preserved `green` → label the sentence keeps the existing item's lowercase "run". |
 | 4a | `workflows/bugfix.md` Step 1 (`:52-55`) | "Find the smallest failing input and run the relevant system/test command through `contract-output → ## Capture`. Record:" Preserve the preceding reproduction guard. |
 | 4b | Same, after the `## Reproduction` fenced block (`:57-63`) | "When the capture provides a verified complete reference, end `observed:` with its OUTPUT line." |
 | 4c | Same, Step 3 (`:108-114`) | Add after the evidence-recording sentence: "For observed RED with a verified complete reference, end `red-observed:` with its OUTPUT line." Run the frozen RED test through `contract-output → ## Capture`. |
@@ -1288,7 +1294,10 @@ output" section: capture, preview lines, retrieval, verification, disable switch
 manual removal), `.ai/principles/domain.md` (terms "Captured run", "Output artifact",
 "Preview", "Output reference"), `.ai/memory/architecture.md` (scripts table, inventory
 counts, rule count), `.ai/context/runbook.md` (suite command, disable switch, store removal),
-`.ai/adr/index.md`, and automatic discovery of the new rule by the deployment engine
+`.ai/adr/index.md`, `scripts/check-lint-instructions.py` (the new rule name added to its two
+closed rule inventories; its pinned prior-text digest of the Claude capability record removes
+the single `capture-wrapper:` line of `## git-rails` before hashing), and automatic discovery
+of the new rule by the deployment engine
 (`scripts/deploy-skills.py:24`, `:520-543`; REQ-58). The ADR records: the optional
 helper and its fallback, the store location, refusal of git/gh/log-step words and why, the
 exit mapping, the 8192-byte initial preview policy, no automatic deletion, no 013 format
@@ -1574,7 +1583,8 @@ under `<git-common-dir>/orchestrail-output/` plus the set of its directory names
   `Search:` line fails the case.
 - **AC-32** (REQ-49, REQ-50, REQ-51, REQ-52, REQ-53) — After joining lines and collapsing
   runs of spaces (`tr '\n' ' ' | tr -s ' '`), the five workflows contain the shared Reading output/Evidence instruction and every C-5 resulting
-  text (new text within its named anchor and original clauses retained) and every C-5 anchor,
+  text (new text within its named anchor and original clauses retained; the case of row 3b's
+  first word follows the existing list item) and every C-5 anchor,
   where rows 3a and 5 are asserted as this spec's text until spec 017 is delivered and as spec
   017's replacement sentences afterwards (017 REQ-60, REQ-61, AC-42); `/atomic-execution-tests` shows the `tdd: red output` line in
   both block templates; `python3 tests/workflow-instructions.py` reports no missing canonical
@@ -1841,6 +1851,10 @@ source and peer boundaries resolve the gaps recorded under Assumptions.
 - Q-06 | non-blocker | Should the delivery ship recommended allow rules for the helper per
   runbook command? Impact: without them, autonomous workers in `default` mode may wait on
   permission prompts for captured commands that were allowlisted directly.
+- Q-07 | non-blocker | For `orchestrail-validator@1`, should a repeated `  Passed:`, `  Failed:`
+  or `  Skipped:` line after the last `=== Contract Validation ===` heading make that count
+  unknown (the general DM-5 duplicate rule) instead of taking the first line (the parser row)?
+  Impact: the delivered parser takes the first line; the validator prints each line once.
 
 ## Notes
 
@@ -1945,9 +1959,32 @@ verifiable. Resume by restoring the configured launcher path and unsetting the s
   failure contracts, and carry evidence authority through all five workflows. Preserve
   prior source and requirement and acceptance identifiers.
 
+#### 2026-12-03 — verified delivery reconciliation (task-016-bounded-tool-output)
+
+- Delivered in seven reviewed stacked leaves, integrated with main and verified at
+  `42be61f68edaf05b45487a1a7626dba20511b992`. No requirement, acceptance criterion,
+  assumption or question identifier was removed or renumbered.
+- C-5 row 3b and AC-32 (implemented-differently): the `green` item of
+  `workflows/atomic-validation-check.md` keeps its existing lowercase "run" after the
+  preserved list label; AC-32's comparison treats that sentence-initial case as equivalent.
+  Source: task state, leaf T-06 reading R1 confirmed by the orchestrator.
+- C-9 (implemented-beyond, approved): `scripts/check-lint-instructions.py` gained the
+  `contract-output` name in its two closed rule inventories, and its prior-text digest of
+  `harness/claude/capabilities.md` removes the one `capture-wrapper:` line, asserted once
+  inside `## git-rails`, before hashing; the original length and digest stay pinned. Source:
+  task state, Description Amendments of 2026-12-03 (orchestrator decision, option A).
+- The Accepted decision record is `.ai/adr/0036-task-016-bounded-tool-output.md`; 0035 was
+  taken by the parallel checkpoint delivery. C-9 names it `<NNNN>`, so no requirement changed.
+- Orchestrator-confirmed readings of DM-1, DM-5, DM-7, DM-8, C-2, C-3, C-5 and C-6 recorded in
+  the task's leaf notes (T-03 readings 1–7, T-04 R1–R14, T-05 recognition readings, T-06
+  R1–R8, T-07 R1–R7) interpret the existing text and change no requirement. The records half
+  of AC-39 selects `pytest@1` with `--parser pytest@1`, because `auto` selects no parser
+  without a summary line.
+- Q-07 added from the parser leaf's validation proposal (duplicate validator count lines).
+
 ## Readiness Checklist
 
-Result of 2026-12-02.
+Result of 2026-12-03 (replaces the result of 2026-12-02; rerun after delivery reconciliation).
 
 | # | Check | Result |
 |---|---|---|
@@ -1960,7 +1997,7 @@ Result of 2026-12-02.
 | 7 | Data model and contracts are specified or explicitly N/A | PASS — DM-1–DM-9 and C-1–C-9 define the versioned store, outcomes, preview, retrieval, hook and workflow contracts |
 | 8 | Error, empty, boundary and concurrency cases are covered or explicitly inapplicable | PASS — the edge table, the capture and retrieval procedures, and the fixtures cover those cases |
 | 9 | Every ambiguity from the scan is recorded as resolved or open | PASS — A-01–A-60 record the resolutions and Open Questions retains the remaining optional choices |
-| 10 | No blocker question remains | PASS — four questions are non-blocking and two earlier questions are resolved. Delivery dependencies are explicit in Notes |
+| 10 | No blocker question remains | PASS — five questions are non-blocking and two earlier questions are resolved. Delivery dependencies are explicit in Notes |
 | 11 | Every existing-code claim has a verified path:line citation | PASS — current canonical paths and hook behavior were checked on the recorded source revision. Historical provenance is separately dated |
 | 12 | Terminology matches project domain definitions | PASS — command outcome, capture status and output reference have distinct contract definitions used by each reader |
 | 13 | Scope is feature-sized, plausibly 1–8 implementation subtasks | PASS — the five groups in Implementation order cover the feature and its existing integration points |

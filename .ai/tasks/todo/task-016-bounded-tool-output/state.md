@@ -4,8 +4,8 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: not-started
-- validation: not-started
+- execution: complete
+- validation: complete
 
 ## Task Analysis
 
@@ -50,7 +50,7 @@ T-01 | Capture a check once with a bounded preview | atomic-tests: green | atomi
   branch: feat/bounded-capture-run
   base_branch: main
   base_commit: e732e29db8ba93dd0a090d4dfe2d46cd1186d823
-  commits: 7f803aece437606e6c8dcdba9498a4e10bc39c30, b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569, 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
+  commits: 7f803aece437606e6c8dcdba9498a4e10bc39c30, b7585c6c60bcbe59ec41ace97ad650e2a7b3e385, 05b55a5febc1b65ac54b7c54b8129783b2f48569, 3d817bffc65c554d3558f0ba62e92bfeaf4ab070, da91043ca362de3277304f85a88c5d676fe32f00, 1088affd5e73e3ce75c575032135b90595b476ce
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/213
 
 T-02 | Keep capture outcomes truthful under interruption and failure | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -75,7 +75,7 @@ T-02 | Keep capture outcomes truthful under interruption and failure | atomic-te
   branch: feat/capture-interruption-and-failure
   base_branch: feat/bounded-capture-run
   base_commit: 3d817bffc65c554d3558f0ba62e92bfeaf4ab070
-  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f, 10d25013b4bdc8545e82b640d5225e8355e09da6
+  commits: efccf27f76de4e08dc7ebc1607444fca2c2e10b5, 2951ca56614178e06e0eca5eeb6a81451a9a8cc4, 8d9a22cddce6f2a52eda811b22972265daf0f69f, 10d25013b4bdc8545e82b640d5225e8355e09da6, 26de80c956b70cf2cb1081b7c0e157b82197154e, ee77ed6f66b22f72755f187793c3476c8951e457
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/215
 
 T-03 | Surface failing records first in captured previews | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -103,7 +103,7 @@ T-03 | Surface failing records first in captured previews | atomic-tests: green 
   branch: feat/captured-failure-diagnostics
   base_branch: feat/capture-interruption-and-failure
   base_commit: 10d25013b4bdc8545e82b640d5225e8355e09da6
-  commits: b687b437d92b58f61886a8d004940568a58a2835, 44effd8483a6db48df48b90d6c890e96990fd042, cb11405c34c3316cb978951e33d39e38e83520b3, 2880fda870d997281dfd3de628a3a215f0dafe3d
+  commits: b687b437d92b58f61886a8d004940568a58a2835, 44effd8483a6db48df48b90d6c890e96990fd042, cb11405c34c3316cb978951e33d39e38e83520b3, 2880fda870d997281dfd3de628a3a215f0dafe3d, d457c276c6c4e5756995ee67f39ccff8c0d3d48f, 66f5af6ecc97b28b9c8358427d627d0f4b14de39
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/216
 
 T-04 | Retrieve and verify exact captured bytes | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -134,7 +134,7 @@ T-04 | Retrieve and verify exact captured bytes | atomic-tests: green | atomic-e
   branch: feat/captured-output-retrieval
   base_branch: feat/captured-failure-diagnostics
   base_commit: 2880fda870d997281dfd3de628a3a215f0dafe3d
-  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15, ad42f510e52c7f36b949d73493bc0ef9c738e364
+  commits: 0accdbb1147e5c362d5e657d8c830d659bbc72db, c40a6da712dc4f1805e576aab537c792a6995774, 48a4eb3e941dac992e69ade4e3b0d1a70af95f15, ad42f510e52c7f36b949d73493bc0ef9c738e364, 451fcdd616d936dd7250d385375f660d04d12fbf, 4a203658030f22d54d4a712ffa2416e6ea976378
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/218
 
 T-05 | Recognize the capture wrapper in git rails | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -157,7 +157,7 @@ T-05 | Recognize the capture wrapper in git rails | atomic-tests: green | atomic
   branch: feat/capture-wrapper-git-rails
   base_branch: feat/captured-output-retrieval
   base_commit: ad42f510e52c7f36b949d73493bc0ef9c738e364
-  commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec, 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
+  commits: e0913ffb2d6d66286a70a49406bbb7283fcc1e11, 5a6cf10581b04d58a95e62d2f692c67fb5b2200f, 2d5b65f39c31dcff4260627183fbc0fb9128d2ec, 9ab9a2ba9d348ebd115b427f1858dc78c61890fa, 241d1b5da0b6c128bb9fcd0091f327d20a80f1f1, a5e267c2c4aa09812c90dee1448bb085367e8de4
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/219
 
 T-06 | Guide workers to capture and cite check output | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -184,14 +184,42 @@ T-06 | Guide workers to capture and cite check output | atomic-tests: green | at
   branch: feat/capture-output-guidance
   base_branch: feat/capture-wrapper-git-rails
   base_commit: 9ab9a2ba9d348ebd115b427f1858dc78c61890fa
-  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed, e1abac4bb63c1fe83460b9b79d47804b37fa6a54, 77275e3b789c3dcca048dee38f02594451624d6e
-  pr:
+  commits: 2a97a0ff01267693fd4a0b96509944c1bc433589, 9d8cda51f1f4a13c074d4ece405bbbb805e9f3ed, e1abac4bb63c1fe83460b9b79d47804b37fa6a54, 77275e3b789c3dcca048dee38f02594451624d6e, b8dac00e725b67324ef8f01d0f7cb449159fd428, b020dea766dc0a7b17120b63c336f281e45162b8, e5231cec630bba6648eb8e9292e631d75e4f4df5
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/221
 
-T-07 | Document bounded output and pass the delivery gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
-  target_files: docs/USAGE.md, scripts/README.md, .ai/context/runbook.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/adr/index.md, scripts/check-capture-output.py
+T-07 | Document bounded output and pass the delivery gates | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE at bb9fb47: the 0035 collision is resolved (record, H1, index row and links say 0036; no collision with docs/controller-delivery or main); AC-01 met by suite and re-check, AC-02–AC-04 met by recorded gate evidence plus a rerun meter and lint; capture suite 167 OK, check-context-pack 128 OK, check-lint-instructions 87 OK; no critical or important findings
+  target_files: docs/USAGE.md, scripts/README.md, .ai/context/runbook.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/adr/index.md, .ai/adr/0036-task-016-bounded-tool-output.md, harness/claude/capabilities.md, scripts/check-capture-output.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:4e4ef2f2ad0bde4ac6c9ad8dbe29cf800ad53b28c9384e42c1a712e705e3ca02; context-receipt: implementer packet sha256:4e4ef2f2ad0bde4ac6c9ad8dbe29cf800ad53b28c9384e42c1a712e705e3ca02 fresh epoch 1; context-expansion: implementer spec:016-bounded-tool-output.md → Terminology, REQ-55–REQ-59, DM-1, DM-4, DM-6, C-1, C-2, C-8, C-9, AC-34–AC-37 — interface; context-expansion: implementer workflows/validation-finalize.md → ### ADR schema — reference
+         tdd: contract — 11 tests (10 RED, 1 pin) in scripts/check-capture-output.py, AC coverage 4/4 (AC-01 by suite cases; AC-02, AC-03 and AC-04 are delivery gates run outside the fixture runner per spec C-8)
+         tdd: red digest — AC-01 → test_domain_vocabulary_defines_the_four_output_terms, test_scripts_index_lists_the_helper_engine_and_suite, test_runbook_names_the_suite_disable_switch_and_store_removal, test_usage_manual_documents_bounded_tool_output, test_architecture_describes_the_delivered_output_components, test_architecture_inventory_counts_match_the_tree, test_decision_record_is_indexed_as_accepted, test_decision_record_states_each_required_decision, test_documentation_never_claims_that_the_helper_saves_tokens_cost_or_time; orchestrator-assigned residual-risk record → test_capture_wrapper_capability_line_records_its_residual_risks; edge (pinned USAGE ledger line) → pin test_identity_ledger_rows_of_the_usage_manual_still_match; AC-02, AC-03, AC-04 → delivery gates (validator, meter, lint, frozen-path diff; golden-runs; staging byte comparison)
+         tdd: red observed — python3 -I scripts/check-capture-output.py: 167 tests, 19 failures (the 10 new tests, subtests per term, script and pattern), 156 earlier tests and the 1 pin pass; every failure is an assertion on missing documentation (no USAGE section, no domain rows, no script rows, no runbook suite line, planned architecture section and stale inventory 67/14/70 against 68/15/72, no indexed decision record, capability line without residual notes), run through the native path because the capture helper is absent under the configured ORCHESTRAIL_HOME checkout, so no OUTPUT line exists
+         tdd: pins — orchestrator-accepted: test_identity_ledger_rows_of_the_usage_manual_still_match passes before the change and guards the pinned docs/USAGE.md ledger line 256 against a misplaced insertion
+         tdd: pre-existing — orchestrator-accepted: scripts/check-context-pack.py test_architecture_inventory_counts_match_current_source_files fails at the RED commit (architecture states 67 rules, 14 shell and 70 Python files against 68, 15 and 72 in the tree since the earlier leaves); the inventory update of this step makes it pass
+         decision: D1 option A by the orchestrator — the three residual-risk notes for the capture wrapper (X1 example, X12 extension, core decision for any event naming the wrapper) extend the single capture-wrapper: line of harness/claude/capabilities.md, which the instruction-suite prefix pin removes whole before hashing; the X1 and X12 rows inside the pinned prefix stay unchanged
+         tdd: readings — orchestrator-confirmed: (R1) the savings search scans the whole USAGE section, architecture section and decision record plus every output-marker paragraph of the C-9 documents and the Claude capability record, paragraphs split at blank lines, list items, table rows and headings, sentences at . ! ? before whitespace or the end, with a positive and a negative detector control; (R2) any NNNN-…bounded-tool-output.md record is accepted when index number, link, H1 and Status agree and say Accepted, the number need not be the highest; (R3) each C-9 decision item is checked by keywords; (R4) the USAGE section covers run, preview lines, read, verify, limits, disable switch, store, removal and size diagnostics without planning identifiers; (R5) the suite command sits under ## Commands, the disable switch and the removal sentence anywhere in the runbook; (R6) architecture also lists contract-output.md among the Layer 1 key files and its section cites rule, store, suite, unsupported-form and disable switch with no planned wording; (R7) the inventory check also covers the reference-file count and the nested shell count
+         tdd: green — python3 -I scripts/check-capture-output.py: 167 tests OK in 119 s (the 10 RED tests and the pin pass, 156 earlier tests pass); test file byte-identical to the RED commit d646300 (sha256 37977ff7…d7d3), 11 identities equal the red digest, no amendment; native path (helper absent under the configured ORCHESTRAIL_HOME), so no OUTPUT line
+         verification: check-context-pack 128 OK (the stale inventory test now passes), check-lint-instructions 87 OK (prefix pin intact), check-context-tiering 288 OK, lint-instructions exit 0, measure-context check exit 0, tests/workflow-instructions.py exit 0, validate-task 19/0/2; lint bash -n over scripts, hooks and tests OK, shellcheck not installed; no diff under scripts/validate-contracts.sh or tests/ since e732e29; git diff --check clean; no planning identifiers or savings wording in the product diff
+         gates: AC-03 — tests/golden-runs.py 318 OK, exit 0, in 709 s with pytest 9.2.0 from a scratch virtual environment (without pytest the suite exits 3 with 120 skips, the documented provisioning diagnostic); expected results unchanged
+         gates: AC-02 and AC-04 — MISE_PYTHON_VERSION=3.12.16 bash scripts/sync.sh --from <worktree> --stage <empty scratch directory>, exit 0 in 1424 s: its validate-contracts.sh preflight reported 880 passed, 0 failed, 2 skipped (the two optional private hygiene scans); both staged rule-contract-output/SKILL.md files are byte-identical to rules/contract-output.md; the operator home is untouched; another session's validator was running on the host at the same time
+         nfr: instruction load (mandatory words, claude/codex, meter of this tree on the base e732e29 archive and on HEAD) — atomic-execution-tests 11553/9413 → 12431/10193; atomic-execution-implement 13227/11087 → 14084/11846; atomic-validation-check 12443/10303 → 13288/11050; bugfix 13292/11152 → 14167/11929; composite-validation 11157/9017 → 11979/9741 (recorded, not gated)
+         nfr: runtime overhead (three runs each in a scratch repository) — 1-byte output captured 90–94 ms against 19–20 ms native; 64 MiB stdout captured 209–211 ms against 20–23 ms native (recorded, not gated)
+         architecture: applied in this step as product content (orchestrator-assigned) — inventory 68 rules, 15 shell, 72 Python, 16 nested shell; Layer 1 row contract-output.md; Layer 5 rows for the three capture scripts; the planned section replaced by the delivered Bounded tool output section
+         plan: delta proposed (orchestrator applies) — T-07 → done; compress-state not run (shared state file; orchestrator decides); context-packet: validator sha256:cdc52f2b3f330fff2d991b06d2d56ee6f80490f23f05923c437b537e636ce777; context-receipt: validator packet sha256:cdc52f2b3f330fff2d991b06d2d56ee6f80490f23f05923c437b537e636ce777 fresh epoch 1; context-expansion: validator local:adr/index.md — design-basis; context-expansion: validator local:principles/domain.md — design-basis; context-expansion: validator spec:016-bounded-tool-output.md → REQ-55–REQ-59, C-9, AC-34–AC-37 — reference; context-expansion: validator workflows/validation-finalize.md → ### ADR schema — reference; context-expansion: validator docs/controller-delivery → .ai/adr/0035-task-015-deterministic-checkpoint-boundaries.md — invariant
+         validation: NEEDS WORK at 56399ac — packet fresh (stable,contract); AC-01 met (11 suite cases, my independent sav/token|cost|time search over every added product line clean); AC-02 met by recorded evidence (validator preflight 880/0/2 inside staging; spot-checked: meter check exit 0, lint-instructions exit 0, frozen-path diff since e732e29 empty for scripts/validate-contracts.sh, tests/ and scripts/log-step.sh); AC-03 met by recorded evidence (golden runs 318 OK, tests/ unchanged); AC-04 met by recorded evidence (staging not rerun by instruction); TDD audit: test file byte-identical to d646300, 11 identities equal the red digest, no skip/xfail, pin passes; native reruns: check-capture-output 167 OK in 146 s, check-context-pack 128 OK, check-lint-instructions 87 OK (run alone); USAGE section 12, scripts index and launcher header agree with the engine (smoke run in a scratch repository: limits JSON, preview header order, OUTPUT line, verify ok, disabled and git-command-refused exit 125, read --full, modes 0700/0600)
+         validation: important — .ai/adr/0035-task-016-bounded-tool-output.md and its .ai/adr/index.md row reuse number 0035, which the parallel checkpoint delivery claimed in its target files at acb1e22 (06:49) and pinned in a frozen test at 19c38f8 (09:38, scripts/check-controller-step.py expects 0035-task-015-deterministic-checkpoint-boundaries.md) before this step's 3df9ed3 (09:42); the description required the next free number unless that delivery claimed 0035, and both branches now add a different ADR-0035; fix: renumber to 0036 (file name, H1, index row, architecture link, memory and progress text); the suite accepts any number (reading R2), so no test change
+         validation: proposals — not run (check stopped at NEEDS WORK); candidate Optional items returned to the orchestrator
+         rework: NEEDS WORK fixed — the decision record moved to .ai/adr/0036-task-016-bounded-tool-output.md (H1 ADR-0036) because the parallel checkpoint delivery claimed 0035; 0035 file deleted; index row and architecture link updated; the record now says its only Git calls are read-only git rev-parse lookups (common directory, top level, HEAD) with the Git environment stripped; the USAGE unpublished-preview sentence names retrieve: none — <code>; the architecture git-rails paragraph now says residual risks X1–X20
+         tdd: rework exemption — documentation-only: unit and integration do not apply (no code), the contract-level suite already accepts any NNNN record number and checks the touched texts, and smoke is covered by rerunning the fast checks; no new test; context-packet: validator sha256:a44fd9b2647b5790e7d5642156a1136fa88b1044afd2498ec170b42bb8e4958c; context-receipt: validator packet sha256:a44fd9b2647b5790e7d5642156a1136fa88b1044afd2498ec170b42bb8e4958c fresh epoch 1; context-expansion: validator local:adr/index.md — design-basis; context-expansion: validator local:principles/domain.md — design-basis; context-expansion: validator origin/docs/controller-delivery and main → .ai/adr/index.md — invariant; context-expansion: validator scripts/capture-output.py → git_read callers and unpublished retrieve line — reference
+         validation: DONE at bb9fb47 (re-validation after rework) — packet fresh (stable,contract); finding resolved: .ai/adr/0036-task-016-bounded-tool-output.md has H1 ADR-0036, the index row number, title link and target agree and say Accepted, architecture.md links 0036, no 0035 reference to this record remains outside task records, and no other local or remote branch adds a 0036 record (docs/controller-delivery and main hold 0035-task-015-deterministic-checkpoint-boundaries.md only); rework claims verified against the engine: the only Git calls are git_read rev-parse lookups (common directory, top level, HEAD; common directory again on read and verify) with git_environment(), and the unpublished preview renders "retrieve: none — <code>" before "OUTPUT none — <code>"; X1–X20 matches the capability record; the inserted USAGE line (about 1305) sits below the pinned ledger line 256
+         validation: checks — python3 -I scripts/check-capture-output.py 167 OK in 148 s; check-context-pack 128 OK; check-lint-instructions 87 OK (run alone, sequentially); measure-context check exit 0; lint-instructions exit 0; test file sha256 37977ff7…d7d3 byte-identical to d646300, 11 identities equal the red digest, no skip/xfail, no amendment; rework documentation-only exemption accepted (contract suite covers the touched texts and accepts any record number); no diff under scripts/validate-contracts.sh, tests/ or scripts/log-step.sh since e732e29; git diff --check clean; no sav+token/cost/time wording and no planning identifiers in added USAGE, scripts index or capability lines; the full validator, staging and golden runs were not rerun (by instruction; recorded evidence 880/0/2, 318 OK predates the documentation-only rework); the suite's subprocess left scripts/__pycache__, removed
+         validation: proposals — Do Now: none; Do Later: 1 (integrating the stack onto main conflicts in six files and moves the inventory counts); Optional: 2 (solo full-validator run before integration, runbook note on the linked-worktree store location); full text returned to the orchestrator as the proposals delta
+  branch: docs/bounded-output-delivery
+  base_branch: feat/capture-output-guidance
+  base_commit: b8dac00e725b67324ef8f01d0f7cb449159fd428
+  commits: bdfdc2d939b129f4051de17799e8d39d5de52378, d646300b99f97144f1949e030aa90dccc636ae0c, 3df9ed37634cd6d6494e5eda498428dfbfbb1f02, 56399ac865aca433d683ede6791d222ca307c847, bb9fb477a483591251301da16374f51fef1f14ff, 914e3fc433e0aed910c173eec29dbc46a69f6ec7, 8197a80d33c5d34319d89685f43d10b2819e660d, 2b09cedf03e537a75607fc8eb36fb1abee9f5ed8, ea966b067631afb10a8c8f4e64194204e138902e, ee31585cb2d9e03d875b1b76f397f59800b695a6, 18708bb24e9c40a7c95557749c98643311b665ea, 42be61f68edaf05b45487a1a7626dba20511b992
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/224
 
 ## Model Selection
 
@@ -280,6 +308,37 @@ design-basis: v1 local:adr/index.md=ba0f88790d7514be5a6414595fc76cc1b626e221568a
 - Original: The pinned prior-text digest of the Claude capability record covers the unchanged prefix.
 - Amended: The output-rule step amends that check to remove the single known `capture-wrapper:` line (asserted exactly once inside `## git-rails`) before hashing, keeping the original length and digest pinned. Orchestrator decision (option A); the git-rails step's validation did not run that suite.
 
+## Execution Report
+
+All seven planned leaves have an independent atomic review on the stacked branches. Each
+leaf kept its test-only RED commit separate from its implementation; recorded pins were
+observed passing before the change and frozen with the RED set. The orchestrated Step 4
+progress blocks above are the source of this report, because `/spec-run` replaces
+`/execution-execute`. There are no composites and no deferred, blocked or not-reached rows.
+
+| Leaf | Status | Scope evidence |
+| --- | --- | --- |
+| T-01 | reviewed | 43 capture-run checks (limit sweep, byte accounting, refusals, store safety, exit mapping, determinism); reviewed at 05b55a5. |
+| T-02 | reviewed | 59 checks with 14 RED and 2 pins for timeout, signal forwarding, write-error accounting, unpublished and internal-error paths; reviewed at 8d9a22c. |
+| T-03 | reviewed | 79 checks with 18 RED and 2 pins for the four parsers, auto-selection, counts, long lines and the diagnostics block; reviewed at cb11405. |
+| T-04 | reviewed | 116 checks with 36 RED and 1 pin for read, verify, strict manifest, read log lock and repair; reviewed at 48a4eb3. |
+| T-05 | reviewed | 140 capture checks (11 RED, 13 pins) and the git-rails suite 2336 OK; reviewed at 2d5b65f. |
+| T-06 | reviewed | 156 capture checks, 87 instruction checks, 288 tiering checks, meter and workflow-instruction checks; reviewed at 77275e3. |
+| T-07 | reviewed | 167 capture checks, 128 context-pack checks, golden runs 318 OK, staging preflight 880/0/2; reviewed after rework at bb9fb47. |
+
+spec-run: proposals retained for post-delivery review; no application. Do Now: 0. Do Later
+open: 0 (the T-02 launcher usage item was closed by T-04; the T-03 record-memory fixture was
+closed by the T-04 pin; the T-05 residual-risk notes were delivered by T-07; the T-07
+integration onto main was done by the integration merges ending at ea966b0). Optional
+retained: 19 (T-01: 4, T-02: 2, T-03: 3, T-04: 4, T-05: 1, T-06: 3, T-07: 2); the
+two T-05 residual-risk proposals were delivered in the capability record.
+
+Integrated stack tip: ea966b0 on `docs/bounded-output-delivery`, merged with `origin/main`
+(checkpoint delivery). Fast suites on the integrated tip (2026-12-03, MISE_PYTHON_VERSION=3.12.16):
+check-capture-output 167 OK; check-context-pack 128 OK; check-lint-instructions 87 OK;
+check-context-tiering 288 OK; lint-instructions, measure-context check and
+tests/workflow-instructions.py exit 0.
+
 ## Improvement Proposals (T-01)
 
 ### Do Now
@@ -356,3 +415,128 @@ None
 - Spec AC-32 / C-5 row 3b case: the delivered `green` item keeps the original lowercase "run" after the list label (orchestrator reading R1), while row 3b's quoted text starts with "Run". Record through /spec-sync that AC-32's normalized comparison treats that sentence-initial case as equivalent.
 - The `capture-wrapper:` line in `harness/claude/capabilities.md` (`## git-rails`) is now excluded from the prior-text digest, and the capture suite only asserts that it appears once inside `## git-rails`; consider pinning its exact text (or a digest) in `scripts/check-capture-output.py` so content drift is caught.
 - `python3 -I scripts/check-lint-instructions.py` gave 3 errors in a run that overlapped `python3 -I scripts/check-capture-output.py`, and passed 87/87 alone; capture the error text in a future overlapped run and harden the affected cases or document "run alone" in the runbook.
+
+## Improvement Proposals (T-07)
+
+### Do Now
+None
+
+### Do Later
+- Integration onto main: the stack is based on `e732e29`, and `main` now contains the checkpoint delivery. A trial `git merge-tree main HEAD` reports content conflicts in `.ai/adr/index.md`, `.ai/memory/architecture.md`, `.ai/memory/progress.md`, `.ai/principles/domain.md`, `scripts/README.md` and `scripts/check-lint-instructions.py`. When merging, keep the index rows in order 0035 then 0036, recompute the architecture inventory counts from the merged tree, keep both rule inventories in `scripts/check-lint-instructions.py`, and rerun the capture, context-pack and lint-instructions suites on the merged result.
+
+### Optional
+- Run the full `bash scripts/validate-contracts.sh` alone on the final integrated tree before integration; the recorded 880/0/2 came from the staging preflight while another session's validator was running on the host, and it predates the documentation-only rework.
+- Runbook `### Manage captured output`: state explicitly that in a linked worktree `<git-common-dir>` is the main checkout's `.git`, so captures made from a scratch or orchestrated worktree land in the primary checkout's `.git/orchestrail-output/` and survive removal of that worktree.
+
+## Contract Check
+
+contract-format: exact
+
+Checked on the integrated stack tip ea966b067631afb10a8c8f4e64194204e138902e (branch
+`docs/bounded-output-delivery`, merge base with main 5ed94179ede9413e4424401cfcc53ae4313664dc)
+and rechecked on the final tip 42be61f68edaf05b45487a1a7626dba20511b992, merged again with
+main at 5697482ec33420e70a4e04ef1d26bc5b97942487. Between the two tips only `.ai/` records
+changed (main's checkpoint archival and this task's records); the product files are identical.
+This delivery's own diff is `git diff 5697482 42be61f`.
+
+### Invariants
+
+| Invariant | Status |
+| --- | --- |
+| `run` starts its child at most once per invocation under every capture, parsing, rendering or publication failure. | PASS: `launch_and_supervise` holds the only `subprocess.Popen` of the child; the loop-escape path `settle` closes pipes and waits without relaunching; `test_publish_failure_prints_unpublished_preview_and_runs_child_once`, `test_parse_failure_is_internal_error_and_keeps_child_exit` and `test_store_write_error_drains_full_pipes_and_waits_for_child` pass in the 167-test suite on the integrated tip. |
+| The whole preview never exceeds the limit, and the preview limit never cuts stored bytes. | PASS: The limit sweeps (`test_sweep_*`, `test_records_sweep_matches_oracle_at_every_limit`, `test_whole_layout_boundary_and_one_byte_more`) and the byte-accounting cases (`test_store_location_and_modes_and_byte_accounting`, `test_alternating_large_writes_on_both_pipes_are_exact`) pass; stored streams are written before and independently of `layout_body`. |
+| The command outcome and the capture status are recorded and reported independently; `exit:0` with incomplete capture is never a pass. | PASS: `command_status` and `capture_status_of` are computed separately and both reach the manifest and preview header; the launcher maps an incomplete capture of a zero exit to 125; the `## Reading output` Outcome line of `rules/contract-output.md` forbids treating it as a pass; `test_short_write_then_no_space_keeps_prefix_and_reports_partial` passes. |
+| A published artifact is immutable except for complete `reads.jsonl` appends and repair of an incomplete trailing record. | PASS: The only unlink calls remove this invocation's staging files and the unnamed read response; `record_read` appends under `flock` and truncates only an incomplete tail; `test_earlier_artifacts_stay_identical_across_every_subcommand`, `test_partial_append_is_repaired_by_later_readers` and `test_incomplete_trailing_fragment_is_repaired` pass. |
+| `read` and `verify` emit artifact data only after the whole stored stream matches its manifest. | PASS: `retrieve` copies the requested slice into a private unlinked response while `check_stream` hashes the whole stream, and calls `emit_response` only after size and digest match; `test_changed_missing_and_corrupt_artifacts_print_nothing` and `test_strict_manifest_schema_violations_are_corrupt` pass. |
+| Arguments carrying a git, gh or log-step word are refused before any Git lookup or launch; Git, gh and logging keep their native paths. | PASS: `prelaunch` raises `git-command-refused` and `log-step-refused` before the first `git_read`; `test_refusal_words_refuse_before_any_git_call` and `test_delimiter_joined_words_capture_normally` pass; the hook additionally denies wrapped Git in registered projects (`test_hook_denies_wrapped_runbook_git_status`). |
+| The helper is optional: when disabled, refused before launch or unavailable, workers use the existing authorized native path. | PASS: The disable switch refuses with `disabled` and `started=no` (exit 125); the launcher prints `python-unavailable: started=no` without Python 3.11; the `## Capture` Not started line of the rule directs workers to the native path; `test_disable_switch_values_refuse_or_capture` and `test_missing_python_prints_launcher_line` pass. |
+
+### Acceptance Criteria
+
+| Criterion | Status |
+| --- | --- |
+| Every fixture criterion of spec 016 (AC-01–AC-33, AC-36, AC-38–AC-40) passes in `python3 -I scripts/check-capture-output.py`, each written and observed failing (or, for pins, passing) before its implementation. | PASS: 167 tests OK on the integrated tip (2026-12-03, MISE_PYTHON_VERSION=3.12.16); every leaf recorded a RED digest observed failing on assertions, and every leaf validator re-observed RED independently against the pre-change tree from `git archive`; pins were observed passing before their change and frozen with the RED set. |
+| The delivered tree passes the unchanged `bash scripts/validate-contracts.sh`, `bash scripts/measure-context.sh check --root .`, `python3 -I scripts/lint-instructions.py` and `python3 -I tests/golden-runs.py`, with no diff under `scripts/validate-contracts.sh` or `tests/` since the first leaf's base commit. | PASS: On the final tip 42be61f68edaf05b45487a1a7626dba20511b992, each run alone with MISE_PYTHON_VERSION=3.12.16: `bash scripts/validate-contracts.sh` 895 passed, 0 failed, 2 skipped (exit 0; also 895/0/2 on ea966b0); `python3 -I tests/golden-runs.py` 318 tests OK in 654 s with pytest 9.2.0 provisioned; `bash scripts/measure-context.sh check --root .` "Instruction check: passed" and `python3 -I scripts/lint-instructions.py` exit 0. `git diff 5697482 42be61f -- scripts/validate-contracts.sh tests/` is empty (the merge base with main, as AC-34 allows; the two `tests/fixtures/validator-runtime/source_guard*` changes since e732e29 come from main's checkpoint delivery). |
+| Staging the declared adapters produces both `rule-contract-output/SKILL.md` files byte-identical to `rules/contract-output.md`. | PASS: The T-07 staging gate (`scripts/sync.sh --from <worktree> --stage <empty directory>`, exit 0) found both staged skills byte-identical; `rules/contract-output.md` and `scripts/sync.sh` are unchanged since that gate (only `scripts/setup-new-project.sh` changed, through main). |
+
+### Off-limits
+
+| Constraint | Status |
+| --- | --- |
+| No change to `scripts/validate-contracts.sh` or any file under `tests/`, including `tests/golden` expected results and `tests/git-rails.sh`. | PASS: `git diff --stat 5ed9417 HEAD -- scripts/validate-contracts.sh tests/` is empty. |
+| No change to `scripts/log-step.sh`, the run-log contract, runbook command values, permission files, harness truncation behaviour, or deployed copies under `~/.claude` and `~/.codex`. | PASS: No diff under `scripts/log-step.sh`, `rules/contract-run-log*.md` or `rules/procedure-run-log.md`; the runbook diff only adds the suite note and `### Manage captured output`; under `harness/` only the capability record gains the `capture-wrapper:` line; staging used an empty scratch directory and left the operator home untouched (T-07 gate record). |
+| No change to `workflows/spec-run.md`, the orchestration rules, or the checkpoint and delta rules owned by the orchestrator-overhead specification. | PASS: `git diff 5ed9417 HEAD` touches none of `workflows/spec-run.md`, `rules/contract-orchestration*.md`, `rules/protocol-orchestration-escalation.md`, `rules/contract-checkpoint*.md` or `rules/contract-delta-*.md`; the only rule change is the new `rules/contract-output.md`. |
+| No change to status vocabularies, protected sections, test-first order, stops, or hook behaviour outside the named capture wrapper. | PASS: The five workflow diffs only insert text and one `loads:` entry each (every removed line is re-added with its words in order); the hook adds the wrapper branch and the C-6 prefilter extension; the 13 hook pins and 39 base-versus-changed probe events keep every unregistered and non-wrapper decision. Events that name `capture-output.sh` now reach the core as C-6 requires, so an opaque form in such an event denies in a registered project; this is recorded as a residual risk in the capability record. |
+| No helper code path that deletes a published artifact, reruns a child, opens a network connection, or emits a key containing `token`, `cost`, `price` or `cache`. | PASS: The engine imports only standard-library modules without `socket` or URL clients; unlink and rmdir touch only staging entries and the read response; one child launch per `run`; `test_json_keys_exclude_accounting_words` and `test_engine_imports_standard_library_only` pass. |
+
+## Code Review
+
+### Findings
+
+1. `scripts/capture-output.py:44` and `:1027` — `LIMIT_RE = re.compile(r"^[0-9]{1,12}$")` is applied with `.match`, and `$` also matches before a trailing LF, so `--limit-bytes $'8192\n'` is accepted while REQ-23 requires a decimal integer of 1–12 digits; `TIMEOUT_RE` and the reader grammars already use `fullmatch`. Use `fullmatch` here too. Severity: optional.
+2. `hooks/git-rails.sh:62` and `hooks/git_rails.py` (`Walker.shell`) — any event naming `capture-output.sh`, even only in its description, now reaches the core, so an opaque form in that event (`bash -c "$CMD"`, `… | bash`) denies in a registered project where it was allowed before. C-6 requires this prefilter extension, the T-05 validator recorded it and the capability record documents it as a residual risk; no change is needed beyond keeping that record. Severity: optional.
+3. Retained leaf proposals — the 19 Optional items under `## Improvement Proposals (T-01)` to `(T-07)` remain open for post-delivery review (staging descriptor leak, diagnostic detail cap, spec labels in suite docstrings, loop-escape deadline, late signal, unpublished header pointer, validator duplicate summary lines, response crash window and write-failure detail, lock-wait timing, row 3b case reading, unpinned capture-wrapper line, overlapped-suite sensitivity, solo validator run, linked-worktree store note). Severity: optional.
+
+External observations, not defects of this delivery:
+- `scripts/check-controller-step.py` passes 156/156 under the system Python 3.14 but fails under Python 3.12 with `NameError: name 'Context' is not defined` at `scripts/controller-step.py:739`; it is pre-existing on main (checkpoint delivery) and outside this task's scope.
+- `origin/main` advanced after the first integration merge (526fdf8 and 5697482 archive the checkpoint delivery) and conflicted in `.ai/memory/progress.md`. Resolved: the Orchestrator merged main through the whole stack again (final tip 42be61f, both progress entries kept), and `git merge-tree --write-tree origin/main 42be61f` is now clean.
+- The golden runs and the full validator were rerun alone on the final tip 42be61f (318 OK; 895/0/2), replacing the pre-integration evidence (318 OK; staging preflight 880/0/2).
+
+### Summary
+
+0 critical, 0 important, 3 optional. The engine, launcher, hook recognition, rule and
+workflow insertions match the chosen single-engine design and the C-1 to C-6 contracts. Tests
+were audited as code: every leaf kept its RED commit test-only, the frozen suite file is
+byte-identical to each RED commit, the two recorded amendments (`check-lint-instructions.py`
+inventories and the capability prefix pin) correct tests made wrong by spec-required content,
+not by implementation convenience, and no skip or xfail was added beyond two Linux-only
+resource conditions.
+
+## Issue List
+
+Split applied automatically under the `/spec-run` override: approve `critical` and
+`important`, defer `optional`.
+
+### Approved
+
+None
+
+### Deferred
+
+1. Strict `--limit-bytes` grammar (`scripts/capture-output.py:44`, `:1027`) — optional; use `fullmatch` so a trailing LF is a usage refusal.
+2. Wrapper-name prefilter forwarding (`hooks/git-rails.sh:62`) — optional; spec-required by C-6 and documented as a residual risk.
+3. Retained leaf proposals (19 Optional items, T-01 to T-07) — optional; kept for post-delivery review.
+
+## Fix-Tasks
+
+fixes-created: complete
+fixes-count: 0
+Created: none
+
+## Deferred
+
+- [source: issues] [1] Strict `--limit-bytes` grammar — optional finding, deferred by the automatic `/spec-run` split.
+- [source: issues] [2] Wrapper-name prefilter forwarding — optional; documented residual risk.
+- [source: issues] [3] Retained leaf proposals (19 Optional items) — optional; post-delivery review.
+
+## Final Verification
+
+verification-record: {"commands":[{"argv":["bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"=== Contract Validation ===\n  Passed: 895\n  Failed: 0\n  Skipped: 2\n\nAll required contracts valid.\n","stderr":""},{"argv":["/tmp/claude-1000/-home-scareface-Documents-projects-alterra-orchestrail/992277b8-4a42-49ee-a890-d3e821cbeb0f/scratchpad/pytest-venv/bin/python","-I","tests/golden-runs.py"],"exit_code":0,"stdout":"","stderr":"Ran 318 tests in 653.713s\n\nOK\n"},{"argv":["python3","-I","scripts/check-capture-output.py"],"exit_code":0,"stdout":"","stderr":"Ran 167 tests in 99.466s\n\nOK\n"},{"argv":["python3","-I","scripts/check-context-pack.py"],"exit_code":0,"stdout":"","stderr":"Ran 128 tests in 23.258s\n\nOK\n"},{"argv":["python3","-I","scripts/check-lint-instructions.py"],"exit_code":0,"stdout":"","stderr":"Ran 87 tests in 77.848s\n\nOK\n"},{"argv":["python3","-I","scripts/check-context-tiering.py"],"exit_code":0,"stdout":"","stderr":"Ran 288 tests in 56.538s\n\nOK\n"},{"argv":["python3","-I","scripts/lint-instructions.py"],"exit_code":0,"stdout":"info reserved-names-absent claude\ninfo reserved-names-absent codex\n","stderr":""},{"argv":["bash","scripts/measure-context.sh","check","--root","."],"exit_code":0,"stdout":"Instruction check: passed\n","stderr":""},{"argv":["python3","tests/workflow-instructions.py"],"exit_code":0,"stdout":"","stderr":""}],"coverage":"Changed surface of the delivery (git diff 5697482 42be61f): capture launcher, engine and acceptance suite; capture-wrapper recognition in hooks/git-rails.sh and hooks/git_rails.py and its capability line; rules/contract-output.md and the five citing workflows; scripts/check-lint-instructions.py inventories and prefix pin; usage manual, scripts index, runbook, domain vocabulary, architecture snapshot and ADR-0036. Every command ran alone on the clean committed tip with MISE_PYTHON_VERSION=3.12.16; the golden runs used a scratch virtual environment with Python 3.12.16 and pytest 9.2.0. stdout and stderr hold the summary lines of each run; full test listings are omitted. Not rerun: the isolated staging of rule-contract-output (verified byte-identical before integration; rules/contract-output.md and scripts/sync.sh unchanged since) and the git-rails-only suite (2336 OK at the hook step; hook files unchanged since). check-controller-step.py from the checkpoint delivery passes 156 under Python 3.14 and fails under 3.12 with a pre-existing NameError outside this task.","observed_at":"2026-12-03T12:05:00+06:00","provenance":"Commands run by the Orchestrator session alone on the exact tip; their logs were inspected and this record was written by the independent task-level validator, which built no part of the delivery.","source_tips":{".":"42be61f68edaf05b45487a1a7626dba20511b992"}}
+
+Earlier attempts are kept for reference: the pre-integration gates (golden runs 318 OK; staging
+preflight 880/0/2 with both `rule-contract-output/SKILL.md` files byte-identical) and the full
+validator on the first integrated tip ea966b0 (895/0/2). No failed attempt was recorded.
+
+## Spec Sync
+
+sync: complete
+synced_at: 2026-12-03T12:20:00+06:00
+deltas: 2 (implemented-differently: 1, not-implemented: 0, implemented-beyond: 1)
+spec: .ai/specs/016-bounded-tool-output.md
+
+C-5 row 3b and AC-32 record the preserved lowercase "run" after the `green` list label. C-9
+now lists the approved additive `scripts/check-lint-instructions.py` amendments. The ADR
+number 0036 and the orchestrator-confirmed readings changed no requirement and are recorded
+in the change log only. Q-07 (non-blocking) records the open choice for repeated validator
+count lines. The readiness checklist was rerun (14 of 14 PASS) and the completion marker
+was added, because every criterion passed and nothing in the specification was deferred.

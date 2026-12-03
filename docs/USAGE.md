@@ -869,6 +869,7 @@ installed rules and receive refreshed links at each adapter's declared project l
 | `scripts/validate-task.sh`         | Applies the canonical contracts to ONE task directory's artifacts (`state.md`, `plan.md`, `description.md`) rather than to the workflow definitions. Run by `/discovery-finalize` and `/execution-finalize`; exit 1 blocks the phase. |
 | `scripts/state-tool.py`    | Optional reader and editor of one task's `## Subtask Progress` section: structural parser, per-task lock, expected revision, idempotent operation receipts, one JSON result per call. No workflow calls it yet; see section 11. |
 | `scripts/run-log-timing.sh` | Exact offline timing for explicit original run files; source-only Python engine, private validated snapshots and structured coverage. |
+| `scripts/capture-output.sh` | Optional bounded tool output: runs one check once, stores both streams byte for byte and prints a bounded preview with an output reference; reads and verifies stored bytes. See section 12. |
 | `scripts/log-step.sh`              | Append-only run log writer. Stamps its own timestamps and derives durations, so no duration is ever model-guessed. Exits 0 on every error path — logging never blocks a pipeline. |
 | `scripts/setup-new-project.sh`     | Seed project instructions, skill links, the knowledge base and `.gitignore`, then register the project. |
 | `scripts/link-skills.sh`           | Workaround for Claude bug: symlink `~/.claude/skills/` into project `.claude/skills/`. |
@@ -918,6 +919,7 @@ in top-level rules; no historical or optional reference substitutes for these ob
 | Task state | `contract-task-description`, `contract-task-plan`, `contract-state-progress`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` and `contract-spec-phases` define descriptions, plans and progress. `contract-project-files` and `contract-project-state` cover project knowledge. |
 | Model requests | `contract-model-selection` loads `contract-model-guidance`, `contract-model-reasoning` and `contract-task-plan` before resolving supported requests. |
 | Context reuse | `contract-context` owns packet consumption, receipts, expansion, epochs and trust. `contract-workflow-context` owns stable-pack substitution. |
+| Tool output | `contract-output` owns capture, reading, search sufficiency and evidence of check output for the five check-running workflows. |
 
 ### `principles/`
 
@@ -1239,6 +1241,98 @@ consumer project that tracks `.ai/` adds the two lines by hand or reruns
 `git ls-files .ai` lists a tracked file, the script skips its `.ai/` entry and says so. No
 ignore rule may match a task `state.md`. A project that ignores `.ai/` already ignores both
 files.
+
+## 12. Bounded Tool Output
+
+`scripts/capture-output.sh` runs one check exactly once, stores its complete stdout and
+stderr byte for byte, and prints a bounded preview instead of the whole output. It is
+optional: it needs Python 3.11 or newer and only the standard library, and when it is
+disabled, refuses a command before launch or is unavailable, the check runs through its
+ordinary native path. The `contract-output` rule tells the check-running workflows when to
+use it and how to read and cite its results. Workflows call the launcher by its literal
+absolute path under the configured `ORCHESTRAIL_HOME`.
+
+### Commands
+
+```bash
+bash /abs/orchestrail/scripts/capture-output.sh run [--limit-bytes N] [--purpose PURPOSE] \
+    [--parser auto|none|PARSER] [--timeout-seconds S] -- PROGRAM [ARGUMENT...]
+bash /abs/orchestrail/scripts/capture-output.sh read --artifact ID --stream stdout|stderr \
+    (--full | --offset B --length N) [--manifest-sha256 HEX] [--work DIR]
+bash /abs/orchestrail/scripts/capture-output.sh verify --reference "OUTPUT LINE" [--work DIR]
+bash /abs/orchestrail/scripts/capture-output.sh limits
+```
+
+| Command | What it does |
+|---|---|
+| `run` | Starts the child once from the current directory with standard input from `/dev/null`, stores both streams under the repository's store, publishes the artifact and prints the preview. `--purpose` is `test`, `lint`, `build`, `validate`, `search` or `other`; `--parser` selects `pytest@1`, `unittest@1`, `orchestrail-validator@1`, `locations@1`, `none` or `auto` (the default); `--timeout-seconds` kills the child's whole process group after S seconds. |
+| `read` | Prints exact stored bytes of one stream, the whole stream with `--full` or one byte range, only after the whole stored stream matches its manifest; each successful read appends one record to the artifact's `reads.jsonl`. It never runs the original command. |
+| `verify` | Checks an `OUTPUT` line against the stored artifact and prints one JSON object with `status` `ok` or an error code. |
+| `limits` | Prints one JSON object with the default and minimum limit, the parser identifiers and the purposes. |
+
+`run` refuses an argument vector that carries a git or gh word (`git-command-refused`) or
+the logging helper (`log-step-refused`), before any Git lookup or launch: Git, gh and run
+logging keep their native paths and their own safety checks. A refusal exits 125 with
+empty stdout and one `capture-output: <code>: started=no: <detail>` line on stderr, so the
+caller knows the child never ran and may use the native path.
+
+### Preview lines
+
+The default limit is 8192 bytes for the whole preview (`--limit-bytes` sets another value
+of at least the `minimum_limit_bytes` that `limits` reports). The limit never cuts stored
+bytes; it only decides how much of them the preview shows. Every preview has this shape:
+
+```text
+capture: v1 <artifact id>
+command: <exit:N | signal:NAME | interrupted:NAME | timeout:Ss | launch-error:CODE>
+capture-status: <complete|partial|failed|not_started>
+stderr: bytes=<observed> stored=<stored> lines=<lines> binary=<yes|no>
+stdout: bytes=<observed> stored=<stored> lines=<lines> binary=<yes|no>
+diagnostics: parser=<id|none> records=<n> shown=<k> failed=<n|unknown> errors=<n|unknown> passed=<n|unknown> skipped=<n|unknown> next=<stream>:<offset>|none
+truncated: <yes|no>
+<blocks: failing records first, then whole streams or head and tail excerpts>
+retrieve: bash '<absolute helper path>' read --artifact <id> --manifest-sha256 <digest> --stream <stdout|stderr> --offset <byte> --length <bytes>
+OUTPUT <artifact id> | sha256:<manifest digest> | <command outcome> | capture:<status>
+```
+
+The `command:` line reports how the command ended and `capture-status:` reports whether
+every byte was stored; read them separately. `exit:0` with any capture status other than
+`complete` is incomplete evidence, never a pass. The byte, line and record counts are size
+diagnostics of the stored output, nothing more. `truncated: yes` means part of the stored
+output is not shown; use the `retrieve:` line (with the configured launcher path) or
+`next=` to read the missing range. The final `OUTPUT` line is the output reference that
+reports cite; `verify` confirms it later. A preview that could not be published starts
+with `capture: v1 unpublished`, replaces the `retrieve:` line with `retrieve: none — <code>`
+and ends with `OUTPUT none — <code>`.
+
+`run` exits 0 only for a complete capture of a zero exit. Otherwise it returns the child's
+status, 128 + n for a signal or a forwarded interruption, 124 for a timeout, 127 or 126 when
+the program cannot start, and 125 for a refusal or an incomplete capture of a zero exit.
+`read`, `verify` and `limits` exit 0 on success, 1 for a missing, corrupt or changed
+artifact or a mismatched reference, 2 for usage, range, malformed-reference or
+no-repository errors, and 3 for I/O errors or a missing runtime.
+
+### Storage, disabling and removal
+
+Artifacts live under `<git-common-dir>/orchestrail-output/<artifact id>/` (`stdout`,
+`stderr`, `manifest.json`, `preview.txt` and, after the first read, `reads.jsonl`), with
+directories of mode 0700 and files of mode 0600. Every worktree of the repository shares
+the store, and `git status` never shows it. A published artifact never changes except for
+appended read records.
+
+Set `ORCHESTRAIL_OUTPUT_CAPTURE=off` to stop capturing: `run` then refuses with `disabled`
+and workflows run their checks natively, while `read` and `verify` keep working on existing
+artifacts.
+
+The helper never deletes an artifact. To reclaim space, remove
+`<git-common-dir>/orchestrail-output/` by hand (or single artifact directories inside it)
+while no task runs; older `OUTPUT` lines then fail `verify` with `artifact-missing`.
+
+The helper is not a permission boundary: wrapping a command needs the same permission as
+running it, and the Claude git-rails hook recognises only the literal form
+`bash <absolute path ending in /scripts/capture-output.sh> run|read|verify|limits …` in a
+registered project; it denies every other spelling of the wrapper as `unsupported-form`.
+The standalone acceptance suite runs with `python3 -I scripts/check-capture-output.py`.
 
 ## Removed integrations
 
