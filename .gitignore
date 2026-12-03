@@ -15,3 +15,7 @@ __pycache__/
 # State tool auxiliary files next to a task state.md (lock and temporary files)
 .state-tool.lock
 .state.md.*.tmp
+
+# Private checkpoint evidence, including its immutable finalization snapshot
+/.ai/tasks/*/*/checkpoints/
+/.ai/context/finalization/*/snapshot/task/checkpoints/

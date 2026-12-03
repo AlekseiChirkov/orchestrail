@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delta-operations.md
+    - path: rules/contract-delta-policy.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-state-files.md
@@ -58,6 +60,13 @@ report unavailable checks. Read captured check results per
 block, plan rows, Integration Issues, fix-sibling artifacts, and compression as deltas for
 the orchestrator (`contract-orchestration-state → ## Shared-file discipline`). The Validator's own leaf
 block exemption never covers its composite. In other modes apply the edits below.
+
+Under `/spec-run`, return each shared-file change expressible by
+`contract-delta-operations → ## Delta operations` as one JSON operation per line in a
+fenced `delta` block, following `contract-delta-policy → ## Operation policy`.
+Return every other shared-file change, including rewrites of existing proposal lines and
+new fix-sibling artifacts, in a free-text `delta` block. Outside `/spec-run`, keep the
+existing direct-write behavior below.
 
 ## Guard
 

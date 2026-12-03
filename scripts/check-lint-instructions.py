@@ -1152,6 +1152,8 @@ class InstructionMetadataTests(unittest.TestCase):
             "on-demand": (
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "contract-quick-flow", "contract-context", "contract-output",
+                "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
+                "contract-delta-operations", "contract-delta-policy",
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
@@ -1689,7 +1691,9 @@ class RuleSourceMigration(unittest.TestCase):
                     self.assertIn(f"\nload: {load}\n", current(source(target)).split("---", 2)[1])
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")},
                          {target for values in mapped_rules.values() for target in values}
-                         | {"contract-loads", "contract-reports", "contract-context", "contract-output"})
+                         | {"contract-loads", "contract-reports", "contract-context", "contract-output",
+                            "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
+                            "contract-delta-operations", "contract-delta-policy"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
@@ -1836,9 +1840,13 @@ class RuleSourceMigration(unittest.TestCase):
             context_pack_failure = (
                 '   Report `verdict: unknown — <reason>` and **stop** without writing.\n'
             )
+            checkpoint_stops = (
+                '   Failed check: repeat step 5 once against current bytes; a second failure → **stop**:\n'
+                '| stop | Exit 1 with any anchored code through `journal-record-invalid`; exit 2 `input-too-large`, `file-missing`, `invalid-arguments`, `unknown-command`; save `conflict`; second failed `git apply --check` | **stop**: "Checkpoint rejected: <codes and next actions>. Reconcile the evidence before resuming." Keep branch, commits and journal intact. |\n'
+            )
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
-                                              context_pack_failure]),
+                                              context_pack_failure, checkpoint_stops]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
