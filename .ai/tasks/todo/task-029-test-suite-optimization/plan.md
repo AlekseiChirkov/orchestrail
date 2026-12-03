@@ -10,8 +10,8 @@
 | T-01c | Sequential execution and reporting | leaf | precondition and status fixtures → report and stdout fixtures → exit codes and lock → run directory and execution → DM-5 parsing and report | T-01a, T-01b | reviewed |  |  |
 | T-01d | Process ownership and watchdogs | leaf | isolation fixtures → leak and signal fixtures → private directories → sessions, marker and subreaper → stops, timeouts and RSS | T-01c | reviewed |  |  |
 | T-01e | Wall clock, host facts, conditions and ceiling verdicts | leaf | clock and verdict fixtures → host and foreign-process fixtures → condition fixtures → host object → verdicts → DM-7 evaluation | T-01d | reviewed |  |  |
-| T-02 | Coverage invariant tooling | composite | (children: T-02a, T-02b) | T-01 | not-started |  |  |
-| T-02a | Static test inventory | leaf | AC-18 fixture tree → real-tree check → file set → class resolution → skip markers and identities | T-01 | not-started |  |  |
+| T-02 | Coverage invariant tooling | composite | (children: T-02a, T-02b) | T-01 | in-progress |  |  |
+| T-02a | Static test inventory | leaf | AC-18 fixture tree → real-tree check → file set → class resolution → skip markers and identities | T-01 | reviewed |  |  |
 | T-02b | Coverage baseline writing, comparison and history guard | leaf | write-baseline fixtures → comparison fixtures → automatic comparison and history fixtures → DM-4 and write → compare → exit 6 → history check | T-02a | not-started |  |  |
 | T-03 | Validator results file, group logs and opt-in timing | leaf | parent evidence → assembler and AC-39 RED → results and timing in check → group logs → amendment and guard re-pin → full-run equivalence | T-01a | not-started |  |  |
 | T-04 | Baseline prerequisites | composite | (children: T-04a, T-04b) | T-01, T-03 | not-started |  |  |
