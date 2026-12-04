@@ -668,12 +668,17 @@ T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-ex
          context-receipt: validator packet sha256:b3ca6a26610f50a65ac3d04d0afca499d918928a269901ed2189902f2bc7a6a2 stale (git-state-changed; task:state.md source-changed), stable parts consumed, task state.md read directly
   notes: pav-propose --batch — 6 proposals returned as a section-append delta for `## Improvement Proposals (T-07b)`, none applied: Do Now none; Do Later 3 (measure the CPython 3.14 four-slot validator peak before memory_mib is final; start the region's longest group first while replay order stays, since git-rails is 35th of 37 and bounds the region; watch git-rails' wall-clock upper bounds in the loaded stress and drop it from the table on a contention failure); Optional 3 (oracle scheduler rule also rejects eval/command/time prefixes, indirect command words, printf -v or read of the counters and here-document markers inside quotes or comments, with the next scheduler re-pin; parser rejects a second substitution on line two and the scheduler comment states the delimiter must be quoted; refresh budget.json or note that it carries the provisional 384)
   notes: pav-close — orchestrated mode: plan T-07b done → reviewed, composite T-07 rollup in-progress → done, the proposal section and the compress-state request returned as deltas (not written); both T-07 children now have atomic-validation complete and T-07-validator-acceptance-concurrency/description.md holds ## Acceptance Criteria, so composite integration validation is due; it is not run inside this leaf validation and is returned to the Orchestrator to dispatch
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/247
 
 T-08 | Suite optimization levers and budget verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: perf/test-suite-budget-verification
+  base_branch: feat/validator-parallel-acceptance
+  base_commit: 61ab2af3ba0a66011b22ed6a6aecc45b025802a9
   target_files: scripts/test-set.json, tests/golden-runs.py, scripts/check-inventory-amendment.py, tests/git-rails.sh, scripts/check-capture-output.py, scripts/validate-contracts.sh, scripts/test-coverage-baseline.json, tests/fixtures/validator-runtime/, docs/analysis/<date>-test-suite-baseline.md
   blocker: none
   notes: target files are candidates; the baseline budget's lever plan determines the actual set
+  context-packet: implementer sha256:d1a7cf4e8fcbf114663c51b7c5ed51001c1147f5dd8fae07c870eb94f28b4ebb
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: not-started | integration-validation: not-started
   children: T-09a, T-09b
