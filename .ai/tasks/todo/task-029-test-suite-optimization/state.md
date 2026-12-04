@@ -50,6 +50,7 @@ flow: full
 - Pre-baseline fix from the second profile attempt → the retired-name scan excludes the generated coverage baseline, whose runtime identities repeat validator check descriptions (T-05c, option A of three: fix before the baseline so every commit stays green, then re-run both profiles; rejected: B, a baseline commit failing unit lint-instructions for one commit; C, 197 generated rows in the retained-names audit table). Profiles at 42a2e29 passed 19/19 under both interpreters and decision point 1 passed (predicted 588.0 s and 605.7 s at 8 jobs); they are discarded only because the candidate revision changes (source: T-05 attempt 2, 2026-12-04).
 - Complete validator once per leaf → from T-06 on the implementer runs the complete validator once, on the committed tree (the Orchestrator commits first, or the capture manifest binds the run to the exact revision); the Validator verifies that run and re-runs it only when it is unbound, stale against HEAD's product files, or failed; focused suites are still re-run; final acceptance and the run before main stay mandatory (source: user, 2026-12-04).
 - Golden-runs shard count → stays at 4 while golden-runs' expected time (685 s) exceeds the validator's (669 s) and golden shards start first; more shards take the validator's slots (6 shards predict about 817 s) unless the validator's slots or the start order change (source: T-05 record, 2026-12-04).
+- Existing runner tests and the CPU-derived default → the runner suite's fixture environment sets `ORCHESTRAIL_TEST_JOBS=1` by default (option A of three: one recorded fixture correction keeps every earlier sequential assertion; rejected: B, 20–30 per-call `--sequential`/`--jobs 1` edits; C, leave them order-dependent); the earlier "no options" subcases then mean the variable 1, and the new tests cover the real default with an explicit caller environment (source: Orchestrator, T-06 RED finding, 2026-12-04).
 - Unit bootstrap mechanism (approved divergence from REQ-59's wording) → the bootstrap runs the source as a fresh `__main__` module with the globals `runpy.run_path` would give, instead of calling `runpy.run_path`, because `run_path` overwrites `sys.argv[0]` with the path it receives and so cannot give both an absolute `__file__` and the source as written in `sys.argv[0]`; the required behaviour (direct-execution parity) is met and `/spec-sync` records the wording divergence (source: T-05a implementation 2026-12-04).
 ## Open Questions (batch)
 None
@@ -511,8 +512,8 @@ T-05 | Baseline profile, budget and coverage baseline | atomic-tests: green | at
   context-packet: validator sha256:2ba13880283fd0347decee66a5a4f636fdedf0720316fa8203c6e5bf013c6a36
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/242
 
-T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by discovery-decompose
+T-06 | Parallel scheduling and sharding | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: RED reached — 19 failing tests written (integration), test commit f08734b
   branch: feat/parallel-test-scheduling
   base_branch: docs/test-suite-baseline-profile
   base_commit: 1ed8e01cafb70e38f9b529c8e8a172aea66ffcae
@@ -520,6 +521,11 @@ T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-exe
   blocker: none
   notes:
   context-packet: implementer sha256:2495d43093c0547c30eb56acb022bc175c155b3c4d0c1abd94f7db2cacd85621
+  notes: context-receipt: implementer packet sha256:2495d43093c0547c30eb56acb022bc175c155b3c4d0c1abd94f7db2cacd85621 fresh epoch 1; context-expansion: implementer spec:029 → REQ-16, REQ-24–REQ-37, REQ-59, REQ-64, DM-1–DM-3, C-1–C-3, Edge Cases, AC-15/20/23–34 — interface
+         tdd: integration — 19 tests (39 subtests), AC coverage 11/11 (AC-15, 20, 23–27, 29–31, 33, 34 in their jobs/concurrent forms) plus the deferred single-stop-wave item; test file fingerprint sha256:93d3521e0f57c8953c88d6b3608fd46e94d09463d65055036945d939a562ba12
+         tdd: red digest — AC-23 → JobsResolutionTest (4 tests); AC-24 → SlotAdmissionTest (2); AC-25 → ExclusionTest; AC-26 → MemoryAdmissionTest (2); AC-27 → StartOrderTest; AC-34 → ShardTest (3); AC-29 → ConcurrentLogTest; AC-30 → ConcurrentOwnershipTest; AC-31 and the single stop wave → ConcurrentInterruptTest; AC-33 → SequentialOptionTest; AC-15 → JobsCeilingReasonTest; AC-20 → JobsCoverageEquivalenceTest
+         tdd: red output — OUTPUT 1d5d3502760f8f556db512bd9cf3ce3b | sha256:e50b7a612063cf0609c74fd03c4a53673c403415b1e341075ca819c7c01d5535 | exit:1 | capture:complete (3.12.16); OUTPUT b10b210697ca216369d70e1e47d8366c | sha256:81c3af4d7ae26721ff506290f5009ceb5587339a255b6f1996f536e5de9c5ae2 | exit:1 | capture:complete (3.14)
+         golden-runs source write — no shard collision: one shard runs the writing test (digest selection), the candidate store serializes writers with flock and rename, the runner lock excludes two runs; isolation of the ignored output/ write needs a tests/ change, recorded as an optional follow-up
 
 [composite] T-07 | Validator acceptance concurrency | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b
