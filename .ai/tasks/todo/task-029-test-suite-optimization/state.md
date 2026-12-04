@@ -497,6 +497,7 @@ T-05 | Baseline profile, budget and coverage baseline | atomic-tests: green | at
   notes: verification — focused units lint-instructions, run-tests-suite, lint-instructions-suite, spec-draft-contract, measure-context pass under 3.12.16 (OUTPUT 94d5d0a1ab7d4a1877bac9b04fd96c6e | sha256:6d6dc82682732511249adaf690bb98d90f3650b4175bd5bbffc42b9f963e2551 | exit:0 | capture:complete) and 3.14.4 (OUTPUT 00ed28cc41ce57715b51f31c6076eb40 | sha256:275ddbf10b924c73f1f11b26fec9e26152115a2f5de004f3f54a3a03929a8a46 | exit:0 | capture:complete); the golden source write into output/golden/candidates/ was observed again during the 3.14 golden suite
   notes: finalize — architecture.md still describes scripts/test-set.json as provisional and lists the conditions file and the coverage baseline as planned: replacement returned as a delta (not applied); no top-level shell or Python file added under scripts/, inventory counts unchanged (the inventory check counts scripts/*.sh and scripts/*.py only); plan T-05 → done returned as a delta; T-05 belongs to no composite, no rollup; compress-state request returned
   commits: 6090344, 4436156
+  context-packet: validator sha256:2ba13880283fd0347decee66a5a4f636fdedf0720316fa8203c6e5bf013c6a36
 
 T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
