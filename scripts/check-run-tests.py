@@ -17,7 +17,10 @@ a report against it with approved changes and condition relaxations, the compari
 every full run, and the history check, which fails when the current baseline loses coverage
 that any committed version of it recorded. For the contract validator it covers the opt-in
 results file, acceptance group logs and timing lines and the focused flags' indifference to
-them. For concurrent runs it covers the job count and its sources, job slots, exclusive
+them, and its acceptance scheduler: the job count and its validation, the bound on running
+groups, the classification gate, the replay of each group's streams and records at its
+block, a missing worker record, worker timing, and the containment of group process trees
+at the end of the region and on interrupts. For concurrent runs it covers the job count and its sources, job slots, exclusive
 units, shared resource tokens, memory admission, the longest-first start order, shards of
 a unittest unit, and the concurrent forms of log separation, process ownership, stop
 signals and the sequential fallback.
@@ -46,8 +49,9 @@ flags. Units that start background processes use helper programs from the fixtur
 directory and coordinate through handshake files; a teardown guard stops any process a
 fixture leaves behind and fails that test. No fixture starts a complete contract validator
 run or touches the checkout that runs this suite: validator fixtures run a script assembled from
-the validator's prefix through its result helpers, stub results and its summary block, or a
-copy of the validator for its focused flags, in a temporary directory without its tests.
+the validator's prefix through its result helpers, optionally its acceptance scheduler, stub
+results and its summary block, or a copy of the validator for its focused flags or its
+version-warning fixture, in a temporary directory without its tests.
 
 Usage: python3 -I scripts/check-run-tests.py [-v] [unittest arguments]
 Exit 0 = every check passed, 1 = at least one failure.
@@ -7306,6 +7310,742 @@ class JobsCoverageEquivalenceTest(unittest.TestCase):
         sharded = json.loads(reports["3"].read_text(encoding="utf-8"))
         self.assertEqual(sharded["mode"], "parallel")
         self.assertEqual(len(unit_report(self, sharded, "suite")["shards"]), 3)
+
+
+# The contract validator's acceptance scheduler. Fixtures assemble a script from the
+# validator's prefix through the line that ends its result helpers, the scheduler between
+# its two marker lines, stub groups and the validator's summary block. A stub group is
+# registered with `acceptance_group <name> <expression>` and the registered groups run
+# with `run_acceptance_groups`; the array `ACCEPTANCE_PARALLEL_GROUPS` names the groups
+# classified `parallel`. Reference scripts evaluate the same expressions in order with
+# `check "<name>" "$(<expression>)"`, as the validator does without the scheduler. Stub
+# groups journal their start and end and hold each other through handshake files in the
+# fixture's marks directory; each wait is bounded only as a watchdog.
+
+SCHEDULER_BEGIN = "# >>> acceptance scheduler"
+SCHEDULER_END = "# <<< acceptance scheduler"
+PARALLEL_TABLE = "ACCEPTANCE_PARALLEL_GROUPS"
+SUMMARY_HEADER = b"=== Contract Validation ==="
+VERSION_WARNING = b"[WARN] Rules changed after VERSION; update the contract version before release."
+VERSION_FIXTURE = "test_contract_version_rule_history_warns_until_version_changes"
+WARNING_CALL = "warn_stale_contract_version"
+RECORD_MISSING = "acceptance worker record missing"
+INVALID_VALIDATOR_JOBS = (*INVALID_JOBS, "", "2 ", "+2", "1.5", "4x")
+# Valid counts, including counts above the number of groups, above the clamp and beyond
+# any integer width.
+VALID_VALIDATOR_JOBS = ("1", "2", "4", "37", "1000", "9" * 40)
+
+# Shell support for stub groups: a bounded wait for a handshake file, a bounded wait for a
+# number of started groups, a journal line and the state letter of a process.
+STUB_SUPPORT = r'''
+stub_wait() {
+  local tries=0
+  while [ ! -e "$1" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 3000 ] || return 1
+    sleep 0.02
+  done
+}
+
+stub_wait_started() {
+  local tries=0 started
+  while :; do
+    started=(@MARK@/*.started)
+    if [ -e "${started[0]}" ] && [ "${#started[@]}" -ge "$1" ]; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    [ "$tries" -le 3000 ] || return 1
+    sleep 0.02
+  done
+}
+
+stub_note() {
+  printf '%s\n' "$*" >> @MARK@/journal
+}
+
+stub_process_state() {
+  local state=gone
+  { read -r _ _ state _ < "/proc/$1/stat"; } 2>/dev/null || state=gone
+  case "$state" in Z|X|'') state=gone ;; esac
+  printf '%s\n' "$state"
+}
+
+stub_paired() {
+  stub_note start "$1"
+  : > @MARK@/"$1".started
+  if ! stub_wait @MARK@/"$2".started; then
+    stub_note end "$1"
+    echo "$1 never ran beside $2"
+    return 0
+  fi
+  stub_note end "$1"
+  echo pass
+}
+
+stub_counted() {
+  stub_note start "$1"
+  : > @MARK@/"$1".started
+  if ! stub_wait_started "$2"; then
+    stub_note end "$1"
+    echo "$1 never saw $2 started groups"
+    return 0
+  fi
+  stub_note end "$1"
+  echo pass
+}
+
+stub_alone() {
+  stub_note start "$1"
+  stub_note end "$1"
+  echo pass
+}
+
+stub_publish_pid() {
+  printf '%s\n' "$BASHPID" > @MARK@/"$1".pid.tmp
+  mv @MARK@/"$1".pid.tmp @MARK@/"$1".pid
+  : > @MARK@/"$1".ready
+}
+'''
+
+EARLIER_CHECK = 'check "stub earlier check" "$(stub_note start earlier; stub_note end earlier; echo pass)"\n'
+LATER_CHECK = 'check "stub later check" "pass"\n'
+
+# Groups that leave descendants in new sessions: a plain `sleep 60` and one that ignores TERM.
+LEAKING_DEFINITIONS = r'''
+stub_leave_sleepers() {
+  setsid sleep 60 >/dev/null 2>&1 </dev/null &
+  printf '%s\n' "$!" > @MARK@/sleep.pid
+  setsid bash -c 'trap "" TERM; exec sleep 60' >/dev/null 2>&1 </dev/null &
+  printf '%s\n' "$!" > @MARK@/stubborn.pid
+}
+
+stub_leaky_acceptance() {
+  stub_note start leaky
+  stub_leave_sleepers
+  stub_note end leaky
+  echo pass
+}
+
+stub_steady_acceptance() {
+  stub_alone steady
+}
+
+stub_hygiene_probe() {
+  stub_note start hygiene
+  printf 'sleep %s\nstubborn %s\n' "$(stub_process_state "$(cat @MARK@/sleep.pid)")" \
+    "$(stub_process_state "$(cat @MARK@/stubborn.pid)")" > @MARK@/hygiene
+  stub_note end hygiene
+  echo pass
+}
+'''
+LEAKING_GROUPS = (("stub_leaky_acceptance", "stub_leaky_acceptance"),
+                  ("stub_steady_acceptance", "stub_steady_acceptance"))
+
+# Groups held in the region until the fixture interrupts the validator.
+BLOCKED_DEFINITIONS = r'''
+stub_blocked_leaky_acceptance() {
+  stub_leave_sleepers
+  : > @MARK@/leaky.started
+  stub_wait @MARK@/never
+  echo 'the leaky group was never interrupted'
+}
+
+stub_blocked_acceptance() {
+  : > @MARK@/blocked.started
+  stub_wait @MARK@/never
+  echo 'the blocked group was never interrupted'
+}
+'''
+BLOCKED_GROUPS = (("stub_blocked_leaky_acceptance", "stub_blocked_leaky_acceptance"),
+                  ("stub_blocked_acceptance", "stub_blocked_acceptance"))
+
+# Groups writing to both streams, a group whose expression exits nonzero after its result,
+# a group with an empty result and a skip. The writer records whether it ran beside the
+# quiet group; reference runs create the quiet group's handshake beforehand.
+REPLAY_DEFINITIONS = r'''
+stub_writer_acceptance() {
+  if stub_wait @MARK@/quiet.started; then
+    : > @MARK@/writer.overlapped
+  fi
+  printf 'writer out 1\nwriter out 2\n'
+  printf 'writer err 1\nwriter err 2\n' >&2
+  return 1
+}
+
+stub_quiet_acceptance() {
+  : > @MARK@/quiet.started
+  printf 'quiet err\n' >&2
+  echo pass
+}
+'''
+REPLAY_GROUPS = (
+    ("stub_writer_acceptance", "stub_writer_acceptance || echo 'writer group must pass'"),
+    ("stub_quiet_acceptance", "stub_quiet_acceptance"),
+    ("stub_nonzero_acceptance", "echo pass; exit 3"),
+    ("stub_empty_acceptance", "printf 'empty err\\n' >&2; false"),
+    ("stub_skipping_acceptance", "echo 'skip: not applicable here'"),
+)
+
+# A group whose worker the fixture kills, a partner running beside it and a later group.
+KILLED_DEFINITIONS = r'''
+stub_partner_acceptance() {
+  stub_publish_pid partner
+  stub_wait @MARK@/released || { echo 'the partner group was never released'; return 0; }
+  echo pass
+}
+
+stub_killed_acceptance() {
+  stub_publish_pid killed
+  stub_wait @MARK@/never
+  echo 'the killed group outlived its worker'
+}
+'''
+KILLED_GROUPS = (("stub_partner_acceptance", "stub_partner_acceptance"),
+                 ("stub_killed_acceptance", "stub_killed_acceptance"),
+                 ("stub_later_acceptance", "stub_alone later"))
+
+# Groups keeping logs for the results file: the middle group writes no log.
+LOGGED_DEFINITIONS = r'''
+stub_one_acceptance() {
+  printf 'one log\n' > "$ACCEPTANCE_GROUP_LOG"
+}
+
+stub_three_acceptance() {
+  printf 'three log\n' > "$ACCEPTANCE_GROUP_LOG"
+}
+'''
+LOGGED_GROUPS = (("stub_one_acceptance", "stub_one_acceptance && echo pass || echo 'one group must pass'"),
+                 ("stub_unlogged_acceptance", "echo pass"),
+                 ("stub_three_acceptance", "stub_three_acceptance && echo pass || echo 'three group must pass'"))
+
+# A first group that finishes only after the second, which sleeps.
+TIMED_DEFINITIONS = r'''
+stub_waiting_acceptance() {
+  stub_wait @MARK@/timed.done || { echo 'the timed group never finished'; return 0; }
+  echo pass
+}
+
+stub_timed_acceptance() {
+  sleep @SLEEP@
+  : > @MARK@/timed.done
+  echo pass
+}
+'''.replace("@SLEEP@", STUB_SLEEP)
+TIMED_GROUPS = (("stub_waiting_acceptance", "stub_waiting_acceptance"),
+                ("stub_timed_acceptance", "stub_timed_acceptance"))
+
+
+def stub_region(groups: Iterable[tuple[str, str]], parallel: Iterable[str]) -> str:
+    """Return the scheduler form of an acceptance region: table, registrations and run."""
+    lines = [f"{PARALLEL_TABLE}=({' '.join(shlex.quote(name) for name in parallel)})"]
+    lines += [f"acceptance_group {shlex.quote(name)} {shlex.quote(expression)}" for name, expression in groups]
+    lines.append("run_acceptance_groups")
+    return "\n".join(lines) + "\n"
+
+
+def stub_checks(groups: Iterable[tuple[str, str]]) -> str:
+    """Return the sequential form of the same region: one check per expression, in order."""
+    return "".join(f'check {shlex.quote(name)} "$({expression})"\n' for name, expression in groups)
+
+
+def paired_groups(*names: str) -> tuple[tuple[str, str], ...]:
+    """Return groups that each wait until the next name (cyclically) has started."""
+    return tuple((f"stub_{name}_acceptance", f"stub_paired {name} {names[(index + 1) % len(names)]}")
+                 for index, name in enumerate(names))
+
+
+def counted_groups(count: int, needed: int) -> tuple[tuple[str, str], ...]:
+    """Return `count` groups that each wait until `needed` groups have started."""
+    return tuple((f"stub_g{index}_acceptance", f"stub_counted g{index} {needed}") for index in range(1, count + 1))
+
+
+def scheduler_block(test: unittest.TestCase, lines: list[str]) -> tuple[int, int]:
+    """Return the indexes of the scheduler's two marker lines."""
+    begins = [index for index, line in enumerate(lines) if line.rstrip("\n") == SCHEDULER_BEGIN]
+    ends = [index for index, line in enumerate(lines) if line.rstrip("\n") == SCHEDULER_END]
+    test.assertEqual(len(begins), 1, f"{VALIDATOR_REL} must hold the line {SCHEDULER_BEGIN!r} exactly once")
+    test.assertEqual(len(ends), 1, f"{VALIDATOR_REL} must hold the line {SCHEDULER_END!r} exactly once")
+    test.assertLess(begins[0], ends[0], "the scheduler's first marker precedes its last")
+    return begins[0], ends[0]
+
+
+def assemble_scheduler_validator(test: unittest.TestCase, root: Path, results: str) -> Path:
+    """Write the validator prefix through its result helpers, its scheduler, the results and its summary."""
+    source = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8")
+    lines = source.splitlines(keepends=True)
+    helpers = [index for index, line in enumerate(lines) if line.rstrip("\n") == RESULT_HELPERS_MARKER]
+    test.assertEqual(len(helpers), 1, f"{VALIDATOR_REL} must hold the line {RESULT_HELPERS_MARKER!r} exactly once")
+    begin, end = scheduler_block(test, lines)
+    test.assertGreater(begin, helpers[0], "the scheduler follows the result helpers")
+    summary = source.rfind(VALIDATOR_SUMMARY)
+    test.assertNotEqual(summary, -1, f"{VALIDATOR_REL} has no summary block")
+    path = root / VALIDATOR_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(lines[:helpers[0] + 1]) + "".join(lines[begin:end + 1]) + results + "\n"
+                    + source[summary:], encoding="utf-8")
+    return path
+
+
+def result_lines(stdout: bytes) -> list[bytes]:
+    return [line for line in stdout.splitlines() if line.startswith(RESULT_LINE_PREFIXES)]
+
+
+def completed_of(process: subprocess.Popen[bytes], stdout: bytes, stderr: bytes) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+
+
+def stop_process_group(process: subprocess.Popen[bytes]) -> None:
+    """Cleanup: kill a started validator's process group if it still runs, and close its pipes."""
+    if process.poll() is None:
+        with contextlib.suppress(OSError):
+            os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired, ValueError):
+        process.communicate(timeout=WATCHDOG_SECONDS)
+
+
+def ancestry(test: unittest.TestCase, pid: int, top: int) -> list[int]:
+    """Return the process ids from `pid` up to and including its ancestor `top`."""
+    chain = [pid]
+    while chain[-1] != top:
+        try:
+            stat = Path(f"/proc/{chain[-1]}/stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            test.fail(f"process {chain[-1]} ended while its ancestry was read: {chain}")
+        parent = int(stat.rpartition(")")[2].split()[1])
+        if parent == 0:
+            test.fail(f"process {pid} does not descend from the validator {top}: {chain}")
+        chain.append(parent)
+    return chain
+
+
+class SchedulerFixture(ValidatorFixture):
+    """A validator fixture whose stub groups journal and hand off through a marks directory."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        super().__init__(test)
+        self.marks = self.base / "marks"
+        self.marks.mkdir()
+        test.addCleanup(stop_leftover_processes, test, self.base)
+
+    def text(self, body: str) -> str:
+        return (STUB_SUPPORT + body).replace("@MARK@", shlex.quote(str(self.marks)))
+
+    def assemble_scheduler(self, body: str) -> None:
+        assemble_scheduler_validator(self.test, self.root, self.text(body))
+
+    def assemble_reference(self, body: str) -> None:
+        assemble_validator(self.test, self.root, self.text(body))
+
+    def environment(self, **variables: str) -> dict[str, str]:
+        environment = scrubbed_environment(
+            HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"), TMPDIR=str(self.tmp),
+            **variables,
+        )
+        environment.pop("ORCHESTRAIL_HYGIENE_DENYLIST", None)
+        return environment
+
+    def execute(self, *arguments: str, merged: bool = False, cpus: list[int] | None = None,
+                **variables: str) -> subprocess.CompletedProcess[bytes]:
+        """Run the script to its end; `merged` sends stderr into stdout, `cpus` sets its affinity."""
+        preexec = None if cpus is None else (lambda: os.sched_setaffinity(0, cpus))
+        completed = subprocess.run(
+            [BASH, str(self.script), *arguments], cwd=self.base, env=self.environment(**variables),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT if merged else subprocess.PIPE,
+            timeout=WATCHDOG_SECONDS, preexec_fn=preexec,
+        )
+        if completed.stderr is None:
+            completed.stderr = b""
+        return completed
+
+    def start(self, **variables: str) -> subprocess.Popen[bytes]:
+        """Start the script in its own session and process group."""
+        process = subprocess.Popen(
+            [BASH, str(self.script)], cwd=self.base, env=self.environment(**variables),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        )
+        self.test.addCleanup(stop_process_group, process)
+        return process
+
+    def journal(self) -> list[str]:
+        path = self.marks / JOURNAL
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def pid(self, name: str) -> int:
+        return int((self.marks / f"{name}.pid").read_text(encoding="utf-8").strip())
+
+    def stale_version_history(self) -> None:
+        """Make the checkout a repository whose rules changed after its last VERSION change."""
+        def git(*arguments: str) -> None:
+            subprocess.run([GIT, *arguments], cwd=self.root, env=git_environment(), check=True,
+                           capture_output=True, timeout=WATCHDOG_SECONDS)
+
+        (self.root / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+        git("init", "-q")
+        git("add", "VERSION")
+        git("commit", "-q", "--no-gpg-sign", "-m", "version")
+        (self.root / "rules").mkdir()
+        (self.root / "rules" / "contract-fixture.md").write_text("Fixture rule.\n", encoding="utf-8")
+        git("add", "rules")
+        git("commit", "-q", "--no-gpg-sign", "-m", "rule change")
+
+
+class ValidatorSchedulerSourceTest(unittest.TestCase):
+    """The validator holds its scheduler between markers and reads the job count before any result."""
+
+    def test_the_scheduler_lies_between_its_markers_after_the_result_helpers(self) -> None:
+        lines = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8").splitlines(keepends=True)
+        begin, end = scheduler_block(self, lines)
+        helpers = [index for index, line in enumerate(lines) if line.rstrip("\n") == RESULT_HELPERS_MARKER]
+        self.assertEqual(len(helpers), 1)
+        self.assertGreater(begin, helpers[0], "the scheduler follows the result helpers")
+        block = "".join(lines[begin:end + 1])
+        for name in ("acceptance_group", "run_acceptance_groups"):
+            self.assertRegex(block, rf"(?m)^{name}\(\) \{{$", f"the scheduler defines {name}")
+
+    def test_the_validator_reads_the_job_count_after_the_warning_and_before_the_first_result(self) -> None:
+        lines = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8").splitlines()
+        warnings = [index for index, line in enumerate(lines) if line == WARNING_CALL]
+        self.assertEqual(len(warnings), 1, "one standalone version-warning call")
+        first_result = next(index for index, line in enumerate(lines) if line.startswith('check "'))
+        readers = [index for index, line in enumerate(lines)
+                   if JOBS_VARIABLE in line and not line.lstrip().startswith("#")]
+        self.assertTrue(readers, f"the validator reads {JOBS_VARIABLE}")
+        self.assertGreater(min(readers), warnings[0], f"{JOBS_VARIABLE} is read after the version warning")
+        self.assertLess(min(readers), first_result, f"{JOBS_VARIABLE} is read before the first result")
+
+
+class ValidatorJobCountTest(unittest.TestCase):
+    """The default path validates ORCHESTRAIL_TEST_JOBS after the warning; focused flags ignore it."""
+
+    BODY = (EARLIER_CHECK
+            + stub_region(paired_groups("first", "second"), ["stub_first_acceptance", "stub_second_acceptance"])
+            + LATER_CHECK)
+
+    def test_an_invalid_job_count_exits_2_naming_the_variable_before_any_result(self) -> None:
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(self.BODY)
+        for value in INVALID_VALIDATOR_JOBS:
+            with self.subTest(value=value):
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=value)
+                self.assertEqual(completed.returncode, 2, describe_run(completed))
+                self.assertIn(JOBS_VARIABLE.encode(), completed.stderr, describe_run(completed))
+                self.assertEqual(result_lines(completed.stdout), [], describe_run(completed))
+                self.assertNotIn(SUMMARY_HEADER, completed.stdout)
+                self.assertEqual(fixture.journal(), [], "no result or group ran")
+
+    def test_the_job_count_error_follows_the_version_warning(self) -> None:
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(self.BODY)
+        fixture.stale_version_history()
+        warned = fixture.execute(ORCHESTRAIL_TEST_JOBS="2")
+        self.assertEqual(warned.returncode, 0, describe_run(warned))
+        self.assertIn(VERSION_WARNING, warned.stderr.splitlines(), "the fixture's history makes the validator warn")
+        (fixture.marks / JOURNAL).unlink()
+        for path in fixture.marks.glob("*.started"):
+            path.unlink()
+
+        completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="x")
+
+        self.assertEqual(completed.returncode, 2, describe_run(completed))
+        lines = completed.stderr.splitlines()
+        self.assertIn(VERSION_WARNING, lines, describe_run(completed))
+        errors = [index for index, line in enumerate(lines) if JOBS_VARIABLE.encode() in line]
+        self.assertTrue(errors, describe_run(completed))
+        self.assertLess(lines.index(VERSION_WARNING), errors[0], "the job count error follows the warning")
+        self.assertEqual(result_lines(completed.stdout), [], describe_run(completed))
+        self.assertEqual(fixture.journal(), [], "no result or group ran")
+
+    def test_valid_job_counts_run_every_result_like_sequential_checks(self) -> None:
+        groups = (("stub_first_acceptance", "stub_alone first"), ("stub_second_acceptance", "stub_alone second"))
+        reference = SchedulerFixture(self)
+        reference.assemble_reference(EARLIER_CHECK + stub_checks(groups) + LATER_CHECK)
+        expected = reference.execute()
+        self.assertEqual(expected.returncode, 0, describe_run(expected))
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(EARLIER_CHECK + stub_region(groups, [name for name, _ in groups]) + LATER_CHECK)
+        for value in VALID_VALIDATOR_JOBS:
+            with self.subTest(value=value):
+                with contextlib.suppress(FileNotFoundError):
+                    (fixture.marks / JOURNAL).unlink()
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=value)
+                self.assertEqual(completed.stdout, expected.stdout, describe_run(completed))
+                self.assertEqual(completed.stderr, expected.stderr, describe_run(completed))
+                self.assertEqual(completed.returncode, expected.returncode, describe_run(completed))
+                self.assertEqual(sorted(fixture.journal()),
+                                 sorted(["start earlier", "end earlier", "start first", "end first",
+                                         "start second", "end second"]), "every group ran once")
+
+    def test_an_explicit_job_count_bounds_the_running_groups(self) -> None:
+        groups = counted_groups(3, 2)
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(stub_region(groups, [name for name, _ in groups]))
+        completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="2")
+        self.assertEqual(completed.returncode, 0, describe_run(completed))
+        self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
+        states = journal_states(self, fixture.journal())
+        self.assertEqual(max(len(state) for state in states), 2, states)
+
+    def test_the_default_job_count_follows_the_usable_cpus_up_to_four(self) -> None:
+        cpus = sorted(os.sched_getaffinity(0))
+        if len(cpus) < 2:
+            self.skipTest("two usable CPUs are needed")
+        cases = [(2, counted_groups(3, 2), 2)]
+        if len(cpus) >= 6:
+            cases.append((6, counted_groups(5, 4), 4))
+        for usable, groups, expected in cases:
+            with self.subTest(usable_cpus=usable):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(stub_region(groups, [name for name, _ in groups]))
+                completed = fixture.execute(cpus=cpus[:usable])
+                self.assertEqual(completed.returncode, 0, describe_run(completed))
+                self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
+                states = journal_states(self, fixture.journal())
+                self.assertEqual(max(len(state) for state in states), expected, states)
+
+    def test_focused_flags_ignore_an_invalid_job_count(self) -> None:
+        flags = FOCUSED_FLAG.findall((SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8"))
+        self.assertIn("--git-rails-only", flags)
+        fixture = ValidatorFixture(self)
+        fixture.copy()
+        for flag in flags:
+            plain = fixture.run(flag)
+            for value in ("x", "0"):
+                with self.subTest(flag=flag, value=value):
+                    completed = fixture.run(flag, ORCHESTRAIL_TEST_JOBS=value)
+                    self.assertEqual(completed.stdout, plain.stdout, describe_run(completed))
+                    self.assertEqual(completed.stderr, plain.stderr, describe_run(completed))
+                    self.assertEqual(completed.returncode, plain.returncode, describe_run(completed))
+
+    def test_the_version_warning_fixture_passes_with_its_prefix_digest_unchanged(self) -> None:
+        source = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8")
+        calls = list(re.finditer(rf"^{WARNING_CALL}$", source, re.MULTILINE))
+        self.assertEqual(len(calls), 1, "one standalone version-warning call")
+        pinned = re.findall(r"expected_prefix_sha256='([0-9a-f]{64})'", source)
+        self.assertEqual(len(pinned), 1, "the version-warning fixture pins one prefix digest")
+        self.assertEqual(hashlib.sha256(source[:calls[0].end()].encode("utf-8")).hexdigest(), pinned[0],
+                         "no byte before the version-warning call changed")
+        lines = source.splitlines(keepends=True)
+        start = lines.index(f"{VERSION_FIXTURE}() (\n")
+        end = lines.index(")\n", start)
+        fixture = ValidatorFixture(self)
+        fixture.copy()
+        rules = fixture.root / "rules"
+        rules.mkdir()
+        shutil.copy2(SOURCE_ROOT / "rules" / "contract-run-log.md", rules / "contract-run-log.md")
+        script = ("".join(lines[start:end + 1]) + f"cd {shlex.quote(str(fixture.root))}\n"
+                  + f"{VERSION_FIXTURE} && echo pass || echo 'the version-warning fixture failed'\n")
+        environment = scrubbed_environment(HOME=str(fixture.home), TMPDIR=str(fixture.tmp))
+        completed = subprocess.run([BASH, "-c", script], cwd=fixture.base, env=environment,
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=WATCHDOG_SECONDS)
+        self.assertEqual(completed.stdout.splitlines()[-1:], [b"pass"], describe_run(completed))
+
+
+class ValidatorSchedulerContainmentTest(unittest.TestCase):
+    """The region follows earlier results, hygiene follows every group tree, signals stop every tree."""
+
+    def test_the_region_follows_earlier_results_and_hygiene_follows_every_group_tree(self) -> None:
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(
+            EARLIER_CHECK + LEAKING_DEFINITIONS + stub_region(LEAKING_GROUPS, [name for name, _ in LEAKING_GROUPS])
+            + 'check "stub hygiene" "$(stub_hygiene_probe)"\n'
+        )
+
+        completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="4")
+
+        self.assertEqual(completed.returncode, 0, describe_run(completed))
+        self.assertEqual(result_lines(completed.stdout), [
+            b"[PASS] stub earlier check", b"[PASS] stub_leaky_acceptance", b"[PASS] stub_steady_acceptance",
+            b"[PASS] stub hygiene",
+        ])
+        journal = fixture.journal()
+        journal_states(self, journal)
+        earlier_end, hygiene_start = journal.index("end earlier"), journal.index("start hygiene")
+        groups = [index for index, line in enumerate(journal) if line.split(" ", 1)[1] in ("leaky", "steady")]
+        self.assertEqual(len(groups), 4, journal)
+        self.assertTrue(all(earlier_end < index < hygiene_start for index in groups), journal)
+        self.assertEqual((fixture.marks / "hygiene").read_text(encoding="utf-8"), "sleep gone\nstubborn gone\n",
+                         "every group descendant ended before hygiene started")
+        for name in ("sleep", "stubborn"):
+            self.assertIn(process_state(fixture.pid(name)), STOPPED_STATES, f"no {name} process remains")
+        self.assertEqual(fixture_processes(fixture.base), [])
+
+    def test_a_signal_mid_region_stops_every_group_tree_without_a_summary(self) -> None:
+        cases = (("SIGINT to the validator", signal.SIGINT, False, 130),
+                 ("SIGTERM to the validator", signal.SIGTERM, False, 143),
+                 ("SIGINT to its process group", signal.SIGINT, True, 130))
+        for name, number, group, status in cases:
+            with self.subTest(signal=name):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(
+                    EARLIER_CHECK + LEAKING_DEFINITIONS + BLOCKED_DEFINITIONS
+                    + stub_region(BLOCKED_GROUPS, [group_name for group_name, _ in BLOCKED_GROUPS]) + LATER_CHECK
+                )
+                process = fixture.start(ORCHESTRAIL_TEST_JOBS="4")
+                wait_for_handshake(self, fixture.marks / "leaky.started", process)
+                wait_for_handshake(self, fixture.marks / "blocked.started", process)
+                sleepers = {name: fixture.pid(name) for name in ("sleep", "stubborn")}
+
+                if group:
+                    os.killpg(process.pid, number)
+                else:
+                    os.kill(process.pid, number)
+                stdout, stderr = process.communicate(timeout=WATCHDOG_SECONDS)
+
+                completed = completed_of(process, stdout, stderr)
+                self.assertEqual(process.returncode, status, describe_run(completed))
+                self.assertNotIn(SUMMARY_HEADER, stdout, describe_run(completed))
+                self.assertNotIn(b"stub later check", stdout, describe_run(completed))
+                for sleeper, pid in sleepers.items():
+                    self.assertIn(process_state(pid), STOPPED_STATES, f"no {sleeper} process remains")
+                self.assertEqual(fixture_processes(fixture.base), [])
+
+
+class ValidatorSchedulerReplayTest(unittest.TestCase):
+    """Worker groups replay their streams at their blocks; a missing worker record is a failure."""
+
+    BODY = EARLIER_CHECK + REPLAY_DEFINITIONS + "@REGION@" + LATER_CHECK
+
+    def reference_and_scheduled(self) -> tuple[SchedulerFixture, SchedulerFixture]:
+        reference = SchedulerFixture(self)
+        reference.assemble_reference(self.BODY.replace("@REGION@", stub_checks(REPLAY_GROUPS)))
+        (reference.marks / "quiet.started").touch()
+        scheduled = SchedulerFixture(self)
+        scheduled.assemble_scheduler(self.BODY.replace(
+            "@REGION@", stub_region(REPLAY_GROUPS, [name for name, _ in REPLAY_GROUPS])))
+        return reference, scheduled
+
+    def test_group_streams_replay_at_their_blocks_like_sequential_checks(self) -> None:
+        reference, scheduled = self.reference_and_scheduled()
+        expected = reference.execute()
+        self.assertEqual(expected.returncode, 1, describe_run(expected))
+
+        completed = scheduled.execute(ORCHESTRAIL_TEST_JOBS="4")
+
+        self.assertTrue((scheduled.marks / "writer.overlapped").exists(), "the writer ran beside the quiet group")
+        self.assertEqual(completed.stdout, expected.stdout, describe_run(completed))
+        self.assertEqual(completed.stderr, expected.stderr, describe_run(completed))
+        self.assertEqual(completed.returncode, 1, describe_run(completed))
+        self.assertIn(b"[FAIL] stub_writer_acceptance: writer out 1\nwriter out 2\nwriter group must pass\n",
+                      completed.stdout)
+        self.assertIn(b"writer err 1\nwriter err 2\n", completed.stderr)
+        self.assertIn(b"[PASS] stub_nonzero_acceptance\n", completed.stdout,
+                      "a nonzero expression is an ordinary result")
+        self.assertNotIn(RECORD_MISSING.encode(), completed.stdout)
+
+    def test_merged_streams_keep_each_group_line_at_its_block(self) -> None:
+        reference, scheduled = self.reference_and_scheduled()
+        expected = reference.execute(merged=True)
+
+        completed = scheduled.execute(merged=True, ORCHESTRAIL_TEST_JOBS="4")
+
+        self.assertEqual(completed.stdout, expected.stdout, describe_run(completed))
+        output = completed.stdout
+        order = [b"[PASS] stub earlier check", b"writer err 1", b"[FAIL] stub_writer_acceptance", b"quiet err",
+                 b"[PASS] stub_quiet_acceptance", b"empty err", b"[FAIL] stub_empty_acceptance"]
+        positions = [output.find(text) for text in order]
+        self.assertNotIn(-1, positions, describe_run(completed))
+        self.assertEqual(positions, sorted(positions), describe_run(completed))
+
+    def test_a_killed_worker_reports_a_missing_record_and_later_groups_run(self) -> None:
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(EARLIER_CHECK + KILLED_DEFINITIONS
+                                   + stub_region(KILLED_GROUPS, ["stub_partner_acceptance", "stub_killed_acceptance"])
+                                   + LATER_CHECK)
+        process = fixture.start(ORCHESTRAIL_TEST_JOBS="4")
+        wait_for_handshake(self, fixture.marks / "partner.ready", process)
+        wait_for_handshake(self, fixture.marks / "killed.ready", process)
+        killed_chain = ancestry(self, fixture.pid("killed"), process.pid)
+        shared = set(ancestry(self, fixture.pid("partner"), process.pid))
+        index = next(index for index, pid in enumerate(killed_chain) if pid in shared)
+        self.assertGreater(index, 0, f"the killed group runs in a process of its own: {killed_chain}")
+
+        os.kill(killed_chain[index - 1], signal.SIGKILL)
+        (fixture.marks / "released").touch()
+        stdout, stderr = process.communicate(timeout=WATCHDOG_SECONDS)
+
+        completed = completed_of(process, stdout, stderr)
+        self.assertEqual(process.returncode, 1, describe_run(completed))
+        self.assertEqual(result_lines(stdout), [
+            b"[PASS] stub earlier check", b"[PASS] stub_partner_acceptance",
+            f"[FAIL] stub_killed_acceptance: {RECORD_MISSING}".encode(), b"[PASS] stub_later_acceptance",
+            b"[PASS] stub later check",
+        ], describe_run(completed))
+        self.assertIn(SUMMARY_HEADER + b"\n  Passed: 4\n  Failed: 1\n", stdout, describe_run(completed))
+        self.assertIn("start later", fixture.journal())
+        self.assertEqual(fixture_processes(fixture.base), [])
+
+    def test_worker_groups_keep_results_records_and_group_logs_in_order(self) -> None:
+        reference = SchedulerFixture(self)
+        reference.assemble_reference(EARLIER_CHECK + LOGGED_DEFINITIONS + stub_checks(LOGGED_GROUPS) + LATER_CHECK)
+        scheduled = SchedulerFixture(self)
+        scheduled.assemble_scheduler(EARLIER_CHECK + LOGGED_DEFINITIONS
+                                     + stub_region(LOGGED_GROUPS, [name for name, _ in LOGGED_GROUPS]) + LATER_CHECK)
+        runs = {}
+        for name, fixture, variables in (("reference", reference, {}),
+                                         ("scheduled", scheduled, {JOBS_VARIABLE: "4"})):
+            results = fixture.outputs / "results.bin"
+            completed = fixture.execute(ORCHESTRAIL_TEST_RESULTS=str(results), **variables)
+            self.assertEqual(completed.returncode, 0, describe_run(completed))
+            groups = Path(f"{results}.groups")
+            runs[name] = (completed.stdout, results.read_bytes(),
+                          {path.name: path.read_bytes() for path in sorted(groups.iterdir())})
+
+        self.assertEqual(runs["scheduled"], runs["reference"])
+        self.assertEqual(runs["scheduled"][2], {
+            "01.log": b"one log\n", "02.log": b"three log\n",
+            "index.tsv": b"01\tstub_one_acceptance\n02\tstub_three_acceptance\n",
+        })
+
+    def test_a_worker_group_reports_its_own_duration(self) -> None:
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler('check "stub earlier check" "pass"\n' + TIMED_DEFINITIONS
+                                   + stub_region(TIMED_GROUPS, [name for name, _ in TIMED_GROUPS]))
+
+        completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="4", ORCHESTRAIL_TEST_TIMINGS="1")
+
+        self.assertEqual(completed.returncode, 0, describe_run(completed))
+        plain = without_time_lines(completed.stdout)
+        marked = [b"<time>" if TIME_MS_LINE.fullmatch(line) else line for line in completed.stdout.splitlines()]
+        self.assertEqual(marked, expected_time_positions(plain), describe_run(completed))
+        times = time_values(completed.stdout)
+        self.assertEqual(len(times), 3, describe_run(completed))
+        for index in (1, 2):
+            self.assertGreaterEqual(times[index], STUB_MIN_TIME_MS,
+                                    f"result {index} ran for at least {STUB_SLEEP} s but reports {times[index]} ms")
+
+
+class ValidatorSchedulerClassificationTest(unittest.TestCase):
+    """A group absent from the parallel table never runs beside another group."""
+
+    def test_an_unclassified_group_never_runs_beside_another_group(self) -> None:
+        paired = paired_groups("alpha", "beta")
+        solo = ("stub_solo_acceptance", "stub_alone solo")
+        for order in ((*paired, solo), (solo, *paired)):
+            with self.subTest(order=[name for name, _ in order]):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(stub_region(order, [name for name, _ in paired]))
+
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="4")
+
+                self.assertEqual(completed.returncode, 0, describe_run(completed))
+                self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in order])
+                states = journal_states(self, fixture.journal())
+                self.assertTrue(overlapped(states, "alpha", "beta"), states)
+                self.assertTrue(all(len(state) == 1 for state in states if "solo" in state), states)
+
+    def test_without_classified_groups_every_group_runs_alone(self) -> None:
+        groups = tuple((f"stub_{name}_acceptance", f"stub_alone {name}") for name in ("one", "two", "three"))
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(stub_region(groups, []))
+
+        completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="4")
+
+        self.assertEqual(completed.returncode, 0, describe_run(completed))
+        self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
+        states = journal_states(self, fixture.journal())
+        self.assertEqual(max(len(state) for state in states), 1, states)
 
 
 if __name__ == "__main__":
