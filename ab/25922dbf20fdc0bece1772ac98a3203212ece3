@@ -1,0 +1,19 @@
+workflows/spec-run.md
+  s_0e2d92103d8385::t_9349b98bd751de 207-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab25922dbf20fdc0bece1772ac98a3203212ece3",
+  "prompts": {},
+  "sessions": {
+    "s_0e2d92103d8385": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa159c0dc9a18dfb1",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
