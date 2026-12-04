@@ -17,6 +17,8 @@ These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation
 
 **Continue, never restart.** Before any workflow, read state files. If progress exists — continue from stopping point. Never restart from scratch.
 
+Before workflow mutations in a Git repository apply `contract-delivery → ## Invocation and ownership` for the shared writer lease.
+
 ### Decisions
 
 **Wait for user decisions.** Architectural / technical / ambiguous choice → present 2–3 options with trade-offs, wait for user decision. Never decide independently in ambiguous situations.
@@ -60,4 +62,4 @@ its own and declares that step as an override (`/pipeline` → `/execution-final
 `/atomic-execution-tests --batch` is output-only: suppress duplicate digest display while recording
 the same evidence. It never adds or removes a review gate, skips RED or applies proposals.
 
-The direct `/deliver-spec` invocation supplies the scoped authorization for draft, integration and Finalization under `contract-delivery`. Within that scope it resolves and records evidenced decisions without another workflow approval. Independent gates and escalation conditions outside that scope stay in force.
+Direct `/deliver-spec` invocation authorizes its scoped handoffs under `contract-delivery`. Resolve and record evidenced decisions autonomously. Preserve independent gates and out-of-scope escalation.

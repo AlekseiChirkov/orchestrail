@@ -167,9 +167,14 @@ class Binding:
         return hashlib.sha256(data).hexdigest()
 
 
-def repository(work: Path, origin: str) -> tuple[Path, Path, str]:
+def working_repository(work: Path) -> tuple[Path, Path]:
     root = Path(git(work, "rev-parse", "--show-toplevel")).resolve()
     common_dir = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+    return root, common_dir
+
+
+def repository(work: Path, origin: str) -> tuple[Path, Path, str]:
+    root, common_dir = working_repository(work)
     configured_origin = canonical_origin(git(root, "remote", "get-url", "origin"))
     push_origins = git(root, "remote", "get-url", "--all", "--push", "origin").splitlines()
     if (configured_origin != canonical_origin(origin) or len(push_origins) != 1
@@ -393,13 +398,11 @@ def resume(
     return binding
 
 
-class Lease:
-    """Hold one live lease per Git common directory and persist exact stage intents."""
+class WriterLease:
+    """Hold the shared exclusion lock for workflow mutations."""
 
-    def __init__(self, binding: Binding) -> None:
-        self.binding = binding
-        self.directory = binding.common_dir / "orchestrail-delivery"
-        self.path = self.directory / f"{binding.key}.json"
+    def __init__(self, common_dir: Path) -> None:
+        self.directory = common_dir / "orchestrail-delivery"
         self.descriptor: int | None = None
 
     def __enter__(self) -> Self:
@@ -408,12 +411,44 @@ class Lease:
         if (not stat.S_ISDIR(directory_info.st_mode) or directory_info.st_mode & 0o077
                 or directory_info.st_uid != os.getuid()):
             raise Blocked("delivery record directory is not private")
-        descriptor = os.open(self.directory / "lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+        descriptor = os.open(self.directory / "lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR | os.O_NONBLOCK, 0o600)
         try:
+            lock = os.fstat(descriptor)
+            if not stat.S_ISREG(lock.st_mode) or lock.st_mode & 0o077 or lock.st_uid != os.getuid():
+                raise Blocked("delivery lock is not a private regular file")
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise Blocked("delivery already active in the Git common directory") from error
+        except BaseException:
+            os.close(descriptor)
+            raise
+        self.descriptor = descriptor
+        return self
+
+    def __exit__(self, *unused: object) -> None:
+        if self.descriptor is not None:
+            os.close(self.descriptor)
+            self.descriptor = None
+
+    def require_resolved(self) -> None:
+        for path in self.directory.glob("*.json"):
+            record = load_record(path)
+            if record['intent'] is not None or record.get('pending_provider_effects'):
+                raise Blocked("delivery has an unresolved operation in the Git common directory")
+
+
+class Lease(WriterLease):
+    """Persist exact stage intents while holding the shared writer lease."""
+
+    def __init__(self, binding: Binding) -> None:
+        super().__init__(binding.common_dir)
+        self.binding = binding
+        self.path = self.directory / f"{binding.key}.json"
+
+    def __enter__(self) -> Self:
+        super().__enter__()
+        try:
             for path in self.directory.glob("*.json"):
                 if path == self.path:
                     continue
@@ -422,7 +457,6 @@ class Lease:
                     raise Blocked("spec already belongs to a delivery with a different target or origin")
                 if record["intent"] is not None or record.get("pending_provider_effects"):
                     raise Blocked("another delivery has an unresolved operation")
-            self.descriptor = descriptor
             if self.path.exists():
                 self.read()
             else:
@@ -439,15 +473,9 @@ class Lease:
                     "pending_provider_effects": {},
                 })
         except BaseException:
-            os.close(descriptor)
-            self.descriptor = None
+            super().__exit__()
             raise
         return self
-
-    def __exit__(self, *unused: object) -> None:
-        if self.descriptor is not None:
-            os.close(self.descriptor)
-            self.descriptor = None
 
     def read(self) -> dict[str, Any]:
         if self.descriptor is None:
