@@ -159,6 +159,20 @@ STARTING_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], dict[str
      {"expected_seconds": 150, "exclusive": True}),
 )
 
+# Units added after the initial set, in report order after it: id, kind, argv and requires.
+# Each new tracked suite becomes a unit with measured values in the change that adds it.
+ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("delivery-state", "unittest", ("{python}", "scripts/check-delivery-state.py"), ()),
+    ("delivery-git", "unittest", ("{python}", "scripts/check-delivery-git.py"), ()),
+    ("delivery-closure", "unittest", ("{python}", "scripts/check-delivery-closure.py"), ()),
+    ("delivery-host", "unittest", ("{python}", "scripts/check-delivery-host.py"), ()),
+    ("delivery-workflows", "unittest", ("{python}", "scripts/check-delivery-workflows.py"), ()),
+    ("delivery-handoffs", "unittest", ("{python}", "scripts/check-delivery-handoffs.py"), ()),
+    ("validate-task-contract", "check", ("bash", "scripts/check-validate-task.sh"), ()),
+)
+DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
+    + ADDED_UNITS
+
 
 def starting_values(overrides: dict[str, Any]) -> dict[str, Any]:
     """Return the complete starting values of one initial unit."""
@@ -667,8 +681,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=f"stderr={result.stderr!r}")
         lines = result.stdout.splitlines()
         self.assertEqual([line.split(" ")[0] for line in lines],
-                         [unit_id for unit_id, *_ in STARTING_UNITS])
-        for line, (unit_id, kind, *_rest) in zip(lines, STARTING_UNITS):
+                         [unit_id for unit_id, *_ in DEFINED_UNITS])
+        for line, (unit_id, kind, *_rest) in zip(lines, DEFINED_UNITS):
             unit = by_id[unit_id]
             self.assertEqual(line, " ".join((
                 unit_id, kind, str(unit["expected_seconds"]),
@@ -679,8 +693,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         definition = read_real_definition(self)
 
         self.assertEqual([unit["id"] for unit in definition["units"]],
-                         [unit_id for unit_id, *_ in STARTING_UNITS])
-        for unit, (unit_id, kind, argv, requires, _overrides) in zip(definition["units"], STARTING_UNITS):
+                         [unit_id for unit_id, *_ in DEFINED_UNITS])
+        for unit, (unit_id, kind, argv, requires) in zip(definition["units"], DEFINED_UNITS):
             with self.subTest(unit_id):
                 self.assertEqual(unit["kind"], kind)
                 self.assertEqual(unit["argv"], list(argv))
