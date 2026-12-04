@@ -22,7 +22,7 @@
 | T-05b | Hook installation test independent of the directory name | leaf | reproduction under a claude path → target comparison → guard re-pin → complete validator | T-05a | reviewed |  |  |
 | T-05c | Retired-name scan skips the coverage baseline | leaf | fixture RED → exclusion → lint on the tree with the pending baseline → complete validator | T-05b | reviewed |  |  |
 | T-05 | Baseline profile, budget and coverage baseline | leaf | RED via runner → skip-site inventory and conditions → two sequential profiles → write baseline → inventories → budget → decision point 1 → record and measured definition | T-02, T-03, T-04, T-05c | reviewed |  |  |
-| T-06 | Parallel scheduling and sharding | leaf | jobs and slot fixtures → shard and concurrent-form fixtures → jobs resolution → scheduler loop → shards and aggregation → real-tree equivalence | T-05 | not-started |  |  |
+| T-06 | Parallel scheduling and sharding | leaf | jobs and slot fixtures → shard and concurrent-form fixtures → jobs resolution → scheduler loop → shards and aggregation → real-tree equivalence | T-05 | done |  |  |
 | T-07 | Validator acceptance concurrency | composite | (children: T-07a, T-07b) | T-05, T-03 | not-started |  |  |
 | T-07a | Acceptance scheduler core | leaf | scheduler assembler → AC-35/37/50/51 RED → jobs validation → workers and replay → containment and signals → amendment and re-pin | T-05, T-03 | not-started |  |  |
 | T-07b | Validator integration of the scheduler | leaf | AC-36/38 RED → real groups through scheduler → parallel table → amendment, re-pin, ledger → jobs 1 vs 4 full runs → validator budget update | T-07a | not-started |  |  |

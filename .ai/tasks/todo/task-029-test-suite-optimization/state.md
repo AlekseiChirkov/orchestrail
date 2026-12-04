@@ -512,8 +512,8 @@ T-05 | Baseline profile, budget and coverage baseline | atomic-tests: green | at
   context-packet: validator sha256:2ba13880283fd0347decee66a5a4f636fdedf0720316fa8203c6e5bf013c6a36
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/242
 
-T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: GREEN — concurrent scheduler (job resolution, slot/exclusive/resource/memory admission, longest-first refill), shards as scheduled items with report objects and unit aggregation, single stop wave; whole runner suite 208/208 under 3.14 and 3.12.16; real-tree --jobs 2 vs --sequential equal; implementation commit 108c686; complete validator pending on the committed tree
+T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — concurrent scheduler (job resolution, slot/exclusive/resource/memory admission, longest-first refill), shards as scheduled items with report objects and unit aggregation, single stop wave; whole runner suite 208/208 under 3.14 and 3.12.16; real-tree --jobs 2 vs --sequential equal; implementation commit 108c686; complete validator 895/0/2 on the committed tree 44aa233
   branch: feat/parallel-test-scheduling
   base_branch: docs/test-suite-baseline-profile
   base_commit: 1ed8e01cafb70e38f9b529c8e8a172aea66ffcae
@@ -533,6 +533,10 @@ T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution
          real tree — --jobs 2 OUTPUT 9b9f2dd08958145de0b6106aec70a33d | sha256:695a83a50f2fee17e74e5a2e157b97010588ff20dd27b3081676a002004b2129 | exit:0 | capture:complete; --sequential OUTPUT d74695aa40ad6874d1c632ebc8477884 | sha256:c49897b0e0aec9b784ebbca7fbdedfce352b2c18382f1faae95c3d6716536fcb | exit:0 | capture:complete; spec-draft-contract, measure-context, repo-set: statuses, exit codes, counts and 40 coverage records equal
          lint — OUTPUT 997e81f0686a4cf261c41b0592018f98 | sha256:58f4c12543dfe93a750640fbdfb291e5507dae7915bf7c4808bf83d938abf7ef | exit:0 | capture:complete
          finding (pre-existing) — with MISE_PYTHON_VERSION=3.12.16 in the suite environment, ValidatorFocusedFlagTest --usage-warning-only fails because the mise shim installs Python in the fixture's fresh HOME on the first run; reproduced on a HEAD 0bf0f34 export (OUTPUT 16bd53427638fb96f42cf60eacb1954e) and on the working tree (OUTPUT d8d838f4e5fa2ea6c378dec4cdac0269); running with the venv first on PATH avoids it
+  notes: complete validator — OUTPUT e51e6a887d0fbe3f5692f479e6e3a5e3 | sha256:8a6471311d4796664a0e3f90a8ef41a854e3f33cb3cd50ae66f9aeb09d571910 | exit:0 | capture:complete; `MISE_PYTHON_VERSION=3.12.16 bash scripts/validate-contracts.sh`, run alone; Passed 895, Failed 0, Skipped 2; manifest head 44aa23389c6957c9c5c90d2f244ee5a35a59c972 equals the committed HEAD, clean tree, started 2026-12-04T04:10:17Z, 659 s; verify ok
+         finalize — architecture.md runner rows and validator-runtime section already updated by the Orchestrator in 44aa233 from the returned delta (no further interface change); plan T-06 → done returned as a delta (not written); T-06 belongs to no composite, no rollup; compress-state request returned
+         context-receipt: implementer packet sha256:2495d43093c0547c30eb56acb022bc175c155b3c4d0c1abd94f7db2cacd85621 reused epoch 1 (same session, no compaction); no further expansion
+  commits: f08734b, 108c686
 
 [composite] T-07 | Validator acceptance concurrency | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b
