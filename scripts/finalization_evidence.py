@@ -573,15 +573,18 @@ def pr_evidence(root: Path, repo: Path, candidate: dict, target: dict, evidence:
                    'provenance': provenance + '; original audit field preserved'}
     require(str(receipt.get('url')).casefold() == expected_url.casefold() and receipt.get('repository') == str(repo)
             and receipt.get('state') in {'OPEN', 'CLOSED', 'MERGED'}, 'pr-authority-unverified', 'PR outcome identity is invalid')
-    if not proof_required:
-        return receipt
+    if proof_required:
+        verify_merged_pull(repo, candidate, target, receipt)
+    return receipt
+
+
+def verify_merged_pull(repo: Path, candidate: dict, target: dict, receipt: dict) -> None:
     require(receipt.get('head_ref') == candidate['branch'] and receipt.get('head_sha') == candidate['original_tip']
             and receipt.get('base_ref') == target['branch'] and receipt.get('state') == 'MERGED' and dated(receipt.get('merged_at')),
             'integration-unverified', 'PR is not a matching merged delivery to the intended integration branch')
     merge = receipt.get('merge_commit')
     require(isinstance(merge, str) and SHA.fullmatch(merge) and commit(repo, merge) == merge
             and ancestor(repo, merge, target['tip']), 'integration-unverified', 'PR merge evidence is not reachable from integration')
-    return receipt
 
 
 def remote_identity(repo: Path) -> dict:
@@ -1174,15 +1177,15 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                              remote_ref=ref, expected_remote_tip=expected_remote,
                              pr=selected_pr,
                              pr_receipt=None, recovery_command=['git', '-C', str(repo), 'branch', branch, original_tip])
-            actual_receipts = []
-            for member in candidate['members']:
-                if member['pr']:
-                    member_candidate = {**candidate, 'pr': member['pr'], 'original_tip': member['original_tip']}
-                    actual = pr_evidence(root, repo, member_candidate, target, evidence, proof_required=False, renamed=renamed)
-                    if actual is not None:
-                        actual_receipts.append(actual)
+            by_reference = {}
+            for reference in dict.fromkeys(recorded_prs):
+                actual = pr_evidence(root, repo, {**candidate, 'pr': reference}, target, evidence,
+                                     proof_required=False, renamed=renamed)
+                if actual is not None:
+                    by_reference[reference] = actual
+            actual_receipts = list(by_reference.values())
             candidate['pr_receipts'] = actual_receipts
-            candidate['pr_receipt'] = actual_receipts[-1] if actual_receipts else None
+            candidate['pr_receipt'] = by_reference.get(selected_pr)
             if actual_receipts and validation_info['recorded_verification']:
                 for actual in actual_receipts:
                     check_pr_head({**candidate, 'pr': actual['url']}, actual)
@@ -1190,9 +1193,9 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
             if integrated:
                 candidate['integration_method'] = 'ancestry'
             else:
-                receipt = pr_evidence(root, repo, candidate, target, evidence, renamed=renamed)
+                receipt = candidate['pr_receipt']
                 require(receipt is not None, 'integration-unverified', f'Original commits from {branch} are not integrated')
-                candidate['pr_receipt'] = receipt
+                verify_merged_pull(repo, candidate, target, receipt)
                 candidate['integration_method'] = 'pr'
         require(not dirty or (current == base and not refresh and all(owned_metadata_change(root, repo, name, journal) for name in dirty)), 'worktree-dirty', f'Unrelated tracked edits or unsafe checkout edits in {repo}')
         if current != base or refresh:

@@ -5,8 +5,6 @@ load: always
 
 # Workflow Global Principles
 
-These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation`, `/finalization` and their atomic counterparts) without exception.
-
 ## Phase control
 
 ### Phase transitions
@@ -15,13 +13,15 @@ These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation
 
 ### Resume
 
-**Continue, never restart.** Before any workflow, read state files. If progress exists — continue from stopping point. Never restart from scratch.
+**Continue, never restart.** Read state before every workflow and use its saved checkpoint.
 
-Before workflow mutations in a Git repository apply `contract-delivery → ## Invocation and ownership` for the shared writer lease.
+### Writer lease
+
+Before Git-project mutations, start verified `scripts/delivery-session.py --standalone --root <repository>` with persistent stdin per Git common directory. Hold successful sessions through the last write. Close stdin on release or partial acquisition failure. Scoped children share their live parent's lease.
 
 ### Decisions
 
-**Wait for user decisions.** Architectural / technical / ambiguous choice → present 2–3 options with trade-offs, wait for user decision. Never decide independently in ambiguous situations.
+**Wait for user decisions.** Present 2–3 options with trade-offs for ambiguous choices.
 
 ### Workflow-declared mode overrides
 

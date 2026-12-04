@@ -202,9 +202,10 @@ An absent journal uses existing reconciliation. Route changes follow
    In multi-repository mode `repo-set.py reconcile` compares every recorded checkpoint
    with its own repository; any failure stops with its repository, leaf and reason.
    After any authorized helper reconciliation, apply the remaining preflight results.
-   Clean-tree preflight also applies on resume. Uncommitted tracked work, including
-   tracked task bookkeeping, stops before mutation: report exact paths and the pending
-   checkpoint for user reconciliation. Never stash or commit it merely to clear this gate.
+   Apply the clean-tree check on resume after any verified delivery draft admission or
+   accepted checkpoint reconciliation. Other uncommitted tracked work, including
+   tracked task bookkeeping, stops before mutation. Report exact paths and the pending
+   checkpoint. Never stash or commit work merely to clear this gate.
 4. Resolve pending `## Open Questions (batch)` before resuming any execution. Preserve
    answered assumptions, and reconsider unstarted design/decomposition if answers change
    them. Conflicts with already built work stop for a recorded decision.

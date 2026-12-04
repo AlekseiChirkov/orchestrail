@@ -3622,7 +3622,7 @@
       "workflows/atomic-execution.md": "f1a4117474c12bb1450716efdb12272d3315b743c5486d8fae34b99428d51a8f",
       "workflows/discovery-select-model.md": "c6e7be37ec2e824b38203669f8f33701c3a1a130e5f6b7eb35efd1c801091645",
       "workflows/execution-execute.md": "911c650cea733c377699b8054791414cee5e23ce68d82ca80ced13b0143b8bc3",
-      "workflows/spec-run.md": "dca4af95d0ba8bac999b159cebfdefd7bcacc5204e4320e5de640efd9c601b24"
+      "workflows/spec-run.md": "885bb8c1df9c226407b199f2c87d63727ab892164110ab5abb1d4d78fd72bbb4"
     }
   },
   {
@@ -3644,7 +3644,7 @@
       "workflows/atomic-execution.md": "f1a4117474c12bb1450716efdb12272d3315b743c5486d8fae34b99428d51a8f",
       "workflows/discovery-select-model.md": "c6e7be37ec2e824b38203669f8f33701c3a1a130e5f6b7eb35efd1c801091645",
       "workflows/execution-execute.md": "911c650cea733c377699b8054791414cee5e23ce68d82ca80ced13b0143b8bc3",
-      "workflows/spec-run.md": "dca4af95d0ba8bac999b159cebfdefd7bcacc5204e4320e5de640efd9c601b24"
+      "workflows/spec-run.md": "885bb8c1df9c226407b199f2c87d63727ab892164110ab5abb1d4d78fd72bbb4"
     }
   },
   {
@@ -4640,7 +4640,7 @@
     "count": 1,
     "reason": "The reviewed helper runs bash with an argument list from one of its three call sites, of two forms: the pinned task validator script on a disposable task fixture, the same script on a completed task directory of this project (read only), or -c with a script assembled from the contract validator's own result renderer, the helper functions one statement calls and that two-line statement, never the complete validator, run in a disposable tree holding copies of the two rule files and the state tool; the inherited test fault variable is removed, no shell is requested and a 60 second timeout applies.",
     "dependencies": {
-      "scripts/finalization_evidence.py": "646128ccd2e2c3d20f47d027dd10ca082fdc5d4d6f1f001e62105fbad99f215b",
+      "scripts/finalization_evidence.py": "26df3386bee23e86a6635076700a3786d653fb03d9a209e99da7fd23c24f21ec",
       "scripts/validate-task.sh": "11e816e4085f11b2b0c91a7e20b68117a6ec190611216b31b8a1f1618c5d1573"
     },
     "inventory_sha256": "5abb0583d1f38b856cffa02101fc4c02e15fd2d0865abf30b1ab9407fb47ea22"
@@ -4923,7 +4923,7 @@
       "scripts/golden-eval.py": "0d86c1593061b9822638ed052db7c75832a66a2bc474e1b3f806249251299810",
       "scripts/golden_cases.py": "1b50fd45dfd122c54766238847acc543a000f16fdb2d395e1ab359830e26d16a",
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9",
-      "workflows/spec-run.md": "dca4af95d0ba8bac999b159cebfdefd7bcacc5204e4320e5de640efd9c601b24"
+      "workflows/spec-run.md": "885bb8c1df9c226407b199f2c87d63727ab892164110ab5abb1d4d78fd72bbb4"
     },
     "inventory_sha256": "5abb0583d1f38b856cffa02101fc4c02e15fd2d0865abf30b1ab9407fb47ea22"
   },
