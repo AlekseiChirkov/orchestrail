@@ -724,8 +724,8 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
 
-T-09a | Documentation and decision record | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: RED reached — 12 failing tests written (smoke); test commit a9af138
+T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: GREEN — runner sections in runbook, scripts/README.md, docs/USAGE.md and docs/GOLDEN-RUNS.md (commit 7d81606), runbook 34–52 claim replaced; ADR 0037, index row and ADR-0018 status applied by the Orchestrator; documentation test 12/12 under 3.14.4 and 3.12.16; complete validator pending on the committed tree
   branch: docs/test-suite-operations
   base_branch: perf/test-suite-budget-verification
   base_commit: ec8f3467dc3fb6b5d59a2d7244b9d8ab2edf278f
@@ -738,6 +738,10 @@ T-09a | Documentation and decision record | atomic-tests: red | atomic-execution
          tdd: red output — OUTPUT 882683528437fc1a74e0ac878da741e0 | sha256:6bba50904983f67db1e40e61c7478708a64a413c810c0871ad69cb0d60f79e5c | exit:1 | capture:complete (3.14.4); OUTPUT 0c2231f540d9f234f073fb7e95d29289 | sha256:f993deebe716148be43ef1935c92e3775b8f9847069a43c86977692e247d4ad6 | exit:1 | capture:complete (3.12.16); 38 subtest failures, all missing runner sections or text or the 34–52 claim, no errors
          decision (Orchestrator) — docs/GOLDEN-RUNS.md writes the 3.14 procedure without long options (option A: venv.create(with_pip=False) and PIP_PYTHON=<dir>/bin/python), because the frozen golden manual test rejects long options that no golden-eval example uses; the other three documents give the literal option form (rejected: prose only — weaker for operators; literal options in the golden manual — needs a frozen golden test change outside this leaf)
          finding (minor, for validation) — the engine's pytest provisioning line (scripts/run-tests.py:221) is one generic venv command that does not work for an interpreter without ensurepip such as /usr/bin/python3.14; code is off-limits in this leaf, recorded for /validation and /spec-sync
+  notes: tdd: green output — OUTPUT 9174b45b75f55950b5c441f665017f43 | sha256:79734e12d4bbeb249bd8b411f8d80b28caa4df814f723e3f6951888d86f531d2 | exit:0 | capture:complete (3.14.4, 12 OK); OUTPUT 51bfd0bc7662fedcc509400f4958300a | sha256:646ad052075371b40de27ad881408d1ede62b4fd4a9cd3eb6d17a4ec408579b0 | exit:0 | capture:complete (3.12.16, 12 OK); frozen set intact
+         checks — golden manual tests 3/3 both interpreters (5ec77823…, 41c8c992…); lint-instructions 03710829… exit 0; measure-context check 700f8703… exit 0; git diff 1c048be -- scripts/sync.sh empty; ledger: docs/USAGE.md:256 unchanged, every insertion below it, no row refreshed
+         regression — 11 document-reading units via --only at 8 jobs (68c52c06…): 9 passed; lint-instructions-suite and knowledge-inventory failed only on fixed internal 30 s and 15 s subprocess timeouts under load 4 on a busy host, both pass alone (560202fb… 89 OK, ec4c1ea6… 3 OK); not caused by this change; carried as a contention risk for the acceptance series
+         ADR — 0037 Accepted (runner, ceiling and verdicts, interpreters, coverage invariant, scheduling, validator concurrency, timing, budget model); ADR-0018 status "Accepted as amended by ADR-0037" (Orchestrator decision: this delivery completes its Decisions 2–3 and replaces Decision 4)
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
