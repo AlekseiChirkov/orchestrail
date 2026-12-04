@@ -63,7 +63,7 @@ contract unchanged.
 `unittest` or `check`), argv with `{python}` substituted by the run interpreter, source,
 required modules, job slots, shards, exclusivity, shared resource tokens, memory, expected and
 timeout seconds and home isolation, plus the excluded paths with reasons (only the Docker git
-matrix). All tests are exactly these 19 units. A definition violation exits 2 before any unit
+matrix). All tests are exactly these 19 units (26 since 2026-12-05: integrating main added six delivery suites and the task validation check as units under the completeness rule). A definition violation exits 2 before any unit
 starts, naming the JSON path and the rule. The runner's suite fails when a tracked
 `scripts/check-*` suite, `tests/golden-runs.py` or a top-level `tests/` file is neither a unit
 source, an exclusion nor reachable from the validator or a unit source, so a new suite cannot
