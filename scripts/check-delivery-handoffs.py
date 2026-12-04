@@ -404,6 +404,45 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual(prepared, retried)
             self.assertTrue(lease.read()["pending_provider_effects"])
 
+    def test_confirmed_provider_delay_survives_a_new_session(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = controller.wall_clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            prepared = controller.begin_publication(pull, first_merge)
+            controller.confirm_unapplied(prepared["intent"], pull, first_merge,
+                                        "transient-no-effect", retry_after=31)
+        moment[0] = 1.0
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = controller.wall_clock = lambda: moment[0]
+            with self.assertRaisesRegex(Blocked, "provider retry delay"):
+                controller.begin_publication(pull, first_merge)
+            moment[0] = 31.0
+            self.assertEqual(prepared, controller.begin_publication(pull, first_merge))
+
+    def test_accepted_retarget_releases_the_poll_window_for_the_independent_merge(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            controller.schedule_poll(0)
+            moment[0] = 899.0
+            self.assertTrue(controller.poll_pending()["ready"])
+            controller.begin_publication(pull, first_merge)
+            retargeted = replace(pull, base="dev")
+            controller.reconcile_publication(retargeted, first_merge)
+            moment[0] = 900.0
+            self.assertEqual("merge", controller.begin_publication(retargeted, first_merge)["action"])
+
     def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
