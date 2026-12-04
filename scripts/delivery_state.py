@@ -539,6 +539,7 @@ class Lease(WriterLease):
 
     def provider_pending(
         self, operation: dict[str, Any], pending: bool | None = None, *, retry_not_before: float | None = None,
+        confirmed_transient: bool = False,
     ) -> bool:
         """Bind unresolved effects and confirmed provider delays across process loss."""
         current = self.read()
@@ -553,6 +554,10 @@ class Lease(WriterLease):
             effects[key] = operation
             deadlines.pop(key, None)
         else:
+            if confirmed_transient:
+                current.setdefault("recovered_errors", []).append({
+                    "operation": operation, "outcome": "transient-no-effect", "retry_not_before": retry_not_before,
+                })
             if retry_not_before is not None:
                 if key not in effects:
                     raise Blocked("the confirmed provider delay lacks a pending operation")

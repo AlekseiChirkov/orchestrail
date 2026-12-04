@@ -40,6 +40,9 @@ Start the verified source's `scripts/delivery-session.py` in a tool session with
 persistent stdin. Pass the bound root, spec, base, origin URL, target SHA and
 repository ID, plus `--resume` for an existing binding. Use its JSON actions
 for the checkpoints below. Keep the same process and lease until the report.
+Send `check-policy` with fresh repository ID, target generation, merge method,
+linear-history, strict-update and automatic head deletion observations before drafting.
+Unknown effective rules stop before development.
 Open an optional prompt run log under
 `contract-run-log`; log accepted boundaries and report actual retries.
 
@@ -57,7 +60,9 @@ or a mismatched receipt **stop** before any development branch.
 
 Invoke `/spec-run --allow-pr` with the verified single-repository child binding
 and exact selected base and draft digest. Record sourced autonomous decisions
-within the delegated task boundary. Preserve TDD, independent review and PR
+within the delegated task boundary. Send `record-decision` with the alternatives,
+source, rationale and accepted checkpoint evidence. If a RED commit already exists,
+bind it and preserve its bytes when resuming. Preserve TDD, independent review and PR
 promotion. On interruption reconcile the exact child evidence before resuming.
 Require completed task Validation and authoritative verified ready PRs.
 
@@ -67,7 +72,7 @@ Freeze the manifest under `contract-delivery → ## Protected publication`.
 For each distinct PR oldest first, independently verify the accepted predecessors,
 live generation and merge result tree. Record the exact operation intent, then
 re-read the hosted PR and target immediately before each retarget or merge.
-Send `begin-publication` with the fresh facts. It saves the pending
+Send `begin-publication` with the fresh facts and effective provider policy. It saves the pending
 effect before returning a literal CLI command and scoped GitHub arguments.
 Use the arguments for the connector's update pull request or expected-head merge
 operation, or the literal command through a permitted CLI. Read back the PR and
@@ -106,9 +111,9 @@ Verify the exact closure on the live branch.
 
 ## Terminal report
 
-Report `complete` only after integration, Finalization and verified closure or
-no-op. Include original/current paths, target, canonical PRs, full revisions,
-decisions with evidence, recovered errors and separately evidenced deployment.
-On a hard blocker report `blocked`, the failed gate, preserved results, exact
-prerequisite and same-target invocation. Release the lease after persisting the
+Use `report` from the active session. Give the exact blocker when the outcome is
+`blocked`. Report `complete` only after integration, Finalization and verified
+closure or no-op. Include the returned original/current paths, PRs, integration
+revisions, decisions, recovered errors and deployment outcome. Include any blocked
+gate and its same-target resume command. Release the lease after persisting the
 outcome and retaining any unresolved operation. Close optional telemetry.

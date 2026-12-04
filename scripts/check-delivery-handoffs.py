@@ -44,7 +44,8 @@ class HandoffTests(unittest.TestCase):
         self.start = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/dev", self.start)
         self.git("branch", "--set-upstream-to=origin/dev", "dev")
-        self.binding = bind(self.root, self.spec, "dev", "https://github.com/example/repo", self.start)
+        self.binding = bind(self.root, self.spec, "dev", "https://github.com/example/repo", self.start,
+                            repository_id=17)
         self.task = self.root / ".ai/tasks/todo/task-change"
 
     def git(self, *args: str) -> str:
@@ -72,6 +73,13 @@ class HandoffTests(unittest.TestCase):
             "review_evidence": "controlled independent critique receipt",
         })
         controller.begin_development()
+        if product:
+            controller.record_decision({
+                "id": "product-location", "scope": "delegated", "checkpoint": "discovery:batch",
+                "receipt": "controlled ready draft handoff", "options": ["repository", "outside"],
+                "answer": "repository", "authority": "Reviewed local task scope.",
+                "rationale": "Keep the requested product inside the repository.",
+            })
         self.git("checkout", "-qb", "feature/example")
         self.git("add", "--", self.spec)
         if product:
@@ -136,14 +144,14 @@ class HandoffTests(unittest.TestCase):
                     with self.assertRaisesRegex(Blocked, reason):
                         controller.begin_publication(pull, self.start, {**policy, field: value})
                     self.assertFalse(controller.lease.read()["pending_provider_effects"])
-        prepared = controller.begin_publication(pull, self.start)
+        prepared = self.begin_publication(controller, pull, self.start)
         self.assertEqual(prepared["action"], "merge")
         self.assertEqual(prepared["github"], {
             "repository_full_name": "example/repo", "pr_number": 1,
             "expected_head_sha": head, "merge_method": "merge",
         })
         with self.assertRaisesRegex(Blocked, "pending provider effect"):
-            controller.begin_publication(pull, self.start)
+            self.begin_publication(controller, pull, self.start)
         self.git("checkout", "-q", "dev")
         self.git("merge", "--no-ff", "-qm", "Merge example feature", pull.branch)
         integrated = self.git("rev-parse", "HEAD")
@@ -208,7 +216,7 @@ class HandoffTests(unittest.TestCase):
             target_tip = self.git("rev-parse", "HEAD")
             self.git("update-ref", "refs/remotes/origin/dev", target_tip)
             origin = self.git("remote", "get-url", "origin")
-            self.assertEqual(resume(self.root, current_spec, "dev", origin, target_tip), self.binding)
+            self.assertEqual(resume(self.root, current_spec, "dev", origin, target_tip, repository_id=17), self.binding)
         controller.accept_finalization(result)
         return path
 
@@ -325,7 +333,7 @@ class HandoffTests(unittest.TestCase):
             retargeted = replace(original, base="dev", merge_commit="a" * 40)
             with self.assertRaisesRegex(Blocked, "reconcile the retarget"):
                 controller.publication_command(retargeted, first_merge)
-            prepared = controller.begin_publication(original, first_merge)
+            prepared = self.begin_publication(controller, original, first_merge)
             self.assertEqual(prepared["github"], {
                 "repository_full_name": "example/repo", "pr_number": 2, "base_branch": "dev",
             })
@@ -343,15 +351,18 @@ class HandoffTests(unittest.TestCase):
                 "PUT", "repos/example/repo/pulls/2/merge",
             ))
             for _ in range(3):
-                prepared = controller.begin_publication(retargeted, first_merge)
+                prepared = self.begin_publication(controller, retargeted, first_merge)
                 with self.assertRaisesRegex(Blocked, "authoritative refusal without effect"):
                     controller.confirm_unapplied(prepared["intent"], retargeted, first_merge, "unknown")
                 controller.confirm_unapplied(prepared["intent"], retargeted, first_merge, "transient-no-effect")
             with self.assertRaisesRegex(Blocked, "attempt limit"):
-                controller.begin_publication(retargeted, first_merge)
+                self.begin_publication(controller, retargeted, first_merge)
+
+    def begin_publication(self, controller: Checkpoints, pull: Pull, tip: str) -> dict:
+        return controller.begin_publication(pull, tip, self.provider_policy(tip))
 
     def provider_policy(self, tip: str) -> dict:
-        return {"repository": "example/repo", "repository_id": None, "target": "dev", "target_tip": tip,
+        return {"repository": "example/repo", "repository_id": self.binding.repository_id, "target": "dev", "target_tip": tip,
                 "allow_merge_commit": True, "linear_history": False, "strict_up_to_date": False,
                 "auto_delete_heads": False}
 
@@ -402,7 +413,7 @@ class HandoffTests(unittest.TestCase):
             plan = controller.next_merge(first_merge)
             pull = plan.entry.pull
             controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
-            controller.begin_publication(pull, first_merge)
+            self.begin_publication(controller, pull, first_merge)
             self.assertTrue(hasattr(controller, "schedule_poll"), "the session must enforce pending poll timing")
             controller.schedule_poll(0)
             self.assertEqual({"ready": False, "wait_seconds": 15}, controller.poll_pending())
@@ -435,11 +446,11 @@ class HandoffTests(unittest.TestCase):
             controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
             controller.schedule_poll(31)
             with self.assertRaisesRegex(Blocked, "pending checks"):
-                controller.begin_publication(pull, first_merge)
+                self.begin_publication(controller, pull, first_merge)
             self.assertFalse(lease.read()["pending_provider_effects"])
             moment[0] = 31.0
             self.assertTrue(controller.poll_pending()["ready"])
-            self.assertEqual("retarget", controller.begin_publication(pull, first_merge)["action"])
+            self.assertEqual("retarget", self.begin_publication(controller, pull, first_merge)["action"])
 
     def test_confirmed_transient_retry_honors_provider_delay(self) -> None:
         moment = [0.0]
@@ -450,7 +461,7 @@ class HandoffTests(unittest.TestCase):
             plan = controller.next_merge(first_merge)
             pull = plan.entry.pull
             controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
-            prepared = controller.begin_publication(pull, first_merge)
+            prepared = self.begin_publication(controller, pull, first_merge)
             try:
                 controller.confirm_unapplied(prepared["intent"], pull, first_merge,
                                             "transient-no-effect", retry_after=31)
@@ -458,10 +469,10 @@ class HandoffTests(unittest.TestCase):
                 self.fail("confirmed transient retries must accept the provider delay")
             moment[0] = 30.9
             with self.assertRaisesRegex(Blocked, "provider retry delay"):
-                controller.begin_publication(pull, first_merge)
+                self.begin_publication(controller, pull, first_merge)
             self.assertFalse(lease.read()["pending_provider_effects"])
             moment[0] = 31.0
-            retried = controller.begin_publication(pull, first_merge)
+            retried = self.begin_publication(controller, pull, first_merge)
             self.assertEqual(prepared, retried)
             self.assertTrue(lease.read()["pending_provider_effects"])
 
@@ -474,7 +485,7 @@ class HandoffTests(unittest.TestCase):
             plan = controller.next_merge(first_merge)
             pull = plan.entry.pull
             controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
-            prepared = controller.begin_publication(pull, first_merge)
+            prepared = self.begin_publication(controller, pull, first_merge)
             controller.confirm_unapplied(prepared["intent"], pull, first_merge,
                                         "transient-no-effect", retry_after=31)
         moment[0] = 1.0
@@ -482,9 +493,9 @@ class HandoffTests(unittest.TestCase):
             controller = Checkpoints(self.binding, lease)
             controller.clock = controller.wall_clock = lambda: moment[0]
             with self.assertRaisesRegex(Blocked, "provider retry delay"):
-                controller.begin_publication(pull, first_merge)
+                self.begin_publication(controller, pull, first_merge)
             moment[0] = 31.0
-            self.assertEqual(prepared, controller.begin_publication(pull, first_merge))
+            self.assertEqual(prepared, self.begin_publication(controller, pull, first_merge))
 
     def test_accepted_retarget_releases_the_poll_window_for_the_independent_merge(self) -> None:
         moment = [0.0]
@@ -498,11 +509,11 @@ class HandoffTests(unittest.TestCase):
             controller.schedule_poll(0)
             moment[0] = 899.0
             self.assertTrue(controller.poll_pending()["ready"])
-            controller.begin_publication(pull, first_merge)
+            self.begin_publication(controller, pull, first_merge)
             retargeted = replace(pull, base="dev")
             controller.reconcile_publication(retargeted, first_merge)
             moment[0] = 900.0
-            self.assertEqual("merge", controller.begin_publication(retargeted, first_merge)["action"])
+            self.assertEqual("merge", self.begin_publication(controller, retargeted, first_merge)["action"])
 
     def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
         with Lease(self.binding) as lease:
@@ -520,13 +531,13 @@ class HandoffTests(unittest.TestCase):
                 original = plan.entry.pull
                 self.assertEqual(number, original.number)
                 controller.begin_merge(plan, self.git('rev-parse', f'{original.head}^{{tree}}'))
-                self.assertEqual('retarget', controller.begin_publication(original, integrated)['action'])
+                self.assertEqual('retarget', self.begin_publication(controller, original, integrated)['action'])
                 retargeted = replace(original, base='dev')
                 controller.reconcile_publication(retargeted, integrated)
                 if number == 2:
-                    request = controller.begin_publication(retargeted, integrated)
+                    request = self.begin_publication(controller, retargeted, integrated)
                     controller.confirm_unapplied(request['intent'], retargeted, integrated, 'transient-no-effect')
-                self.assertEqual('merge', controller.begin_publication(retargeted, integrated)['action'])
+                self.assertEqual('merge', self.begin_publication(controller, retargeted, integrated)['action'])
                 self.git('merge', '--no-ff', '-qm', f'Merge {original.branch}', original.branch)
                 result = self.git('rev-parse', 'HEAD')
                 self.assertEqual(f'{result} {integrated} {original.head}',
@@ -591,13 +602,34 @@ class HandoffTests(unittest.TestCase):
             controller.accept_closure_commit(branch, head)
             pull = Pull('example/repo', 4, 'dev', branch, head, 'open', False)
             controller.plan_closure(pull, integrated)
-            controller.begin_publication(pull, integrated)
+            self.begin_publication(controller, pull, integrated)
             self.git('switch', '-q', 'dev')
             self.git('merge', '--no-ff', '-qm', 'Merge verified archive', branch)
             revision = self.git('rev-parse', 'HEAD')
             controller.reconcile_publication(replace(pull, state='merged', merge_commit=revision,
                                                     merged_at='2026-12-04T03:00:00Z'), revision)
             self.assertEqual('complete', lease.read()['stage'])
+            self.git('config', '--unset', f'url.{remote.as_uri()}.insteadOf')
+            self.git('update-ref', 'refs/remotes/origin/dev', revision)
+
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", revision, "--repository-id", "17", "--resume"]
+        completed = subprocess.run(command, text=True, capture_output=True, input='{"action":"report"}\n', timeout=10)
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        report = json.loads(completed.stdout.splitlines()[-1])["result"]
+        self.assertEqual("complete", report["outcome"])
+        self.assertEqual(self.spec, report["spec_original"])
+        self.assertEqual(".ai/specs/completed/change.md", report["spec_current"])
+        self.assertEqual(str(self.task), report["task_original"])
+        self.assertEqual(str(self.root / ".ai/tasks/completed/task-change"), report["task_current"])
+        self.assertEqual(integrated, report["integration_tip"])
+        self.assertEqual([row["url"] for row in pull_requests], [row["url"] for row in report["pull_requests"]])
+        self.assertEqual("complete", report["finalization"])
+        self.assertEqual("unverified", report["deployment"])
+        self.assertEqual(revision, report["closure"]["merge_commit"])
+        self.assertEqual("repository", report["decisions"][0]["answer"])
+        self.assertEqual("transient-no-effect", report["recovered_errors"][0]["outcome"])
 
     def test_bound_closure_commit_on_verified_target(self) -> None:
         with Lease(self.binding) as lease:
@@ -628,7 +660,7 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "reserved closure commit"):
                 controller.plan_closure(replace(pull, branch="docs/foreign"), advanced)
             plan = controller.plan_closure(pull, advanced)
-            self.assertEqual(controller.begin_publication(pull, advanced)["argv"][6], "repos/example/repo/pulls/2/merge")
+            self.assertEqual(self.begin_publication(controller, pull, advanced)["argv"][6], "repos/example/repo/pulls/2/merge")
             self.git("checkout", "-q", "dev")
             self.git("merge", "--no-ff", "-qm", "Merge closure records", pull.branch)
             live = self.git("rev-parse", "HEAD")
