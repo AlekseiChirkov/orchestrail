@@ -25,10 +25,10 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
         case "status":
             return controller.lease.read()
         case "begin-draft":
-            if not controller.draft_policy_verified:
-                raise Blocked("provider preflight must pass before drafting")
+            controller.require_draft_policy()
             return controller.begin_draft()
         case "begin-draft-write":
+            controller.require_draft_policy()
             return controller.begin_draft_write(request["digest"])
         case "recover-draft-write":
             return controller.recover_draft_write()

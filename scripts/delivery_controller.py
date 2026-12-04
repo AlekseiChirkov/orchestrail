@@ -47,14 +47,24 @@ class Checkpoints:
         self.retry_times: dict[OperationKey, float] = {}
         self.clock = monotonic
         self.wall_clock = time
-        self.draft_policy_verified = False
+        self.draft_policy_tip: str | None = None
         self.poll_windows: dict[OperationKey, PollWindow] = {}
 
     def check_policy(self, policy: dict[str, Any], target_tip: str) -> None:
+        self.draft_policy_tip = None
         if upstream_tip(self.binding.root, self.binding.base) != target_tip:
             raise Blocked("provider preflight target does not match the verified upstream")
         self.require_policy(policy, target_tip)
-        self.draft_policy_verified = True
+        self.draft_policy_tip = target_tip
+
+    def require_draft_policy(self) -> None:
+        if self.draft_policy_tip is None:
+            raise Blocked("provider preflight must pass before drafting")
+        verified_tip = self.draft_policy_tip
+        self.draft_policy_tip = None
+        if upstream_tip(self.binding.root, self.binding.base) != verified_tip:
+            raise Blocked("provider preflight target no longer matches the verified upstream")
+        self.draft_policy_tip = verified_tip
 
     def begin_draft(self) -> None:
         intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
@@ -155,7 +165,7 @@ class Checkpoints:
         if (not isinstance(red, str) or not OID.fullmatch(red) or red == self.binding.starting_tip
                 or not is_ancestor(root, red, git(root, "rev-parse", "HEAD"))):
             raise Blocked("the recorded RED commit is unavailable in the current checkpoint")
-        if not re.fullmatch(r"T-[0-9]+[a-z]?\.implementer\.[1-9][0-9]*\.red", event):
+        if not event.endswith(".red") or Path(event).name != event:
             raise Blocked("decision lacks an accepted RED checkpoint receipt")
         task = root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
         receipt = task / "checkpoints/receipts" / f"{event}.json"
@@ -165,7 +175,8 @@ class Checkpoints:
             result = subprocess.run(arguments, cwd=root, capture_output=True, timeout=20, check=True,
                                     env={**os.environ, "ORCHESTRAIL_HOME": str(helper.parent.parent)})
             evidence = json.loads(result.stdout)
-            if not any(item.get("event_id") == event and item.get("state") == "receipted"
+            if not any(item.get("event_id") == event and item.get("expected") == "red"
+                       and item.get("state") == "receipted"
                        for item in evidence.get("events", [])) or receipt.resolve(strict=True) != receipt:
                 raise Blocked("decision lacks an accepted RED checkpoint receipt")
             with receipt.open("rb") as stream:

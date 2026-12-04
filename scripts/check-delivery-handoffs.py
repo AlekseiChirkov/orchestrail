@@ -353,6 +353,10 @@ class HandoffTests(unittest.TestCase):
                 process.stdin.flush()
                 self.assertFalse(json.loads(process.stdout.readline())["ok"])
                 self.git("update-ref", "refs/remotes/origin/dev", self.start)
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": self.provider_policy(self.start)}) + "\n")
+                process.stdin.flush()
+                self.assertTrue(json.loads(process.stdout.readline())["ok"])
                 process.stdin.write('{"action":"begin-draft"}\n')
                 process.stdin.flush()
                 self.assertEqual(json.loads(process.stdout.readline()), {"ok": True, "result": None})
@@ -431,6 +435,10 @@ class HandoffTests(unittest.TestCase):
         binding = replace(self.binding, root=root, common_dir=root / ".git", spec=spec_path,
                           starting_tip=fixture.base)
         worker.configure("red")
+        worker.selected_leaf = "T-08-fix-finalization-recovery"
+        for path in (fixture.state, fixture.plan):
+            WORKER.write(path, path.read_text().replace("T-01", worker.selected_leaf))
+        fixture.description.parent.rename(fixture.task / worker.selected_leaf)
         attempt = worker.dispatch()
         case = fixture.work / "tests/test_example.py"
         WORKER.write(case, "from pathlib import Path\nassert Path('product').is_file()\n")
