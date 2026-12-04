@@ -922,8 +922,8 @@ T-09d | Controller packet-read bound without slack | atomic-tests: green | atomi
   context-packet: validator sha256:f23ae11767a51816d5145e09a9e2f7e21326130e7e16d36088ccc14f0e32d8a5
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/258
 
-T-10-fix-planned-makespan-bound | Planned-makespan bound record | atomic-tests: n-a | atomic-execution: complete | atomic-validation: not-started
-  last_action: records revised by the Orchestrator (orchestrator-owned spec, decision record and task state): spec REQ-46/AC-41 bound ≤ 900 s with the 720 s target stated, D-07, A-16 superseded, change log; Solution Design AC-41 amended with Original/Amended; Contract Check AC-41 re-checked against the amended text; decision record Verification states the revision
+T-10-fix-planned-makespan-bound | Planned-makespan bound record | atomic-tests: n-a | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DoD met (AC 1–3); REQ-46, AC-41, D-07, Solution Design AC-41, Contract Check AC-41 and ADR Verification state ≤ 900 s planned against the 720 s target with reserve levers and the 786.8/821.8 s predictions of baseline :2017; reviewed
   target_files: .ai/specs/029-test-suite-optimization.md, .ai/adr/0037-task-029-test-suite-optimization.md, .ai/tasks/todo/task-029-test-suite-optimization/state.md
   blocker: none
   notes: fix-task for approved issue 1; records-only
@@ -931,6 +931,15 @@ T-10-fix-planned-makespan-bound | Planned-makespan bound record | atomic-tests: 
   base_branch: docs/test-suite-remeasure
   base_commit: cd9ea41c4c98cd1019a930ee3fb60d2af5c60677
   notes: tdd: none — unit, integration and contract tests do not apply because no executable behaviour or interface changes; a smoke check would only pin prose in planning records; verification is inspection plus validate-task.sh and lint-instructions
+  context-packet: validator sha256:98214cccde0bf5472690f50288b793b1cdb4996977782307b839bc7212591e0f
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/260
+  notes: commits: 1d316ea
+  notes: pav-check DONE (independent validator; range cd9ea41..1d316ea; 5 files, all .ai/; git diff --check clean; commit message carries no planning identifier or attribution) — AC 1 met (bound and predictions agree with baseline :2017 and ## Decision point :2272–2284; Solution Design AC-41 equals the Contract Check row text); AC 2 met (old clauses quoted verbatim; 124 REQ/AC definitions identical before and after, only D-07 added); AC 3 met: validate-task.sh `OUTPUT a123765fe91a9576f7aa0af4cd9da0aa | sha256:0ab381ca2984fb4ee9dfcb80916174fcf37edbb90216bff80b87c95890785349 | exit:0 | capture:complete`; lint-instructions `OUTPUT 7fa7a94e01ce5c6fe9d249d6a61a03c3 | sha256:00b655a958624d288e75b08b81befdddd77710b6b4538a26d7ce717553bc4f25 | exit:0 | capture:complete`
+  notes: rationale check — tests/git-rails.sh: 2336 tests in 243.2 s sequential (baseline :165); five real-time-wait tests sum to about 13 s nominal, so the group is hook invocations rather than waits; git-rails 502.8 s planned; 4 of 6 acceptance walls above 720 s
+  notes: tdd: none justification names unit, integration, contract and smoke — accepted
+  notes: findings: none critical or important; minor: stale Readiness Checklist rows 3/5/9; the gap is 66.8–101.8 s rather than 80–100 s; the +10 % 3.14 scenario (903.9 s) is unmentioned in D-07 and the ADR; Issue List 'record file' wording
+  notes: pav-propose (batch) — Do Now 1, Do Later 0, Optional 3; retained for post-delivery review
+  notes: context-receipt: validator packet sha256:98214cccde0bf5472690f50288b793b1cdb4996977782307b839bc7212591e0f fresh epoch 1
 
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
@@ -1519,3 +1528,14 @@ spec: .ai/specs/029-test-suite-optimization.md
 
 ## Final Verification
 verification-record: {"observed_at":"2026-12-05T04:21:57+06:00","provenance":"Orchestrator-run complete default contract validator, alone on a quiet host (load 0.13, 7958 MiB available), after the independent task-level validator's contract check and code review","coverage":"complete default validator on the final delivery tree cd9ea41 (product code unchanged since the acceptance revision 268f78e3c0f3f95ab1be627ad6f0cd91bc0e8ffe; later commits are documentation and records); the six acceptance runner runs at 268f78e cover every unit under CPython 3.12.16 and 3.14; integration with the advanced main is verified separately before merge","source_tips":{".":"cd9ea41c4c98cd1019a930ee3fb60d2af5c60677"},"commands":[{"argv":["env","MISE_PYTHON_VERSION=3.12.16","bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"All required contracts valid. (Skipped: 2) OUTPUT 5bd0dd4467f1b1a012623ae2ac3d182b | sha256:dbf6db828e59934dec66cb3008c610c116080b326348c0e4c5f23724ed9c287c | exit:0 | capture:complete","stderr":""}]}
+
+## Improvement Proposals (T-10-fix-planned-makespan-bound)
+
+### Do Now
+- [batch, not applied] Spec `## Readiness Checklist`: row 3 → "REQ-46 and AC-41 carry dated revision notes (D-07)"; row 5 → "AC-41 stays binary; its bound was revised to 900 s by D-07 with the old clause quoted"; row 9 "D-01–D-06" → "D-01–D-07"
+### Do Later
+None
+### Optional
+- Assumption "AC-41 planned-makespan revision": "an 80–100 s gap" → "a 67–102 s gap"
+- Spec D-07 or ADR Verification: mention that the 3.14 plan (821.8 s) is above the 810 s warning and reaches 903.9 s with slowdowns 10 % longer (baseline record :2018)
+- Issue List item 1 resolution: "No product or record file change" → "No product or baseline-record change"
