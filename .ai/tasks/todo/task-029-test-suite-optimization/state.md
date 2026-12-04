@@ -869,7 +869,11 @@ None
 
 T-09d | Controller packet-read bound without slack | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by the Orchestrator from the independent REQ-63 review finding on afb317b (T-04c)
+  branch: fix/controller-read-bound
+  base_branch: docs/test-suite-acceptance
+  base_commit: 59ad633cab4494fb94a8a98d48b2308abc96e8a3
   target_files: scripts/check-controller-step.py
+  context-packet: implementer sha256:faafdae73c9051365de71c580b7f7f369b6e0a2099d29f60b1a03add9ec8c0bc
 
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
