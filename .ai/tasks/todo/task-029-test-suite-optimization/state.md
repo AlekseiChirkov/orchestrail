@@ -672,7 +672,7 @@ T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-ex
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/247
 
 T-08 | Suite optimization levers and budget verification | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: decision point 2 reached — 3.12.16 full parallel measurement 955.011 s > 900 s (exceeded-busy, 19/19 pass, no coverage violation); 3.14 measurement not started; reserve levers planned (Orchestrator decision below)
+  last_action: lever A RED — start-first acceptance groups: 4 failing tests (7 cases) plus 1 one-job pin; test commit 5bd1add; implementation next
   branch: perf/test-suite-budget-verification
   base_branch: feat/validator-parallel-acceptance
   base_commit: 61ab2af3ba0a66011b22ed6a6aecc45b025802a9
@@ -690,6 +690,9 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   notes: measurement 3.12.16 — OUTPUT a7f3d172bc01e5240afdaed064918ac8 | sha256:c7192321a6220d70de940af0c1c486be77812c36792841681b5f407c24dedf5b | exit:0 | capture:complete; HEAD be7bf35 clean, cold start (scripts/ and tests/ __pycache__ removed, output/ kept), MISE_PYTHON_VERSION=3.12.16 ORCHESTRAIL_TEST_PYTHON=<scratchpad>/pytest-venv/bin/python, /usr/bin/time -v bash scripts/run-tests.sh; report sha256 11b5cb1aced2ccf90a6c2b5387e8ec0933853bda62a69bced7da4c808f8f82c4; MemAvailable 4278 MiB, load 0.72, quiet false
          profile — wall 955.011 s, jobs 8, verdict exceeded-busy, exit 0, coverage violations 0; critical path contract-validator 798.2 s (prefix 157.8, group region about 565 with git-rails 502.8 s vs 243.2 alone, started 35th of 37; tail 75.0) then exclusive capture-output 154.8 s alone from 800.2 s; unit CPU 4228 s vs 2365 sequential (+79 %, 4 cores with 8 threads), every unit more than 20 % above its planned wall, makespan +63 % vs 586.0 predicted
          carried — item 2 confirmed (capture-output starts after the validator ends and runs alone); item 3 pending (3.14 run); item 4 git-rails passed under contention at 2.07× its solo time; item 5 not yet applied
+  notes: lever A (start the longest acceptance group first) — spec check: REQ-39 fixes block order and once-only runs but no start order; AC-36, REQ-41, REQ-61 unaffected; no rule forbids it
+         tdd: integration (assembled scripts) — lever A: 4 tests RED (7 failing cases) and 1 pin passing before the change; red digest — order → ValidatorSchedulerFirstGroupTest.test_a_declared_first_group_starts_before_earlier_registered_groups, ValidatorRealRegionFirstGroupTest.test_the_declared_groups_start_before_later_groups_and_print_in_registration_order; declared list → ValidatorRealRegionFirstGroupTest.test_the_region_declares_git_rails_then_the_state_tool_first_from_the_parallel_table; invalid list → ValidatorSchedulerFirstGroupTest.test_a_first_group_that_is_not_registered_or_named_twice_exits_2_before_any_group_runs; one job unchanged (characterization pin, passes before the change) → ValidatorSchedulerFirstGroupTest.test_with_one_job_a_declared_first_group_runs_in_registration_order_in_the_validator_shell
+         tdd: red output — OUTPUT 8d6294c118b10c4c19fdbc24723f3e6e | sha256:c1bf6a8c7574a4cff49a434c5d562d628665099c7437fe1841005dcf4b8584ff | exit:1 | capture:complete (3.14.4); OUTPUT e96ba194ceff5bde80adf8fe0f2520fb | sha256:e70f8b0d510753b5b0f5ae457f5e4f42396958907cb7e3f424f783a3d5a5946a | exit:1 | capture:complete (3.12.16); failures on behaviour only
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: not-started | integration-validation: not-started
   children: T-09a, T-09b
