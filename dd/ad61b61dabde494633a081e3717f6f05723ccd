@@ -1,0 +1,21 @@
+tests/fixtures/validator-runtime/source_guard.py
+  s_3f8849c1d50935::t_bfa41079b00694 967
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_3f8849c1d50935::t_6026ea792d4e10 3634,3656,4935
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ddad61b61dabde494633a081e3717f6f05723ccd",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
