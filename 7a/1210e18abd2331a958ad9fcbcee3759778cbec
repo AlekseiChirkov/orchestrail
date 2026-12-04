@@ -1,0 +1,23 @@
+.ai/adr/0040-task-029-test-suite-optimization.md
+  s_3f8849c1d50935::t_072441fa2b03c7 66
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_9fa06324415fbd 132
+.ai/specs/029-test-suite-optimization.md
+  s_3f8849c1d50935::t_4a988cb58d9d99 929-936,1059-1061,1641-1650
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a1210e18abd2331a958ad9fcbcee3759778cbec",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
