@@ -175,6 +175,11 @@ class HandoffTests(unittest.TestCase):
             for altered in ({"manifest": {"task_files": {}, "spec_sha256": "0" * 64}}, {"knowledge_changes": []}):
                 with self.assertRaisesRegex(Blocked, "Finalization result differs from the journal"):
                     controller.accept_finalization({**result, **altered})
+            saved = path.read_bytes()
+            path.write_bytes(b"{}")
+            with self.assertRaisesRegex(Blocked, "Finalization journal is invalid"):
+                controller.accept_finalization({**result, "revision": hashlib.sha256(b"{}").hexdigest()})
+            path.write_bytes(saved)
         if move_spec:
             target_tip = self.git("rev-parse", "HEAD")
             self.git("update-ref", "refs/remotes/origin/dev", target_tip)
@@ -207,6 +212,16 @@ class HandoffTests(unittest.TestCase):
                               stderr=subprocess.PIPE) as process:
             try:
                 self.assertEqual(json.loads(process.stdout.readline())["stage"], "draft")
+                process.stdin.write('{"action":"begin-development"}\n')
+                process.stdin.flush()
+                self.assertEqual(json.loads(process.stdout.readline()), {
+                    "ok": False, "error": "development requires one accepted draft receipt",
+                })
+                process.stdin.write('{"action":"accept-draft","report":[]}\n')
+                process.stdin.flush()
+                self.assertEqual(json.loads(process.stdout.readline()), {
+                    "ok": False, "error": "invalid delivery session request",
+                })
                 with self.assertRaisesRegex(Blocked, "already active"):
                     with Lease(self.binding):
                         self.fail("the session released its lease")
@@ -236,7 +251,7 @@ class HandoffTests(unittest.TestCase):
                 "gh", "api", "--hostname", "github.com", "--method", "PATCH",
                 "repos/example/repo/pulls/2", "--raw-field", "base=dev",
             ))
-            retargeted = replace(original, base="dev")
+            retargeted = replace(original, base="dev", merge_commit="a" * 40)
             with self.assertRaisesRegex(Blocked, "reconcile the retarget"):
                 controller.publication_command(retargeted, first_merge)
             prepared = controller.begin_publication(original, first_merge)
@@ -246,7 +261,8 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "retarget did not preserve"):
                 controller.reconcile_publication(original, first_merge)
             self.assertTrue(lease.read()["pending_provider_effects"])
-            controller.reconcile_publication(retargeted, first_merge)
+            controller.accept_retarget(plan, retargeted, first_merge)
+            controller.reconcile_publication(replace(retargeted, merge_commit="b" * 40), first_merge)
             effect = {"stage": "integration", "action": "merge", "number": original.number}
             lease.provider_pending(effect, True)
             with self.assertRaisesRegex(Blocked, "pending provider effect"):
