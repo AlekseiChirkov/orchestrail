@@ -74,12 +74,10 @@ A reference to rule `<name>` resolves to skill `rule-<name>` on every supported 
 
 ## Capabilities
 
-Read the declared capability records in the always-on instructions. Treat `no`, `unknown`
-or an absent record as unavailable. At dispatch, even a declared `yes` requires the
-session to expose the tool and permission to use it. Check without network probing.
-Require new evidence when a record changes. Use the listed fallback or stop before any
-side effect when a required mechanism is unavailable. Report only mechanisms the run
-actually uses.
+Treat `no`, `unknown` or absent capability records in always-on instructions as
+unavailable. At dispatch, declared `yes` still needs a session tool and permission.
+Check without network probing; changed records need new evidence. Without a required
+mechanism, use the listed fallback or stop before side effects. Report mechanisms used.
 
 | Behaviour | Workflow | Requires | Without it |
 | --- | --- | --- | --- |
