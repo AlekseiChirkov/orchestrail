@@ -7617,6 +7617,17 @@ def saturating_groups(count: int, needed: int) -> tuple[tuple[str, str], ...]:
                  for index in range(1, count + 1))
 
 
+def unlimited_cgroup(base: Path) -> dict[str, str]:
+    """Write stub cgroup files without a CPU quota under `base` and return the scheduler
+    replacements that read them, so the host's own quota leaves the affinity alone."""
+    proc_cgroup = base / "proc-self-cgroup"
+    proc_cgroup.write_text("0::/stub.slice/stub.scope\n", encoding="utf-8")
+    cgroup_root = base / "cgroup"
+    (cgroup_root / "stub.slice" / "stub.scope").mkdir(parents=True)
+    (cgroup_root / "stub.slice" / "stub.scope" / "cpu.max").write_text("max 100000\n", encoding="utf-8")
+    return {"/proc/self/cgroup": str(proc_cgroup), "/sys/fs/cgroup": str(cgroup_root)}
+
+
 def scheduler_block(test: unittest.TestCase, lines: list[str]) -> tuple[int, int]:
     """Return the indexes of the scheduler's two marker lines."""
     begins = [index for index, line in enumerate(lines) if line.rstrip("\n") == SCHEDULER_BEGIN]
@@ -7844,7 +7855,7 @@ class ValidatorJobCountTest(unittest.TestCase):
                                          "start second", "end second"]), "every group ran once")
 
     def test_an_explicit_job_count_bounds_the_running_groups(self) -> None:
-        groups = counted_groups(3, 2)
+        groups = saturating_groups(3, 2)
         fixture = SchedulerFixture(self)
         fixture.assemble_scheduler(stub_region(groups, [name for name, _ in groups]))
         completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="2")
@@ -7857,13 +7868,14 @@ class ValidatorJobCountTest(unittest.TestCase):
         cpus = sorted(os.sched_getaffinity(0))
         if len(cpus) < 2:
             self.skipTest("two usable CPUs are needed")
-        cases = [(2, counted_groups(3, 2), 2)]
+        cases = [(2, saturating_groups(3, 2), 2)]
         if len(cpus) >= 6:
-            cases.append((6, counted_groups(5, 4), 4))
+            cases.append((6, saturating_groups(5, 4), 4))
         for usable, groups, expected in cases:
             with self.subTest(usable_cpus=usable):
                 fixture = SchedulerFixture(self)
-                fixture.assemble_scheduler(stub_region(groups, [name for name, _ in groups]))
+                fixture.assemble_scheduler(stub_region(groups, [name for name, _ in groups]),
+                                           unlimited_cgroup(fixture.base))
                 completed = fixture.execute(cpus=cpus[:usable])
                 self.assertEqual(completed.returncode, 0, describe_run(completed))
                 self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
