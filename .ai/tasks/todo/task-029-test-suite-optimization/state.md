@@ -882,6 +882,7 @@ None
   notes: AC-53 met: the statements of T-01a, T-01b, T-01c, T-01d, T-01e, T-02a, T-02b, T-03, T-04c, T-05c, T-07a, T-07b, T-08, T-09a and T-09d (2026-12-04/05), plus the original statements of T-04a, T-04b, T-05a, T-05b, T-06, T-07b and T-09c, cover all 44 test-file commits in af4596d..268f78e; the record cites them by commit
   notes: AC-19 through 268f78e: 45 commits, 25 before and 20 after 4436156, 0 on another line, no merges
   notes: verification: OperatingDocumentationTest 13 OK under 3.12.16 (84fd9d47253c9112a8d5ab7f518bbd80) and 3.14.4 (b5222adb68e5f7315778593e19ff0c1a); lint-instructions exit 0 (7930db6e41a0ad96bfa1eb10e3665e3e); no separate complete validator (the six acceptance runs include it at 268f78e)
+  context-packet: validator sha256:39cd32bdcfaa3d6ea0703586373d1f1c84718c7e07723a6891776e48ab2af3e2
 
 T-09d | Controller packet-read bound without slack | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (3/3 acceptance criteria under the 2026-12-05 amendment); packet-read bound equals the whole chunks holding the bytes the helper needs, a one-chunk over-read fails at every probed TMPDIR length under 3.12.16 and 3.14.4, suite 158/158; combined REQ-63 statement for afb317b+d546f90+2cf088c recorded; plan T-09d done → reviewed returned as a delta
