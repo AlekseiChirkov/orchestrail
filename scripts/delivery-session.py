@@ -25,6 +25,8 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
         case "status":
             return controller.lease.read()
         case "begin-draft":
+            if not controller.draft_policy_verified:
+                raise Blocked("provider preflight must pass before drafting")
             return controller.begin_draft()
         case "begin-draft-write":
             return controller.begin_draft_write(request["digest"])
@@ -35,7 +37,7 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
         case "begin-development":
             return controller.begin_development()
         case "check-policy":
-            return controller.require_policy(request["policy"], request["target_tip"])
+            return controller.check_policy(request["policy"], request["target_tip"])
         case "record-decision":
             return controller.record_decision(request["decision"])
         case "report":

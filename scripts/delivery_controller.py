@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+import json
 from math import ceil, isfinite
+import os
 from pathlib import Path
 import re
 import shlex
+import subprocess
+import sys
 from time import monotonic, time
 from typing import Any
 
@@ -16,7 +20,9 @@ from delivery_git import (
     Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
     is_ancestor, paths_overlap, plan_merge, verify_merge,
 )
-from delivery_state import Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification
+from delivery_state import (
+    RECORD_LIMIT, Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification, upstream_tip,
+)
 
 
 OperationKey = tuple[str, str, int, str, str]
@@ -41,7 +47,14 @@ class Checkpoints:
         self.retry_times: dict[OperationKey, float] = {}
         self.clock = monotonic
         self.wall_clock = time
+        self.draft_policy_verified = False
         self.poll_windows: dict[OperationKey, PollWindow] = {}
+
+    def check_policy(self, policy: dict[str, Any], target_tip: str) -> None:
+        if upstream_tip(self.binding.root, self.binding.base) != target_tip:
+            raise Blocked("provider preflight target does not match the verified upstream")
+        self.require_policy(policy, target_tip)
+        self.draft_policy_verified = True
 
     def begin_draft(self) -> None:
         intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
@@ -124,11 +137,10 @@ class Checkpoints:
                 or len(set(options)) < 2 or decision["answer"] not in options):
             raise Blocked("decision must select one of the recorded options")
         red = decision.get("red_commit")
-        if red is not None and (
-            not isinstance(red, str) or not OID.fullmatch(red)
-            or not is_ancestor(self.binding.root, red, git(self.binding.root, "rev-parse", "HEAD"))
-        ):
-            raise Blocked("the recorded RED commit is unavailable in the current checkpoint")
+        if decision["checkpoint"] == "execution:red" and red is None:
+            raise Blocked("execution decision requires the accepted RED commit")
+        if red is not None:
+            self.verify_red_checkpoint(decision["receipt"], red)
         decisions = record.setdefault("decisions", [])
         for previous in decisions:
             if previous["id"] == decision["id"]:
@@ -137,6 +149,32 @@ class Checkpoints:
                 return
         decisions.append(decision)
         self.lease.write(record)
+
+    def verify_red_checkpoint(self, event: str, red: str) -> None:
+        root = self.binding.root
+        if (not isinstance(red, str) or not OID.fullmatch(red) or red == self.binding.starting_tip
+                or not is_ancestor(root, red, git(root, "rev-parse", "HEAD"))):
+            raise Blocked("the recorded RED commit is unavailable in the current checkpoint")
+        if not re.fullmatch(r"T-[0-9]+[a-z]?\.implementer\.[1-9][0-9]*\.red", event):
+            raise Blocked("decision lacks an accepted RED checkpoint receipt")
+        task = root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
+        receipt = task / "checkpoints/receipts" / f"{event}.json"
+        helper = Path(__file__).resolve().with_name("controller-step.py")
+        arguments = [sys.executable, "-I", str(helper), "reconcile", "--work", str(root), "--task", str(task)]
+        try:
+            result = subprocess.run(arguments, cwd=root, capture_output=True, timeout=20, check=True,
+                                    env={**os.environ, "ORCHESTRAIL_HOME": str(helper.parent.parent)})
+            evidence = json.loads(result.stdout)
+            if not any(item.get("event_id") == event and item.get("state") == "receipted"
+                       for item in evidence.get("events", [])) or receipt.resolve(strict=True) != receipt:
+                raise Blocked("decision lacks an accepted RED checkpoint receipt")
+            with receipt.open("rb") as stream:
+                data = stream.read(RECORD_LIMIT + 1)
+            observed = json.loads(data) if len(data) <= RECORD_LIMIT else {}
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise Blocked("unable to verify the accepted RED checkpoint receipt") from error
+        if observed.get("event_id") != event or (observed.get("commit") or {}).get("sha") != red:
+            raise Blocked("the accepted RED checkpoint receipt identifies a different commit")
 
     def report(self, blocker: str | None = None) -> dict[str, Any]:
         record = self.lease.read()
@@ -169,6 +207,12 @@ class Checkpoints:
             "closure": closure[-1] if closure else {"outcome": "pending"},
             "decisions": record.get("decisions", []), "recovered_errors": record.get("recovered_errors", []),
         }
+        if closure and closure[-1]["outcome"] == "published":
+            published = closure[-1]
+            outcome["pull_requests"].append({
+                "url": f"https://github.com/{published['repository']}/pull/{published['number']}",
+                "head": published["head"], "merge_commit": published["merge_commit"],
+            })
         if not complete:
             outcome.update(blocker=blocker, resume=shlex.join(["/deliver-spec", self.binding.spec, "--base", self.binding.base]))
         if record.get("terminal_report") != outcome:

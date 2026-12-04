@@ -27,6 +27,14 @@ FIXTURE = importlib.util.module_from_spec(FIXTURE_SPEC)
 FIXTURE_SPEC.loader.exec_module(FIXTURE)
 
 
+WORKER_SPEC = importlib.util.spec_from_file_location(
+    "worker_fixture", Path(__file__).with_name("check-controller-step.py"),
+)
+assert WORKER_SPEC is not None and WORKER_SPEC.loader is not None
+WORKER = importlib.util.module_from_spec(WORKER_SPEC)
+WORKER_SPEC.loader.exec_module(WORKER)
+
+
 class HandoffTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory()
@@ -236,10 +244,12 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             return [json.loads(line) for line in result.stdout.splitlines()]
 
-        start_result = session({"action": "begin-draft"}, {"action": "begin-draft-write", "digest": digest},
+        start_result = session({"action": "check-policy", "target_tip": self.start,
+                                "policy": self.provider_policy(self.start)},
+                               {"action": "begin-draft"}, {"action": "begin-draft-write", "digest": digest},
                                {"action": "recover-draft-write"})
-        self.assertTrue(start_result[2]["ok"], start_result[2])
-        self.assertEqual("before", start_result[3]["result"]["outcome"])
+        self.assertTrue(start_result[3]["ok"], start_result[3])
+        self.assertEqual("before", start_result[4]["result"]["outcome"])
         stale = session({"action": "accept-draft", "report": {
             "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
             "original_digest": self.binding.original_digest,
@@ -379,25 +389,37 @@ class HandoffTests(unittest.TestCase):
             self.prepare_integrated(controller, stack_size=2, exercise_policy=True)
 
     def test_parent_decision_preserves_a_committed_red_checkpoint(self) -> None:
-        with Lease(self.binding) as lease:
-            controller = Checkpoints(self.binding, lease)
-            controller.begin_draft()
-            controller.draft_ready({
-                "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
-                "original_digest": self.binding.original_digest, "reviewed_digest": self.binding.original_digest,
-                "review_evidence": "controlled critique of unchanged input",
-            })
-            controller.begin_development()
-            self.git("switch", "-qc", "feature/decision")
-            case = self.write("tests/check_product.py", "from pathlib import Path\nassert Path('product').is_file()\n")
-            red = subprocess.run([sys.executable, str(case)], cwd=self.root, capture_output=True)
-            self.assertEqual(1, red.returncode)
-            self.assertIn(b"AssertionError", red.stderr)
-            self.git("add", "--", "tests/check_product.py")
-            self.git("commit", "-qm", "Test required product output")
-            checkpoint = self.git("rev-parse", "HEAD")
+        worker = WORKER.ControllerRecoveryTests()
+        worker.setUp()
+        self.addCleanup(worker.doCleanups)
+        fixture = worker.fixture
+        root = fixture.work.resolve()
+        spec_path = ".ai/specs/checkpoint-example.md"
+        WORKER.write(root / spec_path, "# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
+        binding = replace(self.binding, root=root, common_dir=root / ".git", spec=spec_path,
+                          starting_tip=fixture.base)
+        worker.configure("red")
+        attempt = worker.dispatch()
+        case = fixture.work / "tests/test_example.py"
+        WORKER.write(case, "from pathlib import Path\nassert Path('product').is_file()\n")
+        result = subprocess.run([sys.executable, str(case)], cwd=root, capture_output=True)
+        self.assertEqual(1, result.returncode)
+        self.assertIn(b"AssertionError", result.stderr)
+        message = worker.compose_saved(attempt, "red", worker.body("red"))
+        checkpoint = worker.commit_message(message)
+        worker.save_proposal(message)
+        actual = worker.receipt(message, checkpoint)
+        worker.document(actual)
+        event = message["event_id"]
+        WORKER.write(fixture.task / f"checkpoints/receipts/{event}.json", actual.stdout)
+        worker.assert_state(event, "receipted", "none")
+        with Lease(binding) as lease:
+            lease.begin("draft", {"spec": spec_path})
+            lease.accept("draft", {"verdict": "controlled READY FOR DEVELOPMENT"})
+            lease.begin("development", {"spec": spec_path})
+            controller = Checkpoints(binding, lease)
             decision = {"id": "output-location", "scope": "delegated", "checkpoint": "execution:red",
-                        "red_commit": checkpoint, "receipt": "controlled accepted RED operation",
+                        "red_commit": checkpoint, "receipt": event,
                         "options": ["workspace", "external"], "answer": "workspace",
                         "authority": "The reviewed specification requires scoped local changes.",
                         "rationale": "The workspace already defines the output contract."}
@@ -406,14 +428,16 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "RED commit"):
                 controller.record_decision({key: value for key, value in decision.items() if key != "red_commit"})
             with self.assertRaisesRegex(Blocked, "checkpoint receipt"):
-                controller.record_decision(decision)
+                controller.record_decision({**decision, "receipt": "unverified-text"})
             controller.record_decision(decision)
-            self.assertEqual(checkpoint, self.git("rev-parse", "HEAD"))
-            self.assertEqual("development", lease.read()["stage"])
-        with Lease(self.binding) as lease:
-            controller = Checkpoints(self.binding, lease)
-            self.assertEqual([decision], controller.report("external review is pending")["decisions"])
-            self.assertEqual(checkpoint, self.git("rev-parse", "HEAD"))
+        with Lease(binding) as lease:
+            controller = Checkpoints(binding, lease)
+            self.assertEqual([decision], controller.report("required review pending")["decisions"])
+            self.assertEqual(checkpoint, fixture.git("rev-parse", "HEAD").stdout.decode().strip())
+            worker.assert_state(event, "receipted", "none")
+            WORKER.write(root / "product", "delivered\n")
+            resumed = subprocess.run([sys.executable, str(case)], cwd=root, capture_output=True)
+            self.assertEqual(0, resumed.returncode, resumed.stderr)
 
     def test_pending_polls_respect_provider_delay_and_reconciliation_deadline(self) -> None:
         moment = [0.0]

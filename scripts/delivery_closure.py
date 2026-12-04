@@ -66,6 +66,8 @@ def accepted_finish(root: Path, result: dict[str, Any]) -> dict[str, Any]:
     if (result.get("manifest") != document.get("manifest")
             or result.get("knowledge_changes", []) != document.get("knowledge_changes", [])):
         raise Blocked("Finalization result differs from the journal manifest or knowledge changes")
+    if result.get("outcomes", {}) != document.get("outcomes", {}):
+        raise Blocked("Finalization result differs from the journal outcomes")
     resolution = result.get("resolution", {})
     if (not isinstance(resolution, dict) or resolution.get("task_path") != document["task_current"]
             or resolution.get("original_task_path") != document["task_original"]
