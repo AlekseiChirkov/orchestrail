@@ -17,6 +17,7 @@ from pathlib import Path
 
 FOCUSED_FLAGS = frozenset(["--usage-warning-only","--usage-report-only","--usage-resolution-only","--usage-publication-only","--usage-source-normalization-only","--usage-bounded-source-reads-only","--usage-contract-export-only","--usage-current-snapshot-only","--usage-projection-only","--usage-receipt-only","--usage-analysis-corpus-only","--usage-warning-policy-only","--usage-pricing-scenario-only","--usage-price-snapshot-only","--usage-diagnostic-registry-only","--usage-diagnostic-only","--usage-segment-only","--usage-attribution-only","--usage-inventory-only","--usage-selection-only","--usage-source-profiles-only","--usage-entity-only","--usage-envelope-only","--usage-schema-only","--usage-canonical-only","--model-workflow-only","--model-plan-only","--model-selection-only","--model-catalog-only","--hook-shell-quality-only","--hook-timing-only","--hook-workflow-only","--hook-install-only","--hook-adapter-only","--git-rails-only","--state-tool-only","--hygiene-only","--run-log-contract-only"])
 WARNING_SHA256S = frozenset({
+    "0bf8751ca6fcb394d1cba88be5088b78434d97680a4e45fb1b40e421588741fb",
     "abcbf85660647f62a046024fffa6e1198af88fd00d8f97c5bea06cd15b3ccaa5",
     "2faed19d8612766766b718c864e420c4e0e06665cbdd249f08e6f539a8942e20",
 })
@@ -963,7 +964,7 @@ def main(argv=None):
     manifest = Path(__file__).with_name("source_guard_exceptions.json")
     try:
         data = manifest.read_bytes()
-        if hashlib.sha256(data).hexdigest() != "10572632cd5ecbd4782d28683ca2e5c48a15791b7cf4e362a7391f9e024bcfdd":
+        if hashlib.sha256(data).hexdigest() != "722f547c18767ee4e9e61333c5cd9533524340ead1c3bf5fbdda207c878f1d26":
             raise ValueError("classified reference manifest digest differs")
         exceptions = json.loads(data)
         if not isinstance(exceptions, list):

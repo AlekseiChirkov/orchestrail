@@ -2323,6 +2323,13 @@ class CapabilityDispatchContract(unittest.TestCase):
         self.assertRegex(repository_mode, r"(?i)\b(?:after|once) (?:the )?(?:capability )?(?:guard|preflight)\b")
         self.assertNotIn("before anything else", repository_mode.lower())
 
+    def test_codex_positive_records_are_scoped_at_dispatch(self) -> None:
+        profile = section(current("harness/codex/capabilities.md"), "## Capability records")
+        prose = " ".join(profile.replace("`", "").split())
+        self.assertIn("require the current session to match its runtime and limitations", prose)
+        self.assertIn("Treat a mismatch or unverified scope as unknown", prose)
+        self.assertIn("At dispatch, still check session tool availability and permission", prose)
+
 
 class InstructionKnowledgeContract(unittest.TestCase):
     def test_migration_decision_preserves_prior_authority(self) -> None:
@@ -2337,7 +2344,7 @@ class InstructionKnowledgeContract(unittest.TestCase):
         self.assertTrue(status.startswith("Accepted"), status)
         self.assertIsNotNone(supersession, "ADR-0003 must supersede its deployment targets only")
         migration = supersession[1]
-        self.assertRegex(records["0018"][0], rf"^Accepted as amended by ADR-0037\b.*schema-2\b.*\bamend\w*\b.*ADR-{migration}\b")
+        self.assertRegex(records["0018"][0], rf"^Accepted as amended by ADR-0040\b.*schema-2\b.*\bamend\w*\b.*ADR-{migration}\b")
         self.assertEqual(records["0019"][0], "Accepted")
         self.assertIn(migration, records)
         status, link = records[migration]

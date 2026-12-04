@@ -11,6 +11,8 @@ typecheck: (none — no standalone checker configured; focused acceptance checks
 build:     bash scripts/sync.sh --from "$(pwd)"
 
 Notes:
+- On macOS, use the [host prerequisites](environment.md#host) before invoking
+  these commands. Set `TMPDIR` to its physical path for verification.
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
   that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
@@ -20,7 +22,8 @@ Notes:
   `scripts/sync.sh --from <source-tree> --stage <empty-directory>`.
   Staging runs the required preflight and never refreshes consumer projects.
 - `scripts/validate-task.sh <task-dir>` checks one task's artifacts; run it manually when working
-  on a task under `.ai/tasks/`.
+  on a task under `.ai/tasks/`. Run `bash scripts/check-validate-task.sh` for focused
+  quick and full execution regressions outside the frozen validator inventory.
 - Focused hook suites use `scripts/validate-contracts.sh --hook-adapter-only`,
   `--hook-install-only`, `--hook-workflow-only`, `--hook-timing-only` and
   `--hook-shell-quality-only`. Runtime scenarios use disposable
@@ -45,6 +48,10 @@ Notes:
   writing provider artifacts. Run `python3 -I scripts/check-context-tiering.py` for the
   separate fixture suite. Use `measure --root . --workflow <name> --format json` with the
   launcher to inspect a workflow's mandatory and conditional closures by harness.
+- Run `python3 scripts/check-delivery-state.py`, `python3 scripts/check-delivery-git.py`,
+  `python3 scripts/check-delivery-closure.py`, `python3 scripts/check-delivery-host.py` and
+  `python3 scripts/check-delivery-workflows.py` for the offline delivery checks.
+  `python3 scripts/check-delivery-handoffs.py` joins the stage checks in a disposable repository.
 - Run `python3 -I scripts/check-context-pack.py` after changes to the context helper,
   packet rules, dispatch or packet documentation. This standard-library Python 3.11+
   suite uses isolated offline fixtures. Run the full validator and deployment separately.

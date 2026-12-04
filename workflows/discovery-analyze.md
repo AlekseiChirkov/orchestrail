@@ -5,6 +5,7 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery.md
     - path: rules/contract-project-files.md
     - path: rules/contract-flow-tiers.md
     - path: rules/contract-phases.md
@@ -129,6 +130,9 @@ contract_version: <valid source VERSION; omit when unavailable>
    count and impact (3 or fewer files, counting test files). Require all conditions;
    uncertainty means full. Write top-level `flow:` and an assumption line:
    `flow: quick|full — gate: 1<pass/fail> 2<pass/fail> 3<pass/fail> 4<pass/fail>`.
+   For a fresh verified delivery child, record the observed gate results with
+   `flow: full` and the explicit route reason under
+   `contract-delivery → ## Child handoffs` before considering any inline contract.
    For quick flow, write `## Contract (quick)` with `### Off-limits`,
    `### Invariants` (existing only), and binary, observable `### Acceptance Criteria`
    before implementation. Create no T-XX directories. Existing full-flow artifacts

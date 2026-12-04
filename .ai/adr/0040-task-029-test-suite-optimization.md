@@ -1,4 +1,4 @@
-# ADR-0037: All tests in one runner within a 900-second ceiling, with a committed coverage invariant
+# ADR-0040: All tests in one runner within a 900-second ceiling, with a committed coverage invariant
 
 ## Status
 

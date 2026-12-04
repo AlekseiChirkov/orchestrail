@@ -924,7 +924,7 @@ T-09d | Controller packet-read bound without slack | atomic-tests: green | atomi
 
 T-10-fix-planned-makespan-bound | Planned-makespan bound record | atomic-tests: n-a | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DoD met (AC 1–3); REQ-46, AC-41, D-07, Solution Design AC-41, Contract Check AC-41 and ADR Verification state ≤ 900 s planned against the 720 s target with reserve levers and the 786.8/821.8 s predictions of baseline :2017; reviewed
-  target_files: .ai/specs/029-test-suite-optimization.md, .ai/adr/0037-task-029-test-suite-optimization.md, .ai/tasks/todo/task-029-test-suite-optimization/state.md
+  target_files: .ai/specs/029-test-suite-optimization.md, .ai/adr/0040-task-029-test-suite-optimization.md, .ai/tasks/todo/task-029-test-suite-optimization/state.md
   blocker: none
   notes: fix-task for approved issue 1; records-only
   branch: docs/planned-makespan-bound

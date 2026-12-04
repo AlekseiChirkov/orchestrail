@@ -74,12 +74,10 @@ A reference to rule `<name>` resolves to skill `rule-<name>` on every supported 
 
 ## Capabilities
 
-Read the declared capability records in the always-on instructions. Treat `no`, `unknown`
-or an absent record as unavailable. At dispatch, even a declared `yes` requires the
-session to expose the tool and permission to use it. Check without network probing.
-Require new evidence when a record changes. Use the listed fallback or stop before any
-side effect when a required mechanism is unavailable. Report only mechanisms the run
-actually uses.
+Treat `no`, `unknown` and absent capability records as unavailable. At dispatch,
+require declared `yes`, a session tool and permission. Verify without network
+probing and require fresh evidence for changes. With unavailable mechanisms,
+use the listed fallback or stop before side effects. Report mechanisms used.
 
 | Behaviour | Workflow | Requires | Without it |
 | --- | --- | --- | --- |
@@ -88,6 +86,7 @@ actually uses.
 | Devil's Advocate critic | `spec-draft` | `sub-agents`, `agent-messaging` | Review inline and record `critic: inline`. |
 | Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | Run inline when no explicit switch is required. Stop when the switch is required. |
 | Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `pipeline`, `spec-run`, `retro` | `hooks` | Log from the prompt with `note: approximate`. |
+| Autonomous specification delivery | `deliver-spec` | `sub-agents`, `agent-messaging`, `git` | Report unavailable required tools before editing the spec or creating delivery state. |
 
 ## Flow tiers
 

@@ -21,10 +21,10 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 73 rules, 4 principles, 16 shell and 77 Python files
+Current inventory: 43 workflows, 74 rules, 4 principles, 17 shell and 89 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
-audit runner gives 17 shell scripts. Automated consistency and smoke checks cover the layers.
+audit runner gives 18 shell scripts. Automated consistency and smoke checks cover the layers.
 
 ## Components
 
@@ -324,7 +324,9 @@ Report publication and warning delivery require operator-protected directories; 
 state has one authorized cooperative writer. The only built-in reviewed source profile is
 synthetic, and an independent signing authority is an external deployment requirement.
 Existing lifecycle logging remains nonblocking and optional telemetry failures preserve
-accepted evidence.
+accepted evidence. Linux links an anonymous staging file. macOS clones an unlinked file
+by descriptor into an owner-controlled, ACL-free APFS destination. Both platforms
+install the final name atomically and reject a conflicting existing artifact.
 
 ## Optional model catalog helpers
 
@@ -382,7 +384,7 @@ writes a results file (one NUL-terminated record per result), each acceptance gr
 complete output to a numbered log with an index, and per-result `time_ms` lines, and runs
 its acceptance groups concurrently up to `ORCHESTRAIL_TEST_JOBS` with output replayed in the
 original order. Acceptance: three runs per reference interpreter within 900 s (665.8–757.1 s)
-([ADR-0037](../adr/0037-task-029-test-suite-optimization.md),
+([ADR-0040](../adr/0040-task-029-test-suite-optimization.md),
 [plan](../tasks/todo/task-029-test-suite-optimization/plan.md)).
 
 The [archived runtime plan](../tasks/completed/task-008-test-suite-runtime/plan.md)
@@ -487,6 +489,16 @@ without `repo:`). Discovery records the set in task `## Repositories`; leaf bloc
 dependencies are recorded in the plan, the state and pull request bodies. `/restack` takes
 `--repo`. Atomic workers whose repository has no local `.ai/` fall back to the umbrella
 runbook and run its commands from the umbrella root (`bootstrap-atomic-execution → ## Context Bootstrap`). Acceptance: `python3 scripts/check-repo-set.py` (38 tests).
+
+## Autonomous specification delivery
+
+`/deliver-spec` authorizes one specification and one integration target for the
+scope of the direct invocation. It keeps a live common-directory lease, hands an
+exact reviewed draft to the existing development workflow and integrates the
+distinct validated PRs in order using the active GitHub account. The session
+checks current provider rules, retains unresolved operations and scoped decisions,
+and verifies the results before advancing. Ordinary Finalization prepares the
+archive; a separate verified PR publishes the eligible tracked closure files.
 
 ## Post-merge task closure mechanics
 

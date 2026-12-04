@@ -12,7 +12,7 @@ The approved task-level issue "AC-41 planned makespan above 720 s without an app
 ## Scope
 - **In scope:** spec REQ-46 and AC-41 wording, `## Decisions` D-07, A-16 supersession note and `## Change Log`; Solution Design AC-41 and its amendment record; the decision record's `## Verification` statement on the planned makespan; task records of the issue resolution.
 - **Out of scope:** applying the reserve levers; any re-measurement.
-- **Target files:** `.ai/specs/029-test-suite-optimization.md`, `.ai/adr/0037-task-029-test-suite-optimization.md`, `.ai/tasks/todo/task-029-test-suite-optimization/state.md`.
+- **Target files:** `.ai/specs/029-test-suite-optimization.md`, `.ai/adr/0040-task-029-test-suite-optimization.md`, `.ai/tasks/todo/task-029-test-suite-optimization/state.md`.
 
 ## Steps
 1. Revise REQ-46 and AC-41 to bound the planned makespan by the 900 s ceiling, stated against the 720 s planning target with the reserve levers for any gap; keep the old clause quoted in a dated revision note; add D-07 and a change-log entry; mark A-16 superseded for the bound.

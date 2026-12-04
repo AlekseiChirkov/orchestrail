@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery.md
     - path: rules/contract-checkpoints.md
     - path: rules/contract-checkpoint-stops.md
     - path: rules/contract-checkpoint-manual.md
@@ -63,6 +64,11 @@ Use `contract-phases → ## Capabilities` for the declared mechanisms and their 
   applies as written. See `## Repository mode`.
 
 ## Guard
+
+For a verified delivery parent, apply `contract-delivery → ## Child handoffs`
+to the single-repository base, reviewed-draft allowance and delegated decisions.
+The parent performs integration after this child returns verified ready PRs.
+No standalone flag establishes delivery authority.
 
 Read the capability records from the always-on instructions. Check `sub-agents`,
 `agent-messaging`, then `git`, in that order. For each, require `state: yes` and
@@ -151,6 +157,11 @@ In multi-repository mode pass `--project "$ROOT"`.
 
 ## Step 0 — Preflight and resume
 
+For a verified delivery child, apply reviewed-draft admission and check the
+permitted GitHub route under `contract-git-branches` before evaluating item 1.
+Retain the clean-index requirement and refuse unrelated changes. Reconcile
+only the exact owned checkpoint when resuming.
+
 For a single-repository, non-dry run with the controller switch unset, empty or `on`,
 collect all item 1 preflight results but defer only the tracked-clean decision until
 route selection after item 2. Every other failed preflight still stops immediately.
@@ -166,6 +177,7 @@ proceed through its reconciliation action; report and stop on all other tracked 
    In multi-repository mode run `repo-set.py preflight` after item 2 instead, with
    `--allow-pr` when given; it applies the same checks to every participating repository
    and lists undeclared nested repositories as ignored.
+   In the verified delivery child, exclude the reviewed spec from each test-only RED commit.
 2. Run `discovery` Step 0 in full for resolution only, adopting its working directory, task path,
    multi-phase selection and collision guards. Resolution itself writes nothing; let
    Discovery initialize a fresh task once.
@@ -190,9 +202,10 @@ An absent journal uses existing reconciliation. Route changes follow
    In multi-repository mode `repo-set.py reconcile` compares every recorded checkpoint
    with its own repository; any failure stops with its repository, leaf and reason.
    After any authorized helper reconciliation, apply the remaining preflight results.
-   Clean-tree preflight also applies on resume. Uncommitted tracked work, including
-   tracked task bookkeeping, stops before mutation: report exact paths and the pending
-   checkpoint for user reconciliation. Never stash or commit it merely to clear this gate.
+   Apply the clean-tree check on resume after any verified delivery draft admission or
+   accepted checkpoint reconciliation. Other uncommitted tracked work, including
+   tracked task bookkeeping, stops before mutation. Report exact paths and the pending
+   checkpoint. Never stash or commit work merely to clear this gate.
 4. Resolve pending `## Open Questions (batch)` before resuming any execution. Preserve
    answered assumptions, and reconsider unstarted design/decomposition if answers change
    them. Conflicts with already built work stop for a recorded decision.
@@ -215,6 +228,8 @@ An absent journal uses existing reconciliation. Route changes follow
 Pass the resolved `--phase N` for multi-phase specs so the child keeps the selected
 phase. Run `/discovery` in autonomous **orchestrated** mode, allowing normal initialization
 for a fresh task and resuming existing Discovery artifacts otherwise. It owns child sequencing and quick/full routing; never pass `--step-by-step`.
+For a verified delivery child pass its binding to Discovery. Route scoped batch
+questions to the parent for a recorded decision before affected work starts.
 In multi-repository mode supply the repository set; Discovery records it in
 `state.md → ## Repositories` and routes every leaf to one repository. Discovery writes
 only the shared knowledge base in `ROOT`, never inside a repository.
@@ -226,9 +241,16 @@ no leaf plan cell governs this spawn. Retain it by message for this session.
 `protocol-orchestration-escalation → ## Escalation protocol` governs Discovery: resolve class A with cited
 sources; collect class B in `## Open Questions (batch)`. No worker may infer missing intent.
 
-### The batch gate — the only planned human stop
+### The batch gate
 
 After `/discovery-finalize`, read `## Open Questions (batch)`.
+
+In a verified delivery child, give the parent the full batch and evidence.
+Accept its recorded scoped decisions under `contract-delivery → ## Child handoffs`
+before clearing their questions. If a question cannot be decided within the
+verified scope, **stop** and retain the pending question and checkpoint.
+
+Standalone: stop at the class-B gate when there are open questions.
 
 - **Empty** → report "No open questions. Proceeding to execution." and continue.
 - **Non-empty** → present every question as one list. For each: the question, why it is not
@@ -296,7 +318,8 @@ Composite rows are containers — they get no branch and no agent; their childre
 order as ordinary leaves.
 
 Derive the branch stack per `contract-git-branches → ## Branch model — the stack`: subtask N branches from the tip of
-subtask N-1, with subtask 1 branching from the repository default branch.
+subtask N-1, with subtask 1 branching from the verified base. For a standalone
+single-repository invocation the base remains the repository default branch.
 
 Print the plan before executing:
 
@@ -388,7 +411,7 @@ usable result exists.
 
 **4.1 Branch.** Derive the branch name from the subtask's `## Goal` as `<type>/<feature-slug>`
 in domain language — never from its identifier (`contract-git-branches → ## Branch model — the stack`). For a new leaf, create it from
-the previous reviewed leaf's tip (default branch for the first) and check it out.
+the previous reviewed leaf's tip (verified base for the first) and check it out.
 For a resumed leaf, check out its reconciled existing branch.
 Immediately record in the subtask's `## Subtask Progress` block: `branch:`, `base_branch:`,
 and `base_commit:` (the sha of the branch point — `git rev-parse HEAD` before any work).
@@ -588,11 +611,14 @@ In multi-repository mode that is the current branch of the composite's one repos
 
 **4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`). Push the
 branch, then open a **draft** PR with base = the previous subtask's branch (for T-01, base =
-the repository default branch). Build the body per `contract-git-publication → ## Pull requests`, including
+the verified base). Build the body per `contract-git-publication → ## Pull requests`, including
 the stack position and the dependency warning. Record the canonical URL returned by
 `gh pr view --json url` as `pr: https://github.com/OWNER/REPO/pull/N`. For a fix sharing
 a branch, reuse that branch's existing PR and record the same URL. Track draft/ready
 status in the report without adding it to the URL field.
+For the verified delivery child, record the exact stage intent first. Use the existing push and draft creation commands
+through the permitted route without requesting another workflow approval. Verify the
+authoritative head and canonical URL before recording publication.
 In multi-repository mode push and open the PR from the leaf's repository. Its base is
 `next.base_branch` from Step 4.1 — the stack parent in the same repository or that
 repository's base branch — never a branch of another repository. State the stack position
@@ -680,6 +706,8 @@ the exact failing path or field and fix the evidence or delivery before retrying
 Promote in stack order per repository using the verified PR URLs. Run the gate
 immediately before each promotion, including on resume. Already-ready open PRs
 still participate in verification.
+For the verified delivery child, use the existing push and promotion commands
+through the permitted route with the accepted stage intent. Retain the pre-review gate.
 
 ---
 
@@ -713,6 +741,9 @@ If blocked, report the exact checkpoint and resume command; never label it compl
 - Never runs `git add -A`, `git reset --hard`, or `git clean`.
 - Never writes a pipeline identifier into a branch name, a commit, or pull request text.
 - Never resolves a class-B ambiguity on the human's behalf.
+- Verified delivery: route class-B questions to the parent at the batch gate or
+  when discovered during execution. Preserve accepted RED and resume at the
+  affected checkpoint after the parent records a scoped decision.
 - Never runs subtasks in parallel.
 - Never names a branch of another repository as a git or pull request base, never creates a
   git repository in a multi-repository project root, and never moves its files.
