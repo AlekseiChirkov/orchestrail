@@ -255,6 +255,13 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual(controller.publication_command(retargeted, first_merge)[5:7], (
                 "PUT", "repos/example/repo/pulls/2/merge",
             ))
+            for _ in range(3):
+                prepared = controller.begin_publication(retargeted, first_merge)
+                with self.assertRaisesRegex(Blocked, "authoritative refusal without effect"):
+                    controller.confirm_unapplied(prepared["intent"], retargeted, first_merge, "unknown")
+                controller.confirm_unapplied(prepared["intent"], retargeted, first_merge, "transient-no-effect")
+            with self.assertRaisesRegex(Blocked, "attempt limit"):
+                controller.begin_publication(retargeted, first_merge)
 
     def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
         with Lease(self.binding) as lease:
