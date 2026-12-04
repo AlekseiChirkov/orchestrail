@@ -843,12 +843,12 @@ T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: green | atomi
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/251
 
 T-09b | Acceptance measurement and record | atomic-tests: n-a | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: acceptance measured at 4e371042568a422b28cbe3ba48889e57251ca03d and recorded in 947606c: both series 3/3 qualifying passes (3.12.16: 727.273, 742.094, 730.490 s; 3.14.4: 760.969, 745.760, 831.619 s within-margin-warning under mid-run load from other host activity); AC-55, AC-44, AC-43, AC-46, NFR-05 and AC-19 met; AC-53 open
-  branch: docs/test-suite-acceptance
-  base_branch: fix/suite-hang-guards
-  base_commit: 54090027daaa75734aab4e849a537b44566c5825
+  last_action: acceptance measured at 4e371042568a422b28cbe3ba48889e57251ca03d and recorded in 947606c: both series 3/3 qualifying passes (3.12.16: 727.273, 742.094, 730.490 s; 3.14.4: 760.969, 745.760, 831.619 s within-margin-warning under mid-run load from other host activity); AC-55, AC-44, AC-43, AC-46, NFR-05 and AC-19 met; AC-53 open; reopened after T-09d: the first measurement (branch docs/test-suite-acceptance, PR https://github.com/AlekseiChirkov/orchestrail/pull/257, record 947606c) was taken one test change before the delivery revision, so both series are re-measured on this branch's start commit and the record is updated here
+  branch: docs/test-suite-remeasure
+  base_branch: fix/controller-read-bound
+  base_commit: 1d680ad
   target_files: docs/analysis/<date>-test-suite-acceptance.md, docs/analysis/<date>-test-suite-acceptance/, docs/README.md, .ai/context/runbook.md, scripts/README.md, docs/USAGE.md, docs/GOLDEN-RUNS.md
-  blocker: AC-53 — 27 of 42 test-file commits lack the REQ-63 statement (2223c54 319025a e28cb16 9f35c3a b8dd087 fb3d931 41939d8 d14d464 1191ca9 9ffba9b b53be9c a242334 7e98acd f2bf3b2 bd97e79 afb317b dd7f0a6 44663a8 7a90852 fc68c2f 391ce93 cb8249e 3e5eb88 5bd1add aec1f97 a9af138 8ff947d); records-only independent review in progress (Assumptions: AC-53 review statements)
+  blocker: none — AC-53 closed: every test-file commit carries an independent REQ-63 statement (26 confirmed 2026-12-04, afb317b closed with d546f90 and 2cf088c on 2026-12-05)
   notes:
 ### Do Now
 - Stop the engine writing interpreter bytecode into the checkout: loading the bootstrap by path creates scripts/__pycache__/run_tests_unit.cpython-*.pyc during every run that has a unittest unit, while the runner is to write only its run directory and lock; set sys.dont_write_bytecode = True before the load or start the engine with -B (scripts/run-tests.py → load_bootstrap; scripts/run-tests.sh) — assigned to the process-ownership leaf
@@ -911,6 +911,7 @@ T-09d | Controller packet-read bound without slack | atomic-tests: green | atomi
          pav-propose (batch) — Do Now 0, Do Later 0, Optional 1: the bound mirrors the helper's four-newline stop rule, so a change to the packet trailer must update the test's derivation with it (the comment states the rule; record only); section returned as a delta
   commits: d546f90, 2cf088c
   context-packet: validator sha256:f23ae11767a51816d5145e09a9e2f7e21326130e7e16d36088ccc14f0e32d8a5
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/258
 
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
