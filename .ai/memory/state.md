@@ -6,7 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [task-030-autonomous-spec-delivery](../tasks/todo/task-030-autonomous-spec-delivery/state.md) | phase: validation | status: complete | note: accepted session and GitHub evidence; post-merge finalization pending
 
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
@@ -33,6 +32,7 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Autonomous specification delivery](../tasks/completed/task-030-autonomous-spec-delivery/state.md) | completed | note: the direct invocation, ordered integration, bounded recovery and finalization handoffs were independently verified in isolated repositories. Six implementation pull requests are integrated in main through `972fdfd908b07d635e87f08848a18d90ba8e56c3`.
 - [Scoped capability evidence](../adr/0039-scoped-capability-evidence.md) | completed | note: the declarations record freshly demonstrated isolated dispatch, follow-up retention, and disposable Git writes for the verified runtime; task artifact validation accepts quick execution with inline evidence and preserves full-tier checks.
 - [Bounded tool output](../tasks/completed/task-016-bounded-tool-output/state.md) | completed | note: optional standard-library capture helper (run, read, verify, limits) with byte-exact artifacts under the Git common directory, bounded previews, four diagnostic parsers, git-rails wrapper recognition and the on-demand output rule cited by five workflows; integrated at `1483dd9a9a1bfbc0ecdd1f1869dd388d3bb20472` through PRs #213, #215, #216, #218, #219, #221, #224. Deferred scope resolved on 2026-12-03: the strict `--limit-bytes` grammar is fixed, the wrapper-name prefilter forwarding stays the recorded residual risk with its capability line pinned, and all 19 retained proposals are applied or were already closed; the [specification](../specs/completed/016-bounded-tool-output.md) is archived. The follow-up branch `fix/bounded-output-follow-ups` and its PR are to come.
 - [Deterministic checkpoints](../tasks/completed/task-015-orchestrator-overhead/state.md) | completed | note: read-only checkpoint inspection, composition, rendering, receipts and resume integrated at `5ed94179ede9413e4424401cfcc53ae4313664dc` through PRs #212, #214, #217, #220, #222, #223.
