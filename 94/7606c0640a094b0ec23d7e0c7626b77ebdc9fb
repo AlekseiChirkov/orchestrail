@@ -1,0 +1,81 @@
+.ai/context/runbook.md
+  s_3f8849c1d50935::t_b82a9c37721937 219-223
+docs/README.md
+  s_3f8849c1d50935::t_0cc6807d2e41a8 29
+docs/USAGE.md
+  s_3f8849c1d50935::t_4be9353044cc0b 898-901
+docs/analysis/2026-12-04-test-suite-acceptance.md
+  s_3f8849c1d50935::t_cc420046c01a83 1-333
+docs/analysis/2026-12-04-test-suite-acceptance/lint-suite-loaded-runs.tsv
+  s_3f8849c1d50935::t_c6f9b27907f3c0 1-11
+docs/analysis/2026-12-04-test-suite-acceptance/report-3.12.16-1.json
+  s_3f8849c1d50935::t_616a49c1049e78 1-18555
+docs/analysis/2026-12-04-test-suite-acceptance/report-3.12.16-2.json
+  s_3f8849c1d50935::t_16d57684e73c4b 1-18555
+docs/analysis/2026-12-04-test-suite-acceptance/report-3.12.16-3.json
+  s_3f8849c1d50935::t_cf2e3212f29de3 1-18555
+docs/analysis/2026-12-04-test-suite-acceptance/report-3.14-1.json
+  s_3f8849c1d50935::t_856b0fcad75e1e 1-18555
+docs/analysis/2026-12-04-test-suite-acceptance/report-3.14-2.json
+  s_3f8849c1d50935::t_f8aba7c3f09b4e 1-18555
+docs/analysis/2026-12-04-test-suite-acceptance/report-3.14-3.json
+  s_3f8849c1d50935::t_48e4d7701ed74c 1-18555
+docs/analysis/2026-12-04-test-suite-acceptance/report-dir-trace.txt
+  s_3f8849c1d50935::t_19e7ea4778d5e3 1-16
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.12.16-1.stderr
+  s_3f8849c1d50935::t_b2d0742062ca98 1-67
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.12.16-1.stdout
+  s_3f8849c1d50935::t_c10105ca3f68f0 1-24
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.12.16-2.stderr
+  s_3f8849c1d50935::t_d0c211aece5046 1-67
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.12.16-2.stdout
+  s_3f8849c1d50935::t_c07283f07d9551 1-24
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.12.16-3.stderr
+  s_3f8849c1d50935::t_6cf0e260ffe215 1-67
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.12.16-3.stdout
+  s_3f8849c1d50935::t_6c28b4846f43ce 1-24
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.14-1.stderr
+  s_3f8849c1d50935::t_2a04a6263f39d8 1-67
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.14-1.stdout
+  s_3f8849c1d50935::t_ceef5a5b0784b6 1-24
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.14-2.stderr
+  s_3f8849c1d50935::t_358dfd04841e30 1-67
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.14-2.stdout
+  s_3f8849c1d50935::t_8073de96d589fc 1-24
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.14-3.stderr
+  s_3f8849c1d50935::t_8387fcf352ff63 1-68
+docs/analysis/2026-12-04-test-suite-acceptance/run-3.14-3.stdout
+  s_3f8849c1d50935::t_31e2bf7567c4f4 1-24
+docs/analysis/2026-12-04-test-suite-acceptance/runner-overhead-fixture.py
+  s_3f8849c1d50935::t_1d20afd70c234f 1-38
+docs/analysis/2026-12-04-test-suite-acceptance/runner-overhead-report.json
+  s_3f8849c1d50935::t_ed8bc17659f370 1-609
+docs/analysis/2026-12-04-test-suite-acceptance/scale-inventory-check.txt
+  s_3f8849c1d50935::t_18d6083246f2fe 1-25
+docs/analysis/2026-12-04-test-suite-acceptance/validator-groups.tsv
+  s_3f8849c1d50935::t_84dc905ea96475 1-38
+docs/analysis/2026-12-04-test-suite-acceptance/validator-jobs1.stderr
+  s_3f8849c1d50935::t_addf431e563641 1-79
+docs/analysis/2026-12-04-test-suite-acceptance/validator-jobs1.stdout
+  s_3f8849c1d50935::t_8d6af723db42f4 1-1801
+docs/analysis/2026-12-04-test-suite-acceptance/validator-jobs4.stderr
+  s_3f8849c1d50935::t_312d13a210c873 1-79
+docs/analysis/2026-12-04-test-suite-acceptance/validator-jobs4.stdout
+  s_3f8849c1d50935::t_4565e870b2b8b4 1-1801
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "947606c0640a094b0ec23d7e0c7626b77ebdc9fb",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
