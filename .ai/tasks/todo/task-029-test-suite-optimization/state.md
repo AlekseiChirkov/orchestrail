@@ -819,13 +819,13 @@ T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: green | atomi
          pav-close — composite T-09 (children T-09a, T-09c, T-09b): waiting for sibling T-09b (atomic-validation not-started), no composite validation triggered; plan and compression returned as deltas (orchestrated mode)
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/251
 
-T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by discovery-decompose
+T-09b | Acceptance measurement and record | atomic-tests: n-a | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: acceptance measured at 4e371042568a422b28cbe3ba48889e57251ca03d and recorded in 947606c: both series 3/3 qualifying passes (3.12.16: 727.273, 742.094, 730.490 s; 3.14.4: 760.969, 745.760, 831.619 s within-margin-warning under mid-run load from other host activity); AC-55, AC-44, AC-43, AC-46, NFR-05 and AC-19 met; AC-53 open
   branch: docs/test-suite-acceptance
   base_branch: fix/suite-hang-guards
   base_commit: 54090027daaa75734aab4e849a537b44566c5825
   target_files: docs/analysis/<date>-test-suite-acceptance.md, docs/analysis/<date>-test-suite-acceptance/, docs/README.md, .ai/context/runbook.md, scripts/README.md, docs/USAGE.md, docs/GOLDEN-RUNS.md
-  blocker: none
+  blocker: AC-53 — 27 of 42 test-file commits lack the REQ-63 statement (2223c54 319025a e28cb16 9f35c3a b8dd087 fb3d931 41939d8 d14d464 1191ca9 9ffba9b b53be9c a242334 7e98acd f2bf3b2 bd97e79 afb317b dd7f0a6 44663a8 7a90852 fc68c2f 391ce93 cb8249e 3e5eb88 5bd1add aec1f97 a9af138 8ff947d); records-only independent review in progress (Assumptions: AC-53 review statements)
   notes:
 ### Do Now
 - Stop the engine writing interpreter bytecode into the checkout: loading the bootstrap by path creates scripts/__pycache__/run_tests_unit.cpython-*.pyc during every run that has a unittest unit, while the runner is to write only its run directory and lock; set sys.dont_write_bytecode = True before the load or start the engine with -B (scripts/run-tests.py → load_bootstrap; scripts/run-tests.sh) — assigned to the process-ownership leaf
@@ -846,6 +846,11 @@ T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-e
 ### Do Now
 None
   context-packet: implementer sha256:21c2082a6710815504437a7d78eb3bc77150ebb921fc4f14e67d50727b83e748
+  notes: context-receipt: implementer packet sha256:21c2082a6710815504437a7d78eb3bc77150ebb921fc4f14e67d50727b83e748 fresh epoch 1
+         tdd: none — unit and integration inapplicable (no code or behaviour added); contract inapplicable (no interface changes); smoke inapplicable (a committed check of the record in a unit source would fail the measured acceptance runs, which include every unit); criteria verified by the measurement tools' outputs
+         AC-48 OUTPUT lines — 3.12.16: f2d049e3489b29a7c0b302e606a0b057, 80f001441bb4e9a234ca938245eca9c6, be7adf6fe0b5cc28f53163584df80536; 3.14.4: 82fa51a74e2088d0f569ada411cdd0f9, 25abef020a5ace6067d6604905dde7b2, 05d53e8cd34424e471235d237a1016c0 (each exit:0, capture:complete; full lines with sha256 in docs/analysis/2026-12-04-test-suite-acceptance.md); 19/19 pass, 0 coverage violations, all quiet and cold, no non-qualifying attempt
+         auxiliary — AC-55 5f236e144d62e4db10229e8181043181 (jobs 1) and 1094dee4d297c09c7eb8b819d1f4c2be (jobs 4), identical stdout without time lines and identical results, 36/37 groups with inner counts (the 37th prints nothing on pass, null in the baseline); AC-44 4ac1c4401a408ddc76739a0a99111e88 10/10; AC-43 27b3fb865860c2ffb6e25af0f0771e68 and 5430224e4a869204d0b354c4f63f9e89, 0 of 106,332 openat under the first run, 382/386 scale lines unchanged and 4 raised watchdogs; AC-46 version 0 under 3.11.18/3.12.16/3.14.4 and controller suite 158 OK under both; NFR-05 overhead 0.285 s; AC-19 4436156 precedes all 18 later unit-source commits
+         verification — OperatingDocumentationTest 13 OK under 3.12.16 (5cb36be8ddcb0b6f3df22865d7a57f8c) and 3.14.4 (ac2108883ba6b8b7cc7e8a6cef684619); lint-instructions clean (0ca6beff5e6e4cd3e7dbd862191a5cc6); measurement worktree orchestrail-029-acceptance kept detached at 4e37104
 
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
