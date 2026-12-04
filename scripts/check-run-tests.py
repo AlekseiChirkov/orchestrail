@@ -8256,6 +8256,108 @@ class ValidatorSchedulerClassificationTest(unittest.TestCase):
         self.assertEqual(max(len(state) for state in states), 1, states)
 
 
+FIRST_TABLE = "ACCEPTANCE_FIRST_GROUPS"
+
+# Three groups of which the last is declared first. The earlier ones prove the start order
+# through a handshake: alpha waits until the declared group has started, and beta passes only
+# when it has, so with two jobs beta passes only if the declared group took a slot before it.
+FIRST_DEFINITIONS = r'''
+stub_first_alpha() {
+  if stub_wait @MARK@/declared.started; then
+    stub_alone alpha
+  else
+    echo 'alpha never saw the declared group start'
+  fi
+}
+
+stub_first_beta() {
+  if [ -e @MARK@/declared.started ]; then
+    stub_alone beta
+  else
+    echo 'beta started before the declared group'
+  fi
+}
+
+stub_first_declared() {
+  stub_note start declared
+  : > @MARK@/declared.started
+  stub_note end declared
+  echo pass
+}
+'''
+FIRST_GROUPS = (("stub_alpha_acceptance", "stub_first_alpha"),
+                ("stub_beta_acceptance", "stub_first_beta"),
+                ("stub_declared_acceptance", "stub_first_declared"))
+INVALID_FIRST_GROUPS = {
+    "a name that is not registered": ["stub_missing_acceptance"],
+    "a group named twice": ["stub_two_acceptance", "stub_two_acceptance"],
+}
+
+
+def first_region(groups: Iterable[tuple[str, str]], first: Iterable[str]) -> str:
+    """Return the scheduler form of a region whose every group is parallel, with a first-groups list."""
+    groups = tuple(groups)
+    return (f"{FIRST_TABLE}=({' '.join(shlex.quote(name) for name in first)})\n"
+            + stub_region(groups, [name for name, _ in groups]))
+
+
+class ValidatorSchedulerFirstGroupTest(unittest.TestCase):
+    """Groups declared first start before the other groups; results still print in registration order."""
+
+    def test_a_declared_first_group_starts_before_earlier_registered_groups(self) -> None:
+        reference = SchedulerFixture(self)
+        reference.assemble_reference(EARLIER_CHECK + FIRST_DEFINITIONS + stub_checks(FIRST_GROUPS) + LATER_CHECK)
+        (reference.marks / "declared.started").touch()
+        expected = reference.execute()
+        self.assertEqual(expected.returncode, 0, describe_run(expected))
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(EARLIER_CHECK + FIRST_DEFINITIONS
+                                   + first_region(FIRST_GROUPS, ["stub_declared_acceptance"]) + LATER_CHECK)
+
+        completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="2")
+
+        self.assertEqual(result_lines(completed.stdout), [
+            b"[PASS] stub earlier check", *(f"[PASS] {name}".encode() for name, _ in FIRST_GROUPS),
+            b"[PASS] stub later check",
+        ], describe_run(completed))
+        self.assertEqual(completed.stdout, expected.stdout, describe_run(completed))
+        self.assertEqual(completed.returncode, 0, describe_run(completed))
+        journal = fixture.journal()
+        self.assertLess(journal.index("start declared"), journal.index("start beta"), journal)
+
+    def test_with_one_job_a_declared_first_group_runs_in_registration_order_in_the_validator_shell(self) -> None:
+        groups = tuple((f"stub_{name}_acceptance", f"stub_note start {name}; stub_note end {name}; {PLACED_EXPRESSION}")
+                       for name in ("one", "two", "three"))
+        runs = {}
+        for case, first in (("without a list", []), ("with the last group first", ["stub_three_acceptance"])):
+            with self.subTest(case=case):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(EARLIER_CHECK + "STUB_PLACE=\n" + first_region(groups, first) + LATER_CHECK)
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="1")
+                self.assertEqual(completed.returncode, 0, describe_run(completed))
+                self.assertEqual(fixture.journal(), ["start earlier", "end earlier",
+                                                     "start one", "end one", "start two", "end two",
+                                                     "start three", "end three"])
+                runs[case] = completed.stdout
+        self.assertEqual(runs["with the last group first"], runs["without a list"])
+
+    def test_a_first_group_that_is_not_registered_or_named_twice_exits_2_before_any_group_runs(self) -> None:
+        groups = tuple((f"stub_{name}_acceptance", f"stub_alone {name}") for name in ("one", "two"))
+        for case, first in INVALID_FIRST_GROUPS.items():
+            for jobs in ("1", "4"):
+                with self.subTest(case=case, jobs=jobs):
+                    fixture = SchedulerFixture(self)
+                    fixture.assemble_scheduler(EARLIER_CHECK + first_region(groups, first) + LATER_CHECK)
+                    completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=jobs)
+                    self.assertEqual(completed.returncode, 2, describe_run(completed))
+                    self.assertIn(b"ERROR: ", completed.stderr, describe_run(completed))
+                    self.assertIn(first[-1].encode(), completed.stderr, describe_run(completed))
+                    self.assertEqual(result_lines(completed.stdout), [b"[PASS] stub earlier check"],
+                                     describe_run(completed))
+                    self.assertNotIn(SUMMARY_HEADER, completed.stdout, describe_run(completed))
+                    self.assertEqual(fixture.journal(), ["start earlier", "end earlier"], "no group ran")
+
+
 
 
 # A group written as its literal result text: the two lines a sequential region holds.
@@ -8799,6 +8901,68 @@ class ValidatorRealRegionTest(unittest.TestCase):
         proposed = set(re.findall(r"`(test_[a-z_]+)`", section))
         self.assertEqual([name for name in table if name not in proposed], [],
                          "the table names only groups the resource inventory classifies parallel")
+
+
+FIRST_TABLE_ASSIGNMENT = re.compile(rf"^{FIRST_TABLE}=\(([^)]*)\)$", re.M)
+GIT_RAILS_GROUP = "test_git_rails_acceptance"
+STATE_TOOL_GROUP = "test_state_tool_acceptance"
+
+
+def first_tables(region: str) -> list[list[str]]:
+    """Return the names of every first-groups assignment in the region, comments removed."""
+    tables = []
+    for match in FIRST_TABLE_ASSIGNMENT.finditer(region):
+        text = "\n".join(line.split("#", 1)[0] for line in match.group(1).splitlines())
+        tables.append(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+    return tables
+
+
+class ValidatorRealRegionFirstGroupTest(unittest.TestCase):
+    """The real region starts git-rails and then the state tool before the other groups."""
+
+    def test_the_region_declares_git_rails_then_the_state_tool_first_from_the_parallel_table(self) -> None:
+        region = real_region(self)
+        self.assertEqual(first_tables(region), [[GIT_RAILS_GROUP, STATE_TOOL_GROUP]],
+                         f"the acceptance region assigns {FIRST_TABLE} once")
+        tables = parallel_tables(region)
+        self.assertEqual(len(tables), 1, f"the acceptance region assigns {PARALLEL_TABLE} once")
+        self.assertEqual([name for name in (GIT_RAILS_GROUP, STATE_TOOL_GROUP) if name not in tables[0]], [],
+                         "the groups declared first are parallel groups")
+
+    def test_the_declared_groups_start_before_later_groups_and_print_in_registration_order(self) -> None:
+        mapping = region_map(self)
+        rails = mapping.names.index(GIT_RAILS_GROUP)
+        state = mapping.names.index(STATE_TOOL_GROUP)
+        involved = (0, 1, 2, rails, state)
+        for index in involved:
+            for program in mapping.programs[index]:
+                self.assertEqual(sum(program in programs for programs in mapping.programs), 1,
+                                 f"{program} belongs to {mapping.names[index]} alone")
+        fixture = RealRegionFixture(self)
+        fixture.assemble_region()
+        # The first two registered groups and the state tool hold their slots until git-rails
+        # has run, so with four jobs no third group can start before both declared groups did.
+        released = fixture.marks / "git-rails.ended"
+        fixture.plan(mapping.programs[rails][-1], touch=[released])
+        for index in (0, 1, state):
+            fixture.plan(mapping.programs[index][0], wait=[released])
+
+        released.touch()
+        single, _, single_results = fixture.run("1")
+        fixture.fresh()
+        multiple, _, multiple_results = fixture.run("4", STUB_NEEDS_WORKER="1")
+
+        self.assertEqual(multiple.returncode, 0, describe_run(multiple))
+        self.assertEqual(result_names(multiple.stdout), mapping.names, describe_run(multiple))
+        self.assertEqual(multiple.stdout, single.stdout, describe_run(multiple))
+        self.assertEqual(multiple.stderr, single.stderr, describe_run(multiple))
+        self.assertEqual(multiple_results.read_bytes(), single_results.read_bytes())
+        self.assertEqual(stub_counts(fixture), {program: 1 for program in mapping.every_program()},
+                         "every stub ran once with four jobs")
+        journal = fixture.journal()
+        later = journal.index(f"start {mapping.programs[2][0]}")
+        self.assertLess(journal.index(f"start {mapping.programs[rails][0]}"), later, journal)
+        self.assertLess(journal.index(f"start {mapping.programs[state][0]}"), later, journal)
 
 
 # A group that reads the controlling terminal while it runs in a worker.
