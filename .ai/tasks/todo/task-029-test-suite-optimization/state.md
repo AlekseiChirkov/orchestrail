@@ -764,6 +764,7 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
          checks — golden manual 3/3 both interpreters (9c21e2fb…, dfd3120a…); lint-instructions de8aa8af… exit 0; measure-context check 1d718648… exit 0; git diff 1c048be -- scripts/sync.sh empty; complete validator pending on the committed tree
   notes: rework full validator — MISE_PYTHON_VERSION=3.12.16 bash scripts/validate-contracts.sh, alone, on HEAD e15e3c0 with a clean tracked tree (load 0.15, MemAvailable 7612 MiB at start): OUTPUT 43a44b9e1c05f203a3fd58b32d059abc | sha256:f80ce37e6f0b3ffe37f02b12c54226b0a70f605ef18633500904547a08db559a | exit:0 | capture:complete (verify ok); Passed 895, Failed 0, Skipped 2 (private-pattern hygiene scans without a local pattern file); identity ledger check PASS
          rework finalize — plan T-09a already done, composite T-09 rollup in-progress (T-09b not started); architecture: no further change beyond the optional check-run-tests.py row delta returned earlier
+  context-packet: validator sha256:b7b6a0ba506cae9a34a1b192818f8a136090c62a854d243f5e236c98a6c4ef33
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
