@@ -54,6 +54,8 @@ class Checkpoints:
         self.draft_policy_tip = None
         if upstream_tip(self.binding.root, self.binding.base) != target_tip:
             raise Blocked("provider preflight target does not match the verified upstream")
+        if self.lease.read()["stage"] == "draft" and target_tip != self.binding.starting_tip:
+            raise Blocked("draft provider preflight must match the starting target generation")
         self.require_policy(policy, target_tip)
         self.draft_policy_tip = target_tip
 
@@ -64,6 +66,8 @@ class Checkpoints:
         self.draft_policy_tip = None
         if upstream_tip(self.binding.root, self.binding.base) != verified_tip:
             raise Blocked("provider preflight target no longer matches the verified upstream")
+        if verified_tip != self.binding.starting_tip or git(self.binding.root, "rev-parse", "HEAD") != verified_tip:
+            raise Blocked("draft checkout no longer matches the verified starting target generation")
         self.draft_policy_tip = verified_tip
 
     def begin_draft(self) -> None:
