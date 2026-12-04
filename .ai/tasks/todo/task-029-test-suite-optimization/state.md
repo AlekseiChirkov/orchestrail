@@ -459,6 +459,7 @@ T-05c | Retired-name scan skips the coverage baseline | atomic-tests: green | at
          architecture: no update — the `scripts/lint-instructions.py` row already covers the retired-name scan; its interface is unchanged (no delta)
   context-packet: implementer sha256:3bde269be62d1c126f8837e4c6c29bbbb2a2ddcd53519167187be2a82f772ed8
   commits: dd7f0a6, 1d110d4
+  context-packet: validator sha256:1747265d41f82fed08e993e9c5c55ef807f7719b931f8e01bd0deda1fc920c3d
 
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atomic-execution: blocked | atomic-validation: not-started
   last_action: profiles under 3.12.16 and 3.14 at 42a2e29 passed (19/19 each), baseline written and compared (exit 0 both), record, budget and test-set prepared but not committed; the generated baseline makes unit lint-instructions report 197 retired names; outputs preserved in the scratchpad, to be regenerated at the next candidate
