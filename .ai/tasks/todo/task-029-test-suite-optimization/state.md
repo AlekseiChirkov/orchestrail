@@ -716,6 +716,7 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
          verified — both D captures verify ok; committed reports equal the run reports with only the scratch prefix replaced; wall 760.853 / 732.699 s, exit 0, verdict within, violations [], leaked 0, 19/19 pass; capture-output 236.5→464.0 s / 249.8→486.8 s; 3.14 validator peak 344.8 MiB; test-set values match the record's rules for all 19 units (expected 20 %, memory peak rounded up to 64 plus 50 %, golden by shard peak, timeouts ≥ 2×; no timeout lowered); seven units deviate > 20 % from the plan exactly as recorded; budget.py rerun under 3.14 and 3.12.16 twice is byte-identical to budget.json (952.1 → 786.8 / 821.8 s); re-pin digests recomputed per the fixture README (inventory 461bc0b9… on all 173 entries, manifest 10572632…, amendment 3c7afca9… equal to the oracle pin; the amendment changes only contract_changes[49].after, which equals the scheduler block in the validator); 10 loaded captures verify ok, 8 busy loops (nproc 8), driver stops at the first failure, no busy loop remains, 187 tests each; check-capture-output.py uses only its TemporaryDirectory fixture roots, private HOME/XDG and read-only source reads, no port or shared lock; AC-42, AC-45 and the AC-43 clock part vacuous (no tests/ or check-suite change other than additions to the runner suite, coverage baseline unchanged with 0 approved changes); AC-43 scale part holds (no work-determining literal changed); no planning identifier or attribution in product files or commit messages
          findings (optional) — the D runs were not quiet (MemAvailable 4504 / 4689 MiB < 6144 MiB; load < 1, no foreign suite), so the criterion's quiet-host clause is unmet though the within-ceiling result is conservative; the record says capture-output ended about 300 s before the validator (296.8 s and 245.9 s); loaded runs 2–10 recorded docs-only dirty paths (record files edited during the series), not mentioned in the record; context-receipt: validator packet sha256:c47beec439666d3f7598287e8d04b80426cadeb0ed9905a196b1d7109c328ed0 fresh epoch 1; context-expansion: validator .ai/specs/029-test-suite-optimization.md → REQ-22–REQ-65 and edge cases — reference
   notes: proposals (batch, returned as a delta) — Do Now none; Do Later 1: before the acceptance series, bring MemAvailable to at least 6144 MiB at each run start, since neither D run was quiet and only quiet runs qualify; Optional 1: correct the record's capture-output end margin to about 297 s and 246 s and note the docs-only dirty paths of loaded runs 2–10
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/248
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: not-started | integration-validation: not-started
   children: T-09a, T-09b
@@ -724,9 +725,13 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
 
 T-09a | Documentation and decision record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: docs/test-suite-operations
+  base_branch: perf/test-suite-budget-verification
+  base_commit: ec8f3467dc3fb6b5d59a2d7244b9d8ab2edf278f
   target_files: .ai/context/runbook.md, scripts/README.md, docs/USAGE.md, docs/GOLDEN-RUNS.md, scripts/check-run-tests.py, .ai/tasks/completed/task-002-git-source-of-truth/state.md
   blocker: none
   notes: the ADR file, its index row and the ADR-0018 status line are returned as a delta for the Orchestrator
+  context-packet: implementer sha256:05effbb9eba292996be468a1fb08473d7105ea0476e0ddd1f331e48d87c2e130
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
