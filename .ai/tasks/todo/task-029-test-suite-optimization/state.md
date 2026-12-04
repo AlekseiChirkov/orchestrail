@@ -670,12 +670,12 @@ T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-ex
   notes: pav-close — orchestrated mode: plan T-07b done → reviewed, composite T-07 rollup in-progress → done, the proposal section and the compress-state request returned as deltas (not written); both T-07 children now have atomic-validation complete and T-07-validator-acceptance-concurrency/description.md holds ## Acceptance Criteria, so composite integration validation is due; it is not run inside this leaf validation and is returned to the Orchestrator to dispatch
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/247
 
-T-08 | Suite optimization levers and budget verification | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: RED reached — 2 failing tests written (integration; 3 failing cases); test commit 3e5eb88
+T-08 | Suite optimization levers and budget verification | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: GREEN reached — over-long job count clamps to 64 without integer conversion (implementation commit 07008f8); runner suite 241/241 under 3.14 and 3.12.16; full measurements pending
   branch: perf/test-suite-budget-verification
   base_branch: feat/validator-parallel-acceptance
   base_commit: 61ab2af3ba0a66011b22ed6a6aecc45b025802a9
-  target_files: scripts/test-set.json, tests/golden-runs.py, scripts/check-inventory-amendment.py, tests/git-rails.sh, scripts/check-capture-output.py, scripts/validate-contracts.sh, scripts/test-coverage-baseline.json, tests/fixtures/validator-runtime/, docs/analysis/<date>-test-suite-baseline.md, scripts/check-run-tests.py
+  target_files: scripts/test-set.json, tests/golden-runs.py, scripts/check-inventory-amendment.py, tests/git-rails.sh, scripts/check-capture-output.py, scripts/validate-contracts.sh, scripts/test-coverage-baseline.json, tests/fixtures/validator-runtime/, docs/analysis/<date>-test-suite-baseline.md, scripts/check-run-tests.py, scripts/run-tests.py
   blocker: none
   notes: target files are candidates; the baseline budget's lever plan determines the actual set
   context-packet: implementer sha256:d1a7cf4e8fcbf114663c51b7c5ed51001c1147f5dd8fae07c870eb94f28b4ebb
@@ -684,6 +684,8 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: red | a
          tdd: red digest — carried item 1 (REQ-24 clamp of an over-long valid value) → JobsResolutionTest.test_a_jobs_value_longer_than_the_integer_conversion_limit_runs_with_64_jobs (option, environment), JobsResolutionTest.test_sequential_with_a_jobs_value_longer_than_the_integer_conversion_limit_is_a_usage_error
          tdd: red output — OUTPUT 96525cfb86b4b37e8da3af277990759c | sha256:f7a3f74f2c5d9e7d9c12e7ad347cd5eb7f46ded1bf497157070d93922d1d58e7 | exit:1 | capture:complete (3.14); OUTPUT adf3990d1d23e3601fa532d28a7a81e8 | sha256:ec00fa3d55b4bb463d466aaf6deab17b34565032bbbd32b558cf9514c8d27a36 | exit:1 | capture:complete (3.12.16); every failure is ValueError Exceeds the limit (4300 digits) at requested_jobs int(value)
          carried — item 2 exclusive placement: recorded from the full runs; item 3 3.14 four-slot validator peak: from the full 3.14 run; item 4 git-rails bounds: watched in both full runs, no retry; item 5 longest-group-first: reserve, not applied unless decision point 2 needs margin
+  notes: tdd: green output — OUTPUT e16b9d0416cf79db6573394999f390df | sha256:13c6742b4cfb78d22438927485f8dedb5d34be6800d32419a95f641c6ef2f993 | exit:0 | capture:complete (3.14, 241/241); OUTPUT e48d3ffd9ed58fb2207335b0648a44fb | sha256:c019e9932fb68e199d30d208b8e0f2f7e0a4a5b9e9cf6289e3669c583f6e9be5 | exit:0 | capture:complete (3.12.16, 241/241); frozen RED set intact, no test amended; lint OUTPUT fa6fc423a6a1094af2c3cbfcbe328bac exit:0
+         code — requested_jobs: a pattern-valid value longer than len(str(MAX_JOBS)) digits is MAX_JOBS without int(); the --sequential usage check follows unchanged (REQ-24; mirrors the validator's length clamp)
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: not-started | integration-validation: not-started
   children: T-09a, T-09b
