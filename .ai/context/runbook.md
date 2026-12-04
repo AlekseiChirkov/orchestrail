@@ -217,9 +217,8 @@ the same procedures. Create the environments before any measured run.
    most 15:00.00. Record every attempt, qualifying or not.
 
 **Measured.** The acceptance series at default jobs (8) on a quiet reference host took
-727.3, 742.1 and 730.5 s under CPython 3.12.16 and 761.0, 745.8 and 831.6 s under CPython 3.14
-(the last under higher load from other host activity, verdict `within-margin-warning`; the
-others `within`), every unit passed and no coverage violation (2026-12-04, recorded in
+665.8, 757.1 and 756.6 s under CPython 3.12.16 and 751.3, 750.5 and 681.5 s under CPython 3.14,
+verdict `within`, every unit passed and no coverage violation (2026-12-04, recorded in
 [the test suite acceptance](../../docs/analysis/2026-12-04-test-suite-acceptance.md)). The
 contract validator is the critical path. The sequential fallback of the same test set took
 2188.9 s (CPython 3.12.16) and 2252.5 s (3.14) at the coverage baseline's revision.

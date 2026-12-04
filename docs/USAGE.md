@@ -895,9 +895,8 @@ wait for a quiet host (load, memory, no other suite), and run
 the other, with `MISE_PYTHON_VERSION=3.12.16` set only for the 3.12.16 run. Acceptance needs
 three consecutive qualifying runs per interpreter, each exiting 0 with verdict `within` or
 `within-margin-warning`, no coverage violation and at most 15:00.00 elapsed; record every
-attempt. The acceptance series on a quiet reference host took 727.3, 742.1 and 730.5 s under
-CPython 3.12.16 and 761.0, 745.8 and 831.6 s under CPython 3.14, the last with verdict
-`within-margin-warning` under load from other host activity and the others `within`
+attempt. The acceptance series on a quiet reference host took 665.8, 757.1 and 756.6 s under
+CPython 3.12.16 and 751.3, 750.5 and 681.5 s under CPython 3.14, verdict `within`
 ([record](analysis/2026-12-04-test-suite-acceptance.md)).
 
 **Coverage.** Every full run compares itself with `scripts/test-coverage-baseline.json` and

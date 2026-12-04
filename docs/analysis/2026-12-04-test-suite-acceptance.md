@@ -1,8 +1,10 @@
 # Test suite acceptance
 
-Date: 2026-12-04. Revision measured: `4e371042568a422b28cbe3ba48889e57251ca03d`. The measured
-tree was a fresh detached worktree with a clean tracked tree. Host: the owner's machine, an
-x86-64 Linux reference host with 8 usable CPUs and 15,178 MiB `MemTotal`.
+Date: 2026-12-04. Revision accepted: `268f78e3c0f3f95ab1be627ad6f0cd91bc0e8ffe`. An earlier
+series measured `4e371042568a422b28cbe3ba48889e57251ca03d`; see
+[Earlier measurement](#earlier-measurement) for why the series was repeated. Each measured
+tree was a detached worktree with a clean tracked tree. Host: the owner's machine, an x86-64
+Linux reference host with 8 usable CPUs and 15,178 MiB `MemTotal`.
 
 Interpreters:
 
@@ -13,7 +15,7 @@ Interpreters:
 
 Both environments hold the same packages: `pytest` 9.2.0, `iniconfig` 2.3.1, `packaging` 26.4,
 `pluggy` 1.7.0 and `pygments` 2.21.0. Only the 3.12.16 environment also holds `pip`. All 18
-test conditions held the same value under both interpreters, before the series and in the
+test conditions held the same value under both interpreters, before each series and in the
 `host.conditions` of every report, and they match the coverage baseline's environment.
 
 Evidence files are in [`2026-12-04-test-suite-acceptance/`](2026-12-04-test-suite-acceptance/).
@@ -24,21 +26,34 @@ was checked with `capture-output.sh verify`, except where noted.
 
 ## Result
 
-The test set passes the 900 s ceiling under both reference interpreters. Each interpreter
-had three consecutive qualifying attempts, all six attempts qualified, and every one exited 0.
-No qualifying attempt failed or exceeded, so the revision stands.
+The test set passes the 900 s ceiling under both reference interpreters at `268f78e`. Each
+interpreter had three consecutive qualifying attempts, all six attempts qualified, and every
+one exited 0 with verdict `within`. No qualifying attempt failed or exceeded, so the revision
+stands. The earlier series at `4e37104` also passed, and is kept below as an earlier
+measurement.
 
-| Check | Result |
-|---|---|
-| Three qualifying runs per interpreter within 15 minutes | met: 727.3 to 742.1 s under 3.12.16; 745.8 to 831.6 s under 3.14 |
-| One-job and four-job validator runs agree | met: same stdout without time lines, same results file; 36 of 37 groups yield inner counts, see below |
-| Instruction suite under one busy loop per CPU | met: 10 of 10 runs exit 0 |
-| A second report-directory run reads nothing of the first | met: 0 of 106,332 traced opens |
-| Injected clocks and reduced scale | none recorded; every inventoried scale value is kept or raised |
-| Controller helper `version` under 3.11, 3.12.16 and 3.14; controller suite under both reference interpreters | met |
-| Runner overhead for 20 instant units | 0.285 s (at most 5 s allowed) |
-| The coverage baseline commit precedes every later change to a unit source, `tests/` or the validator | met |
-| Each change to a test file has a review record with the test-weakening statement | **not met**: 15 of 42 commits have one, see below |
+| Check | Revision | Result |
+|---|---|---|
+| Three qualifying runs per interpreter within 15 minutes | `268f78e` | met: 665.8 to 757.1 s under 3.12.16; 681.5 to 751.3 s under 3.14 |
+| Controller suite under both reference interpreters | `268f78e` | met: 158 tests OK under each |
+| Each change to a test file has a review record with the test-weakening statement | through `268f78e` | met: 44 of 44 commits |
+| One-job and four-job validator runs agree | `4e37104` | met: same stdout without time lines, same results file; 36 of 37 groups yield inner counts, see below |
+| Instruction suite under one busy loop per CPU | `4e37104` | met: 10 of 10 runs exit 0 |
+| A second report-directory run reads nothing of the first | `4e37104` | met: 0 of 106,332 traced opens |
+| Injected clocks and reduced scale | `4e37104` | none recorded; every inventoried scale value is kept or raised |
+| Controller helper `version` under 3.11, 3.12.16 and 3.14 | `4e37104` | met |
+| Runner overhead for 20 instant units | `4e37104` | 0.285 s (at most 5 s allowed) |
+| The coverage baseline commit precedes every later change to a unit source, `tests/` or the validator | through `268f78e` | met |
+
+The checks marked `4e37104` were not repeated, because `268f78e` differs from `4e37104` only
+in one test of `scripts/check-controller-step.py` (12 lines) and in records. That test runs
+only inside the controller suite. It does not change:
+
+- the validator or the instruction suite;
+- the runner, its report directories or its scheduling;
+- any scale value or clock.
+
+The controller suite and the history checks were run again at `268f78e`.
 
 ## Acceptance series
 
@@ -59,7 +74,7 @@ Nothing else heavy ran on the host.
 
 Every attempt shares these values:
 
-- Revision `4e37104` with no dirty path.
+- Revision `268f78e` with no dirty path.
 - Mode `parallel`, selection `full`, 8 jobs (the default), 19 units.
 - `host.reference`, `host.quiet` and `host.cold_start` all true.
 - No other suite process at the start or during the run.
@@ -70,6 +85,93 @@ Every attempt shares these values:
 
 | Interpreter | Attempt | Started (UTC) | Load at start | Available MiB | Runner wall s | `time -v` elapsed | `time -v` user s | `time -v` system s | CPU | Verdict | Exit | Captured output |
 |---|---:|---|---:|---:|---:|---|---:|---:|---:|---|---:|---|
+| 3.12.16 | 1 | 2026-12-04T20:10:23Z | 0.30 | 8177 | 665.848 | 11:07.19 | 2859.49 | 846.11 | 555 % | `within` | 0 | `OUTPUT 98a05dea8d667b53a83d389b18b7ccbe \| sha256:a9aaf2c24d2230d8ee13c219f267efd6f3d6d3fc0c5cec202d16a49673ae6aec \| exit:0 \| capture:complete` |
+| 3.12.16 | 2 | 2026-12-04T20:23:01Z | 0.90 | 8354 | 757.083 | 12:38.40 | 3053.70 | 886.81 | 519 % | `within` | 0 | `OUTPUT 696b5203ef895be3d1d82d88326ddd80 \| sha256:38c65c6a29c87ec818d8c4b53b9bf6968dea75ce01ed8289967eb58e47f34241 \| exit:0 \| capture:complete` |
+| 3.12.16 | 3 | 2026-12-04T20:37:19Z | 0.90 | 8329 | 756.567 | 12:37.92 | 3055.40 | 886.82 | 520 % | `within` | 0 | `OUTPUT eede92f2d80e63b0db99e2caca8ff2c3 \| sha256:f430d5b1664b1762fca09322fda10376e699b0d873407f1ba05bbe506536c215 \| exit:0 \| capture:complete` |
+| 3.14.4 | 1 | 2026-12-04T20:51:24Z | 0.83 | 8214 | 751.329 | 12:32.64 | 3141.54 | 904.85 | 537 % | `within` | 0 | `OUTPUT 9e19dd5f809c09731731536b97da0a06 \| sha256:d129168fe76647df69dbcac6ba9c8a4646228e41f1d2734b86899765a14267df \| exit:0 \| capture:complete` |
+| 3.14.4 | 2 | 2026-12-04T21:06:10Z | 0.89 | 8274 | 750.493 | 12:31.84 | 3145.58 | 901.64 | 538 % | `within` | 0 | `OUTPUT e03b1fba2d5ab0678907f6044c990763 \| sha256:75684c30d7375c29d361f31a6623e3cc57df2aec2a1ffda39f78f6372f0e567c \| exit:0 \| capture:complete` |
+| 3.14.4 | 3 | 2026-12-04T21:20:31Z | 0.86 | 8319 | 681.476 | 11:22.77 | 2999.49 | 877.73 | 567 % | `within` | 0 | `OUTPUT 1f252dc42fc374f66232e1c4643e91e1 \| sha256:cd7307499776d358f008eb082591f88e6ef07704cf31412792d8a0b2f6ed7516 \| exit:0 \| capture:complete` |
+
+There were no non-qualifying attempts, and every wait for a quiet host ended within 111 s.
+
+The first CPython 3.12.16 attempt and the third CPython 3.14 attempt were 70 to 90 s faster
+than the other four. They also had a higher CPU share (555 % and 567 % against 519 to 538 %),
+so they ran with less competing host activity. Their longer units took about 10 to 20 % less
+time, not one unit alone.
+
+Unit wall times, in seconds:
+
+| Unit | 3.12.16 #1 | 3.12.16 #2 | 3.12.16 #3 | 3.14 #1 | 3.14 #2 | 3.14 #3 |
+|---|---:|---:|---:|---:|---:|---:|
+| `contract-validator` | 664.9 | 756.0 | 755.5 | 737.8 | 733.5 | 657.1 |
+| `golden-runs` (4 shards) | 359.9 | 423.6 | 425.4 | 437.9 | 433.7 | 382.8 |
+| `run-tests-suite` | 333.6 | 389.6 | 390.2 | 397.1 | 392.9 | 347.5 |
+| `audit-instructions-suite` | 257.9 | 310.2 | 309.7 | 328.5 | 327.0 | 285.0 |
+| `capture-output` | 181.5 | 225.8 | 227.1 | 233.1 | 232.0 | 198.3 |
+| `controller-step` | 135.7 | 149.9 | 149.9 | 157.5 | 155.8 | 142.1 |
+| `finalization-workflow` | 148.5 | 168.1 | 168.2 | 174.6 | 173.5 | 161.0 |
+| `lint-instructions-suite` | 126.1 | 138.6 | 139.6 | 130.5 | 133.8 | 122.7 |
+| `inventory-amendment` | 118.8 | 132.9 | 133.5 | 123.8 | 129.1 | 116.3 |
+| `context-tiering` | 88.0 | 96.4 | 96.1 | 93.8 | 94.7 | 90.4 |
+| `finalization-coordinator` | 77.4 | 78.7 | 79.1 | 77.6 | 80.4 | 78.7 |
+| `context-pack` | 38.9 | 39.9 | 40.1 | 39.0 | 39.9 | 39.0 |
+| `deploy-skills` | 19.2 | 19.6 | 20.6 | 20.2 | 20.7 | 19.4 |
+| `finalization-safety` | 17.8 | 17.7 | 17.8 | 17.0 | 18.0 | 17.3 |
+| `lint-instructions` | 15.6 | 16.2 | 15.8 | 16.4 | 16.6 | 15.9 |
+| `knowledge-inventory` | 7.9 | 8.6 | 8.5 | 8.5 | 8.6 | 8.6 |
+| `repo-set` | 3.7 | 3.5 | 3.4 | 4.1 | 4.0 | 3.7 |
+| `spec-draft-contract` | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 |
+| `measure-context` | 0.5 | 0.5 | 0.4 | 0.3 | 0.5 | 0.4 |
+
+The validator was the critical path in every attempt. Its whole process tree peaked at:
+
+- 337.9, 347.9 and 318.4 MiB under CPython 3.12.16;
+- 329.9, 357.8 and 388.4 MiB under CPython 3.14.
+
+All of these are within its 576 MiB `memory_mib`. Memory admission did not bind, since at
+least 8,177 MiB was available at every start.
+
+Every attempt has three evidence files:
+
+- `acceptance-<interpreter>-<attempt>.json`, the runner's report, which includes the coverage
+  comparison;
+- `acceptance-<interpreter>-<attempt>.stdout`, the runner's summary;
+- `acceptance-<interpreter>-<attempt>.stderr`, the progress lines followed by the complete
+  `/usr/bin/time -v` output.
+
+The reports' sha256 values before the prefixes were replaced:
+
+| Report | Original sha256 |
+|---|---|
+| 3.12.16 #1 | `945d43b71b1de45c1d96bd595a1a159738702df8613f996d832038c098fc0ff4` |
+| 3.12.16 #2 | `70f264a49276c108a38dba6fc942dbe21feca2e896642539e3a7b3794b36a436` |
+| 3.12.16 #3 | `214db8eaaddb99e39fa4a9fc345ccbce0cf733f2fdd747e2e1cb60e4640dcfd2` |
+| 3.14 #1 | `a1569f140fa497f720aa4b81378e8c7007649352d66ac0a50357eae1efe45534` |
+| 3.14 #2 | `c9b9eaca262f0c83bbb27a12b2bb447f9e64c99591ec5de3149532a6e44a1ab1` |
+| 3.14 #3 | `2bb47c4f8d85e3213b2b616a6cd5f545dfac93b23e37ce0fc4be49fac84af8fb` |
+
+## Earlier measurement
+
+The same procedure first measured revision `4e37104` on the same day. All six attempts
+qualified and passed, so that series also met the ceiling.
+
+After it, an independent review of every test-file change in the delivery found one weakened
+test in the controller suite. The test bounds how many bytes the controller helper may read
+from the end of a context packet. An earlier change had derived that bound from the
+fixture's trailing lines and added a spare 4096-byte chunk. With the spare chunk, a helper
+that read one chunk more than it needs would still pass.
+
+Two later changes tightened the bound to the whole chunks that hold exactly the bytes the
+helper must read:
+
+- `d546f90` removes the spare chunk;
+- `2cf088c` counts only the bytes the helper needs.
+
+The test now fails a helper that reads one chunk too many. Because the tightened test came
+after the measured revision, both series were run again on `268f78e`, which carries it.
+
+| Interpreter | Attempt | Started (UTC) | Load at start | Available MiB | Runner wall s | `time -v` elapsed | `time -v` user s | `time -v` system s | CPU | Verdict | Exit | Captured output |
+|---|---:|---|---:|---:|---:|---|---:|---:|---:|---|---:|---|
 | 3.12.16 | 1 | 2026-12-04T15:05:40Z | 0.61 | 8537 | 727.273 | 12:08.57 | 2954.77 | 849.92 | 522 % | `within` | 0 | `OUTPUT f2d049e3489b29a7c0b302e606a0b057 \| sha256:60dbcdb2e6f6e56abfcf8ed2dabb9bed8eeb5e619d5e829297cb90d5f0ea3b20 \| exit:0 \| capture:complete` |
 | 3.12.16 | 2 | 2026-12-04T15:20:02Z | 0.79 | 8581 | 742.094 | 12:23.47 | 3010.74 | 869.30 | 521 % | `within` | 0 | `OUTPUT 80f001441bb4e9a234ca938245eca9c6 \| sha256:239d284d193b86776d214c4e1b81b0403b56056c2b508939926125450b554296 \| exit:0 \| capture:complete` |
 | 3.12.16 | 3 | 2026-12-04T15:34:16Z | 0.82 | 8438 | 730.490 | 12:11.81 | 2939.11 | 855.83 | 518 % | `within` | 0 | `OUTPUT be7adf6fe0b5cc28f53163584df80536 \| sha256:d446b86fe75afd8a85387a3553670996f64c713d0d405340c0b108fd94de3dd5 \| exit:0 \| capture:complete` |
@@ -77,69 +179,29 @@ Every attempt shares these values:
 | 3.14.4 | 2 | 2026-12-04T16:03:08Z | 0.83 | 8114 | 745.760 | 12:27.10 | 3130.04 | 890.82 | 538 % | `within` | 0 | `OUTPUT 25abef020a5ace6067d6604905dde7b2 \| sha256:d79e69b2468e2a16a887c118d72d36393bbd1198c4c802b6a89fc2848eec05ef \| exit:0 \| capture:complete` |
 | 3.14.4 | 3 | 2026-12-04T16:18:38Z | 0.79 | 8204 | 831.619 | 13:52.94 | 3252.58 | 915.58 | 500 % | `within-margin-warning` | 0 | `OUTPUT 05d53e8cd34424e471235d237a1016c0 \| sha256:385702d0b404e33ae4e813b8f456ef37d867e6dc222d1af040031652fb89579a \| exit:0 \| capture:complete` |
 
-There were no non-qualifying attempts. Before the third CPython 3.14 attempt, one bounded wait
-ended without a quiet host (load 1.21 after 151 s). No run started then. The next wait
-reached a quiet host 20 s later, and that attempt is the one in the table.
+Every attempt of that series shares these values:
 
-The third CPython 3.14 attempt ran under higher load than the others. It started quiet
-(load 0.79) and qualified, so it counts and is recorded as measured. In the middle of the
-run, the one-minute load average reached about 20, compared with about 16 at the peak of
-the other attempts. Other activity on the host caused this; the runner saw no other suite
-process. The run's CPU share fell from about 520 to 538 % to 500 %, and every unit took 10
-to 15 % longer than in the first two 3.14 attempts. The wall time, 831.619 s, is above the
-810 s warning and below the 900 s ceiling, so the verdict is `within-margin-warning`, and
-stderr holds `CEILING MARGIN: 831.619s of 900s`.
+- quiet, cold and reference host;
+- 19 of 19 units passed;
+- no coverage violation, no relaxed condition and no leaked process.
 
-Unit wall times, in seconds:
+There were no non-qualifying attempts. Before the third CPython 3.14 attempt, one wait ended
+without a quiet host (load 1.21 after 151 s), and no run started then.
 
-| Unit | 3.12.16 #1 | 3.12.16 #2 | 3.12.16 #3 | 3.14 #1 | 3.14 #2 | 3.14 #3 |
-|---|---:|---:|---:|---:|---:|---:|
-| `contract-validator` | 726.2 | 741.1 | 729.5 | 745.1 | 727.8 | 817.3 |
-| `golden-runs` (4 shards) | 401.4 | 414.1 | 412.9 | 430.9 | 426.6 | 472.3 |
-| `run-tests-suite` | 374.5 | 379.9 | 375.5 | 394.4 | 390.6 | 438.6 |
-| `audit-instructions-suite` | 297.5 | 306.2 | 297.9 | 328.9 | 323.4 | 375.5 |
-| `capture-output` | 215.7 | 221.5 | 218.8 | 231.9 | 228.2 | 266.8 |
-| `controller-step` | 145.4 | 148.2 | 141.8 | 160.6 | 156.1 | 183.3 |
-| `finalization-workflow` | 164.8 | 166.0 | 149.6 | 187.3 | 177.9 | 203.7 |
-| `lint-instructions-suite` | 137.3 | 137.9 | 129.6 | 143.1 | 135.2 | 153.8 |
-| `inventory-amendment` | 131.9 | 131.9 | 121.7 | 138.9 | 129.0 | 147.6 |
-| `context-tiering` | 94.6 | 95.8 | 90.1 | 99.6 | 95.8 | 107.7 |
-| `finalization-coordinator` | 77.4 | 77.2 | 78.8 | 82.0 | 79.5 | 92.1 |
-| `context-pack` | 39.8 | 39.6 | 39.2 | 41.6 | 40.1 | 44.8 |
-| `deploy-skills` | 19.6 | 19.5 | 19.4 | 22.6 | 20.7 | 22.8 |
-| `finalization-safety` | 17.8 | 17.7 | 17.5 | 19.0 | 18.2 | 20.1 |
-| `lint-instructions` | 15.5 | 15.9 | 15.5 | 17.8 | 16.1 | 18.6 |
-| `knowledge-inventory` | 8.2 | 8.1 | 7.9 | 8.7 | 8.2 | 9.2 |
-| `repo-set` | 3.7 | 3.2 | 3.4 | 4.1 | 3.8 | 4.3 |
-| `spec-draft-contract` | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 |
-| `measure-context` | 0.4 | 0.5 | 0.4 | 0.4 | 0.4 | 0.5 |
+That third CPython 3.14 attempt started quiet (load 0.79) and qualified, so it counts and is
+recorded as measured. In the middle of the run, other activity on the host raised the
+one-minute load average to about 20. The CPU share fell to 500 %, every unit took 10 to 15 %
+longer, and the run ended at 831.619 s, a margin warning below the ceiling.
 
-The validator was the critical path in every attempt. Its whole process tree peaked at:
+The evidence files are:
 
-- 301.9, 296.7 and 299.6 MiB under CPython 3.12.16;
-- 391.6, 337.4 and 483.5 MiB under CPython 3.14.
+- `report-<interpreter>-<attempt>.json`, `run-<interpreter>-<attempt>.stdout` and
+  `run-<interpreter>-<attempt>.stderr` for each attempt;
+- the original report sha256 values: 3.12.16 `aa97e904…`, `a249ce34…`, `7d92ed3a…`; 3.14
+  `e4bd0b23…`, `12bfb2b9…`, `c4d51353…`.
 
-All of these are within its 576 MiB `memory_mib`. Memory admission did not bind, since at
-least 8,033 MiB was available at every start.
-
-Every attempt has three evidence files:
-
-- `report-<interpreter>-<attempt>.json`, the runner's report, which includes the coverage
-  comparison;
-- `run-<interpreter>-<attempt>.stdout`, the runner's summary;
-- `run-<interpreter>-<attempt>.stderr`, the progress lines followed by the complete
-  `/usr/bin/time -v` output.
-
-The reports' sha256 values before the prefixes were replaced:
-
-| Report | Original sha256 |
-|---|---|
-| 3.12.16 #1 | `aa97e9041d9dcdc3750ab0a115a8779c78a86671be87d842dd3414bb9f1a504f` |
-| 3.12.16 #2 | `a249ce341bb45fea8d7888e78f7a77e2921f37b0aca7265401067cce979197b2` |
-| 3.12.16 #3 | `7d92ed3a768fd8f81966fe8cd05644ca4daf959184d64a13843651b587b3675b` |
-| 3.14 #1 | `e4bd0b23a9a67d317ca2f423c10381d2ffdfa930c94e48d05a6625184b39af42` |
-| 3.14 #2 | `12bfb2b96581b2e1049398ed592a46c0dd0123c094c8232c0461e511f84de928` |
-| 3.14 #3 | `c4d513534f3f2f2d8402e38786755327fca3268866e8c591c0e4d81ef9f02e41` |
+The checks below, apart from the controller suite and the history, ran at `4e37104`, after
+that series and before the re-measurement.
 
 ## Validator at one and four jobs
 
@@ -239,12 +301,15 @@ resolving to each interpreter. Each run exited 0 and printed the same 1092-byte 
 | CPython 3.14.4 | `MISE_PYTHON_VERSION` unset | `OUTPUT d0908384208121304fcce3ed69484376 \| sha256:36ccfa6bc0e51d528ff873123beac5a175f908936b916e5b17c3bebf83f961c7 \| exit:0 \| capture:complete` |
 
 `python3 -I scripts/check-controller-step.py` ran with each reference environment's
-interpreter, on a quiet host:
+interpreter, on a quiet host, first at `4e37104` and again at `268f78e`, which carries the
+tightened packet-read test:
 
-- 3.12.16: `Ran 158 tests in 86.340s`, `OK`.
-  `OUTPUT b482854f07401b4d23fcd912a8c4af98 | sha256:467a85a6ca1bcbb9c3c9c4c0f87fa99084234ea153e20600ee513fab7c7fa047 | exit:0 | capture:complete`
-- 3.14.4: `Ran 158 tests in 90.182s`, `OK`.
-  `OUTPUT 03768aa24e645fd7c5dd216ef7206564 | sha256:358d5509f50e53ec9f2811e6461324357fb0f8abbb17348b41f6417ab3083921 | exit:0 | capture:complete`
+| Revision | Interpreter | Result | Captured output |
+|---|---|---|---|
+| `4e37104` | 3.12.16 | `Ran 158 tests in 86.340s`, `OK` | `OUTPUT b482854f07401b4d23fcd912a8c4af98 \| sha256:467a85a6ca1bcbb9c3c9c4c0f87fa99084234ea153e20600ee513fab7c7fa047 \| exit:0 \| capture:complete` |
+| `4e37104` | 3.14.4 | `Ran 158 tests in 90.182s`, `OK` | `OUTPUT 03768aa24e645fd7c5dd216ef7206564 \| sha256:358d5509f50e53ec9f2811e6461324357fb0f8abbb17348b41f6417ab3083921 \| exit:0 \| capture:complete` |
+| `268f78e` | 3.12.16 | `Ran 158 tests in 85.058s`, `OK` | `OUTPUT ea67d3e7356a06f995f43ea13d86c0aa \| sha256:7ed2edb3f13cb9ba936f2f4b3d1568e98eaa9d5fd47afd8daddd217866143983 \| exit:0 \| capture:complete` |
+| `268f78e` | 3.14.4 | `Ran 158 tests in 90.343s`, `OK` | `OUTPUT af1e2d3523a5b5455c00db8cfa913e78 \| sha256:695da5049c2c2326a11729bb17381590b69a363166fb654a06b4f0cc1b979186 \| exit:0 \| capture:complete` |
 
 ## Runner overhead
 
@@ -272,12 +337,12 @@ That fixture was rebuilt and its capture is gone with it.
 ## Delivery history
 
 **Coverage baseline order.** `scripts/test-coverage-baseline.json` was added by `4436156`,
-whose parent is the baseline revision `8d9b7d8`. Over `af4596d..4e37104`, 43 commits touch a
+whose parent is the baseline revision `8d9b7d8`. Over `af4596d..268f78e`, 45 commits touch a
 unit source, `tests/` or `scripts/validate-contracts.sh`:
 
 - 25 are ancestors of `4436156`: the runner, coverage and prerequisite changes the baseline
   measured.
-- 18 descend from it.
+- 20 descend from it.
 - None is on another line of history.
 - The range holds no merge commit.
 
@@ -297,37 +362,28 @@ commit that changes a file under `tests/` or a `scripts/check-*` suite. It must 
 test-data row, `subTest` parameter set or assertion was deleted or weakened, and that no
 literal size, count, duration or memory value that determines a test's work was reduced.
 
-Over `af4596d..4e37104`, 42 commits change such files.
+Over `af4596d..268f78e`, 44 commits change such files. Every one is covered by an
+independent review record that contains the statement:
 
-The independent review records of 15 of them contain the statement:
+- 15 statements were written when their changes were reviewed:
+  `a9a6404`, `7dcf50a`, `2f69994`, `b58be36`, `36a3bf4`, `797e4bf`, `9c060af`, `f08734b`, `108c686`,
+  `d15a813`, `deff768`, `99deba7`, `a67a5f6`, `29827f1`, `098405a`.
+- 27 statements come from a separate independent review of every remaining test-file change,
+  dated 2026-12-04 and 2026-12-05:
+  `2223c54`, `319025a`, `e28cb16`, `9f35c3a`, `b8dd087`, `fb3d931`, `41939d8`, `d14d464`, `1191ca9`,
+  `9ffba9b`, `b53be9c`, `a242334`, `7e98acd`, `f2bf3b2`, `bd97e79`, `afb317b`, `dd7f0a6`, `44663a8`,
+  `7a90852`, `fc68c2f`, `391ce93`, `cb8249e`, `3e5eb88`, `5bd1add`, `aec1f97`, `a9af138`, `8ff947d`.
+- 2 statements cover the two commits that tightened the controller test: `d546f90` and `2cf088c`.
 
-- `a9a6404`, `7dcf50a`
-- `2f69994`, `b58be36`
-- `36a3bf4`, `797e4bf`
-- `9c060af`
-- `f08734b`, `108c686`
-- `d15a813`, `deff768`, `99deba7`
-- `a67a5f6`, `29827f1`, `098405a`
-
-The review records of the other 27 commits do not contain the statement in this form:
-
-- `2223c54`, `319025a`, `e28cb16`, `9f35c3a`, `b8dd087`, `fb3d931`, `41939d8`, `d14d464`
-- `1191ca9`, `9ffba9b`, `b53be9c`, `a242334`
-- `7e98acd`, `f2bf3b2`, `bd97e79`
-- `afb317b`, `dd7f0a6`
-- `44663a8`, `7a90852`, `fc68c2f`, `391ce93`, `cb8249e`
-- `3e5eb88`, `5bd1add`, `aec1f97`
-- `a9af138`, `8ff947d`
-
-Most of those records confirm narrower facts instead. Examples include "frozen set intact",
-"no assertion changed", "no earlier assertion removed or weakened", and a byte-identical
-test file since the failing-test commit. Many of those commits only add tests, some to the
-runner suite this delivery created. Until an independent reviewer records the statement for
-these changes, this criterion stays open. No code or test change is needed to close it.
+That separate review found one weakened test, in `afb317b`: the packet-read bound described
+under [Earlier measurement](#earlier-measurement). Its statement covers `afb317b`, `d546f90`
+and `2cf088c` together, compared with the test before `afb317b`, at every temporary-directory
+length. A helper that reads one chunk more than it needs now fails, as it did before
+`afb317b`. Every other statement found nothing deleted, weakened or reduced.
 
 ## Documentation
 
-The measured times in the project runbook and [the operating manual](../USAGE.md#run-all-tests) now cite this record.
-They give the series' walls in place of the earlier busy-host measurement.
+The measured times in the project runbook and [the operating manual](../USAGE.md#run-all-tests)
+cite this record and give the walls of the acceptance series at `268f78e`.
 `scripts/README.md` and `docs/GOLDEN-RUNS.md` state no measured run time, so they are
 unchanged.
