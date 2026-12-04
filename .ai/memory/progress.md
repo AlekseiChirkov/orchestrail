@@ -7,6 +7,15 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-04 — Quick execution validation and scoped capability evidence.**
+  The focused regression first failed because a valid quick task lacked atomic
+  progress. After the fix, all 14 cases passed, covering both execution states,
+  the inline contract and test evidence, and full tasks with or without an
+  explicit tier. A fresh worker reproduced retained context using a private
+  marker commitment, and Git created a commit and branch in a disposable
+  checkout. The [capability decision](../adr/0039-scoped-capability-evidence.md)
+  records the scope and preserves session and target permission checks.
+
 - **2026-11-25 — Harness infrastructure and inventory validated.** Both harnesses
   deploy declared targets with ownership manifests, active-project deferral and
   recoverable transactions. Source instructions carry structured metadata. The
