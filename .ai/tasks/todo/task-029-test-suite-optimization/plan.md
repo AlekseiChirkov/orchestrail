@@ -31,7 +31,7 @@
 | T-09a | Documentation and decision record | leaf | documentation test RED → runbook → scripts README and USAGE → GOLDEN-RUNS → ADR delta → validator and lint | T-08 | reviewed |  |  |
 | T-09c | Suite subprocess watchdogs are hang guards | leaf | classification → watchdog RED → raise to hang guards → suites under both interpreters → loaded runs → complete validator | T-09a | reviewed |  |  |
 | T-09b | Acceptance measurement and record | leaf | delivery revision → environments → 3.12.16 series → 3.14 series → AC-55/44/43/46 → history and overhead → decision point 3 and record | T-09c | not-started |  |  |
-| T-09d | Controller packet-read bound without slack | leaf | scratch over-reading helper passes → bound without extra chunk → helper fails, suite passes at four TMPDIR lengths under both interpreters | T-09b | done |  |  |
+| T-09d | Controller packet-read bound without slack | leaf | scratch over-reading helper passes → bound without extra chunk → helper fails, suite passes at four TMPDIR lengths under both interpreters | T-09b | reviewed |  |  |
 
 ## Execution Strategy
 
