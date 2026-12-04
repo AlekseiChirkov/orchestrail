@@ -2266,6 +2266,41 @@ class CanonicalWorkflowMigration(unittest.TestCase):
         self.assertEqual([json.loads(line)["pipeline"] for line in history_bytes.splitlines()], [old] * 3)
 
 
+class WholeRepositoryCommandWatchdogTests(unittest.TestCase):
+    # Each named test runs the checker, the deployment engine or a nested suite over the whole
+    # repository or a full export of it. Strict linting alone takes about 10 s, and every such
+    # command takes several times longer while other suites keep each usable CPU busy.
+    commands = (
+        (RuleSourceMigration, "test_isolated_deployment_installs_canonical_rules_and_omits_the_reference", 1),
+        (RuleMigrationRepairTests, "test_export_checks_preserved_sections_without_git_metadata", 2),
+        (CanonicalWorkflowMigration, "test_isolated_export_installation_matches_all_resolved_sources", 1),
+        (CanonicalWorkflowMigration, "test_strict_checker_accepts_the_complete_migration", 1),
+    )
+
+    def test_whole_repository_commands_wait_for_the_whole_hang_guard(self) -> None:
+        for case, name, expected in self.commands:
+            with self.subTest(test=name):
+                calls: list[dict[str, object]] = []
+
+                def record(arguments: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+                    calls.append(options)
+                    return subprocess.CompletedProcess(arguments, 0, "", "")
+
+                with mock.patch.object(subprocess, "run", record):
+                    try:
+                        getattr(case(name), name)()
+                    except (AssertionError, OSError):
+                        # The recorded commands never ran, so checks of their output may fail;
+                        # only the watchdogs they were given matter here.
+                        pass
+
+                self.assertEqual(len(calls), expected, calls)
+                for options in calls:
+                    self.assertGreaterEqual(options["timeout"], CHECKER_TIMEOUT,
+                                            "A whole-repository command's watchdog must be the hang guard, "
+                                            "not a speed limit.")
+
+
 class CapabilityDispatchContract(unittest.TestCase):
     def test_capabilities_require_dispatch_access_and_fresh_evidence(self) -> None:
         declaration = section(current(PHASE_CONTRACT), "## Capabilities").partition("| Behaviour |")[0]
