@@ -1,0 +1,23 @@
+.ai/adr/0018-task-06-1-bounded-validator-runtime.md
+  s_3f8849c1d50935::t_0632819fcfbfce 5-8
+.ai/adr/0037-task-029-test-suite-optimization.md
+  s_3f8849c1d50935::t_0bca8e60a167b6 1-299
+.ai/adr/index.md
+  s_3f8849c1d50935::t_56f9eb51edc16a 30,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c0b3f5244c01e47dad1536c2d464eb2203551a7",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
