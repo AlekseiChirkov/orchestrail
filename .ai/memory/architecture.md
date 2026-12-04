@@ -467,6 +467,16 @@ dependencies are recorded in the plan, the state and pull request bodies. `/rest
 `--repo`. Atomic workers whose repository has no local `.ai/` fall back to the umbrella
 runbook and run its commands from the umbrella root (`bootstrap-atomic-execution → ## Context Bootstrap`). Acceptance: `python3 scripts/check-repo-set.py` (38 tests).
 
+## Autonomous specification delivery
+
+`/deliver-spec` authorizes one specification and one integration target for the
+scope of the direct invocation. It keeps a live common-directory lease, hands an
+exact reviewed draft to the existing development workflow and integrates the
+distinct validated PRs in order using the active GitHub account. The session
+checks current provider rules, retains unresolved operations and scoped decisions,
+and verifies the results before advancing. Ordinary Finalization prepares the
+archive; a separate verified PR publishes the eligible tracked closure files.
+
 ## Post-merge task closure mechanics
 
 The finalization coordinator (`scripts/phase-finalize.py`) returns explicit Git action plans and coordinates evidence, locked revision-checked journals and no-overwrite archival. `finalization_support.py` owns strict paths, atomic writes and protected-state normalization; `finalization_evidence.py` owns read-only Git/PR checks; `finalization_archive.py` owns manifests, original snapshots, location resolution and separately recorded Markdown link relocation. Scoped hook authorization now checks the journal, exact action, mutable refs/protection/worktrees, immutable recovery pack and configured/effective remote transport. The single public phase owns sequence and semantic reconciliation; shared readers preserve the existing development endpoints and treat its additive marker independently. `finalization_attempts.py` records immutable failed/recovered command evidence offline, without issuing new deletion receipts. Per-operation checkpoints distinguish execution attempts from verified postconditions. `finalization_knowledge.py` captures typed current-record inventory before edits and accepts exact independently attested changes without staging or relaxing unrelated dirty-tree checks. `finalization_outputs.py` preserves large exact UTF-8 command output in immutable digest-bound artifacts; every authoritative journal write is bounded before replacement to remain readable by helpers and hooks. The standalone acceptance suites are mandatory sync preflight, outside the frozen validator inventory. Semantic knowledge, test and deployment verification remain externally attested with source provenance; these receipts are not fresh suite execution by the helper. See ADR-0025.

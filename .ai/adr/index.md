@@ -47,5 +47,5 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0035 | Deterministic checkpoint boundaries | Accepted | 2026-12-03 | [0035-task-015-deterministic-checkpoint-boundaries.md](0035-task-015-deterministic-checkpoint-boundaries.md) |
 | 0036 | Bounded tool output with full local evidence: optional capture helper, Git common-directory store, refusal of Git and logging commands, literal wrapper recognition in git rails | Accepted | 2026-12-03 | [0036-task-016-bounded-tool-output.md](0036-task-016-bounded-tool-output.md) |
 | 0037 | Native no-replace filesystem operations for macOS | Accepted | 2026-12-03 | [0037-macos-host-compatibility.md](0037-macos-host-compatibility.md) |
-| 0038 | Autonomous delivery authority | Provisional | 2026-12-03 | [0038-task-030-autonomous-delivery-authority.md](0038-task-030-autonomous-delivery-authority.md) |
+| 0038 | Autonomous delivery authority | Accepted | 2026-12-03 | [0038-task-030-autonomous-delivery-authority.md](0038-task-030-autonomous-delivery-authority.md) |
 | 0039 | Require a runtime match for scoped capability evidence | Accepted | 2026-12-04 | [0039-scoped-capability-evidence.md](0039-scoped-capability-evidence.md) |

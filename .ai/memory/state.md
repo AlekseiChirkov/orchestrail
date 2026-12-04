@@ -6,7 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [task-030-autonomous-spec-delivery](../tasks/todo/task-030-autonomous-spec-delivery/state.md) | phase: execution | status: in-progress | note: owner amended delivery to authorize all workflow phases at invocation using existing Git and GitHub access; ordinary-route hosted verification remains open
+- [task-030-autonomous-spec-delivery](../tasks/todo/task-030-autonomous-spec-delivery/state.md) | phase: validation | status: complete | note: accepted session and GitHub evidence; post-merge finalization pending
 
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).

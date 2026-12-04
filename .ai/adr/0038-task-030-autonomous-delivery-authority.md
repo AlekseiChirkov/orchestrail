@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -10,7 +10,7 @@ Provisional
 
 ## Related Task
 
-- Task: [Autonomous specification delivery](../tasks/todo/task-030-autonomous-spec-delivery/state.md)
+- Task: [Autonomous specification delivery](https://github.com/AlekseiChirkov/orchestrail/blob/a2c4d3f247dbd344c3bb5edbc6e40e8e2163d72b/.ai/tasks/todo/task-030-autonomous-spec-delivery/state.md)
 - Related files: `workflows/spec-run.md`, `workflows/finalization.md`, `rules/contract-git-flow.md`
 
 ## Summary
@@ -47,4 +47,4 @@ The workflow cannot grant tool or repository permissions outside the active acco
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on 2026-12-04 using isolated Git and controlled provider evidence. The fixture exercises three stacked merges, the ordinary Finalization helper and exact closure publication. GitHub confirmed the integrated source through PR #254.
