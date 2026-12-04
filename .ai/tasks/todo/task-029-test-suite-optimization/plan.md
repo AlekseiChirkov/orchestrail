@@ -26,7 +26,7 @@
 | T-07 | Validator acceptance concurrency | composite | (children: T-07a, T-07b) | T-05, T-03 | reviewed |  |  |
 | T-07a | Acceptance scheduler core | leaf | scheduler assembler → AC-35/37/50/51 RED → jobs validation → workers and replay → containment and signals → amendment and re-pin | T-05, T-03 | reviewed |  |  |
 | T-07b | Validator integration of the scheduler | leaf | AC-36/38 RED → real groups through scheduler → parallel table → amendment, re-pin, ledger → jobs 1 vs 4 full runs → validator budget update | T-07a | reviewed |  |  |
-| T-08 | Suite optimization levers and budget verification | leaf | lever plan → shared setup → clocks → single-pass scanners → reduced scale → definition changes → approved changes → measurement → decision point 2 | T-05, T-06, T-07 | done |  |  |
+| T-08 | Suite optimization levers and budget verification | leaf | lever plan → shared setup → clocks → single-pass scanners → reduced scale → definition changes → approved changes → measurement → decision point 2 | T-05, T-06, T-07 | reviewed |  |  |
 | T-09 | Documentation, decision record and acceptance | composite | (children: T-09a, T-09b) | T-08 | not-started |  |  |
 | T-09a | Documentation and decision record | leaf | documentation test RED → runbook → scripts README and USAGE → GOLDEN-RUNS → ADR delta → validator and lint | T-08 | not-started |  |  |
 | T-09b | Acceptance measurement and record | leaf | delivery revision → environments → 3.12.16 series → 3.14 series → AC-55/44/43/46 → history and overhead → decision point 3 and record | T-09a | not-started |  |  |
