@@ -547,6 +547,7 @@ restart.
 
 Path argument syntax:
 - `/discovery`: `<path>` = path to spec file in `.ai/specs/`
+- `/deliver-spec`: `<spec-path>` = path to one existing Markdown spec in `.ai/specs/`; `--base` selects an existing `origin` branch and defaults to `dev`
 - `/finalization`: `<path>` = exact task directory or uniquely mapped spec path; only optional flag is `--dry-run`
 - All other phase and child workflow commands: `<path>` = task directory (`.ai/tasks/todo/task-<NN>-<slug>/`)
 - Atomic execution, atomic validation, their children, and `/composite-validation`: `<path>` = `T-XX/description.md`
@@ -559,9 +560,17 @@ Path argument syntax:
 | `/execution <path>`     | Runs atomic-execution + atomic-validation per T-XX    | `state.md`, `plan.md`, all `T-XX/description.md`| `state.md → ## Subtask Progress`, code changes                  |
 | `/validation <path>`    | Runs Validation steps 1–6                             | `state.md`, `plan.md`, codebase                | `## Contract Check`, `## Code Review`, `## Issue List`, `## Fix-Tasks`, `## Deferred`, fix-task code |
 | `/finalization <task-directory\|spec-path> [--dry-run]` | Close one proven integrated task with mandatory safe cleanup and lossless archival | Original state/spec, delivery and current evidence | Stable journal, recovery, relocated current pointers and archive |
+| `/deliver-spec <spec-path> [--base <branch>]` | Refine, deliver, integrate and close one specification from one invocation | One spec, the verified GitHub target and child phase evidence | Reviewed stack, verified merge and Finalization receipts, closure PR or verified no-op |
 | `/pipeline <path>`      | All three phases autonomously                         | same as above                                  | same as above + `### Autonomous Decision` blocks                |
 | `/atomic-execution <T>` | Implement one T-XX                                    | `T-XX/description.md`, parent `state.md`       | parent `state.md → ## Subtask Progress`, code                   |
 | `/atomic-validation <T>`| Validate one T-XX                                     | parent `state.md`, code                        | parent `state.md → ## Subtask Progress`, `plan.md` status       |
+
+Invoke `/deliver-spec` once to authorize the whole task workflow, including PR
+publication, verified merging and Finalization. It uses the available Git and
+GitHub account permissions and follows the same checks for public and private
+repositories. The workflow handles decisions and recoverable failures within
+that scope. Platform permission decisions and repository rules still apply.
+The Claude Bash hook can still request approval for GitHub merge commands.
 
 ### Discovery children
 
@@ -722,7 +731,10 @@ Run the full validator and deployment separately.
 
 (Defined in `rules/contract-phase-control.md` — loaded into every conversation.)
 
-- **Never auto-advance between phases** — `/pipeline` and `/spec-run` advance only through their authorized delivery phases; finalization remains separately invoked.
+- **Never auto-advance between phases** — `/pipeline` and `/spec-run` advance through
+  their authorized development phases. The directly invoked `/deliver-spec` parent can
+  also invoke Finalization after verifying integration. Standalone Finalization
+  requires its own invocation after integration.
 - **Test-first execution** — every leaf subtask goes through `/atomic-execution-tests` (RED) before
   `/atomic-execution-implement` (GREEN). The failing tests are a frozen contract, not a draft. Non-testable
   work passes an explicit, recorded gate. Contract: `rules/contract-tdd.md`. Not suspended by
@@ -985,7 +997,7 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 | `context-pack.md`               | Build or check `.ai/context-pack.md` from six stable sources per present knowledge layer. Reuse requires content-hash verification. Role packets add task context under the packet contract. |
 | `retro.md`                      | The only reader of the run log. Aggregates runs across projects and reports what to change in the workflows, with the evidence each finding rests on. |
 | `spec-run.md`                   | Orchestrator: one spec → stacked branch per subtask → review-ready PRs, via context-bounded sub-agents. |
-| `deliver-spec.md`               | Bound delivery sequence: draft review, validated stack, integration, Finalization and closure publication. Requires a verified protected host path. |
+| `deliver-spec.md`               | One-invocation delivery: draft review, validated stack, integration, Finalization and closure publication with existing session access. |
 | `restack.md`                    | Replay the branch stack after the human merges part of it — works with merge, rebase, or squash. |
 | `validation-classify-fixes.md`          | Validation step 4a: classify fixes into shared vs dedicated branches using the quick-flow gate. |
 | `composite-validation.md` | Integration validation for a Type 2 composite, after every child is individually reviewed. Triggered by `atomic-validation-close` when the last child closes. |

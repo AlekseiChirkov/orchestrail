@@ -17,7 +17,7 @@ class DeliveryStateTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name) / "repo"
+        self.root = Path(temporary.name).resolve() / "repo"
         self.root.mkdir()
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Delivery Test")
@@ -54,6 +54,11 @@ class DeliveryStateTests(unittest.TestCase):
             bind(self.root, SPEC, "dev", ORIGIN, "a" * 40)
         with self.assertRaisesRegex(Blocked, "upstream"):
             bind(self.root, SPEC, "main", ORIGIN, self.tip)
+
+    def test_detached_checkout_of_the_target_tip_still_blocks(self) -> None:
+        self.git("switch", "--detach", self.tip)
+        with self.assertRaisesRegex(Blocked, "checkout is detached"):
+            bind(self.root, SPEC, "dev", ORIGIN, self.tip)
 
     def test_outside_symlink_and_multiphase_block(self) -> None:
         alias = self.spec.with_name("alias.md")

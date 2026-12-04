@@ -23,6 +23,15 @@ The existing stack workflow ends with reviewed PRs. Its protected-branch and mer
 
 ## Decision
 
+**Owner revision, 2026-12-04.** Direct invocation of `/deliver-spec` supplies the
+workflow authorization for the complete task scope. Use existing session Git and
+GitHub access for public or private repositories. Apply the current branch rules
+and platform permissions. The controller records the exact operation, checks the
+latest PR and target and verifies the resulting commit before proceeding. This
+revision supersedes the separate host and exclusive writer boundary below.
+
+### Original decision
+
 Use a versioned local record and exclusive ownership of the physical Git common directory. Keep the stage orchestration in Markdown, verify local Git and closure evidence with scoped helpers, and use a separately authenticated host for permitted GitHub mutations. Require authoritative GitHub and Git evidence before recording ordered integration. Preserve all standalone authorization routes.
 
 ## Alternatives
@@ -31,7 +40,10 @@ A single scripted pipeline would duplicate independent review and TDD behavior. 
 
 ## Consequences
 
-Unsupported installations must stop before mutating the spec. Provider configuration must offer an independently verified exclusive writer boundary. The stage record can resume after interruption or archival.
+The stage record can resume after interruption or archival. The synchronous GitHub
+operation guards the head SHA. Fresh reads and verification detect changes to the
+base around the request and preserve any unexpected provider effect for recovery.
+The workflow cannot grant tool or repository permissions outside the active account.
 
 ## Verification
 

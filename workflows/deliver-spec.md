@@ -1,5 +1,5 @@
 ---
-description: Refine, validate, integrate and close one specification under an authenticated delivery grant.
+description: Refine, validate, integrate and close one specification from a single owner invocation.
 phase: orchestrated
 step: "-"
 loads:
@@ -21,16 +21,13 @@ Invocation: `/deliver-spec <spec-path> [--base <branch>]`
 ## Guard
 
 Resolve the physical project, requested spec and target, then apply
-`contract-delivery → ## Invocation and ownership`. Verify the authenticated host
-grant, native tool and exclusive provider route for every required operation.
-Require declared `delivery-host`, `sub-agents`, `agent-messaging` and `git`.
-Read the repository, base and spec from `mcp__delivery__inspect` in the active
-native host session and match them to the requested target.
-Require its protected child routes and the permitted `mcp__delivery__child_action`
-tool before entering the draft stage.
-Require both declared capability and permitted live tools; availability in a
-different session does not count. A plain slash invocation without its
-authenticated host binding is insufficient.
+`contract-delivery → ## Invocation and ownership`. Bind the direct user request
+to the selected scope and give each child only its part of that authorization.
+Use the session's existing Git and GitHub access. Verify the live development,
+publication, integration and cleanup routes, including the worker capabilities
+required by `/spec-run`. Resolve the numeric repository ID and authoritative
+target tip from GitHub and match them to `origin` and the selected base. Match
+the fresh local run to both identities.
 
 Resolve the Discovery destination read-only. Verify the authoritative repository
 and target tip, local branch and upstream, checked-out generation, clean starting
@@ -39,7 +36,7 @@ whether the run is fresh. On resume reconcile accepted receipts and outstanding
 intents, including original and relocated spec and task paths. A mismatched
 target, unowned child run or unresolved competing effect **stops** here.
 
-Acquire the host lease before mutation. Open an optional prompt run log under
+Acquire the delivery lease before mutation. Open an optional prompt run log under
 `contract-run-log`; log accepted boundaries and report actual retries.
 
 ## Stage 1 — Draft
@@ -61,13 +58,15 @@ Require completed task Validation and authoritative verified ready PRs.
 
 Freeze the manifest under `contract-delivery → ## Protected publication`.
 For each distinct PR oldest first, independently verify the accepted predecessors,
-live generation and merge result tree. Acquire and verify the protected provider
-boundary before the final reads. With the exact recorded PR and head, reconcile
-or execute the retarget and synchronous merge through the authenticated host.
-The protected publisher accepts only its current checkpoint action through
-`mcp__delivery__publish`. Use the returned provider result for reconciliation.
-Reconcile every operation and store the dated authoritative receipt before
-moving on. Exhausted retries, unresolved results or mismatches **stop** here.
+live generation and merge result tree. Record the exact operation intent, then
+re-read the hosted PR and target immediately before each retarget or merge. Use
+`delivery_controller.py → publication_command` to match the pending checkpoint
+against those observations and prepare the exact REST request. Submit it through
+the permitted GitHub tool with the current account. Persist the pending provider
+effect before sending the request. Read back the authoritative
+PR and target after each attempt and record the dated receipt before proceeding.
+If a concurrent change or uncertain outcome prevents verification, resolve it
+under `contract-delivery → ## Protected publication` before the next mutation.
 
 ## Stage 4 — Finalization
 
@@ -82,9 +81,12 @@ after interruptions. Require helper `complete: true` and re-read the persisted
 Resolve the accepted exact closure delta under
 `contract-delivery → ## Protected publication`. Record a verified no-op for
 an empty eligible delta. Otherwise independently check the candidate archive
-and links, create one closure branch from the verified integration tip, stage
-literal eligible paths and verify the complete staged delta. Open the bound
-closure PR and use the same protected integration and reconciliation process.
+and links. Reserve the closure branch and expected tree in the delivery record
+before creating the branch from the verified integration tip. Stage literal
+eligible paths and verify the complete staged delta. Record the verified closure
+commit before opening its bound PR. Use the same protected integration and
+reconciliation process. On resume restore the persisted pre-merge plan before
+comparing the live PR and target to its expected effect.
 Verify the exact closure on the live branch.
 
 ## Terminal report

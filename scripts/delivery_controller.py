@@ -9,10 +9,10 @@ from typing import Any
 
 from delivery_closure import Change, accepted_finish, closure_delta
 from delivery_git import (
-    Entry, Merge, Pull, changes_between, commit_tree, freeze, freeze_ready_stack,
-    is_ancestor, plan_merge, verify_merge,
+    Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
+    is_ancestor, paths_overlap, plan_merge, verify_merge,
 )
-from delivery_state import Binding, Blocked, Lease, git, reviewed_draft
+from delivery_state import Binding, Blocked, Lease, OID, git, reviewed_draft
 
 
 class Checkpoints:
@@ -191,14 +191,72 @@ class Checkpoints:
             self.lease.accept("closure", {"outcome": "verified-no-op", "tip": integrated_tip})
         return delta
 
-    def plan_closure(self, pull: Pull, live_tip: str) -> Merge:
+    def closure_intent(self) -> dict[str, Any]:
         current = self.lease.read()
         intent = current.get("intent")
         if current["stage"] != "closure" or not intent or not intent.get("delta"):
             raise Blocked("closure publication has no accepted delta")
+        return intent
+
+    def reserve_closure_branch(self, branch: str, live_tip: str) -> None:
+        """Record the expected branch and tree before creating any closure ref."""
+        intent = self.closure_intent()
+        existing = intent.get("publication")
+        if existing is not None:
+            if (existing["branch"], existing["parent"]) != (branch, live_tip):
+                raise Blocked("closure branch already reserved under a different name or parent")
+            return
+        root = self.binding.root
+        if not branch or branch.startswith("-") or git(root, "check-ref-format", "--branch", branch) != branch:
+            raise Blocked("invalid closure branch")
+        refs = {f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"}
+        names = git(root, "for-each-ref", "--format=%(refname)", *sorted(refs)).splitlines()
+        if refs.intersection(names) or branch in {entry.pull.branch for entry in self.frozen_stack()}:
+            raise Blocked("closure branch already exists or belongs to the delivery stack")
+        accepted_tip = intent["tip"]
+        if not is_ancestor(root, accepted_tip, live_tip):
+            raise Blocked("closure target advance is not a proven descendant")
+        tree = commit_tree(root, live_tip)
+        drift = changes_between(commit_tree(root, accepted_tip), tree)
+        if paths_overlap((path for path, _ in drift), (row["path"] for row in intent["delta"])):
+            raise Blocked("target advance overlaps the accepted closure delta")
+        for change in intent["delta"]:
+            if change["after"] is None:
+                del tree[change["path"]]
+            else:
+                tree[change["path"]] = tuple(change["after"])
+        algorithm = git(root, "rev-parse", "--show-object-format")
+        self.lease.extend("closure", intent, {"publication": {
+            "branch": branch, "base": self.binding.base, "repository": self.binding.origin,
+            "parent": live_tip, "tree": encoded_tree_id(tree, algorithm),
+        }})
+
+    def accept_closure_commit(self, branch: str, head: str) -> None:
+        """Bind the verified local commit before publishing it or opening a pull request."""
+        intent = self.closure_intent()
+        publication = intent.get("publication")
+        root = self.binding.root
+        if (not publication or publication["branch"] != branch or not OID.fullmatch(head)
+                or git(root, "show-ref", "--verify", "--hash", f"refs/heads/{branch}") != head
+                or git(root, "rev-list", "--parents", "-n", "1", head).split() != [head, publication["parent"]]
+                or git(root, "rev-parse", f"{head}^{{tree}}") != publication["tree"]):
+            raise Blocked("closure commit differs from the reserved branch, parent or tree")
+        if "head" in intent:
+            if intent["head"] != head:
+                raise Blocked("closure commit already accepted at a different head")
+            return
+        self.lease.extend("closure", intent, {"head": head})
+
+    def plan_closure(self, pull: Pull, live_tip: str) -> Merge:
+        intent = self.closure_intent()
+        publication = intent.get("publication", {})
+        if (pull.repository, pull.base, pull.branch, pull.head) != (
+            publication.get("repository"), publication.get("base"), publication.get("branch"), intent.get("head"),
+        ):
+            raise Blocked("closure PR differs from the reserved closure commit")
         if pull.number in {entry.pull.number for entry in self.frozen_stack()}:
             raise Blocked("closure PR reuses a stack PR")
-        base = intent["tip"]
+        base = publication["parent"]
         entry, = freeze(self.binding.root, self.binding.origin, self.binding.base, [(pull, base)])
         parents = git(self.binding.root, "rev-list", "--parents", "-n", "1", pull.head).split()
         if parents != [pull.head, base]:
@@ -219,6 +277,46 @@ class Checkpoints:
         else:
             self.lease.extend("closure", intent, {"merge": merge})
         return plan
+
+    def pending_closure(self) -> Merge:
+        """Restore the pre-merge plan after a lost closure publication response."""
+        intent = self.closure_intent()
+        publication, merge = intent.get("publication"), intent.get("merge")
+        if not publication or not merge:
+            raise Blocked("no unresolved closure merge plan")
+        pull = Pull(self.binding.origin, merge["number"], self.binding.base,
+                    publication["branch"], merge["head"], "open", False)
+        return self.plan_closure(pull, merge["tip"])
+
+    def publication_command(self, observed: Pull, target_tip: str) -> tuple[str, ...]:
+        """Prepare one visible GitHub command from a journal and fresh hosted facts."""
+        record = self.lease.read()
+        stage = record["stage"]
+        if stage == "integration":
+            plan = self.pending_merge()
+        elif stage == "closure":
+            plan = self.pending_closure()
+        else:
+            raise Blocked("delivery stage has no publication operation")
+        if record.get("pending_provider_effects"):
+            raise Blocked("reconcile the pending provider effect before another request")
+        if target_tip != plan.target_tip:
+            raise Blocked("hosted target revision changed since verification")
+        original = plan.entry.pull
+        if (observed.repository, observed.number, observed.branch, observed.head) != (
+            original.repository, original.number, original.branch, original.head,
+        ) or observed.state != "open" or observed.draft:
+            raise Blocked("hosted PR differs from the prepared publication operation")
+        prefix = ("gh", "api", "--hostname", "github.com", "--method")
+        endpoint = f"repos/{self.binding.origin}/pulls/{original.number}"
+        if original.base != self.binding.base and not record["intent"].get("retarget"):
+            if stage != "integration" or observed.base != original.base:
+                raise Blocked("reconcile the retarget before another request")
+            return (*prefix, "PATCH", endpoint, "--raw-field", f"base={self.binding.base}")
+        if observed.base != self.binding.base:
+            raise Blocked("hosted PR does not target the selected integration branch")
+        return (*prefix, "PUT", endpoint + "/merge", "--raw-field", f"sha={original.head}",
+                "--raw-field", "merge_method=merge")
 
     def accept_closure(self, plan: Merge, receipt: Pull, live_tip: str) -> str:
         intent = self.lease.read()["intent"]

@@ -286,9 +286,8 @@ observations to verify candidate trees and merge receipts. `delivery_closure.py`
 binds the Finalization result to its persisted journal and verifies the complete
 closure delta. `delivery_controller.py` records accepted stage boundaries.
 
-The owner-side Claude adapter is in `harness/claude/delivery/`. Its in-process
-native hook and protected publishing tool use the configured private repository
-boundary and accept only an independently prepared operation. Deployment must
-verify SDK isolation, worker permissions, child publication and cleanup routes,
-and effective GitHub writer access before declaring the delivery host available.
-The fixture suites use disposable repositories and controlled provider results.
+`Checkpoints.publication_command` returns a literal synchronous GitHub CLI
+request for the pending retarget or merge after checking the freshly observed PR
+and target. The workflow submits it through a permitted route using the current
+account and reconciles authoritative results before proceeding. The fixture
+suites use disposable repositories and controlled provider results.

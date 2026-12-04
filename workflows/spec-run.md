@@ -174,8 +174,7 @@ proceed through its reconciliation action; report and stop on all other tracked 
    and lists undeclared nested repositories as ignored.
    In the verified delivery child, match the actual dirty paths and clean index
    to the recorded reviewed-draft evidence. Exclude the spec from each test-only RED commit.
-   Verify the bound host's child publication route instead of asking the agent shell
-   for publishing credentials.
+   Use the session's permitted publication tools with existing credentials.
 2. Run `discovery` Step 0 in full for resolution only, adopting its working directory, task path,
    multi-phase selection and collision guards. Resolution itself writes nothing; let
    Discovery initialize a fresh task once.
@@ -238,14 +237,16 @@ no leaf plan cell governs this spawn. Retain it by message for this session.
 `protocol-orchestration-escalation → ## Escalation protocol` governs Discovery: resolve class A with cited
 sources; collect class B in `## Open Questions (batch)`. No worker may infer missing intent.
 
-### The batch gate — the only planned human stop
+### The batch gate
 
 After `/discovery-finalize`, read `## Open Questions (batch)`.
 
 In a verified delivery child, give the parent the full batch and evidence.
 Accept its recorded scoped decisions under `contract-delivery → ## Child handoffs`
-before clearing their questions. Keep out-of-scope questions pending. Other
-invocations use the standalone gate below.
+before clearing their questions. If a question cannot be decided within the
+verified scope, **stop** and retain the pending question and checkpoint.
+
+Standalone: stop at the class-B gate when there are open questions.
 
 - **Empty** → report "No open questions. Proceeding to execution." and continue.
 - **Non-empty** → present every question as one list. For each: the question, why it is not
@@ -611,9 +612,9 @@ the stack position and the dependency warning. Record the canonical URL returned
 `gh pr view --json url` as `pr: https://github.com/OWNER/REPO/pull/N`. For a fix sharing
 a branch, reuse that branch's existing PR and record the same URL. Track draft/ready
 status in the report without adding it to the URL field.
-For the verified delivery child, route push and draft creation through
-`mcp__delivery__child_action` using the exact accepted stage intent. Verify
-the same authoritative head and canonical URL before recording publication.
+For the verified delivery child, record the exact stage intent first. Use the existing push and draft creation commands
+through the permitted route without requesting another workflow approval. Verify the
+authoritative head and canonical URL before recording publication.
 In multi-repository mode push and open the PR from the leaf's repository. Its base is
 `next.base_branch` from Step 4.1 — the stack parent in the same repository or that
 repository's base branch — never a branch of another repository. State the stack position
@@ -701,8 +702,8 @@ the exact failing path or field and fix the evidence or delivery before retrying
 Promote in stack order per repository using the verified PR URLs. Run the gate
 immediately before each promotion, including on resume. Already-ready open PRs
 still participate in verification.
-For the verified delivery child, use `mcp__delivery__child_action` for the
-authorized push and promotion and retain the existing pre-review gate.
+For the verified delivery child, use the existing push and promotion commands
+through the permitted route with the accepted stage intent. Retain the pre-review gate.
 
 ---
 
@@ -736,6 +737,9 @@ If blocked, report the exact checkpoint and resume command; never label it compl
 - Never runs `git add -A`, `git reset --hard`, or `git clean`.
 - Never writes a pipeline identifier into a branch name, a commit, or pull request text.
 - Never resolves a class-B ambiguity on the human's behalf.
+- Verified delivery: route class-B questions to the parent at the batch gate or
+  when discovered during execution. Preserve accepted RED and resume at the
+  affected checkpoint after the parent records a scoped decision.
 - Never runs subtasks in parallel.
 - Never names a branch of another repository as a git or pull request base, never creates a
   git repository in a multi-repository project root, and never moves its files.
