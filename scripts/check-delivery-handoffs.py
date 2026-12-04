@@ -363,6 +363,30 @@ class HandoffTests(unittest.TestCase):
             self.assertTrue(lease.read()["pending_provider_effects"])
             self.assertEqual(first_merge, self.git("rev-parse", "dev"))
 
+    def test_confirmed_transient_retry_honors_provider_delay(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            prepared = controller.begin_publication(pull, first_merge)
+            try:
+                controller.confirm_unapplied(prepared["intent"], pull, first_merge,
+                                            "transient-no-effect", retry_after=31)
+            except TypeError:
+                self.fail("confirmed transient retries must accept the provider delay")
+            moment[0] = 30.9
+            with self.assertRaisesRegex(Blocked, "provider retry delay"):
+                controller.begin_publication(pull, first_merge)
+            self.assertFalse(lease.read()["pending_provider_effects"])
+            moment[0] = 31.0
+            retried = controller.begin_publication(pull, first_merge)
+            self.assertEqual(prepared, retried)
+            self.assertTrue(lease.read()["pending_provider_effects"])
+
     def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
