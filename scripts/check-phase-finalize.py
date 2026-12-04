@@ -1526,11 +1526,11 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
                 with self.subTest(field=field), mock.patch.dict(row, {field: value}):
                     with self.assertRaises(evidence.Refusal) as refused:
                         evidence.pr_evidence(self.root, self.repo, candidate, target, {})
-                    self.assertEqual('pr-repository-mismatch', refused.exception.code)
+                    self.assertEqual('pr-repository-mismatch', refused.exception.check)
             with mock.patch.dict(row, {'merged': False}):
                 with self.assertRaises(evidence.Refusal) as refused:
                     evidence.pr_evidence(self.root, self.repo, candidate, target, {})
-                self.assertEqual('integration-unverified', refused.exception.code)
+                self.assertEqual('integration-unverified', refused.exception.check)
 
     def write_recovery_packs(self, prior: dict, *, input_sha: str | None = None,
                              omit_closure: bool = False) -> None:

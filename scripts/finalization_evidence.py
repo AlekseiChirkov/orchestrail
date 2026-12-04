@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import re
 import subprocess
 import tempfile
 from typing import Literal, overload
+from urllib import request
 
 from finalization_support import Refusal, dated, digest, field, manifest, normalized_state, now, pairs_unique, read_json, reject_constant, require, safe_path, section, text, visible_lines
 from finalization_knowledge import index_observations, owns as owns_knowledge, validate_inventory
@@ -480,6 +482,57 @@ def github_repository(repo: Path) -> tuple[str, dict]:
                       'remote_identity': transport, 'resolution': resolution}
 
 
+class NoPullRequestRedirects(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def public_pull_request(identity: str, number: str) -> dict:
+    """Read a public PR from the exact GitHub origin without session credentials."""
+    query = request.Request(f'https://api.github.com/repos/{identity}/pulls/{number}', headers={
+        'Accept': 'application/vnd.github+json', 'User-Agent': 'Orchestrail-Finalization',
+    })
+    limit = 1024 * 1024
+    try:
+        with request.build_opener(NoPullRequestRedirects()).open(query, timeout=15) as response:
+            data = response.read(limit + 1)
+        require(len(data) <= limit, 'pr-authority-unverified', 'GitHub PR response exceeds the size limit')
+        row = json.loads(data.decode('utf-8'), object_pairs_hook=pairs_unique, parse_constant=reject_constant)
+    except (OSError, HTTPException, ValueError) as error:
+        raise Refusal('pr-authority-unverified', 'Public GitHub PR read is unavailable') from error
+    require(isinstance(row, dict) and isinstance(row.get('head'), dict) and isinstance(row.get('base'), dict)
+            and isinstance(row['base'].get('repo'), dict), 'pr-authority-unverified', 'Invalid GitHub PR response')
+    repository = row['base']['repo']
+    require(type(row.get('number')) is int and row['number'] == int(number)
+            and isinstance(repository.get('full_name'), str) and repository['full_name'].casefold() == identity.casefold(),
+            'pr-repository-mismatch', 'Authoritative PR response belongs to another repository or number')
+    require(repository.get('private') is False and isinstance(row.get('merged'), bool)
+            and row.get('state') in ('open', 'closed') and (not row['merged'] or row['state'] == 'closed'),
+            'pr-authority-unverified', 'Public GitHub PR outcome is invalid')
+    return {'url': row.get('html_url'), 'headRefName': row['head'].get('ref'), 'headRefOid': row['head'].get('sha'),
+            'baseRefName': row['base'].get('ref'), 'state': 'MERGED' if row['merged'] else row['state'].upper(),
+            'mergeCommit': {'oid': row.get('merge_commit_sha')} if row['merged'] else None,
+            'mergedAt': row.get('merged_at')}
+
+
+def live_pull_request(repo: Path, identity: str, number: str, hosting: dict) -> tuple[dict, str]:
+    try:
+        observed = process(['gh', 'pr', 'view', number, '--repo', identity, '--json',
+                            'url,state,baseRefName,headRefName,headRefOid,mergeCommit,mergedAt'], repo)
+    except Refusal as error:
+        if not isinstance(error.__cause__, FileNotFoundError) or hosting['resolution']['kind'] != 'literal-origin':
+            raise
+        return public_pull_request(identity, number), 'fresh repository-bound public GitHub REST read'
+    require(observed.returncode == 0, 'pr-authority-unverified', 'Authoritative PR read unavailable: ' + observed.stderr.strip())
+    try:
+        row = json.loads(observed.stdout)
+    except ValueError as error:
+        raise Refusal('pr-authority-unverified', 'Invalid GitHub PR response') from error
+    require(isinstance(row, dict) and (row.get('mergeCommit') is None or isinstance(row['mergeCommit'], dict)),
+            'pr-authority-unverified', 'Invalid GitHub PR response')
+    return row, 'fresh repository-bound gh pr view against GitHub'
+
+
 def pr_evidence(root: Path, repo: Path, candidate: dict, target: dict, evidence: dict, *, proof_required: bool = True,
                 renamed: frozenset[str] = frozenset()) -> dict | None:
     """renamed holds casefolded names that a verified hosting rename proved to be this repository."""
@@ -509,14 +562,7 @@ def pr_evidence(root: Path, repo: Path, candidate: dict, target: dict, evidence:
                     'pr-repository-mismatch', 'Recorded PR URL belongs to another repository')
         number = numbered.group(1) if numbered else explicit.group(2)
         expected_url = 'https://github.com/' + identity + '/pull/' + number
-        observed = process(['gh', 'pr', 'view', number, '--repo', identity, '--json', 'url,state,baseRefName,headRefName,headRefOid,mergeCommit,mergedAt'], repo)
-        require(observed.returncode == 0, 'pr-authority-unverified', 'Authoritative PR read unavailable: ' + observed.stderr.strip())
-        import json
-        try:
-            row = json.loads(observed.stdout)
-        except ValueError as error:
-            raise Refusal('pr-authority-unverified', 'Invalid GitHub PR response') from error
-        require(isinstance(row, dict), 'pr-authority-unverified', 'Invalid GitHub PR response')
+        row, provenance = live_pull_request(repo, identity, number, hosting)
         require(isinstance(row.get('url'), str) and row['url'].casefold() == expected_url.casefold(),
                 'pr-repository-mismatch', 'Authoritative PR response belongs to another repository or number')
         receipt = {'url': row.get('url'), 'repository': str(repo), 'repository_identity': identity,
@@ -524,7 +570,7 @@ def pr_evidence(root: Path, repo: Path, candidate: dict, target: dict, evidence:
                    'head_ref': row.get('headRefName'), 'head_sha': row.get('headRefOid'),
                    'base_ref': row.get('baseRefName'), 'state': row.get('state'),
                    'merge_commit': (row.get('mergeCommit') or {}).get('oid'), 'merged_at': row.get('mergedAt'),
-                   'provenance': 'fresh repository-bound gh pr view against GitHub; original audit field preserved'}
+                   'provenance': provenance + '; original audit field preserved'}
     require(str(receipt.get('url')).casefold() == expected_url.casefold() and receipt.get('repository') == str(repo)
             and receipt.get('state') in {'OPEN', 'CLOSED', 'MERGED'}, 'pr-authority-unverified', 'PR outcome identity is invalid')
     if not proof_required:
