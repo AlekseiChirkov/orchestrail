@@ -724,8 +724,8 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
 
-T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: in-progress | atomic-validation: failed
-  last_action: pav-check NEEDS WORK — one important finding: the sequential-fallback trigger (effective jobs 1) is misdocumented in three documents and ADR 0037; previously: pae-finalize done — runner sections in the runbook, scripts/README.md, docs/USAGE.md and docs/GOLDEN-RUNS.md with measured times replacing the 34–52 minute claim, documentation contract test 12/12 under both interpreters, ADR 0037 and the ADR-0018 status applied by the Orchestrator, complete default validator 895 passed 0 failed 2 skipped on 4e77adc
+T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: pae-finalize done — rework: runbook, scripts/README.md and docs/USAGE.md state that --sequential or an effective job count of 1 is the not-enforced sequential fallback and only a jobs override above 1 is not-applicable; ADR 0037 Decisions 2 and 5 and its pull request list corrected; documentation test 13/13 under both interpreters; complete default validator 895 passed 0 failed 2 skipped on e15e3c0
   branch: docs/test-suite-operations
   base_branch: perf/test-suite-budget-verification
   base_commit: ec8f3467dc3fb6b5d59a2d7244b9d8ab2edf278f
@@ -762,6 +762,8 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
   notes: rework GREEN — runbook, scripts/README.md and docs/USAGE.md state that --sequential or an effective job count of 1 (--jobs 1, ORCHESTRAIL_TEST_JOBS=1, one usable CPU) is not-enforced (sequential-fallback) and only a jobs override above 1 is not-applicable; "given value" claims removed; docs/USAGE.md:256 unchanged, no ledger row moved; ADR 0037 Decisions 2 and 5 and the Related pull requests line corrected by the Orchestrator (sha256 3866581504733792f0a08dfb67f6a78c2c0466bb3b093a75ba3340cbab5546ef)
          tdd: green output — OUTPUT 66d6aaa8ff634af0bbb44f4b8140d0c1 | sha256:3e021be0f3e3eb98b0bd0b0a6ca4b2a9878dd90b48c34e3563996eb8293e0eda | exit:0 | capture:complete (3.14.4, 13 OK); OUTPUT e1e4abc823dfcbce8b946ca10d480795 | sha256:c440ae315c083832b869805a8ed6887798834c20df3daa639ad73e5108f71976 | exit:0 | capture:complete (3.12.16, 13 OK); frozen set intact
          checks — golden manual 3/3 both interpreters (9c21e2fb…, dfd3120a…); lint-instructions de8aa8af… exit 0; measure-context check 1d718648… exit 0; git diff 1c048be -- scripts/sync.sh empty; complete validator pending on the committed tree
+  notes: rework full validator — MISE_PYTHON_VERSION=3.12.16 bash scripts/validate-contracts.sh, alone, on HEAD e15e3c0 with a clean tracked tree (load 0.15, MemAvailable 7612 MiB at start): OUTPUT 43a44b9e1c05f203a3fd58b32d059abc | sha256:f80ce37e6f0b3ffe37f02b12c54226b0a70f605ef18633500904547a08db559a | exit:0 | capture:complete (verify ok); Passed 895, Failed 0, Skipped 2 (private-pattern hygiene scans without a local pattern file); identity ledger check PASS
+         rework finalize — plan T-09a already done, composite T-09 rollup in-progress (T-09b not started); architecture: no further change beyond the optional check-run-tests.py row delta returned earlier
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
