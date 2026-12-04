@@ -848,6 +848,48 @@ class OracleContract(unittest.TestCase):
         with self.subTest(mutation="a changed block in the source"), self.assertRaises(ValueError):
             reconstruct_source(changed_source, validate_replacements(amendment, ROOT))
 
+    def test_scheduler_block_produces_results_only_through_its_replay(self) -> None:
+        amendment = copy.deepcopy(self.amendment)
+        validate_replacements(amendment, ROOT)
+        index = next(index for index, entry in enumerate(amendment["contract_changes"])
+                     if entry["target"] == SCHEDULER_TARGET)
+        entry = amendment["contract_changes"][index]
+        end_marker = "# <<< acceptance scheduler\n"
+        replay = '    check "${ACCEPTANCE_NAMES[index]}" "$result"\n'
+        body_line = '  cat -- "$base.stdout" 2>/dev/null || :\n'
+        self.assertEqual((entry["after"].count(replay), entry["after"].count(body_line)), (1, 1))
+
+        def at_top_level(text: str) -> dict:
+            return {**entry, "after": entry["after"].replace(end_marker, text + end_marker)}
+
+        def in_function(text: str) -> dict:
+            return {**entry, "after": entry["after"].replace(body_line, body_line + text)}
+
+        mutations = {
+            "an indented literal check at the top level": at_top_level('  check "extra" "pass"\n'),
+            "a tab-indented literal check at the top level": at_top_level('\tcheck "extra" "pass"\n'),
+            "an indented replay check at the top level": at_top_level('  check "${ACCEPTANCE_NAMES[index]}" pass\n'),
+            "a literal check inside a function": {**entry, "after": entry["after"].replace(
+                replay, '    check "extra" "$result"\n')},
+            "a result line printed at the top level": at_top_level('echo "[PASS] extra"\n'),
+            "a result line printed inside a function": in_function("  printf '[FAIL] %s\\n' extra\n"),
+            "a successful exit at the top level": at_top_level("exit 0\n"),
+            "a bare exit at the top level": at_top_level("  exit\n"),
+            "a counter change at the top level": at_top_level("PASS=$((PASS + 1))\n"),
+            "a counter change inside a function": in_function("  FAIL=0\n"),
+        }
+        for name, changed in mutations.items():
+            with self.subTest(mutation=name):
+                self.assertNotEqual(changed, entry)
+                altered = copy.deepcopy(amendment)
+                altered["contract_changes"][index] = changed
+                with self.assertRaises(ValueError):
+                    validate_replacements(altered, ROOT)
+        commented = copy.deepcopy(amendment)
+        commented["contract_changes"][index] = at_top_level("# A reviewed note without a result.\n")
+        with self.subTest(control="a comment line"):
+            validate_replacements(commented, ROOT)
+
     def test_unapproved_nonstandard_check_is_rejected(self) -> None:
         source = (ROOT / "scripts/validate-contracts.sh").read_text()
         with tempfile.TemporaryDirectory(prefix="oracle-syntax-") as temp:
