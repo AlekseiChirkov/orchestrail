@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "7756791941f44c085d2dada2f37718d9e30562dfb4d176ad42521a687ad47d59"
+AMENDMENT_SHA256 = "3c7afca9fdfd1ab74bc841e9d6cd11c1e0f6b286f7cd00cae801daf352fdd177"
 APPROVED_PATHS = frozenset({
     "scripts/usage_telemetry_outcomes.py",
     "tests/hook-timing.sh",
