@@ -21,7 +21,8 @@ them, and its acceptance scheduler: the job count and its validation, the defaul
 count from the usable CPUs and the cgroup CPU quota, the bound on running groups, the
 classification gate, the replay of each group's streams and records at its block, a missing
 worker record, worker timing, the inline path before bash 5.1, a persistent wait failure,
-a worker group reading the terminal, and the containment of group process trees at the end
+a worker group reading the terminal, groups registered from their literal result text and
+the rejection of any other text, and the containment of group process trees at the end
 of the region and on interrupts; and the real acceptance region run over stub test programs:
 results in order when groups end in reverse order, the one-job path in the validator's own
 shell with the four-job stdout, binary output, failing programs in every wrapper form, the
@@ -8225,6 +8226,71 @@ class ValidatorSchedulerClassificationTest(unittest.TestCase):
         states = journal_states(self, fixture.journal())
         self.assertEqual(max(len(state) for state in states), 1, states)
 
+
+
+
+# A group written as its literal result text: the two lines a sequential region holds.
+LITERAL_GROUPS = (
+    'check "stub_quoted_acceptance" \\\n'
+    '  "$(printf \'%s\\n\' \'a ) "b" $c\' | grep -qF \') "b" $c\' && stub_alone quoted || echo \'quotes must survive\')"\n',
+    'check "stub_failing_acceptance" \\\n'
+    '  "$(stub_alone failing >/dev/null; echo \'a failure: (kept) "as is"\')"\n',
+)
+MALFORMED_LITERAL_GROUPS = {
+    "no line": "",
+    "one line": 'check "stub_one_acceptance" \\\n',
+    "three lines": 'check "stub_three_acceptance" \\\n  "$(echo pass)"\n  "$(echo pass)"\n',
+    "an empty name": 'check "" \\\n  "$(echo pass)"\n',
+    "a name with an expansion": 'check "stub_$HOME" \\\n  "$(echo pass)"\n',
+    "no line continuation": 'check "stub_open_acceptance"\n  "$(echo pass)"\n',
+    "an empty expression": 'check "stub_empty_acceptance" \\\n  "$()"\n',
+    "an unquoted expression": 'check "stub_bare_acceptance" \\\n  $(echo pass)\n',
+    "another command": 'echo "stub_other_acceptance" \\\n  "$(echo pass)"\n',
+}
+
+
+def literal_group(text: str) -> str:
+    """Return the scheduler form of a literal result: its text unchanged in a quoted here-document."""
+    return f"acceptance_literal_group <<'GROUP'\n{text}GROUP\n"
+
+
+class ValidatorSchedulerLiteralGroupTest(unittest.TestCase):
+    """A group registered from its literal result text runs that result unchanged; any other text stops the run."""
+
+    def test_a_literal_group_prints_what_its_literal_result_prints(self) -> None:
+        names = ["stub_quoted_acceptance", "stub_failing_acceptance"]
+        reference = SchedulerFixture(self)
+        reference.assemble_reference(EARLIER_CHECK + "".join(LITERAL_GROUPS) + LATER_CHECK)
+        expected = reference.execute()
+        self.assertEqual(result_lines(expected.stdout), [
+            b"[PASS] stub earlier check", b"[PASS] stub_quoted_acceptance",
+            b'[FAIL] stub_failing_acceptance: a failure: (kept) "as is"', b"[PASS] stub later check",
+        ], describe_run(expected))
+        for jobs in ("1", "4"):
+            with self.subTest(jobs=jobs):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(EARLIER_CHECK + f"{PARALLEL_TABLE}=({' '.join(names)})\n"
+                                           + "".join(map(literal_group, LITERAL_GROUPS))
+                                           + "run_acceptance_groups\n" + LATER_CHECK)
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=jobs)
+                self.assertEqual(completed.stdout, expected.stdout, describe_run(completed))
+                self.assertEqual(completed.returncode, expected.returncode, describe_run(completed))
+
+    def test_malformed_literal_group_text_exits_2_before_any_group_runs(self) -> None:
+        for case, text in MALFORMED_LITERAL_GROUPS.items():
+            for jobs in ("1", "4"):
+                with self.subTest(case=case, jobs=jobs):
+                    fixture = SchedulerFixture(self)
+                    fixture.assemble_scheduler(EARLIER_CHECK + literal_group(LITERAL_GROUPS[0]) + literal_group(text)
+                                               + "run_acceptance_groups\n" + LATER_CHECK)
+                    completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=jobs)
+                    self.assertEqual(completed.returncode, 2, describe_run(completed))
+                    self.assertIn(b"ERROR: ", completed.stderr, describe_run(completed))
+                    self.assertIn(b"acceptance group", completed.stderr, describe_run(completed))
+                    self.assertEqual(result_lines(completed.stdout), [b"[PASS] stub earlier check"],
+                                     describe_run(completed))
+                    self.assertNotIn(SUMMARY_HEADER, completed.stdout, describe_run(completed))
+                    self.assertNotIn("start quoted", fixture.journal(), "no group ran")
 
 
 # The real acceptance region. Fixtures assemble the validator's prefix, its scheduler and its
