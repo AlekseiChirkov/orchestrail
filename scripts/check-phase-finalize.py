@@ -1046,6 +1046,26 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual(2, len(candidates[0]['members']))
         self.assertEqual(1, sum(action['kind'] == 'local-delete' for action in result['actions']))
 
+    def test_shared_branch_reads_each_recorded_pull_request_once_per_assessment(self) -> None:
+        import finalization_evidence as evidence
+
+        url = 'https://github.com/fixture-org/product/pull/142'
+        first, rest = self.state_text.split('T-01 | ', 1)
+        member, contract = rest.split('## Solution Design', 1)
+        member += f'  pr: {url}\n'
+        (self.task / 'state.md').write_text(first + 'T-01 | ' + member + 'T-02 | ' + member
+                                           + '## Solution Design' + contract)
+        plan = self.task / 'plan.md'
+        plan.write_text(plan.read_text() + '| T-02 | Review repair | T-01 | reviewed |\n')
+        pull = {'url': url, 'repository': str(self.repo), 'state': 'MERGED', 'head_ref': 'feat/delivery',
+                'head_sha': self.tip, 'base_ref': 'main'}
+        with mock.patch.object(evidence, 'pr_evidence', return_value=pull) as read:
+            result = evidence.assess(self.root, self.task, self.spec, {})
+        candidate = result['repositories'][0]['candidates'][0]
+        self.assertEqual(2, len(candidate['members']))
+        self.assertEqual(1, read.call_count)
+        self.assertEqual([pull], candidate['pr_receipts'])
+
     def test_undiscovered_future_spec_phase_prevents_whole_spec_archive(self) -> None:
         self.spec.write_text(self.spec.read_text() + '\n## Phase 1\nDelivered capability.\n## Phase 2\nUndelivered future capability.\n')
         value = self.state_text.replace('flow: full', 'flow: full\nactive_phase: 1\nspec_phase_count: 2')

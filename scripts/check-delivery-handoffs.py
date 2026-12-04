@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+from delivery_closure import verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_state import Blocked, Lease, bind, resume
@@ -56,7 +57,8 @@ class HandoffTests(unittest.TestCase):
         path.write_text(content)
         return path
 
-    def prepare_integrated(self, controller: Checkpoints, *, stacked: bool = False) -> str:
+    def prepare_integrated(self, controller: Checkpoints, *, stacked: bool = False,
+                           product: bool = False) -> str:
         controller.begin_draft()
         draft = self.root / self.spec
         draft.write_text(draft.read_text() + "\nReady revision.\n")
@@ -69,6 +71,9 @@ class HandoffTests(unittest.TestCase):
         controller.begin_development()
         self.git("checkout", "-qb", "feature/example")
         self.git("add", "--", self.spec)
+        if product:
+            self.write("product", "delivered\n")
+            self.git("add", "--", "product")
         self.git("commit", "-qm", "Deliver reviewed spec")
         head = self.git("rev-parse", "HEAD")
         pull = Pull("example/repo", 1, "dev", "feature/example", head, "open", False)
@@ -285,6 +290,58 @@ class HandoffTests(unittest.TestCase):
             self.prepare_integrated(controller)
             self.completed_finalization(controller, move_spec=True)
             self.assertEqual(lease.read()["stage"], "closure")
+
+    def test_accepts_real_finalization_and_publishes_the_tracked_spec_archive(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller, product=True)
+            finalizer = FIXTURE.FinalizationChecks()
+            finalizer.root = finalizer.repo = self.root
+            finalizer.task, finalizer.spec = self.task, self.root / self.spec
+            finalizer.base, finalizer.tip = self.start, self.git('rev-parse', 'feature/example')
+            finalizer.evidence = self.root / '.git/evidence.json'
+            self.git('config', 'orchestrail.fixture', 'true')
+            remote = self.root / '.git/isolated-origin.git'
+            self.git('clone', '--bare', '-q', str(self.root), str(remote))
+            self.git('config', f'url.{remote.as_uri()}.insteadOf', 'https://github.com/example/repo.git')
+            self.git('push', 'origin', ':feature/example')
+            self.write('.ai/tasks/todo/task-change/plan.md', '## Subtasks\n| ID | Name | Status |\n'
+                       '|---|---|---|\n| T-01 | Deliver | reviewed |\n')
+            finalizer.write_state()
+            state = self.task / 'state.md'
+            state.write_text(state.read_text().replace('.ai/specs/delivery.md', self.spec)
+                             .replace('base_branch: main', 'base_branch: dev')
+                             .replace('branch: feat/delivery', 'branch: feature/example'))
+            finalizer.put_evidence()
+            controller.begin_finalization()
+            prepared = finalizer.prepare()
+            attested = finalizer.attested(finalizer.clean_actions(prepared))
+            archived = finalizer.checkpoint('archive', attested)
+            self.assertEqual('archived', archived['status'], archived)
+            final = finalizer.checkpoint('finish', archived)
+            self.assertEqual('complete', final['status'], final)
+            controller.accept_finalization(final)
+
+            changes = controller.begin_closure(integrated)
+            expected = {'.ai/specs/completed/change.md', self.spec}
+            self.assertEqual(expected, {change.path for change in changes})
+            branch = 'docs/close-delivery'
+            controller.reserve_closure_branch(branch, integrated)
+            self.git('switch', '-qc', branch)
+            self.git('add', '--', *sorted(expected))
+            verify_staged(self.root, integrated, changes)
+            self.git('commit', '-qm', 'Publish verified archive')
+            head = self.git('rev-parse', 'HEAD')
+            controller.accept_closure_commit(branch, head)
+            pull = Pull('example/repo', 2, 'dev', branch, head, 'open', False)
+            controller.plan_closure(pull, integrated)
+            controller.begin_publication(pull, integrated)
+            self.git('switch', '-q', 'dev')
+            self.git('merge', '--no-ff', '-qm', 'Merge verified archive', branch)
+            revision = self.git('rev-parse', 'HEAD')
+            controller.reconcile_publication(replace(pull, state='merged', merge_commit=revision,
+                                                    merged_at='2026-12-04T03:00:00Z'), revision)
+            self.assertEqual('complete', lease.read()['stage'])
 
     def test_bound_closure_commit_on_verified_target(self) -> None:
         with Lease(self.binding) as lease:
