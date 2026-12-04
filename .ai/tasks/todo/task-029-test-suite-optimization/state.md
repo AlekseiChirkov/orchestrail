@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: not-started
+- validation: in-progress
 
 ## Task Analysis
 → archived to state-archive.md
