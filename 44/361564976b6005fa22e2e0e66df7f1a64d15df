@@ -1,0 +1,67 @@
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_d9a41be851bbf0 469-470,474-475,490-496
+docs/analysis/2026-12-04-test-suite-baseline.md
+  s_3f8849c1d50935::t_7a10da0f502719 1-2060
+docs/analysis/2026-12-04-test-suite-baseline/budget.json
+  s_3f8849c1d50935::t_089c8bd1b057c2 1-1066
+docs/analysis/2026-12-04-test-suite-baseline/derivation/budget.py
+  s_3f8849c1d50935::t_7eb4a22d9d666a 1-184
+docs/analysis/2026-12-04-test-suite-baseline/derivation/enumerate_guards.py
+  s_3f8849c1d50935::t_5eb8c682b611cc 1-204
+docs/analysis/2026-12-04-test-suite-baseline/derivation/profile_tables.py
+  s_3f8849c1d50935::t_9f7f6bd6585c93 1-136
+docs/analysis/2026-12-04-test-suite-baseline/derivation/resource_inventory.py
+  s_3f8849c1d50935::t_d8a4d7b1f951aa 1-47
+docs/analysis/2026-12-04-test-suite-baseline/derivation/write_conditions.py
+  s_3f8849c1d50935::t_0e4d878b457f4f 1-178
+docs/analysis/2026-12-04-test-suite-baseline/group-files.json
+  s_3f8849c1d50935::t_d405a5916e2690 1-215
+docs/analysis/2026-12-04-test-suite-baseline/profile.json
+  s_3f8849c1d50935::t_7ce02c1a74a9a0 1-11331
+docs/analysis/2026-12-04-test-suite-baseline/report-3.12.16.json
+  s_3f8849c1d50935::t_3647265b4f5680 1-18056
+docs/analysis/2026-12-04-test-suite-baseline/report-3.14.json
+  s_3f8849c1d50935::t_74022d7c3c523e 1-18056
+docs/analysis/2026-12-04-test-suite-baseline/resources.json
+  s_3f8849c1d50935::t_be817b707dd611 1-770
+docs/analysis/2026-12-04-test-suite-baseline/skip-guards.json
+  s_3f8849c1d50935::t_8d1ba8169c667b 1-124
+docs/analysis/2026-12-04-test-suite-baseline/time-3.12.16.txt
+  s_3f8849c1d50935::t_e7bad2b9593279 1-23
+docs/analysis/2026-12-04-test-suite-baseline/time-3.14.txt
+  s_3f8849c1d50935::t_28f12bd1dd1ab1 1-23
+docs/analysis/2026-12-04-test-suite-baseline/validator-3.12.16.stdout
+  s_3f8849c1d50935::t_a44cd3e3fb30c6 1-1801
+docs/analysis/2026-12-04-test-suite-baseline/validator-groups-3.12.16.tsv
+  s_3f8849c1d50935::t_4841799c2e1e81 1-37
+scripts/test-coverage-baseline.json
+  s_3f8849c1d50935::t_1eccfd622d144d 1-33788
+scripts/test-set.json
+  s_3f8849c1d50935::t_b466f4e5d9b39b 29-30,36,56-57,59,63,81-82,88,106-107,113,131-132,138,156-157,163,181-182,188,206-207,213,230-231,237,255-256,262,280-281,287,304-305,311,328-329,335,352-353,359,376,383,401-402,408,428,435,453-454,460,478-479,485
+docs/README.md
+  s_e749c8c943dba6::t_b2d3396db76fc7 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44361564976b6005fa22e2e0e66df7f1a64d15df",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_e749c8c943dba6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a357fb06316fd1410",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
