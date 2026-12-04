@@ -1149,6 +1149,33 @@ class InstructionMetadataTests(unittest.TestCase):
             "README.md:1", "README.md:3", "templates/.ai/example.md:1", "scripts/validate-contracts.sh:2",
         }, result.stdout)
 
+    def test_stale_name_scan_skips_only_the_generated_coverage_baseline(self) -> None:
+        self.write("docs/name-map.json", json.dumps({"schema_version": 1, "rows": [
+            {"kind": "workflow", "old": "old-command", "new": ["new-command"]},
+        ]}))
+        self.write(
+            "docs/USAGE.md",
+            "## Renamed commands and rules\n\n| Kind | Old | New |\n| --- | --- | --- |\n"
+            "| workflow | `old-command` | `new-command` |\n",
+        )
+        records = (
+            '{\n  "runtime": [\n'
+            '    {"unit": "contract-validator", "identity": "old-command has a section#1", "outcome": "pass"}\n'
+            '  ],\n  "approval_reference": "docs/old-command.md"\n}\n'
+        )
+        self.write("scripts/test-coverage-baseline.json", records)
+        self.write("scripts/coverage-records.json", records)
+        self.write("scripts/sub/test-coverage-baseline.json", records)
+
+        result = self.run_checker()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        locations = {line.split()[1] for line in result.stdout.splitlines() if line.startswith("stale-name ")}
+        self.assertEqual(locations, {
+            "scripts/coverage-records.json:3", "scripts/coverage-records.json:5",
+            "scripts/sub/test-coverage-baseline.json:3", "scripts/sub/test-coverage-baseline.json:5",
+        }, result.stdout)
+
 
     def test_delivered_rule_metadata_preserves_rule_names_and_load_policy(self) -> None:
         split_targets = {name for targets in TIER_RULE_TARGETS.values() for name in targets}
