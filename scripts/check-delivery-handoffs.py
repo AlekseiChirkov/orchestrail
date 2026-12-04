@@ -271,11 +271,26 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual({"outcome": "needs-review", "digest": digest}, reviewed[1]["result"])
         self.assertTrue(reviewed[2]["ok"], reviewed[2])
         self.assertEqual("development", reviewed[3]["result"]["stage"])
-        blocked = session({"action": "report", "blocker": "required independent review is pending"},
-                          resume_run=True)
-        self.assertEqual("blocked", blocked[1]["result"]["outcome"])
-        self.assertEqual("/deliver-spec .ai/specs/change.md --base dev", blocked[1]["result"]["resume"])
-        self.assertEqual("development", blocked[1]["result"]["stage"])
+        self.write(".ai/tasks/todo/task-change/state.md",
+                   f"spec_path: {self.spec}\nflow: full\n"
+                   "## Phases\n- discovery: complete\n- execution: complete\n- validation: in-progress\n")
+        pre_review = subprocess.run([sys.executable, str(FIXTURE.HELPER), "pre-review", str(self.task),
+                                     "--root", str(self.root)], text=True, capture_output=True, timeout=10)
+        self.assertEqual(1, pre_review.returncode, pre_review.stdout + pre_review.stderr)
+        readiness = json.loads(pre_review.stdout)
+        self.assertEqual("blocked", readiness["status"])
+        reason = readiness["failures"][0]["reason"]
+        self.assertIn("validation must be complete", reason)
+        blocked = session({"action": "begin-development"}, {"action": "accept-ready-stack", "task": str(self.task),
+                                                           "readiness": readiness, "pulls": []},
+                          {"action": "report", "blocker": reason}, resume_run=True)
+        self.assertFalse(blocked[2]["ok"])
+        report = blocked[3]["result"]
+        self.assertEqual("blocked", report["outcome"])
+        self.assertEqual("/deliver-spec .ai/specs/change.md --base dev", report["resume"])
+        self.assertEqual("development", report["stage"])
+        self.assertEqual(reason, report["blocker"])
+        self.assertEqual([], report["pull_requests"])
 
     def test_resume_between_integration_and_verified_noop(self) -> None:
         with Lease(self.binding) as lease:
@@ -321,6 +336,23 @@ class HandoffTests(unittest.TestCase):
                                                 "policy": self.provider_policy(self.start)}) + "\n")
                 process.stdin.flush()
                 self.assertTrue(json.loads(process.stdout.readline())["ok"])
+                incompatible = {**self.provider_policy(self.start), "linear_history": True}
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": incompatible}) + "\n")
+                process.stdin.flush()
+                self.assertIn("linear history", json.loads(process.stdout.readline())["error"])
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
+                self.assertIn("provider preflight", json.loads(process.stdout.readline())["error"])
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": self.provider_policy(self.start)}) + "\n")
+                process.stdin.flush()
+                self.assertTrue(json.loads(process.stdout.readline())["ok"])
+                self.git("update-ref", "-d", "refs/remotes/origin/dev", self.start)
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
+                self.assertFalse(json.loads(process.stdout.readline())["ok"])
+                self.git("update-ref", "refs/remotes/origin/dev", self.start)
                 process.stdin.write('{"action":"begin-draft"}\n')
                 process.stdin.flush()
                 self.assertEqual(json.loads(process.stdout.readline()), {"ok": True, "result": None})
