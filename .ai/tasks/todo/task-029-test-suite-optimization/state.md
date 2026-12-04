@@ -615,12 +615,17 @@ T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: comp
          runs — runner suite 230 OK with no skip and the runtime suites 15/15: 3.14.4 OUTPUT 9abae884207798755a3d5f54e8dbbdb4 | sha256:b0b6cc6905f3407a61872fdd46b6030dd0876b718e030a67bae3bc70b6c17f87 | exit:0 | capture:complete, 3.12.16 OUTPUT ffcd870fbafbd6676f554bcfa520b480 | sha256:4016c05f3639050e4f06c88440a0176eaad8a0b9cf649fa1d5e4b81d3e29e021 | exit:0 | capture:complete; lint suite 89 OK OUTPUT 20b986aa9795d48bd9ff10d5289dfe48; lint-instructions clean OUTPUT 5622be7c4f0b231ee4c5233d82877840; bash -n ok
          context-receipt: validator packet sha256:03d05d2d97eb05efa8d98b271d4c786fe96fbe7076d33d345ca5c69e4521a085 stale (git-state-changed; task:state.md source-changed), stable parts consumed, task state.md read directly
   notes: pav-propose --batch — 3 proposals returned as a section-append delta for `## Improvement Proposals (T-07a)`: Do Now none; Do Later 2 (oracle scheduler rule rejects result-producing top-level lines in the block, with the next scheduler re-pin; groups that open /dev/tty in a background process group, for the real-group integration); Optional 1 (residual-risk wording and the start-to-registration signal window in the scheduler comment); atomic-validation reset from failed to in-progress because the re-check passed
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/245
 
 T-07b | Validator integration of the scheduler | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/validator-parallel-acceptance
+  base_branch: feat/validator-acceptance-scheduler
+  base_commit: 7e8a7ffe4fdede2aca604c63b51d0c16ce63b70c
   target_files: scripts/validate-contracts.sh, scripts/check-run-tests.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, .ai/tasks/completed/task-002-git-source-of-truth/state.md, docs/analysis/<date>-test-suite-baseline.md, scripts/test-set.json
   blocker: none
   notes:
+  context-packet: implementer sha256:a8adb3e0cdffad37f9abf463519804bc650839840782f13e30babecad1d83483
 
 T-08 | Suite optimization levers and budget verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
