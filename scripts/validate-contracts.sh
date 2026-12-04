@@ -701,24 +701,28 @@ check() {
 # <<< result helpers
 
 # >>> acceptance scheduler
-# Acceptance groups are registered with `acceptance_group <name> <expression>` and run by
-# `run_acceptance_groups`, which prints `check "<name>" "$(<expression>)"` for each group
-# in registration order. ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once:
-# unset, the usable CPUs up to 4 (the affinity reduced to the rounded-up cgroup v2
-# `cpu.max` quota, else 1); set, a positive integer without leading zeros, clamped to 37,
-# else the run exits 2 before its first result. Focused flags exit earlier and never read
-# it. With one job, or before bash 5.1, which lacks `wait -n -p`, every group runs in this
-# shell. With more, each group runs in its own worker: a background subshell in its own
-# process group whose stdout, stderr, result, status and group log go to private files,
-# replayed at the group's block once every earlier block is printed; a worker that leaves
-# no complete record reports `acceptance worker record missing`. Only groups named in
-# ACCEPTANCE_PARALLEL_GROUPS run beside others; any other group runs alone. A worker owns
-# its process group, every process whose environment holds its
-# ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new sessions)
-# and their descendants. When a worker ends, its remaining processes are stopped (TERM,
-# then KILL after 2 s) before its slot is reused, and the region returns only after every
-# owned process has ended. When waiting for the workers fails three times in a row, the
-# region stops every worker, starts no further group and reports each group without a
+# Acceptance groups are registered with `acceptance_group <name> <expression>`, or with
+# `acceptance_literal_group` reading the group's sequential result text on stdin: exactly
+# the two lines `check "<name>" \` and `  "$(<expression>)"`, the name free of quotes,
+# backslashes, `$` and backquotes; any other text exits 2 before any group runs. Groups
+# are run by `run_acceptance_groups`, which prints `check "<name>" "$(<expression>)"` for
+# each group in registration order, the expression reading stdin from /dev/null.
+# ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once: unset, the usable CPUs
+# up to 4 (the affinity reduced to the rounded-up cgroup v2 `cpu.max` quota, else 1); set,
+# a positive integer without leading zeros, clamped to 37, else the run exits 2 before its
+# first result. Focused flags exit earlier and never read it. With one job, or before bash
+# 5.1, which lacks `wait -n -p`, every group runs in this shell. With more, each group
+# runs in its own worker: a background subshell in its own process group, ignoring the
+# terminal's background read and write stops, whose stdout, stderr, result, status and
+# group log go to private files, replayed at the group's block once every earlier block is
+# printed; a worker that leaves no complete record reports `acceptance worker record
+# missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run beside others; any other
+# group runs alone. A worker owns its process group, every process whose environment holds
+# its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new
+# sessions) and their descendants. When a worker ends, its remaining processes are stopped
+# (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after
+# every owned process has ended. When waiting for the workers fails three times in a row,
+# the region stops every worker, starts no further group and reports each group without a
 # complete record as missing. INT or TERM stops every owned process the same way and exits
 # 130 or 143 without a summary.
 ACCEPTANCE_JOBS=1
@@ -775,6 +779,23 @@ declare -A ACCEPTANCE_RUNNING=()
 acceptance_group() {
   ACCEPTANCE_NAMES+=("$1")
   ACCEPTANCE_EXPRESSIONS+=("$2")
+}
+
+acceptance_literal_group() {
+  local head='^check "([^"\\$`]+)" \\$' tail='^  "\$\((.+)\)"$' name
+  local -a lines=()
+  mapfile -t lines
+  if [ "${#lines[@]}" -ne 2 ] || ! [[ "${lines[0]}" =~ $head ]]; then
+    printf 'ERROR: an acceptance group must be two literal result lines, not %q\n' "${lines[*]-}" >&2
+    exit 2
+  fi
+  name="${BASH_REMATCH[1]}"
+  if ! [[ "${lines[1]}" =~ $tail ]]; then
+    printf 'ERROR: acceptance group %s must end with one "$(<expression>)" line, not %q\n' \
+      "$name" "${lines[1]}" >&2
+    exit 2
+  fi
+  acceptance_group "$name" "${BASH_REMATCH[1]}"
 }
 
 acceptance_is_parallel() {
@@ -886,6 +907,7 @@ acceptance_start_worker() {
   local index="$1" base="$ACCEPTANCE_RUN_DIR/$1"
   set -m
   (
+    trap '' TTIN TTOU
     export ORCHESTRAIL_ACCEPTANCE_WORKER="$base"
     ACCEPTANCE_GROUP_LOG=/dev/null
     [ -z "$ACCEPTANCE_GROUP_DIR" ] || ACCEPTANCE_GROUP_LOG="$base.log"
@@ -1010,7 +1032,7 @@ run_acceptance_groups() {
     acceptance_run_workers
   else
     for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do
-      check "${ACCEPTANCE_NAMES[index]}" "$(eval "${ACCEPTANCE_EXPRESSIONS[index]}")"
+      check "${ACCEPTANCE_NAMES[index]}" "$(eval "${ACCEPTANCE_EXPRESSIONS[index]}" < /dev/null)"
     done
   fi
   ACCEPTANCE_NAMES=()
@@ -5586,14 +5608,20 @@ check "test_validator_runtime_identity" "$(
 )"
 # ── End public identity smoke checks ────────────────────────────────
 
+acceptance_literal_group <<'GROUP'
 check "test_usage_warning_acceptance" \
   "$(usage_warning_acceptance >/dev/null 2>&1 && echo pass || echo 'usage status and warning fixtures must pass')"
+GROUP
 
+acceptance_literal_group <<'GROUP'
 check "test_usage_report_acceptance" \
   "$(usage_report_acceptance >/dev/null 2>&1 && echo pass || echo 'usage retrospective report fixtures must pass')"
+GROUP
 
+acceptance_literal_group <<'GROUP'
 check "test_usage_resolution_acceptance" \
   "$(usage_resolution_acceptance >/dev/null 2>&1 && echo pass || echo 'usage resolution and pricing fixtures must pass')"
+GROUP
 
 # Run immutable usage publication fixtures during ordinary validation as well.
 test_usage_publication_acceptance() {
@@ -5605,8 +5633,10 @@ test_usage_publication_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_publication_acceptance" \
   "$(test_usage_publication_acceptance && echo pass || echo 'usage publication fixtures must pass')"
+GROUP
 
 # Run producer contract export fixtures during ordinary validation as well.
 test_usage_contract_export_acceptance() {
@@ -5618,8 +5648,10 @@ test_usage_contract_export_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_contract_export_acceptance" \
   "$(test_usage_contract_export_acceptance && echo pass || echo 'usage contract export fixtures must pass')"
+GROUP
 
 # Run current run snapshot fixtures during ordinary validation as well.
 test_usage_current_snapshot_acceptance() {
@@ -5631,8 +5663,10 @@ test_usage_current_snapshot_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_current_snapshot_acceptance" \
   "$(test_usage_current_snapshot_acceptance && echo pass || echo 'current snapshot fixtures must pass')"
+GROUP
 
 # Run lifecycle projection fixtures during ordinary validation as well.
 test_usage_projection_acceptance() {
@@ -5644,8 +5678,10 @@ test_usage_projection_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_projection_acceptance" \
   "$(test_usage_projection_acceptance && echo pass || echo 'lifecycle projection fixtures must pass')"
+GROUP
 
 # Run publication receipt fixtures during ordinary validation as well.
 test_usage_receipt_acceptance() {
@@ -5657,8 +5693,10 @@ test_usage_receipt_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_receipt_acceptance" \
   "$(test_usage_receipt_acceptance && echo pass || echo 'usage receipt fixtures must pass')"
+GROUP
 
 # Run analysis corpus fixtures during ordinary validation as well.
 test_usage_analysis_corpus_acceptance() {
@@ -5670,8 +5708,10 @@ test_usage_analysis_corpus_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_analysis_corpus_acceptance" \
   "$(test_usage_analysis_corpus_acceptance && echo pass || echo 'usage analysis corpus fixtures must pass')"
+GROUP
 
 # Run warning policy fixtures during ordinary validation as well.
 test_usage_warning_policy_acceptance() {
@@ -5683,8 +5723,10 @@ test_usage_warning_policy_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_warning_policy_acceptance" \
   "$(test_usage_warning_policy_acceptance && echo pass || echo 'usage warning policy fixtures must pass')"
+GROUP
 
 # Run pricing scenario fixtures during ordinary validation as well.
 test_usage_pricing_scenario_acceptance() {
@@ -5696,8 +5738,10 @@ test_usage_pricing_scenario_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_pricing_scenario_acceptance" \
   "$(test_usage_pricing_scenario_acceptance && echo pass || echo 'usage pricing scenario fixtures must pass')"
+GROUP
 
 # Run price snapshot fixtures during ordinary validation as well.
 test_usage_price_snapshot_acceptance() {
@@ -5709,8 +5753,10 @@ test_usage_price_snapshot_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_price_snapshot_acceptance" \
   "$(test_usage_price_snapshot_acceptance && echo pass || echo 'usage price snapshot fixtures must pass')"
+GROUP
 
 # Run diagnostic measurement fixtures during ordinary validation as well.
 test_usage_diagnostic_registry_acceptance() {
@@ -5722,8 +5768,10 @@ test_usage_diagnostic_registry_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_diagnostic_registry_acceptance" \
   "$(test_usage_diagnostic_registry_acceptance && echo pass || echo 'usage diagnostic registry fixtures must pass')"
+GROUP
 
 test_usage_diagnostic_acceptance() {
   local output
@@ -5734,8 +5782,10 @@ test_usage_diagnostic_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_diagnostic_acceptance" \
   "$(test_usage_diagnostic_acceptance && echo pass || echo 'usage diagnostic fixtures must pass')"
+GROUP
 
 # Run collection segment fixtures during ordinary validation as well.
 test_usage_segment_acceptance() {
@@ -5747,8 +5797,10 @@ test_usage_segment_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_segment_acceptance" \
   "$(test_usage_segment_acceptance && echo pass || echo 'usage segment fixtures must pass')"
+GROUP
 
 # Run attribution fixtures during ordinary validation as well.
 test_usage_attribution_acceptance() {
@@ -5760,8 +5812,10 @@ test_usage_attribution_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_attribution_acceptance" \
   "$(test_usage_attribution_acceptance && echo pass || echo 'usage attribution fixtures must pass')"
+GROUP
 
 # Run independent inventory fixtures during ordinary validation as well.
 test_usage_inventory_acceptance() {
@@ -5773,8 +5827,10 @@ test_usage_inventory_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_inventory_acceptance" \
   "$(test_usage_inventory_acceptance && echo pass || echo 'usage inventory fixtures must pass')"
+GROUP
 
 # Run bounded source-read fixtures during ordinary validation as well.
 test_usage_bounded_source_reads_acceptance() {
@@ -5786,8 +5842,10 @@ test_usage_bounded_source_reads_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_bounded_source_reads_acceptance" \
   "$(test_usage_bounded_source_reads_acceptance && echo pass || echo 'bounded source read fixtures must pass')"
+GROUP
 
 test_usage_source_normalization_acceptance() {
   local output
@@ -5798,8 +5856,10 @@ test_usage_source_normalization_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_source_normalization_acceptance" \
   "$(test_usage_source_normalization_acceptance && echo pass || echo 'usage source normalization fixtures must pass')"
+GROUP
 
 # Run explicit source-selection fixtures during ordinary validation as well.
 test_usage_selection_acceptance() {
@@ -5811,8 +5871,10 @@ test_usage_selection_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_selection_acceptance" \
   "$(test_usage_selection_acceptance && echo pass || echo 'usage selection fixtures must pass')"
+GROUP
 
 # Run source normalization fixtures during ordinary validation as well.
 test_usage_source_profiles_acceptance() {
@@ -5824,8 +5886,10 @@ test_usage_source_profiles_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_source_profiles_acceptance" \
   "$(test_usage_source_profiles_acceptance && echo pass || echo 'usage source normalization fixtures must pass')"
+GROUP
 
 # Run synthetic source-profile fixtures during ordinary validation as well.
 test_usage_entity_acceptance() {
@@ -5837,8 +5901,10 @@ test_usage_entity_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_entity_acceptance" \
   "$(test_usage_entity_acceptance && echo pass || echo 'usage entity fixtures must pass')"
+GROUP
 
 # Run sanitized envelope fixtures during ordinary validation as well.
 test_usage_envelope_acceptance() {
@@ -5850,8 +5916,10 @@ test_usage_envelope_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_envelope_acceptance" \
   "$(test_usage_envelope_acceptance && echo pass || echo 'usage envelope fixtures must pass')"
+GROUP
 
 # Run typed usage schema fixtures during ordinary validation as well.
 test_usage_schema_acceptance() {
@@ -5863,8 +5931,10 @@ test_usage_schema_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_schema_acceptance" \
   "$(test_usage_schema_acceptance && echo pass || echo 'typed usage schema fixtures must pass')"
+GROUP
 
 # Run the canonical encoding fixtures during ordinary validation as well.
 test_usage_canonical_acceptance() {
@@ -5876,8 +5946,10 @@ test_usage_canonical_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_canonical_acceptance" \
   "$(test_usage_canonical_acceptance && echo pass || echo 'canonical usage encoding fixtures must pass')"
+GROUP
 
 # Workflow entry points and bootstrap contracts are checked without model calls.
 test_model_catalog_acceptance() {
@@ -5889,8 +5961,10 @@ test_model_catalog_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_catalog_acceptance" \
   "$(test_model_catalog_acceptance && echo pass || echo 'offline local catalog schema, freshness and transactional refresh fixtures must pass')"
+GROUP
 
 test_model_selection_acceptance() {
   local output
@@ -5901,8 +5975,10 @@ test_model_selection_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_selection_acceptance" \
   "$(test_model_selection_acceptance && echo pass || echo 'conservative quality, eligibility and qualified economics fixtures must pass')"
+GROUP
 
 test_model_plan_acceptance() {
   local output
@@ -5913,11 +5989,15 @@ test_model_plan_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_plan_acceptance" \
   "$(test_model_plan_acceptance && echo pass || echo 'compatible plan columns, atomic updates and visible supported resolution fixtures must pass')"
+GROUP
 
+acceptance_literal_group <<'GROUP'
 check "test_workflow_instruction_contracts" \
   "$( (python3 "$REPO_ROOT/tests/workflow-instructions.py" 2>&1 >&3 3>&- | tee "$ACCEPTANCE_GROUP_LOG" >&2 3>&-; exit "${PIPESTATUS[0]}") 3>&1 && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')"
+GROUP
 
 test_model_workflow_acceptance() {
   local output
@@ -5928,8 +6008,10 @@ test_model_workflow_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_workflow_acceptance" \
   "$(test_model_workflow_acceptance && echo pass || echo 'cached selector callers, guide examples and contract reachability fixtures must pass')"
+GROUP
 
 # ── Native hook adapter acceptance ──────────────────────────────────
 test_hook_shell_quality_acceptance() {
@@ -5941,8 +6023,10 @@ test_hook_shell_quality_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_hook_shell_quality_acceptance" \
   "$(test_hook_shell_quality_acceptance && echo pass || echo 'focused shell delivery functions must meet size and parameter limits')"
+GROUP
 
 test_native_hook_adapter_acceptance() {
   local output
@@ -5953,8 +6037,10 @@ test_native_hook_adapter_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_native_hook_adapter_acceptance" \
   "$(test_native_hook_adapter_acceptance && echo pass || echo 'native hook dispatch, evidence and ownership fixtures must pass')"
+GROUP
 
 # ── Workflow hook coverage acceptance ──────────────────────────────
 test_workflow_hook_coverage_acceptance() {
@@ -5966,8 +6052,10 @@ test_workflow_hook_coverage_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_workflow_hook_coverage_acceptance" \
   "$(test_workflow_hook_coverage_acceptance && echo pass || echo 'workflow correlation, route ownership and approximate prompt contracts must pass')"
+GROUP
 
 # ── Exact retrospective timing acceptance ────────────────────────────
 test_hook_timing_acceptance() {
@@ -5979,8 +6067,10 @@ test_hook_timing_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_hook_timing_acceptance" \
   "$(test_hook_timing_acceptance && echo pass || echo 'exact timing, lint coverage and isolated lifecycle fixtures must pass')"
+GROUP
 
 # ── Git-rails decision core acceptance ──────────────────────────────
 test_git_rails_acceptance() {
@@ -5992,8 +6082,10 @@ test_git_rails_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_git_rails_acceptance" \
   "$(test_git_rails_acceptance && echo pass || echo 'git-rails event, registry, grammar and resolution fixtures must pass')"
+GROUP
 
 # ── Tracked public hygiene ──────────────────────────────────────────
 test_user_hook_installation_acceptance() {
@@ -6005,8 +6097,10 @@ test_user_hook_installation_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_user_hook_installation_acceptance" \
   "$(test_user_hook_installation_acceptance && echo pass || echo 'owned user hook lifecycle and isolated deployment fixtures must pass')"
+GROUP
 
 # ── State tool acceptance ───────────────────────────────────────────
 test_state_tool_acceptance() {
@@ -6018,8 +6112,54 @@ test_state_tool_acceptance() {
   }
   [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_state_tool_acceptance" \
   "$(test_state_tool_acceptance && echo pass || echo 'state tool reads, guarded writes, receipts, lock and recovery fixtures must pass')"
+GROUP
+
+# Every acceptance group above may run beside the others: the resource inventory finds no
+# shared tracked file, port, lock or home write. A group that fails under contention
+# leaves this table rather than gaining a retry.
+ACCEPTANCE_PARALLEL_GROUPS=(
+  test_usage_warning_acceptance
+  test_usage_report_acceptance
+  test_usage_resolution_acceptance
+  test_usage_publication_acceptance
+  test_usage_contract_export_acceptance
+  test_usage_current_snapshot_acceptance
+  test_usage_projection_acceptance
+  test_usage_receipt_acceptance
+  test_usage_analysis_corpus_acceptance
+  test_usage_warning_policy_acceptance
+  test_usage_pricing_scenario_acceptance
+  test_usage_price_snapshot_acceptance
+  test_usage_diagnostic_registry_acceptance
+  test_usage_diagnostic_acceptance
+  test_usage_segment_acceptance
+  test_usage_attribution_acceptance
+  test_usage_inventory_acceptance
+  test_usage_bounded_source_reads_acceptance
+  test_usage_source_normalization_acceptance
+  test_usage_selection_acceptance
+  test_usage_source_profiles_acceptance
+  test_usage_entity_acceptance
+  test_usage_envelope_acceptance
+  test_usage_schema_acceptance
+  test_usage_canonical_acceptance
+  test_model_catalog_acceptance
+  test_model_selection_acceptance
+  test_model_plan_acceptance
+  test_workflow_instruction_contracts
+  test_model_workflow_acceptance
+  test_hook_shell_quality_acceptance
+  test_native_hook_adapter_acceptance
+  test_workflow_hook_coverage_acceptance
+  test_hook_timing_acceptance
+  test_git_rails_acceptance
+  test_user_hook_installation_acceptance
+  test_state_tool_acceptance
+)
+run_acceptance_groups
 
 hygiene_tracked_tree_result() {
   local pattern_file pattern_status=0
