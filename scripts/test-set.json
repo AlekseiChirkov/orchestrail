@@ -54,7 +54,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 288,
-      "expected_seconds": 685,
+      "expected_seconds": 372,
       "timeout_seconds": 1440,
       "shards": 4,
       "isolation": {
@@ -79,7 +79,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 55,
+      "expected_seconds": 104,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -104,7 +104,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 83,
+      "expected_seconds": 154,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -129,7 +129,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 24,
+      "expected_seconds": 49,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -154,7 +154,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 90,
+      "expected_seconds": 190,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -179,7 +179,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 77,
+      "expected_seconds": 151,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -228,7 +228,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 3,
+      "expected_seconds": 5,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -253,8 +253,8 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 144,
-      "timeout_seconds": 600,
+      "expected_seconds": 302,
+      "timeout_seconds": 604,
       "shards": 1,
       "isolation": {
         "home": "inherit"
@@ -278,7 +278,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 12,
+      "expected_seconds": 23,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -302,7 +302,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 56,
+      "expected_seconds": 102,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -326,7 +326,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 14,
+      "expected_seconds": 24,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -350,7 +350,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 97,
+      "expected_seconds": 210,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -399,7 +399,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 11,
+      "expected_seconds": 18,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -451,8 +451,8 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 576,
-      "expected_seconds": 121,
-      "timeout_seconds": 600,
+      "expected_seconds": 343,
+      "timeout_seconds": 686,
       "shards": 1,
       "isolation": {
         "home": "inherit"
@@ -473,11 +473,11 @@
         0
       ],
       "slots": 1,
-      "exclusive": true,
+      "exclusive": false,
       "resources": [],
       "memory_mib": 576,
-      "expected_seconds": 114,
-      "timeout_seconds": 600,
+      "expected_seconds": 331,
+      "timeout_seconds": 662,
       "shards": 1,
       "isolation": {
         "home": "inherit"

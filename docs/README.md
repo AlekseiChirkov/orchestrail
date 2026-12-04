@@ -26,7 +26,7 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 
 ## Analysis (`analysis/`)
 
-- [Test suite baseline profile and budget](analysis/2026-12-04-test-suite-baseline.md) — one sequential cold-start run of every unit under CPython 3.12.16 and 3.14, validator result times and group counts, the slowest tests, resource, scale and skip-site inventories, the coverage baseline and a parallel budget of 586 s and 593 s against the 720 s plan limit
+- [Test suite baseline profile and budget](analysis/2026-12-04-test-suite-baseline.md) — one sequential cold-start run of every unit under CPython 3.12.16 and 3.14, validator result times and group counts, the slowest tests, resource, scale and skip-site inventories, the coverage baseline, the first full parallel run (955 s), ten loaded capture helper suite runs and a parallel budget recalibrated on them to 787 s and 822 s
 - [Controller helper under Python 3.11 and later](analysis/2026-12-03-test-suite-prerequisite-results/controller-helper-python-311.md) — the forward-reference repair, `version` under three interpreters, controller suite counts and unchanged validator results records
 - [Controller packet read bound under the test runner](analysis/2026-12-03-test-suite-prerequisite-results/controller-packet-read-bound.md) — the packet-read test bound derived from the fixture's trailing lines, each read counted once, the suite under four temporary-directory lengths and two interpreters, and the runner command
 - [Instruction suite under CPU contention](analysis/2026-12-03-test-suite-prerequisite-results/lint-suite-under-contention.md) — ten loaded runs before and after, the oracle watchdog raised to the hang guard, the restored audit receipts and unchanged validator results records
