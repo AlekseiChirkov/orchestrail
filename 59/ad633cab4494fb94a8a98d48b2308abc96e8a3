@@ -1,0 +1,23 @@
+.ai/tasks/todo/task-029-test-suite-optimization/T-09d-fix-packet-read-bound/description.md
+  s_3f8849c1d50935::t_a377f8b87f76ec 1-33
+.ai/tasks/todo/task-029-test-suite-optimization/plan.md
+  s_3f8849c1d50935::t_9c72a7da9fc595 30,34,95
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_d8c19503b95f65 61,67,102,128,157,195,222,252,283,313,404,487,642,689,737,740,794,870-873
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59ad633cab4494fb94a8a98d48b2308abc96e8a3",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
