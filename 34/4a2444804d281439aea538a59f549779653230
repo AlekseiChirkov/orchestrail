@@ -1,0 +1,29 @@
+docs/audits/2026-11-25-rule-migration-map.md
+  s_3f8849c1d50935::t_c77a07385ebd44 136-138,146,154,172,175
+rules/contract-phases.md
+  s_94559c9d937281::t_4f2c1e089c4c65 77-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "344a2444804d281439aea538a59f549779653230",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_94559c9d937281": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a847d926ba9b68eeb",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
