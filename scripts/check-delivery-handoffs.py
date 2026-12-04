@@ -193,6 +193,40 @@ class HandoffTests(unittest.TestCase):
         controller.accept_finalization(result)
         return path
 
+    def test_draft_resume_recovers_only_the_planned_bytes_before_review(self) -> None:
+        draft = self.root / self.spec
+        original = draft.read_bytes()
+        planned = original + b"\nReviewed candidate.\n"
+        digest = hashlib.sha256(planned).hexdigest()
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", self.start, "--repository-id", "17"]
+
+        def session(*requests: dict, resume_run: bool = False) -> list[dict]:
+            arguments = [*command, "--resume"] if resume_run else command
+            result = subprocess.run(arguments, input="".join(json.dumps(row) + "\n" for row in requests),
+                                    text=True, capture_output=True, timeout=10)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return [json.loads(line) for line in result.stdout.splitlines()]
+
+        start_result = session({"action": "begin-draft"}, {"action": "begin-draft-write", "digest": digest},
+                               {"action": "recover-draft-write"})
+        self.assertTrue(start_result[2]["ok"], start_result[2])
+        self.assertEqual("before", start_result[3]["result"]["outcome"])
+        draft.write_bytes(original + b"\nUnknown edit.\n")
+        refused = session({"action": "recover-draft-write"}, resume_run=True)
+        self.assertFalse(refused[1]["ok"])
+        self.assertIn("unattributed draft", refused[1]["error"])
+        draft.write_bytes(planned)
+        reviewed = session({"action": "recover-draft-write"}, {"action": "accept-draft", "report": {
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest, "reviewed_digest": digest,
+            "review_evidence": "controlled independent critique receipt",
+        }}, {"action": "status"}, resume_run=True)
+        self.assertEqual({"outcome": "needs-review", "digest": digest}, reviewed[1]["result"])
+        self.assertTrue(reviewed[2]["ok"], reviewed[2])
+        self.assertEqual("development", reviewed[3]["result"]["stage"])
+
     def test_resume_between_integration_and_verified_noop(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
