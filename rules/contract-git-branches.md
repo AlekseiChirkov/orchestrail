@@ -30,6 +30,8 @@ proceed on a partial pass.
    (the branch is recorded in `state.md → branch:` for that T-XX).
 6. **`--allow-pr` only:** a remote named `origin` exists, and `gh auth status` succeeds.
    Without the flag, neither `git push` nor any `gh` command is executed at any point.
+   For an authenticated delivery child, require the verified repository-bound host
+   publication route under `contract-delivery → ## Protected publication`.
 
 In a multi-repository run (`contract-git-repositories → ## Multi-repository runs`) every check above applies to each
 participating repository separately; `WORK_DIR` is that repository. A single-repository run
@@ -46,6 +48,9 @@ default.
     └── feat/oauth-token-service    ← branched from feat/oauth-token-schema
         └── feat/oauth-login-route  ← branched from feat/oauth-token-service
 ```
+
+The verified delivery parent can supply an explicit single-repository base
+under `contract-delivery → ## Child handoffs`.
 
 - Branch N is created from the **tip of branch N-1** after N-1 reaches `reviewed`, never from
   `<base>` and never from an unvalidated tip.

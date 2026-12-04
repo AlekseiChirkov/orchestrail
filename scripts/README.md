@@ -276,3 +276,19 @@ No requirement edit or deployment permission is inferred.
 The hook's receipt scan is bounded to 64 files. Report excess files as a recoverable blocker
 with exact identities/paths; the owner can archive obsolete receipt files while retaining
 stable journals and recovery evidence. Never discard unrelated evidence or bypass the bound.
+
+## Specification delivery evidence
+
+`delivery_state.py` binds a local input and verifies the exact draft handoff.
+Its versioned records and live lease stay under the Git common directory.
+`delivery_git.py` consumes the existing readiness result and exact promoted PR
+observations to verify candidate trees and merge receipts. `delivery_closure.py`
+binds the Finalization result to its persisted journal and verifies the complete
+closure delta. `delivery_controller.py` records accepted stage boundaries.
+
+The owner-side Claude adapter is in `harness/claude/delivery/`. Its in-process
+native hook and protected publishing tool use the configured private repository
+boundary and accept only an independently prepared operation. Deployment must
+verify SDK isolation, worker permissions, child publication and cleanup routes,
+and effective GitHub writer access before declaring the delivery host available.
+The fixture suites use disposable repositories and controlled provider results.

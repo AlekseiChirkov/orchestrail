@@ -6,6 +6,8 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+- [task-030-autonomous-spec-delivery](../tasks/todo/task-030-autonomous-spec-delivery/state.md) | phase: execution | status: in-progress | note: focused local delivery fixtures pass; native host wiring and live GitHub verification remain open
+
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
 

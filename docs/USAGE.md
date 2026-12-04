@@ -985,6 +985,7 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 | `context-pack.md`               | Build or check `.ai/context-pack.md` from six stable sources per present knowledge layer. Reuse requires content-hash verification. Role packets add task context under the packet contract. |
 | `retro.md`                      | The only reader of the run log. Aggregates runs across projects and reports what to change in the workflows, with the evidence each finding rests on. |
 | `spec-run.md`                   | Orchestrator: one spec → stacked branch per subtask → review-ready PRs, via context-bounded sub-agents. |
+| `deliver-spec.md`               | Bound delivery sequence: draft review, validated stack, integration, Finalization and closure publication. Requires a verified protected host path. |
 | `restack.md`                    | Replay the branch stack after the human merges part of it — works with merge, rebase, or squash. |
 | `validation-classify-fixes.md`          | Validation step 4a: classify fixes into shared vs dedicated branches using the quick-flow gate. |
 | `composite-validation.md` | Integration validation for a Type 2 composite, after every child is individually reviewed. Triggered by `atomic-validation-close` when the last child closes. |

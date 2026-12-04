@@ -1,0 +1,78 @@
+---
+description: Bind autonomous delivery to one authenticated invocation and verified stage evidence.
+load: on-demand
+---
+
+## Invocation and ownership
+
+`/deliver-spec <spec-path> [--base <branch>]` binds one spec, task, physical Git
+common directory, authoritative GitHub repository and integration branch
+(default `dev`). Require a matching `origin` upstream and a physical
+non-symlink project spec with H1, Goal and Acceptance Criteria. Run read-only
+Discovery resolution. Reject foreign tasks and multi-phase input before edits.
+
+The trusted host authenticates the owner and binds the exact command, native
+session, controller, GitHub principal, repository and branch. Require verified
+live host and publication capabilities for every stage. Keep credentials and
+grant issuance out of agent tools. Authenticated same-target invocations can
+renew grants. Termination, cancellation and terminal outcomes close grants.
+
+Hold exclusive project and Git-common-directory ownership across all stages.
+Persist intent before acting and authoritative postconditions before advancing.
+Unresolved provider effects exclude overlapping operations after lease release.
+Reconcile interrupted child operations only with exact checkpoint, file and
+index evidence. Transfer shared-write ownership at accepted boundaries.
+
+## Child handoffs
+
+- **Draft.** Authorize one in-place refinement before Discovery. Accept
+  `READY FOR DEVELOPMENT` with exact original and reviewed hashes and path.
+  After a lost verdict, repeat independent review only for attributable bytes.
+- **Development.** Give `/spec-run --allow-pr` the verified base and exact draft.
+  Use full Discovery for fresh owned tasks. Record actual quick checks and the
+  explicit full-route reason before creating any inline contract. Preserve
+  prior quick or unowned tasks. With a clean starting index, admit the single
+  reviewed unstaged spec change matching original blob and reviewed digest.
+  Commit it outside RED. Apply normal rules to every other path and preserve
+  test, review, readiness and historical Git evidence. Resolve scoped class-B
+  decisions through the Autonomous Decision Protocol. Record options, answer,
+  authority and rationale before resuming. Retain stops on missing evidence
+  and material scope changes.
+- **Finalization.** After verified stack integration, run ordinary Finalization
+  for the exact task. Require its existing cleanup and independent evidence
+  checks, `complete: true` and persisted `finalization: complete`.
+
+Standalone children retain their existing behavior. Only the authenticated
+host establishes delivery mode.
+
+## Protected publication
+
+Freeze distinct ordered ready PRs, original bases, parents, heads,
+path/mode/blob changes and readiness evidence. Verify predecessor integration
+before retargeting. Match live and frozen PR identities. Independently verify
+the result tree, target generation, merge base and effective rules before
+requesting a synchronous merge commit with the expected head.
+
+Verify that provider access excludes other relevant PR and ref writers through
+the final reads, mutation and reconciliation. Check inherited grants, apps,
+automation and branch rules. Incomplete evidence blocks action. The native host
+checks the exact retarget, merge, development publication or cleanup operation.
+The integration branch receives no direct push. Forced updates, bypasses and
+unverified deletions remain forbidden.
+
+Reconcile each attempt against authoritative provider and Git facts. Require
+a dated receipt and reachable merge commit with the verified parents and tree.
+Accept target advances only on proven descendant ancestry, disjoint paths
+against remaining changes and independent candidate checks.
+
+Retry only transient attempts proven to have no effect, up to three total attempts
+per operation per invocation. Reconcile pending or unknown outcomes for up to
+15 minutes, with at least 15 seconds between polls and longer provider delays
+within budget. Refusals terminate the operation.
+
+Derive closure changes from the integrated tree and accepted Finalization
+evidence. Verify the baseline index and exact path/mode/blob delta, including
+both sides of tracked archive moves. Preserve local-only files. Independently
+check links and state and verify the staged delta. Publish a nonempty delta
+via one separate PR to the same branch and prove its merged tree. Record a
+verified no-op for eligible empty closure.

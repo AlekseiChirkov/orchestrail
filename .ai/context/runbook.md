@@ -46,6 +46,10 @@ Notes:
   writing provider artifacts. Run `python3 -I scripts/check-context-tiering.py` for the
   separate fixture suite. Use `measure --root . --workflow <name> --format json` with the
   launcher to inspect a workflow's mandatory and conditional closures by harness.
+- Run `python3 scripts/check-delivery-state.py`, `python3 scripts/check-delivery-git.py`,
+  `python3 scripts/check-delivery-closure.py`, `python3 scripts/check-delivery-host.py` and
+  `python3 scripts/check-delivery-workflows.py` for the offline delivery checks.
+  `python3 scripts/check-delivery-handoffs.py` joins the stage checks in a disposable repository.
 - Run `python3 -I scripts/check-context-pack.py` after changes to the context helper,
   packet rules, dispatch or packet documentation. This standard-library Python 3.11+
   suite uses isolated offline fixtures. Run the full validator and deployment separately.

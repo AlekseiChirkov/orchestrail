@@ -16,6 +16,8 @@ PRs are created only when `--allow-pr` was passed.
   PR** — and since the stack is sequential, the run stops there anyway.
 - **The orchestrator never merges.** No `gh pr merge`, no local merge into `<base>`, ever.
   Merging is the human's action and the human's alone.
+  An authenticated parent can integrate its own verified PR stack through
+  `contract-delivery → ## Protected publication` after this child returns.
 
 **PR body** — assembled via `/suggest-pr-description`, then extended with:
 
