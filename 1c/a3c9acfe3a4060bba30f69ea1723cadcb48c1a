@@ -1,0 +1,21 @@
+.ai/tasks/todo/task-029-test-suite-optimization/plan.md
+  s_3f8849c1d50935::t_c002aeb9f75fe8 25
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_1232d767b8fde2 515-516,536-539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ca3c9acfe3a4060bba30f69ea1723cadcb48c1a",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
