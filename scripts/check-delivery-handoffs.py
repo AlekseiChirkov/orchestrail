@@ -384,7 +384,7 @@ class HandoffTests(unittest.TestCase):
         moment = [0.0]
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
-            controller.clock = lambda: moment[0]
+            controller.clock = controller.wall_clock = lambda: moment[0]
             first_merge = self.prepare_integrated(controller, stack_size=2)
             plan = controller.next_merge(first_merge)
             pull = plan.entry.pull

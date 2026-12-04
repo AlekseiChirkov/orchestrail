@@ -528,19 +528,35 @@ class Lease(WriterLease):
         current["intent"] = {**verified, **additions}
         self.write(current)
 
-    def provider_pending(self, operation: dict[str, Any], pending: bool | None = None) -> bool:
-        """Bind unresolved provider effects to immutable intent, including across process loss."""
-        current = self.read()
+    @staticmethod
+    def provider_key(operation: dict[str, Any]) -> str:
         identity = json.dumps(operation, sort_keys=True, separators=(",", ":"), allow_nan=False)
-        key = hashlib.sha256(identity.encode()).hexdigest()
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    def provider_retry_deadline(self, operation: dict[str, Any]) -> float:
+        deadlines = self.read().get("provider_retry_deadlines", {})
+        return deadlines.get(self.provider_key(operation), 0.0)
+
+    def provider_pending(
+        self, operation: dict[str, Any], pending: bool | None = None, *, retry_not_before: float | None = None,
+    ) -> bool:
+        """Bind unresolved effects and confirmed provider delays across process loss."""
+        current = self.read()
+        key = self.provider_key(operation)
         effects = current.setdefault("pending_provider_effects", {})
         if pending is None:
             return key in effects
+        deadlines = current.setdefault("provider_retry_deadlines", {})
         if pending:
             if current["stage"] != operation.get("stage") or current["intent"] is None or effects:
                 raise Blocked("provider effect has no unique current stage intent")
             effects[key] = operation
+            deadlines.pop(key, None)
         else:
+            if retry_not_before is not None:
+                if key not in effects:
+                    raise Blocked("the confirmed provider delay lacks a pending operation")
+                deadlines[key] = retry_not_before
             effects.pop(key, None)
         self.write(current)
         return pending
@@ -564,4 +580,5 @@ class Lease(WriterLease):
             current["stage"] = STAGES[STAGES.index(stage) + 1]
         current["intent"] = None
         current["pending_provider_effects"] = {}
+        current["provider_retry_deadlines"] = {}
         self.write(current)

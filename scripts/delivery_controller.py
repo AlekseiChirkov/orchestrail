@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from math import ceil, isfinite
 from pathlib import Path
 import re
-from time import monotonic
+from time import monotonic, time
 from typing import Any
 
 from delivery_closure import Change, accepted_finish, closure_delta
@@ -39,6 +39,7 @@ class Checkpoints:
         self.publication_attempts: dict[OperationKey, int] = {}
         self.retry_times: dict[OperationKey, float] = {}
         self.clock = monotonic
+        self.wall_clock = time
         self.poll_windows: dict[OperationKey, PollWindow] = {}
 
     def begin_draft(self) -> None:
@@ -457,9 +458,10 @@ class Checkpoints:
             raise Blocked("provider reconciliation budget exhausted")
         if checks and checks.evidence_needed:
             raise Blocked("pending checks require a fresh poll before publication")
-        retry_time = self.retry_times.get(key, now)
-        if now < retry_time:
-            raise Blocked(f"provider retry delay has {ceil(retry_time - now)} seconds remaining")
+        wait = max(self.retry_times.get(key, now) - now,
+                   self.lease.provider_retry_deadline(intent) - self.wall_clock())
+        if wait > 0:
+            raise Blocked(f"provider retry delay has {ceil(wait)} seconds remaining")
         attempts = self.publication_attempts.get(key, 0)
         if attempts >= 3:
             raise Blocked("provider attempt limit reached for this operation")
@@ -483,7 +485,8 @@ class Checkpoints:
             raise Blocked("provider retry delay exceeds the reconciliation budget")
         key = self.publication_key(current, current["action"])
         self.retry_times[key] = self.clock() + retry_after
-        self.lease.provider_pending(current, False)
+        deadline = self.wall_clock() + retry_after if retry_after else None
+        self.lease.provider_pending(current, False, retry_not_before=deadline)
 
     def reconcile_publication(self, observed: Pull, live_tip: str) -> str | None:
         """Accept one authoritative effect and retain the intent on every mismatch."""
@@ -500,6 +503,7 @@ class Checkpoints:
         if stage == "integration" and action == "retarget":
             self.accept_retarget(plan, observed, live_tip)
             self.lease.provider_pending(intent, False)
+            self.poll_windows.pop(self.publication_key(intent, "checks"), None)
             return None
         if action != "merge":
             raise Blocked("the closure pull request must already target the integration branch")
