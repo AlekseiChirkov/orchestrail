@@ -719,13 +719,13 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   notes: proposals (batch, returned as a delta) — Do Now none; Do Later 1: before the acceptance series, bring MemAvailable to at least 6144 MiB at each run start, since neither D run was quiet and only quiet runs qualify; Optional 1: correct the record's capture-output end margin to about 297 s and 246 s and note the docs-only dirty paths of loaded runs 2–10
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/248
 
-[composite] T-09 | Documentation, decision record and acceptance | rollup: not-started | integration-validation: not-started
+[composite] T-09 | Documentation, decision record and acceptance | rollup: in-progress | integration-validation: not-started
   children: T-09a, T-09b
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
 
-T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: GREEN — runner sections in runbook, scripts/README.md, docs/USAGE.md and docs/GOLDEN-RUNS.md (commit 7d81606), runbook 34–52 claim replaced; ADR 0037, index row and ADR-0018 status applied by the Orchestrator; documentation test 12/12 under 3.14.4 and 3.12.16; complete validator pending on the committed tree
+T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — runner sections in the runbook, scripts/README.md, docs/USAGE.md and docs/GOLDEN-RUNS.md with measured times replacing the 34–52 minute claim, documentation contract test 12/12 under both interpreters, ADR 0037 and the ADR-0018 status applied by the Orchestrator, complete default validator 895 passed 0 failed 2 skipped on 4e77adc
   branch: docs/test-suite-operations
   base_branch: perf/test-suite-budget-verification
   base_commit: ec8f3467dc3fb6b5d59a2d7244b9d8ab2edf278f
@@ -742,6 +742,8 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
          checks — golden manual tests 3/3 both interpreters (5ec77823…, 41c8c992…); lint-instructions 03710829… exit 0; measure-context check 700f8703… exit 0; git diff 1c048be -- scripts/sync.sh empty; ledger: docs/USAGE.md:256 unchanged, every insertion below it, no row refreshed
          regression — 11 document-reading units via --only at 8 jobs (68c52c06…): 9 passed; lint-instructions-suite and knowledge-inventory failed only on fixed internal 30 s and 15 s subprocess timeouts under load 4 on a busy host, both pass alone (560202fb… 89 OK, ec4c1ea6… 3 OK); not caused by this change; carried as a contention risk for the acceptance series
          ADR — 0037 Accepted (runner, ceiling and verdicts, interpreters, coverage invariant, scheduling, validator concurrency, timing, budget model); ADR-0018 status "Accepted as amended by ADR-0037" (Orchestrator decision: this delivery completes its Decisions 2–3 and replaces Decision 4)
+  notes: full validator — MISE_PYTHON_VERSION=3.12.16 bash scripts/validate-contracts.sh, alone, on HEAD 4e77adc with a clean tree (load 1.04, MemAvailable 7450 MiB at start): OUTPUT 63b3844f8f56824db80bf251e4af3748 | sha256:e3a7a3307a322e177966b702808f95dd75eca342c418fa146e47d8615d81253f | exit:0 | capture:complete (verify ok); Passed 895, Failed 0, Skipped 2 (the two private-pattern hygiene scans: no local pattern file); identity ledger check test_public_identity_matches_exact_ledger_and_preserves_knowledge PASS
+         architecture — checked: no module or interface of the target files changed; one optional description delta proposed for the scripts/check-run-tests.py row (the suite now also checks the runner's operating documentation)
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
