@@ -2,7 +2,9 @@
 """Exercise delivery identity, local ownership, and reviewed-draft evidence."""
 
 from pathlib import Path
+import json
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -114,6 +116,35 @@ class DeliveryStateTests(unittest.TestCase):
                     self.fail("competing lease entered")
         with Lease(right):
             pass
+
+    def test_standalone_writer_and_delivery_exclude_each_other_across_worktrees(self) -> None:
+        linked = self.root.parent / 'linked'
+        self.git('worktree', 'add', '-q', '-b', 'fixture-linked', str(linked))
+        binding = bind(self.root, SPEC, 'dev', ORIGIN, self.tip)
+        command = [sys.executable, '-B', str(Path(__file__).with_name('delivery-session.py')),
+                   '--standalone', '--root', str(linked)]
+        with Lease(binding):
+            result = subprocess.run(command, input='', text=True, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue(result.stdout, result.stderr)
+            self.assertIn('already active', json.loads(result.stdout)['error'])
+
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as writer:
+            try:
+                self.assertEqual(json.loads(writer.stdout.readline()), {'mode': 'standalone', 'ok': True})
+                with self.assertRaisesRegex(Blocked, 'already active'):
+                    with Lease(binding):
+                        self.fail('delivery entered while the standalone writer held the lease')
+                writer.stdin.close()
+                self.assertEqual(writer.wait(timeout=5), 0)
+            finally:
+                if writer.poll() is None:
+                    writer.kill()
+        with Lease(binding) as lease:
+            lease.begin('draft', {'spec': SPEC})
+        result = subprocess.run(command, input='', text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('unresolved', json.loads(result.stdout)['error'])
 
     def test_a_different_target_cannot_reopen_the_same_spec(self) -> None:
         first = bind(self.root, SPEC, "dev", ORIGIN, self.tip)
