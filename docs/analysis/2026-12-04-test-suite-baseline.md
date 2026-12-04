@@ -1978,24 +1978,30 @@ kept, so the 3.14 validator time outside its groups is split into prefix and tai
 | Unit | Planned wall 3.12.16 s | Planned wall 3.14 s | Planned start 3.12.16 s | Slots | Shards | Exclusive | memory_mib MiB | expected_seconds s |
 |---|---:|---:|---:|---:|---:|---|---:|---:|
 | `contract-validator` | 735.6 | 728.0 | 0.0 | 4 | 1 | no | 576 | 669 |
-| `golden-runs` | 371.7 | 395.0 | 0.0 | 1 | 4 | no | 288 | 372 |
+| `golden-runs` | 371.7 | 395.0 | 0.0 | 1 | 4 | no | 384 | 372 |
 | `context-tiering` | 103.9 | 101.8 | 581.3 | 1 | 1 | no | 192 | 104 |
 | `lint-instructions-suite` | 153.3 | 157.5 | 574.2 | 1 | 1 | no | 192 | 154 |
-| `context-pack` | 48.3 | 46.8 | 709.1 | 1 | 1 | no | 192 | 49 |
-| `controller-step` | 189.6 | 194.4 | 519.5 | 1 | 1 | no | 192 | 190 |
+| `context-pack` | 48.3 | 46.8 | 709.1 | 1 | 1 | no | 384 | 49 |
+| `controller-step` | 159.5\* | 149.5\* | 464.0\* | 1 | 1 | no | 192 | 190 |
 | `inventory-amendment` | 150.6 | 146.4 | 578.3 | 1 | 1 | no | 192 | 151 |
-| `knowledge-inventory` | 8.5 | 8.2 | 735.6 | 1 | 1 | no | 96 | 9 |
-| `repo-set` | 4.1 | 4.3 | 735.6 | 1 | 1 | no | 96 | 5 |
-| `audit-instructions-suite` | 301.8 | 319.8 | 276.5 | 1 | 1 | no | 192 | 302 |
+| `knowledge-inventory` | 8.4\* | 6.2\* | 709.2\* | 1 | 1 | no | 96 | 9 |
+| `repo-set` | 3.9\* | 3.3\* | 712.4\* | 1 | 1 | no | 96 | 4 |
+| `audit-instructions-suite` | 301.8 | 319.8 | 276.5 | 1 | 1 | no | 288 | 302 |
 | `deploy-skills` | 22.4 | 23.0 | 728.9 | 1 | 1 | no | 192 | 23 |
 | `finalization-coordinator` | 101.6 | 106.3 | 685.2 | 1 | 1 | no | 96 | 102 |
-| `finalization-safety` | 23.7 | 23.5 | 727.5 | 1 | 1 | no | 192 | 24 |
-| `finalization-workflow` | 209.6 | 216.2 | 371.7 | 1 | 1 | no | 192 | 210 |
-| `spec-draft-contract` | 0.2 | 0.1 | 735.6 | 1 | 1 | no | 96 | 1 |
+| `finalization-safety` | 18.1\* | 17.4\* | 691.1\* | 1 | 1 | no | 192 | 19 |
+| `finalization-workflow` | 166.4\* | 159.3\* | 420.9\* | 1 | 1 | no | 192 | 167 |
+| `spec-draft-contract` | 0.1\* | 0.1\* | 716.3\* | 1 | 1 | no | 96 | 1 |
 | `lint-instructions` | 18.0 | 18.2 | 735.6 | 1 | 1 | no | 96 | 18 |
 | `measure-context` | 0.4 | 0.4 | 735.8 | 1 | 1 | no | 96 | 1 |
 | `run-tests-suite` | 342.5 | 348.0 | 177.0 | 1 | 1 | no | 576 | 343 |
-| `capture-output` | 313.7 | 330.3 | 260.5 | 1 | 1 | no | 576 | 331 |
+| `capture-output` | 227.5\* | 237.0\* | 236.5\* | 1 | 1 | no | 576 | 237 |
+
+Values marked \* are the second full parallel measurement's walls and 3.12.16 start (below):
+there the measured wall differed from the plan by more than 20 % under at least one
+interpreter. The other rows keep the plan. `memory_mib` and `expected_seconds` are the values
+in `scripts/test-set.json` after that measurement; `budget-plan.json` and `budget.json` keep
+the plan's inputs and prediction as they stood before it.
 
 Predicted makespan at default jobs, the measured run first and then one lever added per row
 (the last row is the plan):
@@ -2030,8 +2036,9 @@ from its four-slot peak (below). Where the full parallel run's wall differs from
 suite's is its slowest loaded run rounded up (331 s), and `timeout_seconds` is raised to twice
 `expected_seconds` where it was lower (audit instructions suite 604 s, runner suite 686 s,
 capture helper suite 662 s). The golden suite's memory value is now measured where it runs:
-its largest shard peak was 169.5 MiB, which gives the same 288 MiB. The capture helper suite's
-largest loaded peak, 359.0 MiB, gives its existing 576 MiB.
+its largest shard peak was 169.5 MiB in the first parallel run, which gave the same 288 MiB.
+The capture helper suite's largest loaded peak, 359.0 MiB, gives its existing 576 MiB. The
+second parallel measurement then changed seven values by the same rules (below).
 
 ### Four-slot validator measurement
 
@@ -2146,7 +2153,87 @@ average lags; it was 10.3 to 12.1 at the later starts. The host was not quiet (4
 4557 MiB available). No shared resource was found: every lock, store and home directory the
 suite uses lives in its own temporary fixture tree (see the resource inventory), so it gets
 no resource token. Its elapsed-time assertions held under this load; its `expected_seconds`
-is its slowest loaded run rounded up (331 s) and its `timeout_seconds` twice that (662 s).
+was set to its slowest loaded run rounded up (331 s) and its `timeout_seconds` to twice that
+(662 s); the second parallel measurement lowered `expected_seconds` to 237 s.
+
+### Second full parallel measurement
+
+Measured on 2026-12-04 at revision `b00a4369dc835703f182594d1beae73433a56fec`, which carries the
+start-first acceptance groups and the shared capture helper suite, on the same host at the
+default 8 jobs. Each run started after every `__pycache__` directory had been removed (cold
+start), alone, with no other suite on the host, and used the first parallel run's invocation:
+`/usr/bin/time -v bash scripts/run-tests.sh --report-dir <run directory>` through the capture
+helper. The CPython 3.12.16 run set `MISE_PYTHON_VERSION=3.12.16` and `ORCHESTRAIL_TEST_PYTHON`
+to the 3.12.16 virtual environment's interpreter; the CPython 3.14 run left
+`MISE_PYTHON_VERSION` unset and set `ORCHESTRAIL_TEST_PYTHON` to the 3.14 virtual environment's
+interpreter, as in the baseline's 3.14 report. The 3.14 run started once the one-minute load
+average was below 1.0. Neither host state was quiet (available memory below 6144 MiB).
+
+| Interpreter | Started (UTC) | Load at start | Available MiB | Runner wall s | time -v elapsed | time -v user s | time -v system s | CPU | Verdict | Exit | Original report sha256 | Captured output |
+|---|---|---:|---:|---:|---|---:|---:|---:|---|---|---|---|
+| 3.12.16 | 2026-12-04T11:45:16Z | 0.67 | 4504 | 760.853 | 12:42.22 | 3070.31 | 885.78 | 519 % | `within` | 0 | `0692d02fcaff2558…` | `OUTPUT 074e91234ef422082383c14b9de94527 \| sha256:04c94a7277ef1e0b49eb3f120fd89de9be4c1ce7d5073e1b0bbbcdbee36e0290 \| exit:0 \| capture:complete` |
+| 3.14 | 2026-12-04T11:59:45Z | 0.93 | 4689 | 732.699 | 12:14.09 | 3121.37 | 891.19 | 546 % | `within` | 0 | `7e83fb9f5af640eb…` | `OUTPUT 9e2483616e3f348f5c85fd4d368a6a6f \| sha256:147288ba7513954783e4b75f0888e9aa62ae2d844d03cee9a10c36d57490f6d8 \| exit:0 \| capture:complete` |
+
+Both runs finished within the 900 s ceiling and below the 810 s warning. All 19 units passed
+in both, the coverage comparison with the baseline found no violation and no relaxed
+condition, the validator printed no failed result, and the runner stopped no leaked process.
+The reports are `report-parallel-2-3.12.16.json` and `report-parallel-2-3.14.json` (virtual
+environment and run directory prefix replaced by `<scratchpad>`), the validator outputs
+`validator-parallel-2-3.12.16.stdout` and `validator-parallel-2-3.14.stdout`, and the complete
+`/usr/bin/time -v` outputs `time-parallel-2-3.12.16.txt` and `time-parallel-2-3.14.txt`.
+
+| Unit | Start 3.12.16 s | Wall 3.12.16 s | Start 3.14 s | Wall 3.14 s |
+|---|---:|---:|---:|---:|
+| `contract-validator` | 1.0 | 759.8 | 1.0 | 731.7 |
+| `golden-runs` (4 shards) | 1.0 | 419.9 | 1.0 | 440.9 |
+| `run-tests-suite` | 160.7 | 392.1 | 166.9 | 391.4 |
+| `capture-output` | 236.5 | 227.5 | 249.8 | 237.0 |
+| `audit-instructions-suite` | 254.5 | 305.3 | 276.3 | 308.1 |
+| `finalization-workflow` | 420.9 | 166.4 | 441.9 | 159.3 |
+| `controller-step` | 464.0 | 159.5 | 486.8 | 149.5 |
+| `lint-instructions-suite` | 552.8 | 139.5 | 558.3 | 126.8 |
+| `inventory-amendment` | 559.8 | 131.4 | 584.4 | 119.9 |
+| `context-tiering` | 587.3 | 95.8 | 601.2 | 89.5 |
+| `finalization-coordinator` | 623.5 | 83.3 | 636.3 | 89.5 |
+| `context-pack` | 683.2 | 39.5 | 685.2 | 40.0 |
+| `finalization-safety` | 691.1 | 18.1 | 690.7 | 17.4 |
+| `deploy-skills` | 692.3 | 20.0 | 704.3 | 20.7 |
+| `lint-instructions` | 706.8 | 15.6 | 708.1 | 16.6 |
+| `knowledge-inventory` | 709.2 | 8.4 | 724.7 | 6.2 |
+| `repo-set` | 712.4 | 3.9 | 725.0 | 3.3 |
+| `spec-draft-contract` | 716.3 | 0.1 | 725.2 | 0.1 |
+| `measure-context` | 716.4 | 0.4 | 725.3 | 0.4 |
+
+The validator was the critical path in both runs and every other unit had ended before it
+(the last at 722.7 s and 730.9 s). Its prefix took 131.1 s and 145.2 s; git-rails then started
+first among the groups, at 132.2 s and 146.2 s from the run's start (estimated from its group
+log's modification time less its time), ran 565.2 s and 511.9 s (2336 inner tests, none
+skipped; it passed without a retry), and ended at 697.4 s and 658.1 s; the state tool started
+beside it and took 232.6 s and 243.7 s; the tail took 63.3 s and 74.4 s. The other 36 groups
+finished on the remaining three validator slots by 398.9 s and 428.4 s, long before git-rails. The capture helper suite
+started when the second golden shard ended, at 236.5 s and 249.8 s, ran beside the validator
+and three other units for 227.5 s and 237.0 s (28 to 31 % below its slowest loaded run) and ended at 464.0 s and 486.8 s, about 300 s before the validator. The golden
+suite's shards took 159.7 to 419.9 s and 165.9 to 440.9 s.
+
+Peaks: the validator's whole tree reached 297.8 MiB under CPython 3.12.16 and 344.8 MiB under
+3.14 at four slots in a full run (the 3.14 four-slot peak had not been measured before); both
+give the existing 576 MiB. The golden suite's largest shard peak was 194.2 MiB under 3.14,
+the context pack suite's peak 226.0 MiB and the audit instructions suite's 130.3 MiB, so their
+`memory_mib` become 384, 384 and 288 MiB by the rule; every other unit's peak gives its
+existing value. Memory admission still does not bind at the measured availability: the
+largest admissible set of eight slots now holds 2496 MiB, within 80 % of 4504 MiB.
+
+Against the plan (786.8 s and 821.8 s) the runs took 3 % and 11 % less. The plan assumed the
+other units' work would end after the validator; it ended before it, because most of those units ran
+8 to 26 % faster than their slowdowns from the first run predicted (the golden shards and the
+runner suite ran 12 to 14 % slower) and the capture helper suite ran 27 % and 28 % below the
+loaded wall the plan used. Seven units' walls differ from the
+plan by more than 20 % under at least one interpreter; their rows above now hold the measured
+walls. `expected_seconds` follows the larger measured wall where it differed from the
+previous value by more than 20 %: the capture helper suite 237 s, the finalization workflow
+suite 167 s, the finalization safety suite 19 s and the repository set suite 4 s (timeouts
+stay, all at least twice the new values). The validator (760 s against 669 s, +14 %) and the
+golden suite (441 s against 372 s, +19 %) stay.
 
 ### Planned levers
 
@@ -2189,9 +2276,12 @@ parallelism, sharding and validator group concurrency. The first parallel measur
 955 s, above the 900 s ceiling, and the optimization continued with the reserve levers
 (starting git-rails first, running the capture helper suite beside other units) and this
 recalibrated plan. The plan predicts 786.8 s (CPython 3.12.16) and 821.8 s (3.14): within the
-ceiling, above the 720 s target. A measurement of both interpreters on the revision that
-carries these levers decides whether the ceiling holds. No test was removed, skipped or
-reduced.
+ceiling, above the 720 s target. The second full parallel measurement, on the revision that
+carries these levers, took 760.9 s (CPython 3.12.16) and 732.7 s (3.14): within the 900 s
+ceiling and below the 810 s warning, so the test set meets the ceiling without an owner
+decision. The remaining margin is set by the git-rails acceptance group (512 to 565 s of the
+validator's 732 to 760 s); the reserve levers above stay available. No test was removed,
+skipped or reduced.
 
 ## Coverage baseline
 
