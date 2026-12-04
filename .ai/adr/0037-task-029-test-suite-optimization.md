@@ -15,7 +15,8 @@ Decision 5 to individual tests.
 
 - Task: [task-029-test-suite-optimization](../tasks/todo/task-029-test-suite-optimization/state.md)
 - Specification: [029 Test suite optimization](../specs/029-test-suite-optimization.md)
-- Related pull requests: #230–#248 and the documentation and acceptance steps of the same stack
+- Related pull requests: #230–#240, #242, #244, #245, #247, #248 and the documentation and
+  acceptance steps of the same stack
 - Related files: `scripts/run-tests.sh`, `scripts/run-tests.py`, `scripts/run_tests_unit.py`,
   `scripts/test-set.json`, `scripts/test-conditions.json`, `scripts/test-coverage-baseline.json`,
   `scripts/check-run-tests.py`, `scripts/validate-contracts.sh` (acceptance scheduler, results
@@ -92,8 +93,10 @@ host (Linux x86-64, at least 8 usable CPUs and 14,336 MiB `MemTotal`) gets the v
 `within` at most 810 s, `within-margin-warning` up to 900 s, and above 900 s `exceeded` on a
 quiet host (exit 4 when every unit passed and coverage holds) or `exceeded-busy` on a busy
 host (a stderr warning; the exit code depends only on units and coverage). Any other run
-reports `not-enforced` (`sequential-fallback`) or `not-applicable` with the first matching
-reason: interrupted, partial selection, jobs override, host below the reference or suspended.
+takes the first matching of: `not-applicable` (`interrupted`); `not-enforced`
+(`sequential-fallback`) for `--sequential` or an effective job count of 1, which covers
+`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` and a host with one usable CPU; and `not-applicable`
+for a partial selection, a jobs override above 1, a host below the reference or a suspend.
 A quiet host has a one-minute load of at most 1.00 and at least 6,144 MiB available at the
 start and no foreign suite process sampled at the start or while units run. Wall time is
 measured on `CLOCK_MONOTONIC`, boot time on `CLOCK_BOOTTIME`; a gap above 1 s marks a suspend.
@@ -166,8 +169,10 @@ identity, and its records are their union. Each item runs in its own session wit
 its environment, a private temporary directory and, when declared, private home directories;
 the runner is a child subreaper, stops a unit's remaining processes when it ends and every
 other adopted process when the run ends, counts them as leaked, and on SIGINT or SIGTERM stops
-everything, writes the report and exits 130 or 143. `--sequential` runs the units one at a
-time in definition order without shards as the rollback mode. The golden suite runs in four
+everything, writes the report and exits 130 or 143. `--sequential`, or an effective job count
+of 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or one usable CPU), runs the units one at a time in
+definition order without shards as the rollback mode, with the ceiling `not-enforced` and the
+validator given one job. The golden suite runs in four
 shards, the validator on four slots. The capture helper suite, first exclusive, runs beside
 other units since ten consecutive runs under one busy loop per usable CPU passed.
 
