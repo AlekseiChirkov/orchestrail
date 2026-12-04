@@ -509,12 +509,17 @@ T-05 | Baseline profile, budget and coverage baseline | atomic-tests: green | at
   notes: pav-close — no composite lists T-05 in children:, no integration trigger; plan.md and compression returned as deltas (orchestrated mode, not written)
   commits: 6090344, 4436156
   context-packet: validator sha256:2ba13880283fd0347decee66a5a4f636fdedf0720316fa8203c6e5bf013c6a36
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/242
 
 T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/parallel-test-scheduling
+  base_branch: docs/test-suite-baseline-profile
+  base_commit: 1ed8e01cafb70e38f9b529c8e8a172aea66ffcae
   target_files: scripts/run-tests.py, scripts/check-run-tests.py, scripts/test-set.json
   blocker: none
   notes:
+  context-packet: implementer sha256:2495d43093c0547c30eb56acb022bc175c155b3c4d0c1abd94f7db2cacd85621
 
 [composite] T-07 | Validator acceptance concurrency | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b
