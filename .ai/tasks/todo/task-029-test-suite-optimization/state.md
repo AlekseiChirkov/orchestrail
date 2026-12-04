@@ -4,7 +4,7 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: complete
 - validation: not-started
 
 ## Task Analysis
@@ -59,6 +59,7 @@ flow: full
 - ADR-0018 status test correction in T-09c: the lint suite's test_migration_decision_preserves_prior_authority pinned ADR-0018's index status as starting with "Provisional"; the accepted decision record of this delivery changed it to "Accepted as amended by ADR-0037" (applied in the documentation step, whose checks did not run the whole lint suite), so the test, not the record, is wrong for the current decisions; it is corrected in a separate recorded commit (`tdd: test amended`) that pins the new status exactly and keeps the schema-2 amendment clause, on the T-09c branch so the acceptance series starts from a green suite; T-09c's "no assertion changed" criterion carries this one recorded exception; the step's complete-validator run becomes one full default runner run, which includes the validator and every suite, so no other suite broken by the documentation step reaches the acceptance series (source: Orchestrator, 2026-12-04).
 - AC-53 review statements in T-09b: the acceptance record found 27 of 42 test-file commits whose review records carry only narrower statements (frozen set intact, no assertion changed) instead of the full REQ-63 statement; resolved records-only (option A) by one independent reviewer that did not write or review those changes, which checks each commit's test-file diff against REQ-63 and records the statement or a finding per commit in its own review block of T-09b; a finding of a weakened assertion, swapped row or reduced workload is a defect and becomes a test-first fix leaf before acceptance closes; the acceptance record's AC-53 section is then amended docs-only (source: Orchestrator, 2026-12-04).
 - AC-53 review outcome (2026-12-04): the independent reviewer confirmed 26 of the 27 commits plus 99deba7 and their statements are recorded in each leaf block; it found afb317b (T-04c) loosened the controller packet-read bound by one chunk. The extra chunk recorded under "Controller packet-read bound" is withdrawn: it was a weakening, not an approved change. Fix sibling T-09d tightens the bound test-first. Because T-09d changes a test file after the measured revision, T-09b's acceptance evidence is re-established on the revision after T-09d as the T-09b description requires (a fix leaves the leaf and acceptance restarts); the owner is asked about host availability before the series (source: Orchestrator, 2026-12-04).
+- Execution finalization under spec-run | compress-state on the task state found no removable content: every remaining block is protected (git fields, tdd evidence, receipts, composite blocks) and the verbose Discovery content was already archived; project memory updated surgically; Do Now proposals retained for post-delivery review | Source: Orchestrator | 2026-12-05
 
 ### Description Amendments
 - [2026-12-05] T-09d step 2 and Goal: the bound derived from the last four whole lines allows one spare chunk whenever their length mod 4096 is 1–13 (TMPDIR length 33 with this fixture), because the helper needs only the final newline of the fourth line from the end; the independent T-09d Validator found this (NEEDS WORK, important) and proved the corrected derivation; the Orchestrator chose option A under the owner's standing instruction to decide autonomously.
@@ -1325,3 +1326,35 @@ None
 - A helper that maps sanitization prefixes and checks an acceptance record's tables against its committed reports
 ### Optional
 None
+
+## Execution Report
+
+- T-01: composite-reviewed — children reviewed, integration passed
+- T-01a: reviewed — test-set definition, launcher and completeness guard | PR #230
+- T-01b: reviewed — unit bootstrap | PR #231
+- T-01c: reviewed — sequential execution and reporting | PR #232
+- T-01d: reviewed — process ownership and watchdogs | PR #233
+- T-01e: reviewed — wall clock, host facts, conditions and ceiling verdicts | PR #234
+- T-02: composite-reviewed — children reviewed, integration passed
+- T-02a: reviewed — static test inventory | PR #235
+- T-02b: reviewed — coverage baseline writing, comparison and history guard | PR #236
+- T-03: reviewed — validator results file, group logs and opt-in timing | PR #237
+- T-04: composite-reviewed — children reviewed, integration passed
+- T-04a: reviewed — controller helper under Python 3.11 and later | PR #238
+- T-04b: reviewed — lint suite under CPU contention | PR #239
+- T-04c: reviewed — controller packet-read bound under the runner | PR #240
+- T-05a: reviewed — unit bootstrap keeps the program file absolute (fix sibling, shared branch) | PR #242
+- T-05b: reviewed — hook installation test independent of the directory name (fix sibling, shared branch) | PR #242
+- T-05c: reviewed — retired-name scan skips the coverage baseline (fix sibling, shared branch) | PR #242
+- T-05: reviewed — baseline profile, budget and coverage baseline | PR #242
+- T-06: reviewed — parallel scheduling and sharding | PR #244
+- T-07: composite-reviewed — children reviewed, integration passed
+- T-07a: reviewed — acceptance scheduler core | PR #245
+- T-07b: reviewed — validator integration of the scheduler | PR #247
+- T-08: reviewed — suite optimization levers and budget verification | PR #248
+- T-09: composite-reviewed — children reviewed, integration passed
+- T-09a: reviewed — documentation and decision record | PR #249
+- T-09c: reviewed — suite subprocess watchdogs are hang guards (fix sibling) | PR #251
+- T-09b: reviewed — acceptance at 268f78e: 3/3 within under 3.12.16 (665.8–757.1 s) and 3.14 (681.5–751.3 s); first measurement at 4e37104 kept as earlier | PR #257, PR #259
+- T-09d: reviewed — controller packet-read bound without slack (fix sibling after the independent test-change review) | PR #258
+- spec-run: proposals retained for post-delivery review; no application

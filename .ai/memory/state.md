@@ -14,7 +14,7 @@ relocated the phase-one review task. Its journal records the former paths. Read-
 inspection now verifies the exact archived paths when supplied with the recorded relocation
 evidence. See [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 
-- [Test suite optimization](../tasks/todo/task-029-test-suite-optimization/state.md) | phase: discovery | status: complete | note: plan ready, 22 subtasks (9 top-level, 17 leaves, 5 composites); flow full; no open owner questions; the run stops at three decision points if the 900 s ceiling would need an owner-approved change.
+- [Test suite optimization](../tasks/todo/task-029-test-suite-optimization/state.md) | phase: execution | status: complete | note: all 23 leaves and 5 composites reviewed in the stacked PRs #230–#259; acceptance at 268f78e: three runs within the 900 s ceiling under CPython 3.12.16 (665.8–757.1 s) and 3.14 (681.5–751.3 s); task-level validation next.
 - [Parallel execution direction](../specs/027-parallel-execution-program.md) | status: planning | note: owner requested automatic parallel execution across the task graph in both execution entry points and parallel-aware Discovery, retaining stacked PRs; program-level specification and delivery map prepared, with Git materialization, capability enforcement and recovery contracts still blocking implementation; former spec 23 consolidated; specs 020 and 024 retain separate scope and require review. No runtime implementation started.
 
 
