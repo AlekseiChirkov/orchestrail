@@ -219,6 +219,14 @@ class HandoffTests(unittest.TestCase):
                                {"action": "recover-draft-write"})
         self.assertTrue(start_result[2]["ok"], start_result[2])
         self.assertEqual("before", start_result[3]["result"]["outcome"])
+        stale = session({"action": "accept-draft", "report": {
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest,
+            "reviewed_digest": self.binding.original_digest, "review_evidence": "previous review",
+        }}, {"action": "status"}, resume_run=True)
+        self.assertFalse(stale[1]["ok"])
+        self.assertEqual("draft", stale[2]["result"]["stage"])
+        self.assertEqual(digest, stale[2]["result"]["intent"]["write"]["after"])
         draft.write_bytes(original + b"\nUnknown edit.\n")
         refused = session({"action": "recover-draft-write"}, resume_run=True)
         self.assertFalse(refused[1]["ok"])
