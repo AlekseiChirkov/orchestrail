@@ -883,6 +883,7 @@ T-09d | Controller packet-read bound without slack | atomic-tests: green | atomi
          lint — python3 -I scripts/lint-instructions.py exit 0: OUTPUT 65a450cb39fb98daad32c35795f18006 | sha256:a5a803b339df3d1d44eb82e57bc100420baeb7982e95aaaac58a5909fe54b3b5 | exit:0 | capture:complete; git diff --check clean; no complete validator run (the leaf description excludes it: the validator does not run the controller suite)
          scratch — TMPDIR 35 lives at /tmp/claude-1000/t09d-35-aaaaaaaaaa because no 35-character path fits inside the scratch directory; 121 and 240 under t09d/; helper in the worktree untouched; context-receipt: implementer packet sha256:faafdae73c9051365de71c580b7f7f369b6e0a2099d29f60b1a03add9ec8c0bc fresh epoch 1; context-expansion: implementer local:adr/index.md — design-basis
   commits: d546f90
+  context-packet: validator sha256:f23ae11767a51816d5145e09a9e2f7e21326130e7e16d36088ccc14f0e32d8a5
 
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
