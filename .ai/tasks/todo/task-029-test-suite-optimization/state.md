@@ -58,12 +58,13 @@ flow: full
 - Fix sibling T-09c before the acceptance series: two suites failed only on fixed subprocess watchdogs (30 s, 15 s) under parallel load during T-09a; a failure in the acceptance series would invalidate the series, so the watchdogs are raised to hang guards first (ADR-0020), test-first, and T-09b depends on T-09c (source: Orchestrator, 2026-12-04).
 - ADR-0018 status test correction in T-09c: the lint suite's test_migration_decision_preserves_prior_authority pinned ADR-0018's index status as starting with "Provisional"; the accepted decision record of this delivery changed it to "Accepted as amended by ADR-0037" (applied in the documentation step, whose checks did not run the whole lint suite), so the test, not the record, is wrong for the current decisions; it is corrected in a separate recorded commit (`tdd: test amended`) that pins the new status exactly and keeps the schema-2 amendment clause, on the T-09c branch so the acceptance series starts from a green suite; T-09c's "no assertion changed" criterion carries this one recorded exception; the step's complete-validator run becomes one full default runner run, which includes the validator and every suite, so no other suite broken by the documentation step reaches the acceptance series (source: Orchestrator, 2026-12-04).
 - AC-53 review statements in T-09b: the acceptance record found 27 of 42 test-file commits whose review records carry only narrower statements (frozen set intact, no assertion changed) instead of the full REQ-63 statement; resolved records-only (option A) by one independent reviewer that did not write or review those changes, which checks each commit's test-file diff against REQ-63 and records the statement or a finding per commit in its own review block of T-09b; a finding of a weakened assertion, swapped row or reduced workload is a defect and becomes a test-first fix leaf before acceptance closes; the acceptance record's AC-53 section is then amended docs-only (source: Orchestrator, 2026-12-04).
+- AC-53 review outcome (2026-12-04): the independent reviewer confirmed 26 of the 27 commits plus 99deba7 and their statements are recorded in each leaf block; it found afb317b (T-04c) loosened the controller packet-read bound by one chunk. The extra chunk recorded under "Controller packet-read bound" is withdrawn: it was a weakening, not an approved change. Fix sibling T-09d tightens the bound test-first. Because T-09d changes a test file after the measured revision, T-09b's acceptance evidence is re-established on the revision after T-09d as the T-09b description requires (a fix leaves the leaf and acceptance restarts); the owner is asked about host availability before the series (source: Orchestrator, 2026-12-04).
 ## Open Questions (batch)
 None
 
 ## Decomposition
 - decomposition: complete
-- subtasks: T-01, T-01a, T-01b, T-01c, T-01d, T-01e, T-02, T-02a, T-02b, T-03, T-04, T-04a, T-04b, T-05, T-06, T-07, T-07a, T-07b, T-08, T-09, T-09a, T-09c, T-09b
+- subtasks: T-01, T-01a, T-01b, T-01c, T-01d, T-01e, T-02, T-02a, T-02b, T-03, T-04, T-04a, T-04b, T-05, T-06, T-07, T-07a, T-07b, T-08, T-09, T-09a, T-09c, T-09b, T-09d
 - composites: T-01 (T-01a, T-01b, T-01c, T-01d, T-01e); T-02 (T-02a, T-02b); T-04 (T-04a, T-04b); T-07 (T-07a, T-07b); T-09 (T-09a, T-09b)
 
 ## Subtask Progress
@@ -98,6 +99,7 @@ T-01a | Test-set definition, launcher and completeness guard | atomic-tests: gre
   commits: 66c2834, 2223c54, 319025a, ec3ea35
   context-packet: validator sha256:7bac0f6cdc617898b9c805f7aeec4c1201514b5dd2d6f96924ae19208c4ab860
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/230
+  notes: REQ-63 review (independent, 2026-12-04): 2223c54, 319025a — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; 2223c54 creates the suite, and 319025a changes only the unit id of one STARTING_UNITS row to finalization-coordinator, keeping its command and every other row (recorded divergence from C-7 U-12)
 
 T-01b | Unit bootstrap | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (AC-49, shard selection); independent check DONE, frozen set 21/21 green under 3.14 and 3.12.16, real-suite parity confirmed; 1 Do Later and 3 Optional proposals recorded; architecture inventory count delta returned
@@ -123,6 +125,7 @@ T-01b | Unit bootstrap | atomic-tests: green | atomic-execution: complete | atom
   commits: d90186b, e28cb16, e929ac9
   context-packet: validator sha256:199b59baf0c8534a420a9cfac867b8ad509e60fba0c86156c8586774f2b5e928
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/231
+  notes: REQ-63 review (independent, 2026-12-04): e28cb16 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; the only removed lines are docstring text and the RUNNER_FILES literal, which becomes the same tuple through BOOTSTRAP_REL
 
 T-01c | Sequential execution and reporting | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (AC-04–AC-12, AC-17); suite 92/92 under 3.14.4 and 3.12.16, frozen set intact; five improvement proposals returned, none applied; plan T-01c → reviewed returned as a delta
@@ -151,6 +154,7 @@ T-01c | Sequential execution and reporting | atomic-tests: green | atomic-execut
   commits: 9f35c3a, b8dd087, ffa30cc
   context-packet: validator sha256:5aab6dc7170fe2d9da5a6c5df70a050abf225a2ba70d7e8353119cb560fbb9a4
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/232
+  notes: REQ-63 review (independent, 2026-12-04): 9f35c3a, b8dd087 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; 9f35c3a removes only docstring text and widens an import, and b8dd087 adds --keep to four passing runs whose report is read, with assertions and the ((), ("--sequential",)) subTest set unchanged
 
 T-01d | Process ownership and watchdogs | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (AC-28, AC-30 and AC-31 sequential forms, AC-32, AC-54, both assigned Do Now items); re-check DONE after the test-first rework, suite 111/111 under 3.14.4 and 3.12.16; one Do Later and four Optional proposals recorded; plan T-01d → reviewed returned as a delta
@@ -188,6 +192,7 @@ T-01d | Process ownership and watchdogs | atomic-tests: green | atomic-execution
   context-packet: validator sha256:49fd2ed6b52bdfe62cda744e2ae95043885f4abf2c112e03e94a3eb05df1c9b0
   context-packet: validator sha256:7157f9e8a922a9d2b6f3b8d2c33c0dcf48a26af427cdc9684f594563df3d9da4
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/233
+  notes: REQ-63 review (independent, 2026-12-04): fb3d931, 41939d8 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; the removed lines are docstring text, an import widening and a run_in_process signature extended with an optional parameter, and the added leftover-process teardown guard makes existing fixture tests stricter
 
 T-01e | Wall clock, host facts, conditions and ceiling verdicts | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (AC-13, AC-14, AC-15 without `--jobs`, AC-16, AC-20 condition clauses); suite 125/125 under 3.14 and 3.12.16; 0 Do Now, 1 Do Later and 4 Optional proposals returned; plan T-01e → reviewed returned as a delta; composite T-01 integration validation run
@@ -214,6 +219,7 @@ T-01e | Wall clock, host facts, conditions and ceiling verdicts | atomic-tests: 
   commits: d14d464, bba9f22
   context-packet: validator sha256:32eb025d4f4310ee3a40d084124d2488aabace0cd1b09ec3f9b89590f2848a0a
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/234
+  notes: REQ-63 review (independent, 2026-12-04): d14d464 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; the host-is-object check became an exact-key check plus host violations, and the report schema check gained three-decimal, ceiling-limit and boot/wall-gap assertions
 
 [composite] T-02 | Coverage invariant tooling | rollup: done | integration-validation: complete
   children: T-02a, T-02b
@@ -243,6 +249,7 @@ T-02a | Static test inventory | atomic-tests: green | atomic-execution: complete
   commits: 1191ca9, b9449e7
   context-packet: validator sha256:6d9ad02fbad7cfba06aba4188e6ed6c432df76a7c0e54d4483915081b551af46
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/235
+  notes: REQ-63 review (independent, 2026-12-04): 1191ca9 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; the only removed lines are docstring text
 
 T-02b | Coverage baseline writing, comparison and history guard | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met: AC-19 fixture part, AC-20 leaf clauses, AC-21, AC-22, AC-52 and AC-56 verified; the merge-hidden baseline version is compared after rework; suite 178/178 under 3.14 and 3.12.16; optional and later proposals only
@@ -273,6 +280,7 @@ T-02b | Coverage baseline writing, comparison and history guard | atomic-tests: 
   context-packet: validator sha256:95f4f9c981a3f4e05b03674345ef765614b0ec1519c5c50201e8ae9bc505482e
   context-packet: validator sha256:e9152a2119eef7436e8f0de402b74750d6551a55fea187c9e804c169de7aba1c
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/236
+  notes: REQ-63 review (independent, 2026-12-04): 9ffba9b, b53be9c, a242334 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; only docstring lines were removed, and the rest are new classes and constants without shadowing an existing name
 
 T-03 | Validator results file, group logs and opt-in timing | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (AC-39, REQ-42, real-tree run); independent complete default run 895/0/2 with stdout byte-identical to the parent apart from 897 time lines, 897 records and 37 group logs verified; 1 Do Now, 1 Do Later and 2 Optional proposals recorded for later review
@@ -302,6 +310,7 @@ T-03 | Validator results file, group logs and opt-in timing | atomic-tests: gree
   commits: 7e98acd, f2bf3b2, bd97e79, ec5bc1b
   context-packet: validator sha256:4917066025b4ec898e9cc13f77e109f3c9703aac9210773a1e1643b05556a019
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/237
+  notes: REQ-63 review (independent, 2026-12-04): 7e98acd, f2bf3b2, bd97e79 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; f2bf3b2 compares the same multiset in a stable order, and bd97e79 re-pins digests that match the files, leaves all 377 guard entries unchanged except digests, adds 34 REQ-43a amendment records without removing any, and keeps the oracle's rule unchanged for every other requirement while admitting REQ-43a only through an exact text rule with 10 mutation subtests
 
 [composite] T-04 | Baseline prerequisites | rollup: done | integration-validation: complete
   children: T-04a, T-04b, T-04c
@@ -392,6 +401,7 @@ T-04c | Controller packet read bound under the runner | atomic-tests: green | at
   commits: 6dfd98f, afb317b
   context-packet: validator sha256:319f7dd38d79106d958c563736d3240e3aeb4df2529c874413d6598b8955d7eb
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/240
+  notes: REQ-63 review (independent, 2026-12-04): afb317b — FINDING (important): test_attempt_and_message_packet_reads_are_bounded_from_file_end (scripts/check-controller-step.py:1277, :1340, :1341) loosened the effective total-read limit from one real 4096-byte chunk (old 8192 counted every read twice) to two chunks at the default TMPDIR (trailing lines rounded up plus one chunk), so a helper reading one superfluous chunk now passes; the +1 chunk rests on an Orchestrator decision, not an approved change; fixed by sibling T-09d test-first, and the statement for afb317b is written with that fix
 
 T-05a | Unit bootstrap keeps the program file absolute | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: validated DONE — bootstrap __file__ and code file name equal direct execution's unnormalized absolute path with sys.argv, sys.path, identities and shard selection unchanged; runner suite 189/189 and run-tests.sh --sequential --only finalization-coordinator pass under 3.12.16 and 3.14.4; full validator 895/0/2; optional proposals only
@@ -474,6 +484,7 @@ T-05c | Retired-name scan skips the coverage baseline | atomic-tests: green | at
   context-packet: implementer sha256:3bde269be62d1c126f8837e4c6c29bbbb2a2ddcd53519167187be2a82f772ed8
   commits: dd7f0a6, 1d110d4
   context-packet: validator sha256:1747265d41f82fed08e993e9c5c55ef807f7719b931f8e01bd0deda1fc920c3d
+  notes: REQ-63 review (independent, 2026-12-04): dd7f0a6 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; addition of one test only
 
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DoD met (4/4 AC); plan T-05 → reviewed and compression request returned as deltas; propose: 0 Do Now, 0 Do Later, 1 Optional; check: pav-check DONE — 4/4 AC met; baseline reproduced byte for byte from the original 3.12.16 report at 8d9b7d8, budget recomputed byte for byte (586.0/593.2 s, 679.1/690.2 s at 4 cores), focused units pass at f77c287 under both interpreters; one optional finding
@@ -628,6 +639,7 @@ T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: comp
          context-receipt: validator packet sha256:03d05d2d97eb05efa8d98b271d4c786fe96fbe7076d33d345ca5c69e4521a085 stale (git-state-changed; task:state.md source-changed), stable parts consumed, task state.md read directly
   notes: pav-propose --batch — 3 proposals returned as a section-append delta for `## Improvement Proposals (T-07a)`: Do Now none; Do Later 2 (oracle scheduler rule rejects result-producing top-level lines in the block, with the next scheduler re-pin; groups that open /dev/tty in a background process group, for the real-group integration); Optional 1 (residual-risk wording and the start-to-registration signal window in the scheduler comment); atomic-validation reset from failed to in-progress because the re-check passed
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/245
+  notes: REQ-63 review (independent, 2026-12-04): 44663a8, 7a90852, fc68c2f, 391ce93, cb8249e — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; instant stub groups were replaced by holding stubs with unchanged group counts and expected bounds (stricter), the re-pins match the files and the product scheduler text, the guard manifest only gains one exception for a new product statement, and the oracle admits the scheduler only through an exact insertion rule with mutation subtests
 
 T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (AC-36, AC-38, AC-40, one-job/four-job equivalence and four-slot budget); 37 groups registered from byte-identical literal text, all parallel with no shared resource found; implementer's complete runs at 69c8568 verified and re-compared independently; runner and runtime suites green under 3.14.4 and 3.12.16
@@ -674,6 +686,7 @@ T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-ex
   notes: pav-propose --batch — 6 proposals returned as a section-append delta for `## Improvement Proposals (T-07b)`, none applied: Do Now none; Do Later 3 (measure the CPython 3.14 four-slot validator peak before memory_mib is final; start the region's longest group first while replay order stays, since git-rails is 35th of 37 and bounds the region; watch git-rails' wall-clock upper bounds in the loaded stress and drop it from the table on a contention failure); Optional 3 (oracle scheduler rule also rejects eval/command/time prefixes, indirect command words, printf -v or read of the counters and here-document markers inside quotes or comments, with the next scheduler re-pin; parser rejects a second substitution on line two and the scheduler comment states the delimiter must be quoted; refresh budget.json or note that it carries the provisional 384)
   notes: pav-close — orchestrated mode: plan T-07b done → reviewed, composite T-07 rollup in-progress → done, the proposal section and the compress-state request returned as deltas (not written); both T-07 children now have atomic-validation complete and T-07-validator-acceptance-concurrency/description.md holds ## Acceptance Criteria, so composite integration validation is due; it is not run inside this leaf validation and is returned to the Orchestrator to dispatch
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/247
+  notes: REQ-63 review (independent, 2026-12-04): 99deba7 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; digest-only re-pins that match the files and the product scheduler text, and the oracle's scheduler rule gains the stricter scheduler_replays_only condition
 
 T-08 | Suite optimization levers and budget verification | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (measurement criterion met except its quiet-host clause, recorded as optional); clamp, start-first groups, shared capture suite and recalibrated budget verified; 760.9 s / 732.7 s within 900 s
@@ -721,9 +734,10 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
          findings (optional) — the D runs were not quiet (MemAvailable 4504 / 4689 MiB < 6144 MiB; load < 1, no foreign suite), so the criterion's quiet-host clause is unmet though the within-ceiling result is conservative; the record says capture-output ended about 300 s before the validator (296.8 s and 245.9 s); loaded runs 2–10 recorded docs-only dirty paths (record files edited during the series), not mentioned in the record; context-receipt: validator packet sha256:c47beec439666d3f7598287e8d04b80426cadeb0ed9905a196b1d7109c328ed0 fresh epoch 1; context-expansion: validator .ai/specs/029-test-suite-optimization.md → REQ-22–REQ-65 and edge cases — reference
   notes: proposals (batch, returned as a delta) — Do Now none; Do Later 1: before the acceptance series, bring MemAvailable to at least 6144 MiB at each run start, since neither D run was quiet and only quiet runs qualify; Optional 1: correct the record's capture-output end margin to about 297 s and 246 s and note the docs-only dirty paths of loaded runs 2–10
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/248
+  notes: REQ-63 review (independent, 2026-12-04): 3e5eb88, 5bd1add, aec1f97 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; two commits add tests only, and aec1f97 re-pins the scheduler amendment text (which matches the product once), the amendment digest and digest-only guard manifest entries
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: in-progress | integration-validation: not-started
-  children: T-09a, T-09c, T-09b
+  children: T-09a, T-09c, T-09b, T-09d
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
 
@@ -777,6 +791,7 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
          carried optional findings (recorded, no rework): documentation test pins presence more than pairings (approver per kind, verdict-to-exit); per-document assignment of REQ-55 items for /spec-sync or composite validation; ADR 0037 Accepted before the acceptance series (T-09b revisits on failure); engine provisioning line generic for an interpreter without ensurepip (implementer finding)
          pav-propose (batch) — atomic-validation reset from the stale failed to in-progress because the re-validation verdict is DONE; Do Later: pin approver-per-kind and verdict-to-exit pairings in the documentation test; per-interpreter pytest provisioning line in the engine; record the per-document REQ-55 assignment at /spec-sync or composite validation. Optional: revisit ADR 0037 status if the acceptance series fails; add the rework test to the red digest line
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/249
+  notes: REQ-63 review (independent, 2026-12-04): a9af138, 8ff947d — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; addition of operating-documentation tests only
 
 T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (3/3 acceptance criteria); six whole-repository watchdogs raised to 120 s hang guards and pinned by 2 recording tests, RED and both suites re-verified under 3.12.16 and 3.14.4, REQ-63 statement recorded; plan T-09c done → reviewed returned as a delta
@@ -851,6 +866,10 @@ None
          AC-48 OUTPUT lines — 3.12.16: f2d049e3489b29a7c0b302e606a0b057, 80f001441bb4e9a234ca938245eca9c6, be7adf6fe0b5cc28f53163584df80536; 3.14.4: 82fa51a74e2088d0f569ada411cdd0f9, 25abef020a5ace6067d6604905dde7b2, 05d53e8cd34424e471235d237a1016c0 (each exit:0, capture:complete; full lines with sha256 in docs/analysis/2026-12-04-test-suite-acceptance.md); 19/19 pass, 0 coverage violations, all quiet and cold, no non-qualifying attempt
          auxiliary — AC-55 5f236e144d62e4db10229e8181043181 (jobs 1) and 1094dee4d297c09c7eb8b819d1f4c2be (jobs 4), identical stdout without time lines and identical results, 36/37 groups with inner counts (the 37th prints nothing on pass, null in the baseline); AC-44 4ac1c4401a408ddc76739a0a99111e88 10/10; AC-43 27b3fb865860c2ffb6e25af0f0771e68 and 5430224e4a869204d0b354c4f63f9e89, 0 of 106,332 openat under the first run, 382/386 scale lines unchanged and 4 raised watchdogs; AC-46 version 0 under 3.11.18/3.12.16/3.14.4 and controller suite 158 OK under both; NFR-05 overhead 0.285 s; AC-19 4436156 precedes all 18 later unit-source commits
          verification — OperatingDocumentationTest 13 OK under 3.12.16 (5cb36be8ddcb0b6f3df22865d7a57f8c) and 3.14.4 (ac2108883ba6b8b7cc7e8a6cef684619); lint-instructions clean (0ca6beff5e6e4cd3e7dbd862191a5cc6); measurement worktree orchestrail-029-acceptance kept detached at 4e37104
+
+T-09d | Controller packet-read bound without slack | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by the Orchestrator from the independent REQ-63 review finding on afb317b (T-04c)
+  target_files: scripts/check-controller-step.py
 
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
