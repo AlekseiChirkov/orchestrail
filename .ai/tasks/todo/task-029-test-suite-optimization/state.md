@@ -643,6 +643,7 @@ T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-ex
          post-measurement checks — DeliveredDefinitionTest 3.12.16 OUTPUT a6e439f94ddbdec59150c36c0ee04b53 | sha256:774e12966506f06f2fed555da03077ec1546eb93fc9d9c6ca146b66f07a71ae0 | exit:0 | capture:complete, 3.14.4 OUTPUT 5071e00257396faf16f9d632591af1b8 | sha256:b2b5df56f7260e24061246c02e0fb74d4523246bf4ff29c49fdc5f3830c58e70 | exit:0 | capture:complete; run-tests.sh --list valid; lint-instructions clean
          architecture — no further change: architecture.md names no validator memory value and the 69c8568 replacement describes the literal registration; delta returned: plan T-07b → done, composite T-07 rollup done
   commits: d15a813, deff768, 99deba7, d7abc94
+  context-packet: validator sha256:b3ca6a26610f50a65ac3d04d0afca499d918928a269901ed2189902f2bc7a6a2
 
 T-08 | Suite optimization levers and budget verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
