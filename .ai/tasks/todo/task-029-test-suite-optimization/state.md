@@ -573,18 +573,7 @@ T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution
          finding (optional) — ShardTest checks a sharded unit's peak_tree_rss_mib only when samples exist (`if peaks and …`), so the REQ-64 rule "the maximum of per-sample sums over the shards" has no unconditional assertion; the code implements it in sample()
          finding (optional) — an exclusive unit is admissible only when nothing runs, so unless it is first by priority it starts after the waiting queue drains (capture-output, 114 s, would run alone at the end); this is REQ-26/REQ-29 as written, and the budget leaf should confirm its makespan model places it the same way; context-receipt: validator packet sha256:c8888131a2e3bf94387a615c29fd22c6b20b6e51ce725880b7b4c597711ad8b2 fresh epoch 1
   notes: pav-check DONE — 5/5 AC met; RED reproduced at f08734b (19 tests, 39 assertion failures, 0 errors); runner suite 208/208 at c3be038 under 3.14 and 3.12.16; implementer's complete validator (895/0/2, head 44aa233) verified, product files unchanged to HEAD; real-tree --jobs 3 vs --sequential equal over four units; three optional findings
-  notes: pav-propose --batch — 5 proposals returned as a section-append delta for `## Improvement Proposals (T-05)
-
-### Do Now
-None
-
-### Do Later
-None
-
-### Optional
-- docs/analysis/2026-12-04-test-suite-baseline/: commit the budget derivation inputs that are missing (the 3.14 run's validator stdout and the plan input that budget.py reads, which equals the slots, shards, exclusive and kind of scripts/test-set.json), or state in the record that derivation/budget.py needs the run directories, so the 3.14 prediction and the 3.14 validator split can be re-derived from the evidence directory alone (reproducibility; the committed results were reproduced byte for byte from the preserved runs).
-
-## Improvement Proposals (T-06)`: Do Now 1 (clamp an over-long job count instead of crashing), recorded for later review and not applied; Do Later 1 (placement of exclusive units in the start order, for the budget and levers work); Optional 3 (engine-level test of the sharded unit's per-sample RSS sum; warn when MemAvailable reads as 0; keep the scheduler loop from blocking on one item's 2 s stop grace)
+  notes: pav-propose --batch — 5 proposals returned as a section-append delta for `## Improvement Proposals (T-06)`: Do Now 1 (clamp an over-long job count instead of crashing), recorded for later review and not applied; Do Later 1 (placement of exclusive units in the start order, for the budget and levers work); Optional 3 (engine-level test of the sharded unit's per-sample RSS sum; warn when MemAvailable reads as 0; keep the scheduler loop from blocking on one item's 2 s stop grace)
   notes: pav-close — no composite lists T-06 in children:, no integration trigger; plan.md and compression returned as deltas (orchestrated mode, not written)
   commits: f08734b, 108c686
   context-packet: validator sha256:c8888131a2e3bf94387a615c29fd22c6b20b6e51ce725880b7b4c597711ad8b2
@@ -1253,6 +1242,17 @@ None
 
 ### Optional
 - tests/hook-install.sh test_hook_sync_embeds_capabilities_once_and_preserves_all_deployment_targets: read the record with `line.removeprefix('installation-result: ')` and split the one long comprehension over two lines (readability; same strictness, no behaviour change).
+
+## Improvement Proposals (T-05)
+
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- docs/analysis/2026-12-04-test-suite-baseline/: commit the budget derivation inputs that are missing (the 3.14 run's validator stdout and the plan input that budget.py reads, which equals the slots, shards, exclusive and kind of scripts/test-set.json), or state in the record that derivation/budget.py needs the run directories, so the 3.14 prediction and the 3.14 validator split can be re-derived from the evidence directory alone (reproducibility; the committed results were reproduced byte for byte from the preserved runs).
 
 ## Improvement Proposals (T-06)
 
