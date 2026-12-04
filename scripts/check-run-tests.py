@@ -6620,6 +6620,8 @@ class ValidatorFocusedFlagTest(unittest.TestCase):
 JOURNAL = "journal"
 INVALID_JOBS = ("0", "04", "-1", " 2", "x")
 JOBS_VARIABLE = "ORCHESTRAIL_TEST_JOBS"
+# More digits than CPython converts from a decimal string by default (4300).
+OVERLONG_JOBS_DIGITS = 5000
 
 # A validator stand-in for journaled runs: saves the job count it received and writes one
 # results record and its result line.
@@ -6834,6 +6836,33 @@ class JobsResolutionTest(unittest.TestCase):
                 self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (64, source, "parallel"))
                 self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
                                  ("not-applicable", "jobs-override"))
+
+    def test_a_jobs_value_longer_than_the_integer_conversion_limit_runs_with_64_jobs(self) -> None:
+        # Python refuses to convert a decimal string of more than 4300 digits to an integer,
+        # so a valid but over-long value must clamp without that conversion.
+        fixture = self.counters_fixture()
+        value = "9" * OVERLONG_JOBS_DIGITS
+        cases = {"option": (["--jobs", value], fixture.environment()),
+                 "environment": ([], fixture.environment(**{JOBS_VARIABLE: value}))}
+        for index, (source, (arguments, environment)) in enumerate(cases.items()):
+            with self.subTest(source=source):
+                result = fixture.run(*arguments, "--report-dir", str(fixture.base / f"report-{index}"),
+                                     environment=environment)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(result.returncode, 0, result.describe())
+                report = result.report()
+                self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (64, source, "parallel"))
+                self.assertEqual(fixture.counts(VALIDATOR_ID, "first"),
+                                 {VALIDATOR_ID: index + 1, "first": index + 1})
+
+    def test_sequential_with_a_jobs_value_longer_than_the_integer_conversion_limit_is_a_usage_error(self) -> None:
+        fixture = self.counters_fixture()
+        refused = fixture.run("--sequential", "--jobs", "9" * OVERLONG_JOBS_DIGITS)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertEqual(refused.returncode, 2, refused.describe())
+        self.assertTrue(any("--sequential" in line and "--jobs" in line for line in refused.error_lines()),
+                        refused.describe())
+        self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
 
     def test_the_default_jobs_are_the_usable_cpus_and_one_selects_the_sequential_fallback(self) -> None:
         fixture = self.counters_fixture()
