@@ -59,7 +59,7 @@ class HandoffTests(unittest.TestCase):
         return path
 
     def prepare_integrated(self, controller: Checkpoints, *, stack_size: int = 1,
-                           product: bool = False) -> str:
+                           product: bool = False, exercise_policy: bool = False) -> str:
         controller.begin_draft()
         draft = self.root / self.spec
         revised = draft.read_bytes() + b"\nReady revision.\n"
@@ -123,6 +123,19 @@ class HandoffTests(unittest.TestCase):
                 controller.publication_command(changed, self.start)
         with self.assertRaisesRegex(Blocked, "target revision"):
             controller.publication_command(pull, head)
+        if exercise_policy:
+            policy = self.provider_policy(self.start)
+            for field, value, reason in (
+                ("allow_merge_commit", False, "merge commits"),
+                ("linear_history", True, "linear history"),
+                ("strict_up_to_date", True, "up-to-date"),
+                ("auto_delete_heads", True, "automatically deletes"),
+                ("target_tip", head, "does not match"),
+            ):
+                with self.subTest(field=field):
+                    with self.assertRaisesRegex(Blocked, reason):
+                        controller.begin_publication(pull, self.start, {**policy, field: value})
+                    self.assertFalse(controller.lease.read()["pending_provider_effects"])
         prepared = controller.begin_publication(pull, self.start)
         self.assertEqual(prepared["action"], "merge")
         self.assertEqual(prepared["github"], {
@@ -240,6 +253,11 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual({"outcome": "needs-review", "digest": digest}, reviewed[1]["result"])
         self.assertTrue(reviewed[2]["ok"], reviewed[2])
         self.assertEqual("development", reviewed[3]["result"]["stage"])
+        blocked = session({"action": "report", "blocker": "required independent review is pending"},
+                          resume_run=True)
+        self.assertEqual("blocked", blocked[1]["result"]["outcome"])
+        self.assertEqual("/deliver-spec .ai/specs/change.md --base dev", blocked[1]["result"]["resume"])
+        self.assertEqual("development", blocked[1]["result"]["stage"])
 
     def test_resume_between_integration_and_verified_noop(self) -> None:
         with Lease(self.binding) as lease:
@@ -331,6 +349,49 @@ class HandoffTests(unittest.TestCase):
                 controller.confirm_unapplied(prepared["intent"], retargeted, first_merge, "transient-no-effect")
             with self.assertRaisesRegex(Blocked, "attempt limit"):
                 controller.begin_publication(retargeted, first_merge)
+
+    def provider_policy(self, tip: str) -> dict:
+        return {"repository": "example/repo", "repository_id": None, "target": "dev", "target_tip": tip,
+                "allow_merge_commit": True, "linear_history": False, "strict_up_to_date": False,
+                "auto_delete_heads": False}
+
+    def test_incompatible_live_provider_rules_block_the_first_stack_merge(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.prepare_integrated(controller, stack_size=2, exercise_policy=True)
+
+    def test_parent_decision_preserves_a_committed_red_checkpoint(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.begin_draft()
+            controller.draft_ready({
+                "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+                "original_digest": self.binding.original_digest, "reviewed_digest": self.binding.original_digest,
+                "review_evidence": "controlled critique of unchanged input",
+            })
+            controller.begin_development()
+            self.git("switch", "-qc", "feature/decision")
+            case = self.write("tests/check_product.py", "from pathlib import Path\nassert Path('product').is_file()\n")
+            red = subprocess.run([sys.executable, str(case)], cwd=self.root, capture_output=True)
+            self.assertEqual(1, red.returncode)
+            self.assertIn(b"AssertionError", red.stderr)
+            self.git("add", "--", "tests/check_product.py")
+            self.git("commit", "-qm", "Test required product output")
+            checkpoint = self.git("rev-parse", "HEAD")
+            decision = {"id": "output-location", "scope": "delegated", "checkpoint": "execution:red",
+                        "red_commit": checkpoint, "receipt": "controlled accepted RED operation",
+                        "options": ["workspace", "external"], "answer": "workspace",
+                        "authority": "The reviewed specification requires scoped local changes.",
+                        "rationale": "The workspace already defines the output contract."}
+            with self.assertRaisesRegex(Blocked, "delegated"):
+                controller.record_decision({**decision, "scope": "outside"})
+            controller.record_decision(decision)
+            self.assertEqual(checkpoint, self.git("rev-parse", "HEAD"))
+            self.assertEqual("development", lease.read()["stage"])
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.assertEqual([decision], controller.report("external review is pending")["decisions"])
+            self.assertEqual(checkpoint, self.git("rev-parse", "HEAD"))
 
     def test_pending_polls_respect_provider_delay_and_reconciliation_deadline(self) -> None:
         moment = [0.0]
