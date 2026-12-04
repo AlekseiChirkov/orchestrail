@@ -512,8 +512,8 @@ T-05 | Baseline profile, budget and coverage baseline | atomic-tests: green | at
   context-packet: validator sha256:2ba13880283fd0347decee66a5a4f636fdedf0720316fa8203c6e5bf013c6a36
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/242
 
-T-06 | Parallel scheduling and sharding | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: RED reached — 19 failing tests written (integration), test commit f08734b
+T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: GREEN — concurrent scheduler (job resolution, slot/exclusive/resource/memory admission, longest-first refill), shards as scheduled items with report objects and unit aggregation, single stop wave; whole runner suite 208/208 under 3.14 and 3.12.16; real-tree --jobs 2 vs --sequential equal; implementation commit 108c686; complete validator pending on the committed tree
   branch: feat/parallel-test-scheduling
   base_branch: docs/test-suite-baseline-profile
   base_commit: 1ed8e01cafb70e38f9b529c8e8a172aea66ffcae
@@ -526,6 +526,13 @@ T-06 | Parallel scheduling and sharding | atomic-tests: red | atomic-execution: 
          tdd: red digest — AC-23 → JobsResolutionTest (4 tests); AC-24 → SlotAdmissionTest (2); AC-25 → ExclusionTest; AC-26 → MemoryAdmissionTest (2); AC-27 → StartOrderTest; AC-34 → ShardTest (3); AC-29 → ConcurrentLogTest; AC-30 → ConcurrentOwnershipTest; AC-31 and the single stop wave → ConcurrentInterruptTest; AC-33 → SequentialOptionTest; AC-15 → JobsCeilingReasonTest; AC-20 → JobsCoverageEquivalenceTest
          tdd: red output — OUTPUT 1d5d3502760f8f556db512bd9cf3ce3b | sha256:e50b7a612063cf0609c74fd03c4a53673c403415b1e341075ca819c7c01d5535 | exit:1 | capture:complete (3.12.16); OUTPUT b10b210697ca216369d70e1e47d8366c | sha256:81c3af4d7ae26721ff506290f5009ceb5587339a255b6f1996f536e5de9c5ae2 | exit:1 | capture:complete (3.14)
          golden-runs source write — no shard collision: one shard runs the writing test (digest selection), the candidate store serializes writers with flock and rename, the runner lock excludes two runs; isolation of the ignored output/ write needs a tests/ change, recorded as an optional follow-up
+  notes: tdd: test amended — RunFixture.environment — sets ORCHESTRAIL_TEST_JOBS=1 unless a test names another count, because the default job count now derives from the usable CPUs; the earlier no-option subcases now mean the variable 1, and the new tests cover the real default explicitly through default_jobs_environment (Orchestrator decision, option A)
+         tdd: test amended — ConcurrentLogTest.test_each_log_holds_only_its_units_lines_with_two_jobs_and_one — the jobs-2 overlap check expected all three units to start before any ended, which two job slots forbid; it now asserts that both job slots fill before any unit ends
+         tdd: test amended — SequentialRunTest.test_the_validator_receives_one_job_its_results_file_and_timings — caller environment without ORCHESTRAIL_TEST_JOBS, because the fixture default from option A put the variable into every caller; the assertion that the runner adds none of the three validator variables to other units is unchanged
+         tdd: green output — OUTPUT ebe0f98eb53e8717fece98349fc10b6d | sha256:2a5b73f78a827949c31036a91d960370e18b8f27156ef092dd7da9e7690d0103 | exit:0 | capture:complete (3.14, 208/208); OUTPUT 00daeddeb7d1fb37acaab8d4ffe26ce3 | sha256:4d900e50e601126858dc8fde24c32184c3a0a1e0499ea3e7efcab06ee17a3a37 | exit:0 | capture:complete (3.12.16 with the venv first on PATH, 208/208)
+         real tree — --jobs 2 OUTPUT 9b9f2dd08958145de0b6106aec70a33d | sha256:695a83a50f2fee17e74e5a2e157b97010588ff20dd27b3081676a002004b2129 | exit:0 | capture:complete; --sequential OUTPUT d74695aa40ad6874d1c632ebc8477884 | sha256:c49897b0e0aec9b784ebbca7fbdedfce352b2c18382f1faae95c3d6716536fcb | exit:0 | capture:complete; spec-draft-contract, measure-context, repo-set: statuses, exit codes, counts and 40 coverage records equal
+         lint — OUTPUT 997e81f0686a4cf261c41b0592018f98 | sha256:58f4c12543dfe93a750640fbdfb291e5507dae7915bf7c4808bf83d938abf7ef | exit:0 | capture:complete
+         finding (pre-existing) — with MISE_PYTHON_VERSION=3.12.16 in the suite environment, ValidatorFocusedFlagTest --usage-warning-only fails because the mise shim installs Python in the fixture's fresh HOME on the first run; reproduced on a HEAD 0bf0f34 export (OUTPUT 16bd53427638fb96f42cf60eacb1954e) and on the working tree (OUTPUT d8d838f4e5fa2ea6c378dec4cdac0269); running with the venv first on PATH avoids it
 
 [composite] T-07 | Validator acceptance concurrency | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b
