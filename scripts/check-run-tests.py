@@ -17,10 +17,11 @@ a report against it with approved changes and condition relaxations, the compari
 every full run, and the history check, which fails when the current baseline loses coverage
 that any committed version of it recorded. For the contract validator it covers the opt-in
 results file, acceptance group logs and timing lines and the focused flags' indifference to
-them, and its acceptance scheduler: the job count and its validation, the bound on running
-groups, the classification gate, the replay of each group's streams and records at its
-block, a missing worker record, worker timing, and the containment of group process trees
-at the end of the region and on interrupts. For concurrent runs it covers the job count and its sources, job slots, exclusive
+them, and its acceptance scheduler: the job count and its validation, the default job
+count from the usable CPUs and the cgroup CPU quota, the bound on running groups, the
+classification gate, the replay of each group's streams and records at its block, a missing
+worker record, worker timing, the inline path before bash 5.1, a persistent wait failure,
+and the containment of group process trees at the end of the region and on interrupts. For concurrent runs it covers the job count and its sources, job slots, exclusive
 units, shared resource tokens, memory admission, the longest-first start order, shards of
 a unittest unit, and the concurrent forms of log separation, process ownership, stop
 signals and the sequential fallback.
@@ -7401,6 +7402,29 @@ stub_alone() {
   echo pass
 }
 
+# A group that waits until $2 groups have started, then stays running until one more group
+# has started or 50 polls have passed, so a group started beyond $2 running groups overlaps
+# them in the journal. A correct schedule passes after the polls without depending on their
+# length; a group that starts after earlier ones ended sees their handshakes and ends at once.
+stub_saturating() {
+  local tries=0 started
+  stub_note start "$1"
+  : > @MARK@/"$1".started
+  if ! stub_wait_started "$2"; then
+    stub_note end "$1"
+    echo "$1 never saw $2 started groups"
+    return 0
+  fi
+  while [ "$tries" -lt 50 ]; do
+    started=(@MARK@/*.started)
+    [ "${#started[@]}" -le "$2" ] || break
+    tries=$((tries + 1))
+    sleep 0.02
+  done
+  stub_note end "$1"
+  echo pass
+}
+
 stub_publish_pid() {
   printf '%s\n' "$BASHPID" > @MARK@/"$1".pid.tmp
   mv @MARK@/"$1".pid.tmp @MARK@/"$1".pid
@@ -7535,6 +7559,32 @@ stub_timed_acceptance() {
 TIMED_GROUPS = (("stub_waiting_acceptance", "stub_waiting_acceptance"),
                 ("stub_timed_acceptance", "stub_timed_acceptance"))
 
+# `wait` as bash before 5.1 has it, where `-p` is an invalid option, and groups held until
+# the scheduler stops them; the unclassified last group would run alone after them.
+OLD_WAIT_DEFINITIONS = r'''
+wait() {
+  if [ "${1-}" = -n ] && [ "${2-}" = -p ]; then
+    printf '%s\n' 'bash: wait: -p: invalid option' >&2
+    return 2
+  fi
+  builtin wait "$@"
+}
+
+stub_held() {
+  : > @MARK@/"$1".started
+  stub_wait @MARK@/never
+  echo "the $1 group outlived its worker"
+}
+'''
+HELD_GROUPS = (("stub_first_acceptance", "stub_held first"),
+               ("stub_second_acceptance", "stub_held second"),
+               ("stub_after_acceptance", "stub_alone after"))
+
+# A group expression that passes only where the scheduler is expected to run it: in a
+# worker when STUB_PLACE is `worker`, in the validator shell when it is empty.
+PLACED_EXPRESSION = ('[ "${ORCHESTRAIL_ACCEPTANCE_WORKER+worker}" = "$STUB_PLACE" ] && echo pass'
+                     ' || echo "ran outside ${STUB_PLACE:-the validator shell}"')
+
 
 def stub_region(groups: Iterable[tuple[str, str]], parallel: Iterable[str]) -> str:
     """Return the scheduler form of an acceptance region: table, registrations and run."""
@@ -7560,6 +7610,13 @@ def counted_groups(count: int, needed: int) -> tuple[tuple[str, str], ...]:
     return tuple((f"stub_g{index}_acceptance", f"stub_counted g{index} {needed}") for index in range(1, count + 1))
 
 
+def saturating_groups(count: int, needed: int) -> tuple[tuple[str, str], ...]:
+    """Return `count` groups that each wait until `needed` groups have started and then hold
+    until one more has started, so more than `needed` running groups show in the journal."""
+    return tuple((f"stub_g{index}_acceptance", f"stub_saturating g{index} {needed}")
+                 for index in range(1, count + 1))
+
+
 def scheduler_block(test: unittest.TestCase, lines: list[str]) -> tuple[int, int]:
     """Return the indexes of the scheduler's two marker lines."""
     begins = [index for index, line in enumerate(lines) if line.rstrip("\n") == SCHEDULER_BEGIN]
@@ -7570,8 +7627,12 @@ def scheduler_block(test: unittest.TestCase, lines: list[str]) -> tuple[int, int
     return begins[0], ends[0]
 
 
-def assemble_scheduler_validator(test: unittest.TestCase, root: Path, results: str) -> Path:
-    """Write the validator prefix through its result helpers, its scheduler, the results and its summary."""
+def assemble_scheduler_validator(test: unittest.TestCase, root: Path, results: str,
+                                 replacements: dict[str, str] | None = None) -> Path:
+    """Write the validator prefix through its result helpers, its scheduler, the results and its summary.
+
+    `replacements` substitutes text inside the scheduler only, such as a host path for a stub.
+    """
     source = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8")
     lines = source.splitlines(keepends=True)
     helpers = [index for index, line in enumerate(lines) if line.rstrip("\n") == RESULT_HELPERS_MARKER]
@@ -7580,9 +7641,12 @@ def assemble_scheduler_validator(test: unittest.TestCase, root: Path, results: s
     test.assertGreater(begin, helpers[0], "the scheduler follows the result helpers")
     summary = source.rfind(VALIDATOR_SUMMARY)
     test.assertNotEqual(summary, -1, f"{VALIDATOR_REL} has no summary block")
+    block = "".join(lines[begin:end + 1])
+    for old, new in (replacements or {}).items():
+        block = block.replace(old, new)
     path = root / VALIDATOR_REL
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(lines[:helpers[0] + 1]) + "".join(lines[begin:end + 1]) + results + "\n"
+    path.write_text("".join(lines[:helpers[0] + 1]) + block + results + "\n"
                     + source[summary:], encoding="utf-8")
     return path
 
@@ -7631,8 +7695,8 @@ class SchedulerFixture(ValidatorFixture):
     def text(self, body: str) -> str:
         return (STUB_SUPPORT + body).replace("@MARK@", shlex.quote(str(self.marks)))
 
-    def assemble_scheduler(self, body: str) -> None:
-        assemble_scheduler_validator(self.test, self.root, self.text(body))
+    def assemble_scheduler(self, body: str, replacements: dict[str, str] | None = None) -> None:
+        assemble_scheduler_validator(self.test, self.root, self.text(body), replacements)
 
     def assemble_reference(self, body: str) -> None:
         assemble_validator(self.test, self.root, self.text(body))
@@ -7643,14 +7707,16 @@ class SchedulerFixture(ValidatorFixture):
             **variables,
         )
         environment.pop("ORCHESTRAIL_HYGIENE_DENYLIST", None)
+        environment.pop("ORCHESTRAIL_ACCEPTANCE_WORKER", None)
         return environment
 
     def execute(self, *arguments: str, merged: bool = False, cpus: list[int] | None = None,
-                **variables: str) -> subprocess.CompletedProcess[bytes]:
-        """Run the script to its end; `merged` sends stderr into stdout, `cpus` sets its affinity."""
+                wrapper: Iterable[str] = (), **variables: str) -> subprocess.CompletedProcess[bytes]:
+        """Run the script to its end; `merged` sends stderr into stdout, `cpus` sets its affinity,
+        `wrapper` runs it through a launcher command."""
         preexec = None if cpus is None else (lambda: os.sched_setaffinity(0, cpus))
         completed = subprocess.run(
-            [BASH, str(self.script), *arguments], cwd=self.base, env=self.environment(**variables),
+            [*wrapper, BASH, str(self.script), *arguments], cwd=self.base, env=self.environment(**variables),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT if merged else subprocess.PIPE,
             timeout=WATCHDOG_SECONDS, preexec_fn=preexec,
@@ -7803,6 +7869,59 @@ class ValidatorJobCountTest(unittest.TestCase):
                 self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
                 states = journal_states(self, fixture.journal())
                 self.assertEqual(max(len(state) for state in states), expected, states)
+
+    def test_the_default_job_count_follows_the_cgroup_cpu_quota(self) -> None:
+        cpus = sorted(os.sched_getaffinity(0))
+        if len(cpus) < 3:
+            self.skipTest("three usable CPUs are needed")
+        # (cpu.max, affinity CPUs, groups, expected running groups): the quota rounded up
+        # bounds the affinity; no quota or a quota above the affinity leaves the affinity.
+        cases = (("200000 100000\n", 3, saturating_groups(3, 2), 2),
+                 ("150000 100000\n", 3, saturating_groups(3, 2), 2),
+                 ("max 100000\n", 3, saturating_groups(4, 3), 3),
+                 ("800000 100000\n", 2, saturating_groups(3, 2), 2))
+        for quota, usable, groups, expected in cases:
+            with self.subTest(cpu_max=quota.strip(), affinity_cpus=usable):
+                fixture = SchedulerFixture(self)
+                proc_cgroup = fixture.base / "proc-self-cgroup"
+                proc_cgroup.write_text("1:net_cls:/\n0::/stub.slice/stub.scope\n", encoding="utf-8")
+                cgroup_root = fixture.base / "cgroup"
+                (cgroup_root / "stub.slice" / "stub.scope").mkdir(parents=True)
+                (cgroup_root / "stub.slice" / "stub.scope" / "cpu.max").write_text(quota, encoding="utf-8")
+                fixture.assemble_scheduler(stub_region(groups, [name for name, _ in groups]), {
+                    "/proc/self/cgroup": str(proc_cgroup), "/sys/fs/cgroup": str(cgroup_root),
+                })
+                completed = fixture.execute(cpus=cpus[:usable])
+                self.assertEqual(completed.returncode, 0, describe_run(completed))
+                self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
+                states = journal_states(self, fixture.journal())
+                self.assertEqual(max(len(state) for state in states), expected, states)
+
+    def test_the_default_job_count_follows_a_live_cgroup_cpu_quota(self) -> None:
+        cpus = sorted(os.sched_getaffinity(0))
+        if len(cpus) < 3:
+            self.skipTest("three usable CPUs are needed")
+        launcher = shutil.which("systemd-run")
+        if launcher is None:
+            self.skipTest("systemd-run is not available")
+        wrapper = [launcher, "--user", "--scope", "--quiet", "--property=CPUQuota=200%", "--"]
+        try:
+            probe = subprocess.run(
+                [*wrapper, "sh", "-c", 'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)/cpu.max"'],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=WATCHDOG_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.skipTest(f"a user scope with a CPU quota cannot be started: {error}")
+        if probe.returncode != 0 or probe.stdout.split() != [b"200000", b"100000"]:
+            self.skipTest(f"a user scope with a CPU quota cannot be started: {describe_run(probe)}")
+        groups = saturating_groups(3, 2)
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(stub_region(groups, [name for name, _ in groups]))
+        completed = fixture.execute(wrapper=wrapper, cpus=cpus)
+        self.assertEqual(completed.returncode, 0, describe_run(completed))
+        self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
+        states = journal_states(self, fixture.journal())
+        self.assertEqual(max(len(state) for state in states), 2, states)
 
     def test_focused_flags_ignore_an_invalid_job_count(self) -> None:
         flags = FOCUSED_FLAG.findall((SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8"))
@@ -8016,12 +8135,53 @@ class ValidatorSchedulerReplayTest(unittest.TestCase):
                                     f"result {index} ran for at least {STUB_SLEEP} s but reports {times[index]} ms")
 
 
+class ValidatorSchedulerWaitTest(unittest.TestCase):
+    """Workers need `wait -n -p`: before bash 5.1 groups run inline; a failing wait ends the region."""
+
+    def test_before_bash_5_1_every_group_runs_in_the_validator_shell(self) -> None:
+        groups = (("stub_first_acceptance", PLACED_EXPRESSION), ("stub_second_acceptance", PLACED_EXPRESSION))
+        for version, place in (((4, 4), ""), ((5, 0), ""), ((5, 1), "worker"), ((6, 0), "worker")):
+            with self.subTest(bash=version):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(
+                    f"STUB_BASH_VERSINFO=({version[0]} {version[1]} 0 1 release stub)\nSTUB_PLACE={place}\n"
+                    + stub_region(groups, [name for name, _ in groups]),
+                    {"BASH_VERSINFO": "STUB_BASH_VERSINFO"},
+                )
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="4")
+                self.assertEqual(completed.returncode, 0, describe_run(completed))
+                self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups],
+                                 describe_run(completed))
+
+    def test_a_persistent_wait_failure_fails_the_region_instead_of_spinning(self) -> None:
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(EARLIER_CHECK + OLD_WAIT_DEFINITIONS
+                                   + stub_region(HELD_GROUPS, ["stub_first_acceptance", "stub_second_acceptance"])
+                                   + LATER_CHECK)
+        process = fixture.start(ORCHESTRAIL_TEST_JOBS="4")
+        try:
+            stdout, stderr = process.communicate(timeout=WATCHDOG_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.fail("watchdog: the acceptance region kept waiting for its workers after every wait failed")
+
+        completed = completed_of(process, stdout, stderr)
+        self.assertEqual(process.returncode, 1, describe_run(completed))
+        self.assertEqual(result_lines(stdout), [
+            b"[PASS] stub earlier check",
+            *(f"[FAIL] {name}: {RECORD_MISSING}".encode() for name, _ in HELD_GROUPS),
+            b"[PASS] stub later check",
+        ], describe_run(completed))
+        self.assertIn(SUMMARY_HEADER + b"\n  Passed: 2\n  Failed: 3\n", stdout, describe_run(completed))
+        self.assertNotIn("start after", fixture.journal(), "no group starts after the wait failed")
+        self.assertEqual(fixture_processes(fixture.base), [])
+
+
 class ValidatorSchedulerClassificationTest(unittest.TestCase):
     """A group absent from the parallel table never runs beside another group."""
 
     def test_an_unclassified_group_never_runs_beside_another_group(self) -> None:
         paired = paired_groups("alpha", "beta")
-        solo = ("stub_solo_acceptance", "stub_alone solo")
+        solo = ("stub_solo_acceptance", "stub_saturating solo 1")
         for order in ((*paired, solo), (solo, *paired)):
             with self.subTest(order=[name for name, _ in order]):
                 fixture = SchedulerFixture(self)
@@ -8036,7 +8196,7 @@ class ValidatorSchedulerClassificationTest(unittest.TestCase):
                 self.assertTrue(all(len(state) == 1 for state in states if "solo" in state), states)
 
     def test_without_classified_groups_every_group_runs_alone(self) -> None:
-        groups = tuple((f"stub_{name}_acceptance", f"stub_alone {name}") for name in ("one", "two", "three"))
+        groups = tuple((f"stub_{name}_acceptance", f"stub_saturating {name} 1") for name in ("one", "two", "three"))
         fixture = SchedulerFixture(self)
         fixture.assemble_scheduler(stub_region(groups, []))
 
