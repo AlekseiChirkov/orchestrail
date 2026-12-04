@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
+import re
 from typing import Any
 
 from delivery_closure import Change, accepted_finish, closure_delta
@@ -12,7 +13,7 @@ from delivery_git import (
     Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
     is_ancestor, paths_overlap, plan_merge, verify_merge,
 )
-from delivery_state import Binding, Blocked, Lease, OID, git, reviewed_draft
+from delivery_state import Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification
 
 
 class Checkpoints:
@@ -24,10 +25,41 @@ class Checkpoints:
         self.publication_attempts: dict[tuple[str, str, int, str, str], int] = {}
 
     def begin_draft(self) -> None:
-        self.lease.begin("draft", {
-            "spec": self.binding.spec, "original_digest": self.binding.original_digest,
-            "original_blob": self.binding.original_blob,
-        })
+        intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
+                  "original_blob": self.binding.original_blob}
+        current = self.lease.read()
+        if (current["stage"] == "draft" and current["intent"]
+                and all(current["intent"].get(name) == value for name, value in intent.items())):
+            return
+        self.lease.begin("draft", intent)
+
+    def recover_draft_write(self) -> dict[str, str]:
+        current = self.lease.read()
+        if current["stage"] != "draft" or not current["intent"]:
+            raise Blocked("draft write has no active intent")
+        path, _ = specification(self.binding.root, self.binding.spec)
+        observed = file_digest(path)
+        reviewed_draft(self.binding, observed)
+        pending = current["intent"].get("write")
+        if pending and observed == pending["after"]:
+            return {"outcome": "needs-review", "digest": observed}
+        starting = pending["before"] if pending else self.binding.original_digest
+        if observed != starting:
+            raise Blocked("unattributed draft bytes differ from the persisted write intent")
+        return {"outcome": "before", "digest": observed}
+
+    def begin_draft_write(self, digest: str) -> None:
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise Blocked("draft write requires the intended SHA-256 digest")
+        observed = self.recover_draft_write()
+        current = self.lease.read()
+        pending = current["intent"].get("write")
+        if pending and pending["after"] == digest:
+            return
+        if pending and observed["outcome"] == "before":
+            raise Blocked("the pending draft write must be reconciled first")
+        current["intent"]["write"] = {"before": observed["digest"], "after": digest}
+        self.lease.write(current)
 
     def draft_ready(self, report: dict[str, Any]) -> None:
         if (
@@ -39,6 +71,9 @@ class Checkpoints:
             or not report["review_evidence"].strip()
         ):
             raise Blocked("draft handoff lacks exact reviewed evidence")
+        observed = self.recover_draft_write()
+        if report["reviewed_digest"] != observed["digest"]:
+            raise Blocked("reviewed draft digest differs from the reconciled write")
         paths = reviewed_draft(self.binding, report["reviewed_digest"])
         self.lease.accept("draft", {**report, "admitted_paths": list(paths)})
 

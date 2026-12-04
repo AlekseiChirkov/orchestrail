@@ -61,7 +61,9 @@ class HandoffTests(unittest.TestCase):
                            product: bool = False) -> str:
         controller.begin_draft()
         draft = self.root / self.spec
-        draft.write_text(draft.read_text() + "\nReady revision.\n")
+        revised = draft.read_bytes() + b"\nReady revision.\n"
+        controller.begin_draft_write(hashlib.sha256(revised).hexdigest())
+        draft.write_bytes(revised)
         controller.draft_ready({
             "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
             "original_digest": self.binding.original_digest,

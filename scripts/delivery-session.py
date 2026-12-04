@@ -26,6 +26,10 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return controller.lease.read()
         case "begin-draft":
             return controller.begin_draft()
+        case "begin-draft-write":
+            return controller.begin_draft_write(request["digest"])
+        case "recover-draft-write":
+            return controller.recover_draft_write()
         case "accept-draft":
             return controller.draft_ready(request["report"])
         case "begin-development":
