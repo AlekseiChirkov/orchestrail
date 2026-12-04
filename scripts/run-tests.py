@@ -2034,7 +2034,9 @@ def requested_jobs(arguments: argparse.Namespace,
         return None, "default"
     if JOBS_PATTERN.fullmatch(value) is None:
         raise UsageError(f"{label}: {value!r} is not a positive integer without leading zeros")
-    jobs = min(int(value), MAX_JOBS)
+    # A value longer than the limit's digits is above it; comparing the length first keeps a
+    # value beyond the interpreter's integer conversion limit from raising.
+    jobs = MAX_JOBS if len(value) > len(str(MAX_JOBS)) else min(int(value), MAX_JOBS)
     if source == "option" and arguments.sequential and jobs > SEQUENTIAL_JOBS:
         raise UsageError("--sequential cannot be combined with --jobs greater than 1")
     return jobs, source
