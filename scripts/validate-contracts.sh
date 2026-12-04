@@ -702,21 +702,25 @@ check() {
 
 # >>> acceptance scheduler
 # Acceptance groups are registered with `acceptance_group <name> <expression>` and run by
-# `run_acceptance_groups`, which prints `check "<name>" "$(<expression>)"` for each group in
-# registration order. ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once:
-# unset, the usable CPUs up to 4 (else 1); set, a positive integer without leading zeros,
-# clamped to 37, else the run exits 2 before its first result. Focused flags exit earlier
-# and never read it. With one job every group runs in this shell. With more, each group
-# runs in its own worker: a background subshell in its own process group whose stdout,
-# stderr, result, status and group log go to private files, replayed at the group's block
-# once every earlier block is printed; a worker that leaves no complete record reports
-# `acceptance worker record missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run
-# beside others; any other group runs alone. A worker owns its process group, every process
-# whose environment holds its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches
-# descendants that start new sessions) and their descendants. When a worker ends, its
-# remaining processes are stopped (TERM, then KILL after 2 s) before its slot is reused, and
-# the region returns only after every owned process has ended. INT or TERM stops every
-# owned process the same way and exits 130 or 143 without a summary.
+# `run_acceptance_groups`, which prints `check "<name>" "$(<expression>)"` for each group
+# in registration order. ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once:
+# unset, the usable CPUs up to 4 (the affinity reduced to the rounded-up cgroup v2
+# `cpu.max` quota, else 1); set, a positive integer without leading zeros, clamped to 37,
+# else the run exits 2 before its first result. Focused flags exit earlier and never read
+# it. With one job, or before bash 5.1, which lacks `wait -n -p`, every group runs in this
+# shell. With more, each group runs in its own worker: a background subshell in its own
+# process group whose stdout, stderr, result, status and group log go to private files,
+# replayed at the group's block once every earlier block is printed; a worker that leaves
+# no complete record reports `acceptance worker record missing`. Only groups named in
+# ACCEPTANCE_PARALLEL_GROUPS run beside others; any other group runs alone. A worker owns
+# its process group, every process whose environment holds its
+# ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new sessions)
+# and their descendants. When a worker ends, its remaining processes are stopped (TERM,
+# then KILL after 2 s) before its slot is reused, and the region returns only after every
+# owned process has ended. When waiting for the workers fails three times in a row, the
+# region stops every worker, starts no further group and reports each group without a
+# complete record as missing. INT or TERM stops every owned process the same way and exits
+# 130 or 143 without a summary.
 ACCEPTANCE_JOBS=1
 if [ "${ORCHESTRAIL_TEST_JOBS+set}" = set ]; then
   if ! [[ "$ORCHESTRAIL_TEST_JOBS" =~ ^[1-9][0-9]*$ ]]; then
@@ -733,9 +737,32 @@ else
   acceptance_cpus="$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null)" ||
     acceptance_cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null)" || acceptance_cpus=1
   if [[ "$acceptance_cpus" =~ ^[1-9][0-9]{0,5}$ ]]; then
+    # The cgroup v2 quota of this process's own cgroup, rounded up, bounds the affinity.
+    acceptance_cgroup=
+    acceptance_quota=
+    acceptance_period=
+    acceptance_extra=
+    if [ -r /proc/self/cgroup ]; then
+      while IFS= read -r acceptance_line; do
+        case "$acceptance_line" in
+          0::*) acceptance_cgroup="${acceptance_line#0::}"; break ;;
+        esac
+      done < /proc/self/cgroup || :
+    fi
+    acceptance_cpu_max="/sys/fs/cgroup/${acceptance_cgroup#/}/cpu.max"
+    if [ -n "$acceptance_cgroup" ] && [ -r "$acceptance_cpu_max" ]; then
+      read -r acceptance_quota acceptance_period acceptance_extra < "$acceptance_cpu_max" || :
+    fi
+    if [[ "$acceptance_quota" =~ ^[0-9]{1,18}$ && "$acceptance_period" =~ ^[0-9]{1,18}$ ]] &&
+      [ -z "$acceptance_extra" ] && [ $((10#$acceptance_quota)) -gt 0 ] &&
+      [ $((10#$acceptance_period)) -gt 0 ]; then
+      acceptance_quota=$(((10#$acceptance_quota + 10#$acceptance_period - 1) / 10#$acceptance_period))
+      [ "$acceptance_quota" -ge "$acceptance_cpus" ] || acceptance_cpus="$acceptance_quota"
+    fi
     ACCEPTANCE_JOBS=$((acceptance_cpus < 4 ? acceptance_cpus : 4))
   fi
-  unset acceptance_cpus
+  unset acceptance_cpus acceptance_cgroup acceptance_line acceptance_cpu_max acceptance_quota \
+    acceptance_period acceptance_extra
 fi
 
 ACCEPTANCE_NAMES=()
@@ -911,7 +938,7 @@ acceptance_admissible() {
 }
 
 acceptance_run_workers() {
-  local count="${#ACCEPTANCE_NAMES[@]}" next=0 printed=0 pid index status
+  local count="${#ACCEPTANCE_NAMES[@]}" next=0 printed=0 failures=0 pid index status
   local -a ended=()
   local -A finished=()
   ACCEPTANCE_RUNNING=()
@@ -945,9 +972,22 @@ acceptance_run_workers() {
       ended=("${!ACCEPTANCE_RUNNING[@]}")
     elif [ -n "$pid" ] && [ -n "${ACCEPTANCE_RUNNING[$pid]+set}" ]; then
       ended=("$pid")
-    else
+    elif [ -n "$pid" ]; then
+      failures=0
       continue
+    else
+      failures=$((failures + 1))
+      [ "$failures" -ge 3 ] || continue
+      # Waiting keeps failing: stop every worker and start no further group.
+      printf 'ERROR: acceptance workers cannot be awaited (wait status %s); stopping them\n' \
+        "$status" >&2
+      ended=("${!ACCEPTANCE_RUNNING[@]}")
+      for ((index = next; index < count; index++)); do
+        finished[$index]=1
+      done
+      next="$count"
     fi
+    failures=0
     for pid in "${ended[@]}"; do
       index="${ACCEPTANCE_RUNNING[$pid]}"
       unset 'ACCEPTANCE_RUNNING[$pid]'
@@ -964,7 +1004,9 @@ acceptance_run_workers() {
 
 run_acceptance_groups() {
   local index
-  if [ "$ACCEPTANCE_JOBS" -gt 1 ] && [ "${#ACCEPTANCE_NAMES[@]}" -gt 0 ]; then
+  if [ "$ACCEPTANCE_JOBS" -gt 1 ] && [ "${#ACCEPTANCE_NAMES[@]}" -gt 0 ] &&
+    { [ "${BASH_VERSINFO[0]}" -gt 5 ] ||
+      { [ "${BASH_VERSINFO[0]}" -eq 5 ] && [ "${BASH_VERSINFO[1]}" -ge 1 ]; }; }; then
     acceptance_run_workers
   else
     for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do

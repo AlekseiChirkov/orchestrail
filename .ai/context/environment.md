@@ -68,7 +68,7 @@ source directory fails before project initialization. `scripts/log-step.sh path`
 the selected path and never creates the store; an empty log override uses `<root>/logs`.
 
 ## Host
-- Linux, bash, `jq` (required for run-log digests and `/retro`), `git`; `gh` is required
+- Linux, bash 5.1 or newer (the contract validator's acceptance scheduler uses `wait -n -p`), `jq` (required for run-log digests and `/retro`), `git`; `gh` is required
   for authoritative finalization PR reads and for authorized PR publication.
   `shellcheck` is optional. Finalization mechanics require Python 3.11+ and Linux
   no-overwrite rename support; unavailable required mechanisms block mutations.
