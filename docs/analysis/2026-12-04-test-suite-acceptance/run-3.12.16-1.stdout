@@ -1,0 +1,24 @@
+[PASS] contract-validator 726.2s
+[PASS] golden-runs 401.4s
+[PASS] context-tiering 94.6s
+[PASS] lint-instructions-suite 137.3s
+[PASS] context-pack 39.8s
+[PASS] controller-step 145.4s
+[PASS] inventory-amendment 131.9s
+[PASS] knowledge-inventory 8.2s
+[PASS] repo-set 3.7s
+[PASS] audit-instructions-suite 297.5s
+[PASS] deploy-skills 19.6s
+[PASS] finalization-coordinator 77.4s
+[PASS] finalization-safety 17.8s
+[PASS] finalization-workflow 164.8s
+[PASS] spec-draft-contract 0.1s
+[PASS] lint-instructions 15.5s
+[PASS] measure-context 0.4s
+[PASS] run-tests-suite 374.5s
+[PASS] capture-output 215.7s
+=== All tests ===
+  Units: 19 passed, 0 not passed
+  Coverage: 0 violations
+  Wall: 727.273s; ceiling 900s: within
+  Report: <scratchpad>/r312-1/report.json

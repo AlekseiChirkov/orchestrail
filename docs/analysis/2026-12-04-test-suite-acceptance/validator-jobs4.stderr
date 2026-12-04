@@ -1,0 +1,79 @@
+[WARN] Rules changed after VERSION; update the contract version before release.
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.168s
+
+OK
+.........................
+----------------------------------------------------------------------
+Ran 25 tests in 5.018s
+
+OK
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.004s
+
+OK
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.005s
+
+OK
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 2.405s
+
+OK
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.383s
+
+OK
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.129s
+
+OK
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.248s
+
+OK
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.131s
+
+OK
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.202s
+
+OK
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.149s
+
+OK
+	Command being timed: "bash scripts/validate-contracts.sh"
+	User time (seconds): 537.71
+	System time (seconds): 192.25
+	Percent of CPU this job got: 168%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 7:12.63
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 121544
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 467
+	Minor (reclaiming a frame) page faults: 65135010
+	Voluntary context switches: 633770
+	Involuntary context switches: 56277
+	Swaps: 0
+	File system inputs: 2576
+	File system outputs: 3272
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
