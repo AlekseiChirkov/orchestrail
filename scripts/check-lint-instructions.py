@@ -2337,7 +2337,7 @@ class InstructionKnowledgeContract(unittest.TestCase):
         self.assertTrue(status.startswith("Accepted"), status)
         self.assertIsNotNone(supersession, "ADR-0003 must supersede its deployment targets only")
         migration = supersession[1]
-        self.assertRegex(records["0018"][0], rf"^Provisional\b.*schema-2\b.*\bamend\w*\b.*ADR-{migration}\b")
+        self.assertRegex(records["0018"][0], rf"^Accepted as amended by ADR-0037\b.*schema-2\b.*\bamend\w*\b.*ADR-{migration}\b")
         self.assertEqual(records["0019"][0], "Accepted")
         self.assertIn(migration, records)
         status, link = records[migration]
