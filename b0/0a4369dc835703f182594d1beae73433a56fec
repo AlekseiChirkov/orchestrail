@@ -1,0 +1,23 @@
+.ai/context/runbook.md
+  s_3f8849c1d50935::t_2ab40443265d72 91-93
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_e387e1e5f3132d 132
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_c879f75eb88da3 675,699-701
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b00a4369dc835703f182594d1beae73433a56fec",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
