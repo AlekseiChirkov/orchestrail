@@ -17,7 +17,14 @@ a report against it with approved changes and condition relaxations, the compari
 every full run, and the history check, which fails when the current baseline loses coverage
 that any committed version of it recorded. For the contract validator it covers the opt-in
 results file, acceptance group logs and timing lines and the focused flags' indifference to
-them.
+them. For concurrent runs it covers the job count and its sources, job slots, exclusive
+units, shared resource tokens, memory admission, the longest-first start order, shards of
+a unittest unit, and the concurrent forms of log separation, process ownership, stop
+signals and the sequential fallback.
+
+Concurrent fixtures record the start and end of each unit in a journal file and hold each
+other through handshake files, so overlaps are read from the order of journal lines and of
+the runner's progress lines, never from measured times.
 
 Ceiling verdicts, host facts and CPU counts are checked on the engine's functions with a
 fake /proc and cgroup tree. Runs whose clock, job count or host readings are replaced
@@ -6590,6 +6597,711 @@ class ValidatorFocusedFlagTest(unittest.TestCase):
                     self.assertFalse(os.path.lexists(results), "a focused flag writes no results")
                     self.assertFalse(os.path.lexists(f"{results}.groups"), "a focused flag writes no group log")
                     self.assertFalse(os.path.lexists(f"{directory}.groups"), "a focused flag writes no group log")
+
+
+# Concurrent scheduling and shards.
+
+JOURNAL = "journal"
+INVALID_JOBS = ("0", "04", "-1", " 2", "x")
+JOBS_VARIABLE = "ORCHESTRAIL_TEST_JOBS"
+
+# A validator stand-in for journaled runs: saves the job count it received and writes one
+# results record and its result line.
+VALIDATOR_RECORDING = (
+    f"printf '%s\\n' \"${{{JOBS_VARIABLE}-<unset>}}\" > @MARK@/validator.jobs\n"
+    "printf 'PASS\\tstub result\\0' >> \"${ORCHESTRAIL_TEST_RESULTS:?}\"\n"
+    "printf '[PASS] stub result\\n'\n"
+)
+
+# A unittest suite whose shard processes journal their start and end by process id; each
+# waits until two shard processes have started, so it runs only when two shards overlap.
+PAIRED_SHARD_SUITE = '''import os
+import time
+import unittest
+from pathlib import Path
+
+JOURNAL = Path(@JOURNAL@)
+
+
+def note(event):
+    with open(JOURNAL, "a", encoding="utf-8") as handle:
+        handle.write(event + " " + str(os.getpid()) + "\\n")
+
+
+note("start")
+deadline = time.monotonic() + 60
+while sum(line.startswith("start ") for line in JOURNAL.read_text(encoding="utf-8").splitlines()) < 2:
+    if time.monotonic() > deadline:
+        raise SystemExit(97)
+    time.sleep(0.02)
+
+
+class Paired(unittest.TestCase):
+''' + "".join(f"    def test_case_{index}(self):\n        self.assertTrue(True)\n\n" for index in range(6)) + '''
+if __name__ == "__main__":
+    try:
+        unittest.main()
+    finally:
+        note("end")
+'''
+
+CRASHING_SHARD_SUITE = '''import os
+import unittest
+
+
+class Fragile(unittest.TestCase):
+    def test_crash(self):
+        os._exit(3)
+''' + "".join(f"\n    def test_steady_{index}(self):\n        self.assertTrue(True)\n" for index in range(5)) + '''
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+HANGING_SHARD_SUITE = '''import time
+import unittest
+
+
+class Slow(unittest.TestCase):
+    def test_hang(self):
+        time.sleep(60)
+''' + "".join(f"\n    def test_steady_{index}(self):\n        self.assertTrue(True)\n" for index in range(5)) + '''
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+COUNTED_SUITE = '''import unittest
+
+with open(@COUNTER@, "a", encoding="utf-8") as handle:
+    handle.write("run\\n")
+
+
+class Many(unittest.TestCase):
+''' + "".join(f"    def test_{name}(self):\n        pass\n\n" for name in ("a", "b", "c", "d")) + '''
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+def journaled(unit_id: str, *, waits: Iterable[str] = (), body: str = "") -> str:
+    """Return a shell unit body that journals its start and end around `body`.
+
+    After its start it creates `<id>.started` and waits until each unit in `waits` has
+    created its own.
+    """
+    lines = [f"printf 'start %s\\n' {unit_id} >> @MARK@/{JOURNAL}", f": > @MARK@/{unit_id}.started"]
+    lines += [f"wait_file @MARK@/{other}.started" for other in waits]
+    if body:
+        lines.append(body.rstrip("\n"))
+    lines.append(f"printf 'end %s\\n' {unit_id} >> @MARK@/{JOURNAL}")
+    return "\n".join(lines) + "\n"
+
+
+def add_journaled(fixture: RunFixture, unit_id: str, *, waits: Iterable[str] = (), body: str = "",
+                  **overrides: Any) -> str:
+    return fixture.shell(unit_id, fixture.script(journaled(unit_id, waits=waits, body=body)), **overrides)
+
+
+def add_journaled_validator(fixture: RunFixture, *, waits: Iterable[str] = (), **overrides: Any) -> str:
+    text = "#!/bin/bash\n" + fixture.script(journaled(VALIDATOR_ID, waits=waits, body=VALIDATOR_RECORDING))
+    return fixture.add(VALIDATOR_ID, "validator", "scripts/validate-contracts.sh", text, **overrides)
+
+
+def journal_states(test: unittest.TestCase, lines: list[str]) -> list[frozenset[str]]:
+    """Return the set of running journal names after each journal line; every start ends once."""
+    running: set[str] = set()
+    states: list[frozenset[str]] = []
+    for line in lines:
+        event, _, name = line.partition(" ")
+        if event == "start":
+            test.assertNotIn(name, running, f"{name} started twice\n{lines}")
+            running.add(name)
+        elif event == "end":
+            test.assertIn(name, running, f"{name} ended without a start\n{lines}")
+            running.discard(name)
+        else:
+            test.fail(f"unexpected journal line {line!r}")
+        states.append(frozenset(running))
+    test.assertEqual(running, set(), f"every journaled process ended\n{lines}")
+    return states
+
+
+def overlapped(states: Iterable[frozenset[str]], *names: str) -> bool:
+    return any(set(names) <= state for state in states)
+
+
+def progress_events(result: RunResult) -> list[tuple[str, str]]:
+    """Return the runner's `start` and `done` progress lines as (event, item) in stderr order."""
+    events: list[tuple[str, str]] = []
+    for line in result.stderr.splitlines():
+        started, done = START_LINE.fullmatch(line), DONE_LINE.fullmatch(line)
+        if started:
+            events.append(("start", started["id"]))
+        elif done:
+            events.append(("done", done["id"]))
+    return events
+
+
+def started_items(result: RunResult) -> list[str]:
+    return [item for event, item in progress_events(result) if event == "start"]
+
+
+def run_patched_with(fixture: RunFixture, arguments: Iterable[str], environment: dict[str, str],
+                     **settings: Any) -> RunResult:
+    """Run the fixture's engine with test doubles in the given caller environment."""
+    completed = subprocess.run(
+        patched_command(fixture, arguments, settings), cwd=fixture.root, env=environment,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=WATCHDOG_SECONDS,
+    )
+    return RunResult(fixture.test, completed.returncode, completed.stdout, completed.stderr,
+                     clocks_stubbed="clock" in settings)
+
+
+def default_jobs_environment(fixture: RunFixture, **extra: str) -> dict[str, str]:
+    """Return a caller environment without any job count, so the runner takes its default."""
+    return scrubbed_environment(TMPDIR=str(fixture.tmp), **extra)
+
+
+def statuses_of(report: dict[str, Any]) -> dict[str, str]:
+    return {unit["id"]: unit["status"] for unit in report["units"]}
+
+
+def shard_records(test: unittest.TestCase, run_dir: Path, unit_id: str, source: str,
+                  shard: int | None = None) -> list[str]:
+    """Return the coverage identities in a unit's (or one shard's) bootstrap record file."""
+    name = unit_id if shard is None else f"{unit_id}.{shard}"
+    path = run_dir / "records" / f"{name}.jsonl"
+    if not path.exists():
+        test.assertIsNotNone(shard, f"{path} does not exist")
+        return []
+    return [coverage_identity_of(source, json.loads(line)["id"])
+            for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+class JobsResolutionTest(unittest.TestCase):
+    """Job slots come from --jobs, then the variable, then the usable CPUs, clamped at 64."""
+
+    def counters_fixture(self) -> RunFixture:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.counter("first")
+        fixture.commit()
+        return fixture
+
+    def test_an_invalid_jobs_value_exits_2_naming_its_source_before_any_unit(self) -> None:
+        fixture = self.counters_fixture()
+        for value in INVALID_JOBS:
+            for source in ("--jobs", JOBS_VARIABLE):
+                with self.subTest(source=source, value=value):
+                    if source == "--jobs":
+                        result = fixture.run("--jobs", value)
+                    else:
+                        result = fixture.run(environment=fixture.environment(**{JOBS_VARIABLE: value}))
+                    self.assertEqual(result.returncode, 2, result.describe())
+                    self.assertNotIn("unrecognized arguments", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertTrue(any(source in line for line in result.error_lines()), result.describe())
+                    self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
+
+    def test_a_jobs_value_above_64_runs_with_64_jobs(self) -> None:
+        fixture = self.counters_fixture()
+        cases = {"option": (["--jobs", "1000"], fixture.environment()),
+                 "environment": ([], fixture.environment(**{JOBS_VARIABLE: "1000"}))}
+        for index, (source, (arguments, environment)) in enumerate(cases.items()):
+            with self.subTest(source=source):
+                result = fixture.run(*arguments, "--report-dir", str(fixture.base / f"report-{index}"),
+                                     environment=environment)
+                self.assertEqual(result.returncode, 0, result.describe())
+                report = result.report()
+                self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (64, source, "parallel"))
+                self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
+                                 ("not-applicable", "jobs-override"))
+
+    def test_the_default_jobs_are_the_usable_cpus_and_one_selects_the_sequential_fallback(self) -> None:
+        fixture = self.counters_fixture()
+        cases = {
+            "affinity 6 with a two-CPU quota": ({"cpus": 6, "cpu_max": "200000 100000\n"}, 2, "parallel"),
+            "eight CPUs without a quota": ({"cpus": 8}, 8, "parallel"),
+            "affinity detection fails": ({"cpus": 0}, 1, "sequential"),
+        }
+        for index, (name, (readings, jobs, mode)) in enumerate(cases.items()):
+            with self.subTest(case=name):
+                result = run_patched_with(fixture, ["--report-dir", str(fixture.base / f"report-{index}")],
+                                          default_jobs_environment(fixture),
+                                          host=host_settings(fixture, f"system-{index}", **readings),
+                                          scope=str(fixture.base))
+                self.assertEqual(result.returncode, 0, result.describe())
+                report = result.report()
+                self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (jobs, "default", mode))
+                if mode == "sequential":
+                    self.assertEqual(ceiling_lines(result.stderr), [SEQUENTIAL_BANNER, SEQUENTIAL_BANNER],
+                                     result.describe())
+
+    def test_sequential_with_more_than_one_job_is_a_usage_error(self) -> None:
+        fixture = self.counters_fixture()
+        refused = fixture.run("--sequential", "--jobs", "2")
+        self.assertEqual(refused.returncode, 2, refused.describe())
+        self.assertNotIn("unrecognized arguments", refused.stderr)
+        self.assertTrue(any("--sequential" in line and "--jobs" in line for line in refused.error_lines()),
+                        refused.describe())
+        self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
+        accepted = fixture.run("--sequential", "--jobs", "1", "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(accepted.returncode, 0, accepted.describe())
+        report = accepted.report()
+        self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (1, "option", "sequential"))
+
+
+class SlotAdmissionTest(unittest.TestCase):
+    """Running units never hold more than `jobs` slots; the validator learns its effective slots."""
+
+    def test_running_slots_never_exceed_the_jobs_and_the_validator_receives_its_slots(self) -> None:
+        fixture = RunFixture(self)
+        add_journaled_validator(fixture, waits=["one"], slots=3, expected_seconds=30)
+        add_journaled(fixture, "two", slots=2, expected_seconds=20)
+        add_journaled(fixture, "one", waits=["two"], slots=1, expected_seconds=10)
+        fixture.commit()
+        result = fixture.run("--jobs", "4", "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        states = journal_states(self, fixture.lines(JOURNAL))
+        slots = {VALIDATOR_ID: 3, "two": 2, "one": 1}
+        self.assertLessEqual(max(sum(slots[name] for name in state) for state in states), 4, states)
+        self.assertTrue(overlapped(states, VALIDATOR_ID, "one"), states)
+        self.assertTrue(overlapped(states, "one", "two"), states)
+        self.assertEqual(fixture.lines("validator.jobs"), ["3"])
+        report = result.report()
+        self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (4, "option", "parallel"))
+        self.assertEqual({unit["id"]: unit["effective_slots"] for unit in report["units"]}, slots)
+
+    def test_a_unit_with_more_slots_than_jobs_runs_with_jobs_slots(self) -> None:
+        fixture = RunFixture(self)
+        add_journaled_validator(fixture, slots=3, expected_seconds=30)
+        add_journaled(fixture, "single", expected_seconds=10)
+        fixture.commit()
+        result = fixture.run("--jobs", "2", "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        states = journal_states(self, fixture.lines(JOURNAL))
+        self.assertFalse(overlapped(states, VALIDATOR_ID, "single"), states)
+        self.assertEqual(fixture.lines("validator.jobs"), ["2"])
+        self.assertEqual(unit_report(self, result.report(), VALIDATOR_ID)["effective_slots"], 2)
+
+
+class ExclusionTest(unittest.TestCase):
+    """An exclusive unit runs alone; units sharing a resource token never overlap."""
+
+    def test_an_exclusive_unit_runs_alone_and_port_units_never_overlap(self) -> None:
+        for placement, solo_expected in (("first", 100), ("last", 1)):
+            with self.subTest(exclusive=placement):
+                fixture = RunFixture(self)
+                add_journaled_validator(fixture, expected_seconds=1)
+                add_journaled(fixture, "port-a", waits=["free"], resources=["port:9"], expected_seconds=30)
+                add_journaled(fixture, "free", waits=["port-a"], expected_seconds=25)
+                add_journaled(fixture, "port-b", resources=["port:9"], expected_seconds=20)
+                add_journaled(fixture, "solo", exclusive=True, expected_seconds=solo_expected)
+                fixture.commit()
+                result = fixture.run("--jobs", "4", "--report-dir", str(fixture.base / "report"))
+                self.assertEqual(result.returncode, 0, result.describe())
+                states = journal_states(self, fixture.lines(JOURNAL))
+                self.assertEqual([sorted(state) for state in states if "solo" in state and len(state) > 1], [],
+                                 "no unit runs while the exclusive unit runs")
+                self.assertFalse(overlapped(states, "port-a", "port-b"), states)
+                self.assertTrue(overlapped(states, "port-a", "free"), states)
+                self.assertEqual(set(statuses_of(result.report()).values()), {"pass"})
+
+
+class MemoryAdmissionTest(unittest.TestCase):
+    """Running units stay within 80 % of MemAvailable unless a unit runs alone."""
+
+    def test_memory_admission_bounds_overlaps_and_a_large_unit_runs_alone(self) -> None:
+        fixture = RunFixture(self)
+        add_journaled_validator(fixture, expected_seconds=1)
+        add_journaled(fixture, "big", memory_mib=2000, expected_seconds=40)
+        add_journaled(fixture, "m1", waits=["m2"], memory_mib=300, expected_seconds=30)
+        add_journaled(fixture, "m2", waits=["m1"], memory_mib=300, expected_seconds=20)
+        add_journaled(fixture, "m3", memory_mib=300, expected_seconds=10)
+        fixture.commit()
+        result = run_patched(fixture, ["--jobs", "4", "--report-dir", str(fixture.base / "report")],
+                             host=host_settings(fixture, "system", mem_available_mib=1000), scope=str(fixture.base))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(result.report()["host"]["mem_available_mib"], 1000)
+        states = journal_states(self, fixture.lines(JOURNAL))
+        self.assertLessEqual(max(len(state & {"m1", "m2", "m3"}) for state in states), 2, states)
+        self.assertTrue(overlapped(states, "m1", "m2"), states)
+        self.assertEqual([sorted(state) for state in states if "big" in state and len(state) > 1], [],
+                         "the unit above the memory budget runs alone")
+
+    def test_units_each_above_the_budget_run_one_at_a_time(self) -> None:
+        fixture = RunFixture(self)
+        add_journaled_validator(fixture, memory_mib=300, expected_seconds=1)
+        for unit_id in ("n1", "n2", "n3"):
+            add_journaled(fixture, unit_id, memory_mib=300)
+        fixture.commit()
+        result = run_patched(fixture, ["--jobs", "4", "--report-dir", str(fixture.base / "report")],
+                             host=host_settings(fixture, "system", mem_available_mib=100), scope=str(fixture.base))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(result.report()["mode"], "parallel")
+        states = journal_states(self, fixture.lines(JOURNAL))
+        self.assertLessEqual(max(len(state) for state in states), 1, states)
+
+
+class StartOrderTest(unittest.TestCase):
+    """A free slot starts the admissible unit with the largest expected seconds at once."""
+
+    def test_free_slots_start_the_longest_admissible_unit_without_waiting(self) -> None:
+        fixture = RunFixture(self)
+        add_journaled(fixture, "e1", expected_seconds=1)
+        add_journaled(fixture, "e5", waits=["e1"], expected_seconds=5)
+        add_journaled(fixture, "e3", expected_seconds=3)
+        add_journaled_validator(fixture, expected_seconds=1)
+        fixture.commit()
+        result = fixture.run("--jobs", "2", "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        self.assertEqual(started_items(result), ["e5", "e3", "e1", VALIDATOR_ID], result.describe())
+        events = progress_events(result)
+        self.assertLess(events.index(("start", "e1")), events.index(("done", "e5")), events)
+        journal = fixture.lines(JOURNAL)
+        journal_states(self, journal)
+        self.assertLess(journal.index("start e1"), journal.index("end e5"), journal)
+
+
+class ShardTest(unittest.TestCase):
+    """A sharded unittest unit runs one bootstrap process per shard; its records are their union."""
+
+    def test_each_test_runs_in_the_shard_its_digest_selects_and_the_union_equals_an_unsharded_run(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        sources = {
+            "ten": fixture.python("ten", SHARD_TEN_FORM, shards=3),
+            "two": fixture.python("two", SHARD_TWO_FORM, shards=3),
+            "nested": fixture.python("nested", NESTED_FORM, shards=3),
+        }
+        fixture.commit()
+        sharded_dir, whole_dir = fixture.base / "sharded", fixture.base / "whole"
+        sharded = fixture.run("--jobs", "3", "--report-dir", str(sharded_dir))
+        self.assertEqual(sharded.returncode, 0, sharded.describe())
+        whole = fixture.run("--sequential", "--report-dir", str(whole_dir))
+        self.assertEqual(whole.returncode, 0, whole.describe())
+        sharded_report, whole_report = sharded.report(), whole.report()
+        self.assertEqual(set(statuses_of(sharded_report).values()), {"pass"})
+        for unit_id, source in sources.items():
+            with self.subTest(unit=unit_id):
+                per_shard = [shard_records(self, sharded_dir, unit_id, source, shard) for shard in range(3)]
+                for shard, identities in enumerate(per_shard):
+                    self.assertEqual([identity for identity in identities if expected_shard(identity, 3) != shard],
+                                     [], f"shard {shard} ran a test another shard selects")
+                union = [identity for identities in per_shard for identity in identities]
+                self.assertEqual(len(union), len(set(union)), "each test ran in exactly one shard")
+                self.assertEqual(sorted(union), sorted(shard_records(self, whole_dir, unit_id, source)))
+                self.assertEqual(sorted((identity, outcome) for unit, identity, outcome in coverage_of(sharded_report)
+                                        if unit == unit_id),
+                                 sorted((identity, outcome) for unit, identity, outcome in coverage_of(whole_report)
+                                        if unit == unit_id))
+                shards = unit_report(self, sharded_report, unit_id)["shards"]
+                self.assertEqual([shard["index"] for shard in shards], [0, 1, 2])
+                self.assertEqual([shard["status"] for shard in shards], ["pass"] * 3)
+                for shard in shards:
+                    self.assertEqual(sorted(Path(path).name for path in shard["logs"]),
+                                     [f"{unit_id}.{shard['index']}.err", f"{unit_id}.{shard['index']}.out"])
+                started = started_items(sharded)
+                self.assertTrue(all(f"{unit_id}.{shard}" in started for shard in range(3)), sharded.describe())
+        two_shards = [shard_records(self, sharded_dir, "two", sources["two"], shard) for shard in range(3)]
+        self.assertIn([], two_shards, "two tests over three shards leave one shard without a test")
+        self.assertEqual(sorted(outcome for unit, _, outcome in coverage_of(sharded_report) if unit == "nested"),
+                         ["pass", "pass", "pass"], "the nested-runner test passes in its shard")
+
+    def test_shards_respect_the_jobs_start_in_index_order_and_sum_their_cpu_times(self) -> None:
+        fixture = RunFixture(self)
+        add_journaled_validator(fixture, expected_seconds=1)
+        shard_journal = fixture.markers / "shards"
+        fixture.python("paired", PAIRED_SHARD_SUITE.replace("@JOURNAL@", repr(str(shard_journal))),
+                       shards=3, expected_seconds=5)
+        fixture.commit()
+        result = fixture.run("--jobs", "2", "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        states = journal_states(self, fixture.lines("shards"))
+        self.assertEqual(len([line for line in fixture.lines("shards") if line.startswith("start ")]), 3)
+        self.assertLessEqual(max(len(state) for state in states), 2, states)
+        self.assertEqual([item for item in started_items(result) if item.startswith("paired")],
+                         ["paired.0", "paired.1", "paired.2"], result.describe())
+        paired = unit_report(self, result.report(), "paired")
+        shards = paired["shards"]
+        self.assertEqual([shard["index"] for shard in shards], [0, 1, 2])
+        for key in ("user_seconds", "system_seconds"):
+            with self.subTest(time=key):
+                self.assertTrue(all(is_number(shard[key]) for shard in shards), shards)
+                self.assertEqual(paired[key], round(sum(shard[key] for shard in shards), 3), paired)
+        peaks = [shard["peak_tree_rss_mib"] for shard in shards if shard["peak_tree_rss_mib"] is not None]
+        if peaks and paired["peak_tree_rss_mib"] is not None:
+            self.assertGreaterEqual(paired["peak_tree_rss_mib"], max(peaks), paired)
+
+    def test_a_crashing_shard_fails_and_a_hanging_shard_times_out_while_the_others_pass(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fragile = fixture.python("fragile", CRASHING_SHARD_SUITE, shards=3)
+        slow = fixture.python("slow", HANGING_SHARD_SUITE, shards=3, expected_seconds=1, timeout_seconds=2)
+        fixture.commit()
+        result = fixture.run("--jobs", "6", "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 1, result.describe())
+        report = result.report()
+        cases = (("fragile", expected_shard(f"{fragile}::Fragile.test_crash", 3), "fail"),
+                 ("slow", expected_shard(f"{slow}::Slow.test_hang", 3), "timeout"))
+        for unit_id, failing, status in cases:
+            with self.subTest(unit=unit_id):
+                unit = unit_report(self, report, unit_id)
+                self.assertNotEqual(unit["status"], "pass", unit)
+                shards = {shard["index"]: shard for shard in unit["shards"]}
+                self.assertEqual(sorted(shards), [0, 1, 2])
+                self.assertEqual(shards[failing]["status"], status, unit)
+                if status == "fail":
+                    self.assertEqual(shards[failing]["exit_code"], 3, unit)
+                self.assertEqual({index: shard["status"] for index, shard in shards.items() if index != failing},
+                                 {index: "pass" for index in shards if index != failing}, unit)
+
+
+class ConcurrentLogTest(unittest.TestCase):
+    """Concurrent units keep their output in their own log files, as sequential ones do."""
+
+    def test_each_log_holds_only_its_units_lines_with_two_jobs_and_one(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        for unit_id in ("alpha", "beta"):
+            fixture.shell(unit_id, f"seq -f '{unit_id}-out-%05g' 1 10000\nseq -f '{unit_id}-err-%05g' 1 10000 >&2\n")
+        fixture.commit()
+        results: dict[str, list[tuple[str, str, str | None]]] = {}
+        for jobs in ("2", "1"):
+            with self.subTest(jobs=jobs):
+                report_dir = fixture.base / f"report-{jobs}"
+                result = fixture.run("--jobs", jobs, "--report-dir", str(report_dir))
+                self.assertEqual(result.returncode, 0, result.describe())
+                for stream in (result.stdout, result.stderr):
+                    self.assertFalse(re.search(r"(?:alpha|beta)-(?:out|err)-\d{5}", stream), result.describe())
+                report = result.report()
+                for unit_id in ("alpha", "beta"):
+                    logs = {Path(path).suffix: Path(path) for path in unit_report(self, report, unit_id)["logs"]}
+                    for suffix, stream in ((".out", "out"), (".err", "err")):
+                        self.assertEqual(logs[suffix].read_text(encoding="utf-8").splitlines(),
+                                         [f"{unit_id}-{stream}-{index:05d}" for index in range(1, 10001)])
+                if jobs == "2":
+                    events = progress_events(result)
+                    first_done = next(index for index, (event, _) in enumerate(events) if event == "done")
+                    self.assertEqual({item for event, item in events[:first_done]},
+                                     {VALIDATOR_ID, "alpha", "beta"}, "every unit starts before any ends")
+                results[jobs] = result.output().results
+        self.assertEqual(results.get("2"), results.get("1"), "the unit results are equal")
+
+
+class ConcurrentOwnershipTest(unittest.TestCase):
+    """Leaked processes of a unit stop when it ends while other units still run."""
+
+    def test_a_units_leaked_child_stops_when_it_ends_while_another_unit_runs(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        fixture.shell("alpha", fixture.script(
+            "setsid @PY@ -I @SLEEPER@ @MARK@/alpha.ready 60 &\n"
+            "wait_file @MARK@/alpha.ready\n"
+        ))
+        fixture.shell("beta", fixture.script(
+            "setsid env -i @PY@ -I @SLEEPER@ @MARK@/beta.ready 60 &\n"
+            "wait_file @MARK@/beta.ready\n"
+        ))
+        fixture.shell("gamma", fixture.script(
+            "wait_file @MARK@/alpha.ready\n"
+            "wait_file @MARK@/beta.ready\n"
+            "alpha=$(cat @MARK@/alpha.ready)\n"
+            "tries=0\n"
+            "while [ \"$(state \"$alpha\")\" != absent ] && [ \"$(state \"$alpha\")\" != Z ]; do\n"
+            "    tries=$((tries + 1)); [ \"$tries\" -le 3000 ] || break; sleep 0.02\n"
+            "done\n"
+            "printf 'alpha=%s\\n' \"$(state \"$alpha\")\" > @MARK@/gamma.observed\n"
+            "printf 'beta=%s\\n' \"$(state \"$(cat @MARK@/beta.ready)\")\" >> @MARK@/gamma.observed\n"
+        ))
+        fixture.commit()
+        result, sentinel = ProcessOwnershipTest.run_in_caller_group(
+            self, fixture, "--jobs", "4", "--report-dir", str(fixture.base / "report"))
+        self.assertEqual(result.returncode, 0, result.describe())
+        events = progress_events(result)
+        first_done = next(index for index, (event, _) in enumerate(events) if event == "done")
+        self.assertEqual({item for event, item in events[:first_done]}, {VALIDATOR_ID, "alpha", "beta", "gamma"},
+                         "every unit starts before any ends")
+        report = result.report()
+        self.assertEqual(set(statuses_of(report).values()), {"pass"})
+        during_gamma = read_assignments(fixture.markers / "gamma.observed")
+        self.assertIn(during_gamma["alpha"], STOPPED_STATES, "the marked child stops when its unit ends")
+        self.assertNotIn(during_gamma["beta"], STOPPED_STATES, "the unmarked child survives until the last unit ends")
+        await_stopped(self, {"beta child": fixture.pid("beta.ready")}, time.monotonic() + WATCHDOG_SECONDS,
+                      result.describe())
+        self.assertEqual(report["leaked_processes"], 2)
+        self.assertIn("WARNING: 2 leaked processes stopped", result.stderr.splitlines(), result.describe())
+        self.assertEqual(sentinel, ["survived"], "the caller's process group receives no signal")
+
+
+class ConcurrentInterruptTest(unittest.TestCase):
+    """A stop signal stops every running unit and every other owned process in one wave."""
+
+    def test_a_stop_signal_interrupts_every_running_unit_in_one_wave(self) -> None:
+        for number, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(signal=number.name):
+                fixture = RunFixture(self)
+                witness = shlex.quote(str(fixture.program("witness.py", WITNESS_PROGRAM)))
+                fixture.validator()
+                fixture.units[-1]["expected_seconds"] = 20
+                fixture.shell("orphaning", fixture.script(
+                    f"setsid env -i @PY@ -I {witness} @MARK@/orphan.ready @MARK@/one.root &\n"
+                    "wait_file @MARK@/orphan.ready\n"
+                ), expected_seconds=50)
+                for unit_id, other, expected_seconds in (("one", "two", 40), ("two", "one", 30)):
+                    fixture.shell(unit_id, fixture.script(
+                        "trap '' TERM\n"
+                        f"printf '%s' \"$$\" > @MARK@/{unit_id}.root\n"
+                        f"@PY@ -I {witness} @MARK@/{unit_id}.ready @MARK@/{other}.root &\n"
+                        f"wait_file @MARK@/{unit_id}.ready\n"
+                        "wait\n"
+                    ), expected_seconds=expected_seconds)
+                fixture.counter("later", expected_seconds=10)
+                fixture.commit()
+                report_dir = fixture.base / "report"
+                process = subprocess.Popen(
+                    [BASH, LAUNCHER_REL, "--jobs", "2", "--report-dir", str(report_dir)], cwd=fixture.root,
+                    env=fixture.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", start_new_session=True,
+                )
+
+                def stop_run(process: subprocess.Popen[str] = process) -> None:
+                    if process.poll() is None:
+                        process.kill()
+                    process.communicate()
+
+                self.addCleanup(stop_run)
+                wait_for(self, fixture.markers / "one.ready", process)
+                wait_for(self, fixture.markers / "two.ready", process)
+                owned = {"one root": fixture.pid("one.root"), "one child": fixture.pid("one.ready"),
+                         "two root": fixture.pid("two.root"), "two child": fixture.pid("two.ready"),
+                         "orphan of an earlier unit": fixture.pid("orphan.ready")}
+                sent = time.monotonic()
+                os.kill(process.pid, number)
+                try:
+                    stdout, stderr = process.communicate(timeout=INTERRUPT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    self.fail(f"the run did not exit within {INTERRUPT_SECONDS:.0f} s of {number.name}")
+                result = RunResult(self, process.returncode, stdout, stderr)
+                self.assertEqual(process.returncode, expected, result.describe())
+                await_stopped(self, owned, sent + INTERRUPT_SECONDS, result.describe())
+                for witnessed_by, watched in (("one", "two"), ("two", "one"), ("orphan", "one")):
+                    with self.subTest(witness=witnessed_by):
+                        lines = (fixture.markers / f"{witnessed_by}.ready.witness").read_text(
+                            encoding="utf-8").splitlines()
+                        self.assertTrue(lines, f"{witnessed_by} received TERM")
+                        name, _, state = lines[0].partition(" ")
+                        self.assertEqual(name, "SIGTERM")
+                        self.assertNotIn(state, (*STOPPED_STATES, "unknown"),
+                                         f"the root of {watched}, which ignores TERM, still ran when "
+                                         f"{witnessed_by} received TERM, so both were in one stop wave")
+                report = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+                self.assertEqual(dm3_violations(report), [], result.describe())
+                self.assertEqual(report["exit_code"], expected)
+                self.assertEqual(statuses_of(report), {VALIDATOR_ID: "not-run", "orphaning": "pass",
+                                                       "one": "interrupted", "two": "interrupted",
+                                                       "later": "not-run"})
+                self.assertEqual(report["leaked_processes"], 1,
+                                 "only the orphan outside the running units counts as leaked")
+                self.assertEqual(fixture.counts("later"), {"later": 0})
+
+
+class SequentialOptionTest(unittest.TestCase):
+    """--sequential runs one unit at a time in order, a sharded unit as one process, whatever the CPUs."""
+
+    def test_sequential_runs_in_order_without_shards_although_the_default_jobs_are_eight(self) -> None:
+        fixture = RunFixture(self)
+        add_journaled_validator(fixture, slots=4, expected_seconds=1)
+        add_journaled(fixture, "first", expected_seconds=1)
+        counter = fixture.markers / "sharded.count"
+        fixture.python("sharded", COUNTED_SUITE.replace("@COUNTER@", repr(str(counter))), shards=3,
+                       expected_seconds=30)
+        add_journaled(fixture, "last", expected_seconds=20)
+        fixture.commit()
+        order = [VALIDATOR_ID, "first", "sharded", "last"]
+        cases = {"sequential": ["--sequential"], "sequential with one job": ["--sequential", "--jobs", "1"],
+                 "default jobs": []}
+        for index, (name, arguments) in enumerate(cases.items()):
+            with self.subTest(case=name):
+                fixture.fixture.clear_markers()
+                result = run_patched_with(fixture, [*arguments, "--report-dir", str(fixture.base / f"report-{index}")],
+                                          default_jobs_environment(fixture),
+                                          host=host_settings(fixture, f"system-{index}"), scope=str(fixture.base))
+                self.assertEqual(result.returncode, 0, result.describe())
+                report = result.report()
+                sharded = unit_report(self, report, "sharded")
+                if name == "default jobs":
+                    self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]),
+                                     (8, "default", "parallel"))
+                    self.assertEqual(len(fixture.lines("sharded.count")), 3, "three shard processes ran")
+                    self.assertEqual(len(sharded["shards"]), 3)
+                    self.assertEqual(fixture.lines("validator.jobs"), ["4"])
+                    continue
+                self.assertEqual((report["jobs"], report["mode"]), (1, "sequential"))
+                self.assertEqual(progress_events(result),
+                                 [(event, unit_id) for unit_id in order for event in ("start", "done")])
+                self.assertEqual(fixture.lines("sharded.count"), ["run"], "the sharded unit runs as one process")
+                self.assertEqual(sharded["shards"], [])
+                self.assertEqual(fixture.lines("validator.jobs"), ["1"])
+                self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
+                                 ("not-enforced", "sequential-fallback"))
+
+
+class JobsCeilingReasonTest(unittest.TestCase):
+    """A jobs override or a host below the reference leaves the exit code to the units."""
+
+    def test_a_jobs_override_is_not_applicable_and_units_decide_the_exit(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator()
+        gate_unit(fixture)
+        fixture.commit()
+        reference = host_settings(fixture, "reference-system")
+        small = host_settings(fixture, "small-system", cpus=4)
+        cases = {
+            "option": (["--jobs", "6"], {}, reference, (6, "option"), "jobs-override"),
+            "environment": ([], {JOBS_VARIABLE: "6"}, reference, (6, "environment"), "jobs-override"),
+            "four usable CPUs": ([], {}, small, (4, "default"), "host-below-reference"),
+        }
+        for index, ((name, (arguments, variables, host, jobs, reason)), failing) in enumerate(
+                itertools.product(cases.items(), (False, True))):
+            with self.subTest(case=name, failing=failing):
+                set_gate(fixture, failing)
+                result = run_patched_with(
+                    fixture, [*arguments, "--report-dir", str(fixture.base / f"report-{index}")],
+                    default_jobs_environment(fixture, **variables), clock={"monotonic": 2000.000, "boottime": 2000.000},
+                    host=host, scope=str(fixture.base))
+                self.assertEqual(result.returncode, 1 if failing else 0, result.describe())
+                report = result.report()
+                self.assertEqual((report["jobs"], report["jobs_source"]), jobs)
+                self.assertEqual(report["mode"], "parallel")
+                self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
+                                 ("not-applicable", reason))
+                self.assertEqual(ceiling_lines(result.stderr), [], result.describe())
+
+
+class JobsCoverageEquivalenceTest(unittest.TestCase):
+    """Reports of the same tests run with one job and with three compare equal to one baseline."""
+
+    def test_reports_with_one_and_three_jobs_both_compare_without_violation(self) -> None:
+        fixture = RunFixture(self)
+        fixture.validator(baseline_validator(fixture.markers))
+        fixture.python("suite", SHARD_TEN_FORM, shards=3)
+        fixture.counter("check")
+        fixture.commit()
+        reports = {jobs: kept_report(self, fixture, f"report-{jobs}", "--jobs", jobs) for jobs in ("1", "3")}
+        baseline = fixture.base / "baseline.json"
+        written = fixture.run("--write-baseline", str(reports["1"]), str(baseline))
+        self.assertEqual(written.returncode, 0, written.describe())
+        for jobs, report in reports.items():
+            with self.subTest(jobs=jobs):
+                compared = fixture.run("--compare-coverage", str(baseline), str(report))
+                self.assertEqual(compared.returncode, 0, compared.describe())
+                self.assertEqual(compared.stdout, "", compared.describe())
+        sharded = json.loads(reports["3"].read_text(encoding="utf-8"))
+        self.assertEqual(sharded["mode"], "parallel")
+        self.assertEqual(len(unit_report(self, sharded, "suite")["shards"]), 3)
 
 
 if __name__ == "__main__":
