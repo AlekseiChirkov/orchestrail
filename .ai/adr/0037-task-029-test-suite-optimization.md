@@ -294,8 +294,17 @@ owner approval and are planned when a measurement departs from the table by more
   not quiet) took 760.9 s under CPython 3.12.16 and 732.7 s under 3.14, verdict `within`, all
   19 units passed and no coverage violation
   ([baseline record](../../docs/analysis/2026-12-04-test-suite-baseline.md)).
-- Acceptance series: to be recorded by the acceptance record of this delivery (three
-  consecutive qualifying runs per reference interpreter on the delivery revision).
+- Acceptance series (2026-12-05, revision `268f78e`, cold start on a quiet host, default
+  8 jobs): three consecutive qualifying runs per reference interpreter took 665.8, 757.1 and
+  756.6 s under CPython 3.12.16 and 751.3, 750.5 and 681.5 s under 3.14, every run verdict
+  `within`, all 19 units passed and no coverage violation; the controller suite passed under
+  both interpreters ([acceptance record](../../docs/analysis/2026-12-04-test-suite-acceptance.md)).
+  An earlier series at `4e37104` was repeated after an independent review found one test's
+  bound loosened; the record keeps it.
+- Planned makespan: the recalibrated budget predicts 786.8 s and 821.8 s, above the 720 s
+  planning target of the specification; this was accepted as a recorded divergence on
+  2026-12-05 because the 900 s ceiling is met by measurement, and the reserve levers above
+  remain the follow-up.
 
 ## References
 

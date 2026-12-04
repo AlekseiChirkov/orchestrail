@@ -487,8 +487,12 @@ the ceiling, warns about an overrun on a busy host, and fails a run that loses c
   [--shard k/N] -- <source> <remaining argv>`; the bootstrap SHALL set `sys.argv` to
   `[<source>, <remaining argv>…]`, set `sys.path[0]` as direct execution of the source with
   those flags would (no script directory with `-I` or `-P`, else the source's directory),
-  run the source with `runpy.run_path(<source>, run_name="__main__")`, and exit with the
-  source's exit status. It SHALL wrap `unittest.TextTestRunner.run` so that only the first
+  run the source as a fresh `__main__` module with the globals that
+  `runpy.run_path(<source>, run_name="__main__")` gives a source file (`__package__` empty;
+  no loader, spec or cached file) and with `__file__` set as direct execution sets it (the
+  source joined to the working directory without normalization), without replacing
+  `sys.argv[0]`, and exit with the source's exit status (revised 2026-12-05; see
+  `## Change Log`). It SHALL wrap `unittest.TextTestRunner.run` so that only the first
   call in the process (the outermost run) is instrumented: its suite is flattened in order
   and, for a shard, reduced to the selected tests, and its result object appends one DM-6
   record per test after it stops; runner calls made while that run is active (nested runners
@@ -569,6 +573,15 @@ the ceiling, warns about an overrun on a busy host, and fails a run that loses c
   the table before the next optimization change merges. WHERE the table makes a unit that
   C-7 starts as exclusive non-exclusive, the baseline record SHALL show that unit passing
   10 consecutive runs while N CPU-bound processes run, N being the usable CPUs.
+  - *Delivery status, 2026-12-05 (`not-implemented`, the 720 s clause only; source: task
+    state Assumptions "AC-41 approved divergence", decided by the Orchestrator under the
+    owner's delegation):* the 720 s planned-makespan target is not delivered. The budget
+    plan recalibrated under this requirement's update clause after the 955 s parallel
+    measurement predicts 786.8 s for CPython 3.12.16 and 821.8 s for CPython 3.14
+    (`docs/analysis/2026-12-04-test-suite-baseline.md:2017`). The 900 s ceiling is met by
+    measurement: six acceptance runs at `268f78e`, 665.8–757.1 s, verdict `within`. The
+    reserve levers of ADR-0037 Decision 8 stay available as follow-up. Every other part of
+    this requirement is delivered.
 - **REQ-47** WHERE a suite moves per-test fixture construction into class or module setup,
   THE suite SHALL compute after setup a SHA-256 digest over the sorted relative path, mode
   and content (or symlink target) of every regular file and symlink below the shared fixture
@@ -893,7 +906,7 @@ with a minimum of 600. "Unmeasured" units start with `expected_seconds` 300.
 | U-09 | `repo-set` | unittest | `{python} scripts/check-repo-set.py` | — | expected 5 | 38 methods | 2.4 s (drafting) |
 | U-10 | `audit-instructions-suite` | unittest | `{python} -I scripts/check-audit-instructions.py` | — | — | 296 methods | unmeasured |
 | U-11 | `deploy-skills` | unittest | `{python} -I scripts/check-deploy-skills.py` | — | — | 69 methods | unmeasured |
-| U-12 | `phase-finalize` | unittest | `{python} scripts/check-phase-finalize.py` | — | — | 111 methods | unmeasured |
+| U-12 | `finalization-coordinator` | unittest | `{python} scripts/check-phase-finalize.py` | — | — | 111 methods | unmeasured |
 | U-13 | `finalization-safety` | unittest | `{python} scripts/check-finalization-safety.py` | — | — | 23 methods | unmeasured |
 | U-14 | `finalization-workflow` | unittest | `{python} scripts/check-finalization-workflow.py` | — | — | 83 methods | unmeasured |
 | U-15 | `spec-draft-contract` | check | `bash scripts/check-spec-draft.sh` | — | expected 1 | 1 | < 0.1 s (drafting) |
@@ -910,6 +923,10 @@ U-01 only. U-19 starts exclusive because its runbook entry says to run it alone
 (`scripts/check-capture-output.py:2026`, `:2039`, `:2048`); the REQ-46 budget may lift
 that only as REQ-46 allows. Excluded: `scripts/audit-git-matrix/run.sh`, reason "needs Docker and network
 access; standalone container matrix". The `lint:` command is not a unit (A-13).
+U-12's id is `finalization-coordinator`, not the suite's file stem: `docs/name-map.json:89`
+retires that stem as a rule name and `scripts/lint-instructions.py` reports the retired name
+in `scripts/**`, so the stem as a unit id would fail U-04 and U-16 (revised 2026-12-05; see
+`## Change Log`).
 
 ### C-8 Files created or changed
 
@@ -920,6 +937,19 @@ the two `docs/analysis` records, one ADR. Changed: `scripts/validate-contracts.s
 amendment and guard records, `.ai/context/runbook.md`, `scripts/README.md`, `docs/USAGE.md`,
 `docs/GOLDEN-RUNS.md`, `docs/README.md`, `.ai/adr/index.md`, ADR-0018 status. Not changed:
 `scripts/sync.sh`.
+
+Also changed by recorded approved delivery decisions (added 2026-12-05; see `## Change Log`):
+`tests/validator-runtime-oracle.py` (narrow oracle rules admitting the result-recording and
+scheduler amendments), `docs/audits/2026-11-25-rule-migration-map.md` (superseded-check
+receipts matching new amendment pairs), `scripts/check-lint-instructions.py` (the REQ-51
+reproduction and fix, the hang-guard watchdogs and the accepted ADR-0018 status),
+`scripts/check-knowledge-inventory.py` (hang-guard watchdogs), `scripts/check-controller-step.py`
+(controller helper under every supported interpreter and its trailing-lines read bound),
+`scripts/lint-instructions.py` (the retired-name scan skips the generated coverage
+baseline), `tests/hook-install.sh` (installation result checked per deployment target), and
+evidence directories beside the `docs/analysis` records. The independent review of every
+test-file change (AC-53) found one loosened read bound, which was tightened test-first; no
+test was removed or skipped.
 
 ## Non-Functional Requirements
 
@@ -1223,6 +1253,13 @@ REQ-57 record (AC-48, AC-55).
   `--only contract-validator --jobs 4` memory run, a budget table whose predicted
   makespan is ≤ 720 s for each reference interpreter, and, for every unit the table makes
   non-exclusive although C-7 starts it exclusive, the 10 loaded passing runs of REQ-46.
+  - *Delivery status, 2026-12-05 (`not-implemented`, the "≤ 720 s" clause only; source:
+    task state Assumptions "AC-41 approved divergence", decided by the Orchestrator under
+    the owner's delegation):* the 720 s planned-makespan target is not delivered: the
+    recalibrated budget plan predicts 786.8 s for CPython 3.12.16 and 821.8 s for CPython
+    3.14. The 900 s ceiling is met by measurement: six acceptance runs at `268f78e`,
+    665.8–757.1 s, verdict `within`. The reserve levers of ADR-0037 Decision 8 stay
+    available as follow-up. Every other part of this criterion is delivered.
 - **AC-42 (REQ-47)** Given a suite converted to shared setup and a temporary test that
   writes into the shared fixture, when the suite runs, then the teardown digest check fails;
   given instead a test that runs `git status` there, or no extra test, the suite passes.
@@ -1421,7 +1458,38 @@ is a recorded measurement.
 
 ## Open Questions
 
-None.
+Proposed by the 2026-12-05 delivery reconciliation from observations that carry no
+approved decision. None is a blocker, and none changes a requirement until it is decided.
+
+- OQ-01 | non-blocker | C-2 defines exit 2 only for a usage or configuration error before
+  any unit starts, but a full run whose committed coverage baseline cannot be read or
+  validated exits 2 after its units ran (`scripts/run-tests.py:2915`; task code review
+  finding 2, deferred as correct fail-closed behaviour). Should C-2 and the exit tables
+  define this case, or should it use another code? | Impact: callers that read exit 2 as
+  "no unit ran"; `docs/USAGE.md` and `scripts/README.md` exit tables.
+- OQ-02 | non-blocker | REQ-05 asks for the `pytest` provisioning command that
+  `docs/GOLDEN-RUNS.md` documents for the run interpreter's minor version; the runner prints
+  one generic command (`scripts/run-tests.py:221`), which fails for `/usr/bin/python3.14`
+  because it has no `ensurepip` (A-35; acceptance leaf finding, recorded as Do Later).
+  Should the runner print the per-version command, or should REQ-05 accept a generic
+  command that points to `docs/GOLDEN-RUNS.md`? | Impact: error guidance under CPython 3.14.
+- OQ-03 | non-blocker | AC-47 says each named document states the REQ-55 items;
+  `scripts/README.md` and `docs/GOLDEN-RUNS.md` link to the operating manual for the
+  measurement procedure, quiet host and measured times instead of stating them (task
+  documentation composite validation). Does a link satisfy "states", or must each document
+  state every item? | Impact: the reading of AC-47 for later documentation changes.
+- OQ-04 | non-blocker | AC-48 measures the delivery revision "in a fresh worktree"; the
+  series at `268f78e` reused the first series' worktree through a detached checkout, with
+  every cold-start condition verified in each report (task documentation composite
+  validation). Does a reused worktree with a verified cold start count as fresh, or should
+  AC-48 define the term? | Impact: later acceptance measurements.
+- OQ-05 | non-blocker | The acceptance scheduler uses `wait -n -p`, which needs Bash 5.1;
+  on an older Bash the groups run in the validator's own shell
+  (`scripts/validate-contracts.sh:1066`), and
+  `.ai/context/environment.md → ## Host` now records Bash 5.1 as the host minimum (scheduler
+  review rework of 2026-12-04). No requirement states this minimum or the fallback (A-02
+  records Bash 5.3.9 on the reference host). Should a requirement record them? | Impact:
+  hosts with Bash older than 5.1, including the sync preflight.
 
 ## Notes
 
@@ -1495,24 +1563,60 @@ coverage baseline and acceptance records stay as history.
 
 ## Readiness Checklist
 
-Result of the 2026-12-03 refinement.
+Result of 2026-12-05 (replaces the result of the 2026-12-03 refinement; rerun after the
+delivery reconciliation recorded in `## Change Log`).
 
 | # | Check | Result |
 |---|---|---|
 | 1 | Goal is one domain-language paragraph describing the outcome | PASS — one paragraph: all tests within 15 minutes on the reference machine under both reference interpreters, without coverage loss |
 | 2 | Out of Scope names concrete exclusions | PASS — spec 017 reuse and selection, spec 027, spec 008's I/O correction, CI and Docker matrix, sync and runbook commands, Python floor, test weakening, per-test wall assertions |
-| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-67 and REQ-43a; REQ-66 and REQ-67 appended, no renumbering |
-| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — Traceability covers 68 REQs and AC-01–AC-56 |
-| 5 | Every AC is binary, observable and can guide a test first | PASS — fixture ACs in `check-run-tests.py` with handshakes, clock doubles and isolated fixture checkouts; AC-46, AC-48 and AC-55 are one-time evidence with exact commands and provisioning (A-34, A-35) |
+| 3 | Each REQ has a stable id and one EARS behaviour | PASS — REQ-01–REQ-67 and REQ-43a keep their ids; REQ-59 is revised in place and REQ-46 carries a delivery-status annotation; nothing deleted or renumbered |
+| 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ | PASS — Traceability unchanged: 68 REQs and AC-01–AC-56 |
+| 5 | Every AC is binary, observable and can guide a test first | PASS — fixture ACs in `check-run-tests.py` with handshakes, clock doubles and isolated fixture checkouts; AC-46, AC-48 and AC-55 are one-time evidence with exact commands and provisioning (A-34, A-35); AC-41 stays binary and its 720 s clause is annotated as not delivered |
 | 6 | Non-functional targets measurable or N/A | PASS — NFR-01–NFR-06 measurable, NFR-01 per reference interpreter; NFR-05 recorded, not asserted |
-| 7 | Data model and contracts specified | PASS — DM-1–DM-7, C-1–C-8, including shard accounting, lock scope and approval references |
-| 8 | Error, empty, boundary and concurrency cases covered | PASS — Edge Cases table, including busy-host overruns, foreign suites during a run, interpreter condition differences and reduced-scale evidence |
-| 9 | Every ambiguity recorded as resolved or open | PASS — A-01–A-36 (A-04, A-21, A-24 superseded), D-01–D-06, Clarifications Q-01–Q-07 |
-| 10 | No blocker question remains | PASS — Open Questions: none |
-| 11 | Every existing-code claim has a verified path:line citation | PASS — re-verified against `1c048be` by the author and spot-checked by the critic; `scripts/check-capture-output.py` lines refreshed after the suite-hardening change on the same branch |
+| 7 | Data model and contracts specified | PASS — DM-1–DM-7, C-1–C-8; C-7 holds the delivered U-12 id and C-8 the files changed by recorded decisions |
+| 8 | Error, empty, boundary and concurrency cases covered | PASS — Edge Cases table, including busy-host overruns, foreign suites during a run, interpreter condition differences and reduced-scale evidence; the exit code of an unreadable baseline after a run is open as OQ-01 |
+| 9 | Every ambiguity recorded as resolved or open | PASS — A-01–A-36 (A-04, A-21, A-24 superseded), D-01–D-06, Clarifications Q-01–Q-07; reconciliation observations open as OQ-01–OQ-05 |
+| 10 | No blocker question remains | PASS — OQ-01–OQ-05 are non-blockers |
+| 11 | Every existing-code claim has a verified path:line citation | PASS — drafting citations verified against `1c048be` by the author and spot-checked by the critic; citations added by the reconciliation verified at `f943c0c` |
 | 12 | Terminology matches project domain definitions | PASS — "test-set definition" avoids the domain term "Registry"; "job slot" distinct from spec 027's slots; run interpreter versus reference interpreters; starting versus baseline revision |
-| 13 | Scope is feature-sized, plausibly 1–8 implementation subtasks | PASS — about seven to eight subtasks (Notes → Implementation order); large but bounded by the owner's request |
-| 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 98/100, critic: sub-agent, open: none (minor F-27 and F-28 applied after the final round) |
+| 13 | Scope is feature-sized, plausibly 1–8 implementation subtasks | PASS — seven groups in Notes → Implementation order; the delivery used nine top-level subtasks (prerequisite repairs and the profile as their own subtasks) within one bounded feature |
+| 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 98/100, critic: sub-agent, open: none (minor F-27 and F-28 applied after the final round); the 2026-12-05 reconciliation edits record delivered facts and were not re-reviewed |
 
-Authoring verdict: **READY FOR DEVELOPMENT**. Automated readiness is not sign-off; review
-before implementation.
+Verdict: **READY FOR DEVELOPMENT**. Automated readiness is not sign-off; review before
+implementation.
+
+## Change Log
+
+### 2026-12-05 — delivery reconciliation, task-029-test-suite-optimization
+
+Reconciled after validation (contract check, code review and issue list complete; no fix
+task). 55 of 56 acceptance criteria passed; AC-41 failed only on its 720 s clause, which the
+Orchestrator accepted as a divergence under the owner's delegation. No REQ or AC id was
+deleted or renumbered.
+
+- SY-1 | `not-implemented` | REQ-46 and AC-41 text unchanged; a dated delivery-status
+  annotation under each records that the 720 s planned makespan is not delivered (786.8 s
+  and 821.8 s predicted), the 900 s ceiling met by measurement and the reserve levers
+  available | Source: task state Assumptions "AC-41 approved divergence"; Contract Check
+  AC-41; Issue List item 1.
+- SY-2 | `implemented-differently` | C-7 U-12 id changed from `phase-finalize` to
+  `finalization-coordinator`, with the reason under the table; the unit's command, kind and
+  values are unchanged | Source: task state Assumptions "Unit id of the finalization
+  coordinator suite"; `scripts/test-set.json:290`.
+- SY-3 | `implemented-differently` | REQ-59 previously required the bootstrap to "run the
+  source with `runpy.run_path(<source>, run_name="__main__")`"; it now requires a fresh
+  `__main__` module with the globals `runpy.run_path` gives, a direct-execution `__file__`
+  and an unreplaced `sys.argv[0]`, because `runpy.run_path` replaces `sys.argv[0]`; the
+  intent, direct-execution parity (AC-49), is unchanged | Source: task state Assumptions
+  "Unit bootstrap mechanism" and "Pre-baseline fixes from the first profile run";
+  `scripts/run_tests_unit.py:233`, `:270`.
+- SY-4 | `implemented-beyond` | C-8 gains a paragraph listing the files changed by recorded
+  decisions outside its original list | Source: task state Assumptions "Frozen-inventory
+  oracle for the validator results change", "Superseded-check receipts for the
+  result-recording amendment", "Controller packet-read bound", "Pre-baseline fixes from the
+  first profile run", "Pre-baseline fix from the second profile attempt", "Fix sibling T-09c
+  before the acceptance series", "ADR-0018 status test correction in T-09c", "AC-53 review
+  outcome" and "Evidence location"; task Description Amendments (T-09d).
+- Open Questions OQ-01–OQ-05 added as proposed non-blocking items; the Readiness Checklist
+  result was replaced.

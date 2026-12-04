@@ -1215,6 +1215,11 @@ None
 ### Deferred
 None
 Resolution: item 1 fixed by T-04c (reviewed); integration re-check 2026-12-04 passed under 3.12.16 and 3.14.4
+- AC-41 planned makespan ≤ 720 s not delivered: recalibrated plan predicts 786.8 s (3.12.16) and 821.8 s (3.14); accepted divergence 2026-12-05 (Assumptions "AC-41 approved divergence"); follow-up: the reserve levers of ADR 0037 Decision 8 [source: issues]
+- `scripts/run-tests.py:2915` exit 2 after units ran when the committed baseline is unreadable is undocumented in the exit tables [source: issues]
+- `scripts/check-run-tests.py:3079` 5 s signal-stop bound (AC-31) is the suite's one non-watchdog time bound; revisit on an observed flake [source: issues]
+- `docs/USAGE.md:889` the pip-capable environment in the 3.14 command is unexplained [source: issues]
+- Improvement proposals (Do Now / Do Later / Optional) in every `## Improvement Proposals (T-xx)` section retained for post-delivery review under /spec-run [source: subtasks]
 
 ## Improvement Proposals (T-04c)
 
@@ -1474,12 +1479,19 @@ Split applied automatically under the /spec-run override (owner decision): criti
 ### Deferred
 2. `scripts/run-tests.py:2915` exits 2 after units ran when the committed baseline is unreadable, which the exit tables do not document (optional) — status: deferred; fail-closed behaviour is correct; document at the next runner change.
 3. `scripts/check-run-tests.py:3079` 5 s signal-stop bound is the AC-31 wall-time bound (optional) — status: deferred; revisit only on an observed flake.
-4. `.ai/memory/architecture.md:372` "In flight" wording (optional) — status: deferred; updated with project memory at finalization.
+4. `.ai/memory/architecture.md:372` "In flight" wording (optional) — status: resolved in validation finalization (paragraph rewritten to the delivered state).
 5. `docs/USAGE.md:889` the pip-capable environment in the 3.14 command is unexplained (optional) — status: deferred; clarify at the next documentation change.
-6. `.ai/adr/0037-task-029-test-suite-optimization.md:298–299` Verification says the acceptance series is to be recorded (optional) — status: deferred; update with the acceptance record link at finalization.
+6. `.ai/adr/0037-task-029-test-suite-optimization.md:298–299` Verification says the acceptance series is to be recorded (optional) — status: resolved in validation finalization (ADR step: verification filled with the acceptance series and the AC-41 divergence).
 Also retained as already recorded: the re-measurement reused the first series' worktree by detached checkout; batch improvement proposals in the `## Improvement Proposals (T-xx)` sections stay for post-delivery review.
 
 ## Fix-Tasks
 fixes-created: complete
 fixes-count: 0
 Created: none
+
+## Spec Sync
+
+sync: complete
+synced_at: 2026-12-05T04:13:50+06:00
+deltas: 4 (implemented-differently: 2, not-implemented: 1, implemented-beyond: 1)
+spec: .ai/specs/029-test-suite-optimization.md
