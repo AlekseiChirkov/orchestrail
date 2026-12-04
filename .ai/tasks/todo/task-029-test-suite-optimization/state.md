@@ -670,15 +670,20 @@ T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-ex
   notes: pav-close — orchestrated mode: plan T-07b done → reviewed, composite T-07 rollup in-progress → done, the proposal section and the compress-state request returned as deltas (not written); both T-07 children now have atomic-validation complete and T-07-validator-acceptance-concurrency/description.md holds ## Acceptance Criteria, so composite integration validation is due; it is not run inside this leaf validation and is returned to the Orchestrator to dispatch
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/247
 
-T-08 | Suite optimization levers and budget verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by discovery-decompose
+T-08 | Suite optimization levers and budget verification | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: RED reached — 2 failing tests written (integration; 3 failing cases); test commit 3e5eb88
   branch: perf/test-suite-budget-verification
   base_branch: feat/validator-parallel-acceptance
   base_commit: 61ab2af3ba0a66011b22ed6a6aecc45b025802a9
-  target_files: scripts/test-set.json, tests/golden-runs.py, scripts/check-inventory-amendment.py, tests/git-rails.sh, scripts/check-capture-output.py, scripts/validate-contracts.sh, scripts/test-coverage-baseline.json, tests/fixtures/validator-runtime/, docs/analysis/<date>-test-suite-baseline.md
+  target_files: scripts/test-set.json, tests/golden-runs.py, scripts/check-inventory-amendment.py, tests/git-rails.sh, scripts/check-capture-output.py, scripts/validate-contracts.sh, scripts/test-coverage-baseline.json, tests/fixtures/validator-runtime/, docs/analysis/<date>-test-suite-baseline.md, scripts/check-run-tests.py
   blocker: none
   notes: target files are candidates; the baseline budget's lever plan determines the actual set
   context-packet: implementer sha256:d1a7cf4e8fcbf114663c51b7c5ed51001c1147f5dd8fae07c870eb94f28b4ebb
+  notes: context-receipt: implementer packet sha256:d1a7cf4e8fcbf114663c51b7c5ed51001c1147f5dd8fae07c870eb94f28b4ebb fresh epoch 1
+         tdd: integration — 2 tests (3 failing cases), carried item 1 coverage 2/2 (option, environment, sequential usage error); full-measurement criterion is smoke, observed in Phase 3; AC-42, AC-45 and the AC-43 clock part vacuous (lever plan holds only the three delivered levers: unit parallelism at 8 jobs, validator groups at 4 slots, golden 4 shards; reserve levers not triggered), AC-43 scale part checked by diff at GREEN (baseline approved_changes 0)
+         tdd: red digest — carried item 1 (REQ-24 clamp of an over-long valid value) → JobsResolutionTest.test_a_jobs_value_longer_than_the_integer_conversion_limit_runs_with_64_jobs (option, environment), JobsResolutionTest.test_sequential_with_a_jobs_value_longer_than_the_integer_conversion_limit_is_a_usage_error
+         tdd: red output — OUTPUT 96525cfb86b4b37e8da3af277990759c | sha256:f7a3f74f2c5d9e7d9c12e7ad347cd5eb7f46ded1bf497157070d93922d1d58e7 | exit:1 | capture:complete (3.14); OUTPUT adf3990d1d23e3601fa532d28a7a81e8 | sha256:ec00fa3d55b4bb463d466aaf6deab17b34565032bbbd32b558cf9514c8d27a36 | exit:1 | capture:complete (3.12.16); every failure is ValueError Exceeds the limit (4300 digits) at requested_jobs int(value)
+         carried — item 2 exclusive placement: recorded from the full runs; item 3 3.14 four-slot validator peak: from the full 3.14 run; item 4 git-rails bounds: watched in both full runs, no retry; item 5 longest-group-first: reserve, not applied unless decision point 2 needs margin
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: not-started | integration-validation: not-started
   children: T-09a, T-09b
