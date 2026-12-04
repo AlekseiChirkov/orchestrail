@@ -332,6 +332,37 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "attempt limit"):
                 controller.begin_publication(retargeted, first_merge)
 
+    def test_pending_polls_respect_provider_delay_and_reconciliation_deadline(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            controller.begin_publication(pull, first_merge)
+            self.assertTrue(hasattr(controller, "schedule_poll"), "the session must enforce pending poll timing")
+            controller.schedule_poll(0)
+            self.assertEqual({"ready": False, "wait_seconds": 15}, controller.poll_pending())
+            moment[0] = 14.1
+            self.assertEqual({"ready": False, "wait_seconds": 1}, controller.poll_pending())
+            moment[0] = 15.0
+            self.assertEqual({"ready": True, "wait_seconds": 0}, controller.poll_pending())
+            controller.schedule_poll(31)
+            moment[0] = 45.0
+            self.assertEqual({"ready": False, "wait_seconds": 1}, controller.poll_pending())
+            moment[0] = 46.0
+            self.assertEqual({"ready": True, "wait_seconds": 0}, controller.poll_pending())
+            moment[0] = 899.0
+            with self.assertRaisesRegex(Blocked, "reconciliation budget"):
+                controller.schedule_poll(0)
+            moment[0] = 900.0
+            with self.assertRaisesRegex(Blocked, "reconciliation budget"):
+                controller.poll_pending()
+            self.assertTrue(lease.read()["pending_provider_effects"])
+            self.assertEqual(first_merge, self.git("rev-parse", "dev"))
+
     def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
