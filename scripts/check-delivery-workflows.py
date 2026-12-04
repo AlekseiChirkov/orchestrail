@@ -33,8 +33,10 @@ class DeliveryWorkflowTests(unittest.TestCase):
         stack = self.source("workflows/spec-run.md")
         self.assertIn("Never merges a pull request", stack)
         self.assertIn("test-only RED commit", stack)
-        self.assertIn("mcp__delivery__child_action", stack)
-        self.assertIn("mcp__delivery__child_action", self.source("workflows/finalization.md"))
+        self.assertIn("Use the existing push and draft creation commands", stack)
+        self.assertIn("Use the same checkout, refresh and cleanup actions", self.source("workflows/finalization.md"))
+        for child in ("spec-run", "finalization"):
+            self.assertNotIn("mcp__delivery__child_action", self.source(f"workflows/{child}.md"))
 
     def test_release_gates_keep_direct_protected_pushes_forbidden(self) -> None:
         rule = self.source("rules/contract-delivery.md")
@@ -44,11 +46,25 @@ class DeliveryWorkflowTests(unittest.TestCase):
         self.assertIn("15 minutes", rule)
         self.assertIn("three total attempts", rule)
 
-    def test_authenticated_parent_is_registered_without_enabling_standalone_merges(self) -> None:
+    def test_owner_invocation_is_the_workflow_authorization(self) -> None:
+        delivery = self.source("workflows/deliver-spec.md")
+        rule = self.source("rules/contract-delivery.md")
         phase = self.source("rules/contract-phase-control.md")
         policy = self.source("rules/contract-git-publication.md")
-        self.assertIn("| `/deliver-spec` | authenticated scoped invocation", phase)
+        self.assertIn("| `/deliver-spec` | direct owner invocation", phase)
         self.assertIn("**The orchestrator never merges.**", policy)
+        self.assertIn("The direct user invocation authorizes", rule)
+        self.assertIn("without additional workflow confirmations", rule)
+        self.assertIn("Use the session's existing Git and GitHub access", delivery)
+        self.assertNotIn("mcp__delivery__", delivery)
+        self.assertNotIn("`delivery-host`", delivery)
+        self.assertIn("Public and private repositories follow the same checks", rule)
+        self.assertNotIn("repository-bound host", self.source("rules/contract-git-branches.md"))
+
+    def test_verified_child_routes_execution_ambiguities_without_weakening_the_standalone_gate(self) -> None:
+        stack = self.source("workflows/spec-run.md")
+        self.assertIn("Standalone: stop at the class-B gate", stack)
+        self.assertIn("Verified delivery: route class-B questions to the parent", stack)
 
 
 if __name__ == "__main__":

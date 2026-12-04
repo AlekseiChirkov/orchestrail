@@ -13,7 +13,7 @@ flow: full
 ### Assumptions
 - Development route → use the documented single-session fallback for this implementation (source: spec-run capability guard and the owner's instruction to resolve blockers).
 - Full route → multiple components and mandatory independent evidence make the quick gate ineligible (source: contract-flow-tiers).
-- Publication authority → allow only protected host operations verified against the current checkpoint (source: specification and ADR-0017).
+- Publication authority → use the owner's direct skill invocation and existing account access for the verified operation (source: owner amendment on 2026-12-04 and ADR-0038).
 - Matching branch → default to dev in the new workflow; retain main as the target requested for delivery of this change (source: specification and owner invocation).
 
 ## Decomposition
@@ -32,7 +32,7 @@ T-02 | Hand the reviewed draft to development | atomic-tests: red | atomic-execu
   last_action: Recorded focused execution evidence
   target_files: workflows/spec-draft.md, workflows/spec-run.md, workflows/discovery.md, workflows/discovery-analyze.md, scripts/check-delivery-workflows.py
   blocker: none
-  notes: tdd: red digest — focused delivery checks first failed with the missing verification interface or instruction contract; Source guards cover the full route and reviewed-draft handoff. Protected child calls still require an installed host adapter.
+  notes: tdd: red digest — focused delivery checks first failed with the missing verification interface or instruction contract; source guards cover the full route and reviewed-draft handoff. The amended child uses existing session publication access.
 
 T-03 | Prove an ordered integration outcome | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
   last_action: Recorded focused execution evidence
@@ -41,10 +41,10 @@ T-03 | Prove an ordered integration outcome | atomic-tests: red | atomic-executi
   notes: tdd: red digest — focused delivery checks first failed with the missing verification interface or instruction contract; 9 Git scenarios verify expected parents and trees, stack order, readiness, disjoint changes and receipt rejection.
 
 T-04 | Enforce host-bound publication authority | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Recorded focused execution evidence
-  target_files: harness/claude/delivery/launcher.py, harness/claude/delivery/native_delivery.py, harness/claude/delivery/delivery_host.py, harness/claude/delivery/github_delivery.py, scripts/check-delivery-host.py
+  last_action: Applied the owner amendment to use direct invocation authority
+  target_files: workflows/deliver-spec.md, rules/contract-delivery.md, rules/contract-git-flow.md, scripts/delivery_controller.py, scripts/check-delivery-handoffs.py, scripts/check-delivery-workflows.py
   blocker: none
-  notes: tdd: red digest — focused delivery checks first failed with the missing verification interface or instruction contract; 12 controlled scenarios pass. Live capability and exclusive provider access remain unverified; Codex has no protected publication tool.
+  notes: tdd: the first amended workflow and publication checks failed against the prior host requirements and missing command generator. The revised generator matches ordinary literal GitHub requests to a frozen checkpoint and fresh PR and target facts. Hosted behavior remains unverified.
 
 T-05 | Verify the closure publication delta | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
   last_action: Recorded focused execution evidence
@@ -56,7 +56,7 @@ T-06 | Orchestrate the complete delivery | atomic-tests: red | atomic-execution:
   last_action: Recorded focused execution evidence
   target_files: workflows/deliver-spec.md, rules/contract-delivery.md, scripts/delivery_controller.py, scripts/check-delivery-handoffs.py
   blocker: none
-  notes: tdd: red digest — focused delivery checks first failed with the missing verification interface or instruction contract; 4 joined fixtures exercise recorded merge, interruption at Finalization and exact closure publication or no-op. Real child and host wiring remain to be verified.
+  notes: tdd: red digest — focused delivery checks first failed with the missing verification interface or instruction contract; joined fixtures exercise recorded merge, interruption at Finalization and exact closure publication or no-op. A run with live GitHub access remains to be verified.
 
 ## Model Selection
 - selection: complete
@@ -90,7 +90,7 @@ T-06 | Orchestrate the complete delivery | atomic-tests: red | atomic-execution:
 → archived to state-archive.md
 
 ### Decision
-Use separate deterministic evidence helpers and authenticated host operations consumed by Markdown orchestration. The workflow owns stage transitions. The host owns credentials and enforces a narrow operation scope.
+Use the direct owner invocation for workflow authority and normal session tools for external operations. The workflow owns stage transitions. Deterministic helpers verify local evidence and prepare bounded GitHub requests. See the Description Amendments and ADR-0038 for the superseded design.
 
 ### Scope
 #### In
@@ -141,7 +141,22 @@ adr: ../../../adr/0038-task-030-autonomous-delivery-authority.md | Provisional
 
 ## Delivery status
 
-- Source implementation and isolated verification are in progress. The installed Codex profile keeps the required orchestrated capabilities unknown.
-- A protected publisher needs a verified native Claude host, authenticated owner binding, all child publication/cleanup routes, and a private GitHub repository with verifiable exclusive write access. The working repository is public, and this session exposes no protected delivery tools.
-- The original checkout contains a pre-existing tracked ignore-file edit. The single-session implementation did not stage, publish or discard it.
-- The GNU-toolchain contract run reported 896 passes, 3 failures and 2 skips before the phase-control wording and the three reviewed dependency fingerprints were corrected. The workflow check, nested source guard and its five fixture suites, and all 23 runtime-oracle tests passed on the corrected source. No later full run was claimed.
+- Source implementation and isolated verification are in progress. The ordinary invocation route uses live session capabilities and existing repository access. Full hosted execution remains to be verified.
+- The earlier Claude host prototype remains in source as historical implementation. The current workflow and children use the ordinary Git and GitHub routes.
+- The initial implementation `6621b22007d4a155110fe07f92490c0069973494` is integrated into `main` through PR #243 at `be72f65758f32454129e5414b5a8067c9d1fea0d`. Hosted execution and a Finalization receipt for this task remain unverified.
+- The initial GNU-toolchain contract run reported 896 passes, 3 failures and 2 skips before the phase-control wording and the three reviewed dependency fingerprints were corrected. The workflow check, nested source guard and its five fixture suites, and all 23 runtime-oracle tests passed on the corrected source at that point.
+
+### Continuation evidence — 2026-12-04
+
+- On macOS the state fixture initially used a symlinked temporary root where the checkpoint helper expects a physical root. With that fixture corrected, all 50 focused delivery tests passed: state 14, Git evidence 9, closure 5, protected host 13, workflow contracts 5, joined handoffs 4.
+- Recorded regressions for a detached checkout accepted at the target tip, missing target access preflight, unbound closure publication, a disjoint target advance and recovery after a lost closure merge response. The local guards now require an attached checkout, verify protected target rules and the authoritative revision before drafting, and bind closure branch, parent, tree and head before PR publication. A disjoint descendant can become the closure parent before branch creation, and the original closure merge plan can be reconstructed after interruption. Delivery routes scoped class-B decisions to the parent while standalone execution retains its existing gate.
+- The pre-amendment acceptance gaps involved native owner binding, exclusive provider access and verified hosted operation recovery. The revised scope removes the host and exclusivity prerequisites. Shared-writer exclusion for standalone entry points and recovery through the live tool remain to be verified.
+- The first staged run found a standalone class-B rail wording regression and was stopped. The corrected `scripts/sync.sh --stage` run passed the full validator (899 passed, 0 failed, 2 skipped), the three Finalization suites (111, 23 and 83 tests), source instruction lint and context budget checks. Staged Claude and Codex delivery workflows and rules matched their source bytes. The task artifact validator reported 17 passes and 3 lifecycle skips. The staged outputs provide packaging evidence only. Live installation, protected host capability and hosted integration remain unverified.
+
+### Description Amendments
+
+- 2026-12-04 — The owner rejected the extra launcher and requested one invocation with every required workflow approval, autonomous decisions and automatic recovery.
+- Original: REQ-01, REQ-02, REQ-08, REQ-13 and REQ-18 and AC-01, AC-04, AC-06, AC-08 and AC-11 tied publishing to a separate authenticated host, a dedicated publisher and provider-enforced exclusive write access.
+- Amended: A direct user invocation of `/deliver-spec` supplies all workflow authorization for the exact selected task. Use existing permitted session tools and account rights on public or private GitHub repositories. The children inherit only their authorized task operations. Routine decisions, phase transitions, publishing, ordered integration, Finalization and closure need no further workflow approval. Apply independent validation, current provider rules and exact operation checks. Read the live PR and target immediately before mutations and re-read the authoritative result afterward. A race can produce an external effect; retain it and halt later writes until reconciled if the target, parents or tree differ. Existing platform refusals remain binding. Preserve the task identity, evidence and recovery behavior.
+- Scope impact: The publication subtask still owns exact authorization, verification and reconciliation. Replace its separate host implementation requirement with the direct-invocation route and test the normal session path on either repository visibility. The dependencies, decomposition and historical evidence remain applicable.
+- Verification: 51 focused delivery tests passed, including literal retarget and merge preparation, wrong-target and wrong-PR rejection, and suppression of duplicate requests while an effect is pending. Instruction lint and context checks, the nested source guard and the standalone Finalization instruction tests passed. The current session has no live GitHub publication tool. The existing Claude Bash hook can still require merge approval independently of the workflow. A hosted run and revised packaging remain open.

@@ -206,6 +206,10 @@ def bind(
     if (not OID.fullmatch(authoritative_tip) or tip != authoritative_tip
             or git(root, "show-ref", "--verify", "--hash", f"refs/heads/{base}") != tip):
         raise Blocked("target tip does not match authoritative origin")
+    try:
+        git(root, "symbolic-ref", "--quiet", "HEAD")
+    except Blocked as error:
+        raise Blocked("starting checkout is detached or its branch cannot be verified") from error
     if git(root, "rev-parse", "HEAD") != authoritative_tip:
         raise Blocked("starting checkout must match the authoritative target tip")
     changed = dirty_paths(root)

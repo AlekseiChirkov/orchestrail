@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the deterministic delivery handoffs together in a disposable repository."""
 
+from dataclasses import replace
 import hashlib
 import importlib.util
 import json
@@ -54,7 +55,7 @@ class HandoffTests(unittest.TestCase):
         path.write_text(content)
         return path
 
-    def prepare_integrated(self, controller: Checkpoints) -> str:
+    def prepare_integrated(self, controller: Checkpoints, *, stacked: bool = False) -> str:
         controller.begin_draft()
         draft = self.root / self.spec
         draft.write_text(draft.read_text() + "\nReady revision.\n")
@@ -81,9 +82,35 @@ class HandoffTests(unittest.TestCase):
                 }],
             }],
         }
-        controller.ready_stack(self.task, readiness, [pull])
+        pulls = [pull]
+        if stacked:
+            self.git("checkout", "-qb", "feature/follow-up")
+            self.write("follow-up", "Follow-up change.\n")
+            self.git("add", "--", "follow-up")
+            self.git("commit", "-qm", "Add follow-up")
+            next_head = self.git("rev-parse", "HEAD")
+            follow_up = Pull("example/repo", 2, pull.branch, "feature/follow-up", next_head, "open", False)
+            pulls.append(follow_up)
+            readiness["repositories"][0]["candidates"].append({
+                "pr": "https://github.com/example/repo/pull/2", "branch": follow_up.branch,
+                "original_tip": next_head, "base_commit": head,
+                "pr_receipt": {"state": "OPEN", "base_ref": pull.branch, "head_sha": next_head},
+            })
+        controller.ready_stack(self.task, readiness, pulls)
         plan = controller.next_merge(self.start)
+        with self.assertRaisesRegex(Blocked, "no unresolved integration plan"):
+            controller.publication_command(pull, self.start)
         controller.begin_merge(plan, self.git("rev-parse", f"{head}^{{tree}}"))
+        self.assertEqual(controller.publication_command(pull, self.start), (
+            "gh", "api", "--hostname", "github.com", "--method", "PUT",
+            "repos/example/repo/pulls/1/merge", "--raw-field", f"sha={head}",
+            "--raw-field", "merge_method=merge",
+        ))
+        for changed in (replace(pull, base="main"), replace(pull, number=9), replace(pull, draft=True)):
+            with self.assertRaises(Blocked):
+                controller.publication_command(changed, self.start)
+        with self.assertRaisesRegex(Blocked, "target revision"):
+            controller.publication_command(pull, head)
         self.git("checkout", "-q", "dev")
         self.git("merge", "--no-ff", "-qm", "Merge example feature", pull.branch)
         integrated = self.git("rev-parse", "HEAD")
@@ -156,6 +183,30 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "Finalization"):
                 controller.begin_closure(self.start)
 
+    def test_second_pr_retargets_before_its_merge_command(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            first_merge = self.prepare_integrated(controller, stacked=True)
+            plan = controller.next_merge(first_merge)
+            original = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{original.head}^{{tree}}"))
+            self.assertEqual(controller.publication_command(original, first_merge), (
+                "gh", "api", "--hostname", "github.com", "--method", "PATCH",
+                "repos/example/repo/pulls/2", "--raw-field", "base=dev",
+            ))
+            retargeted = replace(original, base="dev")
+            with self.assertRaisesRegex(Blocked, "reconcile the retarget"):
+                controller.publication_command(retargeted, first_merge)
+            controller.accept_retarget(plan, retargeted, first_merge)
+            effect = {"stage": "integration", "action": "merge", "number": original.number}
+            lease.provider_pending(effect, True)
+            with self.assertRaisesRegex(Blocked, "pending provider effect"):
+                controller.publication_command(retargeted, first_merge)
+            lease.provider_pending(effect, False)
+            self.assertEqual(controller.publication_command(retargeted, first_merge)[5:7], (
+                "PUT", "repos/example/repo/pulls/2/merge",
+            ))
+
     def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
@@ -170,18 +221,39 @@ class HandoffTests(unittest.TestCase):
             self.completed_finalization(controller, knowledge_edit=True)
             changes = controller.begin_closure(integrated)
             self.assertEqual([change.path for change in changes], [".ai/memory/state.md"])
+            self.git("branch", "docs/occupied", integrated)
+            with self.assertRaisesRegex(Blocked, "closure branch already exists"):
+                controller.reserve_closure_branch("docs/occupied", integrated)
+            self.write("unrelated", "A disjoint integration change.\n")
+            self.git("add", "--", "unrelated")
+            self.git("commit", "-qm", "Add unrelated change")
+            advanced = self.git("rev-parse", "HEAD")
+            controller.reserve_closure_branch("docs/closure", advanced)
             self.git("checkout", "-qb", "docs/closure")
             self.git("add", "--", ".ai/memory/state.md")
             self.git("commit", "-qm", "Record completion")
             head = self.git("rev-parse", "HEAD")
             pull = Pull("example/repo", 2, "dev", "docs/closure", head, "open", False)
-            plan = controller.plan_closure(pull, integrated)
+            with self.assertRaisesRegex(Blocked, "reserved closure commit"):
+                controller.plan_closure(pull, advanced)
+            controller.accept_closure_commit("docs/closure", head)
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.reserve_closure_branch("docs/closure", advanced)
+            with self.assertRaisesRegex(Blocked, "reserved closure commit"):
+                controller.plan_closure(replace(pull, branch="docs/foreign"), advanced)
+            plan = controller.plan_closure(pull, advanced)
+            self.assertEqual(controller.publication_command(pull, advanced)[6], "repos/example/repo/pulls/2/merge")
             self.git("checkout", "-q", "dev")
             self.git("merge", "--no-ff", "-qm", "Merge closure records", pull.branch)
             live = self.git("rev-parse", "HEAD")
             receipt = Pull("example/repo", 2, "dev", pull.branch, head, "merged", False,
                            live, "2026-12-03T00:00:01Z")
-            self.assertEqual(controller.accept_closure(plan, receipt, live), live)
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            recovered = controller.pending_closure()
+            self.assertEqual(recovered, plan)
+            self.assertEqual(controller.accept_closure(recovered, receipt, live), live)
             self.assertEqual(lease.read()["stage"], "complete")
 
 

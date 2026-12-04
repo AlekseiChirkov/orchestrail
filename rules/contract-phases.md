@@ -86,7 +86,7 @@ use the listed fallback or stop before side effects. Report mechanisms used.
 | Devil's Advocate critic | `spec-draft` | `sub-agents`, `agent-messaging` | Review inline and record `critic: inline`. |
 | Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | Run inline when no explicit switch is required. Stop when the switch is required. |
 | Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `pipeline`, `spec-run`, `retro` | `hooks` | Log from the prompt with `note: approximate`. |
-| Authenticated specification delivery | `deliver-spec` | `delivery-host`, `sub-agents`, `agent-messaging`, `git` | Stop before editing the spec or creating delivery state. |
+| Autonomous specification delivery | `deliver-spec` | `sub-agents`, `agent-messaging`, `git` | Report unavailable required tools before editing the spec or creating delivery state. |
 
 ## Flow tiers
 

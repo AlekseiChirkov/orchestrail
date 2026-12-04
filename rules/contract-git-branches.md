@@ -30,8 +30,8 @@ proceed on a partial pass.
    (the branch is recorded in `state.md → branch:` for that T-XX).
 6. **`--allow-pr` only:** a remote named `origin` exists, and `gh auth status` succeeds.
    Without the flag, neither `git push` nor any `gh` command is executed at any point.
-   For an authenticated delivery child, require the verified repository-bound host
-   publication route under `contract-delivery → ## Protected publication`.
+   For a verified delivery child, use its permitted repository-bound publication
+   route under `contract-delivery → ## Protected publication`.
 
 In a multi-repository run (`contract-git-repositories → ## Multi-repository runs`) every check above applies to each
 participating repository separately; `WORK_DIR` is that repository. A single-repository run

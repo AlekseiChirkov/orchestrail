@@ -25,7 +25,7 @@ Protected branches for the safety rails: the target remote's default branch, `ma
 | Bulk/tag/delete push: `--all`, `--mirror`, `--tags`, `--follow-tags`, `--delete`, `:<branch>` | Owner approval | `hook: ask` |
 | Unresolved push remote/destination/default | **Forbidden**; name remote/destination explicitly | `hook: deny` |
 | Branch deletion (autonomous forbidden): `git branch -d`/`-D`, `git update-ref -d`; gh: harness capability record | **owner approval required; a verified temporary child-branch exception is planned** | `hook: ask` |
-| `gh pr merge`, `gh api` merge endpoints | **Forbidden, always** | `hook: ask` |
+| `gh pr merge`, `gh api` merge endpoints | **Forbidden** except `/deliver-spec` REST | `hook: ask` |
 | `git add -A`/`.`/`--all`, `git commit -a` | **Forbidden**; explicit paths only | `hook: deny` |
 | Directory/glob/pathspec-magic/missing-path/interactive staging | **Forbidden** | `hook: deny` |
 | `git add -f` ignored path | Owner approval | `hook: ask` |
@@ -41,7 +41,7 @@ Protected branches for the safety rails: the target remote's default branch, `ma
 | PRs; attribution beyond hook patterns | `--allow-pr`; no attribution | `text only` |
 
 Humans delete when merging; finalization overrides.
-The rules check no read-only or unlisted operation; the hook still denies any git or gh command it cannot verify and relevant commands while the project registry or the hook runtime is unusable. See harness capability record.
+The rules check no read-only or unlisted operation; the hook denies any git or gh command it cannot verify and relevant commands while the project registry or the hook runtime is unusable. See harness capabilities.
 `contract-git-enforcement → ## Enforcement scope`.
 
 ### Owner approval protocol

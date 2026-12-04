@@ -49,9 +49,8 @@ unrelated build tools remain optional unless the project's verification contract
 
 For a verified delivery parent apply `contract-delivery → ## Child handoffs`.
 Require the same ordinary evidence and cleanup authority for the exact task.
-Route its approved checkout, refresh and cleanup actions through
-`mcp__delivery__child_action` with the current Finalization plan. Assess
-the same read-back evidence before accepting a result.
+Use the same checkout, refresh and cleanup actions with the current Finalization
+plan and permitted tools. Apply the same read-back checks before accepting results.
 
 Read task state and the referenced spec before writing. Use helper `inspect` with the exact
 selected target and explicit `--root <physical-project-root>`. A spec must map to one task;
