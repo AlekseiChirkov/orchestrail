@@ -555,13 +555,13 @@ T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution
   context-packet: validator sha256:c8888131a2e3bf94387a615c29fd22c6b20b6e51ce725880b7b4c597711ad8b2
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/244
 
-[composite] T-07 | Validator acceptance concurrency | rollup: not-started | integration-validation: not-started
+[composite] T-07 | Validator acceptance concurrency | rollup: in-progress | integration-validation: not-started
   children: T-07a, T-07b
   blocker: none
   notes: classifier — S2=2, S5=2, S4=true: the scheduler core proven on stub groups (AC-35, AC-37, AC-50, AC-51) and its integration with the 37 real groups (AC-36, AC-38, AC-40) are separately verifiable; nested as Type 2
 
-T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: GREEN — scheduler between its markers after the result helpers: jobs validation, contained process-group workers with private records and ordered replay, classification gate, worker time_ms, TERM-to-KILL stop and join, INT/TERM 130/143; oracle extension, amendment pair, superseded-check row and guard re-pin; implementation commit 7a90852; complete validator pending on the committed tree
+T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — acceptance scheduler core (jobs validation, contained process-group workers with private records and ordered replay, classification gate, worker time_ms, TERM-to-KILL stop and join, INT/TERM 130/143) with oracle extension, amendment pair, superseded-check row and guard re-pin; implementation commit 7a90852; complete validator 895/0/2 on 4ff0fbc
   branch: feat/validator-acceptance-scheduler
   base_branch: feat/parallel-test-scheduling
   base_commit: aa2d2035428aa9ca6c72a51393d5e4c981f263c8
@@ -580,6 +580,10 @@ T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: in-p
          coverage — static inventory against the baseline: 0 missing, 0 more skips, 38 added; the scheduler adds no validator result; full --compare-coverage deferred to the complete run
          identity ledger — no row pins a touched file; no refresh needed
          re-pin order for any later scheduler edit — amendment scheduler after-text, AMENDMENT_SHA256, acceptance_stop_owned context hash, inventory digest, manifest digest
+         complete validator (once, alone, MISE_PYTHON_VERSION=3.12.16, ORCHESTRAIL_TEST_TIMINGS=1, results file set) — OUTPUT 3dba28d8f007e5ab2bf602adbea3b869 | sha256:ee5222ea4bf3d6d48ae2b345d6e066b0ac50b047b27f2495200bffd0420ac604 | exit:0 | capture:complete; 895 passed, 0 failed, 2 skipped; capture verify ok, manifest head 4ff0fbc767004cf7b2e14433f2ec614b4cfe5729, argv bash scripts/validate-contracts.sh
+         coverage against scripts/test-coverage-baseline.json (results file compared directly with the engine's record and count readers, since --compare-coverage reports unit-missing for a partial report) — 897 records complete, 897/897 baseline validator identities present with matching outcomes, 0 added, 37/37 groups with inner counts, 0 fewer-run, 0 more-skipped, 0 violations
+         finalize — architecture.md already updated by the Orchestrator's delta in 4ff0fbc (no further interface change); plan T-07a → done, composite T-07 rollup → in-progress and the compress-state request returned as deltas (orchestrated mode, not written); context packet now verifies stale only because architecture.md changed after dispatch; context-receipt: implementer packet sha256:0c74988c251fb1b4ac724aa018f02305aafcf03f2c348f59545c3ce6ad949b94 fresh epoch 1; context-expansion: implementer spec:029-test-suite-optimization.md → REQ-38–REQ-44, REQ-60, REQ-61, C-5, C-7, AC-35, AC-37, AC-50, AC-51 — interface; context-expansion: implementer tests/fixtures/validator-runtime/README.md — invariant
+  commits: 44663a8, 7a90852
 
 T-07b | Validator integration of the scheduler | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
