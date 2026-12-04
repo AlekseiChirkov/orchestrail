@@ -442,15 +442,23 @@ T-05b | Hook installation test independent of the directory name | atomic-tests:
   commits: 03eb3d1, 9c060af
   context-packet: validator sha256:9162095523d041b9374f85577a04581f2339509fc428f21fdb778dc623038627
 
-T-05c | Retired-name scan skips the coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: planned — the generated coverage baseline repeats validator check descriptions and fails the retired-name scan (197 findings)
+T-05c | Retired-name scan skips the coverage baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — the retired-name scan excludes exactly `scripts/test-coverage-baseline.json`; instruction suite 89/89 and lint exit 0 under 3.12.16 and 3.14, lint exit 0 with the pending baseline present under both, complete default validator 895/0/2; plan T-05c → done and compression request returned as deltas
   branch: docs/test-suite-baseline-profile
   base_branch: fix/controller-packet-read-bound
   base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
   target_files: scripts/lint-instructions.py, scripts/check-lint-instructions.py
   blocker: none
   notes: shared branch with T-05 (fix before the baseline candidate)
+         tdd: integration — 1 test (lint CLI against a fixture repository), AC coverage 1/2 by the test; AC-2 (lint exit 0 on the tree with and without the pending baseline, complete default validator 0 failed) is a GREEN-step run, not a committed test
+         tdd: red digest — AC-1 → InstructionMetadataTests.test_stale_name_scan_skips_only_the_generated_coverage_baseline (scripts/check-lint-instructions.py; baseline fixture `scripts/test-coverage-baseline.json` must report nothing, control `scripts/coverage-records.json` keeps both findings); edge → same test: retired name in the non-identity `approval_reference` field (line 5) and `scripts/sub/test-coverage-baseline.json` stays scanned; AC-2 → GREEN-step lint runs and complete default validator
+         tdd: red output — OUTPUT 6449ea1618250ab351f66300ab268321 | sha256:180e82cfda486218d97c693528ac2750f1b427c2f5ff8c7be36848ba91380dd8 | exit:1 | capture:complete (python3 3.14; "AssertionError: Items in the first set but not the second: 'scripts/test-coverage-baseline.json:3' 'scripts/test-coverage-baseline.json:5'"); context-receipt: implementer packet sha256:3bde269be62d1c126f8837e4c6c29bbbb2a2ddcd53519167187be2a82f772ed8 fresh epoch 1; context-expansion: implementer task:state.md — source digest changed after dispatch (only the context-packet line was added)
+         tdd: green output — OUTPUT 21adcec182ccaa64d9fad3e4ad28fda7 | sha256:87766e8632c33dd77f5722100fc32ac8e06bd8241d32e1613896623afa0d8d6b | exit:0 | capture:complete (whole instruction suite, 3.14: Ran 89 tests, OK; 3.12.16: OUTPUT 9d3e9e07753ae7a161771c93da90162e | sha256:7100222c2e5c3ecd37e9adaf319075da35d09eaa5ee5a57cd0ea38ef5b0a8066 | exit:0 | capture:complete, 89 passed); frozen set intact, no amendment
+         AC-2 evidence — lint on the tree: OUTPUT ec5962647cedb1b060b3b8599fd3a7c8 | sha256:3c04f238ac8bcf5e663b93e47fd10e066f451ba1dab8905013cd2a795ebcb723 | exit:0 | capture:complete (3.14), OUTPUT 5c309512cbb24fb013749fded2c87c06 | sha256:2f3e536f56f38e9a31542bff2a24e3f137d981a87b3f1b30ed791160b54a014b | exit:0 | capture:complete (3.12.16); with the pending baseline (sha256 f9bfb8c7…61d4, copied in and removed): OUTPUT b982ba36a5b27d4cf59781c4e2e616e5 | sha256:436a6e49281a0bd49a2a7b0b48d34b12035a0d10fe1af326ef62247098fa7d55 | exit:0 | capture:complete (3.14), OUTPUT a760c94c708f926b3ae11a38ebf46f32 | sha256:6a74390acce719df5cdcd91fe19465bf2555719a92d5d664f0e56007ed65d08e | exit:0 | capture:complete (3.12.16); complete default validator alone (MISE_PYTHON_VERSION=3.12.16): OUTPUT 9161c58007febf9dcb8f7cb62ad7d364 | sha256:0f5a6c94a8cd1c4f936ca2f63565904d80382fd379cb90d56abf5c7e4d608534 | exit:0 | capture:complete (Passed 895, Failed 0, Skipped 2)
+         no effect on scripts/check-context-pack.py inputs or the architecture inventory counts (no file added or removed)
+         architecture: no update — the `scripts/lint-instructions.py` row already covers the retired-name scan; its interface is unchanged (no delta)
   context-packet: implementer sha256:3bde269be62d1c126f8837e4c6c29bbbb2a2ddcd53519167187be2a82f772ed8
+  commits: dd7f0a6, 1d110d4
 
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atomic-execution: blocked | atomic-validation: not-started
   last_action: profiles under 3.12.16 and 3.14 at 42a2e29 passed (19/19 each), baseline written and compared (exit 0 both), record, budget and test-set prepared but not committed; the generated baseline makes unit lint-instructions report 197 retired names; outputs preserved in the scratchpad, to be regenerated at the next candidate
