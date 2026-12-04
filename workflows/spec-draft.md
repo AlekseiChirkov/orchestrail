@@ -218,6 +218,9 @@ existing standards instead of restating them or inventing numeric targets.
 The author does not grade its own draft: an author that holds the conversation fills gaps
 from memory that an implementer will not have. Write the Step 5 draft to the destination
 the Guard authorized, then submit it to an independent critic.
+With a verified delivery parent, send the exact candidate SHA-256 and wait for
+its `begin-draft-write` receipt before every write here, including review fixes.
+On resume accept the parent's reconciled candidate and obtain a new verdict if needed.
 Review loop bounds: at most 10 rounds; pass at score ≥ 95/100 with no open critical or major finding.
 
 ### Critic setup

@@ -2,6 +2,7 @@
 """Run the deterministic delivery handoffs together in a disposable repository."""
 
 from dataclasses import replace
+from functools import partial
 import hashlib
 import importlib.util
 import json
@@ -11,6 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+from delivery_closure import verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_state import Blocked, Lease, bind, resume
@@ -56,10 +58,13 @@ class HandoffTests(unittest.TestCase):
         path.write_text(content)
         return path
 
-    def prepare_integrated(self, controller: Checkpoints, *, stacked: bool = False) -> str:
+    def prepare_integrated(self, controller: Checkpoints, *, stack_size: int = 1,
+                           product: bool = False) -> str:
         controller.begin_draft()
         draft = self.root / self.spec
-        draft.write_text(draft.read_text() + "\nReady revision.\n")
+        revised = draft.read_bytes() + b"\nReady revision.\n"
+        controller.begin_draft_write(hashlib.sha256(revised).hexdigest())
+        draft.write_bytes(revised)
         controller.draft_ready({
             "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
             "original_digest": self.binding.original_digest,
@@ -69,6 +74,9 @@ class HandoffTests(unittest.TestCase):
         controller.begin_development()
         self.git("checkout", "-qb", "feature/example")
         self.git("add", "--", self.spec)
+        if product:
+            self.write("product", "delivered\n")
+            self.git("add", "--", "product")
         self.git("commit", "-qm", "Deliver reviewed spec")
         head = self.git("rev-parse", "HEAD")
         pull = Pull("example/repo", 1, "dev", "feature/example", head, "open", False)
@@ -84,18 +92,21 @@ class HandoffTests(unittest.TestCase):
             }],
         }
         pulls = [pull]
-        if stacked:
-            self.git("checkout", "-qb", "feature/follow-up")
-            self.write("follow-up", "Follow-up change.\n")
-            self.git("add", "--", "follow-up")
-            self.git("commit", "-qm", "Add follow-up")
+        for number in range(2, stack_size + 1):
+            predecessor = pulls[-1]
+            branch = "feature/follow-up" if number == 2 else f"feature/follow-up-{number}"
+            self.git("checkout", "-qb", branch)
+            filename = f"follow-up-{number}"
+            self.write(filename, f"Follow-up change {number}.\n")
+            self.git("add", "--", filename)
+            self.git("commit", "-qm", f"Add follow-up {number}")
             next_head = self.git("rev-parse", "HEAD")
-            follow_up = Pull("example/repo", 2, pull.branch, "feature/follow-up", next_head, "open", False)
+            follow_up = Pull("example/repo", number, predecessor.branch, branch, next_head, "open", False)
             pulls.append(follow_up)
             readiness["repositories"][0]["candidates"].append({
-                "pr": "https://github.com/example/repo/pull/2", "branch": follow_up.branch,
-                "original_tip": next_head, "base_commit": head,
-                "pr_receipt": {"state": "OPEN", "base_ref": pull.branch, "head_sha": next_head},
+                "pr": f"https://github.com/example/repo/pull/{number}", "branch": follow_up.branch,
+                "original_tip": next_head, "base_commit": predecessor.head,
+                "pr_receipt": {"state": "OPEN", "base_ref": predecessor.branch, "head_sha": next_head},
             })
         controller.ready_stack(self.task, readiness, pulls)
         plan = controller.next_merge(self.start)
@@ -188,6 +199,48 @@ class HandoffTests(unittest.TestCase):
         controller.accept_finalization(result)
         return path
 
+    def test_draft_resume_recovers_only_the_planned_bytes_before_review(self) -> None:
+        draft = self.root / self.spec
+        original = draft.read_bytes()
+        planned = original + b"\nReviewed candidate.\n"
+        digest = hashlib.sha256(planned).hexdigest()
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", self.start, "--repository-id", "17"]
+
+        def session(*requests: dict, resume_run: bool = False) -> list[dict]:
+            arguments = [*command, "--resume"] if resume_run else command
+            result = subprocess.run(arguments, input="".join(json.dumps(row) + "\n" for row in requests),
+                                    text=True, capture_output=True, timeout=10)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return [json.loads(line) for line in result.stdout.splitlines()]
+
+        start_result = session({"action": "begin-draft"}, {"action": "begin-draft-write", "digest": digest},
+                               {"action": "recover-draft-write"})
+        self.assertTrue(start_result[2]["ok"], start_result[2])
+        self.assertEqual("before", start_result[3]["result"]["outcome"])
+        stale = session({"action": "accept-draft", "report": {
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest,
+            "reviewed_digest": self.binding.original_digest, "review_evidence": "previous review",
+        }}, {"action": "status"}, resume_run=True)
+        self.assertFalse(stale[1]["ok"])
+        self.assertEqual("draft", stale[2]["result"]["stage"])
+        self.assertEqual(digest, stale[2]["result"]["intent"]["write"]["after"])
+        draft.write_bytes(original + b"\nUnknown edit.\n")
+        refused = session({"action": "recover-draft-write"}, resume_run=True)
+        self.assertFalse(refused[1]["ok"])
+        self.assertIn("unattributed draft", refused[1]["error"])
+        draft.write_bytes(planned)
+        reviewed = session({"action": "recover-draft-write"}, {"action": "accept-draft", "report": {
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest, "reviewed_digest": digest,
+            "review_evidence": "controlled independent critique receipt",
+        }}, {"action": "status"}, resume_run=True)
+        self.assertEqual({"outcome": "needs-review", "digest": digest}, reviewed[1]["result"])
+        self.assertTrue(reviewed[2]["ok"], reviewed[2])
+        self.assertEqual("development", reviewed[3]["result"]["stage"])
+
     def test_resume_between_integration_and_verified_noop(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
@@ -243,7 +296,7 @@ class HandoffTests(unittest.TestCase):
     def test_second_pr_retargets_before_its_merge_command(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
-            first_merge = self.prepare_integrated(controller, stacked=True)
+            first_merge = self.prepare_integrated(controller, stack_size=2)
             plan = controller.next_merge(first_merge)
             original = plan.entry.pull
             controller.begin_merge(plan, self.git("rev-parse", f"{original.head}^{{tree}}"))
@@ -285,6 +338,94 @@ class HandoffTests(unittest.TestCase):
             self.prepare_integrated(controller)
             self.completed_finalization(controller, move_spec=True)
             self.assertEqual(lease.read()["stage"], "closure")
+
+    def test_finalizes_three_stacked_pulls_and_publishes_the_tracked_spec_archive(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller, stack_size=3, product=True)
+            for number in (2, 3):
+                plan = controller.next_merge(integrated)
+                original = plan.entry.pull
+                self.assertEqual(number, original.number)
+                controller.begin_merge(plan, self.git('rev-parse', f'{original.head}^{{tree}}'))
+                self.assertEqual('retarget', controller.begin_publication(original, integrated)['action'])
+                retargeted = replace(original, base='dev')
+                controller.reconcile_publication(retargeted, integrated)
+                if number == 2:
+                    request = controller.begin_publication(retargeted, integrated)
+                    controller.confirm_unapplied(request['intent'], retargeted, integrated, 'transient-no-effect')
+                self.assertEqual('merge', controller.begin_publication(retargeted, integrated)['action'])
+                self.git('merge', '--no-ff', '-qm', f'Merge {original.branch}', original.branch)
+                result = self.git('rev-parse', 'HEAD')
+                self.assertEqual(f'{result} {integrated} {original.head}',
+                                 self.git('rev-list', '--parents', '-n', '1', result))
+                observed = replace(retargeted, state='merged', merge_commit=result,
+                                   merged_at=f'2026-12-04T03:00:0{number}Z')
+                controller.reconcile_publication(observed, result)
+                integrated = result
+            merges = controller.stage_evidence('integration')
+            self.assertEqual([1, 2, 3], [row['number'] for row in merges])
+            finalizer = FIXTURE.FinalizationChecks()
+            finalizer.root = finalizer.repo = self.root
+            finalizer.task, finalizer.spec = self.task, self.root / self.spec
+            finalizer.base, finalizer.tip = self.start, self.git('rev-parse', 'feature/example')
+            finalizer.evidence = self.root / '.git/evidence.json'
+            self.git('config', 'orchestrail.fixture', 'true')
+            remote = self.root / '.git/isolated-origin.git'
+            self.git('clone', '--bare', '-q', str(self.root), str(remote))
+            self.git('config', f'url.{remote.as_uri()}.insteadOf', 'https://github.com/example/repo.git')
+            entries = controller.frozen_stack()
+            self.git('push', 'origin', *(f':{entry.pull.branch}' for entry in entries))
+            leaves = [(1, entries[0]), (2, entries[0]), (3, entries[1]), (4, entries[2])]
+            self.write('.ai/tasks/todo/task-change/plan.md', '## Subtasks\n| ID | Name | Status |\n'
+                       '|---|---|---|\n' + ''.join(f'| T-{number:02} | Deliver | reviewed |\n' for number, _ in leaves))
+            finalizer.write_state()
+            state = self.task / 'state.md'
+            intro = state.read_text().split('T-01 | ', 1)[0]
+            progress = ''.join(
+                f'T-{number:02} | Deliver | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+                f'  branch: {entry.pull.branch}\n  base_branch: {entry.pull.base}\n  base_commit: {entry.point}\n'
+                f'  commits: {entry.pull.head}\n  pr: https://github.com/example/repo/pull/{entry.pull.number}\n'
+                '  blocker: none\n  notes: controlled tests passed\n' for number, entry in leaves
+            )
+            state.write_text(intro.replace('.ai/specs/delivery.md', self.spec)
+                             .replace('base_branch: main', 'base_branch: dev') + progress + FIXTURE.SUPPORT)
+            pull_requests = [
+                {'url': f"https://github.com/example/repo/pull/{row['number']}", 'repository': str(self.root),
+                 'state': 'MERGED', 'head_ref': row['branch'], 'head_sha': row['head'], 'base_ref': 'dev',
+                 'merge_commit': row['merge_commit'], 'merged_at': row['merged_at']} for row in merges
+            ]
+            finalizer.put_evidence = partial(finalizer.put_evidence, pull_requests=pull_requests)
+            finalizer.put_evidence()
+            controller.begin_finalization()
+            prepared = finalizer.prepare()
+            attested = finalizer.attested(finalizer.clean_actions(prepared))
+            archived = finalizer.checkpoint('archive', attested)
+            self.assertEqual('archived', archived['status'], archived)
+            final = finalizer.checkpoint('finish', archived)
+            self.assertEqual('complete', final['status'], final)
+            controller.accept_finalization(final)
+
+            changes = controller.begin_closure(integrated)
+            expected = {'.ai/specs/completed/change.md', self.spec}
+            self.assertEqual(expected, {change.path for change in changes})
+            branch = 'docs/close-delivery'
+            controller.reserve_closure_branch(branch, integrated)
+            self.git('switch', '-qc', branch)
+            self.git('add', '--', *sorted(expected))
+            verify_staged(self.root, integrated, changes)
+            self.git('commit', '-qm', 'Publish verified archive')
+            head = self.git('rev-parse', 'HEAD')
+            controller.accept_closure_commit(branch, head)
+            pull = Pull('example/repo', 4, 'dev', branch, head, 'open', False)
+            controller.plan_closure(pull, integrated)
+            controller.begin_publication(pull, integrated)
+            self.git('switch', '-q', 'dev')
+            self.git('merge', '--no-ff', '-qm', 'Merge verified archive', branch)
+            revision = self.git('rev-parse', 'HEAD')
+            controller.reconcile_publication(replace(pull, state='merged', merge_commit=revision,
+                                                    merged_at='2026-12-04T03:00:00Z'), revision)
+            self.assertEqual('complete', lease.read()['stage'])
 
     def test_bound_closure_commit_on_verified_target(self) -> None:
         with Lease(self.binding) as lease:

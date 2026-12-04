@@ -13,7 +13,7 @@ from typing import Any
 from delivery_closure import Change, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
-from delivery_state import RECORD_LIMIT, Blocked, Lease, bind, resume
+from delivery_state import RECORD_LIMIT, Blocked, Lease, WriterLease, bind, resume, working_repository
 
 
 def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
@@ -26,6 +26,10 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return controller.lease.read()
         case "begin-draft":
             return controller.begin_draft()
+        case "begin-draft-write":
+            return controller.begin_draft_write(request["digest"])
+        case "recover-draft-write":
+            return controller.recover_draft_write()
         case "accept-draft":
             return controller.draft_ready(request["report"])
         case "begin-development":
@@ -74,16 +78,31 @@ def reply(**fields: Any) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--spec", required=True)
-    parser.add_argument("--base", default="dev")
-    parser.add_argument("--origin", required=True)
-    parser.add_argument("--target-tip", required=True)
-    parser.add_argument("--repository-id", type=int, required=True)
+    parser.add_argument("--standalone", action="store_true")
+    parser.add_argument("--spec")
+    parser.add_argument("--base")
+    parser.add_argument("--origin")
+    parser.add_argument("--target-tip")
+    parser.add_argument("--repository-id", type=int)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    binding_args = (args.spec, args.origin, args.target_tip, args.repository_id)
+    if args.standalone and (any(value is not None for value in binding_args) or args.base is not None or args.resume):
+        parser.error("--standalone accepts only --root")
+    if not args.standalone and any(value is None for value in binding_args):
+        parser.error("delivery requires --spec, --origin, --target-tip and --repository-id")
     try:
+        if args.standalone:
+            _, common_dir = working_repository(args.root)
+            with WriterLease(common_dir) as writer:
+                writer.require_resolved()
+                reply(ok=True, mode="standalone")
+                while sys.stdin.buffer.read(4096):
+                    pass
+            return 0
         resolve = resume if args.resume else bind
-        binding = resolve(args.root, args.spec, args.base, args.origin, args.target_tip,
+        base = "dev" if args.base is None else args.base
+        binding = resolve(args.root, args.spec, base, args.origin, args.target_tip,
                           repository_id=args.repository_id)
         with Lease(binding) as lease:
             controller = Checkpoints(binding, lease)

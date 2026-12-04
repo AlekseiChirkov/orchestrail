@@ -46,9 +46,12 @@ Open an optional prompt run log under
 ## Stage 1 — Draft
 
 Record the original spec and intended write before invoking `/spec-draft --auto-mode`
-with the verified child binding. Check the independent review and acceptance
-result under `contract-delivery → ## Child handoffs`. A non-ready draft or
-mismatched receipt **stops** before creating any development branch.
+with the verified child binding. Before each child write, persist the intended
+SHA-256 with `begin-draft-write`. On resume call `recover-draft-write` before
+editing. With `before` perform the exact pending write. With `needs-review`
+repeat independent review of those bytes before accepting the verdict. Apply
+`contract-delivery → ## Child handoffs`. Unattributed edits, a non-ready draft,
+or a mismatched receipt **stop** before any development branch.
 
 ## Stage 2 — Development
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 HELPER = Path(__file__).with_name('phase-finalize.py')
 # Isolated mode (-I) leaves the script directory off sys.path; the in-process
@@ -1044,6 +1046,26 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual(2, len(candidates[0]['members']))
         self.assertEqual(1, sum(action['kind'] == 'local-delete' for action in result['actions']))
 
+    def test_shared_branch_reads_each_recorded_pull_request_once_per_assessment(self) -> None:
+        import finalization_evidence as evidence
+
+        url = 'https://github.com/fixture-org/product/pull/142'
+        first, rest = self.state_text.split('T-01 | ', 1)
+        member, contract = rest.split('## Solution Design', 1)
+        member += f'  pr: {url}\n'
+        (self.task / 'state.md').write_text(first + 'T-01 | ' + member + 'T-02 | ' + member
+                                           + '## Solution Design' + contract)
+        plan = self.task / 'plan.md'
+        plan.write_text(plan.read_text() + '| T-02 | Review repair | T-01 | reviewed |\n')
+        pull = {'url': url, 'repository': str(self.repo), 'state': 'MERGED', 'head_ref': 'feat/delivery',
+                'head_sha': self.tip, 'base_ref': 'main'}
+        with mock.patch.object(evidence, 'pr_evidence', return_value=pull) as read:
+            result = evidence.assess(self.root, self.task, self.spec, {})
+        candidate = result['repositories'][0]['candidates'][0]
+        self.assertEqual(2, len(candidate['members']))
+        self.assertEqual(1, read.call_count)
+        self.assertEqual([pull], candidate['pr_receipts'])
+
     def test_undiscovered_future_spec_phase_prevents_whole_spec_archive(self) -> None:
         self.spec.write_text(self.spec.read_text() + '\n## Phase 1\nDelivered capability.\n## Phase 2\nUndelivered future capability.\n')
         value = self.state_text.replace('flow: full', 'flow: full\nactive_phase: 1\nspec_phase_count: 2')
@@ -1489,6 +1511,46 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         result = self.call()
         self.assertTrue(call_log.is_file(), 'Valid canonical PR references must attempt the repository-bound authority read')
         self.blocked(result, 'pr-authority-unverified')
+
+    def test_public_pr_read_without_github_cli_remains_repository_bound(self) -> None:
+        import finalization_evidence as evidence
+
+        self.git(self.repo, 'remote', 'add', 'origin', 'https://github.com/fixture-org/product.git')
+        target = {'branch': 'main', 'tip': self.git(self.repo, 'rev-parse', 'HEAD').strip()}
+        candidate = {'branch': 'feat/delivery', 'original_tip': self.tip, 'pr': '#142 ready'}
+        url = 'https://github.com/fixture-org/product/pull/142'
+        row = {'number': 142, 'html_url': url, 'state': 'closed', 'merged': True,
+               'merged_at': '2026-12-04T03:00:00Z', 'merge_commit_sha': target['tip'],
+               'head': {'ref': candidate['branch'], 'sha': self.tip},
+               'base': {'ref': 'main', 'repo': {'full_name': 'fixture-org/product', 'private': False}}}
+        run = evidence.subprocess.run
+
+        def without_gh(arguments, **kwargs):
+            if arguments[0] == 'gh':
+                raise FileNotFoundError('gh')
+            return run(arguments, **kwargs)
+
+        with mock.patch.object(evidence.subprocess, 'run', side_effect=without_gh), \
+                mock.patch('urllib.request.build_opener') as opener:
+            opener.return_value.open.side_effect = lambda *_args, **_kwargs: io.BytesIO(json.dumps(row).encode())
+            try:
+                receipt = evidence.pr_evidence(self.root, self.repo, candidate, target, {})
+            except evidence.Refusal as error:
+                self.fail(f'A public merged PR should be verifiable without gh: {error}')
+            self.assertEqual(url, receipt['url'])
+            self.assertEqual(target['tip'], receipt['merge_commit'])
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual('https://api.github.com/repos/fixture-org/product/pulls/142', request.full_url)
+            self.assertIsNone(request.get_header('Authorization'))
+            for field, value in [('number', 143), ('base', {'ref': 'main', 'repo': {'full_name': 'foreign/product'}})]:
+                with self.subTest(field=field), mock.patch.dict(row, {field: value}):
+                    with self.assertRaises(evidence.Refusal) as refused:
+                        evidence.pr_evidence(self.root, self.repo, candidate, target, {})
+                    self.assertEqual('pr-repository-mismatch', refused.exception.check)
+            with mock.patch.dict(row, {'merged': False}):
+                with self.assertRaises(evidence.Refusal) as refused:
+                    evidence.pr_evidence(self.root, self.repo, candidate, target, {})
+                self.assertEqual('integration-unverified', refused.exception.check)
 
     def write_recovery_packs(self, prior: dict, *, input_sha: str | None = None,
                              omit_closure: bool = False) -> None:
