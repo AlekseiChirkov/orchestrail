@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+import json
 from math import ceil, isfinite
+import os
 from pathlib import Path
 import re
+import shlex
+import subprocess
+import sys
 from time import monotonic, time
 from typing import Any
 
@@ -15,7 +20,9 @@ from delivery_git import (
     Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
     is_ancestor, paths_overlap, plan_merge, verify_merge,
 )
-from delivery_state import Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification
+from delivery_state import (
+    RECORD_LIMIT, Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification, upstream_tip,
+)
 
 
 OperationKey = tuple[str, str, int, str, str]
@@ -40,7 +47,28 @@ class Checkpoints:
         self.retry_times: dict[OperationKey, float] = {}
         self.clock = monotonic
         self.wall_clock = time
+        self.draft_policy_tip: str | None = None
         self.poll_windows: dict[OperationKey, PollWindow] = {}
+
+    def check_policy(self, policy: dict[str, Any], target_tip: str) -> None:
+        self.draft_policy_tip = None
+        if upstream_tip(self.binding.root, self.binding.base) != target_tip:
+            raise Blocked("provider preflight target does not match the verified upstream")
+        if self.lease.read()["stage"] == "draft" and target_tip != self.binding.starting_tip:
+            raise Blocked("draft provider preflight must match the starting target generation")
+        self.require_policy(policy, target_tip)
+        self.draft_policy_tip = target_tip
+
+    def require_draft_policy(self) -> None:
+        if self.draft_policy_tip is None:
+            raise Blocked("provider preflight must pass before drafting")
+        verified_tip = self.draft_policy_tip
+        self.draft_policy_tip = None
+        if upstream_tip(self.binding.root, self.binding.base) != verified_tip:
+            raise Blocked("provider preflight target no longer matches the verified upstream")
+        if verified_tip != self.binding.starting_tip or git(self.binding.root, "rev-parse", "HEAD") != verified_tip:
+            raise Blocked("draft checkout no longer matches the verified starting target generation")
+        self.draft_policy_tip = verified_tip
 
     def begin_draft(self) -> None:
         intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
@@ -110,6 +138,102 @@ class Checkpoints:
         if current["intent"] is None:
             reviewed_draft(self.binding, report["reviewed_digest"])
         self.lease.begin("development", intent)
+
+    def record_decision(self, decision: dict[str, Any]) -> None:
+        record = self.lease.read()
+        if record["stage"] != "development" or not record["intent"] or decision.get("scope") != "delegated":
+            raise Blocked("decision is outside the active delegated development scope")
+        fields = ("id", "checkpoint", "receipt", "answer", "authority", "rationale")
+        if any(not isinstance(decision.get(field), str) or not decision[field].strip() for field in fields):
+            raise Blocked("decision requires its checkpoint, authority and rationale")
+        options = decision.get("options")
+        if (not isinstance(options, list) or any(not isinstance(option, str) or not option.strip() for option in options)
+                or len(set(options)) < 2 or decision["answer"] not in options):
+            raise Blocked("decision must select one of the recorded options")
+        red = decision.get("red_commit")
+        if decision["checkpoint"] == "execution:red" and red is None:
+            raise Blocked("execution decision requires the accepted RED commit")
+        if red is not None:
+            self.verify_red_checkpoint(decision["receipt"], red)
+        decisions = record.setdefault("decisions", [])
+        for previous in decisions:
+            if previous["id"] == decision["id"]:
+                if previous != decision:
+                    raise Blocked("delegated decision conflicts with the recorded answer")
+                return
+        decisions.append(decision)
+        self.lease.write(record)
+
+    def verify_red_checkpoint(self, event: str, red: str) -> None:
+        root = self.binding.root
+        if (not isinstance(red, str) or not OID.fullmatch(red) or red == self.binding.starting_tip
+                or not is_ancestor(root, red, git(root, "rev-parse", "HEAD"))):
+            raise Blocked("the recorded RED commit is unavailable in the current checkpoint")
+        if not event.endswith(".red") or Path(event).name != event:
+            raise Blocked("decision lacks an accepted RED checkpoint receipt")
+        task = root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
+        receipt = task / "checkpoints/receipts" / f"{event}.json"
+        helper = Path(__file__).resolve().with_name("controller-step.py")
+        arguments = [sys.executable, "-I", str(helper), "reconcile", "--work", str(root), "--task", str(task)]
+        try:
+            result = subprocess.run(arguments, cwd=root, capture_output=True, timeout=20, check=True,
+                                    env={**os.environ, "ORCHESTRAIL_HOME": str(helper.parent.parent)})
+            evidence = json.loads(result.stdout)
+            if not any(item.get("event_id") == event and item.get("expected") == "red"
+                       and item.get("state") == "receipted"
+                       for item in evidence.get("events", [])) or receipt.resolve(strict=True) != receipt:
+                raise Blocked("decision lacks an accepted RED checkpoint receipt")
+            with receipt.open("rb") as stream:
+                data = stream.read(RECORD_LIMIT + 1)
+            observed = json.loads(data) if len(data) <= RECORD_LIMIT else {}
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise Blocked("unable to verify the accepted RED checkpoint receipt") from error
+        if observed.get("event_id") != event or (observed.get("commit") or {}).get("sha") != red:
+            raise Blocked("the accepted RED checkpoint receipt identifies a different commit")
+
+    def report(self, blocker: str | None = None) -> dict[str, Any]:
+        record = self.lease.read()
+        complete = record["stage"] == "complete"
+        if not complete and (not isinstance(blocker, str) or not blocker.strip()):
+            raise Blocked("an incomplete report requires the exact current blocker")
+        development = self.stage_evidence("development")
+        finalization = self.stage_evidence("finalization")
+        closure = self.stage_evidence("closure")
+        integrated = self.stage_evidence("integration")
+        if complete and not all((development, finalization, closure, integrated)):
+            raise Blocked("completed delivery is missing terminal evidence")
+        original_task = development[0]["task"] if development else None
+        outcome = {
+            "outcome": "complete" if complete else "blocked", "stage": record["stage"],
+            "target": self.binding.base, "repository": self.binding.origin,
+            "spec_original": self.binding.spec, "spec_current": record.get("spec_current", self.binding.spec),
+            "task_original": original_task,
+            "task_current": finalization[0]["resolution"]["task_path"] if finalization else original_task,
+            "pull_requests": [
+                {"url": f"https://github.com/{row['repository']}/pull/{row['number']}",
+                 "merge_commit": row["merge_commit"], "head": row["head"]}
+                for row in integrated
+            ],
+            "starting_tip": self.binding.starting_tip,
+            "integration_tip": integrated[-1]["merge_commit"] if integrated else None,
+            "finalization": finalization[0]["status"] if finalization else "pending",
+            "deployment": finalization[0].get("outcomes", {}).get("deployment", "unverified")
+            if finalization else "unverified",
+            "closure": closure[-1] if closure else {"outcome": "pending"},
+            "decisions": record.get("decisions", []), "recovered_errors": record.get("recovered_errors", []),
+        }
+        if closure and closure[-1]["outcome"] == "published":
+            published = closure[-1]
+            outcome["pull_requests"].append({
+                "url": f"https://github.com/{published['repository']}/pull/{published['number']}",
+                "head": published["head"], "merge_commit": published["merge_commit"],
+            })
+        if not complete:
+            outcome.update(blocker=blocker, resume=shlex.join(["/deliver-spec", self.binding.spec, "--base", self.binding.base]))
+        if record.get("terminal_report") != outcome:
+            record["terminal_report"] = outcome
+            self.lease.write(record)
+        return outcome
 
     def ready_stack(
         self, task: Path, readiness: dict[str, Any], observed: Iterable[Pull],
@@ -443,9 +567,35 @@ class Checkpoints:
         """Preview the exact GitHub CLI command without recording an attempt."""
         return self.publication_argv(self.checked_publication(observed, target_tip))
 
-    def begin_publication(self, observed: Pull, target_tip: str) -> dict[str, Any]:
+    def require_policy(self, policy: dict[str, Any], target_tip: str, *, head: str | None = None,
+                       stack_count: int = 0, source_refs_needed: bool = True) -> None:
+        if (
+            policy.get("repository"), policy.get("repository_id"), policy.get("target"), policy.get("target_tip")
+        ) != (self.binding.origin, self.binding.repository_id, self.binding.base, target_tip):
+            raise Blocked("provider policy does not match the verified repository and target generation")
+        if self.binding.repository_id is not None and type(policy["repository_id"]) is not int:
+            raise Blocked("effective provider policy needs an authoritative repository ID")
+        fields = ("allow_merge_commit", "linear_history", "strict_up_to_date", "auto_delete_heads")
+        if any(type(policy.get(field)) is not bool for field in fields):
+            raise Blocked("effective provider branch rules are incomplete")
+        if not policy["allow_merge_commit"]:
+            raise Blocked("provider does not allow merge commits")
+        if policy["linear_history"]:
+            raise Blocked("provider requires linear history")
+        if source_refs_needed and policy["auto_delete_heads"]:
+            raise Blocked("provider automatically deletes required stack head refs")
+        if policy["strict_up_to_date"] and (
+            stack_count > 1 or (head is not None and not is_ancestor(self.binding.root, target_tip, head))
+        ):
+            raise Blocked("strict up-to-date rule cannot keep the reviewed stack eligible")
+
+    def begin_publication(self, observed: Pull, target_tip: str, policy: dict[str, Any]) -> dict[str, Any]:
         """Record the unresolved effect before handing it to the active GitHub transport."""
         intent = self.checked_publication(observed, target_tip)
+        integration = intent["stage"] == "integration"
+        self.require_policy(policy, target_tip, head=observed.head,
+                            stack_count=len(self.frozen_stack()) if integration else 1,
+                            source_refs_needed=integration)
         github = {"repository_full_name": intent["repository"], "pr_number": intent["number"]}
         if intent["action"] == "retarget":
             github["base_branch"] = intent["target"]
@@ -486,7 +636,7 @@ class Checkpoints:
         key = self.publication_key(current, current["action"])
         self.retry_times[key] = self.clock() + retry_after
         deadline = self.wall_clock() + retry_after if retry_after else None
-        self.lease.provider_pending(current, False, retry_not_before=deadline)
+        self.lease.provider_pending(current, False, retry_not_before=deadline, confirmed_transient=True)
 
     def reconcile_publication(self, observed: Pull, live_tip: str) -> str | None:
         """Accept one authoritative effect and retain the intent on every mismatch."""

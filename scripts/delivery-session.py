@@ -18,15 +18,17 @@ from delivery_state import RECORD_LIMIT, Blocked, Lease, WriterLease, bind, resu
 
 def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     if not isinstance(request, dict) or any(
-        name in request and not isinstance(request[name], dict) for name in ("report", "readiness", "pull", "intent")
+        name in request and not isinstance(request[name], dict) for name in ("report", "readiness", "pull", "intent", "decision", "policy")
     ):
         raise ValueError("delivery session expects structured evidence")
     match request["action"]:
         case "status":
             return controller.lease.read()
         case "begin-draft":
+            controller.require_draft_policy()
             return controller.begin_draft()
         case "begin-draft-write":
+            controller.require_draft_policy()
             return controller.begin_draft_write(request["digest"])
         case "recover-draft-write":
             return controller.recover_draft_write()
@@ -34,6 +36,12 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return controller.draft_ready(request["report"])
         case "begin-development":
             return controller.begin_development()
+        case "check-policy":
+            return controller.check_policy(request["policy"], request["target_tip"])
+        case "record-decision":
+            return controller.record_decision(request["decision"])
+        case "report":
+            return controller.report(request.get("blocker"))
         case "accept-ready-stack":
             entries = controller.ready_stack(Path(request["task"]), request["readiness"],
                                              [Pull(**row) for row in request["pulls"]])
@@ -44,7 +52,7 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
                 controller.begin_merge(plan, request["verified_tree"])
             return asdict(plan)
         case "begin-publication":
-            return controller.begin_publication(Pull(**request["pull"]), request["target_tip"])
+            return controller.begin_publication(Pull(**request["pull"]), request["target_tip"], request["policy"])
         case "schedule-poll":
             return controller.schedule_poll(request.get("retry_after", 0))
         case "poll-pending":

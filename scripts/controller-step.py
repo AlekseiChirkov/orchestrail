@@ -736,7 +736,7 @@ def read_journal(task: Path, *, parse_records: bool = True) -> Journal:
     return journal
 
 
-def journal_document(journal: Journal, leaf: str | None, context: Context | None = None) -> dict | None:
+def journal_document(journal: Journal, leaf: str | None, context: "Context | None" = None) -> dict | None:
     if leaf is None:
         return None
     active = {role: None for role in ROLES}
