@@ -584,6 +584,7 @@ T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: comp
          coverage against scripts/test-coverage-baseline.json (results file compared directly with the engine's record and count readers, since --compare-coverage reports unit-missing for a partial report) — 897 records complete, 897/897 baseline validator identities present with matching outcomes, 0 added, 37/37 groups with inner counts, 0 fewer-run, 0 more-skipped, 0 violations
          finalize — architecture.md already updated by the Orchestrator's delta in 4ff0fbc (no further interface change); plan T-07a → done, composite T-07 rollup → in-progress and the compress-state request returned as deltas (orchestrated mode, not written); context packet now verifies stale only because architecture.md changed after dispatch; context-receipt: implementer packet sha256:0c74988c251fb1b4ac724aa018f02305aafcf03f2c348f59545c3ce6ad949b94 fresh epoch 1; context-expansion: implementer spec:029-test-suite-optimization.md → REQ-38–REQ-44, REQ-60, REQ-61, C-5, C-7, AC-35, AC-37, AC-50, AC-51 — interface; context-expansion: implementer tests/fixtures/validator-runtime/README.md — invariant
   commits: 44663a8, 7a90852
+  context-packet: validator sha256:63a28cdb9e859086b02ef4dc191308055cbdceccbbc30fa9341deecefd3103f9
 
 T-07b | Validator integration of the scheduler | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
