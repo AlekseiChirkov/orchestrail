@@ -40,8 +40,8 @@ Protected branches for the safety rails: the target remote's default branch, `ma
 | Other local rewrites of a pushed branch: `git reset --soft`/`--mixed`/`--keep`/`--merge` on any branch, protected ones included; unprotected `git branch -f <b> <rev>`, `git checkout -B <b> <rev>`, `switch -C`, `update-ref`, `git pull --rebase` | Only inside `/restack`; publication needs gated forced push | `text only` |
 | PRs; attribution beyond hook patterns | `--allow-pr`; no attribution | `text only` |
 
-Humans delete when merging; finalization overrides.
-The rules check no read-only or unlisted operation; the hook denies any git or gh command it cannot verify and relevant commands while the project registry or the hook runtime is unusable. See harness capabilities.
+Owner deletes unless Finalization applies.
+The rules check no read-only or unlisted operation; the hook still denies any git or gh command it cannot verify and relevant commands while the project registry or the hook runtime is unusable (harness capability record).
 `contract-git-enforcement → ## Enforcement scope`.
 
 ### Owner approval protocol
