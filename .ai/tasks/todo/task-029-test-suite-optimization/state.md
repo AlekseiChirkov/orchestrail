@@ -553,6 +553,7 @@ T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution
   notes: pav-close — no composite lists T-06 in children:, no integration trigger; plan.md and compression returned as deltas (orchestrated mode, not written)
   commits: f08734b, 108c686
   context-packet: validator sha256:c8888131a2e3bf94387a615c29fd22c6b20b6e51ce725880b7b4c597711ad8b2
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/244
 
 [composite] T-07 | Validator acceptance concurrency | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b
@@ -561,9 +562,13 @@ T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution
 
 T-07a | Acceptance scheduler core | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: feat/validator-acceptance-scheduler
+  base_branch: feat/parallel-test-scheduling
+  base_commit: aa2d2035428aa9ca6c72a51393d5e4c981f263c8
   target_files: scripts/validate-contracts.sh, scripts/check-run-tests.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes:
+  context-packet: implementer sha256:0c74988c251fb1b4ac724aa018f02305aafcf03f2c348f59545c3ce6ad949b94
 
 T-07b | Validator integration of the scheduler | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
