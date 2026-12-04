@@ -306,6 +306,13 @@ class HandoffTests(unittest.TestCase):
                         self.fail("the session released its lease")
                 process.stdin.write('{"action":"begin-draft"}\n')
                 process.stdin.flush()
+                self.assertIn("provider preflight", json.loads(process.stdout.readline())["error"])
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": self.provider_policy(self.start)}) + "\n")
+                process.stdin.flush()
+                self.assertTrue(json.loads(process.stdout.readline())["ok"])
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
                 self.assertEqual(json.loads(process.stdout.readline()), {"ok": True, "result": None})
                 process.stdin.close()
                 self.assertEqual(process.wait(timeout=5), 0)
@@ -396,6 +403,10 @@ class HandoffTests(unittest.TestCase):
                         "rationale": "The workspace already defines the output contract."}
             with self.assertRaisesRegex(Blocked, "delegated"):
                 controller.record_decision({**decision, "scope": "outside"})
+            with self.assertRaisesRegex(Blocked, "RED commit"):
+                controller.record_decision({key: value for key, value in decision.items() if key != "red_commit"})
+            with self.assertRaisesRegex(Blocked, "checkpoint receipt"):
+                controller.record_decision(decision)
             controller.record_decision(decision)
             self.assertEqual(checkpoint, self.git("rev-parse", "HEAD"))
             self.assertEqual("development", lease.read()["stage"])
@@ -587,6 +598,8 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual('archived', archived['status'], archived)
             final = finalizer.checkpoint('finish', archived)
             self.assertEqual('complete', final['status'], final)
+            with self.assertRaisesRegex(Blocked, "journal outcomes"):
+                controller.accept_finalization({**final, "outcomes": {**final["outcomes"], "deployment": "attested"}})
             controller.accept_finalization(final)
 
             changes = controller.begin_closure(integrated)
@@ -624,7 +637,8 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(str(self.task), report["task_original"])
         self.assertEqual(str(self.root / ".ai/tasks/completed/task-change"), report["task_current"])
         self.assertEqual(integrated, report["integration_tip"])
-        self.assertEqual([row["url"] for row in pull_requests], [row["url"] for row in report["pull_requests"]])
+        self.assertEqual([row["url"] for row in pull_requests] + ["https://github.com/example/repo/pull/4"],
+                         [row["url"] for row in report["pull_requests"]])
         self.assertEqual("complete", report["finalization"])
         self.assertEqual("unverified", report["deployment"])
         self.assertEqual(revision, report["closure"]["merge_commit"])
