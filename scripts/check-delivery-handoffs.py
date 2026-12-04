@@ -363,6 +363,23 @@ class HandoffTests(unittest.TestCase):
             self.assertTrue(lease.read()["pending_provider_effects"])
             self.assertEqual(first_merge, self.git("rev-parse", "dev"))
 
+    def test_pending_checks_block_publication_until_a_fresh_poll(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            controller.schedule_poll(31)
+            with self.assertRaisesRegex(Blocked, "pending checks"):
+                controller.begin_publication(pull, first_merge)
+            self.assertFalse(lease.read()["pending_provider_effects"])
+            moment[0] = 31.0
+            self.assertTrue(controller.poll_pending()["ready"])
+            self.assertEqual("retarget", controller.begin_publication(pull, first_merge)["action"])
+
     def test_confirmed_transient_retry_honors_provider_delay(self) -> None:
         moment = [0.0]
         with Lease(self.binding) as lease:
