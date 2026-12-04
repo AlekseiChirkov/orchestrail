@@ -11,7 +11,7 @@ These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation
 
 ### Phase transitions
 
-**Never auto-advance between phases.** After completing a phase (`/discovery`, `/execution`, `/validation`, `/finalization`), STOP completely. Do NOT invoke the next phase command. Display the next command as plain text for the user to run manually. Phase transitions are initiated by the user, except `/pipeline` and `/spec-run`, which advance only through the phases authorized by their invocation.
+**Never auto-advance between phases.** After completing a phase (`/discovery`, `/execution`, `/validation`, `/finalization`), STOP completely and display the next command. Conventional phase transitions require a user invocation, except `/pipeline` and `/spec-run` within their authorized phases. Authenticated delivery adds the exact parent handoffs below.
 
 ### Resume
 
@@ -33,6 +33,7 @@ These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation
 | `/compress-state` | `--auto` passed | default |
 | `/spec-draft`, `/spec-sync`, `/bugfix` | `--auto-mode` passed | default |
 | `/spec-run` (+ `/restack`) | always, except the Discovery batch gate | never — the batch gate is its only planned stop |
+| `/deliver-spec` | authenticated scoped invocation | external prerequisite or decision outside the verified scope stops |
 
 `/pipeline` additionally overrides these named steps, and only these — the full table with
 rationale is `/pipeline → ## Pipeline Overrides`, and its `### Declared stops` subsection
@@ -59,4 +60,4 @@ its own and declares that step as an override (`/pipeline` → `/execution-final
 `/atomic-execution-tests --batch` is output-only: suppress duplicate digest display while recording
 the same evidence. It never adds or removes a review gate, skips RED or applies proposals.
 
-Only `/pipeline` and `/spec-run` suspend **Never auto-advance between phases** within their own run. No mode override ever suspends Guard confirmations that would overwrite existing artifacts, or the escalation conditions in the Autonomous Decision Protocol. A mode override does not license silent decisions — it licenses *unblocked* decisions, and every one must be written down.
+The authenticated `/deliver-spec` invocation supplies exact in-place draft authorization and a scoped post-integration handoff under `contract-delivery → ## Child handoffs`. Within that scope it resolves evidenced decisions and records each one. Other overwrite confirmations, escalation conditions and independent gates stay in force.

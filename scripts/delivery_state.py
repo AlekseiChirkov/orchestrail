@@ -1,0 +1,532 @@
+"""Local identity and recovery records for one specification delivery."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+from typing import Any, Iterable, Self
+
+
+STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
+OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+ORIGIN = re.compile(
+    r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)"
+    r"([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+?)(?:\.git)?"
+)
+
+
+class Blocked(Exception):
+    """A required identity, authority, or postcondition is unavailable."""
+
+
+def git_bytes(root: Path, *arguments: str) -> bytes:
+    """Read Git state without inherited Git overrides or a configured fsmonitor."""
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    environment.update({"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+    try:
+        result = subprocess.run(
+            ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root),
+             "-c", "core.fsmonitor=false", *arguments],
+            env=environment, capture_output=True, check=False, timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Blocked(f"Git read unavailable ({arguments[0]})") from error
+    if result.returncode:
+        raise Blocked(f"Git read failed ({arguments[0]})")
+    return result.stdout
+
+
+def git(root: Path, *arguments: str) -> str:
+    return os.fsdecode(git_bytes(root, *arguments)).removesuffix("\n")
+
+
+def canonical_origin(value: str) -> str:
+    match = ORIGIN.fullmatch(value)
+    if not match or match[1].split("/")[-1] in {".", ".."}:
+        raise Blocked("origin must identify one github.com repository")
+    return match[1].lower()
+
+
+def file_digest(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise Blocked(f"cannot read {path}") from error
+
+
+def spec_selector(root: Path, value: str | Path) -> Path:
+    candidate = Path(value)
+    if ".." in candidate.parts:
+        raise Blocked("spec selector escapes the physical project")
+    if not candidate.is_absolute():
+        return root / candidate
+    for parent in candidate.parents:
+        if parent.resolve() == root:
+            return root / candidate.relative_to(parent)
+    raise Blocked("spec selector is outside the physical project")
+
+
+def specification(root: Path, value: str | Path) -> tuple[Path, str]:
+    path = spec_selector(root, value)
+    try:
+        relative = path.relative_to(root)
+        physical = path.resolve(strict=True)
+    except (ValueError, OSError) as error:
+        raise Blocked("spec must be a physical project Markdown file") from error
+    if (relative.parts[:2] != (".ai", "specs") or physical != path
+            or path.suffix != ".md" or not path.is_file()):
+        raise Blocked("spec must be a physical Markdown file under .ai/specs")
+    return path, relative.as_posix()
+
+
+def check_spec(path: Path) -> None:
+    try:
+        opening = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+        headings = []
+        fence = None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            marker = opening.match(line)
+            if fence is not None:
+                if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{"
+                                + str(len(fence)) + r",}[ \t]*", line):
+                    fence = None
+            elif marker:
+                fence = marker[1]
+            elif re.match(r"^#{1,6} ", line):
+                headings.append(line.rstrip())
+    except (OSError, UnicodeError) as error:
+        raise Blocked("spec is unreadable") from error
+    if (not headings or not headings[0].startswith("# ")
+            or not {"## Goal", "## Acceptance Criteria"}.issubset(headings)):
+        raise Blocked("spec lacks required refinement headings")
+    phases = [line for line in headings if re.match(r"^#{2,3} Phase \d+\b", line)]
+    if "## Phases" in headings or len(phases) > 1:
+        raise Blocked("multi-phase specs require separate delivery")
+
+
+def check_fresh_task(root: Path, path: Path) -> None:
+    """Keep the initial selection consistent with Discovery's collision checks."""
+    specs_root = root / ".ai/specs"
+    if path.is_relative_to(specs_root / "completed"):
+        raise Blocked("archived specs require an existing delivery binding")
+    prefix = re.match(r"^\d+-", path.name)
+    if prefix is not None:
+        for peer in specs_root.glob(f"{prefix[0]}*.md"):
+            if peer != path and peer.is_file():
+                raise Blocked(f"spec prefix collision: {peer.name}")
+    task_name = f"task-{path.stem}"
+    for peer in (root / ".ai/tasks").glob(f"*/{task_name}"):
+        if peer.exists() or peer.is_symlink():
+            raise Blocked(f"task already exists outside this delivery: {peer.relative_to(root)}")
+
+
+def require_visible_index(root: Path) -> None:
+    marked_paths = git(root, "ls-files", "-v", "-z").split("\0")
+    for entry in filter(None, marked_paths):
+        if entry[0] == "S" or entry[0].islower():
+            raise Blocked(f"index hides tracked path: {entry[2:]}")
+
+
+def dirty_paths(root: Path) -> tuple[str, ...]:
+    require_visible_index(root)
+    if git(root, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "-z"):
+        raise Blocked("index has staged changes")
+    unstaged = git(root, "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--name-only", "-z")
+    return tuple(filter(None, unstaged.split("\0")))
+
+
+@dataclass(frozen=True)
+class Binding:
+    root: Path
+    common_dir: Path
+    origin: str
+    spec: str
+    base: str
+    starting_tip: str
+    original_digest: str
+    original_blob: str | None
+    repository_id: int | None = None
+
+    @property
+    def identity(self) -> dict[str, str | int | None]:
+        return {"origin": self.origin, "repository_id": self.repository_id,
+                "spec": self.spec, "base": self.base}
+
+    @property
+    def key(self) -> str:
+        data = json.dumps(self.identity, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(data).hexdigest()
+
+
+def repository(work: Path, origin: str) -> tuple[Path, Path, str]:
+    root = Path(git(work, "rev-parse", "--show-toplevel")).resolve()
+    common_dir = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+    configured_origin = canonical_origin(git(root, "remote", "get-url", "origin"))
+    push_origins = git(root, "remote", "get-url", "--all", "--push", "origin").splitlines()
+    if (configured_origin != canonical_origin(origin) or len(push_origins) != 1
+            or canonical_origin(push_origins[0]) != configured_origin):
+        raise Blocked("origin endpoint does not match the authorized origin")
+    return root, common_dir, configured_origin
+
+
+def upstream_tip(root: Path, base: str) -> str:
+    if not base or base.startswith("-") or git(root, "check-ref-format", "--branch", base) != base:
+        raise Blocked("invalid target branch")
+    remote_ref = f"refs/remotes/origin/{base}"
+    try:
+        upstream = git(
+            root, "for-each-ref", "--format=%(upstream)", f"refs/heads/{base}",
+        )
+        tip = git(root, "show-ref", "--verify", "--hash", remote_ref)
+    except Blocked as error:
+        raise Blocked("target upstream is missing") from error
+    if upstream != remote_ref:
+        raise Blocked("target upstream must be the selected origin branch")
+    return tip
+
+
+def bind(
+    work: Path, spec: str | Path, base: str, origin: str, authoritative_tip: str,
+    *, repository_id: int | None = None,
+) -> Binding:
+    """Verify fresh local inputs against the origin and tip established by the host."""
+    root, common_dir, configured_origin = repository(work, origin)
+    path, relative = specification(root, spec)
+    check_spec(path)
+    check_fresh_task(root, path)
+    tip = upstream_tip(root, base)
+    if (not OID.fullmatch(authoritative_tip) or tip != authoritative_tip
+            or git(root, "show-ref", "--verify", "--hash", f"refs/heads/{base}") != tip):
+        raise Blocked("target tip does not match authoritative origin")
+    if git(root, "rev-parse", "HEAD") != authoritative_tip:
+        raise Blocked("starting checkout must match the authoritative target tip")
+    changed = dirty_paths(root)
+    if changed:
+        raise Blocked(f"dirty tracked path: {changed[0]}")
+    index = git(root, "ls-files", "--stage", "-z", "--", relative)
+    blob = None
+    if index:
+        mode, blob, stage = index.split("\t", 1)[0].split()
+        if mode not in {"100644", "100755"} or stage != "0" or not OID.fullmatch(blob):
+            raise Blocked("invalid starting spec index entry")
+    if repository_id is not None and (type(repository_id) is not int or repository_id <= 0):
+        raise Blocked("authoritative repository ID is invalid")
+    return Binding(root, common_dir, configured_origin, relative, base, tip, file_digest(path), blob, repository_id)
+
+
+def reviewed_draft(binding: Binding, digest: str) -> tuple[str, ...]:
+    """Verify a handoff without broadening the original clean-index allowance."""
+    path, relative = specification(binding.root, binding.spec)
+    if file_digest(path) != digest:
+        raise Blocked("reviewed draft digest mismatch")
+    if git(binding.root, "rev-parse", "HEAD") != binding.starting_tip:
+        raise Blocked("starting revision changed before draft handoff")
+    paths = dirty_paths(binding.root)
+    for changed in paths:
+        if changed != relative or binding.original_blob is None:
+            raise Blocked(f"unrelated tracked path: {changed}")
+    if binding.original_blob is not None:
+        blob = git(binding.root, "rev-parse", f"{binding.starting_tip}:{relative}")
+        if blob != binding.original_blob:
+            raise Blocked("original draft blob mismatch")
+    return paths
+
+
+def child_snapshot(root: Path, paths: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """Capture only the worktree bytes and index entries in a child checkpoint."""
+    result = {}
+    for name in paths:
+        path = root / name
+        parts = Path(name).parts
+        if not parts or Path(name).is_absolute() or ".." in parts or parts[0] == ".git":
+            raise Blocked(f"invalid child checkpoint path: {name}")
+        if path.parent.resolve() != path.parent:
+            raise Blocked(f"child checkpoint traverses a symlink: {name}")
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            physical = None
+        else:
+            if stat.S_ISREG(mode):
+                physical = {"mode": "100755" if mode & stat.S_IXUSR else "100644",
+                            "sha256": file_digest(path)}
+            elif stat.S_ISLNK(mode):
+                physical = {"mode": "120000", "sha256": hashlib.sha256(os.fsencode(os.readlink(path))).hexdigest()}
+            else:
+                raise Blocked(f"invalid child checkpoint file type: {name}")
+        raw_index = git(root, "ls-files", "--stage", "-z", "--", name)
+        index = None
+        if raw_index:
+            entries = raw_index.rstrip("\0").split("\0")
+            fields, _, observed = entries[0].partition("\t")
+            mode, blob, stage = fields.split()
+            if len(entries) != 1 or stage != "0" or observed != name or not OID.fullmatch(blob):
+                raise Blocked(f"invalid child checkpoint index at {name}")
+            index = {"mode": mode, "blob": blob}
+        result[name] = {"worktree": physical, "index": index}
+    return result
+
+
+def verify_child_write(
+    root: Path, before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]],
+) -> None:
+    """Refuse foreign tracked changes and require each child's exact current effect."""
+    if not before or before.keys() != after.keys():
+        raise Blocked("child checkpoint does not bind the same before and after paths")
+    require_visible_index(root)
+    current = child_snapshot(root, before)
+    for name, value in after.items():
+        if current[name] != value:
+            raise Blocked(f"interrupted checkpoint bytes or index differ at {name}")
+    statuses = git(
+        root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no", "--ignore-submodules=none",
+    )
+    for row in filter(None, statuses.split("\0")):
+        name = row[3:]
+        if name not in after:
+            raise Blocked(f"foreign tracked path during interruption: {name}")
+
+
+def load_record(path: Path) -> dict[str, Any]:
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError("record is not a regular file")
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            raise ValueError("record exceeds byte limit")
+        value = json.loads(raw)
+    except (OSError, ValueError, UnicodeError) as error:
+        raise Blocked(f"unreadable delivery record: {path.name}") from error
+    if (not isinstance(value, dict) or value.get("schema_version") != 1
+            or value.get("stage") not in STAGES or not isinstance(value.get("receipts"), list)
+            or not isinstance(value.get("identity"), dict) or "intent" not in value):
+        raise Blocked(f"invalid delivery record: {path.name}")
+    return value
+
+
+def interrupted_spec_archive(root: Path, value: dict[str, Any]) -> str | None:
+    """Recognize a canonical archive alias only when Finalization recorded it."""
+    if value.get("stage") != "finalization" or not isinstance(value.get("intent"), dict):
+        return None
+    original = root / value["identity"]["spec"]
+    archived = original.parent / "completed" / original.name
+    if original.exists() or not archived.is_file():
+        return None
+    original_task = Path(value["intent"].get("task", ""))
+    if original_task.parent != root / ".ai/tasks/todo":
+        raise Blocked("interrupted Finalization task escapes the recorded project")
+    from finalization_archive import identity, journal_path, validate_journal
+
+    path = journal_path(root, identity(root, original_task))
+    if not path.is_file():
+        return None
+    document = validate_journal(root, path)
+    plan = document.get("archive_intent", {})
+    if (document.get("spec_original") != str(original) or plan.get("move_spec") is not True
+            or plan.get("spec_destination") != str(archived)):
+        raise Blocked("interrupted spec archive does not match the Finalization plan")
+    spec, relative = specification(root, archived)
+    allowed = {document.get("manifest", {}).get("spec_sha256")}
+    allowed.update(row["after_sha256"] for row in plan.get("moving_links", []) if row.get("kind") == "spec")
+    if file_digest(spec) not in allowed:
+        raise Blocked("interrupted spec archive bytes differ from Finalization evidence")
+    return relative
+
+
+def resume(
+    work: Path, selected: str | Path, base: str, origin: str, authoritative_tip: str,
+    *, repository_id: int | None = None,
+) -> Binding:
+    """Locate the original binding without claiming interrupted changes are accepted."""
+    root, common_dir, configured_origin = repository(work, origin)
+    if not OID.fullmatch(authoritative_tip) or upstream_tip(root, base) != authoritative_tip:
+        raise Blocked("target tip does not match authoritative origin")
+    relative = spec_selector(root, selected).relative_to(root).as_posix()
+    candidates = []
+    for path in (common_dir / "orchestrail-delivery").glob("*.json"):
+        value = load_record(path)
+        identity = value.get("identity")
+        if not isinstance(identity, dict):
+            raise Blocked("invalid persisted delivery identity")
+        if value.get("root") != str(root):
+            continue
+        original = identity.get("spec")
+        if not isinstance(original, str):
+            raise Blocked("invalid persisted delivery spec")
+        archived = Path(original).parent / "completed" / Path(original).name
+        if relative not in {original, value.get("spec_current"), archived.as_posix()}:
+            continue
+        current = value.get("spec_current") or interrupted_spec_archive(root, value) or original
+        if relative in {original, current}:
+            candidates.append((path, value, current))
+    if len(candidates) != 1:
+        raise Blocked("no unique delivery binding for the requested spec")
+    path, value, current_path = candidates[0]
+    identity = value["identity"]
+    if identity.get("base") != base or identity.get("origin") != configured_origin:
+        raise Blocked("delivery binding has a different target or origin")
+    if identity.get("repository_id") != repository_id:
+        raise Blocked("delivery binding has a different authoritative repository ID")
+    current, _ = specification(root, current_path)
+    check_spec(current)
+    binding = Binding(
+        root, common_dir, configured_origin, identity["spec"], base,
+        value["starting_tip"], value["original_digest"], value["original_blob"], repository_id,
+    )
+    if path.name != f"{binding.key}.json":
+        raise Blocked("delivery record filename differs from its immutable binding")
+    return binding
+
+
+class Lease:
+    """Hold one live lease per Git common directory and persist exact stage intents."""
+
+    def __init__(self, binding: Binding) -> None:
+        self.binding = binding
+        self.directory = binding.common_dir / "orchestrail-delivery"
+        self.path = self.directory / f"{binding.key}.json"
+        self.descriptor: int | None = None
+
+    def __enter__(self) -> Self:
+        self.directory.mkdir(mode=0o700, exist_ok=True)
+        directory_info = self.directory.lstat()
+        if (not stat.S_ISDIR(directory_info.st_mode) or directory_info.st_mode & 0o077
+                or directory_info.st_uid != os.getuid()):
+            raise Blocked("delivery record directory is not private")
+        descriptor = os.open(self.directory / "lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+        try:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise Blocked("delivery already active in the Git common directory") from error
+            for path in self.directory.glob("*.json"):
+                if path == self.path:
+                    continue
+                record = load_record(path)
+                if self.binding.spec in {record["identity"].get("spec"), record.get("spec_current")}:
+                    raise Blocked("spec already belongs to a delivery with a different target or origin")
+                if record["intent"] is not None or record.get("pending_provider_effects"):
+                    raise Blocked("another delivery has an unresolved operation")
+            self.descriptor = descriptor
+            if self.path.exists():
+                self.read()
+            else:
+                self.write({
+                    "schema_version": 1,
+                    "identity": self.binding.identity,
+                    "root": str(self.binding.root),
+                    "starting_tip": self.binding.starting_tip,
+                    "original_digest": self.binding.original_digest,
+                    "original_blob": self.binding.original_blob,
+                    "stage": STAGES[0],
+                    "intent": None,
+                    "receipts": [],
+                    "pending_provider_effects": {},
+                })
+        except BaseException:
+            os.close(descriptor)
+            self.descriptor = None
+            raise
+        return self
+
+    def __exit__(self, *unused: object) -> None:
+        if self.descriptor is not None:
+            os.close(self.descriptor)
+            self.descriptor = None
+
+    def read(self) -> dict[str, Any]:
+        if self.descriptor is None:
+            raise Blocked("delivery lease is not active")
+        value = load_record(self.path)
+        if value.get("identity") != self.binding.identity or value.get("root") != str(self.binding.root):
+            raise Blocked("delivery identity or checkout changed")
+        return value
+
+    def write(self, value: dict[str, Any]) -> None:
+        if self.descriptor is None:
+            raise Blocked("delivery lease is not active")
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile("w", dir=self.directory, delete=False) as stream:
+                temporary = Path(stream.name)
+                json.dump(value, stream, allow_nan=False, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.path)
+            directory = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def begin(self, stage: str, intent: dict[str, Any]) -> None:
+        current = self.read()
+        if current["stage"] != stage or stage == STAGES[-1]:
+            raise Blocked("delivery stage does not accept this operation")
+        if not intent:
+            raise Blocked("delivery operation has no intent")
+        if current["intent"] == intent:
+            return
+        if current["intent"] is not None:
+            raise Blocked("unresolved operation requires reconciliation")
+        current["intent"] = intent
+        self.write(current)
+
+    def extend(self, stage: str, verified: dict[str, Any], additions: dict[str, Any]) -> None:
+        current = self.read()
+        if current["stage"] != stage or current["intent"] != verified or verified.keys() & additions.keys():
+            raise Blocked("intent changed before the verified checkpoint extension")
+        current["intent"] = {**verified, **additions}
+        self.write(current)
+
+    def provider_pending(self, operation: dict[str, Any], pending: bool | None = None) -> bool:
+        """Bind unresolved provider effects to immutable intent, including across process loss."""
+        current = self.read()
+        identity = json.dumps(operation, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        key = hashlib.sha256(identity.encode()).hexdigest()
+        effects = current.setdefault("pending_provider_effects", {})
+        if pending is None:
+            return key in effects
+        if pending:
+            if current["stage"] != operation.get("stage") or current["intent"] is None or effects:
+                raise Blocked("provider effect has no unique current stage intent")
+            effects[key] = operation
+        else:
+            effects.pop(key, None)
+        self.write(current)
+        return pending
+
+    def accept(
+        self, stage: str, receipt: dict[str, Any], *,
+        advance: bool = True, current_spec: Path | None = None,
+    ) -> None:
+        current = self.read()
+        if current["stage"] != stage or current["intent"] is None or not receipt:
+            raise Blocked("no matching stage intent to accept")
+        if current_spec is not None:
+            _, relative = specification(self.binding.root, current_spec)
+            original = Path(self.binding.spec)
+            archive = (original.parent / "completed" / original.name).as_posix()
+            if stage != "finalization" or relative not in {self.binding.spec, archive}:
+                raise Blocked("spec relocation is outside the accepted repository scope")
+            current["spec_current"] = relative
+        current["receipts"].append({"stage": stage, "intent": current["intent"], "evidence": receipt})
+        if advance:
+            current["stage"] = STAGES[STAGES.index(stage) + 1]
+        current["intent"] = None
+        current["pending_provider_effects"] = {}
+        self.write(current)

@@ -1,0 +1,236 @@
+"""Verify child handoffs and retain delivery evidence without mutating Git refs."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from delivery_closure import Change, accepted_finish, closure_delta
+from delivery_git import (
+    Entry, Merge, Pull, changes_between, commit_tree, freeze, freeze_ready_stack,
+    is_ancestor, plan_merge, verify_merge,
+)
+from delivery_state import Binding, Blocked, Lease, git, reviewed_draft
+
+
+class Checkpoints:
+    def __init__(self, binding: Binding, lease: Lease) -> None:
+        if lease.binding != binding:
+            raise Blocked("checkpoint lease and delivery binding differ")
+        self.binding = binding
+        self.lease = lease
+
+    def begin_draft(self) -> None:
+        self.lease.begin("draft", {
+            "spec": self.binding.spec, "original_digest": self.binding.original_digest,
+            "original_blob": self.binding.original_blob,
+        })
+
+    def draft_ready(self, report: dict[str, Any]) -> None:
+        if (
+            report.get("verdict") != "READY FOR DEVELOPMENT"
+            or report.get("spec") != self.binding.spec
+            or report.get("original_digest") != self.binding.original_digest
+            or not isinstance(report.get("reviewed_digest"), str)
+            or not isinstance(report.get("review_evidence"), str)
+            or not report["review_evidence"].strip()
+        ):
+            raise Blocked("draft handoff lacks exact reviewed evidence")
+        paths = reviewed_draft(self.binding, report["reviewed_digest"])
+        self.lease.accept("draft", {**report, "admitted_paths": list(paths)})
+
+    def begin_development(self) -> None:
+        report = self.stage_evidence("draft")[-1]
+        intent = {
+            "spec": self.binding.spec, "reviewed_digest": report["reviewed_digest"],
+            "base": self.binding.base, "draft_receipt": report["review_evidence"],
+        }
+        current = self.lease.read()
+        if current["intent"] is None:
+            reviewed_draft(self.binding, report["reviewed_digest"])
+        self.lease.begin("development", intent)
+
+    def ready_stack(
+        self, task: Path, readiness: dict[str, Any], observed: Iterable[Pull],
+    ) -> tuple[Entry, ...]:
+        expected = self.binding.root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
+        if task != expected:
+            raise Blocked("development selected a different task")
+        entries = freeze_ready_stack(self.binding, task, readiness, observed)
+        self.lease.accept("development", {
+            "task": str(task), "stack": [asdict(entry) for entry in entries],
+            "readiness": readiness,
+        })
+        return entries
+
+    def stage_evidence(self, stage: str) -> list[dict[str, Any]]:
+        return [row["evidence"] for row in self.lease.read()["receipts"] if row.get("stage") == stage]
+
+    def frozen_stack(self) -> tuple[Entry, ...]:
+        rows = self.stage_evidence("development")
+        if len(rows) != 1:
+            raise Blocked("no unique verified stack receipt")
+        return tuple(
+            Entry(
+                Pull(**entry["pull"]), entry["point"], entry["target"],
+                tuple((number, head) for number, head in entry["predecessors"]),
+                tuple((path, None if identity is None else tuple(identity))
+                      for path, identity in entry["changes"]),
+            )
+            for entry in rows[0]["stack"]
+        )
+
+    def pending_merge(self) -> Merge:
+        """Restore the exact pre-operation plan for authoritative reconciliation."""
+        current = self.lease.read()
+        intent = current["intent"]
+        if current["stage"] != "integration" or not intent:
+            raise Blocked("no unresolved integration plan")
+        entries = self.frozen_stack()
+        accepted = self.stage_evidence("integration")
+        index = len(accepted)
+        if index >= len(entries) or entries[index].pull.number != intent.get("number"):
+            raise Blocked("persisted merge plan is out of stack order")
+        restored = self.next_merge(intent["target_tip"])
+        if restored.tree != intent.get("expected_tree") or restored.entry.pull.head != intent.get("head"):
+            raise Blocked("persisted merge plan no longer matches repository objects")
+        return restored
+
+    def next_merge(self, live_tip: str, closure_paths: Iterable[str] = ()) -> Merge:
+        entries = self.frozen_stack()
+        accepted = self.stage_evidence("integration")
+        if len(accepted) >= len(entries):
+            raise Blocked("all stack entries are already integrated")
+        if [row["number"] for row in accepted] != [entry.pull.number for entry in entries[:len(accepted)]]:
+            raise Blocked("existing integration receipts are out of order")
+        accepted_tip = accepted[-1]["merge_commit"] if accepted else self.binding.starting_tip
+        remaining = set(closure_paths)
+        for entry in entries[len(accepted) + 1:]:
+            remaining.update(path for path, _ in entry.changes)
+        return plan_merge(
+            self.binding.root, entries[len(accepted)], accepted_tip, live_tip,
+            [row["merge_commit"] for row in accepted], remaining_paths=remaining,
+        )
+
+    def begin_merge(self, plan: Merge, verified_tree: str) -> None:
+        if plan.tree != verified_tree or self.next_merge(plan.target_tip) != plan:
+            raise Blocked("independent candidate check does not match the next stack merge")
+        self.lease.begin("integration", {
+            "number": plan.entry.pull.number, "head": plan.entry.pull.head,
+            "original_base": plan.entry.pull.base, "destination": plan.entry.target,
+            "target_tip": plan.target_tip, "expected_tree": plan.tree,
+        })
+
+    def accept_retarget(self, plan: Merge, authoritative: Pull, target_tip: str) -> None:
+        original = plan.entry.pull
+        if (
+            original.base == plan.entry.target or target_tip != plan.target_tip
+            or authoritative.repository != original.repository or authoritative.number != original.number
+            or authoritative.branch != original.branch or authoritative.head != original.head
+            or authoritative.base != plan.entry.target or authoritative.state != "open" or authoritative.draft
+        ):
+            raise Blocked("retarget did not preserve the authorized PR and checked target")
+        if self.pending_merge() != plan:
+            raise Blocked("retarget receipt differs from the in-flight merge plan")
+        current = self.lease.read()["intent"]
+        retarget = asdict(authoritative)
+        if current.get("retarget") == retarget:
+            return
+        self.lease.extend("integration", current, {"retarget": retarget})
+
+    def accept_merge(self, plan: Merge, authoritative: Pull, live_tip: str) -> str:
+        before = dict(self.lease.read()["intent"] or {})
+        retarget = before.pop("retarget", None)
+        if before != {
+            "number": plan.entry.pull.number, "head": plan.entry.pull.head,
+            "original_base": plan.entry.pull.base, "destination": plan.entry.target,
+            "target_tip": plan.target_tip, "expected_tree": plan.tree,
+        }:
+            raise Blocked("merge evidence does not match the accepted intent")
+        if plan.entry.pull.base != plan.entry.target and retarget is None:
+            raise Blocked("stack PR retarget has no authoritative receipt")
+        merge = verify_merge(self.binding.root, plan, authoritative, live_tip)
+        final = len(self.stage_evidence("integration")) + 1 == len(self.frozen_stack())
+        self.lease.accept(
+            "integration", {**asdict(authoritative), "accepted_target": merge,
+                            "observed_target": live_tip, "retarget": retarget},
+            advance=final,
+        )
+        return merge
+
+    def begin_finalization(self) -> None:
+        stack = self.frozen_stack()
+        merges = self.stage_evidence("integration")
+        if not merges or len(stack) != len(merges):
+            raise Blocked("stack integration is incomplete")
+        self.lease.begin("finalization", {
+            "task": self.stage_evidence("development")[0]["task"],
+            "target_tip": merges[-1]["accepted_target"], "destination": self.binding.base,
+        })
+
+    def accept_finalization(self, trusted_result: dict[str, Any]) -> None:
+        accepted = accepted_finish(self.binding.root, trusted_result)
+        resolution = accepted["resolution"]
+        intent = self.lease.read()["intent"]
+        if intent is None or intent["task"] != resolution["original_task_path"]:
+            raise Blocked("Finalization belongs to a different task")
+        self.lease.accept("finalization", accepted, current_spec=Path(resolution["spec_path"]))
+
+    def begin_closure(self, integrated_tip: str) -> tuple[Change, ...]:
+        final = self.stage_evidence("finalization")
+        if len(final) != 1:
+            raise Blocked("closure requires accepted Finalization")
+        merges = self.stage_evidence("integration")
+        if not merges or not is_ancestor(self.binding.root, merges[-1]["merge_commit"], integrated_tip):
+            raise Blocked("closure baseline does not contain the verified stack")
+        delta = closure_delta(self.binding.root, integrated_tip, final[0])
+        self.lease.begin("closure", {"tip": integrated_tip, "delta": [asdict(change) for change in delta]})
+        if not delta:
+            self.lease.accept("closure", {"outcome": "verified-no-op", "tip": integrated_tip})
+        return delta
+
+    def plan_closure(self, pull: Pull, live_tip: str) -> Merge:
+        current = self.lease.read()
+        intent = current.get("intent")
+        if current["stage"] != "closure" or not intent or not intent.get("delta"):
+            raise Blocked("closure publication has no accepted delta")
+        if pull.number in {entry.pull.number for entry in self.frozen_stack()}:
+            raise Blocked("closure PR reuses a stack PR")
+        base = intent["tip"]
+        entry, = freeze(self.binding.root, self.binding.origin, self.binding.base, [(pull, base)])
+        parents = git(self.binding.root, "rev-list", "--parents", "-n", "1", pull.head).split()
+        if parents != [pull.head, base]:
+            raise Blocked("closure PR must contain one commit from the verified target")
+        expected = tuple((row["path"], None if row["after"] is None else tuple(row["after"]))
+                         for row in intent["delta"])
+        original = commit_tree(self.binding.root, base)
+        if entry.changes != expected or any(
+            original.get(row["path"]) != (None if row["before"] is None else tuple(row["before"]))
+            for row in intent["delta"]
+        ):
+            raise Blocked("closure commit differs from the exact accepted delta")
+        plan = plan_merge(self.binding.root, entry, base, live_tip, [])
+        merge = {"number": pull.number, "head": pull.head, "tip": live_tip, "tree": plan.tree}
+        if "merge" in intent:
+            if intent["merge"] != merge:
+                raise Blocked("closure merge intent is unresolved or changed")
+        else:
+            self.lease.extend("closure", intent, {"merge": merge})
+        return plan
+
+    def accept_closure(self, plan: Merge, receipt: Pull, live_tip: str) -> str:
+        intent = self.lease.read()["intent"]
+        if not intent or intent.get("merge") != {
+            "number": plan.entry.pull.number, "head": plan.entry.pull.head,
+            "tip": plan.target_tip, "tree": plan.tree,
+        }:
+            raise Blocked("closure receipt differs from the approved intent")
+        merge = verify_merge(self.binding.root, plan, receipt, live_tip)
+        original = commit_tree(self.binding.root, plan.target_tip)
+        merged = commit_tree(self.binding.root, merge)
+        if changes_between(original, merged) != plan.entry.changes:
+            raise Blocked("integrated closure delta differs from the approved PR")
+        self.lease.accept("closure", {"outcome": "published", **asdict(receipt), "live_tip": live_tip})
+        return merge

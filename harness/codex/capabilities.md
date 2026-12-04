@@ -64,6 +64,11 @@ evidence: harness/codex/capabilities.md#reproduction
 
 Limitations: Scoped to local command execution using this runtime. The probe verifies a commit and a branch in a disposable repository. Check write permissions for the target checkout and GitHub access separately.
 
+name: delivery-host
+state: unknown
+
+Limitations: No protected delivery host path has been verified for Codex.
+
 ## Reproduction
 
 On the recorded runtime, check `codex --version`, `sw_vers -productVersion`,

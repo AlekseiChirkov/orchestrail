@@ -22,6 +22,10 @@ repositories and creates declared skill links.
   to the global skills (workaround: a project-local `.claude/skills/` hides global skills)
 - Workflows invoke skills when needed. Capability records and current tooling govern
   whether a run can use sub-agents and messaging.
+- Protected delivery requires an owner-authenticated Claude host with an isolated
+  SDK client, a credential outside the agent sandbox and a private repository
+  whose effective writer access can be verified for the operation. Installing the
+  Markdown workflow alone does not provide those capabilities.
 
 ### OpenAI Codex
 - Same three skill layouts under `~/.codex/skills/`

@@ -49,6 +49,10 @@ top of it, and in a stack it invalidates every branch above it too.
 
 ### Conditions that always stop the run, regardless of class
 
+Verified delivery children send scoped class-B decisions to their parent under
+`contract-delivery → ## Child handoffs`. The parent preserves accepted RED
+evidence and stops on a missing or out-of-scope decision.
+
 - A checkpoint outcome classified stop by `contract-checkpoint-stops → ## Stop classes`.
 
 - A violated invariant or Off-limits breach (`/validation-contract` critical-failure gate).

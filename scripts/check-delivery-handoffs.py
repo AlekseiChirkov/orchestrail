@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Run the deterministic delivery handoffs together in a disposable repository."""
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+from delivery_controller import Checkpoints
+from delivery_git import Pull
+from delivery_state import Blocked, Lease, bind, resume
+from finalization_archive import identity
+
+
+FIXTURE_SPEC = importlib.util.spec_from_file_location(
+    "finalization_fixture", Path(__file__).with_name("check-phase-finalize.py"),
+)
+assert FIXTURE_SPEC is not None and FIXTURE_SPEC.loader is not None
+FIXTURE = importlib.util.module_from_spec(FIXTURE_SPEC)
+FIXTURE_SPEC.loader.exec_module(FIXTURE)
+
+
+class HandoffTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.spec = ".ai/specs/change.md"
+        self.git("init", "-q", "-b", "dev")
+        self.git("config", "user.name", "Delivery Test")
+        self.git("config", "user.email", "delivery@example.invalid")
+        self.write(self.spec, "# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
+        self.write(".ai/memory/state.md", "Initial state.\n")
+        self.git("add", "--", self.spec, ".ai/memory/state.md")
+        self.git("commit", "-qm", "Add reviewed source spec")
+        self.git("remote", "add", "origin", "https://github.com/example/repo.git")
+        self.start = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", self.start)
+        self.git("branch", "--set-upstream-to=origin/dev", "dev")
+        self.binding = bind(self.root, self.spec, "dev", "https://github.com/example/repo", self.start)
+        self.task = self.root / ".ai/tasks/todo/task-change"
+
+    def git(self, *args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(self.root), *args], text=True, stderr=subprocess.PIPE
+        ).strip()
+
+    def write(self, relative: str, content: str) -> Path:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        return path
+
+    def prepare_integrated(self, controller: Checkpoints) -> str:
+        controller.begin_draft()
+        draft = self.root / self.spec
+        draft.write_text(draft.read_text() + "\nReady revision.\n")
+        controller.draft_ready({
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest,
+            "reviewed_digest": hashlib.sha256(draft.read_bytes()).hexdigest(),
+            "review_evidence": "controlled independent critique receipt",
+        })
+        controller.begin_development()
+        self.git("checkout", "-qb", "feature/example")
+        self.git("add", "--", self.spec)
+        self.git("commit", "-qm", "Deliver reviewed spec")
+        head = self.git("rev-parse", "HEAD")
+        pull = Pull("example/repo", 1, "dev", "feature/example", head, "open", False)
+        readiness = {
+            "command": "pre-review", "status": "ready",
+            "resolution": {"task_path": str(self.task), "spec_path": str(draft)},
+            "repositories": [{
+                "path": str(self.root), "base_branch": "dev", "candidates": [{
+                    "pr": "https://github.com/example/repo/pull/1", "branch": pull.branch,
+                    "original_tip": head, "base_commit": self.start,
+                    "pr_receipt": {"state": "OPEN", "base_ref": "dev", "head_sha": head},
+                }],
+            }],
+        }
+        controller.ready_stack(self.task, readiness, [pull])
+        plan = controller.next_merge(self.start)
+        controller.begin_merge(plan, self.git("rev-parse", f"{head}^{{tree}}"))
+        self.git("checkout", "-q", "dev")
+        self.git("merge", "--no-ff", "-qm", "Merge example feature", pull.branch)
+        integrated = self.git("rev-parse", "HEAD")
+        controller.accept_merge(plan, Pull(
+            "example/repo", 1, "dev", pull.branch, head, "merged", False,
+            integrated, "2026-12-03T00:00:00Z",
+        ), integrated)
+        return integrated
+
+    def completed_finalization(self, controller: Checkpoints, knowledge_edit: bool = False,
+                               move_spec: bool = False) -> Path:
+        controller.begin_finalization()
+        archived = self.root / ".ai/tasks/completed/task-change"
+        self.write(".ai/tasks/completed/task-change/state.md",
+                   "## Phases\n- validation: complete\n- finalization: complete\n")
+        stable = identity(self.root, self.task)
+        original_spec = self.root / self.spec
+        current_spec = original_spec
+        spec_digest = hashlib.sha256(original_spec.read_bytes()).hexdigest()
+        archive_intent = {}
+        if move_spec:
+            current_spec = self.root / ".ai/specs/completed/change.md"
+            current_spec.parent.mkdir()
+            original_spec.rename(current_spec)
+            archive_intent = {"move_spec": True, "spec_destination": str(current_spec), "moving_links": []}
+        path = self.write(f".ai/context/finalization/{stable}/journal.json", json.dumps({
+            "schema_version": 1, "id": stable, "project_root": str(self.root),
+            "task_original": str(self.task), "task_current": str(archived),
+            "spec_original": str(original_spec), "spec_current": str(current_spec),
+            "snapshot_path": str(self.root / ".ai/context/finalization" / stable / "snapshot"),
+            "repositories": [], "actions": [], "complete": True,
+            "authorization": {"invocation": FIXTURE.HELPER.stem, "task_path": str(self.task), "cleanup": True},
+            "archive_intent": archive_intent, "manifest": {"spec_sha256": spec_digest, "task_files": {}},
+        }))
+        result = {
+            "command": "finish", "status": "complete", "complete": True,
+            "resolution": {"task_path": str(archived), "original_task_path": str(self.task),
+                           "spec_path": str(current_spec)},
+            "journal_path": str(path), "revision": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "manifest": {"task_files": {}, "spec_sha256": spec_digest},
+        }
+        if knowledge_edit:
+            updated = self.write(".ai/memory/state.md", "Integrated state.\n")
+            result["knowledge_changes"] = [{
+                "path": ".ai/memory/state.md",
+                "before_sha256": hashlib.sha256(b"Initial state.\n").hexdigest(),
+                "after_sha256": hashlib.sha256(updated.read_bytes()).hexdigest(),
+            }]
+        if move_spec:
+            target_tip = self.git("rev-parse", "HEAD")
+            self.git("update-ref", "refs/remotes/origin/dev", target_tip)
+            origin = self.git("remote", "get-url", "origin")
+            self.assertEqual(resume(self.root, current_spec, "dev", origin, target_tip), self.binding)
+        controller.accept_finalization(result)
+        return path
+
+    def test_resume_between_integration_and_verified_noop(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller)
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.completed_finalization(controller)
+            self.assertEqual(controller.begin_closure(integrated), ())
+            self.assertEqual(lease.read()["stage"], "complete")
+
+    def test_cannot_publish_closure_before_finalization(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            with self.assertRaisesRegex(Blocked, "Finalization"):
+                controller.begin_closure(self.start)
+
+    def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.prepare_integrated(controller)
+            self.completed_finalization(controller, move_spec=True)
+            self.assertEqual(lease.read()["stage"], "closure")
+
+    def test_bound_closure_commit_on_verified_target(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller)
+            self.completed_finalization(controller, knowledge_edit=True)
+            changes = controller.begin_closure(integrated)
+            self.assertEqual([change.path for change in changes], [".ai/memory/state.md"])
+            self.git("checkout", "-qb", "docs/closure")
+            self.git("add", "--", ".ai/memory/state.md")
+            self.git("commit", "-qm", "Record completion")
+            head = self.git("rev-parse", "HEAD")
+            pull = Pull("example/repo", 2, "dev", "docs/closure", head, "open", False)
+            plan = controller.plan_closure(pull, integrated)
+            self.git("checkout", "-q", "dev")
+            self.git("merge", "--no-ff", "-qm", "Merge closure records", pull.branch)
+            live = self.git("rev-parse", "HEAD")
+            receipt = Pull("example/repo", 2, "dev", pull.branch, head, "merged", False,
+                           live, "2026-12-03T00:00:01Z")
+            self.assertEqual(controller.accept_closure(plan, receipt, live), live)
+            self.assertEqual(lease.read()["stage"], "complete")
+
+
+if __name__ == "__main__":
+    unittest.main()
