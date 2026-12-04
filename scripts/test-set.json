@@ -26,7 +26,7 @@
       "slots": 4,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 384,
+      "memory_mib": 576,
       "expected_seconds": 669,
       "timeout_seconds": 3600,
       "shards": 1,

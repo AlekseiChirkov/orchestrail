@@ -1967,7 +1967,7 @@ sensitivity check.
 
 | Unit | Planned wall 3.12.16 s | Planned wall 3.14 s | Slots | Shards | Exclusive | memory_mib MiB | expected_seconds s |
 |---|---:|---:|---:|---:|---|---:|---:|
-| `contract-validator` | 478.3 | 479.7 | 4 | 1 | no | 384 | 669 |
+| `contract-validator` | 478.3 | 479.7 | 4 | 1 | no | 576 | 669 |
 | `golden-runs` | 259.7 | 275.2 | 1 | 4 | no | 288 | 685 |
 | `context-tiering` | 54.7 | 53.6 | 1 | 1 | no | 192 | 55 |
 | `lint-instructions-suite` | 80.5 | 82.9 | 1 | 1 | no | 192 | 83 |
@@ -2004,12 +2004,35 @@ validator would wait for shards to end and the prediction rises above 800 s, so 
 count stays at four unless the validator's slots or the order changes.
 
 `memory_mib` is the larger interpreter's peak rounded up to a multiple of 64 MiB plus 50 %,
-and `expected_seconds` the larger measured wall rounded up. Two memory values are provisional
-until measured where they will run: the validator's (its sequential one-slot peak; it is
-measured again with four slots once the validator runs groups concurrently) and the golden
-suite's (the unsharded peak, an upper bound for one shard until a sharded run is measured).
+and `expected_seconds` the larger measured wall rounded up. The validator's memory value comes
+from its four-slot peak (below). The golden suite's stays provisional until measured where it
+will run: it is the unsharded peak, an upper bound for one shard until a sharded run is measured.
 Per-test durations give an uneven golden split at four shards (shard walls 118–275 s);
 the split is not on the critical path.
+
+### Four-slot validator measurement
+
+Measured on 2026-12-04 at revision `69c8568c55b3fd78b75882d81e88d72f7ec01179` on the same host,
+alone, with CPython 3.12.16 (`run-tests.sh --only contract-validator --jobs 4`; the validator
+received `ORCHESTRAIL_TEST_JOBS=4` and ran its 37 acceptance groups four at a time):
+
+| Run | Wall s | User s | System s | peak_tree_rss_mib MiB |
+|---|---:|---:|---:|---:|
+| Four slots, 3.12.16 | 459.0 | 533.5 | 180.5 | 332.8 |
+| One slot, 3.12.16 (profile above) | 666.9 | 484.4 | 189.5 | 233.9 |
+
+The four-slot wall is 4 % below the planned 478.3 s, so `expected_seconds` and the
+prediction stand. The peak is 42 % above the sequential one, so `memory_mib` becomes
+576 MiB (the peak rounded up to 384 MiB, plus 50 %) in this table and in `scripts/test-set.json`; the
+3.14 four-slot peak was not measured. Memory admission still does not bind with the validator
+running: any admissible set of eight slots that includes it holds at most 2016 MiB, within 80 % of
+2700 MiB (2160 MiB). The host was not quiet (5509 MiB available, below the 6144 MiB
+threshold; load 1.5; no other suite process). A sequential run of the same revision
+(`ORCHESTRAIL_TEST_JOBS=1`, 637.6 s) printed the same output apart from `time_ms` lines and
+wrote a byte-identical results file; both runs match the coverage baseline (897 of 897
+identities, 37 of 37 groups, no group with fewer inner tests run or more skipped;
+`test_workflow_instruction_contracts` prints nothing when it passes and has no inner counts, as
+in the baseline).
 
 ### Planned levers
 
