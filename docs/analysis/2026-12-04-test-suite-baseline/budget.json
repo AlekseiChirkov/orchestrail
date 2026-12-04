@@ -1,0 +1,1066 @@
+{
+ "3.12.16": {
+  "predictions": {
+   "5 cores, 6144 MiB": {
+    "makespan": 586.0,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      117.5
+     ],
+     "golden-runs.0": [
+      0.0,
+      168.7
+     ],
+     "golden-runs.3": [
+      0.0,
+      179.3
+     ],
+     "golden-runs.1": [
+      0.0,
+      259.7
+     ],
+     "finalization-workflow": [
+      179.3,
+      287.8
+     ],
+     "audit-instructions-suite": [
+      117.5,
+      290.7
+     ],
+     "run-tests-suite": [
+      168.7,
+      306.4
+     ],
+     "controller-step": [
+      259.7,
+      348.8
+     ],
+     "finalization-coordinator": [
+      306.4,
+      359.4
+     ],
+     "inventory-amendment": [
+      290.7,
+      366.9
+     ],
+     "lint-instructions-suite": [
+      287.8,
+      368.3
+     ],
+     "deploy-skills": [
+      368.3,
+      380.0
+     ],
+     "finalization-safety": [
+      366.9,
+      380.3
+     ],
+     "context-pack": [
+      359.4,
+      383.5
+     ],
+     "repo-set": [
+      383.5,
+      385.8
+     ],
+     "spec-draft-contract": [
+      385.8,
+      385.9
+     ],
+     "measure-context": [
+      385.9,
+      386.1
+     ],
+     "knowledge-inventory": [
+      380.3,
+      389.2
+     ],
+     "lint-instructions": [
+      380.0,
+      390.9
+     ],
+     "context-tiering": [
+      348.8,
+      403.5
+     ],
+     "contract-validator": [
+      0.0,
+      478.3
+     ],
+     "capture-output": [
+      478.3,
+      586.0
+     ]
+    }
+   },
+   "4 cores, 6144 MiB": {
+    "makespan": 679.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      146.8
+     ],
+     "golden-runs.0": [
+      0.0,
+      210.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      224.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      324.7
+     ],
+     "finalization-workflow": [
+      224.2,
+      358.5
+     ],
+     "audit-instructions-suite": [
+      146.8,
+      361.8
+     ],
+     "run-tests-suite": [
+      210.9,
+      379.7
+     ],
+     "controller-step": [
+      324.7,
+      432.7
+     ],
+     "finalization-coordinator": [
+      379.7,
+      445.9
+     ],
+     "inventory-amendment": [
+      361.8,
+      455.3
+     ],
+     "lint-instructions-suite": [
+      358.5,
+      457.0
+     ],
+     "deploy-skills": [
+      457.0,
+      471.7
+     ],
+     "finalization-safety": [
+      455.3,
+      472.0
+     ],
+     "context-pack": [
+      445.9,
+      476.0
+     ],
+     "repo-set": [
+      476.0,
+      478.9
+     ],
+     "spec-draft-contract": [
+      478.9,
+      479.0
+     ],
+     "measure-context": [
+      479.0,
+      479.3
+     ],
+     "knowledge-inventory": [
+      472.0,
+      482.4
+     ],
+     "lint-instructions": [
+      471.7,
+      484.1
+     ],
+     "context-tiering": [
+      432.7,
+      496.7
+     ],
+     "contract-validator": [
+      0.0,
+      571.5
+     ],
+     "capture-output": [
+      571.5,
+      679.1
+     ]
+    }
+   },
+   "5 cores, 2700 MiB": {
+    "makespan": 586.0,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      117.5
+     ],
+     "golden-runs.0": [
+      0.0,
+      168.7
+     ],
+     "golden-runs.3": [
+      0.0,
+      179.3
+     ],
+     "golden-runs.1": [
+      0.0,
+      259.7
+     ],
+     "finalization-workflow": [
+      179.3,
+      287.8
+     ],
+     "audit-instructions-suite": [
+      117.5,
+      290.7
+     ],
+     "run-tests-suite": [
+      168.7,
+      306.4
+     ],
+     "controller-step": [
+      259.7,
+      348.8
+     ],
+     "finalization-coordinator": [
+      306.4,
+      359.4
+     ],
+     "inventory-amendment": [
+      290.7,
+      366.9
+     ],
+     "lint-instructions-suite": [
+      287.8,
+      368.3
+     ],
+     "deploy-skills": [
+      368.3,
+      380.0
+     ],
+     "finalization-safety": [
+      366.9,
+      380.3
+     ],
+     "context-pack": [
+      359.4,
+      383.5
+     ],
+     "repo-set": [
+      383.5,
+      385.8
+     ],
+     "spec-draft-contract": [
+      385.8,
+      385.9
+     ],
+     "measure-context": [
+      385.9,
+      386.1
+     ],
+     "knowledge-inventory": [
+      380.3,
+      389.2
+     ],
+     "lint-instructions": [
+      380.0,
+      390.9
+     ],
+     "context-tiering": [
+      348.8,
+      403.5
+     ],
+     "contract-validator": [
+      0.0,
+      478.3
+     ],
+     "capture-output": [
+      478.3,
+      586.0
+     ]
+    }
+   }
+  },
+  "validator": {
+   "prefix": 117.2,
+   "groups": 37,
+   "region_sum": 496.7,
+   "largest_group": 243.2,
+   "tail": 52.5
+  },
+  "memory_mib": {
+   "contract-validator": 384,
+   "golden-runs": 288,
+   "context-tiering": 192,
+   "lint-instructions-suite": 192,
+   "context-pack": 192,
+   "controller-step": 192,
+   "inventory-amendment": 192,
+   "knowledge-inventory": 96,
+   "repo-set": 96,
+   "audit-instructions-suite": 192,
+   "deploy-skills": 192,
+   "finalization-coordinator": 96,
+   "finalization-safety": 192,
+   "finalization-workflow": 192,
+   "spec-draft-contract": 96,
+   "lint-instructions": 96,
+   "measure-context": 96,
+   "run-tests-suite": 576,
+   "capture-output": 576
+  },
+  "items": [
+   {
+    "id": "contract-validator",
+    "order": 0,
+    "slots": 4,
+    "expected": 669,
+    "exclusive": false,
+    "intensity": 1.0,
+    "memory": 384
+   },
+   {
+    "id": "golden-runs.0",
+    "order": 1.0,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 149.184958,
+    "intensity": 1.004658185107773,
+    "memory": 288
+   },
+   {
+    "id": "golden-runs.1",
+    "order": 1.01,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 223.108261,
+    "intensity": 1.004658185107773,
+    "memory": 288
+   },
+   {
+    "id": "golden-runs.2",
+    "order": 1.02,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 117.033235,
+    "intensity": 1.004658185107773,
+    "memory": 288
+   },
+   {
+    "id": "golden-runs.3",
+    "order": 1.03,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 156.223257,
+    "intensity": 1.004658185107773,
+    "memory": 288
+   },
+   {
+    "id": "context-tiering",
+    "order": 2,
+    "slots": 1,
+    "expected": 55,
+    "exclusive": false,
+    "work": 54.286,
+    "intensity": 0.998471060678628,
+    "memory": 192
+   },
+   {
+    "id": "lint-instructions-suite",
+    "order": 3,
+    "slots": 1,
+    "expected": 83,
+    "exclusive": false,
+    "work": 80.314,
+    "intensity": 0.9972358492915309,
+    "memory": 192
+   },
+   {
+    "id": "context-pack",
+    "order": 4,
+    "slots": 1,
+    "expected": 24,
+    "exclusive": false,
+    "work": 23.678,
+    "intensity": 1.0744150688402736,
+    "memory": 192
+   },
+   {
+    "id": "controller-step",
+    "order": 5,
+    "slots": 1,
+    "expected": 90,
+    "exclusive": false,
+    "work": 87.313,
+    "intensity": 1.002084454777639,
+    "memory": 192
+   },
+   {
+    "id": "inventory-amendment",
+    "order": 6,
+    "slots": 1,
+    "expected": 77,
+    "exclusive": false,
+    "work": 76.067,
+    "intensity": 0.9967923015236569,
+    "memory": 192
+   },
+   {
+    "id": "knowledge-inventory",
+    "order": 7,
+    "slots": 1,
+    "expected": 9,
+    "exclusive": false,
+    "work": 8.887,
+    "intensity": 1.0261055474288285,
+    "memory": 96
+   },
+   {
+    "id": "repo-set",
+    "order": 8,
+    "slots": 1,
+    "expected": 3,
+    "exclusive": false,
+    "work": 2.249,
+    "intensity": 0.984882169853268,
+    "memory": 96
+   },
+   {
+    "id": "audit-instructions-suite",
+    "order": 9,
+    "slots": 1,
+    "expected": 144,
+    "exclusive": false,
+    "work": 135.3,
+    "intensity": 0.9980561714708056,
+    "memory": 192
+   },
+   {
+    "id": "deploy-skills",
+    "order": 10,
+    "slots": 1,
+    "expected": 12,
+    "exclusive": false,
+    "work": 11.506,
+    "intensity": 0.9991308882322267,
+    "memory": 192
+   },
+   {
+    "id": "finalization-coordinator",
+    "order": 11,
+    "slots": 1,
+    "expected": 56,
+    "exclusive": false,
+    "work": 52.918,
+    "intensity": 1.0091084319135266,
+    "memory": 96
+   },
+   {
+    "id": "finalization-safety",
+    "order": 12,
+    "slots": 1,
+    "expected": 14,
+    "exclusive": false,
+    "work": 13.105,
+    "intensity": 1.012514307516215,
+    "memory": 192
+   },
+   {
+    "id": "finalization-workflow",
+    "order": 13,
+    "slots": 1,
+    "expected": 97,
+    "exclusive": false,
+    "work": 93.186,
+    "intensity": 1.018565020496641,
+    "memory": 192
+   },
+   {
+    "id": "spec-draft-contract",
+    "order": 14,
+    "slots": 1,
+    "expected": 1,
+    "exclusive": false,
+    "work": 0.098,
+    "intensity": 0.12244897959183673,
+    "memory": 96
+   },
+   {
+    "id": "lint-instructions",
+    "order": 15,
+    "slots": 1,
+    "expected": 11,
+    "exclusive": false,
+    "work": 10.806,
+    "intensity": 0.9939848232463446,
+    "memory": 96
+   },
+   {
+    "id": "measure-context",
+    "order": 16,
+    "slots": 1,
+    "expected": 1,
+    "exclusive": false,
+    "work": 0.246,
+    "intensity": 0.8170731707317073,
+    "memory": 96
+   },
+   {
+    "id": "run-tests-suite",
+    "order": 17,
+    "slots": 1,
+    "expected": 121,
+    "exclusive": false,
+    "work": 118.848,
+    "intensity": 0.5564754981152396,
+    "memory": 576
+   },
+   {
+    "id": "capture-output",
+    "order": 18,
+    "slots": 1,
+    "expected": 114,
+    "exclusive": true,
+    "work": 107.672,
+    "intensity": 3.0090738539267403,
+    "memory": 576
+   }
+  ]
+ },
+ "3.14": {
+  "predictions": {
+   "5 cores, 6144 MiB": {
+    "makespan": 593.2,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      122.8
+     ],
+     "golden-runs.0": [
+      0.0,
+      180.1
+     ],
+     "golden-runs.3": [
+      0.0,
+      192.8
+     ],
+     "golden-runs.1": [
+      0.0,
+      275.2
+     ],
+     "finalization-workflow": [
+      192.8,
+      303.7
+     ],
+     "audit-instructions-suite": [
+      122.8,
+      304.9
+     ],
+     "run-tests-suite": [
+      180.1,
+      319.9
+     ],
+     "controller-step": [
+      275.2,
+      366.4
+     ],
+     "finalization-coordinator": [
+      319.9,
+      375.5
+     ],
+     "inventory-amendment": [
+      304.9,
+      379.1
+     ],
+     "lint-instructions-suite": [
+      303.7,
+      386.6
+     ],
+     "finalization-safety": [
+      379.1,
+      392.4
+     ],
+     "deploy-skills": [
+      386.6,
+      398.6
+     ],
+     "context-pack": [
+      375.5,
+      398.9
+     ],
+     "repo-set": [
+      398.9,
+      401.3
+     ],
+     "spec-draft-contract": [
+      401.3,
+      401.4
+     ],
+     "measure-context": [
+      401.4,
+      401.7
+     ],
+     "lint-instructions": [
+      392.4,
+      403.5
+     ],
+     "knowledge-inventory": [
+      398.6,
+      407.3
+     ],
+     "context-tiering": [
+      366.4,
+      420.0
+     ],
+     "contract-validator": [
+      0.0,
+      479.7
+     ],
+     "capture-output": [
+      479.7,
+      593.2
+     ]
+    }
+   },
+   "4 cores, 6144 MiB": {
+    "makespan": 690.2,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      153.5
+     ],
+     "golden-runs.0": [
+      0.0,
+      225.1
+     ],
+     "golden-runs.3": [
+      0.0,
+      241.1
+     ],
+     "golden-runs.1": [
+      0.0,
+      344.1
+     ],
+     "finalization-workflow": [
+      241.1,
+      378.2
+     ],
+     "audit-instructions-suite": [
+      153.5,
+      379.5
+     ],
+     "run-tests-suite": [
+      225.1,
+      396.6
+     ],
+     "controller-step": [
+      344.1,
+      454.8
+     ],
+     "finalization-coordinator": [
+      396.6,
+      466.1
+     ],
+     "inventory-amendment": [
+      379.5,
+      470.6
+     ],
+     "lint-instructions-suite": [
+      378.2,
+      480.1
+     ],
+     "finalization-safety": [
+      470.6,
+      487.2
+     ],
+     "deploy-skills": [
+      480.1,
+      495.1
+     ],
+     "context-pack": [
+      466.1,
+      495.4
+     ],
+     "repo-set": [
+      495.4,
+      498.4
+     ],
+     "spec-draft-contract": [
+      498.4,
+      498.5
+     ],
+     "measure-context": [
+      498.5,
+      498.8
+     ],
+     "lint-instructions": [
+      487.2,
+      500.6
+     ],
+     "knowledge-inventory": [
+      495.1,
+      504.6
+     ],
+     "context-tiering": [
+      454.8,
+      517.3
+     ],
+     "contract-validator": [
+      0.0,
+      576.8
+     ],
+     "capture-output": [
+      576.8,
+      690.2
+     ]
+    }
+   },
+   "5 cores, 2700 MiB": {
+    "makespan": 593.2,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      122.8
+     ],
+     "golden-runs.0": [
+      0.0,
+      180.1
+     ],
+     "golden-runs.3": [
+      0.0,
+      192.8
+     ],
+     "golden-runs.1": [
+      0.0,
+      275.2
+     ],
+     "finalization-workflow": [
+      192.8,
+      303.7
+     ],
+     "audit-instructions-suite": [
+      122.8,
+      304.9
+     ],
+     "run-tests-suite": [
+      180.1,
+      319.9
+     ],
+     "controller-step": [
+      275.2,
+      366.4
+     ],
+     "finalization-coordinator": [
+      319.9,
+      375.5
+     ],
+     "inventory-amendment": [
+      304.9,
+      379.1
+     ],
+     "lint-instructions-suite": [
+      303.7,
+      386.6
+     ],
+     "finalization-safety": [
+      379.1,
+      392.4
+     ],
+     "deploy-skills": [
+      386.6,
+      398.6
+     ],
+     "context-pack": [
+      375.5,
+      398.9
+     ],
+     "repo-set": [
+      398.9,
+      401.3
+     ],
+     "spec-draft-contract": [
+      401.3,
+      401.4
+     ],
+     "measure-context": [
+      401.4,
+      401.7
+     ],
+     "lint-instructions": [
+      392.4,
+      403.5
+     ],
+     "knowledge-inventory": [
+      398.6,
+      407.3
+     ],
+     "context-tiering": [
+      366.4,
+      420.0
+     ],
+     "contract-validator": [
+      0.0,
+      479.7
+     ],
+     "capture-output": [
+      479.7,
+      593.2
+     ]
+    }
+   }
+  },
+  "validator": {
+   "prefix": 126.8,
+   "groups": 37,
+   "region_sum": 493.3,
+   "largest_group": 236.0,
+   "tail": 47.9
+  },
+  "memory_mib": {
+   "contract-validator": 384,
+   "golden-runs": 288,
+   "context-tiering": 192,
+   "lint-instructions-suite": 192,
+   "context-pack": 192,
+   "controller-step": 192,
+   "inventory-amendment": 192,
+   "knowledge-inventory": 96,
+   "repo-set": 96,
+   "audit-instructions-suite": 192,
+   "deploy-skills": 192,
+   "finalization-coordinator": 96,
+   "finalization-safety": 192,
+   "finalization-workflow": 192,
+   "spec-draft-contract": 96,
+   "lint-instructions": 96,
+   "measure-context": 96,
+   "run-tests-suite": 576,
+   "capture-output": 576
+  },
+  "items": [
+   {
+    "id": "contract-validator",
+    "order": 0,
+    "slots": 4,
+    "expected": 669,
+    "exclusive": false,
+    "intensity": 1.0,
+    "memory": 384
+   },
+   {
+    "id": "golden-runs.0",
+    "order": 1.0,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 159.420138,
+    "intensity": 1.0105226733167665,
+    "memory": 288
+   },
+   {
+    "id": "golden-runs.1",
+    "order": 1.01,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 237.04347400000003,
+    "intensity": 1.0105226733167665,
+    "memory": 288
+   },
+   {
+    "id": "golden-runs.2",
+    "order": 1.02,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 121.74441500000002,
+    "intensity": 1.0105226733167665,
+    "memory": 288
+   },
+   {
+    "id": "golden-runs.3",
+    "order": 1.03,
+    "slots": 1,
+    "expected": 685,
+    "exclusive": false,
+    "work": 167.83894400000003,
+    "intensity": 1.0105226733167665,
+    "memory": 288
+   },
+   {
+    "id": "context-tiering",
+    "order": 2,
+    "slots": 1,
+    "expected": 55,
+    "exclusive": false,
+    "work": 53.149,
+    "intensity": 1.0016745376206513,
+    "memory": 192
+   },
+   {
+    "id": "lint-instructions-suite",
+    "order": 3,
+    "slots": 1,
+    "expected": 83,
+    "exclusive": false,
+    "work": 82.463,
+    "intensity": 1.0001940264118454,
+    "memory": 192
+   },
+   {
+    "id": "context-pack",
+    "order": 4,
+    "slots": 1,
+    "expected": 24,
+    "exclusive": false,
+    "work": 22.985,
+    "intensity": 1.0806177942136177,
+    "memory": 192
+   },
+   {
+    "id": "controller-step",
+    "order": 5,
+    "slots": 1,
+    "expected": 90,
+    "exclusive": false,
+    "work": 89.48,
+    "intensity": 1.0056884219937416,
+    "memory": 192
+   },
+   {
+    "id": "inventory-amendment",
+    "order": 6,
+    "slots": 1,
+    "expected": 77,
+    "exclusive": false,
+    "work": 73.88,
+    "intensity": 0.9994585814834869,
+    "memory": 192
+   },
+   {
+    "id": "knowledge-inventory",
+    "order": 7,
+    "slots": 1,
+    "expected": 9,
+    "exclusive": false,
+    "work": 8.649,
+    "intensity": 1.0397733842062669,
+    "memory": 96
+   },
+   {
+    "id": "repo-set",
+    "order": 8,
+    "slots": 1,
+    "expected": 3,
+    "exclusive": false,
+    "work": 2.378,
+    "intensity": 0.9974768713204373,
+    "memory": 96
+   },
+   {
+    "id": "audit-instructions-suite",
+    "order": 9,
+    "slots": 1,
+    "expected": 144,
+    "exclusive": false,
+    "work": 143.438,
+    "intensity": 1.0003694976226665,
+    "memory": 192
+   },
+   {
+    "id": "deploy-skills",
+    "order": 10,
+    "slots": 1,
+    "expected": 12,
+    "exclusive": false,
+    "work": 11.818,
+    "intensity": 0.9996615332543578,
+    "memory": 192
+   },
+   {
+    "id": "finalization-coordinator",
+    "order": 11,
+    "slots": 1,
+    "expected": 56,
+    "exclusive": false,
+    "work": 55.344,
+    "intensity": 1.0155572419774501,
+    "memory": 96
+   },
+   {
+    "id": "finalization-safety",
+    "order": 12,
+    "slots": 1,
+    "expected": 14,
+    "exclusive": false,
+    "work": 13.015,
+    "intensity": 1.0172877449097193,
+    "memory": 192
+   },
+   {
+    "id": "finalization-workflow",
+    "order": 13,
+    "slots": 1,
+    "expected": 97,
+    "exclusive": false,
+    "work": 96.153,
+    "intensity": 1.0222145954884403,
+    "memory": 192
+   },
+   {
+    "id": "spec-draft-contract",
+    "order": 14,
+    "slots": 1,
+    "expected": 1,
+    "exclusive": false,
+    "work": 0.092,
+    "intensity": 0.13043478260869565,
+    "memory": 96
+   },
+   {
+    "id": "lint-instructions",
+    "order": 15,
+    "slots": 1,
+    "expected": 11,
+    "exclusive": false,
+    "work": 10.936,
+    "intensity": 0.9950621799561082,
+    "memory": 96
+   },
+   {
+    "id": "measure-context",
+    "order": 16,
+    "slots": 1,
+    "expected": 1,
+    "exclusive": false,
+    "work": 0.242,
+    "intensity": 0.7851239669421488,
+    "memory": 96
+   },
+   {
+    "id": "run-tests-suite",
+    "order": 17,
+    "slots": 1,
+    "expected": 121,
+    "exclusive": false,
+    "work": 120.758,
+    "intensity": 0.564881829775253,
+    "memory": 576
+   },
+   {
+    "id": "capture-output",
+    "order": 18,
+    "slots": 1,
+    "expected": 114,
+    "exclusive": true,
+    "work": 113.434,
+    "intensity": 3.0992206922086853,
+    "memory": 576
+   }
+  ]
+ }
+}

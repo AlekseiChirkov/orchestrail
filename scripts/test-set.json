@@ -26,14 +26,14 @@
       "slots": 4,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 2048,
-      "expected_seconds": 1500,
+      "memory_mib": 384,
+      "expected_seconds": 669,
       "timeout_seconds": 3600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "golden-runs",
@@ -53,14 +53,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 1024,
-      "expected_seconds": 720,
+      "memory_mib": 288,
+      "expected_seconds": 685,
       "timeout_seconds": 1440,
-      "shards": 1,
+      "shards": 4,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "context-tiering",
@@ -78,14 +78,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 75,
+      "memory_mib": 192,
+      "expected_seconds": 55,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "lint-instructions-suite",
@@ -103,14 +103,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 110,
+      "memory_mib": 192,
+      "expected_seconds": 83,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "context-pack",
@@ -128,14 +128,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 35,
+      "memory_mib": 192,
+      "expected_seconds": 24,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "controller-step",
@@ -153,14 +153,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 120,
+      "memory_mib": 192,
+      "expected_seconds": 90,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "inventory-amendment",
@@ -178,14 +178,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 75,
+      "memory_mib": 192,
+      "expected_seconds": 77,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "knowledge-inventory",
@@ -203,14 +203,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 10,
+      "memory_mib": 96,
+      "expected_seconds": 9,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "repo-set",
@@ -227,14 +227,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 5,
+      "memory_mib": 96,
+      "expected_seconds": 3,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "audit-instructions-suite",
@@ -252,14 +252,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 192,
+      "expected_seconds": 144,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "deploy-skills",
@@ -277,14 +277,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 192,
+      "expected_seconds": 12,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "finalization-coordinator",
@@ -301,14 +301,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 96,
+      "expected_seconds": 56,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "finalization-safety",
@@ -325,14 +325,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 192,
+      "expected_seconds": 14,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "finalization-workflow",
@@ -349,14 +349,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 192,
+      "expected_seconds": 97,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "spec-draft-contract",
@@ -373,14 +373,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
+      "memory_mib": 96,
       "expected_seconds": 1,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "lint-instructions",
@@ -398,14 +398,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 15,
+      "memory_mib": 96,
+      "expected_seconds": 11,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "measure-context",
@@ -425,14 +425,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
+      "memory_mib": 96,
       "expected_seconds": 1,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "run-tests-suite",
@@ -450,14 +450,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 120,
+      "memory_mib": 576,
+      "expected_seconds": 121,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "capture-output",
@@ -475,14 +475,14 @@
       "slots": 1,
       "exclusive": true,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 150,
+      "memory_mib": 576,
+      "expected_seconds": 114,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     }
   ],
   "excluded": [
