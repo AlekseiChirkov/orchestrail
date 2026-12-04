@@ -710,6 +710,7 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
          architecture — checked: no interface change beyond the deltas already applied in ccf5d75 and b00a436; the test-set.json row names no changed value; no further delta
          full validator — the two D runs at b00a436 are this leaf's complete validator runs; the D commit changes only scripts/test-set.json values and records
   commits: 3e5eb88, 07008f8, 5bd1add, aec1f97, b7bce4a, acf23b2
+  context-packet: validator sha256:c47beec439666d3f7598287e8d04b80426cadeb0ed9905a196b1d7109c328ed0
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: not-started | integration-validation: not-started
   children: T-09a, T-09b
