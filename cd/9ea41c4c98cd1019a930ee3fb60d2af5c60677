@@ -1,0 +1,29 @@
+.ai/memory/architecture.md
+  s_3f8849c1d50935::t_b5d986cda10698 372-386
+.ai/memory/progress.md
+  s_3f8849c1d50935::t_d637c54ebf8fb0 462-463
+.ai/memory/state.md
+  s_3f8849c1d50935::t_e0d1342ef98d4d 17
+.ai/specs/029-test-suite-optimization.md
+  s_3f8849c1d50935::t_12c8cd4b8e5962 490-495,576-584,909,926-929,941-953,1256-1262,1461-1492,1566-1567,1573-1575,1577-1581,1583-1622
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_555cddece43bfa 1218-1222,1482,1484,1491-1497
+.ai/adr/0037-task-029-test-suite-optimization.md
+  s_3f8849c1d50935::t_10c2e7d47ac3e6 297-307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cd9ea41c4c98cd1019a930ee3fb60d2af5c60677",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
