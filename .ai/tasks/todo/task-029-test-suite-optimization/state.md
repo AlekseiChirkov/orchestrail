@@ -816,9 +816,13 @@ T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: green | atomi
          optional — the recording test pins the four named whole-repository tests by exact call count; a future whole-repository call added in another test is not covered (a static rule over all timeout literals of the suite would cover it)
          pav-propose (batch) — 0 Do Now; Do Later: name the three short fixture bounds (5 s, 10 s, 8 s) as documented constants or raise them with their own RED if a loaded run ever fails on one; a static guard over every timeout literal of both suites so a new whole-repository call cannot enter with a speed limit. Optional: canonical tdd: test amended form and full OUTPUT references for the amendment probes; derive the amending decision number from the index instead of the ADR-0037 literal
          pav-close — composite T-09 (children T-09a, T-09c, T-09b): waiting for sibling T-09b (atomic-validation not-started), no composite validation triggered; plan and compression returned as deltas (orchestrated mode)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/251
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
+  branch: docs/test-suite-acceptance
+  base_branch: fix/suite-hang-guards
+  base_commit: 54090027daaa75734aab4e849a537b44566c5825
   target_files: docs/analysis/<date>-test-suite-acceptance.md, docs/analysis/<date>-test-suite-acceptance/, docs/README.md, .ai/context/runbook.md, scripts/README.md, docs/USAGE.md, docs/GOLDEN-RUNS.md
   blocker: none
   notes:
@@ -840,6 +844,7 @@ T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-e
 - Keep the scheduler loop from blocking for one item's 2 s TERM grace in stop_on_timeout and stop_leftovers, which delays refills, other items' timeouts and their recorded durations (scripts/run-tests.py → run_scheduled, finish)
 ### Do Now
 None
+  context-packet: implementer sha256:21c2082a6710815504437a7d78eb3bc77150ebb921fc4f14e67d50727b83e748
 
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
