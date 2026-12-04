@@ -847,7 +847,7 @@ coverage reference.
 
 | Option or variable | Effect |
 |---|---|
-| `--jobs N`, `ORCHESTRAIL_TEST_JOBS` | Job slots, 1 to 64; default the usable CPUs. A given value makes the ceiling not applicable. |
+| `--jobs N`, `ORCHESTRAIL_TEST_JOBS` | Job slots, 1 to 64; default the usable CPUs. A value of 1 selects the sequential fallback; a value above 1 makes the ceiling not applicable. |
 | `--sequential` | Sequential fallback: one unit at a time in test-set order, without shards. |
 | `--only ID[,ID...]` | Run only the named units; no ceiling and no coverage comparison. |
 | `--report-dir DIR`, `--keep` | Keep the run directory at DIR, or keep the temporary one after a passing run. |
@@ -872,11 +872,13 @@ with at least 8 usable CPUs and 14,336 MiB `MemTotal`, must end within 900 s. Ve
 `within` (at most 810 s); `within-margin-warning` (up to 900 s, stderr `CEILING MARGIN`);
 `exceeded` (above 900 s on a quiet host, stderr `CEILING EXCEEDED`, exit 4); `exceeded-busy`
 (above 900 s on a busy host, stderr `CEILING WARNING: <wall>s > 900s on a busy host`, exit
-code unaffected); `not-enforced` for `--sequential`, which prints
-`CEILING NOT ENFORCED: sequential fallback` before the first unit and after the summary; and
-`not-applicable` for an interrupted, partial, jobs-overridden, below-reference or suspended
-run. A quiet host has a one-minute load of at most 1.00 and at least 6,144 MiB
-`MemAvailable` at the start and no other suite or test run before or during the run.
+code unaffected); `not-enforced` for `--sequential` and for any run with an effective job
+count of 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or one usable CPU), which runs the units
+one at a time without shards and prints `CEILING NOT ENFORCED: sequential fallback` before
+the first unit and after the summary; and `not-applicable` for an interrupted run, a partial
+selection, a jobs override above 1, a host below the reference or a suspended run. A quiet
+host has a one-minute load of at most 1.00 and at least 6,144 MiB `MemAvailable` at the
+start and no other suite or test run before or during the run.
 
 **Reference interpreters.** The ceiling binds CPython 3.12.16 (`MISE_PYTHON_VERSION=3.12.16`)
 and the system CPython 3.14 (`/usr/bin/python3.14`), each in a virtual environment holding

@@ -177,9 +177,10 @@ reference host, a Linux x86-64 machine with at least 8 usable CPUs and 14,336 Mi
 - `exceeded-busy`: above 900 s on a busy host; stderr
   `CEILING WARNING: <wall>s > 900s on a busy host`; the exit code depends only on the units
   and coverage.
-- `not-enforced` (`sequential-fallback`): a `--sequential` run.
-- `not-applicable`: an interrupted run, a partial selection, a `--jobs` or
-  `ORCHESTRAIL_TEST_JOBS` override, a host below the reference, or a suspend during the run.
+- `not-enforced` (`sequential-fallback`): a `--sequential` run or any run with an
+  effective job count of 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or a host with one usable CPU).
+- `not-applicable`: an interrupted run, a partial selection, a `jobs-override` (a `--jobs` or
+  `ORCHESTRAIL_TEST_JOBS` value above 1), a host below the reference, or a suspend during the run.
 
 A quiet host has a one-minute load average of at most 1.00 and at least 6,144 MiB
 `MemAvailable` at the start, and no other contract validator, golden suite, standalone
@@ -222,11 +223,13 @@ a reference host that was not quiet (2026-12-04, recorded in
 contract validator is the critical path. The sequential fallback of the same test set took
 2188.9 s (CPython 3.12.16) and 2252.5 s (3.14) at the coverage baseline's revision.
 
-**Sequential fallback.** `bash scripts/run-tests.sh --sequential` runs the units one at a
-time in test-set order without shards and passes `ORCHESTRAIL_TEST_JOBS=1` to the validator;
-it prints `CEILING NOT ENFORCED: sequential fallback` before the first unit and after the
-summary. It is the rollback mode. `ORCHESTRAIL_TEST_JOBS=1 bash scripts/validate-contracts.sh`
-runs the validator's acceptance groups one at a time in its own shell.
+**Sequential fallback.** `bash scripts/run-tests.sh --sequential`, and any run whose
+effective job count is 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or one usable CPU), runs the
+units one at a time in test-set order without shards and passes `ORCHESTRAIL_TEST_JOBS=1` to
+the validator; it prints `CEILING NOT ENFORCED: sequential fallback` before the first unit
+and after the summary. It is the rollback mode.
+`ORCHESTRAIL_TEST_JOBS=1 bash scripts/validate-contracts.sh` runs the validator's acceptance
+groups one at a time in its own shell.
 
 **Coverage.** Every full run compares itself with `scripts/test-coverage-baseline.json` and
 exits 6 when every unit passed but a test, count or pass is missing. A failing unit keeps the

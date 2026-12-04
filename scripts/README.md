@@ -66,7 +66,7 @@ that did not pass keeps its run directory.
 | Option | Effect |
 |---|---|
 | none | Run the units in parallel: a free job slot starts the waiting unit with the largest expected time whose slots, memory, exclusivity and shared resources fit. |
-| `--jobs N` | Job slots from 1 to 64 (larger values count as 64); overrides `ORCHESTRAIL_TEST_JOBS`; default the usable CPUs. Any given value makes the ceiling not applicable. |
+| `--jobs N` | Job slots from 1 to 64 (larger values count as 64); overrides `ORCHESTRAIL_TEST_JOBS`; default the usable CPUs. A value of 1 selects the sequential fallback; a value above 1 makes the ceiling not applicable. |
 | `--sequential` | Sequential fallback: one unit at a time in test-set order, without shards; the validator receives `ORCHESTRAIL_TEST_JOBS=1`. A usage error with `--jobs` above 1. |
 | `--only ID[,ID...]` | Run only the named units; no ceiling and no coverage comparison. |
 | `--report-dir DIR` | Keep the run directory at DIR, which must not exist or be empty. |
@@ -107,10 +107,13 @@ A full parallel run at default jobs on a reference host (at least 8 usable CPUs 
 - `exceeded`: above 900 s on a quiet host; stderr `CEILING EXCEEDED: <wall>s > 900s`; exit 4.
 - `exceeded-busy`: above 900 s on a busy host; stderr
   `CEILING WARNING: <wall>s > 900s on a busy host`; the exit code is unaffected.
-- `not-enforced` (`sequential-fallback`): a `--sequential` run, which prints
+- `not-enforced` (`sequential-fallback`): a `--sequential` run or any run with an effective
+  job count of 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or a host with one usable CPU),
+  which runs the units one at a time without shards and prints
   `CEILING NOT ENFORCED: sequential fallback` before the first unit and after the summary.
 - `not-applicable`, with the first matching reason of `interrupted`, `partial-selection`,
-  `jobs-override`, `host-below-reference` and `suspended`.
+  `jobs-override` (a `--jobs` or `ORCHESTRAIL_TEST_JOBS` value above 1),
+  `host-below-reference` and `suspended`.
 
 The quiet-host conditions, the measurement procedure, the reference interpreters and the
 measured times are in the [operating manual](../docs/USAGE.md#run-all-tests).
