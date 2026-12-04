@@ -78,7 +78,8 @@ provider's retry delay in seconds after the response. Read GitHub again only
 when `poll-pending` reports ready. Wait for its reported delay or stop this
 invocation when it reports a spent reconciliation budget.
 For a provider-confirmed transient refusal with no effect, reread the unchanged
-PR and target and use `confirm-unapplied` before the bounded retry.
+PR and target and send its delay in seconds as `retry_after` to `confirm-unapplied`.
+Wait for that delay before retrying the unchanged operation.
 If a concurrent change or uncertain outcome prevents verification, resolve it
 under `contract-delivery → ## Protected publication` before the next mutation.
 

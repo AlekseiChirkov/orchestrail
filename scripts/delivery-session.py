@@ -53,7 +53,8 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return controller.reconcile_publication(Pull(**request["pull"]), request["target_tip"])
         case "confirm-unapplied":
             return controller.confirm_unapplied(request["intent"], Pull(**request["pull"]),
-                                                request["target_tip"], request["provider_outcome"])
+                                                request["target_tip"], request["provider_outcome"],
+                                                retry_after=request.get("retry_after", 0))
         case "begin-finalization":
             return controller.begin_finalization()
         case "accept-finalization":

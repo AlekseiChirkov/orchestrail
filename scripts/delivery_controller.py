@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from math import ceil, isfinite
 from pathlib import Path
 import re
@@ -18,15 +18,28 @@ from delivery_git import (
 from delivery_state import Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification
 
 
+OperationKey = tuple[str, str, int, str, str]
+RECONCILIATION_SECONDS = 900
+POLL_SECONDS = 15
+
+
+@dataclass
+class PollWindow:
+    deadline: float
+    earliest: float
+    evidence_needed: bool = True
+
+
 class Checkpoints:
     def __init__(self, binding: Binding, lease: Lease) -> None:
         if lease.binding != binding:
             raise Blocked("checkpoint lease and delivery binding differ")
         self.binding = binding
         self.lease = lease
-        self.publication_attempts: dict[tuple[str, str, int, str, str], int] = {}
+        self.publication_attempts: dict[OperationKey, int] = {}
+        self.retry_times: dict[OperationKey, float] = {}
         self.clock = monotonic
-        self.poll_windows: dict[tuple[str, str, int, str, str], tuple[float, float]] = {}
+        self.poll_windows: dict[OperationKey, PollWindow] = {}
 
     def begin_draft(self) -> None:
         intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
@@ -343,7 +356,7 @@ class Checkpoints:
             return self.pending_closure()
         raise Blocked("delivery stage has no publication operation")
 
-    def poll_key(self) -> tuple[str, str, int, str, str]:
+    def poll_key(self) -> OperationKey:
         record = self.lease.read()
         stage = record["stage"]
         plan = self.publication_plan(stage)
@@ -351,31 +364,40 @@ class Checkpoints:
         return (stage, effect.get("action", "checks"), plan.entry.pull.number,
                 plan.entry.pull.head, plan.target_tip)
 
+    @staticmethod
+    def validate_retry_delay(delay: int | float) -> None:
+        if type(delay) not in {int, float} or delay < 0 or (type(delay) is float and not isfinite(delay)):
+            raise Blocked("provider retry delay must be finite and nonnegative")
+
     def schedule_poll(self, retry_after: int | float) -> None:
         """Record the earliest allowed read after a pending response."""
-        if type(retry_after) not in {int, float} or retry_after < 0 or (type(retry_after) is float and not isfinite(retry_after)):
-            raise Blocked("provider retry delay must be finite and nonnegative")
+        self.validate_retry_delay(retry_after)
         key = self.poll_key()
         now = self.clock()
-        deadline, earliest = self.poll_windows.get(key, (now + 900, now))
-        earliest = max(earliest, now + max(15, min(retry_after, 900)))
-        self.poll_windows[key] = (deadline, earliest)
-        if earliest >= deadline:
+        window = self.poll_windows.setdefault(key, PollWindow(now + RECONCILIATION_SECONDS, now))
+        wait = max(POLL_SECONDS, min(retry_after, RECONCILIATION_SECONDS))
+        window.earliest = max(window.earliest, now + wait)
+        window.evidence_needed = True
+        if window.earliest >= window.deadline:
             raise Blocked("provider reconciliation budget exhausted")
 
     def poll_pending(self) -> dict[str, bool | int]:
         """Release one poll slot within the current invocation's wait budget."""
-        key = self.poll_key()
-        if key not in self.poll_windows:
+        window = self.poll_windows.get(self.poll_key())
+        if window is None:
             raise Blocked("schedule a reconciliation poll for the prepared operation")
-        deadline, earliest = self.poll_windows[key]
         now = self.clock()
-        if now >= deadline or earliest >= deadline:
+        if now >= window.deadline or window.earliest >= window.deadline:
             raise Blocked("provider reconciliation budget exhausted")
-        if now < earliest:
-            return {"ready": False, "wait_seconds": ceil(earliest - now)}
-        self.poll_windows[key] = (deadline, now + 15)
+        if now < window.earliest:
+            return {"ready": False, "wait_seconds": ceil(window.earliest - now)}
+        window.earliest = now + POLL_SECONDS
+        window.evidence_needed = False
         return {"ready": True, "wait_seconds": 0}
+
+    @staticmethod
+    def publication_key(intent: dict[str, Any], action: str) -> OperationKey:
+        return (intent["stage"], action, intent["number"], intent["head"], intent["target_tip"])
 
     def publication_intent(self, stage: str, plan: Merge, action: str) -> dict[str, Any]:
         pull = plan.entry.pull
@@ -428,7 +450,16 @@ class Checkpoints:
             github["base_branch"] = intent["target"]
         else:
             github.update(expected_head_sha=intent["head"], merge_method="merge")
-        key = (intent["stage"], intent["action"], intent["number"], intent["head"], intent["target_tip"])
+        key = self.publication_key(intent, intent["action"])
+        now = self.clock()
+        checks = self.poll_windows.get(self.publication_key(intent, "checks"))
+        if checks and now >= checks.deadline:
+            raise Blocked("provider reconciliation budget exhausted")
+        if checks and checks.evidence_needed:
+            raise Blocked("pending checks require a fresh poll before publication")
+        retry_time = self.retry_times.get(key, now)
+        if now < retry_time:
+            raise Blocked(f"provider retry delay has {ceil(retry_time - now)} seconds remaining")
         attempts = self.publication_attempts.get(key, 0)
         if attempts >= 3:
             raise Blocked("provider attempt limit reached for this operation")
@@ -439,6 +470,7 @@ class Checkpoints:
 
     def confirm_unapplied(
         self, intent: dict[str, Any], observed: Pull, target_tip: str, provider_outcome: str,
+        *, retry_after: int | float = 0,
     ) -> None:
         """Allow a bounded retry only after an explicit provider refusal and unchanged facts."""
         if provider_outcome != "transient-no-effect":
@@ -446,6 +478,11 @@ class Checkpoints:
         current = self.checked_publication(observed, target_tip, reconciling=True)
         if current != intent or not self.lease.provider_pending(current):
             raise Blocked("the unapplied request differs from the pending provider effect")
+        self.validate_retry_delay(retry_after)
+        if retry_after >= RECONCILIATION_SECONDS:
+            raise Blocked("provider retry delay exceeds the reconciliation budget")
+        key = self.publication_key(current, current["action"])
+        self.retry_times[key] = self.clock() + retry_after
         self.lease.provider_pending(current, False)
 
     def reconcile_publication(self, observed: Pull, live_tip: str) -> str | None:
