@@ -71,7 +71,7 @@ None
 ## Decomposition
 - decomposition: complete
 - subtasks: T-01, T-01a, T-01b, T-01c, T-01d, T-01e, T-02, T-02a, T-02b, T-03, T-04, T-04a, T-04b, T-05, T-06, T-07, T-07a, T-07b, T-08, T-09, T-09a, T-09c, T-09b, T-09d
-- composites: T-01 (T-01a, T-01b, T-01c, T-01d, T-01e); T-02 (T-02a, T-02b); T-04 (T-04a, T-04b); T-07 (T-07a, T-07b); T-09 (T-09a, T-09b)
+- composites: T-01 (T-01a, T-01b, T-01c, T-01d, T-01e); T-02 (T-02a, T-02b); T-04 (T-04a, T-04b); T-07 (T-07a, T-07b); T-09 (T-09a, T-09c, T-09b, T-09d)
 
 ## Subtask Progress
 
@@ -744,10 +744,14 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/248
   notes: REQ-63 review (independent, 2026-12-04): 3e5eb88, 5bd1add, aec1f97 — no test-data row, subTest parameter set or assertion was deleted or weakened, and no literal size, count, duration or memory value that determines a test's work was reduced; two commits add tests only, and aec1f97 re-pins the scheduler amendment text (which matches the product once), the amendment digest and digest-only guard manifest entries
 
-[composite] T-09 | Documentation, decision record and acceptance | rollup: in-progress | integration-validation: not-started
+[composite] T-09 | Documentation, decision record and acceptance | rollup: done | integration-validation: complete
   children: T-09a, T-09c, T-09b, T-09d
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
+  notes: integration validation passed (independent validator, 2026-12-05, HEAD 5ba0eef, docs and records only after 268f78e) — AC-48: six reports at 268f78e re-read: within, exit 0, 19/19 pass, 0 violations/relaxed/leaks, reference+quiet+cold, walls 665.8/757.1/756.6 s (3.12.16) and 751.3/750.5/681.5 s (3.14.4), time -v elapsed 11:07.19–12:38.40, unit table 114/114 equal; measured revision holds the T-09a tests, the T-09c hang guards and the T-09d bound; scale inventory at 4e37104 still valid
+  notes: AC-47 at HEAD: runbook and docs/USAGE.md walls and procedure equal the record, docs/README.md index line agrees, scripts/README.md and docs/GOLDEN-RUNS.md state no measured time and link to the operating manual; ADR 0037 Accepted with D-01–D-06, ADR-0018 status names it; scripts/sync.sh unchanged since 1c048be; no test weakened (definitions 89→90, 3→4, 158→158, 319→332, skip/xfail unchanged); no planning identifier or attribution in 177 commit messages or product lines
+  notes: checks: lint-instructions `OUTPUT 149b1b3cebecdeb1c7526ac03dad727a | sha256:f6a241b63b9760507b21725f67be0c62a64e1c2627c71288f36e69caebcc9a57 | exit:0 | capture:complete`; OperatingDocumentationTest 13 OK 3.12.16 `OUTPUT 9dca7e1b3e922ac034bb7c5e25332e78 | sha256:033860a5ab87cb56312af5c0f2b17a0656fd201a405bcdf8135f637ad55f84bd | exit:0 | capture:complete`; 3.14.4 `OUTPUT b0df77e910b14226d534502383ee0db8 | sha256:740bb35747b092b857e274723a214efc4d6976f3a14e6029af99781137f402c3 | exit:0 | capture:complete`; acceptance runs, runner and complete validator not re-run (owner decision)
+  notes: minor (record only): ADR 0037 Verification still says the acceptance series is to be recorded (carried to validation); the 268f78e series reused the first series' worktree by detached checkout (cold start held; carried to /spec-sync); record omits ORCHESTRAIL_TEST_PYTHON and documents omit --report-dir; composite description children omit T-09c and T-09d (Decomposition line corrected by the Orchestrator); complete validator on the final tree before main stays mandatory
 
 T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met on 7b3ce64: four documents state the REQ-55 items with the sequential-fallback trigger corrected, documentation test 13/13 under both interpreters, ADR 0037 and the ADR-0018 status consistent, sync.sh unchanged, complete validator at e15e3c0 reused; plan T-09a → reviewed returned as a delta; waiting for sibling T-09b
