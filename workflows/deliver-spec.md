@@ -73,6 +73,10 @@ Use the arguments for the connector's update pull request or expected-head merge
 operation, or the literal command through a permitted CLI. Read back the PR and
 target after each attempt and use `reconcile-publication` to record
 the verified effect. When a prior effect is pending, reconcile it first.
+For pending checks or an uncertain effect, send `schedule-poll` with the
+provider's retry delay in seconds after the response. Read GitHub again only
+when `poll-pending` reports ready. Wait for its reported delay or stop this
+invocation when it reports a spent reconciliation budget.
 For a provider-confirmed transient refusal with no effect, reread the unchanged
 PR and target and use `confirm-unapplied` before the bounded retry.
 If a concurrent change or uncertain outcome prevents verification, resolve it

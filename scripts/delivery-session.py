@@ -45,6 +45,10 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return asdict(plan)
         case "begin-publication":
             return controller.begin_publication(Pull(**request["pull"]), request["target_tip"])
+        case "schedule-poll":
+            return controller.schedule_poll(request.get("retry_after", 0))
+        case "poll-pending":
+            return controller.poll_pending()
         case "reconcile-publication":
             return controller.reconcile_publication(Pull(**request["pull"]), request["target_tip"])
         case "confirm-unapplied":

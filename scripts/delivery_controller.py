@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import asdict
+from math import ceil, isfinite
 from pathlib import Path
 import re
+from time import monotonic
 from typing import Any
 
 from delivery_closure import Change, accepted_finish, closure_delta
@@ -23,6 +25,8 @@ class Checkpoints:
         self.binding = binding
         self.lease = lease
         self.publication_attempts: dict[tuple[str, str, int, str, str], int] = {}
+        self.clock = monotonic
+        self.poll_windows: dict[tuple[str, str, int, str, str], tuple[float, float]] = {}
 
     def begin_draft(self) -> None:
         intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
@@ -338,6 +342,40 @@ class Checkpoints:
         if stage == "closure":
             return self.pending_closure()
         raise Blocked("delivery stage has no publication operation")
+
+    def poll_key(self) -> tuple[str, str, int, str, str]:
+        record = self.lease.read()
+        stage = record["stage"]
+        plan = self.publication_plan(stage)
+        effect = next(iter(record.get("pending_provider_effects", {}).values()), {})
+        return (stage, effect.get("action", "checks"), plan.entry.pull.number,
+                plan.entry.pull.head, plan.target_tip)
+
+    def schedule_poll(self, retry_after: int | float) -> None:
+        """Record the earliest allowed read after a pending response."""
+        if type(retry_after) not in {int, float} or retry_after < 0 or (type(retry_after) is float and not isfinite(retry_after)):
+            raise Blocked("provider retry delay must be finite and nonnegative")
+        key = self.poll_key()
+        now = self.clock()
+        deadline, earliest = self.poll_windows.get(key, (now + 900, now))
+        earliest = max(earliest, now + max(15, min(retry_after, 900)))
+        self.poll_windows[key] = (deadline, earliest)
+        if earliest >= deadline:
+            raise Blocked("provider reconciliation budget exhausted")
+
+    def poll_pending(self) -> dict[str, bool | int]:
+        """Release one poll slot within the current invocation's wait budget."""
+        key = self.poll_key()
+        if key not in self.poll_windows:
+            raise Blocked("schedule a reconciliation poll for the prepared operation")
+        deadline, earliest = self.poll_windows[key]
+        now = self.clock()
+        if now >= deadline or earliest >= deadline:
+            raise Blocked("provider reconciliation budget exhausted")
+        if now < earliest:
+            return {"ready": False, "wait_seconds": ceil(earliest - now)}
+        self.poll_windows[key] = (deadline, now + 15)
+        return {"ready": True, "wait_seconds": 0}
 
     def publication_intent(self, stage: str, plan: Merge, action: str) -> dict[str, Any]:
         pull = plan.entry.pull
