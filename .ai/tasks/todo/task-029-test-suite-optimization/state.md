@@ -537,6 +537,7 @@ T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution
          finalize — architecture.md runner rows and validator-runtime section already updated by the Orchestrator in 44aa233 from the returned delta (no further interface change); plan T-06 → done returned as a delta (not written); T-06 belongs to no composite, no rollup; compress-state request returned
          context-receipt: implementer packet sha256:2495d43093c0547c30eb56acb022bc175c155b3c4d0c1abd94f7db2cacd85621 reused epoch 1 (same session, no compaction); no further expansion
   commits: f08734b, 108c686
+  context-packet: validator sha256:c8888131a2e3bf94387a615c29fd22c6b20b6e51ce725880b7b4c597711ad8b2
 
 [composite] T-07 | Validator acceptance concurrency | rollup: not-started | integration-validation: not-started
   children: T-07a, T-07b
