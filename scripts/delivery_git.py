@@ -103,7 +103,8 @@ def freeze_ready_stack(
     if resolution != {"task_path": str(task), "spec_path": str(binding.root / binding.spec)}:
         raise Blocked("readiness result selects a different task or spec")
     repositories = readiness.get("repositories", [])
-    if (len(repositories) != 1 or repositories[0].get("path") != str(binding.root)
+    if (not isinstance(repositories, list) or len(repositories) != 1 or not isinstance(repositories[0], dict)
+            or repositories[0].get("path") != str(binding.root)
             or repositories[0].get("base_branch") != binding.base):
         raise Blocked("readiness result selects a different repository or target")
     pulls = {}
@@ -112,15 +113,21 @@ def freeze_ready_stack(
             raise Blocked("ambiguous authoritative PR observation")
         pulls[pull.number] = pull
     candidates = repositories[0].get("candidates", [])
+    if not isinstance(candidates, list) or not candidates:
+        raise Blocked("readiness result has no candidate list")
     entries = []
     pattern = r"https://github\.com/" + re.escape(binding.origin) + r"/pull/([1-9][0-9]*)"
     for candidate in candidates:
-        url = re.fullmatch(pattern, candidate.get("pr", ""), re.IGNORECASE)
+        if (not isinstance(candidate, dict) or not isinstance(candidate.get("pr"), str)
+                or not isinstance(candidate.get("base_commit"), str)
+                or not isinstance(candidate.get("pr_receipt"), dict)):
+            raise Blocked("readiness candidate has malformed evidence")
+        url = re.fullmatch(pattern, candidate["pr"], re.IGNORECASE)
         number = int(url[1]) if url else None
         if number not in pulls:
             raise Blocked("ready PR has no authoritative post-promotion observation")
         read = pulls[number]
-        receipt = candidate.get("pr_receipt", {})
+        receipt = candidate["pr_receipt"]
         if (candidate.get("branch") != read.branch or candidate.get("original_tip") != read.head
                 or receipt.get("base_ref") != read.base or receipt.get("head_sha") != read.head
                 or receipt.get("state") != "OPEN"):
