@@ -7,6 +7,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -111,10 +112,18 @@ class HandoffTests(unittest.TestCase):
                 controller.publication_command(changed, self.start)
         with self.assertRaisesRegex(Blocked, "target revision"):
             controller.publication_command(pull, head)
+        prepared = controller.begin_publication(pull, self.start)
+        self.assertEqual(prepared["action"], "merge")
+        self.assertEqual(prepared["github"], {
+            "repository_full_name": "example/repo", "pr_number": 1,
+            "expected_head_sha": head, "merge_method": "merge",
+        })
+        with self.assertRaisesRegex(Blocked, "pending provider effect"):
+            controller.begin_publication(pull, self.start)
         self.git("checkout", "-q", "dev")
         self.git("merge", "--no-ff", "-qm", "Merge example feature", pull.branch)
         integrated = self.git("rev-parse", "HEAD")
-        controller.accept_merge(plan, Pull(
+        controller.reconcile_publication(Pull(
             "example/repo", 1, "dev", pull.branch, head, "merged", False,
             integrated, "2026-12-03T00:00:00Z",
         ), integrated)
@@ -136,6 +145,14 @@ class HandoffTests(unittest.TestCase):
             current_spec.parent.mkdir()
             original_spec.rename(current_spec)
             archive_intent = {"move_spec": True, "spec_destination": str(current_spec), "moving_links": []}
+        knowledge_changes = []
+        if knowledge_edit:
+            updated = self.write(".ai/memory/state.md", "Integrated state.\n")
+            knowledge_changes.append({
+                "path": ".ai/memory/state.md",
+                "before_sha256": hashlib.sha256(b"Initial state.\n").hexdigest(),
+                "after_sha256": hashlib.sha256(updated.read_bytes()).hexdigest(),
+            })
         path = self.write(f".ai/context/finalization/{stable}/journal.json", json.dumps({
             "schema_version": 1, "id": stable, "project_root": str(self.root),
             "task_original": str(self.task), "task_current": str(archived),
@@ -144,6 +161,7 @@ class HandoffTests(unittest.TestCase):
             "repositories": [], "actions": [], "complete": True,
             "authorization": {"invocation": FIXTURE.HELPER.stem, "task_path": str(self.task), "cleanup": True},
             "archive_intent": archive_intent, "manifest": {"spec_sha256": spec_digest, "task_files": {}},
+            "knowledge_changes": knowledge_changes,
         }))
         result = {
             "command": "finish", "status": "complete", "complete": True,
@@ -151,14 +169,12 @@ class HandoffTests(unittest.TestCase):
                            "spec_path": str(current_spec)},
             "journal_path": str(path), "revision": hashlib.sha256(path.read_bytes()).hexdigest(),
             "manifest": {"task_files": {}, "spec_sha256": spec_digest},
+            "knowledge_changes": knowledge_changes,
         }
         if knowledge_edit:
-            updated = self.write(".ai/memory/state.md", "Integrated state.\n")
-            result["knowledge_changes"] = [{
-                "path": ".ai/memory/state.md",
-                "before_sha256": hashlib.sha256(b"Initial state.\n").hexdigest(),
-                "after_sha256": hashlib.sha256(updated.read_bytes()).hexdigest(),
-            }]
+            for altered in ({"manifest": {"task_files": {}, "spec_sha256": "0" * 64}}, {"knowledge_changes": []}):
+                with self.assertRaisesRegex(Blocked, "Finalization result differs from the journal"):
+                    controller.accept_finalization({**result, **altered})
         if move_spec:
             target_tip = self.git("rev-parse", "HEAD")
             self.git("update-ref", "refs/remotes/origin/dev", target_tip)
@@ -183,6 +199,32 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "Finalization"):
                 controller.begin_closure(self.start)
 
+    def test_live_session_holds_the_lease_between_commands(self) -> None:
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", self.start, "--repository-id", "17"]
+        with subprocess.Popen(command, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
+            try:
+                self.assertEqual(json.loads(process.stdout.readline())["stage"], "draft")
+                with self.assertRaisesRegex(Blocked, "already active"):
+                    with Lease(self.binding):
+                        self.fail("the session released its lease")
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
+                self.assertEqual(json.loads(process.stdout.readline()), {"ok": True, "result": None})
+                process.stdin.close()
+                self.assertEqual(process.wait(timeout=5), 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        with subprocess.Popen([*command, "--resume"], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
+            output, _ = process.communicate('{"action":"status"}\n', timeout=5)
+            records = [json.loads(line) for line in output.splitlines()]
+            self.assertEqual(process.returncode, 0)
+            self.assertEqual(records[1]["result"]["intent"]["spec"], self.spec)
+
     def test_second_pr_retargets_before_its_merge_command(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
@@ -197,7 +239,14 @@ class HandoffTests(unittest.TestCase):
             retargeted = replace(original, base="dev")
             with self.assertRaisesRegex(Blocked, "reconcile the retarget"):
                 controller.publication_command(retargeted, first_merge)
-            controller.accept_retarget(plan, retargeted, first_merge)
+            prepared = controller.begin_publication(original, first_merge)
+            self.assertEqual(prepared["github"], {
+                "repository_full_name": "example/repo", "pr_number": 2, "base_branch": "dev",
+            })
+            with self.assertRaisesRegex(Blocked, "retarget did not preserve"):
+                controller.reconcile_publication(original, first_merge)
+            self.assertTrue(lease.read()["pending_provider_effects"])
+            controller.reconcile_publication(retargeted, first_merge)
             effect = {"stage": "integration", "action": "merge", "number": original.number}
             lease.provider_pending(effect, True)
             with self.assertRaisesRegex(Blocked, "pending provider effect"):
@@ -243,7 +292,7 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "reserved closure commit"):
                 controller.plan_closure(replace(pull, branch="docs/foreign"), advanced)
             plan = controller.plan_closure(pull, advanced)
-            self.assertEqual(controller.publication_command(pull, advanced)[6], "repos/example/repo/pulls/2/merge")
+            self.assertEqual(controller.begin_publication(pull, advanced)["argv"][6], "repos/example/repo/pulls/2/merge")
             self.git("checkout", "-q", "dev")
             self.git("merge", "--no-ff", "-qm", "Merge closure records", pull.branch)
             live = self.git("rev-parse", "HEAD")
@@ -253,7 +302,7 @@ class HandoffTests(unittest.TestCase):
             controller = Checkpoints(self.binding, lease)
             recovered = controller.pending_closure()
             self.assertEqual(recovered, plan)
-            self.assertEqual(controller.accept_closure(recovered, receipt, live), live)
+            self.assertEqual(controller.reconcile_publication(receipt, live), live)
             self.assertEqual(lease.read()["stage"], "complete")
 
 

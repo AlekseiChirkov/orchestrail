@@ -66,6 +66,14 @@ class DeliveryWorkflowTests(unittest.TestCase):
         self.assertIn("Standalone: stop at the class-B gate", stack)
         self.assertIn("Verified delivery: route class-B questions to the parent", stack)
 
+    def test_delivery_child_applies_its_exceptions_before_ordinary_preflight(self) -> None:
+        stack = self.source("workflows/spec-run.md")
+        preflight = stack.split("## Step 0 — Preflight and resume\n", 1)[1].split("2. Run", 1)[0]
+        self.assertLess(preflight.index("reviewed-draft admission"), preflight.index("1. Resolve"))
+        branches = self.source("rules/contract-git-branches.md")
+        self.assertIn("A verified delivery child applies its reviewed-draft admission", branches)
+        self.assertIn("use the permitted GitHub route in place of CLI authentication", branches)
+
 
 if __name__ == "__main__":
     unittest.main()
