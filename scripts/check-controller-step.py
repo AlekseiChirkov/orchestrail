@@ -1270,11 +1270,11 @@ class ControllerCompositionTests(unittest.TestCase):
         # The helper reads backwards in 4096-byte chunks until it holds the packet's four
         # trailing lines. The manifest line embeds absolute fixture roots, so its length
         # follows the temporary directory; derive the bound from the fixture's own trailing
-        # lines (whole chunks plus one) and keep it far below a whole-packet read.
+        # lines (whole chunks, no spare one) and keep it far below a whole-packet read.
         chunk = 4096
         content = packet_path.read_bytes()
         trailing = sum(len(line) for line in content.splitlines(keepends=True)[-4:])
-        bound = (-(-trailing // chunk) + 1) * chunk
+        bound = -(-trailing // chunk) * chunk
         self.assertLess(bound * 4, len(content), (bound, len(content)))
         sys.dont_write_bytecode = True
         spec = importlib.util.spec_from_file_location("checkpoint_packet_observation", ENGINE)
