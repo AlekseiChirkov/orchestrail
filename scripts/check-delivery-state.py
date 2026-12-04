@@ -149,6 +149,14 @@ class DeliveryStateTests(unittest.TestCase):
             with self.assertRaisesRegex(Blocked, "stage"):
                 journal.begin("draft", intent)
 
+    def test_oversized_write_preserves_the_readable_delivery_record(self) -> None:
+        binding = bind(self.root, SPEC, "dev", ORIGIN, self.tip)
+        with Lease(binding) as journal:
+            original = journal.read()
+            with self.assertRaisesRegex(Blocked, "record exceeds byte limit"):
+                journal.begin("draft", {"report": "x" * (4 * 1024 * 1024)})
+            self.assertEqual(journal.read(), original)
+
     def test_resume_retains_original_binding_with_owned_dirty_draft(self) -> None:
         binding = bind(self.root, SPEC, "dev", ORIGIN, self.tip)
         with Lease(binding) as record:

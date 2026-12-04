@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Hold the delivery lease for an active workflow and exchange JSON lines."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+from delivery_closure import Change, verify_staged
+from delivery_controller import Checkpoints
+from delivery_git import Pull
+from delivery_state import RECORD_LIMIT, Blocked, Lease, bind, resume
+
+
+def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
+    if not isinstance(request, dict) or any(
+        name in request and not isinstance(request[name], dict) for name in ("report", "readiness", "pull", "intent")
+    ):
+        raise ValueError("delivery session expects structured evidence")
+    match request["action"]:
+        case "status":
+            return controller.lease.read()
+        case "begin-draft":
+            return controller.begin_draft()
+        case "accept-draft":
+            return controller.draft_ready(request["report"])
+        case "begin-development":
+            return controller.begin_development()
+        case "accept-ready-stack":
+            entries = controller.ready_stack(Path(request["task"]), request["readiness"],
+                                             [Pull(**row) for row in request["pulls"]])
+            return [asdict(entry) for entry in entries]
+        case "next-merge" | "begin-merge":
+            plan = controller.next_merge(request["target_tip"])
+            if request["action"] == "begin-merge":
+                controller.begin_merge(plan, request["verified_tree"])
+            return asdict(plan)
+        case "begin-publication":
+            return controller.begin_publication(Pull(**request["pull"]), request["target_tip"])
+        case "reconcile-publication":
+            return controller.reconcile_publication(Pull(**request["pull"]), request["target_tip"])
+        case "confirm-unapplied":
+            return controller.confirm_unapplied(request["intent"], Pull(**request["pull"]),
+                                                request["target_tip"], request["provider_outcome"])
+        case "begin-finalization":
+            return controller.begin_finalization()
+        case "accept-finalization":
+            return controller.accept_finalization(request["report"])
+        case "begin-closure":
+            return [asdict(change) for change in controller.begin_closure(request["target_tip"])]
+        case "reserve-closure-branch":
+            return controller.reserve_closure_branch(request["branch"], request["target_tip"])
+        case "verify-staged-closure":
+            intent = controller.closure_intent()
+            changes = tuple(Change(row["path"], tuple(row["before"]) if row["before"] else None,
+                                   tuple(row["after"]) if row["after"] else None) for row in intent["delta"])
+            return verify_staged(controller.binding.root, intent["publication"]["parent"], changes)
+        case "accept-closure-commit":
+            return controller.accept_closure_commit(request["branch"], request["head"])
+        case "plan-closure":
+            return asdict(controller.plan_closure(Pull(**request["pull"]), request["target_tip"]))
+        case _:
+            raise Blocked("unrecognized delivery session operation")
+
+
+def reply(**fields: Any) -> None:
+    print(json.dumps(fields, sort_keys=True), flush=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--spec", required=True)
+    parser.add_argument("--base", default="dev")
+    parser.add_argument("--origin", required=True)
+    parser.add_argument("--target-tip", required=True)
+    parser.add_argument("--repository-id", type=int, required=True)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
+    try:
+        resolve = resume if args.resume else bind
+        binding = resolve(args.root, args.spec, args.base, args.origin, args.target_tip,
+                          repository_id=args.repository_id)
+        with Lease(binding) as lease:
+            controller = Checkpoints(binding, lease)
+            reply(ok=True, stage=lease.read()["stage"], identity=binding.identity)
+            while line := sys.stdin.buffer.readline(RECORD_LIMIT + 1):
+                if len(line) > RECORD_LIMIT:
+                    raise Blocked("delivery session request exceeds byte limit")
+                try:
+                    result = dispatch(controller, json.loads(line))
+                    reply(ok=True, result=result)
+                except Blocked as error:
+                    reply(ok=False, error=str(error))
+                except (TypeError, ValueError, KeyError):
+                    reply(ok=False, error="invalid delivery session request")
+    except (Blocked, OSError) as error:
+        reply(ok=False, error=str(error))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -157,6 +157,11 @@ In multi-repository mode pass `--project "$ROOT"`.
 
 ## Step 0 — Preflight and resume
 
+For a verified delivery child, apply reviewed-draft admission and check the
+permitted GitHub route under `contract-git-branches` before evaluating item 1.
+Retain the clean-index requirement and refuse unrelated changes. Reconcile
+only the exact owned checkpoint when resuming.
+
 For a single-repository, non-dry run with the controller switch unset, empty or `on`,
 collect all item 1 preflight results but defer only the tracked-clean decision until
 route selection after item 2. Every other failed preflight still stops immediately.
@@ -172,9 +177,7 @@ proceed through its reconciliation action; report and stop on all other tracked 
    In multi-repository mode run `repo-set.py preflight` after item 2 instead, with
    `--allow-pr` when given; it applies the same checks to every participating repository
    and lists undeclared nested repositories as ignored.
-   In the verified delivery child, match the actual dirty paths and clean index
-   to the recorded reviewed-draft evidence. Exclude the spec from each test-only RED commit.
-   Use the session's permitted publication tools with existing credentials.
+   In the verified delivery child, exclude the reviewed spec from each test-only RED commit.
 2. Run `discovery` Step 0 in full for resolution only, adopting its working directory, task path,
    multi-phase selection and collision guards. Resolution itself writes nothing; let
    Discovery initialize a fresh task once.

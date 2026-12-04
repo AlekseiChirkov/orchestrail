@@ -19,7 +19,9 @@ proceed on a partial pass.
 
 1. `WORK_DIR` is a git repository (`git rev-parse --git-dir` succeeds).
 2. The working tree is clean — no staged, unstaged, or conflicted **tracked** changes.
-   Untracked files are permitted.
+   Untracked files are permitted. A verified delivery child applies its reviewed-draft admission
+   or exact interrupted-write evidence under `contract-delivery → ## Child handoffs` before
+   deciding this check. Every unrelated change still blocks preflight.
 3. **Respect repository-owned `.ai/` tracking policy.** Inspect `git ls-files .ai` and
    repository instructions. Tracked knowledge and state are accepted; their presence is
    not a preflight failure. Keep untracked consumer state excluded from commits unless
@@ -30,8 +32,8 @@ proceed on a partial pass.
    (the branch is recorded in `state.md → branch:` for that T-XX).
 6. **`--allow-pr` only:** a remote named `origin` exists, and `gh auth status` succeeds.
    Without the flag, neither `git push` nor any `gh` command is executed at any point.
-   For a verified delivery child, use its permitted repository-bound publication
-   route under `contract-delivery → ## Protected publication`.
+   For a verified delivery child, use the permitted GitHub route in place of CLI authentication
+   when it supplies the required repository-bound actions and evidence reads.
 
 In a multi-repository run (`contract-git-repositories → ## Multi-repository runs`) every check above applies to each
 participating repository separately; `WORK_DIR` is that repository. A single-repository run

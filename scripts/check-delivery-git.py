@@ -93,6 +93,13 @@ class MergeEvidenceTests(unittest.TestCase):
         self.assertEqual(freeze_ready_stack(binding, task, readiness, [self.p1, self.p2]), self.stack)
         with self.assertRaisesRegex(Blocked, "ready"):
             freeze_ready_stack(binding, task, readiness, [self.p1, replace(self.p2, draft=True)])
+        repository, = readiness["repositories"]
+        candidate = repository["candidates"][0]
+        malformed = [None, {**repository, "candidates": [None]},
+                     {**repository, "candidates": [{**candidate, "pr_receipt": None}]}]
+        for changed in malformed:
+            with self.subTest(repository=changed), self.assertRaisesRegex(Blocked, "readiness"):
+                freeze_ready_stack(binding, task, {**readiness, "repositories": [changed]}, [self.p1, self.p2])
 
     def test_second_cannot_integrate_before_first(self) -> None:
         with self.assertRaisesRegex(Blocked, "predecessor"):
