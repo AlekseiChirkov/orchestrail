@@ -2113,7 +2113,11 @@ class RunFixture:
         self.fixture.git("commit", "-q", "--no-gpg-sign", "-m", "units")
 
     def environment(self, **extra: str) -> dict[str, str]:
-        return scrubbed_environment(TMPDIR=str(self.tmp), **extra)
+        """Return the caller environment of a fixture run: one job unless a test names another count.
+
+        Tests of the default job count use `default_jobs_environment` instead.
+        """
+        return scrubbed_environment(**{"TMPDIR": str(self.tmp), "ORCHESTRAIL_TEST_JOBS": "1", **extra})
 
     def run(self, *arguments: str, environment: dict[str, str] | None = None,
             cwd: Path | None = None) -> RunResult:
@@ -2226,7 +2230,7 @@ class SequentialRunTest(unittest.TestCase):
         fixture.shell("other", dump)
         fixture.commit()
         report_dir = fixture.base / "report"
-        result = fixture.run("--report-dir", str(report_dir))
+        result = fixture.run("--report-dir", str(report_dir), environment=default_jobs_environment(fixture))
         self.assertEqual(result.returncode, 0, result.describe())
         received = dict(line.split("=", 1) for line in fixture.lines(f"{VALIDATOR_ID}.env"))
         self.assertEqual(received["ORCHESTRAIL_TEST_JOBS"], "1")
@@ -7085,8 +7089,8 @@ class ConcurrentLogTest(unittest.TestCase):
                 if jobs == "2":
                     events = progress_events(result)
                     first_done = next(index for index, (event, _) in enumerate(events) if event == "done")
-                    self.assertEqual({item for event, item in events[:first_done]},
-                                     {VALIDATOR_ID, "alpha", "beta"}, "every unit starts before any ends")
+                    self.assertEqual(len({item for event, item in events[:first_done]}), 2,
+                                     "both job slots fill before any unit ends")
                 results[jobs] = result.output().results
         self.assertEqual(results.get("2"), results.get("1"), "the unit results are equal")
 
