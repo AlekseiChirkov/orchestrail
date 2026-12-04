@@ -43,7 +43,10 @@ class Checkpoints:
         self.lease.accept("draft", {**report, "admitted_paths": list(paths)})
 
     def begin_development(self) -> None:
-        report = self.stage_evidence("draft")[-1]
+        reports = self.stage_evidence("draft")
+        if len(reports) != 1:
+            raise Blocked("development requires one accepted draft receipt")
+        report, = reports
         intent = {
             "spec": self.binding.spec, "reviewed_digest": report["reviewed_digest"],
             "base": self.binding.base, "draft_receipt": report["review_evidence"],
@@ -137,7 +140,10 @@ class Checkpoints:
             raise Blocked("retarget receipt differs from the in-flight merge plan")
         current = self.lease.read()["intent"]
         retarget = asdict(authoritative)
-        if current.get("retarget") == retarget:
+        retarget.pop("merge_commit")
+        retarget.pop("merged_at")
+        previous = current.get("retarget")
+        if previous and all(previous.get(key) == value for key, value in retarget.items()):
             return
         self.lease.extend("integration", current, {"retarget": retarget})
 

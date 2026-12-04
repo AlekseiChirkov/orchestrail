@@ -13,10 +13,14 @@ from typing import Any
 from delivery_closure import Change, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
-from delivery_state import Blocked, Lease, bind, resume
+from delivery_state import RECORD_LIMIT, Blocked, Lease, bind, resume
 
 
 def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
+    if not isinstance(request, dict) or any(
+        name in request and not isinstance(request[name], dict) for name in ("report", "readiness", "pull", "intent")
+    ):
+        raise ValueError("delivery session expects structured evidence")
     match request["action"]:
         case "status":
             return controller.lease.read()
@@ -84,9 +88,8 @@ def main() -> int:
         with Lease(binding) as lease:
             controller = Checkpoints(binding, lease)
             reply(ok=True, stage=lease.read()["stage"], identity=binding.identity)
-            limit = 4 * 1024 * 1024
-            while line := sys.stdin.buffer.readline(limit + 1):
-                if len(line) > limit:
+            while line := sys.stdin.buffer.readline(RECORD_LIMIT + 1):
+                if len(line) > RECORD_LIMIT:
                     raise Blocked("delivery session request exceeds byte limit")
                 try:
                     result = dispatch(controller, json.loads(line))

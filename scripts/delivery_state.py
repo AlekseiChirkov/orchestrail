@@ -16,6 +16,7 @@ from typing import Any, Iterable, Self
 
 
 STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
+RECORD_LIMIT = 4 * 1024 * 1024
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ORIGIN = re.compile(
     r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)"
@@ -305,8 +306,8 @@ def load_record(path: Path) -> dict[str, Any]:
         with os.fdopen(descriptor, "rb") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise ValueError("record is not a regular file")
-            raw = stream.read(4 * 1024 * 1024 + 1)
-        if len(raw) > 4 * 1024 * 1024:
+            raw = stream.read(RECORD_LIMIT + 1)
+        if len(raw) > RECORD_LIMIT:
             raise ValueError("record exceeds byte limit")
         value = json.loads(raw)
     except (OSError, ValueError, UnicodeError) as error:
@@ -466,6 +467,8 @@ class Lease:
                 json.dump(value, stream, allow_nan=False, sort_keys=True)
                 stream.write("\n")
                 stream.flush()
+                if os.fstat(stream.fileno()).st_size > RECORD_LIMIT:
+                    raise Blocked("delivery record exceeds byte limit")
                 os.fsync(stream.fileno())
             os.replace(temporary, self.path)
             directory = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)

@@ -12,6 +12,7 @@ from delivery_git import commit_tree
 from delivery_state import Blocked, dirty_paths, file_digest, git, git_bytes
 from finalization_archive import validate_journal
 from finalization_knowledge import KINDS, allowed
+from finalization_support import Refusal
 
 
 FileIdentity = tuple[str, str]
@@ -56,14 +57,17 @@ def accepted_finish(root: Path, result: dict[str, Any]) -> dict[str, Any]:
     revision = file_digest(journal_path)
     if revision != result.get("revision"):
         raise Blocked("Finalization result does not bind the current journal revision")
-    document = validate_journal(root, journal_path)
+    try:
+        document = validate_journal(root, journal_path)
+    except Refusal as error:
+        raise Blocked(f"Finalization journal is invalid: {error.reason}") from error
     if file_digest(journal_path) != revision or document.get("complete") is not True:
         raise Blocked("Finalization journal changed or is incomplete")
     if (result.get("manifest") != document.get("manifest")
             or result.get("knowledge_changes", []) != document.get("knowledge_changes", [])):
         raise Blocked("Finalization result differs from the journal manifest or knowledge changes")
     resolution = result.get("resolution", {})
-    if (resolution.get("task_path") != document["task_current"]
+    if (not isinstance(resolution, dict) or resolution.get("task_path") != document["task_current"]
             or resolution.get("original_task_path") != document["task_original"]
             or resolution.get("spec_path") != document["spec_current"]):
         raise Blocked("Finalization helper and journal resolve different paths")
