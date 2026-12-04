@@ -1,0 +1,19 @@
+scripts/check-run-tests.py
+  s_a0de013da35f60::t_d5a173805c2353 8259-8360,8906-8967
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5bd1add7b0fb0dcc837096d9fe514455a1a2de72",
+  "prompts": {},
+  "sessions": {
+    "s_a0de013da35f60": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a9415d292511a381c",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
