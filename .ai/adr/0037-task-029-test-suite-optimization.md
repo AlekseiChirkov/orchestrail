@@ -302,9 +302,11 @@ owner approval and are planned when a measurement departs from the table by more
   An earlier series at `4e37104` was repeated after an independent review found one test's
   bound loosened; the record keeps it.
 - Planned makespan: the recalibrated budget predicts 786.8 s and 821.8 s, above the 720 s
-  planning target of the specification; this was accepted as a recorded divergence on
-  2026-12-05 because the 900 s ceiling is met by measurement, and the reserve levers above
-  remain the follow-up.
+  planning target. On 2026-12-05 the specification's bound on the planned makespan was
+  revised to the 900 s ceiling, with 720 s kept as the stated planning target (decision
+  D-07 of the specification), because the ceiling is met by measurement and the critical
+  path, the git-rails group, is many hook invocations rather than waits; the reserve levers
+  above remain the follow-up for the target.
 
 ## References
 

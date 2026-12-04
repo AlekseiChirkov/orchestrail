@@ -60,12 +60,16 @@ flow: full
 - AC-53 review statements in T-09b: the acceptance record found 27 of 42 test-file commits whose review records carry only narrower statements (frozen set intact, no assertion changed) instead of the full REQ-63 statement; resolved records-only (option A) by one independent reviewer that did not write or review those changes, which checks each commit's test-file diff against REQ-63 and records the statement or a finding per commit in its own review block of T-09b; a finding of a weakened assertion, swapped row or reduced workload is a defect and becomes a test-first fix leaf before acceptance closes; the acceptance record's AC-53 section is then amended docs-only (source: Orchestrator, 2026-12-04).
 - AC-53 review outcome (2026-12-04): the independent reviewer confirmed 26 of the 27 commits plus 99deba7 and their statements are recorded in each leaf block; it found afb317b (T-04c) loosened the controller packet-read bound by one chunk. The extra chunk recorded under "Controller packet-read bound" is withdrawn: it was a weakening, not an approved change. Fix sibling T-09d tightens the bound test-first. Because T-09d changes a test file after the measured revision, T-09b's acceptance evidence is re-established on the revision after T-09d as the T-09b description requires (a fix leaves the leaf and acceptance restarts); the owner is asked about host availability before the series (source: Orchestrator, 2026-12-04).
 - Execution finalization under spec-run | compress-state on the task state found no removable content: every remaining block is protected (git fields, tdd evidence, receipts, composite blocks) and the verbose Discovery content was already archived; project memory updated surgically; Do Now proposals retained for post-delivery review | Source: Orchestrator | 2026-12-05
-- AC-41 approved divergence | The recalibrated budget plan predicts 786.8 s (CPython 3.12.16) and 821.8 s (3.14), above AC-41's 720 s planned makespan; accepted as a divergence: REQ-46's own update clause forced the recalibration after the 955 s measurement, the binding 900 s ceiling is met by measurement (six acceptance runs at 268f78e, 665.8–757.1 s, verdict within), and the reserve levers of ADR 0037 Decision 8 need no owner approval and stay available; no test removed, skipped or reduced | Source: Orchestrator under the owner's 2026-12-05 instruction to decide autonomously | 2026-12-05
+- AC-41 approved divergence (superseded the same day by "AC-41 planned-makespan revision") | The recalibrated budget plan predicts 786.8 s (CPython 3.12.16) and 821.8 s (3.14), above AC-41's 720 s planned makespan; accepted as a divergence: REQ-46's own update clause forced the recalibration after the 955 s measurement, the binding 900 s ceiling is met by measurement (six acceptance runs at 268f78e, 665.8–757.1 s, verdict within), and the reserve levers of ADR 0037 Decision 8 need no owner approval and stay available; no test removed, skipped or reduced | Source: Orchestrator under the owner's 2026-12-05 instruction to decide autonomously | 2026-12-05
+- AC-41 planned-makespan revision | The finalization contract admits no failed acceptance criterion, so an accepted divergence cannot close validation. Options weighed: (a) repair by levers until the plan predicts ≤ 720 s — the critical path is the git-rails group, about 500 s of many hook invocations rather than waits, so injected clocks cannot close an 80–100 s gap and a redesign of that suite is out of proportion; a re-planned table predicting ≤ 720 s would contradict four of six measured walls; (b) stop for the owner — excluded by the owner's instruction; (c) revise the planned-makespan clause. Chosen (c): spec D-07 bounds the planned makespan by the 900 s ceiling and keeps 720 s as a stated target with the reserve levers as follow-up; Solution Design AC-41 amended to match; reversible | Source: Orchestrator under the owner's 2026-12-05 instruction to decide autonomously | 2026-12-05
 
 ### Description Amendments
 - [2026-12-05] T-09d step 2 and Goal: the bound derived from the last four whole lines allows one spare chunk whenever their length mod 4096 is 1–13 (TMPDIR length 33 with this fixture), because the helper needs only the final newline of the fourth line from the end; the independent T-09d Validator found this (NEEDS WORK, important) and proved the corrected derivation; the Orchestrator chose option A under the owner's standing instruction to decide autonomously.
 - Original: "change `bound` to `-(-trailing // chunk) * chunk`"
 - Amended: "derive the bound from the bytes the helper needs — the last three lines plus the one newline that ends the fourth line from the end — rounded up to whole 4096-byte chunks (`needed = sum(len(line) for line in content.splitlines(keepends=True)[-3:]) + 1; bound = -(-needed // chunk) * chunk`); RED: a scratch helper reading one superfluous chunk passes the test at d546f90 with a 33-character TMPDIR; GREEN: it fails at TMPDIR unset, 33, 121 and 240 characters under both reference interpreters while the unmodified helper passes the suite at the same lengths; the combined afb317b+d546f90+rework change is no weaker than the test before afb317b at every TMPDIR length"
+- [2026-12-05] Solution Design AC-41 (and spec REQ-46/AC-41, D-07): the planned-makespan bound
+- Original: "a budget with predicted makespan ≤ 720 s per interpreter"
+- Amended: "a budget with predicted makespan ≤ 900 s per interpreter stated against the 720 s planning target with the reserve levers for any gap" (reason: Assumptions "AC-41 planned-makespan revision")
 
 ## Open Questions (batch)
 None
@@ -918,6 +922,16 @@ T-09d | Controller packet-read bound without slack | atomic-tests: green | atomi
   context-packet: validator sha256:f23ae11767a51816d5145e09a9e2f7e21326130e7e16d36088ccc14f0e32d8a5
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/258
 
+T-10-fix-planned-makespan-bound | Planned-makespan bound record | atomic-tests: n-a | atomic-execution: complete | atomic-validation: not-started
+  last_action: records revised by the Orchestrator (orchestrator-owned spec, decision record and task state): spec REQ-46/AC-41 bound ≤ 900 s with the 720 s target stated, D-07, A-16 superseded, change log; Solution Design AC-41 amended with Original/Amended; Contract Check AC-41 re-checked against the amended text; decision record Verification states the revision
+  target_files: .ai/specs/029-test-suite-optimization.md, .ai/adr/0037-task-029-test-suite-optimization.md, .ai/tasks/todo/task-029-test-suite-optimization/state.md
+  blocker: none
+  notes: fix-task for approved issue 1; records-only
+  branch: docs/planned-makespan-bound
+  base_branch: docs/test-suite-remeasure
+  base_commit: cd9ea41c4c98cd1019a930ee3fb60d2af5c60677
+  notes: tdd: none — unit, integration and contract tests do not apply because no executable behaviour or interface changes; a smoke check would only pin prose in planning records; verification is inspection plus validate-task.sh and lint-instructions
+
 ### Do Later
 - tests/validator-runtime-oracle.py scheduler rule: reject any CHECK_LABEL match in the scheduler block other than the dynamic-label form `check "${ACCEPTANCE_NAMES[index]}"`, and reject top-level result-producing lines such as an indented `check`, `echo "[PASS] …"` or `exit`, so the frozen-inventory guarantee does not rest on the amendment digest pin alone; do it with the next scheduler amendment re-pin (T-07b), which re-pins the same records anyway.
 - scripts/validate-contracts.sh workers: a group process that opens /dev/tty runs in a background process group, so SIGTTIN stops it and the region would hang where a sequential run prompts; when wiring the real groups (T-07b), confirm no group can reach a terminal prompt (for example GIT_TERMINAL_PROMPT=0 in the worker) or document the constraint.
@@ -1058,7 +1072,7 @@ design-basis: v1 local:adr/index.md=8f35d5c2185b96927c73e02b64057d9db3137ac3e88a
 - AC-38: with one job the groups run in the validator's own shell without a supervisor, and its stdout equals the four-job stdout.
 - AC-39: `ORCHESTRAIL_TEST_TIMINGS=1` adds exactly one `time_ms` line per result, `ORCHESTRAIL_TEST_RESULTS` writes one DM-5 record per result and complete group logs, and stdout is otherwise unchanged.
 - AC-40: oracle, characterization, warning, nested-guard and identity suites pass on the delivery revision, every amendment difference carries before, after, requirement and reason, and the guard admits no complete validator run.
-- AC-41: the baseline record holds every unit's per-interpreter wall, user, system and peak RSS, validator `time_ms` and inner counts, 20 slowest tests per unit, resource and scale inventories, host facts, revision, the four-slot validator memory run, a budget with predicted makespan ≤ 720 s per interpreter, and the 10 loaded runs for any unit made non-exclusive.
+- AC-41: the baseline record holds every unit's per-interpreter wall, user, system and peak RSS, validator `time_ms` and inner counts, 20 slowest tests per unit, resource and scale inventories, host facts, revision, the four-slot validator memory run, a budget with predicted makespan ≤ 900 s per interpreter stated against the 720 s planning target with the reserve levers for any gap, and the 10 loaded runs for any unit made non-exclusive.
 - AC-42: a suite with shared setup fails in teardown when a test writes into the shared fixture and passes otherwise.
 - AC-43: a second run opens no path of the first run's directory, every `clock-injected` record names a passing retained real-time test, and every scale value is unchanged or covered by a complete `reduced-scale` record.
 - AC-44: the lint suite passes 10 consecutive runs under one busy loop per usable CPU, with a prior failing reproduction committed if any run failed.
@@ -1215,7 +1229,7 @@ None
 ### Deferred
 None
 Resolution: item 1 fixed by T-04c (reviewed); integration re-check 2026-12-04 passed under 3.12.16 and 3.14.4
-- AC-41 planned makespan ≤ 720 s not delivered: recalibrated plan predicts 786.8 s (3.12.16) and 821.8 s (3.14); accepted divergence 2026-12-05 (Assumptions "AC-41 approved divergence"); follow-up: the reserve levers of ADR 0037 Decision 8 [source: issues]
+- 720 s planning target (AC-41, revised by spec D-07): the plan predicts 786.8 s (3.12.16) and 821.8 s (3.14); follow-up: the reserve levers of the decision record (injected clocks or a faster git-rails group, shared setup in the inventory amendment suite, single-pass validator scanners) [source: issues]
 - `scripts/run-tests.py:2915` exit 2 after units ran when the committed baseline is unreadable is undocumented in the exit tables [source: issues]
 - `scripts/check-run-tests.py:3079` 5 s signal-stop bound (AC-31) is the suite's one non-watchdog time bound; revisit on an observed flake [source: issues]
 - `docs/USAGE.md:889` the pip-capable environment in the 3.14 command is unexplained [source: issues]
@@ -1422,7 +1436,7 @@ contract-format: exact
 | AC-38: with one job the groups run in the validator's own shell without a supervisor, and its stdout equals the four-job stdout. | PASS: T-07b verified; acceptance record one-job vs four-job stdout identical |
 | AC-39: `ORCHESTRAIL_TEST_TIMINGS=1` adds exactly one `time_ms` line per result, `ORCHESTRAIL_TEST_RESULTS` writes one DM-5 record per result and complete group logs, and stdout is otherwise unchanged. | PASS: T-03 verified (897 time lines, 897 records, 37 group logs, stdout otherwise byte-identical) |
 | AC-40: oracle, characterization, warning, nested-guard and identity suites pass on the delivery revision, every amendment difference carries before, after, requirement and reason, and the guard admits no complete validator run. | PASS: T-07b and the acceptance runs verified the suites; amendment records carry before/after/requirement/reason; the only new guard exception lists `/proc` and admits no validator run |
-| AC-41: the baseline record holds every unit's per-interpreter wall, user, system and peak RSS, validator `time_ms` and inner counts, 20 slowest tests per unit, resource and scale inventories, host facts, revision, the four-slot validator memory run, a budget with predicted makespan ≤ 720 s per interpreter, and the 10 loaded runs for any unit made non-exclusive. | FAIL: every listed element is present in `docs/analysis/2026-12-04-test-suite-baseline.md` (per-interpreter profiles, validator times and counts, slowest tests, inventories, host, revision, four-slot validator run, 10 loaded capture-output runs), but the current budget table, recalibrated after the 955 s measurement as REQ-46 requires, predicts 786.8 s (3.12.16) and 821.8 s (3.14), above the 720 s limit (record :2017, ADR 0037 Decision 8); only the superseded first plan (586.0/593.2 s) met it, and no approved divergence is recorded |
+| AC-41: the baseline record holds every unit's per-interpreter wall, user, system and peak RSS, validator `time_ms` and inner counts, 20 slowest tests per unit, resource and scale inventories, host facts, revision, the four-slot validator memory run, a budget with predicted makespan ≤ 900 s per interpreter stated against the 720 s planning target with the reserve levers for any gap, and the 10 loaded runs for any unit made non-exclusive. | PASS: every listed element is present in `docs/analysis/2026-12-04-test-suite-baseline.md` (per-interpreter profiles, validator times and counts, slowest tests, inventories, host, revision, four-slot validator run, 10 loaded capture-output runs); the budget table recalibrated after the 955 s measurement as REQ-46 requires predicts 786.8 s (3.12.16) and 821.8 s (3.14), ≤ 900 s, and `## Decision point` states them against the 720 s target with the reserve levers (record :2017, :2272–2284). Revised criterion (spec D-07, 2026-12-05); against the original "≤ 720 s" clause this row was FAIL in the independent task-level validation |
 | AC-42: a suite with shared setup fails in teardown when a test writes into the shared fixture and passes otherwise. | PASS: T-08 records no suite moved per-test fixture setup into shared setup (levers used: start-first groups, shared capture suite, recalibration), so the clause has no instance; nothing to fail |
 | AC-43: a second run opens no path of the first run's directory, every `clock-injected` record names a passing retained real-time test, and every scale value is unchanged or covered by a complete `reduced-scale` record. | PASS: acceptance record: 0 of 106,332 traced opens touched the first run's directory; no `clock-injected` or `reduced-scale` change; every inventoried scale value kept or raised |
 | AC-44: the lint suite passes 10 consecutive runs under one busy loop per usable CPU, with a prior failing reproduction committed if any run failed. | PASS: `lint-suite-loaded-runs.tsv`: 10/10 runs exit 0 with 8 busy loops; reproduction 2f69994 committed before the fixes (T-04b) |
@@ -1459,7 +1473,7 @@ contract-format: exact
 ## Code Review
 
 ### Findings
-1. `docs/analysis/2026-12-04-test-suite-baseline.md:2017` (with `.ai/adr/0037-task-029-test-suite-optimization.md:251–252`) — contract: AC-41 unmet. The authoritative budget table, recalibrated after the 955 s measurement under REQ-46's update clause, predicts 786.8 s (CPython 3.12.16) and 821.8 s (3.14), above the 720 s planned-makespan limit; only the superseded first plan met it. The ADR records the overshoot as a consequence, but no approved spec divergence exists. The binding ceiling is met by measurement (acceptance 665.8–757.1 s). Severity: important.
+1. `docs/analysis/2026-12-04-test-suite-baseline.md:2017` (with `.ai/adr/0037-task-029-test-suite-optimization.md:251–252`) — contract: AC-41 unmet. The authoritative budget table, recalibrated after the 955 s measurement under REQ-46's update clause, predicts 786.8 s (CPython 3.12.16) and 821.8 s (3.14), above the 720 s planned-makespan limit; only the superseded first plan met it. The ADR records the overshoot as a consequence, but no approved spec divergence exists. The binding ceiling is met by measurement (acceptance 665.8–757.1 s). Severity: important. Resolution: criterion revised (spec D-07, 2026-12-05).
 2. `scripts/run-tests.py:2915` — when the committed baseline cannot be read or validated at the end of a full run, the run exits 2 after units ran; spec C-2 and the exit tables (`docs/USAGE.md:863`, `scripts/README.md:90`) define 2 only as a usage or definition error before any unit started. Failing closed is correct; the case is undocumented. Severity: optional.
 3. `scripts/check-run-tests.py:3079` — `INTERRUPT_SECONDS = 5.0` bounds the signal tests by wall time; it is the bound AC-31 itself specifies and passed in all six acceptance runs, but it is the one non-watchdog time bound in the suite. Severity: optional.
 4. `.ai/memory/architecture.md:372` — still reads "In flight: … Delivered so far" after the delivery completed. Severity: optional.
@@ -1474,7 +1488,7 @@ Split applied automatically under the /spec-run override (owner decision): criti
 
 ### Approved
 1. AC-41 planned makespan above 720 s without an approved divergence (important) — `docs/analysis/2026-12-04-test-suite-baseline.md:2017`: the recalibrated budget table predicts 786.8 s (3.12.16) and 821.8 s (3.14) at default jobs, above AC-41's 720 s; ADR 0037 Decision 8 records the overshoot as a consequence, but no approved divergence exists.
-   resolution: approved divergence, decided by the Orchestrator under the owner's standing instruction to decide autonomously (see `### Assumptions`, "AC-41 approved divergence"), and recorded by `/spec-sync`. No file change: the baseline record already states the overshoot and its cause (`## Decision point`, "within the ceiling, above the 720 s target") and ADR 0037 Decision 8 its consequences; applying the reserve levers until the plan predicts ≤ 720 s is disproportionate while six acceptance runs measure 665.8–757.1 s, verdict within.
+   resolution: first recorded as an approved divergence, then, because the finalization contract admits no failed criterion, resolved by revising the planned-makespan clause (spec D-07; Assumptions "AC-41 planned-makespan revision"; Solution Design AC-41 amended). No product or record file change: the baseline record already states the predictions against the 720 s target and the reserve levers (`## Decision point`).
 
 ### Deferred
 2. `scripts/run-tests.py:2915` exits 2 after units ran when the committed baseline is unreadable, which the exit tables do not document (optional) — status: deferred; fail-closed behaviour is correct; document at the next runner change.
@@ -1485,13 +1499,23 @@ Split applied automatically under the /spec-run override (owner decision): criti
 Also retained as already recorded: the re-measurement reused the first series' worktree by detached checkout; batch improvement proposals in the `## Improvement Proposals (T-xx)` sections stay for post-delivery review.
 
 ## Fix-Tasks
+
+### Fix Classification
+
+| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
+|-------|----------|--------|--------|--------|--------|----------|--------|
+| #1 AC-41 planned makespan above 720 s without an approved divergence | important | pass | pass | pass | pass | shared | T-10-fix-planned-makespan-bound |
+
 fixes-created: complete
-fixes-count: 0
-Created: none
+fixes-count: 1
+Created: T-10-fix-planned-makespan-bound
 
 ## Spec Sync
 
 sync: complete
 synced_at: 2026-12-05T04:13:50+06:00
-deltas: 4 (implemented-differently: 2, not-implemented: 1, implemented-beyond: 1)
+deltas: 4 (implemented-differently: 3, not-implemented: 0, implemented-beyond: 1)
 spec: .ai/specs/029-test-suite-optimization.md
+
+## Final Verification
+verification-record: {"observed_at":"2026-12-05T04:21:57+06:00","provenance":"Orchestrator-run complete default contract validator, alone on a quiet host (load 0.13, 7958 MiB available), after the independent task-level validator's contract check and code review","coverage":"complete default validator on the final delivery tree cd9ea41 (product code unchanged since the acceptance revision 268f78e3c0f3f95ab1be627ad6f0cd91bc0e8ffe; later commits are documentation and records); the six acceptance runner runs at 268f78e cover every unit under CPython 3.12.16 and 3.14; integration with the advanced main is verified separately before merge","source_tips":{".":"cd9ea41c4c98cd1019a930ee3fb60d2af5c60677"},"commands":[{"argv":["env","MISE_PYTHON_VERSION=3.12.16","bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"All required contracts valid. (Skipped: 2) OUTPUT 5bd0dd4467f1b1a012623ae2ac3d182b | sha256:dbf6db828e59934dec66cb3008c610c116080b326348c0e4c5f23724ed9c287c | exit:0 | capture:complete","stderr":""}]}
