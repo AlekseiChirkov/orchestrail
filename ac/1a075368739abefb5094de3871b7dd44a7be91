@@ -1,0 +1,33 @@
+docs/analysis/2026-12-04-suite-hang-guards/knowledge-inventory-loaded-runs.tsv
+  s_3f8849c1d50935::t_3b4dbfc74a011a 1-4
+docs/analysis/2026-12-04-suite-hang-guards/lint-suite-loaded-runs.tsv
+  s_3f8849c1d50935::t_c32b4c489f0c0c 1-4
+docs/README.md
+  s_cacc0309fe6b79::t_c35eb95184206c 30
+docs/analysis/2026-12-04-suite-hang-guards/suite-watchdogs-under-load.md
+  s_cacc0309fe6b79::t_7e9db4422ae5bc 1-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac1a075368739abefb5094de3871b7dd44a7be91",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_cacc0309fe6b79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ac01456f1ac7934f5",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
