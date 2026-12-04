@@ -724,8 +724,8 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
 
-T-09a | Documentation and decision record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by discovery-decompose
+T-09a | Documentation and decision record | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: RED reached — 12 failing tests written (smoke); test commit a9af138
   branch: docs/test-suite-operations
   base_branch: perf/test-suite-budget-verification
   base_commit: ec8f3467dc3fb6b5d59a2d7244b9d8ab2edf278f
@@ -733,6 +733,11 @@ T-09a | Documentation and decision record | atomic-tests: not-started | atomic-e
   blocker: none
   notes: the ADR file, its index row and the ADR-0018 status line are returned as a delta for the Orchestrator
   context-packet: implementer sha256:05effbb9eba292996be468a1fb08473d7105ea0476e0ddd1f331e48d87c2e130
+  notes: tdd: smoke — 12 tests (OperatingDocumentationTest in scripts/check-run-tests.py), AC coverage 1/1 for AC-47 documents; ADR delta and sync preflight verified by review and git diff in GREEN, complete validator after the commit
+         tdd: red digest — command → test_each_document_names_the_all_tests_command; ceiling and verdicts → test_the_ceiling_and_every_verdict_with_the_busy_host_warning_are_stated; measurement → test_the_measurement_procedure_is_stated; host and interpreters → test_the_reference_host_and_both_reference_interpreters_are_named, test_the_golden_manual_provisions_pytest_for_both_interpreters_and_places_the_suite; sequential → test_the_sequential_fallback_is_stated; options and exit codes → test_every_runner_option_and_exit_code_is_documented; coverage, approved changes, review → test_the_coverage_baseline_approved_changes_and_review_obligation_are_stated; suites → test_the_two_previously_undocumented_suites_are_named; measured values and command keys → test_the_runbook_states_measured_times_and_keeps_its_command_keys; old claim → test_no_document_claims_the_former_runtime; edge → test_the_runner_sections_carry_no_planning_identifiers
+         tdd: red output — OUTPUT 882683528437fc1a74e0ac878da741e0 | sha256:6bba50904983f67db1e40e61c7478708a64a413c810c0871ad69cb0d60f79e5c | exit:1 | capture:complete (3.14.4); OUTPUT 0c2231f540d9f234f073fb7e95d29289 | sha256:f993deebe716148be43ef1935c92e3775b8f9847069a43c86977692e247d4ad6 | exit:1 | capture:complete (3.12.16); 38 subtest failures, all missing runner sections or text or the 34–52 claim, no errors
+         decision (Orchestrator) — docs/GOLDEN-RUNS.md writes the 3.14 procedure without long options (option A: venv.create(with_pip=False) and PIP_PYTHON=<dir>/bin/python), because the frozen golden manual test rejects long options that no golden-eval example uses; the other three documents give the literal option form (rejected: prose only — weaker for operators; literal options in the golden manual — needs a frozen golden test change outside this leaf)
+         finding (minor, for validation) — the engine's pytest provisioning line (scripts/run-tests.py:221) is one generic venv command that does not work for an interpreter without ensurepip such as /usr/bin/python3.14; code is off-limits in this leaf, recorded for /validation and /spec-sync
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
