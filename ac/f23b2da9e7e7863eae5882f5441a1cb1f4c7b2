@@ -1,0 +1,35 @@
+docs/README.md
+  s_3f8849c1d50935::t_cdfc35d5cac99f 29
+docs/analysis/2026-12-04-test-suite-baseline.md
+  s_3f8849c1d50935::t_1d4faf5c0b7743 1981,1984-1985,1987-1989,1992-1994,1998-2004,2039-2041,2156-2236,2279-2284
+docs/analysis/2026-12-04-test-suite-baseline/report-parallel-2-3.12.16.json
+  s_3f8849c1d50935::t_8c84482c09c39a 1-18465
+docs/analysis/2026-12-04-test-suite-baseline/report-parallel-2-3.14.json
+  s_3f8849c1d50935::t_f9c5186d1dee40 1-18465
+docs/analysis/2026-12-04-test-suite-baseline/time-parallel-2-3.12.16.txt
+  s_3f8849c1d50935::t_24cd79d3d745cc 1-23
+docs/analysis/2026-12-04-test-suite-baseline/time-parallel-2-3.14.txt
+  s_3f8849c1d50935::t_121ff293771b23 1-23
+docs/analysis/2026-12-04-test-suite-baseline/validator-parallel-2-3.12.16.stdout
+  s_3f8849c1d50935::t_114eedcfbebb21 1-1801
+docs/analysis/2026-12-04-test-suite-baseline/validator-parallel-2-3.14.stdout
+  s_3f8849c1d50935::t_6ea86b715bff3a 1-1801
+scripts/test-set.json
+  s_3f8849c1d50935::t_6baa605ea754df 56,131,231,255,329,353,479
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acf23b2da9e7e7863eae5882f5441a1cb1f4c7b2",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
