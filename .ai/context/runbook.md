@@ -88,8 +88,9 @@ Notes:
   in `hooks/git_rails.py`, `rules/contract-output.md`, the five workflows that cite it or
   the bounded tool output documentation. This standard-library Python 3.11+ suite uses
   isolated fixture repositories and reads the instruction files read-only; it takes about
-  two minutes. Run it alone, not beside another heavy suite, and run the full validator and
-  deployment separately.
+  two minutes. Run it alone, not beside another heavy suite, when running it directly; the
+  test runner runs it beside other units, where it takes about five minutes under full load.
+  Run the full validator and deployment separately.
 
 - Run `python3 -I scripts/check-controller-step.py` for checkpoint command, Git interruption
   and workflow acceptance. Its fixtures run offline in temporary repositories. The
