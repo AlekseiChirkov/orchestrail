@@ -55,12 +55,13 @@ flow: full
 - Unit bootstrap mechanism (approved divergence from REQ-59's wording) → the bootstrap runs the source as a fresh `__main__` module with the globals `runpy.run_path` would give, instead of calling `runpy.run_path`, because `run_path` overwrites `sys.argv[0]` with the path it receives and so cannot give both an absolute `__file__` and the source as written in `sys.argv[0]`; the required behaviour (direct-execution parity) is met and `/spec-sync` records the wording divergence (source: T-05a implementation 2026-12-04).
 - Decision point 2 (first 3.12.16 measurement 955 s on a busy host): the leaf continues with reserve levers, because the spec stops delivery only when the ceiling is unattainable without an owner-approval change (removed, skipped, count-reduced, unit-removed) and every listed reserve lever needs none; levers in order: start the longest acceptance group (git-rails) first while replay stays in registration order, lift capture-output's exclusivity only after ten consecutive passing loaded runs, recalibrate the budget model with measured parallel slowdowns, then re-measure both interpreters; the levers stay in this leaf rather than promoting it to a composite, since they share one criterion (the full measurement) and the leaf's scope already names both target files (source: Orchestrator, 2026-12-04).
 - Quiet host for the acceptance series: the owner frees memory (closes heavy applications) until MemAvailable is at least 6144 MiB before each acceptance run starts; the Orchestrator asks the owner when the series is due and does not accept or reclassify non-quiet runs (source: user, 2026-12-04).
+- Fix sibling T-09c before the acceptance series: two suites failed only on fixed subprocess watchdogs (30 s, 15 s) under parallel load during T-09a; a failure in the acceptance series would invalidate the series, so the watchdogs are raised to hang guards first (ADR-0020), test-first, and T-09b depends on T-09c (source: Orchestrator, 2026-12-04).
 ## Open Questions (batch)
 None
 
 ## Decomposition
 - decomposition: complete
-- subtasks: T-01, T-01a, T-01b, T-01c, T-01d, T-01e, T-02, T-02a, T-02b, T-03, T-04, T-04a, T-04b, T-05, T-06, T-07, T-07a, T-07b, T-08, T-09, T-09a, T-09b
+- subtasks: T-01, T-01a, T-01b, T-01c, T-01d, T-01e, T-02, T-02a, T-02b, T-03, T-04, T-04a, T-04b, T-05, T-06, T-07, T-07a, T-07b, T-08, T-09, T-09a, T-09c, T-09b
 - composites: T-01 (T-01a, T-01b, T-01c, T-01d, T-01e); T-02 (T-02a, T-02b); T-04 (T-04a, T-04b); T-07 (T-07a, T-07b); T-09 (T-09a, T-09b)
 
 ## Subtask Progress
@@ -720,7 +721,7 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/248
 
 [composite] T-09 | Documentation, decision record and acceptance | rollup: in-progress | integration-validation: not-started
-  children: T-09a, T-09b
+  children: T-09a, T-09c, T-09b
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
 
@@ -773,6 +774,12 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
          verified — the runbook, scripts/README.md, docs/USAGE.md and ADR 0037 Decisions 2 and 5 now match scripts/run-tests.py: resolve_jobs/requested_jobs (an option or variable of 1, or one usable CPU, gives jobs 1), mode sequential when --sequential or jobs 1 (:2865), plan_items without shards in sequential mode, validator slots min(4, jobs) = 1, ceiling_verdict order interrupted → sequential-fallback → partial → jobs-override (any given value above 1) → below reference → suspended; the --sequential usage error applies to --jobs above 1 only; the ADR pull request list now names #230–#240, #242, #244, #245, #247, #248; no planning identifiers in added product lines or rework commit messages
          carried optional findings (recorded, no rework): documentation test pins presence more than pairings (approver per kind, verdict-to-exit); per-document assignment of REQ-55 items for /spec-sync or composite validation; ADR 0037 Accepted before the acceptance series (T-09b revisits on failure); engine provisioning line generic for an interpreter without ensurepip (implementer finding)
          pav-propose (batch) — atomic-validation reset from the stale failed to in-progress because the re-validation verdict is DONE; Do Later: pin approver-per-kind and verdict-to-exit pairings in the documentation test; per-interpreter pytest provisioning line in the engine; record the per-document REQ-55 assignment at /spec-sync or composite validation. Optional: revisit ADR 0037 status if the acceptance series fails; add the rework test to the red digest line
+
+T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by the Orchestrator as a fix sibling before the acceptance series
+  target_files: scripts/check-lint-instructions.py, scripts/check-knowledge-inventory.py
+  blocker: none
+  notes: origin — T-09a regression run (11 units via --only at 8 jobs, load about 4): lint-instructions-suite failed on a direct 30 s subprocess watchdog and knowledge-inventory on its 15 s identity-check watchdog, both pass alone; the T-04b review had recorded the remaining direct 30 s calls as a Do Later; contention failures are handled by raising watchdogs to hang guards (ADR-0020), never by retry
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
