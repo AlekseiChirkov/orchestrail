@@ -617,12 +617,12 @@ T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: comp
   notes: pav-propose --batch — 3 proposals returned as a section-append delta for `## Improvement Proposals (T-07a)`: Do Now none; Do Later 2 (oracle scheduler rule rejects result-producing top-level lines in the block, with the next scheduler re-pin; groups that open /dev/tty in a background process group, for the real-group integration); Optional 1 (residual-risk wording and the start-to-registration signal window in the scheduler comment); atomic-validation reset from failed to in-progress because the re-check passed
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/245
 
-T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: GREEN — region routed through the scheduler (literal heredoc registration, parallel table, stdin /dev/null, TTIN/TTOU ignored, strict oracle rule); focused suites pass under 3.12.16 and 3.14.4; test commit deff768, implementation commit 99deba7; two complete runs pending
+T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — 37 acceptance groups run through the scheduler from their unchanged literal text, all parallel; jobs 1 and 4 complete runs equal (stdout without time_ms, results byte-identical) and match the coverage baseline; four-slot validator 459.0 s, 332.8 MiB, memory_mib 384 → 576
   branch: feat/validator-parallel-acceptance
   base_branch: feat/validator-acceptance-scheduler
   base_commit: 7e8a7ffe4fdede2aca604c63b51d0c16ce63b70c
-  target_files: scripts/validate-contracts.sh, scripts/check-run-tests.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, .ai/tasks/completed/task-002-git-source-of-truth/state.md, docs/analysis/<date>-test-suite-baseline.md, scripts/test-set.json, tests/validator-runtime-oracle.py, docs/audits/2026-11-25-rule-migration-map.md
+  target_files: scripts/validate-contracts.sh, scripts/check-run-tests.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, .ai/tasks/completed/task-002-git-source-of-truth/state.md, docs/analysis/2026-12-04-test-suite-baseline.md, scripts/test-set.json, tests/validator-runtime-oracle.py, docs/audits/2026-11-25-rule-migration-map.md
   blocker: none
   notes:
   context-packet: implementer sha256:a8adb3e0cdffad37f9abf463519804bc650839840782f13e30babecad1d83483
@@ -636,6 +636,13 @@ T-07b | Validator integration of the scheduler | atomic-tests: green | atomic-ex
          re-pin — amendment scheduler after-text changed, AMENDMENT_SHA256 77567919…, stop_owned context unchanged, inventory b36c853d… (173), manifest bb34c80d…; no new amendment pair; scheduler audit row extended; identity ledger: no row names a changed file
          carried items — 1 done (scheduler_replays_only in the oracle); 2 done (trap '' TTIN TTOU in workers; ValidatorSchedulerTerminalTest)
          parallel table — all 37 groups, the baseline record's proposed classification
+  notes: full runs (HEAD 69c8568, alone, CPython 3.12.16) — jobs 1: OUTPUT d346574e1a8469b1c6babb1c165e5bda | sha256:13c1ad9083db6d349cc806c8ec242fd2626d4ad77149afe578fbaa4c2ddc7790 | exit:0 | capture:complete (895 pass, 0 fail, 2 skip, 637.6 s); jobs 4: OUTPUT 71eec297bfc35a998fce4e0e5bc407cf | sha256:1c1ae56d8adbf8b865132b695d7a9d0a5bf79c3fbab34566aea974e08734dafc | exit:0 | capture:complete (run-tests.sh --only contract-validator --jobs 4, unit pass 459.0 s, effective_slots 4, peak_tree_rss_mib 332.8, leaked 0); both manifests head 69c8568c55b3fd78b75882d81e88d72f7ec01179
+         equivalence — stdout without time_ms lines identical (904 lines); results files byte-identical; stderr differs only in unittest elapsed-time lines; validator environ held ORCHESTRAIL_TEST_JOBS=4 with the run's 3.12.16 bin/ first on PATH; report interpreter 3.12.16
+         coverage — compare-validator: 897/897 identities, 37/37 groups in order, 0 fewer-run, 0 more-skipped, 0 violations for both runs; runner --compare-coverage: no contract-validator violation (18 unit-missing lines for unselected units); 36 group logs yield inner counts, test_workflow_instruction_contracts prints nothing on pass (null in the baseline, documented)
+         budget — planned 478.3 s vs measured 459.0 s (−4 %): expected_seconds 669 kept; peak 332.8 MiB vs sequential 233.9 MiB: memory_mib 384 → 576 in scripts/test-set.json and the budget table, four-slot measurement recorded in the baseline record; 3.14 four-slot peak not measured; host not quiet (5509 MiB available < 6144 MiB)
+         post-measurement checks — DeliveredDefinitionTest 3.12.16 OUTPUT a6e439f94ddbdec59150c36c0ee04b53 | sha256:774e12966506f06f2fed555da03077ec1546eb93fc9d9c6ca146b66f07a71ae0 | exit:0 | capture:complete, 3.14.4 OUTPUT 5071e00257396faf16f9d632591af1b8 | sha256:b2b5df56f7260e24061246c02e0fb74d4523246bf4ff29c49fdc5f3830c58e70 | exit:0 | capture:complete; run-tests.sh --list valid; lint-instructions clean
+         architecture — no further change: architecture.md names no validator memory value and the 69c8568 replacement describes the literal registration; delta returned: plan T-07b → done, composite T-07 rollup done
+  commits: d15a813, deff768, 99deba7, d7abc94
 
 T-08 | Suite optimization levers and budget verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
