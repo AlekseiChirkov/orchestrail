@@ -59,6 +59,9 @@ def accepted_finish(root: Path, result: dict[str, Any]) -> dict[str, Any]:
     document = validate_journal(root, journal_path)
     if file_digest(journal_path) != revision or document.get("complete") is not True:
         raise Blocked("Finalization journal changed or is incomplete")
+    if (result.get("manifest") != document.get("manifest")
+            or result.get("knowledge_changes", []) != document.get("knowledge_changes", [])):
+        raise Blocked("Finalization result differs from the journal manifest or knowledge changes")
     resolution = result.get("resolution", {})
     if (resolution.get("task_path") != document["task_current"]
             or resolution.get("original_task_path") != document["task_original"]

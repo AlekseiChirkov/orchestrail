@@ -286,8 +286,29 @@ observations to verify candidate trees and merge receipts. `delivery_closure.py`
 binds the Finalization result to its persisted journal and verifies the complete
 closure delta. `delivery_controller.py` records accepted stage boundaries.
 
-`Checkpoints.publication_command` returns a literal synchronous GitHub CLI
-request for the pending retarget or merge after checking the freshly observed PR
-and target. The workflow submits it through a permitted route using the current
-account and reconciles authoritative results before proceeding. The fixture
-suites use disposable repositories and controlled provider results.
+Start `python3 -B scripts/delivery-session.py --root <project> --spec <path>
+--base <branch> --origin <URL> --target-tip <full-sha> --repository-id <id>`
+with persistent stdin. Provide `--resume` when continuing an existing binding.
+The first response identifies the bound stage. Each following input line is a
+JSON object with an `action` and the named evidence fields below. The response
+has `ok` and either `result` or `error`. The process holds its Git common directory
+lease until stdin closes or the process exits.
+
+| Action | Evidence fields |
+|---|---|
+| `status`, `begin-draft`, `begin-development`, `begin-finalization`, `verify-staged-closure` | None |
+| `accept-draft`, `accept-finalization` | `report` from the child workflow |
+| `accept-ready-stack` | `task`, `readiness`, `pulls` |
+| `next-merge`, `begin-closure` | `target_tip` |
+| `begin-merge` | `target_tip`, `verified_tree` |
+| `begin-publication`, `reconcile-publication`, `plan-closure` | `pull`, `target_tip` |
+| `confirm-unapplied` | saved `intent`, fresh `pull` and `target_tip`, provider-confirmed `provider_outcome` of `transient-no-effect` |
+| `reserve-closure-branch` | `branch`, `target_tip` |
+| `accept-closure-commit` | `branch`, `head` |
+
+`Checkpoints.begin_publication` verifies the freshly observed PR and target and
+persists the pending effect before returning a synchronous CLI request and the
+equivalent GitHub connector arguments. `Checkpoints.reconcile_publication` accepts
+one authoritative effect and retains the pending operation when verification
+fails. The fixture suites use disposable repositories and controlled provider
+results.

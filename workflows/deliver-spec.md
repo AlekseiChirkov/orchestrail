@@ -36,7 +36,11 @@ whether the run is fresh. On resume reconcile accepted receipts and outstanding
 intents, including original and relocated spec and task paths. A mismatched
 target, unowned child run or unresolved competing effect **stops** here.
 
-Acquire the delivery lease before mutation. Open an optional prompt run log under
+Start the verified source's `scripts/delivery-session.py` in a tool session with
+persistent stdin. Pass the bound root, spec, base, origin URL, target SHA and
+repository ID, plus `--resume` for an existing binding. Use its JSON actions
+for the checkpoints below. Keep the same process and lease until the report.
+Open an optional prompt run log under
 `contract-run-log`; log accepted boundaries and report actual retries.
 
 ## Stage 1 — Draft
@@ -59,12 +63,15 @@ Require completed task Validation and authoritative verified ready PRs.
 Freeze the manifest under `contract-delivery → ## Protected publication`.
 For each distinct PR oldest first, independently verify the accepted predecessors,
 live generation and merge result tree. Record the exact operation intent, then
-re-read the hosted PR and target immediately before each retarget or merge. Use
-`delivery_controller.py → publication_command` to match the pending checkpoint
-against those observations and prepare the exact REST request. Submit it through
-the permitted GitHub tool with the current account. Persist the pending provider
-effect before sending the request. Read back the authoritative
-PR and target after each attempt and record the dated receipt before proceeding.
+re-read the hosted PR and target immediately before each retarget or merge.
+Send `begin-publication` with the fresh facts. It saves the pending
+effect before returning a literal CLI command and scoped GitHub arguments.
+Use the arguments for the connector's update pull request or expected-head merge
+operation, or the literal command through a permitted CLI. Read back the PR and
+target after each attempt and use `reconcile-publication` to record
+the verified effect. When a prior effect is pending, reconcile it first.
+For a provider-confirmed transient refusal with no effect, reread the unchanged
+PR and target and use `confirm-unapplied` before the bounded retry.
 If a concurrent change or uncertain outcome prevents verification, resolve it
 under `contract-delivery → ## Protected publication` before the next mutation.
 

@@ -21,6 +21,7 @@ class Checkpoints:
             raise Blocked("checkpoint lease and delivery binding differ")
         self.binding = binding
         self.lease = lease
+        self.publication_attempts: dict[tuple[str, str, int, str, str], int] = {}
 
     def begin_draft(self) -> None:
         self.lease.begin("draft", {
@@ -288,17 +289,27 @@ class Checkpoints:
                     publication["branch"], merge["head"], "open", False)
         return self.plan_closure(pull, merge["tip"])
 
-    def publication_command(self, observed: Pull, target_tip: str) -> tuple[str, ...]:
-        """Prepare one visible GitHub command from a journal and fresh hosted facts."""
+    def publication_plan(self, stage: str) -> Merge:
+        if stage == "integration":
+            return self.pending_merge()
+        if stage == "closure":
+            return self.pending_closure()
+        raise Blocked("delivery stage has no publication operation")
+
+    def publication_intent(self, stage: str, plan: Merge, action: str) -> dict[str, Any]:
+        pull = plan.entry.pull
+        return {
+            "stage": stage, "action": action, "repository": pull.repository,
+            "number": pull.number, "branch": pull.branch, "head": pull.head,
+            "original_base": pull.base, "target": plan.entry.target,
+            "target_tip": plan.target_tip, "tree": plan.tree,
+        }
+
+    def checked_publication(self, observed: Pull, target_tip: str, *, reconciling: bool = False) -> dict[str, Any]:
         record = self.lease.read()
         stage = record["stage"]
-        if stage == "integration":
-            plan = self.pending_merge()
-        elif stage == "closure":
-            plan = self.pending_closure()
-        else:
-            raise Blocked("delivery stage has no publication operation")
-        if record.get("pending_provider_effects"):
+        plan = self.publication_plan(stage)
+        if record.get("pending_provider_effects") and not reconciling:
             raise Blocked("reconcile the pending provider effect before another request")
         if target_tip != plan.target_tip:
             raise Blocked("hosted target revision changed since verification")
@@ -307,16 +318,76 @@ class Checkpoints:
             original.repository, original.number, original.branch, original.head,
         ) or observed.state != "open" or observed.draft:
             raise Blocked("hosted PR differs from the prepared publication operation")
-        prefix = ("gh", "api", "--hostname", "github.com", "--method")
-        endpoint = f"repos/{self.binding.origin}/pulls/{original.number}"
         if original.base != self.binding.base and not record["intent"].get("retarget"):
             if stage != "integration" or observed.base != original.base:
                 raise Blocked("reconcile the retarget before another request")
-            return (*prefix, "PATCH", endpoint, "--raw-field", f"base={self.binding.base}")
+            return self.publication_intent(stage, plan, "retarget")
         if observed.base != self.binding.base:
             raise Blocked("hosted PR does not target the selected integration branch")
-        return (*prefix, "PUT", endpoint + "/merge", "--raw-field", f"sha={original.head}",
+        return self.publication_intent(stage, plan, "merge")
+
+    @staticmethod
+    def publication_argv(intent: dict[str, Any]) -> tuple[str, ...]:
+        prefix = ("gh", "api", "--hostname", "github.com", "--method")
+        endpoint = f"repos/{intent['repository']}/pulls/{intent['number']}"
+        if intent["action"] == "retarget":
+            return (*prefix, "PATCH", endpoint, "--raw-field", f"base={intent['target']}")
+        return (*prefix, "PUT", endpoint + "/merge", "--raw-field", f"sha={intent['head']}",
                 "--raw-field", "merge_method=merge")
+
+    def publication_command(self, observed: Pull, target_tip: str) -> tuple[str, ...]:
+        """Preview the exact GitHub CLI command without recording an attempt."""
+        return self.publication_argv(self.checked_publication(observed, target_tip))
+
+    def begin_publication(self, observed: Pull, target_tip: str) -> dict[str, Any]:
+        """Record the unresolved effect before handing it to the active GitHub transport."""
+        intent = self.checked_publication(observed, target_tip)
+        github = {"repository_full_name": intent["repository"], "pr_number": intent["number"]}
+        if intent["action"] == "retarget":
+            github["base_branch"] = intent["target"]
+        else:
+            github.update(expected_head_sha=intent["head"], merge_method="merge")
+        key = (intent["stage"], intent["action"], intent["number"], intent["head"], intent["target_tip"])
+        attempts = self.publication_attempts.get(key, 0)
+        if attempts >= 3:
+            raise Blocked("provider attempt limit reached for this operation")
+        self.lease.provider_pending(intent, True)
+        self.publication_attempts[key] = attempts + 1
+        return {"action": intent["action"], "intent": intent,
+                "argv": self.publication_argv(intent), "github": github}
+
+    def confirm_unapplied(
+        self, intent: dict[str, Any], observed: Pull, target_tip: str, provider_outcome: str,
+    ) -> None:
+        """Allow a bounded retry only after an explicit provider refusal and unchanged facts."""
+        if provider_outcome != "transient-no-effect":
+            raise Blocked("retry requires an authoritative refusal without effect")
+        current = self.checked_publication(observed, target_tip, reconciling=True)
+        if current != intent or not self.lease.provider_pending(current):
+            raise Blocked("the unapplied request differs from the pending provider effect")
+        self.lease.provider_pending(current, False)
+
+    def reconcile_publication(self, observed: Pull, live_tip: str) -> str | None:
+        """Accept one authoritative effect and retain the intent on every mismatch."""
+        record = self.lease.read()
+        stage = record["stage"]
+        pending = tuple(record.get("pending_provider_effects", {}).values())
+        if len(pending) != 1:
+            raise Blocked("no unique pending provider effect")
+        intent, = pending
+        action = intent.get("action")
+        plan = self.publication_plan(stage)
+        if action not in {"merge", "retarget"} or intent != self.publication_intent(stage, plan, action):
+            raise Blocked("pending provider effect differs from the verified publication plan")
+        if stage == "integration" and action == "retarget":
+            self.accept_retarget(plan, observed, live_tip)
+            self.lease.provider_pending(intent, False)
+            return None
+        if action != "merge":
+            raise Blocked("the closure pull request must already target the integration branch")
+        if stage == "integration":
+            return self.accept_merge(plan, observed, live_tip)
+        return self.accept_closure(plan, observed, live_tip)
 
     def accept_closure(self, plan: Merge, receipt: Pull, live_tip: str) -> str:
         intent = self.lease.read()["intent"]
