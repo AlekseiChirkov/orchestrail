@@ -201,7 +201,7 @@ rather than supplying a second owner for a heading.
 
 ## Superseded checks
 
-The amendment records the complete source expressions and helper bodies for deployment entry point and rule metadata changes, and for the acceptance groups that keep their complete output for validator results. [Inventory amendment](../../tests/fixtures/validator-runtime/inventory-amendment.json)
+The amendment records the complete source expressions and helper bodies for deployment entry point and rule metadata changes, for the acceptance groups that keep their complete output for validator results, and for the inserted acceptance scheduler. [Inventory amendment](../../tests/fixtures/validator-runtime/inventory-amendment.json)
 
 | Key | Before | After | Requirement | Verdict |
 | --- | --- | --- | --- | --- |
@@ -254,6 +254,7 @@ The amendment records the complete source expressions and helper bodies for depl
 | `test_user_hook_installation_acceptance` | Acceptance group function that prints the last 20 lines of its output when the group fails | The same function, which also keeps the group's complete output in its group log while a usable results file is set | REQ-43a | pass — Reviewed with the validator results change: a complete default validator run with a results file kept stdout and every result unchanged. |
 | `test_state_tool_acceptance` | Acceptance group function that prints the last 35 lines of its output when the group fails | The same function, which also keeps the group's complete output in its group log while a usable results file is set | REQ-43a | pass — Reviewed with the validator results change: a complete default validator run with a results file kept stdout and every result unchanged. |
 | `test_workflow_instruction_contracts` | Result check that runs the workflow instruction suite with its stderr on the validator's stderr | The same check, which streams that stderr through tee into the group log, /dev/null unless a usable results file is set | REQ-43a | pass — Reviewed with the validator results change: a complete default validator run with a results file kept stdout and every result unchanged. |
+| `acceptance scheduler` | No scheduler: every acceptance group runs in the validator's shell, one at a time | The acceptance scheduler between its marker lines after the result helpers, which validates the job count and runs registered groups in contained workers with ordered replay, and registers no result of its own | REQ-60 | pass — Reviewed with the acceptance scheduler change: assembled-script fixtures cover the job count, containment, replay and classification, and the oracle reconstructs the unchanged frozen inventory. |
 
 The deployment entry point changes were independently reviewed on 2026-11-25 at `65e5323888f794a4bb1e439a1911a0e91da4848f`. The acceptance group output changes were independently reviewed with the validator results change on 2026-12-03 at `ec5bc1bae50065119ca1424744dc31139881d97b`.
 

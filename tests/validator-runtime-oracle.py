@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "f758f87bbafb1ce071174e6b8bf32e6c508cdfed73da4538aef8140eb39a2e3f"
+AMENDMENT_SHA256 = "9ab1f6d2204fc275322d613f3ded81d8adfe90d2eaac59c78c787f59fdb9c03c"
 APPROVED_PATHS = frozenset({
     "scripts/usage_telemetry_outcomes.py",
     "tests/hook-timing.sh",
@@ -77,6 +77,18 @@ KEEP_GROUP_OUTPUT = '[ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$
 CAPTURED_ASSIGNMENT = re.compile(r'  output="\$\(.+\)" \|\| \{')
 STREAMED_EXPRESSION = re.compile(
     r'"\$\((python3 "\$REPO_ROOT/tests/[A-Za-z0-9_.-]+\.py") && echo pass \|\| (echo \'[^\'\n]*\')\)"')
+# The acceptance scheduler. A contract change under this requirement may only insert one
+# block between the scheduler's marker lines directly after the line that ends the result
+# helpers, with no result line of its own. The amendment pins the block's exact text and the
+# reconstructed source omits it, so the frozen results, expressions and check syntax stay
+# unchanged; any other change to the block needs a new amendment.
+SCHEDULER_REQUIREMENT = "REQ-60"
+SCHEDULER_TARGET = "scheduler"
+SCHEDULER_KEY = "acceptance scheduler"
+RESULT_HELPERS_END = "# <<< result helpers\n"
+SCHEDULER_BLOCK = re.compile(
+    r"\n# >>> acceptance scheduler\n(?:(?!# (?:>>>|<<<) )[^\n]*\n)*# <<< acceptance scheduler\n")
+SCHEDULER_MARKERS = re.compile(r"^# (?:>>>|<<<) acceptance scheduler$", re.M)
 BASE_AMENDMENT_FIELDS = {"schema", "paths", "removed_results", "resources", "added"}
 AMENDMENT_FIELDS = {
     1: BASE_AMENDMENT_FIELDS,
@@ -203,6 +215,14 @@ def kept_group_output(target: str, before: str) -> str | None:
     return None
 
 
+def scheduler_insertion(target: str, key: str, before: str, after: str) -> bool:
+    """Whether a contract change inserts exactly one scheduler block after the result helpers."""
+    block = after[len(before):]
+    return (target == SCHEDULER_TARGET and key == SCHEDULER_KEY and before == RESULT_HELPERS_END
+            and after.startswith(before) and SCHEDULER_BLOCK.fullmatch(block) is not None
+            and re.search(r"^check\b", block, re.M) is None)
+
+
 def validate_replacements(amendment: dict, root: Path) -> list:
     paths, names = mask_replacements(load_name_map(root / "docs/name-map.json", amendment["name_map_sha256"]))
     path_pattern, name_pattern = token_pattern(paths), token_pattern(names)
@@ -228,7 +248,8 @@ def validate_replacements(amendment: dict, root: Path) -> list:
             target, key, before, after = (entry[field] for field in ("target", "key", "before", "after"))
             valid_key = (type(key) is int and 0 <= key < 94 if target == "nonstandard"
                          else isinstance(key, str) and bool(key))
-            if (target not in ("result", "body", "nonstandard") or not valid_key
+            targets = ("result", "body", "nonstandard") + ((SCHEDULER_TARGET,) if contract else ())
+            if (target not in targets or not valid_key
                     or not all(isinstance(value, str) and value for value in (before, after)) or before == after):
                 raise ValueError("Invalid source amendment target or text")
             if (target, key) in seen:
@@ -239,7 +260,10 @@ def validate_replacements(amendment: dict, root: Path) -> list:
                 if (not isinstance(requirement, str) or not isinstance(reason, str)
                         or not reason.strip() or reason.splitlines() != [reason]):
                     raise ValueError("Invalid contract change")
-                if requirement == GROUP_OUTPUT_REQUIREMENT:
+                if requirement == SCHEDULER_REQUIREMENT or target == SCHEDULER_TARGET:
+                    if requirement != SCHEDULER_REQUIREMENT or not scheduler_insertion(target, key, before, after):
+                        raise ValueError("Invalid contract change")
+                elif requirement == GROUP_OUTPUT_REQUIREMENT:
                     if after != kept_group_output(target, before):
                         raise ValueError("Invalid contract change")
                 elif (requirement not in CONTRACT_REQUIREMENTS
@@ -253,13 +277,23 @@ def validate_replacements(amendment: dict, root: Path) -> list:
 
 
 def reconstruct_source(source: str, replacements: list) -> str:
+    def restore(text: str, entry: dict) -> str:
+        after = entry["after"]
+        position = text.find(after)
+        if position < 0 or text.find(after, position + 1) >= 0:
+            raise ValueError("Source amendment text is missing or repeated")
+        return text[:position] + entry["before"] + text[position + len(after):]
+
+    # Remove an approved scheduler block first: its own check calls are no results.
+    for entry in replacements:
+        if entry["target"] == SCHEDULER_TARGET:
+            source = restore(source, entry)
+            if SCHEDULER_MARKERS.search(source) or source.count(RESULT_HELPERS_END) != 1:
+                raise ValueError("Source amendment key differs from the reconstructed text")
     labels = CHECK_LABEL.findall(source)
     for entry in replacements:
-        after = entry["after"]
-        position = source.find(after)
-        if position < 0 or source.find(after, position + 1) >= 0:
-            raise ValueError("Source amendment text is missing or repeated")
-        source = source[:position] + entry["before"] + source[position + len(after):]
+        if entry["target"] != SCHEDULER_TARGET:
+            source = restore(source, entry)
 
     if CHECK_LABEL.findall(source) != labels:
         raise ValueError("Source amendment changes a check description")
@@ -273,6 +307,8 @@ def reconstruct_source(source: str, replacements: list) -> str:
         elif target == "body":
             pattern = r"^" + re.escape(key) + r"\(\)[ \t]+(?:\{\n.*?^\}$|\(\n.*?^\)$)"
             matches = re.findall(pattern, source, re.M | re.S)
+        elif target == SCHEDULER_TARGET:
+            matches = [entry["before"]]
         else:
             matches = nonstandard[key:key + 1]
         if matches != [entry["before"]]:
@@ -775,6 +811,42 @@ class OracleContract(unittest.TestCase):
                 altered["contract_changes"][index] = entry
                 with self.assertRaises(ValueError):
                     validate_replacements(altered, ROOT)
+
+    def test_scheduler_change_admits_only_the_pinned_block_after_the_result_helpers(self) -> None:
+        amendment = copy.deepcopy(self.amendment)
+        validate_replacements(amendment, ROOT)
+        indexes = [index for index, entry in enumerate(amendment["contract_changes"])
+                   if entry["target"] == SCHEDULER_TARGET]
+        self.assertEqual(len(indexes), 1)
+        index = indexes[0]
+        entry = amendment["contract_changes"][index]
+        self.assertEqual((entry["key"], entry["requirement"]), (SCHEDULER_KEY, SCHEDULER_REQUIREMENT))
+        end_marker = "# <<< acceptance scheduler\n"
+        block = entry["after"][len(entry["before"]):]
+        mutations = {
+            "a result inside the block": {**entry, "after": entry["after"].replace(
+                end_marker, 'check "extra" "pass"\n' + end_marker)},
+            "a block after another line": {**entry, "before": "# <<< other\n", "after": "# <<< other\n" + block},
+            "a block without its end marker": {**entry, "after": entry["after"].replace(end_marker, "")},
+            "a nested marker": {**entry, "after": entry["after"].replace(
+                "\n# >>> acceptance scheduler\n", "\n# >>> acceptance scheduler\n# >>> acceptance scheduler\n", 1)},
+            "text after the block": {**entry, "after": entry["after"] + "echo extra\n"},
+            "another requirement": {**entry, "requirement": "REQ-14"},
+            "another key": {**entry, "key": "scheduler"},
+            "a scheduler change as a body": {**entry, "target": "body", "key": "run_acceptance_groups"},
+        }
+        for name, changed in mutations.items():
+            with self.subTest(mutation=name):
+                self.assertNotEqual(changed, entry)
+                altered = copy.deepcopy(amendment)
+                altered["contract_changes"][index] = changed
+                with self.assertRaises(ValueError):
+                    validate_replacements(altered, ROOT)
+        source = (ROOT / "scripts/validate-contracts.sh").read_text()
+        changed_source = source.replace("ACCEPTANCE_JOBS=1\n", "ACCEPTANCE_JOBS=2\n", 1)
+        self.assertNotEqual(changed_source, source)
+        with self.subTest(mutation="a changed block in the source"), self.assertRaises(ValueError):
+            reconstruct_source(changed_source, validate_replacements(amendment, ROOT))
 
     def test_unapproved_nonstandard_check_is_rejected(self) -> None:
         source = (ROOT / "scripts/validate-contracts.sh").read_text()

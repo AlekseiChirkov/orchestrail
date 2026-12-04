@@ -700,6 +700,282 @@ check() {
 }
 # <<< result helpers
 
+# >>> acceptance scheduler
+# Acceptance groups are registered with `acceptance_group <name> <expression>` and run by
+# `run_acceptance_groups`, which prints `check "<name>" "$(<expression>)"` for each group in
+# registration order. ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once:
+# unset, the usable CPUs up to 4 (else 1); set, a positive integer without leading zeros,
+# clamped to 37, else the run exits 2 before its first result. Focused flags exit earlier
+# and never read it. With one job every group runs in this shell. With more, each group
+# runs in its own worker: a background subshell in its own process group whose stdout,
+# stderr, result, status and group log go to private files, replayed at the group's block
+# once every earlier block is printed; a worker that leaves no complete record reports
+# `acceptance worker record missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run
+# beside others; any other group runs alone. A worker owns its process group, every process
+# whose environment holds its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches
+# descendants that start new sessions) and their descendants. When a worker ends, its
+# remaining processes are stopped (TERM, then KILL after 2 s) before its slot is reused, and
+# the region returns only after every owned process has ended. INT or TERM stops every
+# owned process the same way and exits 130 or 143 without a summary.
+ACCEPTANCE_JOBS=1
+if [ "${ORCHESTRAIL_TEST_JOBS+set}" = set ]; then
+  if ! [[ "$ORCHESTRAIL_TEST_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'ERROR: ORCHESTRAIL_TEST_JOBS must be a positive integer without leading zeros, not %q\n' \
+      "$ORCHESTRAIL_TEST_JOBS" >&2
+    exit 2
+  fi
+  if [ "${#ORCHESTRAIL_TEST_JOBS}" -gt 2 ] || [ "$ORCHESTRAIL_TEST_JOBS" -gt 37 ]; then
+    ACCEPTANCE_JOBS=37
+  else
+    ACCEPTANCE_JOBS="$ORCHESTRAIL_TEST_JOBS"
+  fi
+else
+  acceptance_cpus="$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null)" ||
+    acceptance_cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null)" || acceptance_cpus=1
+  if [[ "$acceptance_cpus" =~ ^[1-9][0-9]{0,5}$ ]]; then
+    ACCEPTANCE_JOBS=$((acceptance_cpus < 4 ? acceptance_cpus : 4))
+  fi
+  unset acceptance_cpus
+fi
+
+ACCEPTANCE_NAMES=()
+ACCEPTANCE_EXPRESSIONS=()
+ACCEPTANCE_PARALLEL_GROUPS=()
+ACCEPTANCE_RUN_DIR=
+ACCEPTANCE_EXCLUSIVE=0
+declare -A ACCEPTANCE_RUNNING=()
+
+acceptance_group() {
+  ACCEPTANCE_NAMES+=("$1")
+  ACCEPTANCE_EXPRESSIONS+=("$2")
+}
+
+acceptance_is_parallel() {
+  local name
+  for name in "${ACCEPTANCE_PARALLEL_GROUPS[@]}"; do
+    [ "$name" != "$1" ] || return 0
+  done
+  return 1
+}
+
+# Stop the processes owned by the workers with the given marker (a trailing slash matches
+# every worker of this run) and process groups: TERM, then KILL after 2 s, until all ended.
+acceptance_stop_owned() {
+  python3 -I - "$@" <<'PYACCEPTANCESTOP' || :
+import os
+import signal
+import sys
+import time
+
+marker = os.fsencode("ORCHESTRAIL_ACCEPTANCE_WORKER=" + sys.argv[1])
+every_worker = marker.endswith(b"/")
+groups = {int(value) for value in sys.argv[2:] if value.isdigit()}
+GRACE_SECONDS = 2.0
+marks = {}
+# A started stop completes; the validator handles INT and TERM once it returns.
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+
+def live(state):
+    return state not in (b"Z", b"X")
+
+
+def process_table():
+    table = {}
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                with open(f"/proc/{entry}/stat", "rb") as handle:
+                    fields = handle.read().rpartition(b")")[2].split()
+                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19])
+            except (OSError, IndexError, ValueError):
+                pass
+    return table
+
+
+def is_marked(pid, start):
+    if (pid, start) not in marks:
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as handle:
+                items = handle.read().split(b"\0")
+        except OSError:
+            items = []
+        marks[pid, start] = any(item == marker or (every_worker and item.startswith(marker)) for item in items)
+    return marks[pid, start]
+
+
+def owned(table):
+    protected, pid = set(), os.getpid()
+    while pid in table and pid not in protected:
+        protected.add(pid)
+        pid = table[pid][1]
+    found = {pid for pid, (state, _, group, start) in table.items()
+             if pid not in protected and live(state) and (group in groups or is_marked(pid, start))}
+    children = {}
+    for pid, (_, parent, _, _) in table.items():
+        children.setdefault(parent, []).append(pid)
+    pending = list(found)
+    while pending:
+        for child in children.get(pending.pop(), ()):
+            if child not in found and child not in protected and live(table[child][0]):
+                found.add(child)
+                pending.append(child)
+    return found
+
+
+began, terminated = time.monotonic(), set()
+while True:
+    table = process_table()
+    alive = owned(table)
+    if not alive:
+        break
+    elapsed = time.monotonic() - began
+    number = signal.SIGTERM if elapsed < GRACE_SECONDS else signal.SIGKILL
+    for pid in alive:
+        if number == signal.SIGKILL or (pid, table[pid][3]) not in terminated:
+            try:
+                os.kill(pid, number)
+            except OSError:
+                pass
+            terminated.add((pid, table[pid][3]))
+    if elapsed > GRACE_SECONDS + 5:
+        sys.exit(1)
+    time.sleep(0.02)
+PYACCEPTANCESTOP
+}
+
+acceptance_interrupt() {
+  trap '' INT TERM
+  if [ -n "$ACCEPTANCE_RUN_DIR" ]; then
+    acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${!ACCEPTANCE_RUNNING[@]}"
+    rm -rf -- "$ACCEPTANCE_RUN_DIR"
+  fi
+  exit "$1"
+}
+
+# Start the worker of group $1 in its own process group with private output files.
+acceptance_start_worker() {
+  local index="$1" base="$ACCEPTANCE_RUN_DIR/$1"
+  set -m
+  (
+    export ORCHESTRAIL_ACCEPTANCE_WORKER="$base"
+    ACCEPTANCE_GROUP_LOG=/dev/null
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || ACCEPTANCE_GROUP_LOG="$base.log"
+    started=0
+    finished=0
+    ! read_result_uptime_ms || started="$RESULT_UPTIME_MS"
+    result="$(eval "${ACCEPTANCE_EXPRESSIONS[index]}")" || :
+    ! read_result_uptime_ms || finished="$RESULT_UPTIME_MS"
+    printf '%s' "$result" > "$base.result"
+    printf '%s\n' "$((finished > started ? finished - started : 0))" > "$base.status.tmp"
+    mv -f -- "$base.status.tmp" "$base.status"
+  ) > "$base.stdout" 2> "$base.stderr" < /dev/null &
+  ACCEPTANCE_RUNNING[$!]="$index"
+  set +m
+}
+
+# Print the block of group $1 from its worker's private files.
+acceptance_replay() {
+  local index="$1" base="$ACCEPTANCE_RUN_DIR/$1" duration result
+  cat -- "$base.stdout" 2>/dev/null || :
+  cat -- "$base.stderr" >&2 2>/dev/null || :
+  if [ -f "$base.status" ] && [ -f "$base.result" ] && read -r duration < "$base.status" &&
+    [[ "$duration" =~ ^[0-9]+$ ]]; then
+    result=
+    IFS= read -r -d '' result < "$base.result" || :
+    if [ -n "$ACCEPTANCE_GROUP_DIR" ] && [ -e "$base.log" ]; then
+      mv -f -- "$base.log" "$ACCEPTANCE_GROUP_LOG" 2>/dev/null || :
+    fi
+    if [ "$RESULT_TIMINGS" = 1 ] && read_result_uptime_ms; then
+      RESULT_UPTIME_MS=$((RESULT_UPTIME_MS - duration))
+    fi
+    check "${ACCEPTANCE_NAMES[index]}" "$result"
+  else
+    check "${ACCEPTANCE_NAMES[index]}" 'acceptance worker record missing'
+  fi
+}
+
+# Whether group $1 may start now: a parallel group while fewer than the jobs run and no
+# other group runs alone, any other group only when nothing runs.
+acceptance_admissible() {
+  local running="${#ACCEPTANCE_RUNNING[@]}"
+  if [ "$ACCEPTANCE_EXCLUSIVE" = 1 ]; then
+    return 1
+  fi
+  if acceptance_is_parallel "${ACCEPTANCE_NAMES[$1]}"; then
+    [ "$running" -lt "$ACCEPTANCE_JOBS" ]
+  else
+    [ "$running" -eq 0 ]
+  fi
+}
+
+acceptance_run_workers() {
+  local count="${#ACCEPTANCE_NAMES[@]}" next=0 printed=0 pid index status
+  local -a ended=()
+  local -A finished=()
+  ACCEPTANCE_RUNNING=()
+  ACCEPTANCE_EXCLUSIVE=0
+  ACCEPTANCE_RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/validator-acceptance.XXXXXX" 2>/dev/null)" ||
+    ACCEPTANCE_RUN_DIR=
+  if [ -z "$ACCEPTANCE_RUN_DIR" ]; then
+    for ((index = 0; index < count; index++)); do
+      check "${ACCEPTANCE_NAMES[index]}" 'acceptance worker record missing'
+    done
+    return 0
+  fi
+  trap 'acceptance_interrupt 130' INT
+  trap 'acceptance_interrupt 143' TERM
+  while [ "$printed" -lt "$count" ]; do
+    while [ "$next" -lt "$count" ] && acceptance_admissible "$next"; do
+      acceptance_is_parallel "${ACCEPTANCE_NAMES[next]}" || ACCEPTANCE_EXCLUSIVE=1
+      acceptance_start_worker "$next"
+      next=$((next + 1))
+    done
+    while [ "$printed" -lt "$count" ] && [ -n "${finished[$printed]+set}" ]; do
+      acceptance_replay "$printed"
+      printed=$((printed + 1))
+    done
+    [ "${#ACCEPTANCE_RUNNING[@]}" -gt 0 ] || continue
+    pid=
+    status=0
+    wait -n -p pid || status=$?
+    if [ -z "$pid" ] && [ "$status" -eq 127 ]; then
+      # No job is left to wait for: every recorded worker has ended.
+      ended=("${!ACCEPTANCE_RUNNING[@]}")
+    elif [ -n "$pid" ] && [ -n "${ACCEPTANCE_RUNNING[$pid]+set}" ]; then
+      ended=("$pid")
+    else
+      continue
+    fi
+    for pid in "${ended[@]}"; do
+      index="${ACCEPTANCE_RUNNING[$pid]}"
+      unset 'ACCEPTANCE_RUNNING[$pid]'
+      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" "$pid"
+      acceptance_is_parallel "${ACCEPTANCE_NAMES[index]}" || ACCEPTANCE_EXCLUSIVE=0
+      finished[$index]=1
+    done
+  done
+  acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/"
+  trap - INT TERM
+  rm -rf -- "$ACCEPTANCE_RUN_DIR"
+  ACCEPTANCE_RUN_DIR=
+}
+
+run_acceptance_groups() {
+  local index
+  if [ "$ACCEPTANCE_JOBS" -gt 1 ] && [ "${#ACCEPTANCE_NAMES[@]}" -gt 0 ]; then
+    acceptance_run_workers
+  else
+    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do
+      check "${ACCEPTANCE_NAMES[index]}" "$(eval "${ACCEPTANCE_EXPRESSIONS[index]}")"
+    done
+  fi
+  ACCEPTANCE_NAMES=()
+  ACCEPTANCE_EXPRESSIONS=()
+}
+# <<< acceptance scheduler
+
 # ── Group 1: Protected section writers ───────────────────────────────
 
 check "## Task Analysis has writer" \
