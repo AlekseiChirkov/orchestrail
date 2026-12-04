@@ -2243,6 +2243,13 @@ class CapabilityDispatchContract(unittest.TestCase):
         self.assertRegex(repository_mode, r"(?i)\b(?:after|once) (?:the )?(?:capability )?(?:guard|preflight)\b")
         self.assertNotIn("before anything else", repository_mode.lower())
 
+    def test_codex_positive_records_are_scoped_at_dispatch(self) -> None:
+        profile = section(current("harness/codex/capabilities.md"), "## Capability records")
+        prose = " ".join(profile.replace("`", "").split())
+        self.assertIn("require the current session to match its runtime and limitations", prose)
+        self.assertIn("Treat a mismatch or unverified scope as unknown", prose)
+        self.assertIn("At dispatch, still check session tool availability and permission", prose)
+
 
 class InstructionKnowledgeContract(unittest.TestCase):
     def test_migration_decision_preserves_prior_authority(self) -> None:
