@@ -1906,7 +1906,7 @@ class RuleSourceMigration(unittest.TestCase):
                  "--from", str(SOURCE), "--hook-result", '{"status":"unavailable","reason":"fixture"}'],
                 cwd=fixture, env={**os.environ, "HOME": str(fixture / "home"),
                                   "XDG_CONFIG_HOME": str(fixture / "config"), "XDG_STATE_HOME": str(fixture / "state")},
-                capture_output=True, text=True, check=False, timeout=30,
+                capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for adapter in sorted(SOURCE.glob("harness/*/deploy.env")):
@@ -1976,13 +1976,13 @@ class RuleMigrationRepairTests(unittest.TestCase):
             ]
 
             result = subprocess.run([sys.executable, *arguments], cwd=package, env=environment, capture_output=True,
-                                    text=True, check=False, timeout=30)
+                                    text=True, check=False, timeout=CHECKER_TIMEOUT)
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             target = package / "rules/contract-subtask-decomposition.md"
             target.write_text(target.read_text().replace("## Decomposition Rules", "## Removed section", 1))
             invalid = subprocess.run([sys.executable, *arguments], cwd=package, env=environment, capture_output=True,
-                                     text=True, check=False, timeout=30)
+                                     text=True, check=False, timeout=CHECKER_TIMEOUT)
             self.assertEqual(invalid.returncode, 1, invalid.stdout + invalid.stderr)
             self.assertIn("invalid section owners or digests", invalid.stderr)
             self.assertNotIn("CalledProcessError", invalid.stderr)
@@ -2149,7 +2149,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, "-I", str(package / "scripts/deploy-skills.py"), "deploy",
                  "--from", str(package), "--hook-result", hook],
-                cwd=package, env=environment, capture_output=True, text=True, check=False, timeout=30,
+                cwd=package, env=environment, capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for adapter in sorted((package / "harness").glob("*/deploy.env")):
@@ -2173,7 +2173,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
 
     def test_strict_checker_accepts_the_complete_migration(self) -> None:
         result = subprocess.run([sys.executable, "-I", str(CHECKER)], cwd=SOURCE,
-                                capture_output=True, text=True, check=False, timeout=30)
+                                capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT)
         findings = [line for line in result.stdout.splitlines() if not line.startswith("info ")]
         self.assertEqual((result.returncode, result.stderr, findings), (0, "", []), result.stdout)
 

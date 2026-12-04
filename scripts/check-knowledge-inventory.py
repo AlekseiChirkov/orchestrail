@@ -91,7 +91,7 @@ class KnowledgeInventoryTests(unittest.TestCase):
     def check(self, repo: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["bash", "-c", f"{identity_check()}\n{CHECK}"], cwd=repo,
-            env=self.env, capture_output=True, text=True, timeout=15,
+            env=self.env, capture_output=True, text=True, timeout=IDENTITY_CHECK_TIMEOUT,
         )
 
     def test_source_checkout_matches_public_identity_ledger(self) -> None:
