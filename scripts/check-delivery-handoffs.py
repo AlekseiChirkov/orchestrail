@@ -352,6 +352,13 @@ class HandoffTests(unittest.TestCase):
                 process.stdin.write('{"action":"begin-draft"}\n')
                 process.stdin.flush()
                 self.assertFalse(json.loads(process.stdout.readline())["ok"])
+                tree = self.git("rev-parse", f"{self.start}^{{tree}}")
+                advanced = self.git("commit-tree", tree, "-p", self.start, "-m", "Advance fixture upstream")
+                self.git("update-ref", "refs/remotes/origin/dev", advanced)
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": advanced,
+                                                "policy": self.provider_policy(advanced)}) + "\n")
+                process.stdin.flush()
+                self.assertIn("starting target generation", json.loads(process.stdout.readline())["error"])
                 self.git("update-ref", "refs/remotes/origin/dev", self.start)
                 process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
                                                 "policy": self.provider_policy(self.start)}) + "\n")
