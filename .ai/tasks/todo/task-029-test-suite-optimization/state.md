@@ -800,6 +800,7 @@ T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: green | atomi
          units — contract-validator pass 646.8 s; golden-runs pass 344.3 s; audit-instructions-suite pass 257.1 s; run-tests-suite pass 331.0 s; capture-output pass 180.9 s; finalization-workflow pass 143.9 s; controller-step pass 132.3 s; lint-instructions-suite pass 125.0 s; inventory-amendment pass 117.7 s; context-tiering pass 86.9 s; finalization-coordinator pass 77.5 s; context-pack pass 38.3 s; deploy-skills pass 19.2 s; finalization-safety pass 17.3 s; lint-instructions pass 15.2 s; knowledge-inventory pass 8.0 s; repo-set pass 3.7 s; measure-context pass 0.5 s; spec-draft-contract pass 0.1 s
          finalize — architecture: no module or interface change (test suites and evidence only), no update proposed; plan T-09c not-started → done returned as a delta; composite T-09 rollup stays in-progress (T-09b not started), no composite delta; compression requested from the Orchestrator
   commits: a67a5f6, 29827f1, 098405a, ac1a075
+  context-packet: validator sha256:b2f571630deb22676ecb997e1ec9f4e4f1e695f1945d6050f9a950ddfa256803
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
