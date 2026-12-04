@@ -573,7 +573,18 @@ T-06 | Parallel scheduling and sharding | atomic-tests: green | atomic-execution
          finding (optional) — ShardTest checks a sharded unit's peak_tree_rss_mib only when samples exist (`if peaks and …`), so the REQ-64 rule "the maximum of per-sample sums over the shards" has no unconditional assertion; the code implements it in sample()
          finding (optional) — an exclusive unit is admissible only when nothing runs, so unless it is first by priority it starts after the waiting queue drains (capture-output, 114 s, would run alone at the end); this is REQ-26/REQ-29 as written, and the budget leaf should confirm its makespan model places it the same way; context-receipt: validator packet sha256:c8888131a2e3bf94387a615c29fd22c6b20b6e51ce725880b7b4c597711ad8b2 fresh epoch 1
   notes: pav-check DONE — 5/5 AC met; RED reproduced at f08734b (19 tests, 39 assertion failures, 0 errors); runner suite 208/208 at c3be038 under 3.14 and 3.12.16; implementer's complete validator (895/0/2, head 44aa233) verified, product files unchanged to HEAD; real-tree --jobs 3 vs --sequential equal over four units; three optional findings
-  notes: pav-propose --batch — 5 proposals returned as a section-append delta for `## Improvement Proposals (T-06)`: Do Now 1 (clamp an over-long job count instead of crashing), recorded for later review and not applied; Do Later 1 (placement of exclusive units in the start order, for the budget and levers work); Optional 3 (engine-level test of the sharded unit's per-sample RSS sum; warn when MemAvailable reads as 0; keep the scheduler loop from blocking on one item's 2 s stop grace)
+  notes: pav-propose --batch — 5 proposals returned as a section-append delta for `## Improvement Proposals (T-05)
+
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- docs/analysis/2026-12-04-test-suite-baseline/: commit the budget derivation inputs that are missing (the 3.14 run's validator stdout and the plan input that budget.py reads, which equals the slots, shards, exclusive and kind of scripts/test-set.json), or state in the record that derivation/budget.py needs the run directories, so the 3.14 prediction and the 3.14 validator split can be re-derived from the evidence directory alone (reproducibility; the committed results were reproduced byte for byte from the preserved runs).
+
+## Improvement Proposals (T-06)`: Do Now 1 (clamp an over-long job count instead of crashing), recorded for later review and not applied; Do Later 1 (placement of exclusive units in the start order, for the budget and levers work); Optional 3 (engine-level test of the sharded unit's per-sample RSS sum; warn when MemAvailable reads as 0; keep the scheduler loop from blocking on one item's 2 s stop grace)
   notes: pav-close — no composite lists T-06 in children:, no integration trigger; plan.md and compression returned as deltas (orchestrated mode, not written)
   commits: f08734b, 108c686
   context-packet: validator sha256:c8888131a2e3bf94387a615c29fd22c6b20b6e51ce725880b7b4c597711ad8b2
@@ -842,32 +853,13 @@ T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: green | atomi
          pav-close — composite T-09 (children T-09a, T-09c, T-09b): waiting for sibling T-09b (atomic-validation not-started), no composite validation triggered; plan and compression returned as deltas (orchestrated mode)
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/251
 
-T-09b | Acceptance measurement and record | atomic-tests: n-a | atomic-execution: complete | atomic-validation: not-started
-  last_action: re-measured at 268f78e3c0f3f95ab1be627ad6f0cd91bc0e8ffe and recorded in fa0e235: both series 3/3 qualifying passes, all within (3.12.16: 665.848, 757.083, 756.567 s; 3.14.4: 751.329, 750.493, 681.476 s); controller suite 158 OK under 3.12.16 and 3.14.4; AC-53 met (44/44 test-file commits carry an independent REQ-63 statement); the 4e37104 series kept as the earlier measurement
+T-09b | Acceptance measurement and record | atomic-tests: n-a | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met (AC-48, AC-55, AC-44/43/46 records, AC-19, AC-53, NFR-05); six reports at 268f78e verified against the record (within, 19/19, 0 violations, quiet/cold, walls 665.8–757.1 s), 44/44 test-file commits covered by REQ-63 statements, evidence sanitized losslessly
   branch: docs/test-suite-remeasure
   base_branch: fix/controller-read-bound
   base_commit: 1d680ad
   target_files: docs/analysis/<date>-test-suite-acceptance.md, docs/analysis/<date>-test-suite-acceptance/, docs/README.md, .ai/context/runbook.md, scripts/README.md, docs/USAGE.md, docs/GOLDEN-RUNS.md
   blocker: none
-  notes:
-### Do Now
-- Stop the engine writing interpreter bytecode into the checkout: loading the bootstrap by path creates scripts/__pycache__/run_tests_unit.cpython-*.pyc during every run that has a unittest unit, while the runner is to write only its run directory and lock; set sys.dont_write_bytecode = True before the load or start the engine with -B (scripts/run-tests.py → load_bootstrap; scripts/run-tests.sh) — assigned to the process-ownership leaf
-- Report an unusable lock location or report file as an ERROR line with a contract exit code instead of a traceback with exit 1, which is reserved for a unit that did not pass: catch OSError from opening the lock file (git dir or XDG_RUNTIME_DIR) and from writing report.json (scripts/run-tests.py → acquire_lock, run_units) — assigned to the process-ownership leaf
-### Do Later
-- Once the contract validator writes its results file, treat a validator unit that exits successfully without that file as error instead of a pass with no coverage records; today a missing file counts as complete so that runs before that change still pass (scripts/run-tests.py → read_results, collect_validator) — assigned to the validator results leaf
-### Optional
-- Pair each time_ms value with its result by description text rather than by counting [PASS]/[FAIL]/[SKIP] stdout lines, so a multi-line failure message containing such a line cannot shift later acceptance-group times (scripts/run-tests.py → result_times, validator_groups)
-- Refresh the launcher header comment, which still lists only --list and --help and omits exit codes 1 and 5 (scripts/run-tests.sh)
-### Do Now
-- [batch, not applied] Clamp a job count that matches the pattern but has more than two digits to 64 without converting it to an integer, so a value above the interpreter's 4300-digit limit no longer ends in a ValueError traceback and exit 1; add the 5000-digit value for `--jobs` and ORCHESTRAIL_TEST_JOBS to the above-64 test first (scripts/run-tests.py → requested_jobs; scripts/check-run-tests.py → JobsResolutionTest)
-### Do Later
-- An exclusive unit is admissible only when nothing runs, so unless it is first by priority it starts after the waiting queue drains (capture-output, 114 s, runs alone at the end of a full run); the budget and levers work should confirm the makespan model places it there, or decide on a start-order rule for exclusive units, which REQ-29's no-waiting rule currently rules out (scripts/run-tests.py → admissible, run_scheduled)
-### Optional
-- Add an engine-level test of sample() with a fake process table so the sharded unit's peak_tree_rss_mib is asserted as the maximum of per-sample sums over its shards; ShardTest checks it only when samples exist (scripts/check-run-tests.py → ShardTest; scripts/run-tests.py → sample)
-- Warn on stderr when MemAvailable reads as 0, since the memory budget then admits every item only alone and a parallel run silently becomes serial (scripts/run-tests.py → run_units, meminfo_mib)
-- Keep the scheduler loop from blocking for one item's 2 s TERM grace in stop_on_timeout and stop_leftovers, which delays refills, other items' timeouts and their recorded durations (scripts/run-tests.py → run_scheduled, finish)
-### Do Now
-None
   context-packet: implementer sha256:21c2082a6710815504437a7d78eb3bc77150ebb921fc4f14e67d50727b83e748
   notes: context-receipt: implementer packet sha256:21c2082a6710815504437a7d78eb3bc77150ebb921fc4f14e67d50727b83e748 fresh epoch 1
          tdd: none — unit and integration inapplicable (no code or behaviour added); contract inapplicable (no interface changes); smoke inapplicable (a committed check of the record in a unit source would fail the measured acceptance runs, which include every unit); criteria verified by the measurement tools' outputs
@@ -883,6 +875,15 @@ None
   notes: AC-19 through 268f78e: 45 commits, 25 before and 20 after 4436156, 0 on another line, no merges
   notes: verification: OperatingDocumentationTest 13 OK under 3.12.16 (84fd9d47253c9112a8d5ab7f518bbd80) and 3.14.4 (b5222adb68e5f7315778593e19ff0c1a); lint-instructions exit 0 (7930db6e41a0ad96bfa1eb10e3665e3e); no separate complete validator (the six acceptance runs include it at 268f78e)
   context-packet: validator sha256:39cd32bdcfaa3d6ea0703586373d1f1c84718c7e07723a6891776e48ab2af3e2
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/259 (first measurement: https://github.com/AlekseiChirkov/orchestrail/pull/257)
+  notes: context-receipt: validator packet sha256:39cd32bdcfaa3d6ea0703586373d1f1c84718c7e07723a6891776e48ab2af3e2 fresh epoch 1
+  notes: pav-check DONE — six acceptance JSONs: revision 268f78e, verdict within, exit 0, 19/19 pass, 0 violations/relaxed/leaks, quiet+cold+reference, 18 conditions equal, 37 groups 3873/21; walls, time -v figures and unit table equal the record; committed JSON/stdout/stderr equal the raw copies after the <scratchpad> prefix map, raw sha256 equal the record; 24/25 OUTPUT lines verify (overhead capture gone, as disclosed); USAGE.md, runbook.md and docs/README.md cite the same numbers; no /tmp, /home or private token; no planning identifier in record, index line, doc diffs or commits
+  notes: pav-check — AC-53 44/44 commits cited in record and state, spot-checked a9a6404, 7dcf50a, 108c686, 29827f1, 391ce93, afb317b+d546f90+2cf088c; AC-19 recomputed 45 = 25 + 20, 0 other, 0 merges; tdd n-a justification valid
+  notes: pav-check verification — OperatingDocumentationTest 13 OK under 3.12.16 `OUTPUT 7c78d37dc0d8dc0e90e0160ea0fb1fbc | sha256:5a2b433bc82e80f3cf907c9cadfe3dcc2bf661acf0112e0e6eaa5086804d647a | exit:0 | capture:complete`; lint-instructions exit 0 `OUTPUT 09b93af3a5c451428f3c69ca25465b22 | sha256:050b9bf0f80a37a640747e5a795f4ee4b8e7d6ce8895c5e9634be954a487fdcf | exit:0 | capture:complete`; git diff --check clean
+  notes: finding (minor) — no complete validator on fa0e235 (docs-only after 268f78e); the full validator runs on the final tree before main
+  notes: finding (minor) — T-01c/T-06 proposal sections had been misplaced inside this block; relocated by the Orchestrator to their own Improvement Proposals sections, orphan heading dropped
+  notes: pav-propose --batch — Do Now 1 (relocation, applied by the Orchestrator), Do Later 2, Optional 0
+  notes: pav-close — composite T-09: all children complete → composite validation due
 
 T-09d | Controller packet-read bound without slack | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done — DoD met (3/3 acceptance criteria under the 2026-12-05 amendment); packet-read bound equals the whole chunks holding the bytes the helper needs, a one-chunk over-read fails at every probed TMPDIR length under 3.12.16 and 3.14.4, suite 158/158; combined REQ-63 statement for afb317b+d546f90+2cf088c recorded; plan T-09d done → reviewed returned as a delta
@@ -1114,6 +1115,17 @@ None
 - State in the bootstrap header that `__file__` is the source as passed, `__loader__` is None and stdlib modules the bootstrap imports cannot be shadowed by a module next to the source, unlike direct execution (scripts/run_tests_unit.py → module docstring)
 - Tolerate custom result objects without optional reporting methods such as addSubTest or addUnexpectedSuccess by wrapping only the methods present (scripts/run_tests_unit.py → Recorder.attach)
 
+## Improvement Proposals (T-01c)
+
+### Do Now
+- Stop the engine writing interpreter bytecode into the checkout: loading the bootstrap by path creates scripts/__pycache__/run_tests_unit.cpython-*.pyc during every run that has a unittest unit, while the runner is to write only its run directory and lock; set sys.dont_write_bytecode = True before the load or start the engine with -B (scripts/run-tests.py → load_bootstrap; scripts/run-tests.sh) — assigned to the process-ownership leaf
+- Report an unusable lock location or report file as an ERROR line with a contract exit code instead of a traceback with exit 1, which is reserved for a unit that did not pass: catch OSError from opening the lock file (git dir or XDG_RUNTIME_DIR) and from writing report.json (scripts/run-tests.py → acquire_lock, run_units) — assigned to the process-ownership leaf
+### Do Later
+- Once the contract validator writes its results file, treat a validator unit that exits successfully without that file as error instead of a pass with no coverage records; today a missing file counts as complete so that runs before that change still pass (scripts/run-tests.py → read_results, collect_validator) — assigned to the validator results leaf
+### Optional
+- Pair each time_ms value with its result by description text rather than by counting [PASS]/[FAIL]/[SKIP] stdout lines, so a multi-line failure message containing such a line cannot shift later acceptance-group times (scripts/run-tests.py → result_times, validator_groups)
+- Refresh the launcher header comment, which still lists only --list and --help and omits exit codes 1 and 5 (scripts/run-tests.sh)
+
 ## Improvement Proposals (T-01d)
 
 ### Do Now
@@ -1242,16 +1254,16 @@ None
 ### Optional
 - tests/hook-install.sh test_hook_sync_embeds_capabilities_once_and_preserves_all_deployment_targets: read the record with `line.removeprefix('installation-result: ')` and split the one long comprehension over two lines (readability; same strictness, no behaviour change).
 
-## Improvement Proposals (T-05)
+## Improvement Proposals (T-06)
 
 ### Do Now
-None
-
+- [batch, not applied] Clamp a job count that matches the pattern but has more than two digits to 64 without converting it to an integer, so a value above the interpreter's 4300-digit limit no longer ends in a ValueError traceback and exit 1; add the 5000-digit value for `--jobs` and ORCHESTRAIL_TEST_JOBS to the above-64 test first (scripts/run-tests.py → requested_jobs; scripts/check-run-tests.py → JobsResolutionTest)
 ### Do Later
-None
-
+- An exclusive unit is admissible only when nothing runs, so unless it is first by priority it starts after the waiting queue drains (capture-output, 114 s, runs alone at the end of a full run); the budget and levers work should confirm the makespan model places it there, or decide on a start-order rule for exclusive units, which REQ-29's no-waiting rule currently rules out (scripts/run-tests.py → admissible, run_scheduled)
 ### Optional
-- docs/analysis/2026-12-04-test-suite-baseline/: commit the budget derivation inputs that are missing (the 3.14 run's validator stdout and the plan input that budget.py reads, which equals the slots, shards, exclusive and kind of scripts/test-set.json), or state in the record that derivation/budget.py needs the run directories, so the 3.14 prediction and the 3.14 validator split can be re-derived from the evidence directory alone (reproducibility; the committed results were reproduced byte for byte from the preserved runs).
+- Add an engine-level test of sample() with a fake process table so the sharded unit's peak_tree_rss_mib is asserted as the maximum of per-sample sums over its shards; ShardTest checks it only when samples exist (scripts/check-run-tests.py → ShardTest; scripts/run-tests.py → sample)
+- Warn on stderr when MemAvailable reads as 0, since the memory budget then admits every item only alone and a parallel run silently becomes serial (scripts/run-tests.py → run_units, meminfo_mib)
+- Keep the scheduler loop from blocking for one item's 2 s TERM grace in stop_on_timeout and stop_leftovers, which delays refills, other items' timeouts and their recorded durations (scripts/run-tests.py → run_scheduled, finish)
 
 ## Improvement Proposals (T-08)
 
@@ -1299,3 +1311,13 @@ None
 None
 ### Optional
 - scripts/check-controller-step.py packet-read test: the bound mirrors the helper's four-newline stop rule (last three lines plus the newline that ends the fourth from the end), so a change to the packet trailer format must update the test's derivation with it; the comment states the rule (record only)
+
+## Improvement Proposals (T-09b)
+
+### Do Now
+- [batch, applied by the Orchestrator] Move the misplaced T-01c/T-06 proposal headings out of the T-09b Subtask Progress block into their own Improvement Proposals sections and drop the orphan "### Do Now / None" (state.md)
+### Do Later
+- Capture the runner-overhead run in the repository's capture store so its OUTPUT line stays verifiable after the fixture directory is removed
+- A helper that maps sanitization prefixes and checks an acceptance record's tables against its committed reports
+### Optional
+None
