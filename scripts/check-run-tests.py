@@ -9161,6 +9161,17 @@ class OperatingDocumentationTest(unittest.TestCase):
                 re.escape("--sequential"), re.escape("CEILING NOT ENFORCED: sequential fallback"),
             ])
 
+    def test_an_effective_job_count_of_one_selects_the_sequential_fallback(self) -> None:
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                r"`not-enforced`[^.]*\beffective job count of 1\b",
+                re.escape("--jobs 1"), re.escape("ORCHESTRAIL_TEST_JOBS=1"),
+                r"`not-applicable`[^.]*(?:`jobs-override`|jobs override)[^.]*\babove 1\b",
+            ])
+            with self.subTest(document=relative, claim="every given job count"):
+                text = prose(document_section(self, relative))
+                self.assertNotRegex(text, r"(?i)\b(?:any|a) given value makes the ceiling not applicable")
+
     def test_every_runner_option_and_exit_code_is_documented(self) -> None:
         result = subprocess.run(
             [BASH, LAUNCHER_REL, "--help"], cwd=SOURCE_ROOT, env=scrubbed_environment(),
