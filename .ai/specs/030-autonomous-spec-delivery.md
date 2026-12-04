@@ -15,35 +15,31 @@ Owner request in the conversation on 2026-12-03, translated from Russian:
 > autonomously without human participation. Write a specification following the
 > same principles as the other specifications. Wait for my permission to implement it.
 
-The example path identifies the input in the original request. The current request
-authorizes writing this specification only.
+The example path identifies the input in the original draft request. The owner
+authorized implementation and revised the invocation authority on 2026-12-04.
+See Decisions and the Change Log for the approved delivered contract.
 
 ## Context & Problem
 
-- `/spec-draft` has an autonomous authoring mode, an explicit overwrite guard and a
-  manual handoff to implementation (`workflows/spec-draft.md:14`, `:49`, `:56`, `:319`, `:331`).
-- `/spec-run --allow-pr` publishes a reviewed stack. It retains a human gate for missing
-  intent, uses the default branch for a single-repository stack and stops on the quick
-  path. Its preflight also rejects tracked changes, which can include a freshly refined
-  tracked spec (`workflows/spec-run.md:54`, `:193`, `:229`, `:243`, `:299`,
-  `rules/contract-git-branches.md:21`).
-- The phase contract limits automatic handoffs to declared parents. The publication
-  and Git contracts reserve PR merging for the owner. The Claude Code Git hook routes
-  `gh pr merge` and recognized merge endpoints to approval (`rules/contract-phase-control.md:14`,
-  `:62`, `rules/contract-git-publication.md:17`, `rules/contract-git-flow.md:28`,
-  `hooks/git_rails.py:3893`, `:3898`).
-- Standalone Finalization owns verified cleanup and archival. It has no commit or
-  publication authority and requires both a successful `finish` result and the persisted
-  marker (`workflows/finalization.md:23`, `:28`, `:178`, `:234`,
-  `rules/contract-git-finalization.md:8`).
-- The source Codex capability profile currently declares `sub-agents`, `agent-messaging`
-  and `git` as unknown. `/spec-run` requires each declaration and the permitted session
-  tool to be available (`harness/codex/capabilities.md:21`, `:31`, `:49`,
-  `workflows/spec-run.md:67`).
+- Standalone `/spec-draft` authorizes one output under its overwrite guard and
+  reports readiness before the implementation handoff (`workflows/spec-draft.md:15–20`,
+  `:48–63`, `:329–341`).
+- Standalone `/spec-run --allow-pr` publishes and promotes a validated stack.
+  Its own scope ends before merging. A verified delivery parent supplies its
+  bound base and draft allowance (`workflows/spec-run.md:49–71`, `:158–177`,
+  `:701–729`, `rules/contract-git-publication.md:17`).
+- Finalization owns verified cleanup and archival of the integrated task.
+  The delivery parent waits for the successful helper result and persisted
+  marker before closure publication (`workflows/finalization.md:24–32`,
+  `:48–68`, `workflows/deliver-spec.md:85–105`).
+- Codex capability declarations are scoped to verified runtimes. Check matching
+  worker dispatch, messaging and Git permission in the current session before
+  mutating state (`harness/codex/capabilities.md:25–31`, `:38–44`, `:59–65`,
+  `workflows/spec-run.md:73–81`).
 
-Today these boundaries require the owner to drive the transitions and Git integration by
-hand. The requested sequence needs its own invocation, a narrow authorization contract
-and durable evidence across the boundaries.
+The separate delivery entry point owns the automatic transitions across these
+stages. It binds the authority to the exact invocation and retains the evidence
+needed to resume (`workflows/deliver-spec.md:19–48`).
 
 ## Goal
 
@@ -139,8 +135,8 @@ the outcomes and the evidence needed to verify or resume it.
   original bases and pre-review evidence before making any merge request.
 - **REQ-08.** WHEN the next stack PR is eligible, THE SYSTEM SHALL integrate that one
   PR into the bound integration branch using a GitHub merge commit with an expected-head
-  precondition and a verified boundary that excludes intervening PR and ref writers. Integrate
-  oldest-first. After proving that every predecessor is reachable from the live integration
+  precondition. Verify the live PR and target immediately before each provider
+  mutation. Reconcile the authoritative outcome before advancing. Integrate oldest-first. After proving that every predecessor is reachable from the live integration
   branch, retarget the next PR from its recorded predecessor branch to the integration
   branch. Derive the PR's expected change from its frozen original branch-point tree and
   head tree. Verify the target generation, expected merge base, eligible server rules and
@@ -168,8 +164,8 @@ the outcomes and the evidence needed to verify or resume it.
 ### Authority, recovery and reporting
 
 - **REQ-13.** WHILE the delivery invocation is active, THE SYSTEM SHALL restrict Git
-  mutations to the exact task-bound operation authorized by the current checkpoint.
-  The new exception permits verified task PR retarget/merge and closure publication.
+  mutations to the exact task-bound operation authorized by the direct invocation
+  and verified by the current checkpoint. The new exception permits verified task PR retarget/merge and closure publication.
   Direct pushes to the integration branch, force updates, broad staging, server-rule
   bypass and unverified deletions remain forbidden. Finalization retains its own cleanup
   authority. Standalone commands retain their existing invocation semantics.
@@ -194,19 +190,20 @@ the outcomes and the evidence needed to verify or resume it.
 - **REQ-18.** WHEN the live target has advanced beyond the last accepted generation,
   THE SYSTEM SHALL accept a new generation only on proven descendant ancestry, disjoint
   changed paths against the remaining task and metadata delta, and independent validation
-  of the resulting candidate before the operation starts. Hold the exclusive provider
-  boundary from the final source and target checks through mutation reconciliation.
+  of the resulting candidate before the operation starts. Re-read the live source and
+  target before writing. Retain any unexpected provider effect and block later writes
+  until authoritative reconciliation.
 
 ## Data Model
 
 | Entity | Fields and lifecycle |
 |---|---|
 | Delivery record (new, local) | Versioned record keyed by physical repository, starting spec path and integration ref. Stores verified origin identity, starting tip, original/current spec and task paths, original/reviewed spec digests and readiness, immutable operation scope, stage, dated source/evidence references, decisions, failure attempts and expected postconditions. Survives archive relocation without changing identity. |
-| Invocation grant (new, host-owned) | Current harness session and controller, verified owner-originated command and opted-in GitHub principal, delivery identity and scope, repository and target, and active or closed state. Issued by the authenticated host launcher. Renewed by invoking the same target through that launcher for an interrupted run. Expires on session end, cancellation or terminal outcome. |
+| Invocation authority | The direct owner request binds the permitted session tools and account rights to one task, repository, target and operation scope. A same-target owner invocation can resume a recorded run. Local state and tool results are evidence. |
 | Interrupted child write (new reference) | Expected repository, operation and checkpoint identity, before/after hashes or explicit absence for each affected file/index entry, and child receipt or authoritative postcondition. Retains failed attempts and supports exact-scope recovery. |
 | Stack entry (new reference) | One ordered row per canonical PR, with repository and number/URL, original base/head refs, full branch point and validated head, immutable path/mode/blob delta, readiness evidence, predecessor PRs, observed base generation, expected merge tree, merge revision and timestamp. Retargets and merge results append observations. |
 | Closure publication (new reference) | Finalization acceptance and baseline index evidence, exact ordered path operations with before/after blob and mode or explicit absence, source base revision, intended branch/commit/PR creation identities, and post-merge receipt or verified no-op receipt. Local journals, locks, evidence files and recovery packs are outside the publication set. |
-| Child state and evidence (existing) | Authoritative task state, checkpoint receipts, validation and `delivery_heads`, and Finalization journal/marker retain their existing ownership and semantics (`workflows/spec-run.md:652`, `:659`, `workflows/finalization.md:61`, `:234`). Standalone artifacts require no migration. |
+| Child state and evidence (existing) | Authoritative task state, checkpoint receipts, validation and `delivery_heads`, and Finalization journal/marker retain their existing ownership and semantics (`workflows/spec-run.md:688–696`, `workflows/deliver-spec.md:85–104`). Standalone artifacts require no migration. |
 
 The delivery record advances through draft, development, integration, Finalization and
 closure publication in that order. A blocked result retains the incomplete stage and its
@@ -229,42 +226,23 @@ attempts. `complete` is a terminal record backed by all acceptance receipts.
   decisions before proceeding with the workflow as the source of autonomous assumptions.
   A material change to frozen intent requires existing reconciliation authority or stops
   the run.
-- The first supported path uses an owner-installed local launcher outside the agent
-  sandbox. The owner invokes the command once through an authenticated host account.
-  The launcher binds the exact command to an exclusive Claude Code session and controller,
-  then hands the invocation to the Markdown workflow. It only establishes authority and
-  session identity. Its issuance channel, grant storage and publishing credential are
-  inaccessible to agent tools. `PreToolUse` checks that host-bound grant and current
-  operation evidence for the exact repository, PR, head, base and operation. The protected
-  host tool performs the accepted operation with the scoped credential and returns its
-  actual result to the workflow. Agent shell access does not receive that credential. A native
-  `UserPromptSubmit` or raw slash command alone cannot identify an owner because the
-  hook also receives non-interactive input. A forged payload, journal, environment value
-  or agent-supplied command grants no authority. A harness without a tested equivalent
-  stops at preflight. Platform-level permissions and refusals still govern execution.
-  [Claude Code hooks reference](https://code.claude.com/docs/en/hooks#userpromptsubmit)
-- The first GitHub route uses conventional PRs chained by ordinary base refs. Retarget
-  them one at a time, then use the synchronous REST single-PR merge with the expected-head
-  guard. GitHub's documented merge inputs protect the head SHA only. Use a provider-enforced
-  access boundary that excludes other PR editors and writers to the relevant head and target
-  refs during the operation. An initial supported configuration is an owner-controlled private
-  repository with a dedicated publishing principal as its sole ordinary PR and relevant ref
-  writer. Gate other sessions of that principal through the same protected host tool. Verify
-  effective access, including inherited grants, installed apps, auto-merge, queues, automation,
-  push and merge paths. Hold exclusivity from the last fresh read through resolution of any
-  uncertain result. Missing or incomplete access evidence blocks the mutation. Trusted owners
-  and administrators keep access and refs fixed during that interval. Administrative changes
-  require revalidation before resuming. The adapter reports pending, rejected, uncertain and
-  verified outcomes. [GitHub REST pull request endpoints](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+- A direct owner invocation supplies advance workflow authorization for every
+  stage within the exact bound task. Use the session's existing Git and GitHub
+  rights. Verify the active route before any mutation. Platform permissions,
+  repository rules, independent review and explicit refusals still govern.
+- Use conventional stacked GitHub PRs. Retarget after verifying the predecessor
+  and request a synchronous merge commit with the expected head SHA. Read the PR
+  and target again immediately before the mutation. GitHub's head guard cannot
+  prevent a concurrent base change. Preserve any unexpected provider effect and
+  stop later mutations until the live evidence can be reconciled.
+  [GitHub REST pull request endpoints](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 - Apply the rule and verifier across supported transports. Keep unverified forms outside
   the exception, including GitHub asynchronous, merge-queue and GraphQL forms, and tools
   that cannot present the verified operation.
-- Capability verification covers the existing `--allow-pr` push, draft and promotion
-  operations and the exact Finalization actions as well as the new integration operations.
-  Route child writes that need the publishing credential through the protected tool with
-  the child's own operation checks. The tool exposes each Git mutation and its result.
-  Repository-bound helper reads can use separately scoped read credentials. The child
-  preflight checks the actual authorized route without exposing a publishing credential.
+- Verify the child draft push, PR promotion and exact Finalization routes along
+  with delivery publication. Both public and private GitHub repositories follow
+  the same scoped checks. Keep each Git mutation and its result visible to the
+  applicable local rules and platform tools.
 - Acquire exclusive project and Git-common-directory ownership before the first mutable
   stage. Hold it across all child stages and release it on termination or process exit.
   Entry points that write the same state or refs must respect the ownership while a delivery
@@ -297,8 +275,8 @@ attempts. `complete` is a terminal record backed by all acceptance receipts.
 |---|---|
 | Autonomy | A supported success fixture uses zero human responses after invocation, including an automatically settled batch question and a recovered transient failure. |
 | Recovery | Inject an interruption immediately before and after every stage handoff, while tracked child metadata is dirty, and after each external mutation with an unknown result. Equivalent reruns yield one verified effect per operation. |
-| Ownership | A competing invocation or foreign dirty path causes zero new mutations. Negative Git-rail fixtures reject forged, stale, mismatched or widened authority, including shell/API alternate forms and non-owner events delivered by the actual harness hook. |
-| Waiting and retry | For one unchanged external action where no effect is verified, allow at most three total attempts per invocation, honoring provider retry delays. For externally pending checks or unknown outcomes, allow up to 15 minutes of reconciliation per operation, polling at least 15 seconds apart and honoring a longer provider delay within the budget. A refusal is terminal for that operation. Check with a fake clock and simulated provider responses. |
+| Ownership | A competing invocation or foreign dirty path causes zero new mutations. Negative fixtures reject stale, mismatched or widened operations and preserve standalone Git rails on supported routes. |
+| Waiting and retry | For one unchanged external action where no effect is verified, allow at most three total attempts per invocation, honoring provider retry delays. For externally pending checks or unknown outcomes, allow up to 15 minutes of reconciliation per operation, polling at least 15 seconds apart and honoring a longer provider delay within the budget. A permission or policy refusal is terminal. Retry a confirmed transient failure only when evidence proves no effect. Check with a fake clock and simulated provider responses. |
 | Compatibility | Standalone invocation, instruction-load, provider packaging and Finalization tests continue to pass. Missing required capabilities stop before mutation. Missing telemetry does not alter outcome or recovery. |
 | Verification | Acceptance uses isolated Git repositories and controlled hosting/tool fixtures. Exercise a multi-PR happy path and independent finalization evidence. Use source instruction lint, contract verification and staged provider packaging. |
 
@@ -346,12 +324,11 @@ attempts. `complete` is a terminal record backed by all acceptance receipts.
   PR publishes the exact eligible delta, including both sides of the move, to the same
   branch. With no eligible files, record a no-op. With an incomplete Finalization marker
   or a foreign path in the proposed set, no closure publication occurs.
-- **AC-06 (REQ-13).** Given a verified delivery plan versus a standalone invocation or
-  a forged, stale or out-of-scope plan, when requesting the same merge operation, then
-  only the verified plan can pass the workflow's Git authorization gate. Alternate
-  transport, a synthetic or revoked grant, a concurrent PR editor, direct base push,
-  force update, arbitrary PR and platform refusal cases produce no mutation. Existing
-  standalone stops remain observable.
+- **AC-06 (REQ-13).** Given a direct owner invocation and a verified delivery plan,
+  only the bound operation passes the workflow's authorization gate. A standalone
+  invocation, forged record, stale plan, wrong PR, direct integration push, force
+  update or refused platform operation does not authorize a mutation. A concurrent
+  effect is preserved and later writes wait for exact reconciliation.
 - **AC-07 (REQ-09, REQ-14, REQ-15).** Given timeouts after retargeting, after merge
   acceptance, after closure publication and at a Finalization boundary, when the same
   invocation resumes, then it proves any completed effect before issuing a mutation and
@@ -377,13 +354,12 @@ attempts. `complete` is a terminal record backed by all acceptance receipts.
   accepted RED checkpoint, when the run handles it, then the record contains the alternatives,
   rationale and cited source, the run resumes at the affected checkpoint without prompting,
   and already accepted RED bytes and commits remain intact when the decision permits it.
-- **AC-11 (REQ-02, REQ-08, REQ-09, REQ-13).** Given a strict up-to-date rule incompatible
-  with the eventual frozen stack, a linear-history rule or provider auto-deletion of stack
-  refs, when known before the first merge, then no merge occurs. When competing PR base
-  editing or competing writes to a relevant ref are available, preflight blocks integration.
-  With the verified boundary active, simulated external attempts to retarget the PR or move
-  the target tip after the last read are refused by that boundary. No PR merges into an
-  unauthorized branch or against an unverified target tip.
+- **AC-11 (REQ-02, REQ-08, REQ-09, REQ-13).** Given a strict up-to-date rule
+  incompatible with the frozen stack, a linear-history rule or provider auto-deletion
+  of required stack refs, no merge starts when the conflict is known at preflight.
+  Re-read the intended PR, head and target before mutation. Reject verification
+  when a race changes the resulting base, parent or tree. Preserve the observed
+  effect and stop later writes until it is reconciled.
 - **AC-12 (REQ-08, REQ-09, REQ-12, REQ-18).** Given an unplanned descendant advance before
   a stack merge or closure branch creation, when the advance is disjoint and independent
   checks pass, then the merge uses the newly accepted parent and exact expected result tree.
@@ -425,23 +401,22 @@ attempts. `complete` is a terminal record backed by all acceptance receipts.
 
 - A-01 | Public entry point | Resolved: add `/deliver-spec` as an opt-in parent | Source: owner request and the phase-control principle | Reversible: yes
 - A-02 | Meaning of the example and `dev` | Resolved: one spec argument, one repository, and one existing integration branch used for both publications, with `dev` as default | Source: owner example and smallest reversible scope | Reversible: yes
-- A-03 | Merge strategy and sequence | Resolved: oldest-first merge commits with scoped PR retargeting, retaining all validated ancestor SHAs and source refs for Finalization | Source: stack and Finalization evidence contracts, `scripts/finalization_evidence.py:532` | Reversible: yes
+- A-03 | Merge strategy and sequence | Resolved: oldest-first merge commits with scoped PR retargeting, retaining all validated ancestor SHAs and source refs for Finalization | Source: stack and Finalization evidence contracts, `scripts/delivery_git.py:216–241` | Reversible: yes
 - A-04 | Eligible quick task | Resolved: use the complete reviewed stack under the explicit opt-in mode | Source: `rules/contract-flow-tiers.md:8` and the requested `/spec-run` PR path | Reversible: yes
-- A-05 | Remaining changes | Resolved: publish only attested, tracking-policy-approved closure changes on a dedicated PR | Source: owner sequence, `rules/contract-git-flow.md:20` and `workflows/finalization.md:178` | Reversible: yes
+- A-05 | Remaining changes | Resolved: publish only attested, tracking-policy-approved closure changes on a dedicated PR | Source: owner sequence, `rules/contract-git-flow.md:20` and `workflows/deliver-spec.md:93–105` | Reversible: yes
 - A-06 | Continuous operation | Resolved: zero routine prompts on the supported path, resumable hard stops when external authority or evidence is missing | Source: `rules/protocol-autonomous-decision.md:44` and project principle P5 | Reversible: yes
 - A-07 | Temporary provider outages | Resolved: bounded external retry and reconciliation budgets with retained attempts and safe resume | Source: reversible initial policy in the absence of a delivery-specific budget | Reversible: yes
-- A-08 | Hosting and harness safety | Resolved: first support conventional GitHub PRs with exclusive provider editing and authority from the authenticated host launcher | Source: GitHub merge preconditions and project principles P10 and P11 | Reversible: yes
+- A-08 | Hosting and harness safety | Resolved: the direct invocation authorizes scoped work with existing Git and GitHub access | Source: owner decision on 2026-12-04 and ADR-0038 | Reversible: yes
 
 ## Decisions
 
-N/A — no interactive decisions were made while drafting. Implementation must record the
-approved mode override and narrow Git authorization changes in an ADR. The existing
-phase, human-merge and post-merge ownership contracts are binding until that change is
-authorized, implemented and verified.
+On 2026-12-04 the owner approved direct invocation as the source of workflow
+authorization and removed the initial separate launcher and exclusive publisher
+prerequisites. ADR-0038 preserves the original decision and records the revision.
 
 ## Clarifications
 
-N/A — no clarification session occurred.
+The original draft had no clarification session. The post-draft owner approval and its effects are recorded in Decisions and the Change Log.
 
 ## Open Questions
 
@@ -465,6 +440,8 @@ None.
 
 ## Readiness Checklist
 
+The table records the original draft review. The 2026-12-04 reconciliation is reviewed separately.
+
 | # | Check | Result |
 |---|---|---|
 | 1 | Goal | PASS — one paragraph defines the delivery outcome. |
@@ -482,4 +459,15 @@ None.
 | 13 | Size | PASS — one workflow with five coherent implementation areas. |
 | 14 | Devil's Advocate review | PASS — Review: 3 rounds, score 99/100, critic: sub-agent, open: none. Minor wording finding F-16 corrected after review. |
 
-**Verdict** `READY FOR DEVELOPMENT`.
+**Original draft verdict** `READY FOR DEVELOPMENT`.
+
+**Reconciled contract, 2026-12-04.** All 14 checks passed. Review: 3 rounds,
+score 99/100, critic: sub-agent, open: none. The independent review found one
+minor wording issue in the merge requirement.
+
+## Change Log
+
+| Date | Task | Delta | Scope | Classification | Verified change and authority |
+|---|---|---|---|---|---|
+| 2026-12-04 | task-030-autonomous-spec-delivery | DELTA-01 | Invocation and session capabilities | implemented-differently | Apply the owner's direct-invocation decision with the existing account and tools, for either repository visibility. Preserve independent gates and platform permissions. Source: owner decision and ADR-0038. |
+| 2026-12-04 | task-030-autonomous-spec-delivery | DELTA-02 | Concurrent provider changes | implemented-differently | Verify the exact live PR and target before mutation and accept only the independently verified result. Retain any unexpected effect and block subsequent writes until reconciled. Source: owner decision, the publication contract and isolated delivery fixtures. |
