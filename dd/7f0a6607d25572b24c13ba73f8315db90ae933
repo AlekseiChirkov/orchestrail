@@ -1,0 +1,19 @@
+scripts/check-lint-instructions.py
+  s_fb27fbf2ba075c::t_60c2aac62b2f5e 1152-1178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd7f0a6607d25572b24c13ba73f8315db90ae933",
+  "prompts": {},
+  "sessions": {
+    "s_fb27fbf2ba075c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a11f2c37499b74507",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
