@@ -72,6 +72,8 @@ class Checkpoints:
         ):
             raise Blocked("draft handoff lacks exact reviewed evidence")
         observed = self.recover_draft_write()
+        if self.lease.read()["intent"].get("write") and observed["outcome"] != "needs-review":
+            raise Blocked("planned draft bytes are not present for review")
         if report["reviewed_digest"] != observed["digest"]:
             raise Blocked("reviewed draft digest differs from the reconciled write")
         paths = reviewed_draft(self.binding, report["reviewed_digest"])
