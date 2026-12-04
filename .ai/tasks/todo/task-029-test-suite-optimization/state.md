@@ -617,15 +617,20 @@ T-07a | Acceptance scheduler core | atomic-tests: green | atomic-execution: comp
   notes: pav-propose --batch — 3 proposals returned as a section-append delta for `## Improvement Proposals (T-07a)`: Do Now none; Do Later 2 (oracle scheduler rule rejects result-producing top-level lines in the block, with the next scheduler re-pin; groups that open /dev/tty in a background process group, for the real-group integration); Optional 1 (residual-risk wording and the start-to-registration signal window in the scheduler comment); atomic-validation reset from failed to in-progress because the re-check passed
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/245
 
-T-07b | Validator integration of the scheduler | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by discovery-decompose
+T-07b | Validator integration of the scheduler | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: RED reached — 8 failing tests written (integration + smoke); test commit d15a813
   branch: feat/validator-parallel-acceptance
   base_branch: feat/validator-acceptance-scheduler
   base_commit: 7e8a7ffe4fdede2aca604c63b51d0c16ce63b70c
-  target_files: scripts/validate-contracts.sh, scripts/check-run-tests.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, .ai/tasks/completed/task-002-git-source-of-truth/state.md, docs/analysis/<date>-test-suite-baseline.md, scripts/test-set.json
+  target_files: scripts/validate-contracts.sh, scripts/check-run-tests.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, .ai/tasks/completed/task-002-git-source-of-truth/state.md, docs/analysis/<date>-test-suite-baseline.md, scripts/test-set.json, tests/validator-runtime-oracle.py
   blocker: none
   notes:
   context-packet: implementer sha256:a8adb3e0cdffad37f9abf463519804bc650839840782f13e30babecad1d83483
+  notes: tdd: integration (+ smoke: oracle rule) — 8 tests, AC coverage 2/2 (AC-36, AC-38) plus carried items 1–2
+         tdd: red digest — AC-36 → test_groups_ending_in_reverse_order_print_in_order_like_one_job; AC-38 → test_one_job_runs_every_group_in_the_validator_shell_with_the_four_job_stdout; edge → test_binary_noise_on_both_streams_replays_byte_for_byte, test_failing_programs_in_every_wrapper_form_keep_results_and_the_summary, test_groups_read_no_validator_input_with_one_or_four_jobs, test_the_parallel_table_names_only_groups_the_baseline_record_classifies_parallel, test_a_worker_group_reading_the_terminal_fails_instead_of_stopping; carried oracle rule → test_scheduler_block_produces_results_only_through_its_replay
+         tdd: red output — runner 3.12.16 OUTPUT 1bcdc6e6489ee274fb25441abefd3580 | sha256:01d60f26308ecbd33654e23e86fe5c9752a574d55875c1c7bd7f9706d825f169 | exit:1 | capture:complete; runner 3.14.4 OUTPUT 158c54f98facce0478a1b123091f7317 | exit:1; oracle 3.12.16 OUTPUT 3f676f3c206c491a12a3c5cd29657d84 | sha256:247ff3fb1dcfb74b420921aadc22e9b586e8b011ad477f170b2f50f2f445d03d | exit:1 | capture:complete; oracle 3.14.4 OUTPUT 8e120d77059bd5e80943a2cdbe041467 | exit:1; runtime suites OUTPUT ea2b36466a7810b42eb0fd1b546c9ef7 (3.12.16), c8c9207bd8c7b33ea58923c26fe85f0c (3.14.4)
+         RED commit re-pins the source guard for the tests/ change (inventory digest 2a1155ee…, manifest 66d40454…); amendment unchanged
+         decisions (Orchestrator) — dispatch form B2: each literal two-line check is wrapped unchanged in a heredoc read by an acceptance_literal_group parser that registers it, so the checks keep their exact bytes, the oracle's frozen names, expressions and order and both literal-form consumer tests stay unchanged and ADR-0018 Decision 4 holds (rejected: A, registration lines replacing the checks — breaks two frozen tests and needs an ADR exception; B, per-group functions — more indirection and lines); stdin from /dev/null for every group on the inline path as on workers, so one-job and four-job runs agree whatever the validator's input; workers ignore SIGTTIN and SIGTTOU so a terminal read fails with EIO instead of stopping the region
 
 T-08 | Suite optimization levers and budget verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
