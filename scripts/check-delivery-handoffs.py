@@ -2,6 +2,7 @@
 """Run the deterministic delivery handoffs together in a disposable repository."""
 
 from dataclasses import replace
+from functools import partial
 import hashlib
 import importlib.util
 import json
@@ -57,7 +58,7 @@ class HandoffTests(unittest.TestCase):
         path.write_text(content)
         return path
 
-    def prepare_integrated(self, controller: Checkpoints, *, stacked: bool = False,
+    def prepare_integrated(self, controller: Checkpoints, *, stack_size: int = 1,
                            product: bool = False) -> str:
         controller.begin_draft()
         draft = self.root / self.spec
@@ -91,18 +92,21 @@ class HandoffTests(unittest.TestCase):
             }],
         }
         pulls = [pull]
-        if stacked:
-            self.git("checkout", "-qb", "feature/follow-up")
-            self.write("follow-up", "Follow-up change.\n")
-            self.git("add", "--", "follow-up")
-            self.git("commit", "-qm", "Add follow-up")
+        for number in range(2, stack_size + 1):
+            predecessor = pulls[-1]
+            branch = "feature/follow-up" if number == 2 else f"feature/follow-up-{number}"
+            self.git("checkout", "-qb", branch)
+            filename = f"follow-up-{number}"
+            self.write(filename, f"Follow-up change {number}.\n")
+            self.git("add", "--", filename)
+            self.git("commit", "-qm", f"Add follow-up {number}")
             next_head = self.git("rev-parse", "HEAD")
-            follow_up = Pull("example/repo", 2, pull.branch, "feature/follow-up", next_head, "open", False)
+            follow_up = Pull("example/repo", number, predecessor.branch, branch, next_head, "open", False)
             pulls.append(follow_up)
             readiness["repositories"][0]["candidates"].append({
-                "pr": "https://github.com/example/repo/pull/2", "branch": follow_up.branch,
-                "original_tip": next_head, "base_commit": head,
-                "pr_receipt": {"state": "OPEN", "base_ref": pull.branch, "head_sha": next_head},
+                "pr": f"https://github.com/example/repo/pull/{number}", "branch": follow_up.branch,
+                "original_tip": next_head, "base_commit": predecessor.head,
+                "pr_receipt": {"state": "OPEN", "base_ref": predecessor.branch, "head_sha": next_head},
             })
         controller.ready_stack(self.task, readiness, pulls)
         plan = controller.next_merge(self.start)
@@ -284,7 +288,7 @@ class HandoffTests(unittest.TestCase):
     def test_second_pr_retargets_before_its_merge_command(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
-            first_merge = self.prepare_integrated(controller, stacked=True)
+            first_merge = self.prepare_integrated(controller, stack_size=2)
             plan = controller.next_merge(first_merge)
             original = plan.entry.pull
             controller.begin_merge(plan, self.git("rev-parse", f"{original.head}^{{tree}}"))
@@ -327,10 +331,32 @@ class HandoffTests(unittest.TestCase):
             self.completed_finalization(controller, move_spec=True)
             self.assertEqual(lease.read()["stage"], "closure")
 
-    def test_accepts_real_finalization_and_publishes_the_tracked_spec_archive(self) -> None:
+    def test_finalizes_three_stacked_pulls_and_publishes_the_tracked_spec_archive(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
-            integrated = self.prepare_integrated(controller, product=True)
+            integrated = self.prepare_integrated(controller, stack_size=3, product=True)
+            for number in (2, 3):
+                plan = controller.next_merge(integrated)
+                original = plan.entry.pull
+                self.assertEqual(number, original.number)
+                controller.begin_merge(plan, self.git('rev-parse', f'{original.head}^{{tree}}'))
+                self.assertEqual('retarget', controller.begin_publication(original, integrated)['action'])
+                retargeted = replace(original, base='dev')
+                controller.reconcile_publication(retargeted, integrated)
+                if number == 2:
+                    request = controller.begin_publication(retargeted, integrated)
+                    controller.confirm_unapplied(request['intent'], retargeted, integrated, 'transient-no-effect')
+                self.assertEqual('merge', controller.begin_publication(retargeted, integrated)['action'])
+                self.git('merge', '--no-ff', '-qm', f'Merge {original.branch}', original.branch)
+                result = self.git('rev-parse', 'HEAD')
+                self.assertEqual(f'{result} {integrated} {original.head}',
+                                 self.git('rev-list', '--parents', '-n', '1', result))
+                observed = replace(retargeted, state='merged', merge_commit=result,
+                                   merged_at=f'2026-12-04T03:00:0{number}Z')
+                controller.reconcile_publication(observed, result)
+                integrated = result
+            merges = controller.stage_evidence('integration')
+            self.assertEqual([1, 2, 3], [row['number'] for row in merges])
             finalizer = FIXTURE.FinalizationChecks()
             finalizer.root = finalizer.repo = self.root
             finalizer.task, finalizer.spec = self.task, self.root / self.spec
@@ -340,14 +366,28 @@ class HandoffTests(unittest.TestCase):
             remote = self.root / '.git/isolated-origin.git'
             self.git('clone', '--bare', '-q', str(self.root), str(remote))
             self.git('config', f'url.{remote.as_uri()}.insteadOf', 'https://github.com/example/repo.git')
-            self.git('push', 'origin', ':feature/example')
+            entries = controller.frozen_stack()
+            self.git('push', 'origin', *(f':{entry.pull.branch}' for entry in entries))
+            leaves = [(1, entries[0]), (2, entries[0]), (3, entries[1]), (4, entries[2])]
             self.write('.ai/tasks/todo/task-change/plan.md', '## Subtasks\n| ID | Name | Status |\n'
-                       '|---|---|---|\n| T-01 | Deliver | reviewed |\n')
+                       '|---|---|---|\n' + ''.join(f'| T-{number:02} | Deliver | reviewed |\n' for number, _ in leaves))
             finalizer.write_state()
             state = self.task / 'state.md'
-            state.write_text(state.read_text().replace('.ai/specs/delivery.md', self.spec)
-                             .replace('base_branch: main', 'base_branch: dev')
-                             .replace('branch: feat/delivery', 'branch: feature/example'))
+            intro = state.read_text().split('T-01 | ', 1)[0]
+            progress = ''.join(
+                f'T-{number:02} | Deliver | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+                f'  branch: {entry.pull.branch}\n  base_branch: {entry.pull.base}\n  base_commit: {entry.point}\n'
+                f'  commits: {entry.pull.head}\n  pr: https://github.com/example/repo/pull/{entry.pull.number}\n'
+                '  blocker: none\n  notes: controlled tests passed\n' for number, entry in leaves
+            )
+            state.write_text(intro.replace('.ai/specs/delivery.md', self.spec)
+                             .replace('base_branch: main', 'base_branch: dev') + progress + FIXTURE.SUPPORT)
+            pull_requests = [
+                {'url': f"https://github.com/example/repo/pull/{row['number']}", 'repository': str(self.root),
+                 'state': 'MERGED', 'head_ref': row['branch'], 'head_sha': row['head'], 'base_ref': 'dev',
+                 'merge_commit': row['merge_commit'], 'merged_at': row['merged_at']} for row in merges
+            ]
+            finalizer.put_evidence = partial(finalizer.put_evidence, pull_requests=pull_requests)
             finalizer.put_evidence()
             controller.begin_finalization()
             prepared = finalizer.prepare()
@@ -369,7 +409,7 @@ class HandoffTests(unittest.TestCase):
             self.git('commit', '-qm', 'Publish verified archive')
             head = self.git('rev-parse', 'HEAD')
             controller.accept_closure_commit(branch, head)
-            pull = Pull('example/repo', 2, 'dev', branch, head, 'open', False)
+            pull = Pull('example/repo', 4, 'dev', branch, head, 'open', False)
             controller.plan_closure(pull, integrated)
             controller.begin_publication(pull, integrated)
             self.git('switch', '-q', 'dev')
