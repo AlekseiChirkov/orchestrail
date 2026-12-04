@@ -724,8 +724,8 @@ T-08 | Suite optimization levers and budget verification | atomic-tests: green |
   blocker: none
   notes: classifier — S2=2, S5=2: documentation with the decision record (AC-47) and the acceptance measurement (AC-48, AC-55) are separately verifiable; nested as Type 2
 
-T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: pae-finalize done — rework: runbook, scripts/README.md and docs/USAGE.md state that --sequential or an effective job count of 1 is the not-enforced sequential fallback and only a jobs override above 1 is not-applicable; ADR 0037 Decisions 2 and 5 and its pull request list corrected; documentation test 13/13 under both interpreters; complete default validator 895 passed 0 failed 2 skipped on e15e3c0
+T-09a | Documentation and decision record | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met on 7b3ce64: four documents state the REQ-55 items with the sequential-fallback trigger corrected, documentation test 13/13 under both interpreters, ADR 0037 and the ADR-0018 status consistent, sync.sh unchanged, complete validator at e15e3c0 reused; plan T-09a → reviewed returned as a delta; waiting for sibling T-09b
   branch: docs/test-suite-operations
   base_branch: perf/test-suite-budget-verification
   base_commit: ec8f3467dc3fb6b5d59a2d7244b9d8ab2edf278f
@@ -765,6 +765,14 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
   notes: rework full validator — MISE_PYTHON_VERSION=3.12.16 bash scripts/validate-contracts.sh, alone, on HEAD e15e3c0 with a clean tracked tree (load 0.15, MemAvailable 7612 MiB at start): OUTPUT 43a44b9e1c05f203a3fd58b32d059abc | sha256:f80ce37e6f0b3ffe37f02b12c54226b0a70f605ef18633500904547a08db559a | exit:0 | capture:complete (verify ok); Passed 895, Failed 0, Skipped 2 (private-pattern hygiene scans without a local pattern file); identity ledger check PASS
          rework finalize — plan T-09a already done, composite T-09 rollup in-progress (T-09b not started); architecture: no further change beyond the optional check-run-tests.py row delta returned earlier
   context-packet: validator sha256:b7b6a0ba506cae9a34a1b192818f8a136090c62a854d243f5e236c98a6c4ef33
+  notes: context-receipt: validator packet sha256:b7b6a0ba506cae9a34a1b192818f8a136090c62a854d243f5e236c98a6c4ef33 fresh epoch 1
+         pav-check re-validation (2026-12-04, HEAD 7b3ce64, tracked tree clean; untracked T-09c-fix-suite-hang-guards/ belongs to the Orchestrator and was ignored) — verdict DONE; AC-47 (documents) met, AC-47 (decision and preflight) met, complete validator criterion met
+         verified — RED at 8ff947d on an exported tree: 13 tests, 12 subtest failures all in test_an_effective_job_count_of_one_selects_the_sequential_fallback (missing `not-enforced` effective-job-count text, `--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1`, the `not-applicable` above-1 text, and the matched "given value" claim), 0 errors, the other 12 tests pass (3.14.4 OUTPUT 8f2d999df6353e47f717973eed46ce3f | sha256:803e901d2b7ed43d018f68fae33c62f8af238156df1e968989a43a8cf5a0ef7c | exit:1 | capture:complete; 3.12.16 OUTPUT f1b0366aa7f35927d53e7c17f2d34dc9 | sha256:d2a99e7d8dcfd8703d4c4114ed9f189a51e167a3c66f24b5ece9e8d9fbbf3b8c | exit:1 | capture:complete); scripts/check-run-tests.py unchanged 8ff947d..HEAD
+         verified — GREEN 13/13 (3.14.4 OUTPUT c1935659dd3fdb6d97d02c1a858057e2 | sha256:bc4cfa7452e50a4d15ac3e811755af70fb14634e381da2600ba1a6ad7ab80831 | exit:0 | capture:complete; 3.12.16 OUTPUT 358f03619d5e63ec2d6e6f68a79549f1 | sha256:2c2313e09052394d87567bc3180b8472269dab2ed18400eb37a6c0487df824f1 | exit:0 | capture:complete); golden manual 3/3 both (b4a689dd6e175b894efc50ce5683ed7a, 05832e061b477fc06c7b7508804123bd); lint-instructions OUTPUT 61b1724aa0ea19b59b795d3911460ffc | sha256:55f39863d0a099c67ab7e742572049a05d9708beb71fe30dfb99a0cdd8a82961 | exit:0 | capture:complete; measure-context check OUTPUT b5dbb4d5355d63076548316becd17533 | sha256:4e3c210584354bb88c8438199b7bf3dd5621422cf1cfc4769c2f7e8ac54802be | exit:0 | capture:complete; git diff 1c048be -- scripts/sync.sh empty
+         verified — complete validator OUTPUT 43a44b9e1c05f203a3fd58b32d059abc verify ok, manifest head e15e3c0, 895 passed 0 failed 2 skipped, identity ledger PASS; e15e3c0..HEAD changes only this task state.md; reused, not re-run (owner decision)
+         verified — the runbook, scripts/README.md, docs/USAGE.md and ADR 0037 Decisions 2 and 5 now match scripts/run-tests.py: resolve_jobs/requested_jobs (an option or variable of 1, or one usable CPU, gives jobs 1), mode sequential when --sequential or jobs 1 (:2865), plan_items without shards in sequential mode, validator slots min(4, jobs) = 1, ceiling_verdict order interrupted → sequential-fallback → partial → jobs-override (any given value above 1) → below reference → suspended; the --sequential usage error applies to --jobs above 1 only; the ADR pull request list now names #230–#240, #242, #244, #245, #247, #248; no planning identifiers in added product lines or rework commit messages
+         carried optional findings (recorded, no rework): documentation test pins presence more than pairings (approver per kind, verdict-to-exit); per-document assignment of REQ-55 items for /spec-sync or composite validation; ADR 0037 Accepted before the acceptance series (T-09b revisits on failure); engine provisioning line generic for an interpreter without ensurepip (implementer finding)
+         pav-propose (batch) — atomic-validation reset from the stale failed to in-progress because the re-validation verdict is DONE; Do Later: pin approver-per-kind and verdict-to-exit pairings in the documentation test; per-interpreter pytest provisioning line in the engine; record the per-document REQ-55 assignment at /spec-sync or composite validation. Optional: revisit ADR 0037 status if the acceptance series fails; add the rework test to the red digest line
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
@@ -1131,3 +1139,17 @@ None
 
 ### Optional
 - In docs/analysis/2026-12-04-test-suite-baseline.md, correct the capture helper suite's end margin to about 297 s (3.12.16) and 246 s (3.14) instead of about 300 s, and note that loaded runs 2–10 recorded docs-only dirty paths.
+
+## Improvement Proposals (T-09a)
+
+### Do Now
+None
+
+### Do Later
+- Pin pairings in the operating documentation test in scripts/check-run-tests.py: the approver of each change kind against the engine's OWNER_KINDS and REVIEW_KINDS, and each verdict's exit code; a mutation probe on 2026-12-04 caught every dropped item but missed a wrong approver for `renamed`, a wrong exit code for `exceeded` and a dropped `--previous` table row.
+- Print one pytest provisioning command per interpreter in scripts/run-tests.py (the generic venv command fails for an interpreter without ensurepip such as /usr/bin/python3.14), as ADR 0037 Implications already lists; code change outside the documentation leaf.
+- Record at /spec-sync or the T-09 composite validation that AC-47's "each states the REQ-55 items" is met per document as assigned (scripts/README.md and docs/GOLDEN-RUNS.md link to the operating manual for the measurement procedure, quiet host and measured times).
+
+### Optional
+- If the T-09b acceptance series fails, revisit ADR 0037's Accepted status and its Verification bullet; it was accepted before the series by Orchestrator decision.
+- Add test_an_effective_job_count_of_one_selects_the_sequential_fallback to the T-09a `tdd: red digest` mapping (sequential → …); the addition is recorded only in a separate frozen-set-addition note.
