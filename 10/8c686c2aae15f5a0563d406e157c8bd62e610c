@@ -1,0 +1,21 @@
+scripts/check-run-tests.py
+  s_6c153c1f9bad0b::t_319f250a7a3da4 2116-2120,2233,7092-7093
+scripts/run-tests.py
+  s_6c153c1f9bad0b::t_d238bf40f6b679 30-45,47-51,54-55,63-66,169-175,1410,1416-1474,1513-1514,1714-1716,1721-1722,1744,1746-1749,1773-1779,1784,1800,1981-1984,1987-1988,2021-2023,2025-2027,2029-2048,2284-2285,2287,2289-2290,2292,2294,2296,2299-2302,2304-2351,2354-2381,2384,2386-2555,2771-2779,2781,2786,2788,2827,2835,2878,3134-3136,3138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "108c686c2aae15f5a0563d406e157c8bd62e610c",
+  "prompts": {},
+  "sessions": {
+    "s_6c153c1f9bad0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aadadc9ff0f8aea46",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
