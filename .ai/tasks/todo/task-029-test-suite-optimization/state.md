@@ -774,12 +774,17 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
          verified — the runbook, scripts/README.md, docs/USAGE.md and ADR 0037 Decisions 2 and 5 now match scripts/run-tests.py: resolve_jobs/requested_jobs (an option or variable of 1, or one usable CPU, gives jobs 1), mode sequential when --sequential or jobs 1 (:2865), plan_items without shards in sequential mode, validator slots min(4, jobs) = 1, ceiling_verdict order interrupted → sequential-fallback → partial → jobs-override (any given value above 1) → below reference → suspended; the --sequential usage error applies to --jobs above 1 only; the ADR pull request list now names #230–#240, #242, #244, #245, #247, #248; no planning identifiers in added product lines or rework commit messages
          carried optional findings (recorded, no rework): documentation test pins presence more than pairings (approver per kind, verdict-to-exit); per-document assignment of REQ-55 items for /spec-sync or composite validation; ADR 0037 Accepted before the acceptance series (T-09b revisits on failure); engine provisioning line generic for an interpreter without ensurepip (implementer finding)
          pav-propose (batch) — atomic-validation reset from the stale failed to in-progress because the re-validation verdict is DONE; Do Later: pin approver-per-kind and verdict-to-exit pairings in the documentation test; per-interpreter pytest provisioning line in the engine; record the per-document REQ-55 assignment at /spec-sync or composite validation. Optional: revisit ADR 0037 status if the acceptance series fails; add the rework test to the red digest line
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/249
 
 T-09c | Suite subprocess watchdogs are hang guards | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by the Orchestrator as a fix sibling before the acceptance series
+  branch: fix/suite-hang-guards
+  base_branch: docs/test-suite-operations
+  base_commit: 696eb6dbed05fd4ac4e754f9c110cd4925d90f3e
   target_files: scripts/check-lint-instructions.py, scripts/check-knowledge-inventory.py
   blocker: none
   notes: origin — T-09a regression run (11 units via --only at 8 jobs, load about 4): lint-instructions-suite failed on a direct 30 s subprocess watchdog and knowledge-inventory on its 15 s identity-check watchdog, both pass alone; the T-04b review had recorded the remaining direct 30 s calls as a Do Later; contention failures are handled by raising watchdogs to hang guards (ADR-0020), never by retry
+  context-packet: implementer sha256:54efcdfd7b47f59c19fb0a4a832fc14c5e916af2d3effc1ab11c0f3f18c5441c
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
