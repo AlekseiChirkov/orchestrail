@@ -1,4 +1,4 @@
-spec_path: .ai/specs/030-autonomous-spec-delivery.md
+spec_path: .ai/specs/completed/030-autonomous-spec-delivery.md
 flow: full
 base_branch: main
 
@@ -7,6 +7,7 @@ base_branch: main
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 
 → archived to state-archive.md
