@@ -1,0 +1,19 @@
+scripts/lint-instructions.py
+  s_fb27fbf2ba075c::t_1621b53849e299 102-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d110d4e075de903284f8f274a07a7dedc88405d",
+  "prompts": {},
+  "sessions": {
+    "s_fb27fbf2ba075c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a11f2c37499b74507",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
