@@ -744,6 +744,7 @@ T-09a | Documentation and decision record | atomic-tests: green | atomic-executi
          ADR — 0037 Accepted (runner, ceiling and verdicts, interpreters, coverage invariant, scheduling, validator concurrency, timing, budget model); ADR-0018 status "Accepted as amended by ADR-0037" (Orchestrator decision: this delivery completes its Decisions 2–3 and replaces Decision 4)
   notes: full validator — MISE_PYTHON_VERSION=3.12.16 bash scripts/validate-contracts.sh, alone, on HEAD 4e77adc with a clean tree (load 1.04, MemAvailable 7450 MiB at start): OUTPUT 63b3844f8f56824db80bf251e4af3748 | sha256:e3a7a3307a322e177966b702808f95dd75eca342c418fa146e47d8615d81253f | exit:0 | capture:complete (verify ok); Passed 895, Failed 0, Skipped 2 (the two private-pattern hygiene scans: no local pattern file); identity ledger check test_public_identity_matches_exact_ledger_and_preserves_knowledge PASS
          architecture — checked: no module or interface of the target files changed; one optional description delta proposed for the scripts/check-run-tests.py row (the suite now also checks the runner's operating documentation)
+  context-packet: validator sha256:1d7f70b1b3e903783057172cae37128a55c20a7b385c87c5f3c070925cc60c76
 
 T-09b | Acceptance measurement and record | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
