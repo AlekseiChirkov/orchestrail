@@ -20,7 +20,8 @@
 | T-04c | Controller packet read bound under the runner | leaf | reproduction with a long TMPDIR → test bound correction → runner command under 3.12.16 and 3.14 → evidence | T-04a, T-04b | reviewed |  |  |
 | T-05a | Unit bootstrap keeps the program file absolute | leaf | fixture RED → absolute run_path source → runner suite and real unit | T-04 | reviewed |  |  |
 | T-05b | Hook installation test independent of the directory name | leaf | reproduction under a claude path → target comparison → guard re-pin → complete validator | T-05a | reviewed |  |  |
-| T-05 | Baseline profile, budget and coverage baseline | leaf | RED via runner → skip-site inventory and conditions → two sequential profiles → write baseline → inventories → budget → decision point 1 → record and measured definition | T-02, T-03, T-04, T-05b | not-started |  |  |
+| T-05c | Retired-name scan skips the coverage baseline | leaf | fixture RED → exclusion → lint on the tree with the pending baseline → complete validator | T-05b | not-started |  |  |
+| T-05 | Baseline profile, budget and coverage baseline | leaf | RED via runner → skip-site inventory and conditions → two sequential profiles → write baseline → inventories → budget → decision point 1 → record and measured definition | T-02, T-03, T-04, T-05c | not-started |  |  |
 | T-06 | Parallel scheduling and sharding | leaf | jobs and slot fixtures → shard and concurrent-form fixtures → jobs resolution → scheduler loop → shards and aggregation → real-tree equivalence | T-05 | not-started |  |  |
 | T-07 | Validator acceptance concurrency | composite | (children: T-07a, T-07b) | T-05, T-03 | not-started |  |  |
 | T-07a | Acceptance scheduler core | leaf | scheduler assembler → AC-35/37/50/51 RED → jobs validation → workers and replay → containment and signals → amendment and re-pin | T-05, T-03 | not-started |  |  |

@@ -47,6 +47,7 @@ flow: full
 - Superseded-check receipts for the result-recording amendment (regression found by the lint-suite stress) → the 34 contract changes the validator results leaf added to the inventory amendment need matching rows in `docs/audits/2026-11-25-rule-migration-map.md → ## Superseded checks`, which the instruction suite requires to equal the amendment's pairs; the rows are added on the lint-suite branch as a separate fix commit, the assertion stays unchanged, and every later leaf that adds amendment records adds its receipt rows in the same change (source: `scripts/check-lint-instructions.py:2448`; lint-suite stress 2026-12-04).
 - Controller packet-read bound (T-04 integration issue) → correct the test, not the helper: the invariant is that the helper reads only the packet's trailing lines; the fixed 8192-byte bound encoded the fixture path length and fails under every runner TMPDIR; the bound becomes the fixture's four trailing lines rounded up to whole 4096-byte chunks plus one chunk, still asserted far below the packet size; this is a recorded test correction and the single exception to T-04's Off-limits; the exception also covers the same test's read instrumentation, which counted every read twice because `os.fdopen` passes through the patched `io.open`, so a stream already observed is not wrapped again (source: composite validation 2026-12-04; T-04c implementer probe; TDD contract test-correction rule).
 - Pre-baseline fixes from the first profile run → the runner's unit bootstrap must give an absolute `__file__` like direct execution (T-05a), and the hook-installation test must not infer the deployment target from the word `claude` in an absolute path (T-05b, option B: fixed now because Claude Code's temporary directories contain that word); both run on the profile leaf's branch before the baseline candidate, whose parent becomes the last fix commit (source: T-05 profile attempt 1, 2026-12-04).
+- Pre-baseline fix from the second profile attempt → the retired-name scan excludes the generated coverage baseline, whose runtime identities repeat validator check descriptions (T-05c, option A of three: fix before the baseline so every commit stays green, then re-run both profiles; rejected: B, a baseline commit failing unit lint-instructions for one commit; C, 197 generated rows in the retained-names audit table). Profiles at 42a2e29 passed 19/19 under both interpreters and decision point 1 passed (predicted 588.0 s and 605.7 s at 8 jobs); they are discarded only because the candidate revision changes (source: T-05 attempt 2, 2026-12-04).
 - Unit bootstrap mechanism (approved divergence from REQ-59's wording) → the bootstrap runs the source as a fresh `__main__` module with the globals `runpy.run_path` would give, instead of calling `runpy.run_path`, because `run_path` overwrites `sys.argv[0]` with the path it receives and so cannot give both an absolute `__file__` and the source as written in `sys.argv[0]`; the required behaviour (direct-execution parity) is met and `/spec-sync` records the wording divergence (source: T-05a implementation 2026-12-04).
 ## Open Questions (batch)
 None
@@ -441,13 +442,22 @@ T-05b | Hook installation test independent of the directory name | atomic-tests:
   commits: 03eb3d1, 9c060af
   context-packet: validator sha256:9162095523d041b9374f85577a04581f2339509fc428f21fdb778dc623038627
 
+T-05c | Retired-name scan skips the coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned — the generated coverage baseline repeats validator check descriptions and fails the retired-name scan (197 findings)
+  branch: docs/test-suite-baseline-profile
+  base_branch: fix/controller-packet-read-bound
+  base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
+  target_files: scripts/lint-instructions.py, scripts/check-lint-instructions.py
+  blocker: none
+  notes: shared branch with T-05 (fix before the baseline candidate)
+
 T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atomic-execution: blocked | atomic-validation: not-started
-  last_action: RED reached — observed through the runner's own commands (smoke); conditions file written and verified, awaiting its commit as the baseline candidate
+  last_action: profiles under 3.12.16 and 3.14 at 42a2e29 passed (19/19 each), baseline written and compared (exit 0 both), record, budget and test-set prepared but not committed; the generated baseline makes unit lint-instructions report 197 retired names; outputs preserved in the scratchpad, to be regenerated at the next candidate
   branch: docs/test-suite-baseline-profile
   base_branch: fix/controller-packet-read-bound
   base_commit: 823b6310bb303e330b47fa95d2dca4209fb68b14
   target_files: scripts/test-conditions.json, scripts/test-coverage-baseline.json, scripts/test-set.json, docs/analysis/<date>-test-suite-baseline.md, docs/analysis/<date>-test-suite-baseline/, docs/README.md
-  blocker: waits for T-05a and T-05b (runner bootstrap parity; path-dependent hook-installation assertion) found by profile attempt 1
+  blocker: waits for T-05c (retired-name scan over the generated coverage baseline) found by attempt 2; T-05a and T-05b resolved
   notes: context-receipt: implementer packet sha256:05d1dd84a9d690b3433046ca52a477b881d19f412369ae2a334c9e22ce1f3f6a fresh epoch 1; context-expansion: implementer spec:029-test-suite-optimization.md → REQ-45, REQ-46, REQ-53, DM-1, DM-4, DM-7, C-7, Notes — interface
          tdd: smoke — no committed failing test (a failing test in a unit source would break the every-unit-passed baseline condition); RED is the runner's own validating commands, 2 observations, AC coverage 3/3 through the Test Plan scenarios (AC-19 compare, AC-02 list, AC-41 record inspection at GREEN) plus the off-limits diff check at GREEN
          tdd: red digest — AC-19 → `run-tests.sh --compare-coverage scripts/test-coverage-baseline.json <report>` exits 2 (`ERROR: scripts/test-coverage-baseline.json: $: file-missing: the file does not exist`); AC-02 → `run-tests.sh --list` prints U-01–U-19 with the C-7 starting values and every unit has `provisional: true`; AC-41 → `docs/analysis/<date>-test-suite-baseline.md` absent; off-limits → `git diff <base>..<tip> -- tests scripts/validate-contracts.sh <unit sources>` empty at the tip
@@ -456,6 +466,12 @@ T-05 | Baseline profile, budget and coverage baseline | atomic-tests: red | atom
          host — MemAvailable about 2.7 GiB (below the 6144 MiB quiet threshold) and one foreign suite process: an idle polling shell from another session (`until ! pgrep -f scripts/validate-contracts.sh …; sleep 30`, which matches itself and never ends); neither is touched, so profile runs record quiet false
   context-packet: implementer sha256:05d1dd84a9d690b3433046ca52a477b881d19f412369ae2a334c9e22ce1f3f6a
   notes: profile attempt 1 — OUTPUT cd98febf6f16218df60bfb0ac3248b72 | sha256:2997b41fcf8aeaec193b0a361299b7731feac1c72f3b65eecdeeca1dbf084055 | exit:1 | capture:complete; wall 2212.568 s; cold_start true, quiet false (MemAvailable 2739 MiB); finalization-coordinator and one contract-validator result failed for causes outside the units under test; discarded, not a baseline
+  notes: profile 3.12.16 — OUTPUT 6c419869dbe12c73d0acc97cb12e8090 | sha256:ae34ddfeff6e5758278f6bcc2a891df1ff4be5e663c333cf6b58e95538f1b4e0 | exit:0 | capture:complete (19/19, wall 2196.202 s, quiet false: MemAvailable 2647 MiB, cold start)
+  notes: profile 3.14 — OUTPUT a284ccd2dc9c7d0d92e9c85574c4de91 | sha256:52ce89b85848669126ea5fe3bd16bfb21bbc24211683709a0423f453a68d347b | exit:0 | capture:complete (19/19, wall 2269.325 s, MemAvailable 2788 MiB, load 2.16 at start)
+  notes: baseline — OUTPUT 14665f13772a6a3a72aa4b211c32f031 | sha256:65a4a2bec670e502ca628f382aba3db9fabee239cb96fa97a921b00e092535ce | exit:0 | capture:complete; compare 3.12.16 OUTPUT 83339d9e262d9987886c9f7ce19c1d45 exit:0, 3.14 OUTPUT 5a5a866287780541bf14f6eea6ffefec exit:0
+  notes: decision point 1 passed — predicted makespan 588.0 s (3.12.16) and 605.7 s (3.14) at 8 jobs and 5 effective cores (681.5 s and 703.9 s at 4) with unit parallelism, validator groups at 4 slots and golden-runs in 4 shards
+  notes: focused checks on the pending tree — OUTPUT 0c4367b202d24bec307b80ad99131ce7 | sha256:f3e4dc75503edaf9c8c26130ba9f6610bf9a8e8f2d8c1c9d2e74c671adbb05bb | exit:1 | capture:complete: lint-instructions 197 stale-name findings in scripts/test-coverage-baseline.json; attempt 2 discarded as a baseline, fix leaf T-05c
+  notes: source write — tests/golden-runs.py GoldenReferenceTests.test_check_prints_default_output_and_records_an_absent_log_store runs check --update against the real tree and leaves output/golden/candidates/quick/pipeline/<digest>/ in the ignored output directory; isolate before sharding relies on it (T-06)
 
 T-06 | Parallel scheduling and sharding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by discovery-decompose
