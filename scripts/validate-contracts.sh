@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # scripts/validate-contracts.sh
 # Validates consistency of workflow contracts in Orchestrail.
 # Run with bash /path/to/orchestrail/scripts/validate-contracts.sh.
@@ -586,6 +586,90 @@ PASS=0
 FAIL=0
 SKIP=0
 
+# Opt-in result observability for test runners; focused flags exit before this point.
+# ORCHESTRAIL_TEST_TIMINGS=1 prints "  time_ms=<n>" after each result block: the time
+# since the previous result, or since the version warning for the first, read from
+# /proc/uptime. Any other value adds nothing.
+# ORCHESTRAIL_TEST_RESULTS=<file> appends one NUL-terminated "<PASS|FAIL|SKIP><TAB>
+# <description>" record per result and keeps each acceptance group's complete output
+# in <file>.groups/<NN>.log, indexed by <file>.groups/index.tsv as "<NN><TAB><name>".
+# A path that is not a writable regular file writes nothing. Neither variable changes
+# any other output, result or the exit status.
+read_result_uptime_ms() {
+  local seconds fraction
+  read -r seconds _ 2>/dev/null < /proc/uptime || return 1
+  case "$seconds" in
+    *.*) fraction="${seconds#*.}000"; seconds="${seconds%%.*}" ;;
+    *) fraction=000 ;;
+  esac
+  case "$seconds$fraction" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  RESULT_UPTIME_MS=$((10#$seconds * 1000 + 10#${fraction:0:3}))
+}
+
+RESULT_TIMINGS=0
+RESULT_UPTIME_MS=0
+if [ "${ORCHESTRAIL_TEST_TIMINGS-}" = 1 ] && read_result_uptime_ms; then
+  RESULT_TIMINGS=1
+fi
+
+RESULTS_FILE=
+ACCEPTANCE_GROUP_DIR=
+ACCEPTANCE_GROUP_ORDINAL=1
+ACCEPTANCE_GROUP_LOG=/dev/null
+if [ -n "${ORCHESTRAIL_TEST_RESULTS-}" ] && [ ! -d "$ORCHESTRAIL_TEST_RESULTS" ] &&
+  { : >> "$ORCHESTRAIL_TEST_RESULTS"; } 2>/dev/null &&
+  [ -f "$ORCHESTRAIL_TEST_RESULTS" ] && [ -w "$ORCHESTRAIL_TEST_RESULTS" ]; then
+  RESULTS_FILE="$ORCHESTRAIL_TEST_RESULTS"
+  if mkdir -p -- "$RESULTS_FILE.groups" 2>/dev/null && [ -w "$RESULTS_FILE.groups" ] &&
+    rm -f -- "$RESULTS_FILE.groups/index.tsv" "$RESULTS_FILE.groups"/[0-9][0-9].log 2>/dev/null; then
+    ACCEPTANCE_GROUP_DIR="$RESULTS_FILE.groups"
+    ACCEPTANCE_GROUP_LOG="$ACCEPTANCE_GROUP_DIR/01.log"
+  fi
+fi
+OBSERVE_RESULTS=
+if [ -n "$RESULTS_FILE" ] || [ "$RESULT_TIMINGS" = 1 ]; then
+  OBSERVE_RESULTS=1
+fi
+
+# These usage groups discard their output at the call site. While group logs are kept,
+# each runs through a same-named wrapper that sends that output to its group log instead.
+if [ -n "$ACCEPTANCE_GROUP_DIR" ]; then
+  for acceptance_function in usage_warning_acceptance usage_report_acceptance usage_resolution_acceptance; do
+    eval "kept_$(declare -f "$acceptance_function")"
+    eval "$acceptance_function() { kept_$acceptance_function \"\$@\" > \"\$ACCEPTANCE_GROUP_LOG\" 2>&1; }"
+  done
+  unset acceptance_function
+fi
+
+# Keep an acceptance group's complete output in its log without changing its result.
+keep_acceptance_output() {
+  printf '%s\n' "$1" 2>/dev/null > "$ACCEPTANCE_GROUP_LOG" || :
+}
+
+# Record one result for the opt-in results file, group index and timing line.
+observe_result() {
+  local status="$1" desc="$2" previous elapsed
+  if [ -n "$RESULTS_FILE" ]; then
+    printf '%s\t%s\0' "$status" "$desc" 2>/dev/null >> "$RESULTS_FILE" || :
+    if [ -n "$ACCEPTANCE_GROUP_DIR" ] && [ -e "$ACCEPTANCE_GROUP_LOG" ]; then
+      printf '%02d\t%s\n' "$ACCEPTANCE_GROUP_ORDINAL" "$desc" 2>/dev/null >> "$ACCEPTANCE_GROUP_DIR/index.tsv" || :
+      ACCEPTANCE_GROUP_ORDINAL=$((ACCEPTANCE_GROUP_ORDINAL + 1))
+      printf -v ACCEPTANCE_GROUP_LOG '%s/%02d.log' "$ACCEPTANCE_GROUP_DIR" "$ACCEPTANCE_GROUP_ORDINAL"
+    fi
+  fi
+  if [ "$RESULT_TIMINGS" = 1 ]; then
+    previous="$RESULT_UPTIME_MS"
+    if read_result_uptime_ms; then
+      elapsed=$((RESULT_UPTIME_MS - previous))
+      [ "$elapsed" -ge 0 ] || elapsed=0
+      echo "  time_ms=$elapsed"
+    fi
+  fi
+  return 0
+}
+
 check() {
   local desc="$1"
   local result="$2"
@@ -603,14 +687,394 @@ check() {
   if [ "$result" = "pass" ]; then
     echo "[PASS] $desc"
     PASS=$((PASS + 1))
+    [ -z "${OBSERVE_RESULTS-}" ] || observe_result PASS "$desc"
   elif [[ "$result" == skip:* ]]; then
     echo "[SKIP] $desc: ${result#skip: }"
     SKIP=$((SKIP + 1))
+    [ -z "${OBSERVE_RESULTS-}" ] || observe_result SKIP "$desc"
   else
     echo "[FAIL] $desc: $result"
     FAIL=$((FAIL + 1))
+    [ -z "${OBSERVE_RESULTS-}" ] || observe_result FAIL "$desc"
   fi
 }
+# <<< result helpers
+
+# >>> acceptance scheduler
+# Acceptance groups are registered with `acceptance_group <name> <expression>`, or with
+# `acceptance_literal_group` reading the group's sequential result text on stdin: exactly
+# the two lines `check "<name>" \` and `  "$(<expression>)"`, the name free of quotes,
+# backslashes, `$` and backquotes; any other text exits 2 before any group runs. Groups
+# are run by `run_acceptance_groups`, which prints `check "<name>" "$(<expression>)"` for
+# each group in registration order, the expression reading stdin from /dev/null.
+# ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once: unset, the usable CPUs
+# up to 4 (the affinity reduced to the rounded-up cgroup v2 `cpu.max` quota, else 1); set,
+# a positive integer without leading zeros, clamped to 37, else the run exits 2 before its
+# first result. Focused flags exit earlier and never read it. With one job, or before bash
+# 5.1, which lacks `wait -n -p`, every group runs in this shell. With more, each group
+# runs in its own worker: a background subshell in its own process group, ignoring the
+# terminal's background read and write stops, whose stdout, stderr, result, status and
+# group log go to private files, replayed at the group's block once every earlier block is
+# printed; a worker that leaves no complete record reports `acceptance worker record
+# missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run beside others; any other
+# group runs alone. Workers start the groups named in ACCEPTANCE_FIRST_GROUPS first, in that
+# list's order, then the others in registration order; a listed name that is not registered,
+# or is listed twice, exits 2 before any group runs, whatever the job count. A worker owns its process group, every process whose environment holds
+# its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new
+# sessions) and their descendants. When a worker ends, its remaining processes are stopped
+# (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after
+# every owned process has ended. When waiting for the workers fails three times in a row,
+# the region stops every worker, starts no further group and reports each group without a
+# complete record as missing. INT or TERM stops every owned process the same way and exits
+# 130 or 143 without a summary.
+ACCEPTANCE_JOBS=1
+if [ "${ORCHESTRAIL_TEST_JOBS+set}" = set ]; then
+  if ! [[ "$ORCHESTRAIL_TEST_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'ERROR: ORCHESTRAIL_TEST_JOBS must be a positive integer without leading zeros, not %q\n' \
+      "$ORCHESTRAIL_TEST_JOBS" >&2
+    exit 2
+  fi
+  if [ "${#ORCHESTRAIL_TEST_JOBS}" -gt 2 ] || [ "$ORCHESTRAIL_TEST_JOBS" -gt 37 ]; then
+    ACCEPTANCE_JOBS=37
+  else
+    ACCEPTANCE_JOBS="$ORCHESTRAIL_TEST_JOBS"
+  fi
+else
+  acceptance_cpus="$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null)" ||
+    acceptance_cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null)" || acceptance_cpus=1
+  if [[ "$acceptance_cpus" =~ ^[1-9][0-9]{0,5}$ ]]; then
+    # The cgroup v2 quota of this process's own cgroup, rounded up, bounds the affinity.
+    acceptance_cgroup=
+    acceptance_quota=
+    acceptance_period=
+    acceptance_extra=
+    if [ -r /proc/self/cgroup ]; then
+      while IFS= read -r acceptance_line; do
+        case "$acceptance_line" in
+          0::*) acceptance_cgroup="${acceptance_line#0::}"; break ;;
+        esac
+      done < /proc/self/cgroup || :
+    fi
+    acceptance_cpu_max="/sys/fs/cgroup/${acceptance_cgroup#/}/cpu.max"
+    if [ -n "$acceptance_cgroup" ] && [ -r "$acceptance_cpu_max" ]; then
+      read -r acceptance_quota acceptance_period acceptance_extra < "$acceptance_cpu_max" || :
+    fi
+    if [[ "$acceptance_quota" =~ ^[0-9]{1,18}$ && "$acceptance_period" =~ ^[0-9]{1,18}$ ]] &&
+      [ -z "$acceptance_extra" ] && [ $((10#$acceptance_quota)) -gt 0 ] &&
+      [ $((10#$acceptance_period)) -gt 0 ]; then
+      acceptance_quota=$(((10#$acceptance_quota + 10#$acceptance_period - 1) / 10#$acceptance_period))
+      [ "$acceptance_quota" -ge "$acceptance_cpus" ] || acceptance_cpus="$acceptance_quota"
+    fi
+    ACCEPTANCE_JOBS=$((acceptance_cpus < 4 ? acceptance_cpus : 4))
+  fi
+  unset acceptance_cpus acceptance_cgroup acceptance_line acceptance_cpu_max acceptance_quota \
+    acceptance_period acceptance_extra
+fi
+
+ACCEPTANCE_NAMES=()
+ACCEPTANCE_EXPRESSIONS=()
+ACCEPTANCE_PARALLEL_GROUPS=()
+ACCEPTANCE_FIRST_GROUPS=()
+ACCEPTANCE_RUN_DIR=
+ACCEPTANCE_EXCLUSIVE=0
+declare -A ACCEPTANCE_RUNNING=()
+
+acceptance_group() {
+  ACCEPTANCE_NAMES+=("$1")
+  ACCEPTANCE_EXPRESSIONS+=("$2")
+}
+
+acceptance_literal_group() {
+  local head='^check "([^"\\$`]+)" \\$' tail='^  "\$\((.+)\)"$' name
+  local -a lines=()
+  mapfile -t lines
+  if [ "${#lines[@]}" -ne 2 ] || ! [[ "${lines[0]}" =~ $head ]]; then
+    printf 'ERROR: an acceptance group must be two literal result lines, not %q\n' "${lines[*]-}" >&2
+    exit 2
+  fi
+  name="${BASH_REMATCH[1]}"
+  if ! [[ "${lines[1]}" =~ $tail ]]; then
+    printf 'ERROR: acceptance group %s must end with one "$(<expression>)" line, not %q\n' \
+      "$name" "${lines[1]}" >&2
+    exit 2
+  fi
+  acceptance_group "$name" "${BASH_REMATCH[1]}"
+}
+
+acceptance_is_parallel() {
+  local name
+  for name in "${ACCEPTANCE_PARALLEL_GROUPS[@]}"; do
+    [ "$name" != "$1" ] || return 0
+  done
+  return 1
+}
+
+# Stop the processes owned by the workers with the given marker (a trailing slash matches
+# every worker of this run) and process groups: TERM, then KILL after 2 s, until all ended.
+acceptance_stop_owned() {
+  python3 -I - "$@" <<'PYACCEPTANCESTOP' || :
+import os
+import signal
+import sys
+import time
+
+marker = os.fsencode("ORCHESTRAIL_ACCEPTANCE_WORKER=" + sys.argv[1])
+every_worker = marker.endswith(b"/")
+groups = {int(value) for value in sys.argv[2:] if value.isdigit()}
+GRACE_SECONDS = 2.0
+marks = {}
+# A started stop completes; the validator handles INT and TERM once it returns.
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+
+def live(state):
+    return state not in (b"Z", b"X")
+
+
+def process_table():
+    table = {}
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                with open(f"/proc/{entry}/stat", "rb") as handle:
+                    fields = handle.read().rpartition(b")")[2].split()
+                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19])
+            except (OSError, IndexError, ValueError):
+                pass
+    return table
+
+
+def is_marked(pid, start):
+    if (pid, start) not in marks:
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as handle:
+                items = handle.read().split(b"\0")
+        except OSError:
+            items = []
+        marks[pid, start] = any(item == marker or (every_worker and item.startswith(marker)) for item in items)
+    return marks[pid, start]
+
+
+def owned(table):
+    protected, pid = set(), os.getpid()
+    while pid in table and pid not in protected:
+        protected.add(pid)
+        pid = table[pid][1]
+    found = {pid for pid, (state, _, group, start) in table.items()
+             if pid not in protected and live(state) and (group in groups or is_marked(pid, start))}
+    children = {}
+    for pid, (_, parent, _, _) in table.items():
+        children.setdefault(parent, []).append(pid)
+    pending = list(found)
+    while pending:
+        for child in children.get(pending.pop(), ()):
+            if child not in found and child not in protected and live(table[child][0]):
+                found.add(child)
+                pending.append(child)
+    return found
+
+
+began, terminated = time.monotonic(), set()
+while True:
+    table = process_table()
+    alive = owned(table)
+    if not alive:
+        break
+    elapsed = time.monotonic() - began
+    number = signal.SIGTERM if elapsed < GRACE_SECONDS else signal.SIGKILL
+    for pid in alive:
+        if number == signal.SIGKILL or (pid, table[pid][3]) not in terminated:
+            try:
+                os.kill(pid, number)
+            except OSError:
+                pass
+            terminated.add((pid, table[pid][3]))
+    if elapsed > GRACE_SECONDS + 5:
+        sys.exit(1)
+    time.sleep(0.02)
+PYACCEPTANCESTOP
+}
+
+acceptance_interrupt() {
+  trap '' INT TERM
+  if [ -n "$ACCEPTANCE_RUN_DIR" ]; then
+    acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${!ACCEPTANCE_RUNNING[@]}"
+    rm -rf -- "$ACCEPTANCE_RUN_DIR"
+  fi
+  exit "$1"
+}
+
+# Start the worker of group $1 in its own process group with private output files.
+acceptance_start_worker() {
+  local index="$1" base="$ACCEPTANCE_RUN_DIR/$1"
+  set -m
+  (
+    trap '' TTIN TTOU
+    export ORCHESTRAIL_ACCEPTANCE_WORKER="$base"
+    ACCEPTANCE_GROUP_LOG=/dev/null
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || ACCEPTANCE_GROUP_LOG="$base.log"
+    started=0
+    finished=0
+    ! read_result_uptime_ms || started="$RESULT_UPTIME_MS"
+    result="$(eval "${ACCEPTANCE_EXPRESSIONS[index]}")" || :
+    ! read_result_uptime_ms || finished="$RESULT_UPTIME_MS"
+    printf '%s' "$result" > "$base.result"
+    printf '%s\n' "$((finished > started ? finished - started : 0))" > "$base.status.tmp"
+    mv -f -- "$base.status.tmp" "$base.status"
+  ) > "$base.stdout" 2> "$base.stderr" < /dev/null &
+  ACCEPTANCE_RUNNING[$!]="$index"
+  set +m
+}
+
+# Print the block of group $1 from its worker's private files.
+acceptance_replay() {
+  local index="$1" base="$ACCEPTANCE_RUN_DIR/$1" duration result
+  cat -- "$base.stdout" 2>/dev/null || :
+  cat -- "$base.stderr" >&2 2>/dev/null || :
+  if [ -f "$base.status" ] && [ -f "$base.result" ] && read -r duration < "$base.status" &&
+    [[ "$duration" =~ ^[0-9]+$ ]]; then
+    result=
+    IFS= read -r -d '' result < "$base.result" || :
+    if [ -n "$ACCEPTANCE_GROUP_DIR" ] && [ -e "$base.log" ]; then
+      mv -f -- "$base.log" "$ACCEPTANCE_GROUP_LOG" 2>/dev/null || :
+    fi
+    if [ "$RESULT_TIMINGS" = 1 ] && read_result_uptime_ms; then
+      RESULT_UPTIME_MS=$((RESULT_UPTIME_MS - duration))
+    fi
+    check "${ACCEPTANCE_NAMES[index]}" "$result"
+  else
+    check "${ACCEPTANCE_NAMES[index]}" 'acceptance worker record missing'
+  fi
+}
+
+# Whether group $1 may start now: a parallel group while fewer than the jobs run and no
+# other group runs alone, any other group only when nothing runs.
+acceptance_admissible() {
+  local running="${#ACCEPTANCE_RUNNING[@]}"
+  if [ "$ACCEPTANCE_EXCLUSIVE" = 1 ]; then
+    return 1
+  fi
+  if acceptance_is_parallel "${ACCEPTANCE_NAMES[$1]}"; then
+    [ "$running" -lt "$ACCEPTANCE_JOBS" ]
+  else
+    [ "$running" -eq 0 ]
+  fi
+}
+
+acceptance_run_workers() {
+  local count="${#ACCEPTANCE_NAMES[@]}" next=0 printed=0 failures=0 pid index status
+  local name
+  local -a ended=() order=()
+  local -A finished=() first=()
+  # Start order: the groups named in ACCEPTANCE_FIRST_GROUPS in that order, then the others
+  # in registration order. Blocks are still printed in registration order.
+  for name in "${ACCEPTANCE_FIRST_GROUPS[@]}"; do
+    for ((index = 0; index < count; index++)); do
+      if [ "${ACCEPTANCE_NAMES[index]}" = "$name" ]; then
+        order+=("$index")
+        first[$index]=1
+      fi
+    done
+  done
+  for ((index = 0; index < count; index++)); do
+    [ -n "${first[$index]+set}" ] || order+=("$index")
+  done
+  ACCEPTANCE_RUNNING=()
+  ACCEPTANCE_EXCLUSIVE=0
+  ACCEPTANCE_RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/validator-acceptance.XXXXXX" 2>/dev/null)" ||
+    ACCEPTANCE_RUN_DIR=
+  if [ -z "$ACCEPTANCE_RUN_DIR" ]; then
+    for ((index = 0; index < count; index++)); do
+      check "${ACCEPTANCE_NAMES[index]}" 'acceptance worker record missing'
+    done
+    return 0
+  fi
+  trap 'acceptance_interrupt 130' INT
+  trap 'acceptance_interrupt 143' TERM
+  while [ "$printed" -lt "$count" ]; do
+    while [ "$next" -lt "$count" ] && acceptance_admissible "${order[next]}"; do
+      acceptance_is_parallel "${ACCEPTANCE_NAMES[${order[next]}]}" || ACCEPTANCE_EXCLUSIVE=1
+      acceptance_start_worker "${order[next]}"
+      next=$((next + 1))
+    done
+    while [ "$printed" -lt "$count" ] && [ -n "${finished[$printed]+set}" ]; do
+      acceptance_replay "$printed"
+      printed=$((printed + 1))
+    done
+    [ "${#ACCEPTANCE_RUNNING[@]}" -gt 0 ] || continue
+    pid=
+    status=0
+    wait -n -p pid || status=$?
+    if [ -z "$pid" ] && [ "$status" -eq 127 ]; then
+      # No job is left to wait for: every recorded worker has ended.
+      ended=("${!ACCEPTANCE_RUNNING[@]}")
+    elif [ -n "$pid" ] && [ -n "${ACCEPTANCE_RUNNING[$pid]+set}" ]; then
+      ended=("$pid")
+    elif [ -n "$pid" ]; then
+      failures=0
+      continue
+    else
+      failures=$((failures + 1))
+      [ "$failures" -ge 3 ] || continue
+      # Waiting keeps failing: stop every worker and start no further group.
+      printf 'ERROR: acceptance workers cannot be awaited (wait status %s); stopping them\n' \
+        "$status" >&2
+      ended=("${!ACCEPTANCE_RUNNING[@]}")
+      for ((index = next; index < count; index++)); do
+        finished[${order[index]}]=1
+      done
+      next="$count"
+    fi
+    failures=0
+    for pid in "${ended[@]}"; do
+      index="${ACCEPTANCE_RUNNING[$pid]}"
+      unset 'ACCEPTANCE_RUNNING[$pid]'
+      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" "$pid"
+      acceptance_is_parallel "${ACCEPTANCE_NAMES[index]}" || ACCEPTANCE_EXCLUSIVE=0
+      finished[$index]=1
+    done
+  done
+  acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/"
+  trap - INT TERM
+  rm -rf -- "$ACCEPTANCE_RUN_DIR"
+  ACCEPTANCE_RUN_DIR=
+}
+
+# Exit 2 unless every name in ACCEPTANCE_FIRST_GROUPS is a registered group listed once.
+acceptance_check_first_groups() {
+  local name registered index
+  local -A listed=()
+  for name in "${ACCEPTANCE_FIRST_GROUPS[@]}"; do
+    registered=0
+    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do
+      [ "${ACCEPTANCE_NAMES[index]}" != "$name" ] || registered=1
+    done
+    if [ "$registered" = 0 ] || [ -n "${listed[$name]+set}" ]; then
+      printf 'ERROR: ACCEPTANCE_FIRST_GROUPS must name each registered acceptance group at most once, not %q\n' \
+        "$name" >&2
+      exit 2
+    fi
+    listed[$name]=1
+  done
+}
+
+run_acceptance_groups() {
+  local index
+  acceptance_check_first_groups
+  if [ "$ACCEPTANCE_JOBS" -gt 1 ] && [ "${#ACCEPTANCE_NAMES[@]}" -gt 0 ] &&
+    { [ "${BASH_VERSINFO[0]}" -gt 5 ] ||
+      { [ "${BASH_VERSINFO[0]}" -eq 5 ] && [ "${BASH_VERSINFO[1]}" -ge 1 ]; }; }; then
+    acceptance_run_workers
+  else
+    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do
+      check "${ACCEPTANCE_NAMES[index]}" "$(eval "${ACCEPTANCE_EXPRESSIONS[index]}" < /dev/null)"
+    done
+  fi
+  ACCEPTANCE_NAMES=()
+  ACCEPTANCE_EXPRESSIONS=()
+}
+# <<< acceptance scheduler
 
 # ── Group 1: Protected section writers ───────────────────────────────
 
@@ -3768,6 +4232,7 @@ import sys
 import tempfile
 
 scenario, helper = sys.argv[1:]
+bash = shutil.which("bash")
 base = dict(event="step", ts="2026-01-01T00:00:00Z", run_id="1234abcd",
             seq=1, pipeline="execution", flow="unknown", step="retired-workflow", outcome="ok")
 with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
@@ -3786,7 +4251,7 @@ with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
         return hashes
     def invoke(*args, extra=None):
         before_read = snapshot()
-        result = subprocess.run(['/bin/bash', helper, 'lint', *args], env=env | (extra or {}),
+        result = subprocess.run([bash, helper, 'lint', *args], env=env | (extra or {}),
                                 text=True, capture_output=True, timeout=10)
         assert snapshot() == before_read, "lint changed historical fixture checksums"
         assert result.returncode == 0, result
@@ -4766,7 +5231,7 @@ test_contract_version_rule_history_warns_until_version_changes() (
   # Keep the real startup and warning code, stopping before ordinary checks.
   # The previous fixture copied the complete tree and ran the validator three
   # times; only warning and exit behavior is relevant to this history check.
-  expected_prefix_sha256='19fd1241cbb073314d904a5bc7cfa5fd1d2e14da424a010b8506d5a9475ad9b1'
+  expected_prefix_sha256='d4bd71fdf0dccc1995dfe98b31880060d71197a100801969b4fdd48821dd12e3'
   write_contract_warning_prefix() {
     python3 - "$1" "$2" "$expected_prefix_sha256" <<'PYWARNING'
 from pathlib import Path
@@ -5039,7 +5504,9 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     status=0
-    grep -aEion -- "$identity_pattern" "$scratch/normalized" > "$scratch/matches" || status=$?
+    { grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
+      printf 'Identity scan failed on %s\n' "$file"; return 1;
+    }
     case "$status" in
       0|1) ;;
       *) printf 'Identity scan failed on %s\n' "$file"; return 1 ;;
@@ -5180,374 +5647,564 @@ check "test_validator_runtime_identity" "$(
 )"
 # ── End public identity smoke checks ────────────────────────────────
 
+acceptance_literal_group <<'GROUP'
 check "test_usage_warning_acceptance" \
   "$(usage_warning_acceptance >/dev/null 2>&1 && echo pass || echo 'usage status and warning fixtures must pass')"
+GROUP
 
+acceptance_literal_group <<'GROUP'
 check "test_usage_report_acceptance" \
   "$(usage_report_acceptance >/dev/null 2>&1 && echo pass || echo 'usage retrospective report fixtures must pass')"
+GROUP
 
+acceptance_literal_group <<'GROUP'
 check "test_usage_resolution_acceptance" \
   "$(usage_resolution_acceptance >/dev/null 2>&1 && echo pass || echo 'usage resolution and pricing fixtures must pass')"
+GROUP
 
 # Run immutable usage publication fixtures during ordinary validation as well.
 test_usage_publication_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-usage-publication.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-cli.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-provenance.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-authority-permit.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-authority-rsa.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-authority-rsa-permit.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-run-race.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-close-nonblocking.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-publication-late-import.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_publication_acceptance" \
   "$(test_usage_publication_acceptance && echo pass || echo 'usage publication fixtures must pass')"
+GROUP
 
 # Run producer contract export fixtures during ordinary validation as well.
 test_usage_contract_export_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-contract-export.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_contract_export_acceptance" \
   "$(test_usage_contract_export_acceptance && echo pass || echo 'usage contract export fixtures must pass')"
+GROUP
 
 # Run current run snapshot fixtures during ordinary validation as well.
 test_usage_current_snapshot_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-current-run-snapshot-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_current_snapshot_acceptance" \
   "$(test_usage_current_snapshot_acceptance && echo pass || echo 'current snapshot fixtures must pass')"
+GROUP
 
 # Run lifecycle projection fixtures during ordinary validation as well.
 test_usage_projection_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-lifecycle-projection-schema.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-states.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-no-prices.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-token-scalars.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection-trust.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-authority.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-lifecycle-projection.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_projection_acceptance" \
   "$(test_usage_projection_acceptance && echo pass || echo 'lifecycle projection fixtures must pass')"
+GROUP
 
 # Run publication receipt fixtures during ordinary validation as well.
 test_usage_receipt_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-usage-receipt-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_receipt_acceptance" \
   "$(test_usage_receipt_acceptance && echo pass || echo 'usage receipt fixtures must pass')"
+GROUP
 
 # Run analysis corpus fixtures during ordinary validation as well.
 test_usage_analysis_corpus_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-analysis-corpus-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_analysis_corpus_acceptance" \
   "$(test_usage_analysis_corpus_acceptance && echo pass || echo 'usage analysis corpus fixtures must pass')"
+GROUP
 
 # Run warning policy fixtures during ordinary validation as well.
 test_usage_warning_policy_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-warning-policy-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_warning_policy_acceptance" \
   "$(test_usage_warning_policy_acceptance && echo pass || echo 'usage warning policy fixtures must pass')"
+GROUP
 
 # Run pricing scenario fixtures during ordinary validation as well.
 test_usage_pricing_scenario_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-pricing-scenario-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_pricing_scenario_acceptance" \
   "$(test_usage_pricing_scenario_acceptance && echo pass || echo 'usage pricing scenario fixtures must pass')"
+GROUP
 
 # Run price snapshot fixtures during ordinary validation as well.
 test_usage_price_snapshot_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-price-snapshot-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_price_snapshot_acceptance" \
   "$(test_usage_price_snapshot_acceptance && echo pass || echo 'usage price snapshot fixtures must pass')"
+GROUP
 
 # Run diagnostic measurement fixtures during ordinary validation as well.
 test_usage_diagnostic_registry_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-diagnostic-registry.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 20
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_diagnostic_registry_acceptance" \
   "$(test_usage_diagnostic_registry_acceptance && echo pass || echo 'usage diagnostic registry fixtures must pass')"
+GROUP
 
 test_usage_diagnostic_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-diagnostic-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_diagnostic_acceptance" \
   "$(test_usage_diagnostic_acceptance && echo pass || echo 'usage diagnostic fixtures must pass')"
+GROUP
 
 # Run collection segment fixtures during ordinary validation as well.
 test_usage_segment_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-collection-segment-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_segment_acceptance" \
   "$(test_usage_segment_acceptance && echo pass || echo 'usage segment fixtures must pass')"
+GROUP
 
 # Run attribution fixtures during ordinary validation as well.
 test_usage_attribution_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-attribution-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_attribution_acceptance" \
   "$(test_usage_attribution_acceptance && echo pass || echo 'usage attribution fixtures must pass')"
+GROUP
 
 # Run independent inventory fixtures during ordinary validation as well.
 test_usage_inventory_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-inventory-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_inventory_acceptance" \
   "$(test_usage_inventory_acceptance && echo pass || echo 'usage inventory fixtures must pass')"
+GROUP
 
 # Run bounded source-read fixtures during ordinary validation as well.
 test_usage_bounded_source_reads_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-bounded-source-reads.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_bounded_source_reads_acceptance" \
   "$(test_usage_bounded_source_reads_acceptance && echo pass || echo 'bounded source read fixtures must pass')"
+GROUP
 
 test_usage_source_normalization_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-source-normalization.py" 2>&1 && python3 "$REPO_ROOT/tests/usage-normalize-cli.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_source_normalization_acceptance" \
   "$(test_usage_source_normalization_acceptance && echo pass || echo 'usage source normalization fixtures must pass')"
+GROUP
 
 # Run explicit source-selection fixtures during ordinary validation as well.
 test_usage_selection_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-source-selection.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_selection_acceptance" \
   "$(test_usage_selection_acceptance && echo pass || echo 'usage selection fixtures must pass')"
+GROUP
 
 # Run source normalization fixtures during ordinary validation as well.
 test_usage_source_profiles_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-source-profiles.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_source_profiles_acceptance" \
   "$(test_usage_source_profiles_acceptance && echo pass || echo 'usage source normalization fixtures must pass')"
+GROUP
 
 # Run synthetic source-profile fixtures during ordinary validation as well.
 test_usage_entity_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-entity-schemas.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_entity_acceptance" \
   "$(test_usage_entity_acceptance && echo pass || echo 'usage entity fixtures must pass')"
+GROUP
 
 # Run sanitized envelope fixtures during ordinary validation as well.
 test_usage_envelope_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-observation-bundle-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_envelope_acceptance" \
   "$(test_usage_envelope_acceptance && echo pass || echo 'usage envelope fixtures must pass')"
+GROUP
 
 # Run typed usage schema fixtures during ordinary validation as well.
 test_usage_schema_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-typed-schema.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_schema_acceptance" \
   "$(test_usage_schema_acceptance && echo pass || echo 'typed usage schema fixtures must pass')"
+GROUP
 
 # Run the canonical encoding fixtures during ordinary validation as well.
 test_usage_canonical_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/usage-canonical-encoding.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_usage_canonical_acceptance" \
   "$(test_usage_canonical_acceptance && echo pass || echo 'canonical usage encoding fixtures must pass')"
+GROUP
 
 # Workflow entry points and bootstrap contracts are checked without model calls.
 test_model_catalog_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-catalog.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_catalog_acceptance" \
   "$(test_model_catalog_acceptance && echo pass || echo 'offline local catalog schema, freshness and transactional refresh fixtures must pass')"
+GROUP
 
 test_model_selection_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-selection.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_selection_acceptance" \
   "$(test_model_selection_acceptance && echo pass || echo 'conservative quality, eligibility and qualified economics fixtures must pass')"
+GROUP
 
 test_model_plan_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-plan.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_plan_acceptance" \
   "$(test_model_plan_acceptance && echo pass || echo 'compatible plan columns, atomic updates and visible supported resolution fixtures must pass')"
+GROUP
 
+acceptance_literal_group <<'GROUP'
 check "test_workflow_instruction_contracts" \
-  "$(python3 "$REPO_ROOT/tests/workflow-instructions.py" && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')"
+  "$( (python3 "$REPO_ROOT/tests/workflow-instructions.py" 2>&1 >&3 3>&- | tee "$ACCEPTANCE_GROUP_LOG" >&2 3>&-; exit "${PIPESTATUS[0]}") 3>&1 && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')"
+GROUP
 
 test_model_workflow_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/model-workflow.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 60
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_model_workflow_acceptance" \
   "$(test_model_workflow_acceptance && echo pass || echo 'cached selector callers, guide examples and contract reachability fixtures must pass')"
+GROUP
 
 # ── Native hook adapter acceptance ──────────────────────────────────
 test_hook_shell_quality_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-shell-quality.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_hook_shell_quality_acceptance" \
   "$(test_hook_shell_quality_acceptance && echo pass || echo 'focused shell delivery functions must meet size and parameter limits')"
+GROUP
 
 test_native_hook_adapter_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/log-step-hook.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 20
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_native_hook_adapter_acceptance" \
   "$(test_native_hook_adapter_acceptance && echo pass || echo 'native hook dispatch, evidence and ownership fixtures must pass')"
+GROUP
 
 # ── Workflow hook coverage acceptance ──────────────────────────────
 test_workflow_hook_coverage_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-workflow-contract.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_workflow_hook_coverage_acceptance" \
   "$(test_workflow_hook_coverage_acceptance && echo pass || echo 'workflow correlation, route ownership and approximate prompt contracts must pass')"
+GROUP
 
 # ── Exact retrospective timing acceptance ────────────────────────────
 test_hook_timing_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-timing.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_hook_timing_acceptance" \
   "$(test_hook_timing_acceptance && echo pass || echo 'exact timing, lint coverage and isolated lifecycle fixtures must pass')"
+GROUP
 
 # ── Git-rails decision core acceptance ──────────────────────────────
 test_git_rails_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/git-rails.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_git_rails_acceptance" \
   "$(test_git_rails_acceptance && echo pass || echo 'git-rails event, registry, grammar and resolution fixtures must pass')"
+GROUP
 
 # ── Tracked public hygiene ──────────────────────────────────────────
 test_user_hook_installation_acceptance() {
   local output
   output="$(bash "$REPO_ROOT/tests/hook-install.sh" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 20
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_user_hook_installation_acceptance" \
   "$(test_user_hook_installation_acceptance && echo pass || echo 'owned user hook lifecycle and isolated deployment fixtures must pass')"
+GROUP
 
 # ── State tool acceptance ───────────────────────────────────────────
 test_state_tool_acceptance() {
   local output
   output="$(python3 "$REPO_ROOT/tests/state-tool.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
     printf '%s\n' "$output" | tail -n 35
     return 1
   }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
 }
+acceptance_literal_group <<'GROUP'
 check "test_state_tool_acceptance" \
   "$(test_state_tool_acceptance && echo pass || echo 'state tool reads, guarded writes, receipts, lock and recovery fixtures must pass')"
+GROUP
+
+# Every acceptance group above may run beside the others: the resource inventory finds no
+# shared tracked file, port, lock or home write. A group that fails under contention
+# leaves this table rather than gaining a retry.
+ACCEPTANCE_PARALLEL_GROUPS=(
+  test_usage_warning_acceptance
+  test_usage_report_acceptance
+  test_usage_resolution_acceptance
+  test_usage_publication_acceptance
+  test_usage_contract_export_acceptance
+  test_usage_current_snapshot_acceptance
+  test_usage_projection_acceptance
+  test_usage_receipt_acceptance
+  test_usage_analysis_corpus_acceptance
+  test_usage_warning_policy_acceptance
+  test_usage_pricing_scenario_acceptance
+  test_usage_price_snapshot_acceptance
+  test_usage_diagnostic_registry_acceptance
+  test_usage_diagnostic_acceptance
+  test_usage_segment_acceptance
+  test_usage_attribution_acceptance
+  test_usage_inventory_acceptance
+  test_usage_bounded_source_reads_acceptance
+  test_usage_source_normalization_acceptance
+  test_usage_selection_acceptance
+  test_usage_source_profiles_acceptance
+  test_usage_entity_acceptance
+  test_usage_envelope_acceptance
+  test_usage_schema_acceptance
+  test_usage_canonical_acceptance
+  test_model_catalog_acceptance
+  test_model_selection_acceptance
+  test_model_plan_acceptance
+  test_workflow_instruction_contracts
+  test_model_workflow_acceptance
+  test_hook_shell_quality_acceptance
+  test_native_hook_adapter_acceptance
+  test_workflow_hook_coverage_acceptance
+  test_hook_timing_acceptance
+  test_git_rails_acceptance
+  test_user_hook_installation_acceptance
+  test_state_tool_acceptance
+)
+# The longest groups start first, so that the slowest of them does not begin near the end
+# of the region and bound its wall time; results are still printed in registration order.
+ACCEPTANCE_FIRST_GROUPS=(
+  test_git_rails_acceptance
+  test_state_tool_acceptance
+)
+run_acceptance_groups
 
 hygiene_tracked_tree_result() {
   local pattern_file pattern_status=0

@@ -99,7 +99,10 @@ REPOSITORY_PATH = re.compile(r"(?:rules|workflows|harness|templates)/[A-Za-z0-9_
 CHECK_DESCRIPTION = re.compile(r'(^[ \t]*check[ \t]+|(?<=[;&|])[ \t]*check[ \t]+)"(?:[^"\\]|\\.)*"')
 MIGRATION_RECORD = "docs/audits/*-rule-migration-map.md"
 FROZEN_FIXTURES = "tests/fixtures/validator-runtime/"
-REFERENCE_EXCLUSIONS = frozenset({"scripts/check-lint-instructions.py", "scripts/check-deploy-skills.py"})
+# The generated coverage baseline stores validator check descriptions as runtime identities.
+REFERENCE_EXCLUSIONS = frozenset({
+    "scripts/check-lint-instructions.py", "scripts/check-deploy-skills.py", "scripts/test-coverage-baseline.json",
+})
 # Keep exact retired spellings out of the executable source scanned for them.
 BARE_RULES = frozenset({
     "workflow" + "-globals", "workflow" + "-reference",

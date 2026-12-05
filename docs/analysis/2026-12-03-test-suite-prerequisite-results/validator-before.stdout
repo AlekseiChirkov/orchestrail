@@ -1,0 +1,904 @@
+[PASS] ## Task Analysis has writer
+[PASS] decomposition: complete has writer
+[PASS] ## Solution Design has writer
+[PASS] ## Subtask Progress has writer
+[PASS] ## Execution Report has writer
+[PASS] ## Contract Check has writer
+[PASS] ## Code Review has writer
+[PASS] ## Issue List has writer
+[PASS] ## Fix-Tasks has writer
+[PASS] ## Deferred has writer
+[PASS] Atomic status vocabulary line present in workflow-globals
+[PASS] Atomic status 'not-started' defined in workflow-globals vocabulary line
+[PASS] Atomic status 'in-progress' defined in workflow-globals vocabulary line
+[PASS] Atomic status 'complete' defined in workflow-globals vocabulary line
+[PASS] Atomic status 'blocked' defined in workflow-globals vocabulary line
+[PASS] Atomic status 'skipped' defined in workflow-globals vocabulary line
+[PASS] Atomic status 'failed' defined in workflow-globals vocabulary line
+[PASS] plan.md status 'not-started' has a row in the workflow-globals status table
+[PASS] plan.md status 'in-progress' has a row in the workflow-globals status table
+[PASS] plan.md status 'done' has a row in the workflow-globals status table
+[PASS] plan.md status 'reviewed' has a row in the workflow-globals status table
+[PASS] plan.md status 'deferred' has a row in the workflow-globals status table
+[PASS] plan.md status 'blocked' has a row in the workflow-globals status table
+[PASS] plan.md status 'not-reached' has a row in the workflow-globals status table
+[PASS] pd-analyze references memory/state.md
+[PASS] pd-analyze references principles/architecture.md
+[PASS] pae-implement references runbook.md
+[PASS] Translation table: complete (atomic-execution)
+[PASS] Translation table: complete (atomic-validation)
+[PASS] Translation table: blocked → blocked row
+[PASS] Translation table: skipped → not-reached row
+[PASS] Translation table: failed → blocked row
+[PASS] pd-archive.md exists
+[PASS] compress-state protects state-archive pointers
+[PASS] workflow-globals has [composite] block kind
+[PASS] workflow-globals has rollup: field
+[PASS] workflow-globals has integration-validation: field
+[PASS] phase-composite-validation.md exists
+[PASS] pav-close triggers composite validation
+[PASS] pe-execute handles composite rows
+[PASS] pe-finalize has composite reconciliation
+[PASS] pae-finalize has composite rollup step
+[PASS] COMPOSITE: pd-decompose writes the ## Subtask Progress section
+[PASS] COMPOSITE: pd-decompose emits the [composite] block header itself
+[PASS] COMPOSITE: pd-decompose writes children: in the block it creates
+[PASS] COMPOSITE: pd-decompose upserts by ID (no duplicate block)
+[PASS] COMPOSITE: pd-decompose re-run never resets a status past not-started
+[PASS] COMPOSITE: execution-execute.md reads children: — the field pd-decompose writes
+[PASS] COMPOSITE: composite-validation.md reads children: — the field pd-decompose writes
+[PASS] pd-decompose references autonomous classifier (S1-S5)
+[PASS] pd-decompose enforces depth-2 cap
+[PASS] workflow-reference has Autonomous Subtask Classifier
+[PASS] workflow-reference has Type 2 nesting rule (S2>=2 AND S5>=2)
+[PASS] workflow-reference has Type 3 rule (S4 AND S3>=2)
+[PASS] pv-create-fixes has D8 sibling naming
+[PASS] pv-create-fixes reverts composite on fix creation
+[PASS] pd-finalize exempts composites from Steps-count rule
+[PASS] pae-implement has tripwire check
+[PASS] ## Decomposition Decisions in workflow-reference
+[PASS] C-1: pd-decompose Type 3 instruction uses producer not client
+[PASS] C-1: workflow-reference Type 3 rule uses producer not client/server
+[PASS] C-1: PIPELINE.md Type 3 description uses producer not client
+[PASS] C-1: pd-decompose Execution Strategy template uses producer not client
+[PASS] C-2: pd-decompose Type 3 defines base ID assignment rule
+[PASS] C-2: pd-decompose Type 3 has collision-safety rule
+[PASS] C-2: workflow-reference Type 3 rule has collision-safety
+[PASS] C-2: pd-decompose collision rule specifies shift quantum 'upward by 1'
+[PASS] C-2: workflow-reference collision rule specifies shift quantum 'upward by 1'
+[PASS] C-2: pd-decompose collision rule has loop termination ('until...free')
+[PASS] C-2: workflow-reference collision rule has loop termination ('until...free')
+[PASS] C-2: neither collision-rule source uses wrong-direction shift ('downward')
+[PASS] C-3: pae-implement tripwire checks plan.md or state.md structure (not ID pattern)
+[PASS] C-3: pae-implement tripwire does not rely on letter-suffix ID pattern
+[PASS] M-1: pd-decompose Type 3 has cross-cutting work rule
+[PASS] M-1: workflow-reference Type 3 rule has cross-cutting work rule
+[PASS] M-2: compress-state references workflow-reference for Protected Sections
+[PASS] M-2: compress-state does not reference workflow-globals for Protected Sections
+[PASS] M-3: PIPELINE.md documents Type 3 no-integration-validation limitation
+[PASS] TDD: rules/tdd.md exists
+[PASS] TDD: rules/tdd.md is always_on
+[PASS] TDD: workflows/pae-tests.md exists
+[PASS] TDD: phase-atomic-execution calls pae-tests
+[PASS] TDD: pae-tests runs before pae-implement in orchestrator
+[PASS] TDD: atomic-tests field defined in workflow-globals
+[PASS] TDD: atomic-tests field defined in workflow-reference
+[PASS] TDD: atomic-tests status 'red' in workflow-globals
+[PASS] TDD: atomic-tests status 'green' in workflow-globals
+[PASS] TDD: atomic-tests status 'n-a' in workflow-globals
+[PASS] TDD: backward compatibility for missing atomic-tests documented
+[PASS] TDD: pae-implement guards on RED before implementing
+[PASS] TDD: pae-implement forbids weakening the RED set
+[PASS] TDD: tdd rule and pae-implement agree that weakening needs a recorded amendment
+[PASS] TDD: pae-finalize preserves atomic-tests
+[PASS] TDD: pav-check audits the test set
+[PASS] TDD: test-level gate defined in tdd rule
+[PASS] TDD: 'none' level requires justification
+[PASS] TDD: the none-justification line has a writer and an auditor
+[PASS] TDD: pae-tests enforces observed RED (not assumed)
+[PASS] TDD: pae-tests requires test: command from runbook
+[PASS] TDD: ## Test Plan has writer (pd-decompose)
+[PASS] TDD: ## Test Plan verified by pd-finalize
+[PASS] TDD: pd-finalize checks six sections not five
+[PASS] TDD: subtask-description template has ## Test Plan
+[PASS] TDD: quick-flow mandates inline TDD step
+[PASS] TDD: phase-pipeline registers pae-tests child
+[PASS] TDD: phase-pipeline does not allow skipping the TDD step
+[PASS] TDD: compress-state protects the tdd audit trail
+[PASS] TDD: workflow-globals has Test-first execution principle
+[PASS] TDD: testing-standards links to the executing workflow
+[PASS] TDD: PIPELINE.md documents the three-step atomic cycle
+[PASS] TDD: scripts/sync.sh deploys tdd.md to projects
+[PASS] TDD: scripts/setup-new-project.sh deploys tdd.md
+[PASS] TDD: pv-create-fixes requires Test Plan for fix-tasks
+[PASS] ORCH: rules/git-flow.md exists
+[PASS] ORCH: rules/orchestration.md exists
+[PASS] ORCH: workflows/spec-run.md exists
+[PASS] ORCH: workflows/restack.md exists
+[PASS] ORCH: workflows/validation-classify-fixes.md exists
+[PASS] ORCH: rules/git-flow.md is always_on
+[PASS] ORCH: rules/orchestration.md is always_on
+[PASS] ORCH: base_commit in canonical leaf block (workflow-globals.md)
+[PASS] ORCH: base_commit in canonical leaf block (workflow-reference.md)
+[PASS] ORCH: git-flow records base_commit and forbids recomputing it
+[PASS] ORCH: spec-run.md consumes base_commit
+[PASS] ORCH: restack.md consumes base_commit
+[PASS] ORCH: restack guard stops when base_commit is missing
+[PASS] ORCH: compress-state protects the git audit trail
+[PASS] ORCH: restack uses rebase --onto (strategy-agnostic primitive)
+[PASS] ORCH: restack halts on conflict instead of auto-resolving
+[PASS] ORCH: git add -A forbidden in git-flow
+[PASS] ORCH: spec-run repeats the blanket-add prohibition
+[PASS] ORCH: force-push restricted to --force-with-lease
+[PASS] ORCH: spec-run never merges pull requests
+[PASS] ORCH: git-flow forbids pushing to the base branch
+[PASS] ORCH: preflight accepts repository-owned tracked knowledge
+[PASS] ORCH: commits carry no AI authorship attribution
+[PASS] ORCH: no-attribution rule overrides harness defaults
+[PASS] ORCH: no-attribution rule present in global-claude.md
+[PASS] ORCH: no-attribution rule present in codex-global-AGENTS.md
+[PASS] ORCH: no-attribution rule present in AGENTS.md
+[PASS] ORCH: Co-Authored-By named as forbidden
+[PASS] ORCH: orchestration defines the four roles
+[PASS] ORCH: validator is a separate agent from the implementer
+[PASS] ORCH: spec-run spawns a separate validator
+[PASS] ORCH: arbiter answers require a citation
+[PASS] ORCH: sub-agents do not write shared files
+[PASS] ORCH: execution is declared strictly sequential
+[PASS] ORCH: workflow-globals registers orchestrated mode
+[PASS] ORCH: class A/B escalation protocol defined
+[PASS] ORCH: pd-analyze collects class-B into the batch
+[PASS] ORCH: batch gate runs before the first branch
+[PASS] ORCH: the batch gate actually stops and waits for the human
+[PASS] ORCH: spec-run never resolves a class-B ambiguity itself
+[PASS] ORCH: Open Questions (batch) marker registered
+[PASS] ORCH: subtask branches stack on the previous subtask
+[PASS] ORCH: stack merge dependency is stated, not hidden
+[PASS] ORCH: PRs are draft during the run
+[PASS] ORCH: PRs are promoted to ready after validation
+[PASS] ORCH: RED gets its own commit
+[PASS] ORCH: git-flow forbids pipeline identifiers in the repository
+[PASS] ORCH: product content remains independent of planning records
+[PASS] ORCH: commit scope is a feature name, never a work-item id
+[PASS] ORCH: branch names are feature-based, not identifier-based
+[PASS] ORCH: no T-XX-shaped branch template survives in git-flow
+[PASS] ORCH: no identifier-bearing branch path in contract-git-flow.md
+[PASS] ORCH: no identifier-bearing branch path in spec-run.md
+[PASS] ORCH: no identifier-bearing branch path in validation-create-fixes.md
+[PASS] ORCH: PR stack line names predecessors by branch
+[PASS] ORCH: code-quality forbids pipeline references in code
+[PASS] ORCH: identifier ban present in global-claude.md
+[PASS] ORCH: identifier ban present in codex-global-AGENTS.md
+[PASS] ORCH: identifier ban present in AGENTS.md
+[PASS] ORCH: report warns hashes are pre-merge
+[PASS] ORCH: fix classification reuses the quick-flow gate
+[PASS] ORCH: pv-create-fixes calls the classifier
+[PASS] ORCH: Fix Classification subsection permitted in workflow-globals
+[PASS] ORCH: pd-select-model persists explicit optional model columns in bulk mode
+[PASS] ORCH: pd-select-model keeps single recommendations chat-only
+[PASS] ORCH: pd-select-model no longer claims it writes no files
+[PASS] ORCH: scripts/sync.sh deploys git-flow.md and orchestration.md
+[PASS] ORCH: scripts/setup-new-project.sh deploys git-flow.md and orchestration.md
+[PASS] ORCH: setup-new-project seeds .ai/ into .gitignore
+[PASS] ORCH: sync preserves tracked knowledge and ignores untracked state by default
+[PASS] REF: 'Status Translation Table' is not cited as living in workflow-globals
+[PASS] REF: 'Decomposition Rules' is not cited as living in workflow-globals
+[PASS] REF: 'Entry Format' is not cited as living in workflow-globals
+[PASS] REF: 'Update Rules' is not cited as living in workflow-globals
+[PASS] REF: 'Protected Sections' is not cited as living in workflow-globals
+[PASS] REF: workflow-reference actually defines '## Status Translation Table'
+[PASS] REF: workflow-reference actually defines '## Decomposition Rules'
+[PASS] REF: workflow-reference actually defines '## .ai/memory/state.md Entry Format'
+[PASS] REF: workflow-reference actually defines '## .ai/project_state.md Update Rules'
+[PASS] REF: workflow-reference actually defines '## Protected Sections Contract'
+[PASS] REF: workflow-reference actually defines '## Autonomous Decision Protocol'
+[PASS] REF: workflow-reference actually defines '## Autonomous Subtask Classifier'
+[PASS] REF: pae-finalize cites workflow-reference for the translation table
+[PASS] REF: pav-close cites workflow-reference for the translation table
+[PASS] REF: rules/phase-discovery does not point at itself for ## Execution Modes
+[PASS] REF: pv-create-fixes does not claim the subtask template is deployed into projects
+[PASS] REF: phase-atomic-execution description names description.md, not a T-XX plan.md
+[PASS] DESC: contract-state-files.md lists '## Goal'
+[PASS] DESC: contract-state-files.md lists '## Context'
+[PASS] DESC: contract-state-files.md lists '## Scope'
+[PASS] DESC: contract-state-files.md lists '## Steps'
+[PASS] DESC: contract-state-files.md lists '## Acceptance Criteria'
+[PASS] DESC: contract-state-files.md lists '## Test Plan'
+[PASS] DESC: discovery-decompose.md lists '## Goal'
+[PASS] DESC: discovery-decompose.md lists '## Context'
+[PASS] DESC: discovery-decompose.md lists '## Scope'
+[PASS] DESC: discovery-decompose.md lists '## Steps'
+[PASS] DESC: discovery-decompose.md lists '## Acceptance Criteria'
+[PASS] DESC: discovery-decompose.md lists '## Test Plan'
+[PASS] DESC: subtask-description.md lists '## Goal'
+[PASS] DESC: subtask-description.md lists '## Context'
+[PASS] DESC: subtask-description.md lists '## Scope'
+[PASS] DESC: subtask-description.md lists '## Steps'
+[PASS] DESC: subtask-description.md lists '## Acceptance Criteria'
+[PASS] DESC: subtask-description.md lists '## Test Plan'
+[PASS] DESC: PIPELINE.md lists '## Goal'
+[PASS] DESC: PIPELINE.md lists '## Context'
+[PASS] DESC: PIPELINE.md lists '## Scope'
+[PASS] DESC: PIPELINE.md lists '## Steps'
+[PASS] DESC: PIPELINE.md lists '## Acceptance Criteria'
+[PASS] DESC: PIPELINE.md lists '## Test Plan'
+[PASS] DESC: pae-implement stops when ## Scope is missing
+[PASS] TDD: pae-tests persists the RED digest to notes:
+[PASS] TDD: pae-tests writes the digest in every mode, not only batch
+[PASS] TDD: pav-check reads the digest line by name
+[PASS] ARCH: pd-finalize sets discovery: complete BEFORE invoking /pd-archive
+[PASS] ARCH: pd-archive still guards on discovery: complete
+[PASS] PROT: '## Contract (quick)' is in the Protected Sections Contract
+[PASS] PROT: '## TDD (quick)' is in the Protected Sections Contract
+[PASS] PROT: '## Flow Escalation' is in the Protected Sections Contract
+[PASS] PROT: '## Improvement Proposals' is in the Protected Sections Contract
+[PASS] PROT: '## Open Questions (batch)' is in the Protected Sections Contract
+[PASS] PROT: pe-finalize still reads the improvement proposals it depends on
+[PASS] QUICK: phase-execution quick branch runs the inline TDD step
+[PASS] QUICK: phase-execution quick branch records ## TDD (quick)
+[PASS] DEPLOY: the rule skill path rule-bootstrap-atomic-execution cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-atomic-execution.md
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-atomic-execution.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-bootstrap-atomic-validation cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-atomic-validation.md
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-atomic-validation.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-bootstrap-discovery cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-discovery.md
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-discovery.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-bootstrap-execution cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-execution.md
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-execution.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-bootstrap-finalization cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-finalization.md
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-finalization.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-bootstrap-validation cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-validation.md
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-validation.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-checkpoint-manual cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-checkpoint-manual.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-checkpoint-manual.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-checkpoints cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-checkpoints.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-checkpoints.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-checkpoint-stops cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-checkpoint-stops.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-checkpoint-stops.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-context cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-context.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-context.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-delta-operations cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-delta-operations.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-delta-operations.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-delta-policy cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-delta-policy.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-delta-policy.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-execution-control cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-execution-control.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-execution-control.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-finalization-state cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-finalization-state.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-finalization-state.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-flow-tiers cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-flow-tiers.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-flow-tiers.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-git-branches cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-branches.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-branches.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-git-commits cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-commits.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-commits.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-git-enforcement cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-enforcement.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-enforcement.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-git-finalization cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-finalization.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-finalization.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-git-flow cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-flow.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-flow.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-git-publication cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-publication.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-publication.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-git-repositories cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-repositories.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-repositories.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-hook-evidence cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-hook-evidence.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-hook-evidence.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-hook-ownership cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-hook-ownership.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-hook-ownership.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-language cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-language.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-language.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-loads cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-loads.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-loads.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-model-guidance cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-model-guidance.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-model-guidance.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-model-reasoning cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-model-reasoning.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-model-reasoning.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-model-selection cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-model-selection.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-model-selection.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-orchestration cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-orchestration.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-orchestration.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-orchestration-roles cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-orchestration-roles.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-orchestration-roles.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-orchestration-state cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-orchestration-state.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-orchestration-state.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-output cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-output.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-output.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-phase-control cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-phase-control.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-phase-control.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-phases cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-phases.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-phases.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-project-files cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-project-files.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-project-files.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-project-state cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-project-state.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-project-state.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-quick-execution cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-quick-execution.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-quick-execution.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-quick-flow cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-quick-flow.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-quick-flow.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-reports cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-reports.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-reports.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-intervals cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-intervals.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-intervals.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-run-log cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-routing cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-routing.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-routing.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-values cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-values.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-values.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-writes cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-writes.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-writes.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-spec-phases cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-spec-phases.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-spec-phases.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-state-files cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-files.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-files.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-state-fixes cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-fixes.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-fixes.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-state-layout cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-layout.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-layout.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-state-progress cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-progress.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-progress.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-state-receipts cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-receipts.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-receipts.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-subtask-decomposition cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-subtask-decomposition.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-subtask-decomposition.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-task-description cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-task-description.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-task-description.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-task-plan cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-task-plan.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-task-plan.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-characterization cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-characterization.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-characterization.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-green cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-green.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-green.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-lifecycle cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-lifecycle.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-lifecycle.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-tdd cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-tests cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-tests.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-tests.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-contract-workflow-context cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-workflow-context.md
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-workflow-context.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-procedure-blocker-reconciliation cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-blocker-reconciliation.md
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-blocker-reconciliation.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-procedure-quick-flow cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-quick-flow.md
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-quick-flow.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-procedure-run-log-lint cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-run-log-lint.md
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-run-log-lint.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-procedure-run-log cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-run-log.md
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-run-log.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-procedure-subtask-promotion cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-subtask-promotion.md
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-subtask-promotion.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-atomic-execution-conduct cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-atomic-execution-conduct.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-atomic-execution-conduct.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-atomic-validation-conduct cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-atomic-validation-conduct.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-atomic-validation-conduct.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-autonomous-decision cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-autonomous-decision.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-autonomous-decision.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-discovery-conduct cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-discovery-conduct.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-discovery-conduct.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-finalization-conduct cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-finalization-conduct.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-finalization-conduct.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-orchestration-escalation cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-orchestration-escalation.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-orchestration-escalation.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-quick-flow-gate cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-quick-flow-gate.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-quick-flow-gate.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-protocol-subtask-classifier cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-subtask-classifier.md
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-subtask-classifier.md in existing projects
+[PASS] DEPLOY: the rule skill path rule-global-claude cannot collide with a workflow skill
+[PASS] DEPLOY: scripts/sync.sh deploys every rule as a Claude Code rule-* skill
+[PASS] DEPLOY: scripts/sync.sh deploys every rule as a Codex rule-* skill
+[PASS] DEPLOY: the claude rule deployment uses the rule- prefix
+[PASS] DEPLOY: the codex rule deployment uses the rule- prefix
+[PASS] DEPLOY: workflow-globals tells the reader how to resolve a rule reference per agent
+[PASS] DEPLOY: workflow-globals states that a skill is model-invoked, not always-on
+[PASS] DEPLOY: USAGE deployment matrix shows the rule skills
+[PASS] DEPLOY: setup-all-repos captures a failing setup run (set -e safe)
+[PASS] ORCH: no work-item id as commit scope in workflow-globals.md
+[PASS] ORCH: no work-item id as commit scope in workflow-reference.md
+[PASS] ORCH: no work-item id as commit scope in git-flow.md
+[PASS] ORCH: no work-item id as commit scope in spec-run.md
+[PASS] ORCH: no work-item id as commit scope in validation-create-fixes.md
+[PASS] ORCH: no work-item id as commit scope in USAGE.md
+[PASS] USAGE: canonical Subtask Progress block carries atomic-tests
+[PASS] USAGE: does not claim the language rule sets a chat language
+[PASS] USAGE: compress-state default target matches the workflow
+[PASS] DOC: adr-new appears in docs/USAGE.md
+[PASS] DOC: atomic-execution-finalize appears in docs/USAGE.md
+[PASS] DOC: atomic-execution-implement appears in docs/USAGE.md
+[PASS] DOC: atomic-execution appears in docs/USAGE.md
+[PASS] DOC: atomic-execution-tests appears in docs/USAGE.md
+[PASS] DOC: atomic-validation-check appears in docs/USAGE.md
+[PASS] DOC: atomic-validation-close appears in docs/USAGE.md
+[PASS] DOC: atomic-validation appears in docs/USAGE.md
+[PASS] DOC: atomic-validation-propose appears in docs/USAGE.md
+[PASS] DOC: bugfix appears in docs/USAGE.md
+[PASS] DOC: composite-validation appears in docs/USAGE.md
+[PASS] DOC: compress-state appears in docs/USAGE.md
+[PASS] DOC: context-pack appears in docs/USAGE.md
+[PASS] DOC: discovery-analyze appears in docs/USAGE.md
+[PASS] DOC: discovery-archive appears in docs/USAGE.md
+[PASS] DOC: discovery-decompose appears in docs/USAGE.md
+[PASS] DOC: discovery-design appears in docs/USAGE.md
+[PASS] DOC: discovery-finalize appears in docs/USAGE.md
+[PASS] DOC: discovery appears in docs/USAGE.md
+[PASS] DOC: discovery-select-model appears in docs/USAGE.md
+[PASS] DOC: execution-execute appears in docs/USAGE.md
+[PASS] DOC: execution-finalize appears in docs/USAGE.md
+[PASS] DOC: execution appears in docs/USAGE.md
+[PASS] DOC: finalization appears in docs/USAGE.md
+[PASS] DOC: onboard-legacy-project appears in docs/USAGE.md
+[PASS] DOC: pipeline appears in docs/USAGE.md
+[PASS] DOC: restack appears in docs/USAGE.md
+[PASS] DOC: retro appears in docs/USAGE.md
+[PASS] DOC: spec-draft appears in docs/USAGE.md
+[PASS] DOC: spec-run appears in docs/USAGE.md
+[PASS] DOC: spec-sync appears in docs/USAGE.md
+[PASS] DOC: suggest-commit-message appears in docs/USAGE.md
+[PASS] DOC: suggest-commit-pr appears in docs/USAGE.md
+[PASS] DOC: suggest-pr-description appears in docs/USAGE.md
+[PASS] DOC: validation-classify-fixes appears in docs/USAGE.md
+[PASS] DOC: validation-contract appears in docs/USAGE.md
+[PASS] DOC: validation-create-fixes appears in docs/USAGE.md
+[PASS] DOC: validation-execute-fixes appears in docs/USAGE.md
+[PASS] DOC: validation-finalize appears in docs/USAGE.md
+[PASS] DOC: validation-issues appears in docs/USAGE.md
+[PASS] DOC: validation appears in docs/USAGE.md
+[PASS] DOC: validation-review appears in docs/USAGE.md
+[PASS] DOC: discovery-archive appears in the PIPELINE reference
+[PASS] DOC: discovery-select-model appears in the PIPELINE reference
+[PASS] DOC: composite-validation appears in the PIPELINE reference
+[PASS] DOC: validation-classify-fixes appears in the PIPELINE reference
+[PASS] RAIL: git push --force is forbidden outside /restack
+[PASS] RAIL: gh pr merge is forbidden
+[PASS] RAIL: blanket staging is forbidden
+[PASS] RAIL: git rebase outside /restack is forbidden
+[PASS] RAIL: git reset --hard / git clean are forbidden
+[PASS] RAIL: branch deletion is forbidden
+[PASS] RAIL: pushing to the base branch is forbidden
+[PASS] RAIL: rebase / force-push primitives appear only in restack (and the reference doc)
+[PASS] RAIL: no workflow merges a pull request
+[PASS] RAIL: no workflow stages with git add -A / git add .
+[PASS] QUICK: pv-finalize does not require ## Fix-Tasks on the quick tier
+[PASS] QUICK: pv-contract reads the contract from ## Contract (quick) on the quick tier
+[PASS] QUICK: pv-review reads the quick contract too
+[PASS] QUICK: pd-analyze writes the quick contract
+[PASS] QUICK: phase-discovery skips decompose+design on the quick tier
+[PASS] FIX: pv-classify-fixes creates ## Fix-Tasks itself when it runs first
+[PASS] ADR: workflows/validation-finalize.md uses the canonical index header
+[PASS] ADR: workflows/onboard-legacy-project.md uses the canonical index header
+[PASS] ADR: templates/.ai/adr/index.md uses the canonical index header
+[PASS] ADR: templates/.ai-umbrella/adr/index.md uses the canonical index header
+[PASS] ADR: pv-finalize appends a row in the canonical column order
+[PASS] ADR: the superseded index schema appears in no deployed file
+[PASS] COMPOSITE: exactly one workflow invokes /phase-composite-validation
+[PASS] COMPOSITE: pe-execute verifies integration-validation instead of triggering it
+[PASS] COMPOSITE: pe-execute records composite-stalled when the trigger never fired
+[PASS] COMPOSITE: composite-stalled is a documented Execution Report value
+[PASS] FIXNAME: no fix-task name uses the unexecutable 'fixes' form
+[PASS] FIXNAME: pv-execute-fixes uses the authoritative Created list for both fix forms
+[PASS] FIXNAME: workflow-globals Created: format uses the same shape
+[PASS] FIXNAME: classifier names a shared group T-NN-fix-<group-slug>
+[PASS] FIXNAME: classifier's Branch column examples are all executable fix-task IDs
+[PASS] FIXNAME: the D8 child-fix form matches the same glob shape
+[PASS] FIXNAME: creator groups shared issues into one fix-task
+[PASS] TDD-GIT: spec-run names a RED checkpoint, not just two commit points
+[PASS] TDD-GIT: spec-run commits test paths before implementation exists
+[PASS] TDD-GIT: spec-run resumes the same agent after the RED commit
+[PASS] TDD-GIT: the n-a case still yields a single implementation commit
+[PASS] TDD-GIT: orchestration Roles table still keeps git out of the Implementer
+[PASS] TDD-GIT: orchestration Roles table gives git operations to the orchestrator
+[PASS] TDD-GIT: orchestration Implementer section names the RED pause
+[PASS] SHARED: orchestration still has a delta-return clause
+[PASS] SHARED: plan.md written by atomic-execution-finalize is covered by the delta-return clause
+[PASS] SHARED: plan.md written by atomic-validation-close is covered by the delta-return clause
+[PASS] SHARED: plan.md written by composite-validation is covered by the delta-return clause
+[PASS] SHARED: pae-finalize step 2 names its orchestrated-mode behaviour
+[PASS] SHARED: pav-close step 2 names its orchestrated-mode behaviour
+[PASS] SHARED: the progress-block carve-out is not extended to plan.md
+[PASS] PIPE: phase-pipeline delegates task-directory naming to phase-discovery Step 0
+[PASS] PIPE: phase-pipeline no longer computes the task directory itself
+[PASS] PIPE: phase-pipeline names the multi-phase suffix it must not drop
+[PASS] PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix
+[PASS] PIPE: phase-discovery Step 0.5 still guards numeric-prefix collisions
+[PASS] PIPE: the Pipeline Overrides region exists
+[PASS] PIPE: pe-finalize step 5 is answered by the pipeline, not waited on
+[PASS] PIPE: pv-contract's critical-failure gate is still a declared stop
+[PASS] PIPE: Guard confirmations are still a declared stop
+[PASS] BATCH: workflow-globals fixes the single meaning of --batch
+[PASS] BATCH: atomic-validation-propose.md passes or receives --batch
+[PASS] BATCH: execution-execute.md passes or receives --batch
+[PASS] BATCH: atomic-validation.md passes or receives --batch
+[PASS] BATCH: validation-execute-fixes.md passes or receives --batch
+[PASS] BATCH: spec-run.md passes or receives --batch
+[PASS] BATCH: pipeline.md passes or receives --batch
+[PASS] BATCH: no caller reads --batch as apply-without-asking
+[PASS] BATCH: pav-propose still refuses to apply under --batch
+[PASS] RESUME: pav-propose writes a last_action marker
+[PASS] RESUME: pav-propose writes it unconditionally, not only when proposals exist
+[PASS] RESUME: phase-atomic-validation names the marker it resumes on
+[PASS] RESUME: phase-atomic-validation still names the pav-check marker too
+[PASS] RESUME: no resume point is described as 'last completed step' with nothing to read
+[PASS] RESUME: the marker 'pav-check DONE' has a writer
+[PASS] RESUME: the marker 'pav-propose done' has a writer
+[PASS] RESUME: pav-close verifies the marker its predecessor writes
+[PASS] SEED: '## Active Tasks' in the seeded state.md has a writer
+[PASS] SEED: '## Done' in the seeded state.md has a writer
+[PASS] SEED: '## Deferred' in the seeded state.md has a writer
+[PASS] SEED: the seeded state.md contains '## Active Tasks'
+[PASS] SEED: the seeded state.md contains '## Done'
+[PASS] SEED: the seeded state.md contains '## Deferred'
+[PASS] SEED: onboard-legacy-project seeds the same sections as the template
+[PASS] SEED: no state.md seed carries a writerless ## Blocked section
+[PASS] SEED: the Entry Format documents where a blocked task lives
+[PASS] LOG: canonical tables match effective runtime contract
+[PASS] GATE: rules/contract-quick-flow.md states the exact file bound
+[PASS] GATE: rules/contract-quick-flow.md uses no fuzzy qualifier on the file count
+[PASS] GATE: rules/contract-phases.md states the exact file bound
+[PASS] GATE: rules/contract-phases.md uses no fuzzy qualifier on the file count
+[PASS] GATE: workflows/validation-classify-fixes.md states the exact file bound
+[PASS] GATE: workflows/validation-classify-fixes.md uses no fuzzy qualifier on the file count
+[PASS] GATE: workflows/discovery-analyze.md states the exact file bound
+[PASS] GATE: workflows/discovery-analyze.md uses no fuzzy qualifier on the file count
+[PASS] GATE: quick-flow still calls the gate a checklist
+[PASS] GATE: condition 1 points at the promotion path
+[PASS] APPROVE: phase-composite-validation produces the approval it references
+[PASS] APPROVE: the approval is a decision, not an assumption
+[PASS] APPROVE: the decision is recorded before any directory is created
+[PASS] APPROVE: an autonomous caller has a declared rule instead of a stop
+[PASS] APPROVE: the recorded decision section is compression-protected
+[PASS] APPROVE: the workflow still refuses to auto-advance after creating siblings
+[PASS] QUICK: pd-finalize does not require ## Solution Design on the quick tier
+[PASS] QUICK: pd-finalize verifies the quick contract instead
+[PASS] QUICK: pd-finalize skips the per-subtask verification that has no subtasks
+[PASS] QUICK: pd-finalize does not archive on the quick tier
+[PASS] QUICK: pe-finalize does not require ## Execution Report on the quick tier
+[PASS] QUICK: pe-finalize reads the quick GREEN record in its place
+[PASS] QUICK: discovery-finalize.md names the quick tier
+[PASS] QUICK: execution-finalize.md names the quick tier
+[PASS] QUICK: validation-finalize.md names the quick tier
+[PASS] PIPE: pe-finalize's composite-failure stop appears in the Pipeline Overrides region
+[PASS] PIPE: the stop pe-finalize declares still exists in pe-finalize
+[PASS] SHARED: phase-composite-validation names its orchestrated-mode behaviour
+[PASS] SHARED: the D8 sibling creation is routed as a delta in orchestrated mode
+[PASS] SHARED: orchestration names phase-composite-validation in the delta-return table
+[PASS] SHARED: the composite block is excluded from the own-progress-block carve-out
+[PASS] SPEC: the completion-marker write is a named carve-out from immutability
+[PASS] SPEC: active-work amendments preserve the source spec outside controlled exceptions
+[PASS] SPEC: content changes still go to state.md, not the spec
+[PASS] ADR: no index row uses the lowercase Status value
+[PASS] ADR: pv-finalize still writes the canonical Status value
+[PASS] SLICE: pd-decompose does not write a Slice field into description.md
+[PASS] SLICE: pd-decompose records the capability in the plan.md Slice column
+[PASS] SLICE: the Slice column is still protected in workflow-reference
+[PASS] LOG: rules/run-log.md exists
+[PASS] LOG: rules/run-log.md is always_on
+[PASS] LOG: scripts/log-step.sh exists and is executable
+[PASS] LOG: scripts/log-step.sh never fails its caller
+[PASS] LOG: run-log states that logging never blocks a run
+[PASS] LOG: run-log forbids model-written log lines
+[PASS] LOG: run-log names the three helper calls
+[PASS] LOG: spec-run declares its run logging
+[PASS] LOG: spec-run opens the run through the helper
+[PASS] LOG: spec-run names its pipeline correctly in run-start
+[PASS] LOG: pipeline declares its run logging
+[PASS] LOG: pipeline opens the run through the helper
+[PASS] LOG: pipeline names its pipeline correctly in run-start
+[PASS] LOG: discovery declares its run logging
+[PASS] LOG: discovery opens the run through the helper
+[PASS] LOG: discovery names its pipeline correctly in run-start
+[PASS] LOG: execution declares its run logging
+[PASS] LOG: execution opens the run through the helper
+[PASS] LOG: execution names its pipeline correctly in run-start
+[PASS] LOG: validation declares its run logging
+[PASS] LOG: validation opens the run through the helper
+[PASS] LOG: validation names its pipeline correctly in run-start
+[PASS] LOG: phase-pipeline keeps a single run across its child phases
+[PASS] LOG: spec-run keeps log calls with the Orchestrator
+[PASS] LOG: retro is the only declared reader
+[PASS] LOG: retro workflow exists
+[PASS] TASKVAL: scripts/validate-task.sh exists and is executable
+[PASS] TASKVAL: discovery-finalize runs the artifact conformance check
+[PASS] TASKVAL: execution-finalize runs the artifact conformance check
+[PASS] TASKVAL: the validator accepts the full atomic-tests vocabulary
+[PASS] SPECSYNC: spec-sync workflow exists
+[PASS] SPECSYNC: pv-finalize invokes it
+[PASS] SPECSYNC: it refuses to weaken a failed acceptance criterion
+[PASS] SPECSYNC: spec immutability during a task is still stated
+[PASS] ADRNEW: adr-new workflow exists
+[PASS] ADRNEW: it defers to pv-finalize for the schema
+[PASS] ADRNEW: pd-design records the decision when it is made
+[PASS] ADRNEW: pv-finalize promotes a provisional ADR instead of duplicating it
+[PASS] CHAR: tdd defines characterization mode
+[PASS] CHAR: pae-tests accepts --characterize
+[PASS] CHAR: pae-tests verifies the three admission conditions
+[PASS] CHAR: workflow-globals lists pinned in the atomic-tests vocabulary
+[PASS] CHAR: workflow-reference lists pinned in the atomic-tests vocabulary
+[PASS] CHAR: workflow-reference translates pinned to a plan.md status
+[PASS] CHAR: pae-implement gates on pinned
+[PASS] CHAR: pae-implement turns the GREEN check into a preservation check
+[PASS] CHAR: pav-check handles a subtask arriving still pinned
+[PASS] CHAR: a pinned test that turns red blames the change, not the test
+[PASS] CTXPACK: context-pack workflow exists
+[PASS] CTXPACK: workflow-globals permits the substitution only when fresh
+[PASS] CTXPACK: the pack carries a manifest
+[PASS] CTXPACK: conditional loads stay out of the pack
+[PASS] BUGFIX: bugfix workflow exists
+[PASS] BUGFIX: it runs the four quick-flow gate conditions
+[PASS] BUGFIX: it hands over to the full path when the gate says full
+[PASS] BUGFIX: reproduction precedes the fix
+[PASS] BUGFIX: the reproduction becomes the failing test
+[PASS] RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid
+[PASS] RECEIPTS: the Protected Sections Contract protects state_receipts: lines
+[PASS] RECEIPTS: the state tool vocabulary constants equal the anchored status lines
+[PASS] test_shell_paths_public_defaults_pass_syntax
+[PASS] test_shell_paths_relocated_checkout_preserves_overrides
+[PASS] test_runtime_instructions_public_configuration_uses_orchestrail
+[PASS] test_public_examples_umbrella_uses_neutral_services
+[PASS] test_public_examples_quick_gate_preserves_fictional_outcomes
+[SKIP] test_public_examples_scoped_documents_exclude_private_tokens: no local private hygiene pattern file is configured
+[PASS] test_public_hygiene_fixture_scans_fail_closed
+[PASS] test_public_hygiene_repository_preserves_context_and_local_ignores
+[PASS] test_run_log_contract_documents_effective_runtime_tables
+[PASS] test_run_log_contract_rejects_bidirectional_vocabulary_drift
+[PASS] test_run_log_contract_checks_shared_definitions_and_prefix_boundary
+[PASS] LOGPRODUCER: dash-leading operands persist and known helper options remain options
+[PASS] LOGPRODUCER: workflow directory read and search permissions control verification
+[PASS] LOGPRODUCER: unknown commands emit one redacted warning without storage changes
+[PASS] LOGPRODUCER: malformed path arguments terminate safely without storage changes
+[PASS] LOGPRODUCER: mandatory arguments and rejected timing preserve storage
+[PASS] LOGPRODUCER: metadata text preserves record boundaries and legacy reads
+[PASS] LOGPRODUCER: arbitrary nonempty flow survives every event
+[PASS] LOGPRODUCER: rejected and failed steps emit one diagnostic
+[PASS] LOGPRODUCER: fallback preserves strings and filesystem failures warn safely
+[PASS] LOGPRODUCER: run-start rejects invalid complete argument sets
+[PASS] LOGPRODUCER: step rejects invalid fields before metadata changes
+[PASS] LOGPRODUCER: exact legacy aliases normalize with ordered provenance
+[PASS] LOGPRODUCER: flow defaults and workflow names are handled safely
+[PASS] LOGPRODUCER: success output follows persistence and rejected closes remain active
+[PASS] Run-log lint selects files and preserves storage
+[PASS] Run-log lint emits ordered redacted diagnostics
+[PASS] Run-log lint validates fields and shared vocabulary
+[PASS] Run-log lint reports unavailable and partial checks
+[PASS] test_run_log_correlated_concurrent_runs_preserve_identity
+[PASS] test_run_log_correlated_duplicates_and_out_of_order_are_idempotent
+[PASS] test_run_log_correlated_invalid_fields_preserve_accepted_state
+[PASS] test_run_log_correlated_lint_accepts_legacy_and_rejects_invalid_spans
+[PASS] test_run_log_correlated_append_failure_allows_retry
+[PASS] test_run_log_correlated_metadata_failure_allows_retry
+[PASS] test_run_log_correlated_contract_detects_bidirectional_drift
+[PASS] test_run_log_correlated_clock_boundaries_preserve_milliseconds
+[PASS] test_run_log_correlated_clock_fraction_preserves_leading_zeros
+[PASS] test_run_log_correlated_waiting_and_parent_identity_are_explicit
+[PASS] test_run_log_private_cache_requires_canonical_positive_sequence
+[PASS] test_run_log_private_metadata_stays_private_across_ordinary_writes
+[PASS] test_run_log_correlated_new_acceptance_reports_step_name_advisory
+[PASS] RETRO: combined filters and limit align lint diagnostics
+[PASS] RETRO: invalid observations and unusable closes are excluded
+[PASS] RETRO: empty and all-invalid corpora remain measurable honestly
+[PASS] RETRO: incomplete lint discloses unverified observations
+[PASS] test_run_log_acceptance_harness_isolated_and_complete
+[PASS] test_contract_version_root_has_exact_release_value
+[PASS] test_contract_version_analysis_stamps_state_and_accepts_legacy
+[PASS] test_contract_version_run_start_stamps_current_and_reads_legacy
+[PASS] test_contract_version_rule_history_warns_until_version_changes
+[PASS] test_public_package_overview_and_release_policy
+[PASS] test_public_ignore_rules_keep_local_data_ignored_and_knowledge_trackable
+[PASS] test_public_setup_guide_uses_orchestrail_release_instructions
+[PASS] test_public_identity_matches_exact_ledger_and_preserves_knowledge
+[PASS] test_validator_runtime_identity
+[PASS] test_usage_warning_acceptance
+[PASS] test_usage_report_acceptance
+[PASS] test_usage_resolution_acceptance
+[PASS] test_usage_publication_acceptance
+[PASS] test_usage_contract_export_acceptance
+[PASS] test_usage_current_snapshot_acceptance
+[PASS] test_usage_projection_acceptance
+[PASS] test_usage_receipt_acceptance
+[PASS] test_usage_analysis_corpus_acceptance
+[PASS] test_usage_warning_policy_acceptance
+[PASS] test_usage_pricing_scenario_acceptance
+[PASS] test_usage_price_snapshot_acceptance
+[PASS] test_usage_diagnostic_registry_acceptance
+[PASS] test_usage_diagnostic_acceptance
+[PASS] test_usage_segment_acceptance
+[PASS] test_usage_attribution_acceptance
+[PASS] test_usage_inventory_acceptance
+[PASS] test_usage_bounded_source_reads_acceptance
+[PASS] test_usage_source_normalization_acceptance
+[PASS] test_usage_selection_acceptance
+[PASS] test_usage_source_profiles_acceptance
+[PASS] test_usage_entity_acceptance
+[PASS] test_usage_envelope_acceptance
+[PASS] test_usage_schema_acceptance
+[PASS] test_usage_canonical_acceptance
+[PASS] test_model_catalog_acceptance
+[PASS] test_model_selection_acceptance
+[PASS] test_model_plan_acceptance
+[PASS] test_workflow_instruction_contracts
+[PASS] test_model_workflow_acceptance
+[PASS] test_hook_shell_quality_acceptance
+[PASS] test_native_hook_adapter_acceptance
+[PASS] test_workflow_hook_coverage_acceptance
+[PASS] test_hook_timing_acceptance
+[PASS] test_git_rails_acceptance
+[PASS] test_user_hook_installation_acceptance
+[PASS] test_state_tool_acceptance
+[SKIP] test_public_hygiene_tracked_tree_excludes_private_tokens: no local private hygiene pattern file is configured
+[PASS] GIT-RAILS: Claude capability record has exactly one git-rails section
+[PASS] GIT-RAILS: section names the capability
+[PASS] GIT-RAILS: section declares state yes
+[PASS] GIT-RAILS: section pins a runtime that offers the blocking failure option
+[PASS] GIT-RAILS: section records its verification date
+[PASS] GIT-RAILS: section cites the official hooks, permissions and permission-modes pages
+[PASS] GIT-RAILS: section names the PreToolUse event
+[PASS] GIT-RAILS: section names the Bash tool
+[PASS] GIT-RAILS: deny is exit 2 with the diagnostic on stderr
+[PASS] GIT-RAILS: ask is exit 0 with JSON on stdout and the diagnostic on stderr
+[PASS] GIT-RAILS: ask payload carries permissionDecision and permissionDecisionReason
+[PASS] GIT-RAILS: allow is never emitted
+[PASS] GIT-RAILS: ask-capable permission modes are one anchored line
+[PASS] GIT-RAILS: ask-capable modes are documented modes that can reach a human
+[PASS] GIT-RAILS: core ask-capable modes equal the capability record line
+[PASS] GIT-RAILS: exact Bash permission rule semantics are recorded
+[PASS] GIT-RAILS: prefix Bash permission rule semantics cover both wildcard forms
+[PASS] GIT-RAILS: compound-command rule matching is recorded
+[PASS] GIT-RAILS: precedence of permission rules over hook output is recorded
+[PASS] GIT-RAILS: handler failure mode is the blocking option
+[PASS] GIT-RAILS: handler timeout unit is recorded
+[PASS] GIT-RAILS: section lists its limitations
+[PASS] GIT-RAILS: residual risk X1 is recorded
+[PASS] GIT-RAILS: residual risk X2 is recorded
+[PASS] GIT-RAILS: residual risk X3 is recorded
+[PASS] GIT-RAILS: residual risk X4 is recorded
+[PASS] GIT-RAILS: residual risk X5 is recorded
+[PASS] GIT-RAILS: residual risk X6 is recorded
+[PASS] GIT-RAILS: residual risk X7 is recorded
+[PASS] GIT-RAILS: residual risk X8 is recorded
+[PASS] GIT-RAILS: residual risk X9 is recorded
+[PASS] GIT-RAILS: residual risk X10 is recorded
+[PASS] GIT-RAILS: logging record stays first and precedes the git-rails section
+[PASS] GIT-RAILS: Codex declares textual rules only
+[PASS] SAFETY: every Safety rails row has exactly one Enforcement value from the vocabulary
+[PASS] SAFETY: pushing to a subtask branch is recorded as a textual rail
+[PASS] SAFETY: pushing to a protected branch is recorded as a hook ask
+[PASS] SAFETY: git push --force is recorded as a hook ask
+[PASS] SAFETY: the replayed-branch lease push is recorded as allowed with the restack journal
+[PASS] SAFETY: branch deletion is recorded as a hook ask
+[PASS] SAFETY: gh pr merge is recorded as a hook ask
+[PASS] SAFETY: blanket staging is recorded as a hook deny
+[PASS] SAFETY: git rebase outside /restack is recorded as a hook ask
+[PASS] SAFETY: the restack replay is recorded as allowed with the restack journal
+[PASS] SAFETY: git reset --hard is recorded as a hook ask
+[PASS] SAFETY: branch deletion needs owner approval, and no rule file names a spec by number
+[PASS] SAFETY: no reader keeps the unconditional branch-deletion ban
+[PASS] SAFETY: an Enforcement of hook: ask grants no right beyond the Policy column
+[PASS] SAFETY: owner approval starts with an explanation in chat before the command
+[PASS] SAFETY: owner approval covers one execution and a rejection is final
+[PASS] SAFETY: owner approval unavailable stops and hands the command to the owner
+[PASS] SAFETY: a denied command is never wrapped or rephrased to evade the check
+[PASS] RESTACK: the recovery journal section documents every schema field
+[PASS] RESTACK: publication_authorized is true only with --allow-pr
+[PASS] RESTACK: expected_remote_tip is a SHA, "absent" or null
+[PASS] RESTACK: order lists the branches to replay and fixes each replay base
+[PASS] RESTACK: every replay uses the exact rebase form
+[PASS] RESTACK: every publication uses the exact explicit-lease push form
+[PASS] GIT-RAILS: residual risk X11 records the checkout-bound entrypoint and the uninstall step
+[PASS] GIT-RAILS: residual risk X12 records the literal-word prefilter
+[PASS] GIT-RAILS: residual risk X13 records an unstattable registry path
+[PASS] GIT-RAILS: residual risk X14 records a degraded PATH
+[PASS] GIT-RAILS: residual risk X15 records state changed within the same command
+[PASS] GIT-RAILS: residual risk X16 records unlisted runners and operations
+[PASS] GIT-RAILS: residual risk X17 records the restack journal limits
+[PASS] GIT-RAILS: residual risk X18 records the user-level deny rules
+[PASS] SAFETY: no reader claims read-only or unlisted git commands are never blocked
+[PASS] SAFETY: unlisted operations are ungoverned, yet the hook still denies unverifiable forms and an unusable registry or runtime
+[PASS] SAFETY: the journal-verified lease row covers every destination the journal verifies
+[PASS] SAFETY: the lease row that asks names pushes the journal does not verify
+[PASS] SAFETY: the opaque-forms row applies to governed git and gh invocations
+[PASS] RESTACK: the workflow's command forms are its own, not the hook's acceptance set
+[PASS] RESTACK: a set rebase.updateRefs stops the replay instead of a retry in another form
+[PASS] SAFETY: no hook: ask row claims every rewrite of a pushed commit
+[PASS] SAFETY: amending a published commit is recorded as a hook ask
+[PASS] SAFETY: other local rewrites of a pushed branch are recorded as a textual rail
+[PASS] GIT-RAILS: residual risk X19 records allowed local rewrites of a pushed branch
+[PASS] GIT-RAILS: residual risk X13 separates an absent registry from a registry error
+[PASS] RESTACK: the hook asks the owner or denies, never only asks
+[PASS] RESTACK: a dry-run push is allowed
+[PASS] SAFETY: no hook: ask row claims resetting a protected branch
+[PASS] SAFETY: git reset other than --hard is recorded as unchecked on every branch
+[PASS] GIT-RAILS: residual risk X19 records reset on any branch, protected ones included
+[PASS] SAFETY: the opaque-forms row names git aliases only
+[PASS] SAFETY: the branch-deletion row is limited to git and points gh deletions at the capability record
+[PASS] GIT-RAILS: residual risk X20 records unchecked gh aliases, branch deletion and ref writes
+[PASS] SAFETY: git-flow defines the protected branch set on one anchored line
+[PASS] SAFETY: an unknown default branch of the target remote denies every rule that needs the protected set
+[PASS] SAFETY: every row that names a protected branch points at the protected set
+[PASS] SAFETY: the merge-into-protected row excepts git pull --ff-only from the upstream
+[PASS] SAFETY: a push to an unprotected base is recorded as a textual rail
+[PASS] RESTACK: one unusable journal file makes every journal check ask
+[PASS] SAFETY: the force-push row notes that dry-run forced pushes are allowed
+[PASS] SAFETY: the protected-push row notes that a non-forced dry run is allowed
+[PASS] USAGE: the git-rails paragraph checks Bash git and gh commands
+[PASS] SAFETY: the Enforcement intro says a hook ask denies where no person can be prompted
+[PASS] test_nested_validator_source_guard
+[PASS] test_validator_runtime_warning
+[PASS] test_validator_runtime_characterization
+[PASS] test_validator_runtime_oracle
+
+=== Contract Validation ===
+  Passed: 895
+  Failed: 0
+  Skipped: 2
+
+All required contracts valid.

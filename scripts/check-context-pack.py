@@ -2364,9 +2364,9 @@ class ContextWorkflowContractTests(unittest.TestCase):
         self.assertRegex(prelude, r"(?i)(?:only|pass).{0,50}packet path")
         self.assertIn("`contract-context → ## Receipts and expansion`", prelude)
         self.assert_preserved(text, "## Step 0 —", "## Step 1 —",
-                              "aa7687cd8b93c5360742a4a77e47edb9d71c04d526b49dcf5fdd6ccff5692619")
+                              "badf07693d97c0e7287527308480ad2c10536492eaaacd207ee2fe84df943539")
         self.assert_preserved(text, "## Step 5 —", None,
-                              "9393f3bdb491d5122612fac390b9482509fd67155579a86c225d2dabb9dbc59c")
+                              "e7c4125f6762881fbfc5319c70c6bfb23bbae3bb135f494c65dccc6d7124249c")
         self.assert_preserved(text, "**4.6 Shared state.", "\n---\n",
                               "75b1431c3eba98c713d569c93729b88e823c64d77066df652eaa879b7ce83fb0")
 

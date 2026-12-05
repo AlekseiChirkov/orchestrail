@@ -10,7 +10,11 @@ Contract:
 - The program sees what direct execution with the same interpreter flags would show:
   `sys.argv` is `[<source>, argument ...]`; `sys.path[0]` is the source's directory, or is
   left alone when the flags put no script directory on the import path (`-I`, `-P` or
-  `PYTHONSAFEPATH`); the source runs through `runpy.run_path(<source>, run_name="__main__")`.
+  `PYTHONSAFEPATH`); `__file__` and the code's file name are the source joined to the
+  working directory without normalization, as direct execution sets them. The source runs
+  as a fresh `__main__` module with the globals `runpy.run_path` gives a source file
+  (`__package__` empty, no loader, spec or cached file), but without its replacement of
+  `sys.argv[0]`. Coverage identities and shard selection use the source as written.
 - Only the first `unittest.TextTestRunner.run` call of the process (the outermost run) is
   instrumented. Its suite is flattened in order and, for a shard, reduced to the tests whose
   coverage identity's SHA-256 digest, read from its first eight hexadecimal digits, is
@@ -36,10 +40,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import io
 import re
-import runpy
 import sys
 import time
+import types
 from typing import Any, Callable, Iterator, TextIO
 import unittest
 
@@ -225,6 +230,30 @@ def parse_command_line(arguments: list[str]) -> tuple[argparse.Namespace, str, l
     return options, program[0], program[1:]
 
 
+def run_as_main(path: str) -> None:
+    """Execute a source file as a fresh `__main__` module whose `__file__` is `path`.
+
+    Direct execution joins a relative script path to the working directory without
+    normalizing it, so `__file__` stays valid after the program changes directory.
+    `runpy.run_path` would set `__file__` the same way but also replace `sys.argv[0]` with
+    the path, so the module is run here with the globals `runpy.run_path` gives a source file.
+    """
+    with io.open_code(path) as stream:
+        code = compile(stream.read(), path, "exec", dont_inherit=True)
+    module = types.ModuleType("__main__")
+    module.__dict__.update(__file__=path, __cached__=None, __doc__=None, __loader__=None,
+                           __package__="", __spec__=None)
+    previous = sys.modules.get("__main__")
+    sys.modules["__main__"] = module
+    try:
+        exec(code, module.__dict__)
+    finally:
+        if previous is None:
+            del sys.modules["__main__"]
+        else:
+            sys.modules["__main__"] = previous
+
+
 def main(arguments: list[str]) -> None:
     options, source, program_arguments = parse_command_line(arguments)
     if not os.path.isfile(source):
@@ -238,7 +267,7 @@ def main(arguments: list[str]) -> None:
         recorder = Recorder(stream, source, options.shard)
         recorder.install()
         try:
-            runpy.run_path(source, run_name="__main__")
+            run_as_main(os.path.join(os.getcwd(), source))
         except SystemExit as stop:
             if recorder.emptied_by_shard and stop.code == NO_TESTS_EXIT_CODE:
                 raise SystemExit(0) from None
