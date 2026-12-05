@@ -52,6 +52,21 @@ phase_at_least() { # phase_at_least <phase>
   esac
 }
 
+state_section() { # Read one top-level section outside fenced examples.
+  LC_ALL=C awk -v heading="$1" '
+    marker == "~~~" { if ($0 ~ /^ ? ? ?~~~/) marker = ""; next }
+    marker == "```" { if ($0 ~ /^ ? ? ?```/) marker = ""; next }
+    /^ ? ? ?(```|~~~)/ { marker = ($0 ~ /^ ? ? ?~~~/) ? "~~~" : "```"; next }
+    /^(#|##) / {
+      if (inside) exit
+      title = $0
+      sub(/[[:space:]]+$/, "", title)
+      inside = (title == heading)
+    }
+    inside { print }
+  ' "$STATE"
+}
+
 echo "=== Task contract validation: $TASK ==="
 echo ""
 
@@ -95,18 +110,25 @@ check "optional finalization phase uses one canonical marker (absent means not-s
   "$([ -z "$FINALIZATION_FINDINGS" ] && echo pass || echo "$FINALIZATION_FINDINGS")"
 
 FLOW="$(sed -n 's/^flow: *//p' "$STATE" | head -1)"
+FLOW="${FLOW:-full}"
 
 # ── Group 2: quick tier keeps its inline contract ────────────────────
 if [ "$FLOW" = "quick" ]; then
+  QUICK_CONTRACT="$(state_section '## Contract (quick)')"
   check "quick tier has ## Contract (quick)" \
-    "$(grep -q '^## Contract (quick)' "$STATE" && echo pass \
+    "$([ -n "$QUICK_CONTRACT" ] && echo pass \
        || echo 'flow: quick requires an inline ## Contract (quick) in state.md — quick-flow removes decomposition, never the contract')"
   for sec in '### Off-limits' '### Invariants' '### Acceptance Criteria'; do
     check "quick contract has $sec" \
-      "$(grep -qF "$sec" "$STATE" && echo pass || echo "missing $sec from ## Contract (quick)")"
+      "$(grep -Fxq "$sec" <<< "$QUICK_CONTRACT" && echo pass || echo "missing $sec from ## Contract (quick)")"
   done
   check "quick tier did not create T-XX subtasks" \
     "$(ls -d "$TASK"/T-* >/dev/null 2>&1 && echo 'T-XX directories exist under a flow: quick task — either the tier is wrong or the task was promoted without updating flow:' || echo pass)"
+  if phase_at_least execution && state_section '## Phases' | grep -qE '^- execution: *complete$'; then
+    check "completed quick execution has recorded GREEN" \
+      "$(grep -qE '^green-observed: *yes([[:space:]]|$)' <<< "$(state_section '## TDD (quick)')" && echo pass \
+         || echo 'completed quick execution requires green-observed: yes in ## TDD (quick)')"
+  fi
 fi
 
 if [ "$FLOW" != "quick" ] && [ "$FLOW" != "full" ]; then
@@ -146,8 +168,11 @@ else
 fi
 
 # ── Group 5: ## Subtask Progress block format ────────────────────────
-if grep -q '^## Subtask Progress' "$STATE"; then
-  BLOCKS="$(grep -cE '^\[composite\] T-|^T-' "$STATE" || true)"
+SUBTASK_PROGRESS="$(state_section '## Subtask Progress')"
+if [ "$FLOW" = "quick" ]; then
+  skip "## Subtask Progress format" "quick execution uses inline artifacts"
+elif [ -n "$SUBTASK_PROGRESS" ]; then
+  BLOCKS="$(grep -cE '^\[composite\] T-|^T-' <<< "$SUBTASK_PROGRESS" || true)"
   check "## Subtask Progress contains at least one block" \
     "$([ "${BLOCKS:-0}" -gt 0 ] && echo pass || echo 'the section exists but holds no T-XX block')"
 
