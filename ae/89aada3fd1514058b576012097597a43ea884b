@@ -1,0 +1,23 @@
+.ai/specs/031-finalization-after-stacked-merges.md
+  s_3f8849c1d50935::t_3844c28f5736f8 1-730
+.ai/specs/README.md
+  s_3f8849c1d50935::t_572e4e2be1cc5a 150
+.ai/tasks/completed/fix-02-finalization-stacked-merge-heads/state.md
+  s_3f8849c1d50935::t_906245a38efa93 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae89aada3fd1514058b576012097597a43ea884b",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
