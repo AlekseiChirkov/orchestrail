@@ -1597,12 +1597,14 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
         import shutil
         directory = self.root / '.ai/copied-helper'
         directory.mkdir()
-        for source in [SOURCE / 'scripts/phase-finalize.py', *(SOURCE / 'scripts').glob('finalization_*.py')]:
+        scripts = SOURCE / 'scripts'
+        for source in [FIXTURE.HELPER, scripts / 'atomic_filesystem.py',
+                       *scripts.glob('finalization_*.py')]:
             shutil.copyfile(source, directory / source.name)
         before = project_bytes(directory)
         env = self.environment()
         env.pop('PYTHONDONTWRITEBYTECODE', None)
-        result = subprocess.run(['/usr/bin/python3', str(directory / 'phase-finalize.py'), 'inspect',
+        result = subprocess.run([sys.executable, str(directory / FIXTURE.HELPER.name), 'inspect',
                                  str(self.task), '--root', str(self.root), '--evidence', str(self.evidence),
                                  '--dry-run'], text=True, capture_output=True, env=env)
         self.assertEqual('ready', json.loads(result.stdout)['status'], result.stderr)
