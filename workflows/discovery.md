@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery.md
     - path: rules/contract-project-files.md
     - path: rules/contract-flow-tiers.md
     - path: rules/contract-phases.md
@@ -59,6 +60,9 @@ The spec must be a file in `.ai/specs/`. Child workflows take the task directory
 not the spec path. `/discovery-select-model` is required after decomposition for full flow.
 
 ## Execution Modes
+
+For the verified delivery child apply `contract-delivery → ## Child handoffs`
+when recording the flow route and answering delegated decisions.
 
 State the selected mode before Step 1 and pass `--step-by-step` to children only
 when that flag was supplied.

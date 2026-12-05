@@ -1149,6 +1149,33 @@ class InstructionMetadataTests(unittest.TestCase):
             "README.md:1", "README.md:3", "templates/.ai/example.md:1", "scripts/validate-contracts.sh:2",
         }, result.stdout)
 
+    def test_stale_name_scan_skips_only_the_generated_coverage_baseline(self) -> None:
+        self.write("docs/name-map.json", json.dumps({"schema_version": 1, "rows": [
+            {"kind": "workflow", "old": "old-command", "new": ["new-command"]},
+        ]}))
+        self.write(
+            "docs/USAGE.md",
+            "## Renamed commands and rules\n\n| Kind | Old | New |\n| --- | --- | --- |\n"
+            "| workflow | `old-command` | `new-command` |\n",
+        )
+        records = (
+            '{\n  "runtime": [\n'
+            '    {"unit": "contract-validator", "identity": "old-command has a section#1", "outcome": "pass"}\n'
+            '  ],\n  "approval_reference": "docs/old-command.md"\n}\n'
+        )
+        self.write("scripts/test-coverage-baseline.json", records)
+        self.write("scripts/coverage-records.json", records)
+        self.write("scripts/sub/test-coverage-baseline.json", records)
+
+        result = self.run_checker()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        locations = {line.split()[1] for line in result.stdout.splitlines() if line.startswith("stale-name ")}
+        self.assertEqual(locations, {
+            "scripts/coverage-records.json:3", "scripts/coverage-records.json:5",
+            "scripts/sub/test-coverage-baseline.json:3", "scripts/sub/test-coverage-baseline.json:5",
+        }, result.stdout)
+
 
     def test_delivered_rule_metadata_preserves_rule_names_and_load_policy(self) -> None:
         split_targets = {name for targets in TIER_RULE_TARGETS.values() for name in targets}
@@ -1162,6 +1189,7 @@ class InstructionMetadataTests(unittest.TestCase):
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
+                "contract-delivery",
                 *sorted(split_targets - set(ALWAYS_LOADED_RULES)),
             ),
         }
@@ -1715,7 +1743,7 @@ class RuleSourceMigration(unittest.TestCase):
                          {target for values in mapped_rules.values() for target in values}
                          | {"contract-loads", "contract-reports", "contract-context", "contract-output",
                             "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
-                            "contract-delta-operations", "contract-delta-policy"})
+                            "contract-delta-operations", "contract-delta-policy", "contract-delivery"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
@@ -1866,9 +1894,16 @@ class RuleSourceMigration(unittest.TestCase):
                 '   Failed check: repeat step 5 once against current bytes; a second failure → **stop**:\n'
                 '| stop | Exit 1 with any anchored code through `journal-record-invalid`; exit 2 `input-too-large`, `file-missing`, `invalid-arguments`, `unknown-command`; save `conflict`; second failed `git apply --check` | **stop**: "Checkpoint rejected: <codes and next actions>. Reconcile the evidence before resuming." Keep branch, commits and journal intact. |\n'
             )
+            # Autonomous delivery stops when a forwarded question exceeds the parent's verified
+            # scope, and before development when the draft receipt does not match.
+            delivery_stops = (
+                'If the parent lacks the evidence or scope to decide, **stop** at that checkpoint.\n'
+                'verified scope, **stop** and retain the pending question and checkpoint.\n'
+                'or a mismatched receipt **stop** before any development branch.\n'
+            )
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
-                                              context_pack_failure, checkpoint_stops]),
+                                              context_pack_failure, checkpoint_stops, delivery_stops]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
@@ -1879,7 +1914,7 @@ class RuleSourceMigration(unittest.TestCase):
                  "--from", str(SOURCE), "--hook-result", '{"status":"unavailable","reason":"fixture"}'],
                 cwd=fixture, env={**os.environ, "HOME": str(fixture / "home"),
                                   "XDG_CONFIG_HOME": str(fixture / "config"), "XDG_STATE_HOME": str(fixture / "state")},
-                capture_output=True, text=True, check=False, timeout=30,
+                capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for adapter in sorted(SOURCE.glob("harness/*/deploy.env")):
@@ -1949,13 +1984,13 @@ class RuleMigrationRepairTests(unittest.TestCase):
             ]
 
             result = subprocess.run([sys.executable, *arguments], cwd=package, env=environment, capture_output=True,
-                                    text=True, check=False, timeout=30)
+                                    text=True, check=False, timeout=CHECKER_TIMEOUT)
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             target = package / "rules/contract-subtask-decomposition.md"
             target.write_text(target.read_text().replace("## Decomposition Rules", "## Removed section", 1))
             invalid = subprocess.run([sys.executable, *arguments], cwd=package, env=environment, capture_output=True,
-                                     text=True, check=False, timeout=30)
+                                     text=True, check=False, timeout=CHECKER_TIMEOUT)
             self.assertEqual(invalid.returncode, 1, invalid.stdout + invalid.stderr)
             self.assertIn("invalid section owners or digests", invalid.stderr)
             self.assertNotIn("CalledProcessError", invalid.stderr)
@@ -2004,7 +2039,7 @@ phase-pipeline pipeline orchestrated "-" <spec-path|task-directory>
 """
 COMMANDS = tuple(tuple(line.split(maxsplit=4)) for line in COMMAND_MOVES.splitlines())
 UNCHANGED_WORKFLOWS = {
-    "orchestrated": ("spec-run",),
+    "orchestrated": ("spec-run", "deliver-spec"),
     "entry": ("spec-draft", "spec-sync", "bugfix", "onboard-legacy-project"),
     "utility": ("adr-new", "context-pack", "retro", "restack", "compress-state",
                 "suggest-commit-message", "suggest-commit-pr", "suggest-pr-description"),
@@ -2122,7 +2157,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, "-I", str(package / "scripts/deploy-skills.py"), "deploy",
                  "--from", str(package), "--hook-result", hook],
-                cwd=package, env=environment, capture_output=True, text=True, check=False, timeout=30,
+                cwd=package, env=environment, capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for adapter in sorted((package / "harness").glob("*/deploy.env")):
@@ -2146,7 +2181,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
 
     def test_strict_checker_accepts_the_complete_migration(self) -> None:
         result = subprocess.run([sys.executable, "-I", str(CHECKER)], cwd=SOURCE,
-                                capture_output=True, text=True, check=False, timeout=30)
+                                capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT)
         findings = [line for line in result.stdout.splitlines() if not line.startswith("info ")]
         self.assertEqual((result.returncode, result.stderr, findings), (0, "", []), result.stdout)
 
@@ -2239,6 +2274,41 @@ class CanonicalWorkflowMigration(unittest.TestCase):
         self.assertEqual([json.loads(line)["pipeline"] for line in history_bytes.splitlines()], [old] * 3)
 
 
+class WholeRepositoryCommandWatchdogTests(unittest.TestCase):
+    # Each named test runs the checker, the deployment engine or a nested suite over the whole
+    # repository or a full export of it. Strict linting alone takes about 10 s, and every such
+    # command takes several times longer while other suites keep each usable CPU busy.
+    commands = (
+        (RuleSourceMigration, "test_isolated_deployment_installs_canonical_rules_and_omits_the_reference", 1),
+        (RuleMigrationRepairTests, "test_export_checks_preserved_sections_without_git_metadata", 2),
+        (CanonicalWorkflowMigration, "test_isolated_export_installation_matches_all_resolved_sources", 1),
+        (CanonicalWorkflowMigration, "test_strict_checker_accepts_the_complete_migration", 1),
+    )
+
+    def test_whole_repository_commands_wait_for_the_whole_hang_guard(self) -> None:
+        for case, name, expected in self.commands:
+            with self.subTest(test=name):
+                calls: list[dict[str, object]] = []
+
+                def record(arguments: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+                    calls.append(options)
+                    return subprocess.CompletedProcess(arguments, 0, "", "")
+
+                with mock.patch.object(subprocess, "run", record):
+                    try:
+                        getattr(case(name), name)()
+                    except (AssertionError, OSError):
+                        # The recorded commands never ran, so checks of their output may fail;
+                        # only the watchdogs they were given matter here.
+                        pass
+
+                self.assertEqual(len(calls), expected, calls)
+                for options in calls:
+                    self.assertGreaterEqual(options["timeout"], CHECKER_TIMEOUT,
+                                            "A whole-repository command's watchdog must be the hang guard, "
+                                            "not a speed limit.")
+
+
 class CapabilityDispatchContract(unittest.TestCase):
     def test_capabilities_require_dispatch_access_and_fresh_evidence(self) -> None:
         declaration = section(current(PHASE_CONTRACT), "## Capabilities").partition("| Behaviour |")[0]
@@ -2261,6 +2331,13 @@ class CapabilityDispatchContract(unittest.TestCase):
         self.assertRegex(repository_mode, r"(?i)\b(?:after|once) (?:the )?(?:capability )?(?:guard|preflight)\b")
         self.assertNotIn("before anything else", repository_mode.lower())
 
+    def test_codex_positive_records_are_scoped_at_dispatch(self) -> None:
+        profile = section(current("harness/codex/capabilities.md"), "## Capability records")
+        prose = " ".join(profile.replace("`", "").split())
+        self.assertIn("require the current session to match its runtime and limitations", prose)
+        self.assertIn("Treat a mismatch or unverified scope as unknown", prose)
+        self.assertIn("At dispatch, still check session tool availability and permission", prose)
+
 
 class InstructionKnowledgeContract(unittest.TestCase):
     def test_migration_decision_preserves_prior_authority(self) -> None:
@@ -2275,7 +2352,7 @@ class InstructionKnowledgeContract(unittest.TestCase):
         self.assertTrue(status.startswith("Accepted"), status)
         self.assertIsNotNone(supersession, "ADR-0003 must supersede its deployment targets only")
         migration = supersession[1]
-        self.assertRegex(records["0018"][0], rf"^Provisional\b.*schema-2\b.*\bamend\w*\b.*ADR-{migration}\b")
+        self.assertRegex(records["0018"][0], rf"^Accepted as amended by ADR-0040\b.*schema-2\b.*\bamend\w*\b.*ADR-{migration}\b")
         self.assertEqual(records["0019"][0], "Accepted")
         self.assertIn(migration, records)
         status, link = records[migration]

@@ -1,0 +1,196 @@
+{
+  "units": {
+    "contract-validator": {
+      "kind": "validator",
+      "slots": 4,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 576,
+      "expected_seconds": 669
+    },
+    "golden-runs": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 4,
+      "exclusive": false,
+      "memory_mib": 288,
+      "expected_seconds": 372
+    },
+    "context-tiering": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 104
+    },
+    "lint-instructions-suite": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 154
+    },
+    "context-pack": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 49
+    },
+    "controller-step": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 190
+    },
+    "inventory-amendment": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 151
+    },
+    "knowledge-inventory": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 96,
+      "expected_seconds": 9
+    },
+    "repo-set": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 96,
+      "expected_seconds": 5
+    },
+    "audit-instructions-suite": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 302
+    },
+    "deploy-skills": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 23
+    },
+    "finalization-coordinator": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 96,
+      "expected_seconds": 102
+    },
+    "finalization-safety": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 24
+    },
+    "finalization-workflow": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 192,
+      "expected_seconds": 210
+    },
+    "spec-draft-contract": {
+      "kind": "check",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 96,
+      "expected_seconds": 1
+    },
+    "lint-instructions": {
+      "kind": "check",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 96,
+      "expected_seconds": 18
+    },
+    "measure-context": {
+      "kind": "check",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 96,
+      "expected_seconds": 1
+    },
+    "run-tests-suite": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 576,
+      "expected_seconds": 343
+    },
+    "capture-output": {
+      "kind": "unittest",
+      "slots": 1,
+      "shards": 1,
+      "exclusive": false,
+      "memory_mib": 576,
+      "expected_seconds": 331
+    }
+  },
+  "measured_expected_seconds": {
+    "contract-validator": 669,
+    "golden-runs": 685,
+    "context-tiering": 55,
+    "lint-instructions-suite": 83,
+    "context-pack": 24,
+    "controller-step": 90,
+    "inventory-amendment": 77,
+    "knowledge-inventory": 9,
+    "repo-set": 3,
+    "audit-instructions-suite": 144,
+    "deploy-skills": 12,
+    "finalization-coordinator": 56,
+    "finalization-safety": 14,
+    "finalization-workflow": 97,
+    "spec-draft-contract": 1,
+    "lint-instructions": 11,
+    "measure-context": 1,
+    "run-tests-suite": 121,
+    "capture-output": 114
+  },
+  "validator_first_groups": [
+    "test_git_rails_acceptance",
+    "test_state_tool_acceptance"
+  ],
+  "capture_output_loaded": {
+    "interpreter": "3.14",
+    "wall_seconds": [
+      312.417,
+      325.573,
+      326.897,
+      326.387,
+      329.272,
+      328.432,
+      328.997,
+      330.121,
+      330.392,
+      329.247
+    ]
+  }
+}

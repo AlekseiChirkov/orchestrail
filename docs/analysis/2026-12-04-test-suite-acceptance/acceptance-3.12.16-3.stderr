@@ -1,0 +1,67 @@
+start contract-validator
+start golden-runs.0
+start golden-runs.1
+start golden-runs.2
+start golden-runs.3
+done golden-runs.2 pass 157.7s
+start run-tests-suite
+done golden-runs.0 pass 234.2s
+start audit-instructions-suite
+done golden-runs.3 pass 248.6s
+start capture-output
+done golden-runs.1 pass 425.4s
+start controller-step
+done capture-output pass 227.1s
+start finalization-workflow
+done audit-instructions-suite pass 309.7s
+start lint-instructions-suite
+done run-tests-suite pass 390.2s
+start inventory-amendment
+done controller-step pass 149.9s
+start context-tiering
+done finalization-workflow pass 168.2s
+start finalization-coordinator
+done context-tiering pass 96.1s
+start context-pack
+done inventory-amendment pass 133.5s
+start deploy-skills
+done lint-instructions-suite pass 139.6s
+start finalization-safety
+done finalization-safety pass 17.8s
+start lint-instructions
+done deploy-skills pass 20.6s
+start knowledge-inventory
+done knowledge-inventory pass 8.5s
+start repo-set
+done context-pack pass 40.1s
+start spec-draft-contract
+done spec-draft-contract pass 0.1s
+start measure-context
+done measure-context pass 0.4s
+done repo-set pass 3.4s
+done lint-instructions pass 15.8s
+done finalization-coordinator pass 79.1s
+done contract-validator pass 755.5s
+	Command being timed: "bash scripts/run-tests.sh --report-dir <scratchpad>/rr312-3"
+	User time (seconds): 3055.40
+	System time (seconds): 886.82
+	Percent of CPU this job got: 520%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 12:37.92
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 124048
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 2567
+	Minor (reclaiming a frame) page faults: 204134267
+	Voluntary context switches: 2002614
+	Involuntary context switches: 1139581
+	Swaps: 0
+	File system inputs: 192
+	File system outputs: 6064
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

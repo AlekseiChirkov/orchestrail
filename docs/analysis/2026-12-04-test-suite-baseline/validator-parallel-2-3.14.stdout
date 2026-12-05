@@ -1,0 +1,1801 @@
+[PASS] ## Task Analysis has writer
+  time_ms=10
+[PASS] decomposition: complete has writer
+  time_ms=0
+[PASS] ## Solution Design has writer
+  time_ms=0
+[PASS] ## Subtask Progress has writer
+  time_ms=10
+[PASS] ## Execution Report has writer
+  time_ms=0
+[PASS] ## Contract Check has writer
+  time_ms=0
+[PASS] ## Code Review has writer
+  time_ms=0
+[PASS] ## Issue List has writer
+  time_ms=0
+[PASS] ## Fix-Tasks has writer
+  time_ms=0
+[PASS] ## Deferred has writer
+  time_ms=0
+[PASS] Atomic status vocabulary line present in workflow-globals
+  time_ms=10
+[PASS] Atomic status 'not-started' defined in workflow-globals vocabulary line
+  time_ms=0
+[PASS] Atomic status 'in-progress' defined in workflow-globals vocabulary line
+  time_ms=0
+[PASS] Atomic status 'complete' defined in workflow-globals vocabulary line
+  time_ms=0
+[PASS] Atomic status 'blocked' defined in workflow-globals vocabulary line
+  time_ms=0
+[PASS] Atomic status 'skipped' defined in workflow-globals vocabulary line
+  time_ms=0
+[PASS] Atomic status 'failed' defined in workflow-globals vocabulary line
+  time_ms=10
+[PASS] plan.md status 'not-started' has a row in the workflow-globals status table
+  time_ms=0
+[PASS] plan.md status 'in-progress' has a row in the workflow-globals status table
+  time_ms=0
+[PASS] plan.md status 'done' has a row in the workflow-globals status table
+  time_ms=0
+[PASS] plan.md status 'reviewed' has a row in the workflow-globals status table
+  time_ms=0
+[PASS] plan.md status 'deferred' has a row in the workflow-globals status table
+  time_ms=0
+[PASS] plan.md status 'blocked' has a row in the workflow-globals status table
+  time_ms=0
+[PASS] plan.md status 'not-reached' has a row in the workflow-globals status table
+  time_ms=10
+[PASS] pd-analyze references memory/state.md
+  time_ms=0
+[PASS] pd-analyze references principles/architecture.md
+  time_ms=0
+[PASS] pae-implement references runbook.md
+  time_ms=0
+[PASS] Translation table: complete (atomic-execution)
+  time_ms=0
+[PASS] Translation table: complete (atomic-validation)
+  time_ms=0
+[PASS] Translation table: blocked → blocked row
+  time_ms=0
+[PASS] Translation table: skipped → not-reached row
+  time_ms=0
+[PASS] Translation table: failed → blocked row
+  time_ms=10
+[PASS] pd-archive.md exists
+  time_ms=0
+[PASS] compress-state protects state-archive pointers
+  time_ms=0
+[PASS] workflow-globals has [composite] block kind
+  time_ms=0
+[PASS] workflow-globals has rollup: field
+  time_ms=0
+[PASS] workflow-globals has integration-validation: field
+  time_ms=10
+[PASS] phase-composite-validation.md exists
+  time_ms=0
+[PASS] pav-close triggers composite validation
+  time_ms=0
+[PASS] pe-execute handles composite rows
+  time_ms=0
+[PASS] pe-finalize has composite reconciliation
+  time_ms=0
+[PASS] pae-finalize has composite rollup step
+  time_ms=0
+[PASS] COMPOSITE: pd-decompose writes the ## Subtask Progress section
+  time_ms=10
+[PASS] COMPOSITE: pd-decompose emits the [composite] block header itself
+  time_ms=0
+[PASS] COMPOSITE: pd-decompose writes children: in the block it creates
+  time_ms=0
+[PASS] COMPOSITE: pd-decompose upserts by ID (no duplicate block)
+  time_ms=0
+[PASS] COMPOSITE: pd-decompose re-run never resets a status past not-started
+  time_ms=10
+[PASS] COMPOSITE: execution-execute.md reads children: — the field pd-decompose writes
+  time_ms=0
+[PASS] COMPOSITE: composite-validation.md reads children: — the field pd-decompose writes
+  time_ms=0
+[PASS] pd-decompose references autonomous classifier (S1-S5)
+  time_ms=0
+[PASS] pd-decompose enforces depth-2 cap
+  time_ms=10
+[PASS] workflow-reference has Autonomous Subtask Classifier
+  time_ms=0
+[PASS] workflow-reference has Type 2 nesting rule (S2>=2 AND S5>=2)
+  time_ms=0
+[PASS] workflow-reference has Type 3 rule (S4 AND S3>=2)
+  time_ms=0
+[PASS] pv-create-fixes has D8 sibling naming
+  time_ms=0
+[PASS] pv-create-fixes reverts composite on fix creation
+  time_ms=0
+[PASS] pd-finalize exempts composites from Steps-count rule
+  time_ms=0
+[PASS] pae-implement has tripwire check
+  time_ms=0
+[PASS] ## Decomposition Decisions in workflow-reference
+  time_ms=10
+[PASS] C-1: pd-decompose Type 3 instruction uses producer not client
+  time_ms=0
+[PASS] C-1: workflow-reference Type 3 rule uses producer not client/server
+  time_ms=0
+[PASS] C-1: PIPELINE.md Type 3 description uses producer not client
+  time_ms=0
+[PASS] C-1: pd-decompose Execution Strategy template uses producer not client
+  time_ms=0
+[PASS] C-2: pd-decompose Type 3 defines base ID assignment rule
+  time_ms=0
+[PASS] C-2: pd-decompose Type 3 has collision-safety rule
+  time_ms=10
+[PASS] C-2: workflow-reference Type 3 rule has collision-safety
+  time_ms=0
+[PASS] C-2: pd-decompose collision rule specifies shift quantum 'upward by 1'
+  time_ms=0
+[PASS] C-2: workflow-reference collision rule specifies shift quantum 'upward by 1'
+  time_ms=0
+[PASS] C-2: pd-decompose collision rule has loop termination ('until...free')
+  time_ms=0
+[PASS] C-2: workflow-reference collision rule has loop termination ('until...free')
+  time_ms=0
+[PASS] C-2: neither collision-rule source uses wrong-direction shift ('downward')
+  time_ms=10
+[PASS] C-3: pae-implement tripwire checks plan.md or state.md structure (not ID pattern)
+  time_ms=0
+[PASS] C-3: pae-implement tripwire does not rely on letter-suffix ID pattern
+  time_ms=0
+[PASS] M-1: pd-decompose Type 3 has cross-cutting work rule
+  time_ms=0
+[PASS] M-1: workflow-reference Type 3 rule has cross-cutting work rule
+  time_ms=0
+[PASS] M-2: compress-state references workflow-reference for Protected Sections
+  time_ms=0
+[PASS] M-2: compress-state does not reference workflow-globals for Protected Sections
+  time_ms=0
+[PASS] M-3: PIPELINE.md documents Type 3 no-integration-validation limitation
+  time_ms=10
+[PASS] TDD: rules/tdd.md exists
+  time_ms=0
+[PASS] TDD: rules/tdd.md is always_on
+  time_ms=20
+[PASS] TDD: workflows/pae-tests.md exists
+  time_ms=0
+[PASS] TDD: phase-atomic-execution calls pae-tests
+  time_ms=0
+[PASS] TDD: pae-tests runs before pae-implement in orchestrator
+  time_ms=0
+[PASS] TDD: atomic-tests field defined in workflow-globals
+  time_ms=0
+[PASS] TDD: atomic-tests field defined in workflow-reference
+  time_ms=10
+[PASS] TDD: atomic-tests status 'red' in workflow-globals
+  time_ms=0
+[PASS] TDD: atomic-tests status 'green' in workflow-globals
+  time_ms=0
+[PASS] TDD: atomic-tests status 'n-a' in workflow-globals
+  time_ms=0
+[PASS] TDD: backward compatibility for missing atomic-tests documented
+  time_ms=0
+[PASS] TDD: pae-implement guards on RED before implementing
+  time_ms=0
+[PASS] TDD: pae-implement forbids weakening the RED set
+  time_ms=0
+[PASS] TDD: tdd rule and pae-implement agree that weakening needs a recorded amendment
+  time_ms=10
+[PASS] TDD: pae-finalize preserves atomic-tests
+  time_ms=0
+[PASS] TDD: pav-check audits the test set
+  time_ms=0
+[PASS] TDD: test-level gate defined in tdd rule
+  time_ms=0
+[PASS] TDD: 'none' level requires justification
+  time_ms=0
+[PASS] TDD: the none-justification line has a writer and an auditor
+  time_ms=10
+[PASS] TDD: pae-tests enforces observed RED (not assumed)
+  time_ms=0
+[PASS] TDD: pae-tests requires test: command from runbook
+  time_ms=0
+[PASS] TDD: ## Test Plan has writer (pd-decompose)
+  time_ms=0
+[PASS] TDD: ## Test Plan verified by pd-finalize
+  time_ms=0
+[PASS] TDD: pd-finalize checks six sections not five
+  time_ms=0
+[PASS] TDD: subtask-description template has ## Test Plan
+  time_ms=0
+[PASS] TDD: quick-flow mandates inline TDD step
+  time_ms=0
+[PASS] TDD: phase-pipeline registers pae-tests child
+  time_ms=0
+[PASS] TDD: phase-pipeline does not allow skipping the TDD step
+  time_ms=10
+[PASS] TDD: compress-state protects the tdd audit trail
+  time_ms=0
+[PASS] TDD: workflow-globals has Test-first execution principle
+  time_ms=0
+[PASS] TDD: testing-standards links to the executing workflow
+  time_ms=0
+[PASS] TDD: PIPELINE.md documents the three-step atomic cycle
+  time_ms=0
+[PASS] TDD: scripts/sync.sh deploys tdd.md to projects
+  time_ms=230
+[PASS] TDD: scripts/setup-new-project.sh deploys tdd.md
+  time_ms=0
+[PASS] TDD: pv-create-fixes requires Test Plan for fix-tasks
+  time_ms=0
+[PASS] ORCH: rules/git-flow.md exists
+  time_ms=0
+[PASS] ORCH: rules/orchestration.md exists
+  time_ms=0
+[PASS] ORCH: workflows/spec-run.md exists
+  time_ms=0
+[PASS] ORCH: workflows/restack.md exists
+  time_ms=0
+[PASS] ORCH: workflows/validation-classify-fixes.md exists
+  time_ms=0
+[PASS] ORCH: rules/git-flow.md is always_on
+  time_ms=30
+[PASS] ORCH: rules/orchestration.md is always_on
+  time_ms=20
+[PASS] ORCH: base_commit in canonical leaf block (workflow-globals.md)
+  time_ms=0
+[PASS] ORCH: base_commit in canonical leaf block (workflow-reference.md)
+  time_ms=0
+[PASS] ORCH: git-flow records base_commit and forbids recomputing it
+  time_ms=10
+[PASS] ORCH: spec-run.md consumes base_commit
+  time_ms=0
+[PASS] ORCH: restack.md consumes base_commit
+  time_ms=0
+[PASS] ORCH: restack guard stops when base_commit is missing
+  time_ms=10
+[PASS] ORCH: compress-state protects the git audit trail
+  time_ms=0
+[PASS] ORCH: restack uses rebase --onto (strategy-agnostic primitive)
+  time_ms=0
+[PASS] ORCH: restack halts on conflict instead of auto-resolving
+  time_ms=10
+[PASS] ORCH: git add -A forbidden in git-flow
+  time_ms=0
+[PASS] ORCH: spec-run repeats the blanket-add prohibition
+  time_ms=0
+[PASS] ORCH: force-push restricted to --force-with-lease
+  time_ms=0
+[PASS] ORCH: spec-run never merges pull requests
+  time_ms=0
+[PASS] ORCH: git-flow forbids pushing to the base branch
+  time_ms=0
+[PASS] ORCH: preflight accepts repository-owned tracked knowledge
+  time_ms=10
+[PASS] ORCH: commits carry no AI authorship attribution
+  time_ms=0
+[PASS] ORCH: no-attribution rule overrides harness defaults
+  time_ms=0
+[PASS] ORCH: no-attribution rule present in global-claude.md
+  time_ms=0
+[PASS] ORCH: no-attribution rule present in codex-global-AGENTS.md
+  time_ms=10
+[PASS] ORCH: no-attribution rule present in AGENTS.md
+  time_ms=0
+[PASS] ORCH: Co-Authored-By named as forbidden
+  time_ms=0
+[PASS] ORCH: orchestration defines the four roles
+  time_ms=10
+[PASS] ORCH: validator is a separate agent from the implementer
+  time_ms=0
+[PASS] ORCH: spec-run spawns a separate validator
+  time_ms=0
+[PASS] ORCH: arbiter answers require a citation
+  time_ms=0
+[PASS] ORCH: sub-agents do not write shared files
+  time_ms=0
+[PASS] ORCH: execution is declared strictly sequential
+  time_ms=0
+[PASS] ORCH: workflow-globals registers orchestrated mode
+  time_ms=10
+[PASS] ORCH: class A/B escalation protocol defined
+  time_ms=0
+[PASS] ORCH: pd-analyze collects class-B into the batch
+  time_ms=10
+[PASS] ORCH: batch gate runs before the first branch
+  time_ms=0
+[PASS] ORCH: the batch gate actually stops and waits for the human
+  time_ms=0
+[PASS] ORCH: spec-run never resolves a class-B ambiguity itself
+  time_ms=0
+[PASS] ORCH: Open Questions (batch) marker registered
+  time_ms=0
+[PASS] ORCH: subtask branches stack on the previous subtask
+  time_ms=10
+[PASS] ORCH: stack merge dependency is stated, not hidden
+  time_ms=0
+[PASS] ORCH: PRs are draft during the run
+  time_ms=0
+[PASS] ORCH: PRs are promoted to ready after validation
+  time_ms=0
+[PASS] ORCH: RED gets its own commit
+  time_ms=0
+[PASS] ORCH: git-flow forbids pipeline identifiers in the repository
+  time_ms=10
+[PASS] ORCH: product content remains independent of planning records
+  time_ms=0
+[PASS] ORCH: commit scope is a feature name, never a work-item id
+  time_ms=0
+[PASS] ORCH: branch names are feature-based, not identifier-based
+  time_ms=0
+[PASS] ORCH: no T-XX-shaped branch template survives in git-flow
+  time_ms=0
+[PASS] ORCH: no identifier-bearing branch path in contract-git-flow.md
+  time_ms=10
+[PASS] ORCH: no identifier-bearing branch path in spec-run.md
+  time_ms=0
+[PASS] ORCH: no identifier-bearing branch path in validation-create-fixes.md
+  time_ms=0
+[PASS] ORCH: PR stack line names predecessors by branch
+  time_ms=10
+[PASS] ORCH: code-quality forbids pipeline references in code
+  time_ms=0
+[PASS] ORCH: identifier ban present in global-claude.md
+  time_ms=0
+[PASS] ORCH: identifier ban present in codex-global-AGENTS.md
+  time_ms=10
+[PASS] ORCH: identifier ban present in AGENTS.md
+  time_ms=0
+[PASS] ORCH: report warns hashes are pre-merge
+  time_ms=0
+[PASS] ORCH: fix classification reuses the quick-flow gate
+  time_ms=0
+[PASS] ORCH: pv-create-fixes calls the classifier
+  time_ms=10
+[PASS] ORCH: Fix Classification subsection permitted in workflow-globals
+  time_ms=0
+[PASS] ORCH: pd-select-model persists explicit optional model columns in bulk mode
+  time_ms=10
+[PASS] ORCH: pd-select-model keeps single recommendations chat-only
+  time_ms=0
+[PASS] ORCH: pd-select-model no longer claims it writes no files
+  time_ms=0
+[PASS] ORCH: scripts/sync.sh deploys git-flow.md and orchestration.md
+  time_ms=10
+[PASS] ORCH: scripts/setup-new-project.sh deploys git-flow.md and orchestration.md
+  time_ms=0
+[PASS] ORCH: setup-new-project seeds .ai/ into .gitignore
+  time_ms=0
+[PASS] ORCH: sync preserves tracked knowledge and ignores untracked state by default
+  time_ms=180
+[PASS] REF: 'Status Translation Table' is not cited as living in workflow-globals
+  time_ms=0
+[PASS] REF: 'Decomposition Rules' is not cited as living in workflow-globals
+  time_ms=0
+[PASS] REF: 'Entry Format' is not cited as living in workflow-globals
+  time_ms=10
+[PASS] REF: 'Update Rules' is not cited as living in workflow-globals
+  time_ms=0
+[PASS] REF: 'Protected Sections' is not cited as living in workflow-globals
+  time_ms=0
+[PASS] REF: workflow-reference actually defines '## Status Translation Table'
+  time_ms=10
+[PASS] REF: workflow-reference actually defines '## Decomposition Rules'
+  time_ms=0
+[PASS] REF: workflow-reference actually defines '## .ai/memory/state.md Entry Format'
+  time_ms=0
+[PASS] REF: workflow-reference actually defines '## .ai/project_state.md Update Rules'
+  time_ms=10
+[PASS] REF: workflow-reference actually defines '## Protected Sections Contract'
+  time_ms=0
+[PASS] REF: workflow-reference actually defines '## Autonomous Decision Protocol'
+  time_ms=0
+[PASS] REF: workflow-reference actually defines '## Autonomous Subtask Classifier'
+  time_ms=10
+[PASS] REF: pae-finalize cites workflow-reference for the translation table
+  time_ms=0
+[PASS] REF: pav-close cites workflow-reference for the translation table
+  time_ms=0
+[PASS] REF: rules/phase-discovery does not point at itself for ## Execution Modes
+  time_ms=0
+[PASS] REF: pv-create-fixes does not claim the subtask template is deployed into projects
+  time_ms=0
+[PASS] REF: phase-atomic-execution description names description.md, not a T-XX plan.md
+  time_ms=10
+[PASS] DESC: contract-state-files.md lists '## Goal'
+  time_ms=0
+[PASS] DESC: contract-state-files.md lists '## Context'
+  time_ms=10
+[PASS] DESC: contract-state-files.md lists '## Scope'
+  time_ms=0
+[PASS] DESC: contract-state-files.md lists '## Steps'
+  time_ms=10
+[PASS] DESC: contract-state-files.md lists '## Acceptance Criteria'
+  time_ms=0
+[PASS] DESC: contract-state-files.md lists '## Test Plan'
+  time_ms=10
+[PASS] DESC: discovery-decompose.md lists '## Goal'
+  time_ms=0
+[PASS] DESC: discovery-decompose.md lists '## Context'
+  time_ms=0
+[PASS] DESC: discovery-decompose.md lists '## Scope'
+  time_ms=10
+[PASS] DESC: discovery-decompose.md lists '## Steps'
+  time_ms=0
+[PASS] DESC: discovery-decompose.md lists '## Acceptance Criteria'
+  time_ms=10
+[PASS] DESC: discovery-decompose.md lists '## Test Plan'
+  time_ms=0
+[PASS] DESC: subtask-description.md lists '## Goal'
+  time_ms=0
+[PASS] DESC: subtask-description.md lists '## Context'
+  time_ms=10
+[PASS] DESC: subtask-description.md lists '## Scope'
+  time_ms=0
+[PASS] DESC: subtask-description.md lists '## Steps'
+  time_ms=0
+[PASS] DESC: subtask-description.md lists '## Acceptance Criteria'
+  time_ms=10
+[PASS] DESC: subtask-description.md lists '## Test Plan'
+  time_ms=0
+[PASS] DESC: PIPELINE.md lists '## Goal'
+  time_ms=10
+[PASS] DESC: PIPELINE.md lists '## Context'
+  time_ms=0
+[PASS] DESC: PIPELINE.md lists '## Scope'
+  time_ms=0
+[PASS] DESC: PIPELINE.md lists '## Steps'
+  time_ms=10
+[PASS] DESC: PIPELINE.md lists '## Acceptance Criteria'
+  time_ms=0
+[PASS] DESC: PIPELINE.md lists '## Test Plan'
+  time_ms=10
+[PASS] DESC: pae-implement stops when ## Scope is missing
+  time_ms=0
+[PASS] TDD: pae-tests persists the RED digest to notes:
+  time_ms=0
+[PASS] TDD: pae-tests writes the digest in every mode, not only batch
+  time_ms=0
+[PASS] TDD: pav-check reads the digest line by name
+  time_ms=0
+[PASS] ARCH: pd-finalize sets discovery: complete BEFORE invoking /pd-archive
+  time_ms=0
+[PASS] ARCH: pd-archive still guards on discovery: complete
+  time_ms=0
+[PASS] PROT: '## Contract (quick)' is in the Protected Sections Contract
+  time_ms=10
+[PASS] PROT: '## TDD (quick)' is in the Protected Sections Contract
+  time_ms=0
+[PASS] PROT: '## Flow Escalation' is in the Protected Sections Contract
+  time_ms=0
+[PASS] PROT: '## Improvement Proposals' is in the Protected Sections Contract
+  time_ms=0
+[PASS] PROT: '## Open Questions (batch)' is in the Protected Sections Contract
+  time_ms=0
+[PASS] PROT: pe-finalize still reads the improvement proposals it depends on
+  time_ms=10
+[PASS] QUICK: phase-execution quick branch runs the inline TDD step
+  time_ms=0
+[PASS] QUICK: phase-execution quick branch records ## TDD (quick)
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-bootstrap-atomic-execution cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-atomic-execution.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-atomic-execution.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-bootstrap-atomic-validation cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-atomic-validation.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-atomic-validation.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-bootstrap-discovery cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-discovery.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-discovery.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-bootstrap-execution cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-execution.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-execution.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-bootstrap-finalization cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-finalization.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-finalization.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-bootstrap-validation cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies bootstrap-validation.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes bootstrap-validation.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-checkpoint-manual cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-checkpoint-manual.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-checkpoint-manual.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-checkpoints cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-checkpoints.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-checkpoints.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-checkpoint-stops cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-checkpoint-stops.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-checkpoint-stops.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-context cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-context.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-context.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-delta-operations cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-delta-operations.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-delta-operations.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-delta-policy cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-delta-policy.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-delta-policy.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-execution-control cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-execution-control.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-execution-control.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-finalization-state cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-finalization-state.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-finalization-state.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-flow-tiers cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-flow-tiers.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-flow-tiers.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-git-branches cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-branches.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-branches.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-git-commits cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-commits.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-commits.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-git-enforcement cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-enforcement.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-enforcement.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-git-finalization cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-finalization.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-finalization.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-git-flow cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-flow.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-flow.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-git-publication cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-publication.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-publication.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-git-repositories cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-git-repositories.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-git-repositories.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-hook-evidence cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-hook-evidence.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-hook-evidence.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-hook-ownership cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-hook-ownership.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-hook-ownership.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-language cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-language.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-language.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-loads cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-loads.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-loads.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-model-guidance cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-model-guidance.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-model-guidance.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-model-reasoning cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-model-reasoning.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-model-reasoning.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-model-selection cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-model-selection.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-model-selection.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-orchestration cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-orchestration.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-orchestration.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-orchestration-roles cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-orchestration-roles.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-orchestration-roles.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-orchestration-state cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-orchestration-state.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-orchestration-state.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-output cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-output.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-output.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-phase-control cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-phase-control.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-phase-control.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-phases cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-phases.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-phases.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-project-files cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-project-files.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-project-files.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-project-state cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-project-state.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-project-state.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-quick-execution cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-quick-execution.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-quick-execution.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-quick-flow cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-quick-flow.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-quick-flow.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-reports cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-reports.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-reports.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-intervals cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-intervals.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-intervals.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-run-log cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-routing cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-routing.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-routing.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-values cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-values.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-values.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-run-log-writes cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-run-log-writes.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-run-log-writes.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-spec-phases cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-spec-phases.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-spec-phases.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-state-files cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-files.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-files.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-state-fixes cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-fixes.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-fixes.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-state-layout cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-layout.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-layout.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-state-progress cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-progress.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-progress.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-state-receipts cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-state-receipts.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-state-receipts.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-subtask-decomposition cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-subtask-decomposition.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-subtask-decomposition.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-task-description cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-task-description.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-task-description.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-task-plan cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-task-plan.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-task-plan.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-characterization cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-characterization.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-characterization.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-green cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-green.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-green.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-lifecycle cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-lifecycle.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-lifecycle.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-tdd cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-tdd-tests cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-tdd-tests.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-tdd-tests.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-contract-workflow-context cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies contract-workflow-context.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes contract-workflow-context.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-procedure-blocker-reconciliation cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-blocker-reconciliation.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-blocker-reconciliation.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-procedure-quick-flow cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-quick-flow.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-quick-flow.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-procedure-run-log-lint cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-run-log-lint.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-run-log-lint.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-procedure-run-log cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-run-log.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-run-log.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-procedure-subtask-promotion cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies procedure-subtask-promotion.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes procedure-subtask-promotion.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-protocol-atomic-execution-conduct cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-atomic-execution-conduct.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-atomic-execution-conduct.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-protocol-atomic-validation-conduct cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-atomic-validation-conduct.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-atomic-validation-conduct.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-protocol-autonomous-decision cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-autonomous-decision.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-autonomous-decision.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-protocol-discovery-conduct cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-discovery-conduct.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-discovery-conduct.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-protocol-finalization-conduct cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-finalization-conduct.md
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-finalization-conduct.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-protocol-orchestration-escalation cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-orchestration-escalation.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-orchestration-escalation.md in existing projects
+  time_ms=10
+[PASS] DEPLOY: the rule skill path rule-protocol-quick-flow-gate cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-quick-flow-gate.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-quick-flow-gate.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-protocol-subtask-classifier cannot collide with a workflow skill
+  time_ms=10
+[PASS] DEPLOY: scripts/setup-new-project.sh copies protocol-subtask-classifier.md
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh refreshes protocol-subtask-classifier.md in existing projects
+  time_ms=0
+[PASS] DEPLOY: the rule skill path rule-global-claude cannot collide with a workflow skill
+  time_ms=0
+[PASS] DEPLOY: scripts/sync.sh deploys every rule as a Claude Code rule-* skill
+  time_ms=10
+[PASS] DEPLOY: scripts/sync.sh deploys every rule as a Codex rule-* skill
+  time_ms=0
+[PASS] DEPLOY: the claude rule deployment uses the rule- prefix
+  time_ms=0
+[PASS] DEPLOY: the codex rule deployment uses the rule- prefix
+  time_ms=0
+[PASS] DEPLOY: workflow-globals tells the reader how to resolve a rule reference per agent
+  time_ms=0
+[PASS] DEPLOY: workflow-globals states that a skill is model-invoked, not always-on
+  time_ms=10
+[PASS] DEPLOY: USAGE deployment matrix shows the rule skills
+  time_ms=0
+[PASS] DEPLOY: setup-all-repos captures a failing setup run (set -e safe)
+  time_ms=0
+[PASS] ORCH: no work-item id as commit scope in workflow-globals.md
+  time_ms=10
+[PASS] ORCH: no work-item id as commit scope in workflow-reference.md
+  time_ms=0
+[PASS] ORCH: no work-item id as commit scope in git-flow.md
+  time_ms=0
+[PASS] ORCH: no work-item id as commit scope in spec-run.md
+  time_ms=10
+[PASS] ORCH: no work-item id as commit scope in validation-create-fixes.md
+  time_ms=0
+[PASS] ORCH: no work-item id as commit scope in USAGE.md
+  time_ms=10
+[PASS] USAGE: canonical Subtask Progress block carries atomic-tests
+  time_ms=0
+[PASS] USAGE: does not claim the language rule sets a chat language
+  time_ms=0
+[PASS] USAGE: compress-state default target matches the workflow
+  time_ms=0
+[PASS] DOC: adr-new appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: atomic-execution-finalize appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: atomic-execution-implement appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: atomic-execution appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: atomic-execution-tests appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: atomic-validation-check appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: atomic-validation-close appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: atomic-validation appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: atomic-validation-propose appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: bugfix appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: composite-validation appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: compress-state appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: context-pack appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: discovery-analyze appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: discovery-archive appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: discovery-decompose appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: discovery-design appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: discovery-finalize appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: discovery appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: discovery-select-model appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: execution-execute appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: execution-finalize appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: execution appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: finalization appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: onboard-legacy-project appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: pipeline appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: restack appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: retro appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: spec-draft appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: spec-run appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: spec-sync appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: suggest-commit-message appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: suggest-commit-pr appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: suggest-pr-description appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: validation-classify-fixes appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: validation-contract appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: validation-create-fixes appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: validation-execute-fixes appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: validation-finalize appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: validation-issues appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: validation appears in docs/USAGE.md
+  time_ms=10
+[PASS] DOC: validation-review appears in docs/USAGE.md
+  time_ms=0
+[PASS] DOC: discovery-archive appears in the PIPELINE reference
+  time_ms=0
+[PASS] DOC: discovery-select-model appears in the PIPELINE reference
+  time_ms=0
+[PASS] DOC: composite-validation appears in the PIPELINE reference
+  time_ms=10
+[PASS] DOC: validation-classify-fixes appears in the PIPELINE reference
+  time_ms=0
+[PASS] RAIL: git push --force is forbidden outside /restack
+  time_ms=0
+[PASS] RAIL: gh pr merge is forbidden
+  time_ms=10
+[PASS] RAIL: blanket staging is forbidden
+  time_ms=0
+[PASS] RAIL: git rebase outside /restack is forbidden
+  time_ms=10
+[PASS] RAIL: git reset --hard / git clean are forbidden
+  time_ms=10
+[PASS] RAIL: branch deletion is forbidden
+  time_ms=0
+[PASS] RAIL: pushing to the base branch is forbidden
+  time_ms=10
+[PASS] RAIL: rebase / force-push primitives appear only in restack (and the reference doc)
+  time_ms=160
+[PASS] RAIL: no workflow merges a pull request
+  time_ms=0
+[PASS] RAIL: no workflow stages with git add -A / git add .
+  time_ms=10
+[PASS] QUICK: pv-finalize does not require ## Fix-Tasks on the quick tier
+  time_ms=0
+[PASS] QUICK: pv-contract reads the contract from ## Contract (quick) on the quick tier
+  time_ms=0
+[PASS] QUICK: pv-review reads the quick contract too
+  time_ms=0
+[PASS] QUICK: pd-analyze writes the quick contract
+  time_ms=0
+[PASS] QUICK: phase-discovery skips decompose+design on the quick tier
+  time_ms=10
+[PASS] FIX: pv-classify-fixes creates ## Fix-Tasks itself when it runs first
+  time_ms=0
+[PASS] ADR: workflows/validation-finalize.md uses the canonical index header
+  time_ms=0
+[PASS] ADR: workflows/onboard-legacy-project.md uses the canonical index header
+  time_ms=0
+[PASS] ADR: templates/.ai/adr/index.md uses the canonical index header
+  time_ms=10
+[PASS] ADR: templates/.ai-umbrella/adr/index.md uses the canonical index header
+  time_ms=0
+[PASS] ADR: pv-finalize appends a row in the canonical column order
+  time_ms=0
+[PASS] ADR: the superseded index schema appears in no deployed file
+  time_ms=0
+[PASS] COMPOSITE: exactly one workflow invokes /phase-composite-validation
+  time_ms=10
+[PASS] COMPOSITE: pe-execute verifies integration-validation instead of triggering it
+  time_ms=0
+[PASS] COMPOSITE: pe-execute records composite-stalled when the trigger never fired
+  time_ms=10
+[PASS] COMPOSITE: composite-stalled is a documented Execution Report value
+  time_ms=0
+[PASS] FIXNAME: no fix-task name uses the unexecutable 'fixes' form
+  time_ms=0
+[PASS] FIXNAME: pv-execute-fixes uses the authoritative Created list for both fix forms
+  time_ms=10
+[PASS] FIXNAME: workflow-globals Created: format uses the same shape
+  time_ms=0
+[PASS] FIXNAME: classifier names a shared group T-NN-fix-<group-slug>
+  time_ms=0
+[PASS] FIXNAME: classifier's Branch column examples are all executable fix-task IDs
+  time_ms=10
+[PASS] FIXNAME: the D8 child-fix form matches the same glob shape
+  time_ms=0
+[PASS] FIXNAME: creator groups shared issues into one fix-task
+  time_ms=0
+[PASS] TDD-GIT: spec-run names a RED checkpoint, not just two commit points
+  time_ms=10
+[PASS] TDD-GIT: spec-run commits test paths before implementation exists
+  time_ms=0
+[PASS] TDD-GIT: spec-run resumes the same agent after the RED commit
+  time_ms=0
+[PASS] TDD-GIT: the n-a case still yields a single implementation commit
+  time_ms=10
+[PASS] TDD-GIT: orchestration Roles table still keeps git out of the Implementer
+  time_ms=0
+[PASS] TDD-GIT: orchestration Roles table gives git operations to the orchestrator
+  time_ms=0
+[PASS] TDD-GIT: orchestration Implementer section names the RED pause
+  time_ms=10
+[PASS] SHARED: orchestration still has a delta-return clause
+  time_ms=0
+[PASS] SHARED: plan.md written by atomic-execution-finalize is covered by the delta-return clause
+  time_ms=10
+[PASS] SHARED: plan.md written by atomic-validation-close is covered by the delta-return clause
+  time_ms=10
+[PASS] SHARED: plan.md written by composite-validation is covered by the delta-return clause
+  time_ms=10
+[PASS] SHARED: pae-finalize step 2 names its orchestrated-mode behaviour
+  time_ms=0
+[PASS] SHARED: pav-close step 2 names its orchestrated-mode behaviour
+  time_ms=10
+[PASS] SHARED: the progress-block carve-out is not extended to plan.md
+  time_ms=0
+[PASS] PIPE: phase-pipeline delegates task-directory naming to phase-discovery Step 0
+  time_ms=10
+[PASS] PIPE: phase-pipeline no longer computes the task directory itself
+  time_ms=0
+[PASS] PIPE: phase-pipeline names the multi-phase suffix it must not drop
+  time_ms=0
+[PASS] PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix
+  time_ms=10
+[PASS] PIPE: phase-discovery Step 0.5 still guards numeric-prefix collisions
+  time_ms=0
+[PASS] PIPE: the Pipeline Overrides region exists
+  time_ms=0
+[PASS] PIPE: pe-finalize step 5 is answered by the pipeline, not waited on
+  time_ms=10
+[PASS] PIPE: pv-contract's critical-failure gate is still a declared stop
+  time_ms=0
+[PASS] PIPE: Guard confirmations are still a declared stop
+  time_ms=0
+[PASS] BATCH: workflow-globals fixes the single meaning of --batch
+  time_ms=10
+[PASS] BATCH: atomic-validation-propose.md passes or receives --batch
+  time_ms=0
+[PASS] BATCH: execution-execute.md passes or receives --batch
+  time_ms=0
+[PASS] BATCH: atomic-validation.md passes or receives --batch
+  time_ms=10
+[PASS] BATCH: validation-execute-fixes.md passes or receives --batch
+  time_ms=0
+[PASS] BATCH: spec-run.md passes or receives --batch
+  time_ms=10
+[PASS] BATCH: pipeline.md passes or receives --batch
+  time_ms=0
+[PASS] BATCH: no caller reads --batch as apply-without-asking
+  time_ms=0
+[PASS] BATCH: pav-propose still refuses to apply under --batch
+  time_ms=10
+[PASS] RESUME: pav-propose writes a last_action marker
+  time_ms=0
+[PASS] RESUME: pav-propose writes it unconditionally, not only when proposals exist
+  time_ms=0
+[PASS] RESUME: phase-atomic-validation names the marker it resumes on
+  time_ms=0
+[PASS] RESUME: phase-atomic-validation still names the pav-check marker too
+  time_ms=0
+[PASS] RESUME: no resume point is described as 'last completed step' with nothing to read
+  time_ms=10
+[PASS] RESUME: the marker 'pav-check DONE' has a writer
+  time_ms=0
+[PASS] RESUME: the marker 'pav-propose done' has a writer
+  time_ms=0
+[PASS] RESUME: pav-close verifies the marker its predecessor writes
+  time_ms=0
+[PASS] SEED: '## Active Tasks' in the seeded state.md has a writer
+  time_ms=10
+[PASS] SEED: '## Done' in the seeded state.md has a writer
+  time_ms=0
+[PASS] SEED: '## Deferred' in the seeded state.md has a writer
+  time_ms=10
+[PASS] SEED: the seeded state.md contains '## Active Tasks'
+  time_ms=0
+[PASS] SEED: the seeded state.md contains '## Done'
+  time_ms=0
+[PASS] SEED: the seeded state.md contains '## Deferred'
+  time_ms=0
+[PASS] SEED: onboard-legacy-project seeds the same sections as the template
+  time_ms=10
+[PASS] SEED: no state.md seed carries a writerless ## Blocked section
+  time_ms=0
+[PASS] SEED: the Entry Format documents where a blocked task lives
+  time_ms=0
+[PASS] LOG: canonical tables match effective runtime contract
+  time_ms=140
+[PASS] GATE: rules/contract-quick-flow.md states the exact file bound
+  time_ms=0
+[PASS] GATE: rules/contract-quick-flow.md uses no fuzzy qualifier on the file count
+  time_ms=0
+[PASS] GATE: rules/contract-phases.md states the exact file bound
+  time_ms=10
+[PASS] GATE: rules/contract-phases.md uses no fuzzy qualifier on the file count
+  time_ms=0
+[PASS] GATE: workflows/validation-classify-fixes.md states the exact file bound
+  time_ms=0
+[PASS] GATE: workflows/validation-classify-fixes.md uses no fuzzy qualifier on the file count
+  time_ms=0
+[PASS] GATE: workflows/discovery-analyze.md states the exact file bound
+  time_ms=0
+[PASS] GATE: workflows/discovery-analyze.md uses no fuzzy qualifier on the file count
+  time_ms=0
+[PASS] GATE: quick-flow still calls the gate a checklist
+  time_ms=10
+[PASS] GATE: condition 1 points at the promotion path
+  time_ms=0
+[PASS] APPROVE: phase-composite-validation produces the approval it references
+  time_ms=10
+[PASS] APPROVE: the approval is a decision, not an assumption
+  time_ms=0
+[PASS] APPROVE: the decision is recorded before any directory is created
+  time_ms=0
+[PASS] APPROVE: an autonomous caller has a declared rule instead of a stop
+  time_ms=0
+[PASS] APPROVE: the recorded decision section is compression-protected
+  time_ms=10
+[PASS] APPROVE: the workflow still refuses to auto-advance after creating siblings
+  time_ms=0
+[PASS] QUICK: pd-finalize does not require ## Solution Design on the quick tier
+  time_ms=0
+[PASS] QUICK: pd-finalize verifies the quick contract instead
+  time_ms=10
+[PASS] QUICK: pd-finalize skips the per-subtask verification that has no subtasks
+  time_ms=0
+[PASS] QUICK: pd-finalize does not archive on the quick tier
+  time_ms=0
+[PASS] QUICK: pe-finalize does not require ## Execution Report on the quick tier
+  time_ms=10
+[PASS] QUICK: pe-finalize reads the quick GREEN record in its place
+  time_ms=0
+[PASS] QUICK: discovery-finalize.md names the quick tier
+  time_ms=0
+[PASS] QUICK: execution-finalize.md names the quick tier
+  time_ms=10
+[PASS] QUICK: validation-finalize.md names the quick tier
+  time_ms=0
+[PASS] PIPE: pe-finalize's composite-failure stop appears in the Pipeline Overrides region
+  time_ms=0
+[PASS] PIPE: the stop pe-finalize declares still exists in pe-finalize
+  time_ms=10
+[PASS] SHARED: phase-composite-validation names its orchestrated-mode behaviour
+  time_ms=0
+[PASS] SHARED: the D8 sibling creation is routed as a delta in orchestrated mode
+  time_ms=10
+[PASS] SHARED: orchestration names phase-composite-validation in the delta-return table
+  time_ms=0
+[PASS] SHARED: the composite block is excluded from the own-progress-block carve-out
+  time_ms=0
+[PASS] SPEC: the completion-marker write is a named carve-out from immutability
+  time_ms=10
+[PASS] SPEC: active-work amendments preserve the source spec outside controlled exceptions
+  time_ms=0
+[PASS] SPEC: content changes still go to state.md, not the spec
+  time_ms=10
+[PASS] ADR: no index row uses the lowercase Status value
+  time_ms=0
+[PASS] ADR: pv-finalize still writes the canonical Status value
+  time_ms=0
+[PASS] SLICE: pd-decompose does not write a Slice field into description.md
+  time_ms=0
+[PASS] SLICE: pd-decompose records the capability in the plan.md Slice column
+  time_ms=10
+[PASS] SLICE: the Slice column is still protected in workflow-reference
+  time_ms=0
+[PASS] LOG: rules/run-log.md exists
+  time_ms=0
+[PASS] LOG: rules/run-log.md is always_on
+  time_ms=30
+[PASS] LOG: scripts/log-step.sh exists and is executable
+  time_ms=0
+[PASS] LOG: scripts/log-step.sh never fails its caller
+  time_ms=0
+[PASS] LOG: run-log states that logging never blocks a run
+  time_ms=0
+[PASS] LOG: run-log forbids model-written log lines
+  time_ms=10
+[PASS] LOG: run-log names the three helper calls
+  time_ms=0
+[PASS] LOG: spec-run declares its run logging
+  time_ms=0
+[PASS] LOG: spec-run opens the run through the helper
+  time_ms=0
+[PASS] LOG: spec-run names its pipeline correctly in run-start
+  time_ms=10
+[PASS] LOG: pipeline declares its run logging
+  time_ms=0
+[PASS] LOG: pipeline opens the run through the helper
+  time_ms=0
+[PASS] LOG: pipeline names its pipeline correctly in run-start
+  time_ms=0
+[PASS] LOG: discovery declares its run logging
+  time_ms=0
+[PASS] LOG: discovery opens the run through the helper
+  time_ms=10
+[PASS] LOG: discovery names its pipeline correctly in run-start
+  time_ms=0
+[PASS] LOG: execution declares its run logging
+  time_ms=0
+[PASS] LOG: execution opens the run through the helper
+  time_ms=0
+[PASS] LOG: execution names its pipeline correctly in run-start
+  time_ms=0
+[PASS] LOG: validation declares its run logging
+  time_ms=0
+[PASS] LOG: validation opens the run through the helper
+  time_ms=10
+[PASS] LOG: validation names its pipeline correctly in run-start
+  time_ms=0
+[PASS] LOG: phase-pipeline keeps a single run across its child phases
+  time_ms=0
+[PASS] LOG: spec-run keeps log calls with the Orchestrator
+  time_ms=0
+[PASS] LOG: retro is the only declared reader
+  time_ms=10
+[PASS] LOG: retro workflow exists
+  time_ms=0
+[PASS] TASKVAL: scripts/validate-task.sh exists and is executable
+  time_ms=0
+[PASS] TASKVAL: discovery-finalize runs the artifact conformance check
+  time_ms=0
+[PASS] TASKVAL: execution-finalize runs the artifact conformance check
+  time_ms=0
+[PASS] TASKVAL: the validator accepts the full atomic-tests vocabulary
+  time_ms=10
+[PASS] SPECSYNC: spec-sync workflow exists
+  time_ms=0
+[PASS] SPECSYNC: pv-finalize invokes it
+  time_ms=0
+[PASS] SPECSYNC: it refuses to weaken a failed acceptance criterion
+  time_ms=0
+[PASS] SPECSYNC: spec immutability during a task is still stated
+  time_ms=0
+[PASS] ADRNEW: adr-new workflow exists
+  time_ms=0
+[PASS] ADRNEW: it defers to pv-finalize for the schema
+  time_ms=10
+[PASS] ADRNEW: pd-design records the decision when it is made
+  time_ms=0
+[PASS] ADRNEW: pv-finalize promotes a provisional ADR instead of duplicating it
+  time_ms=0
+[PASS] CHAR: tdd defines characterization mode
+  time_ms=0
+[PASS] CHAR: pae-tests accepts --characterize
+  time_ms=0
+[PASS] CHAR: pae-tests verifies the three admission conditions
+  time_ms=10
+[PASS] CHAR: workflow-globals lists pinned in the atomic-tests vocabulary
+  time_ms=0
+[PASS] CHAR: workflow-reference lists pinned in the atomic-tests vocabulary
+  time_ms=0
+[PASS] CHAR: workflow-reference translates pinned to a plan.md status
+  time_ms=0
+[PASS] CHAR: pae-implement gates on pinned
+  time_ms=0
+[PASS] CHAR: pae-implement turns the GREEN check into a preservation check
+  time_ms=10
+[PASS] CHAR: pav-check handles a subtask arriving still pinned
+  time_ms=0
+[PASS] CHAR: a pinned test that turns red blames the change, not the test
+  time_ms=0
+[PASS] CTXPACK: context-pack workflow exists
+  time_ms=0
+[PASS] CTXPACK: workflow-globals permits the substitution only when fresh
+  time_ms=0
+[PASS] CTXPACK: the pack carries a manifest
+  time_ms=10
+[PASS] CTXPACK: conditional loads stay out of the pack
+  time_ms=0
+[PASS] BUGFIX: bugfix workflow exists
+  time_ms=0
+[PASS] BUGFIX: it runs the four quick-flow gate conditions
+  time_ms=0
+[PASS] BUGFIX: it hands over to the full path when the gate says full
+  time_ms=10
+[PASS] BUGFIX: reproduction precedes the fix
+  time_ms=0
+[PASS] BUGFIX: the reproduction becomes the failing test
+  time_ms=0
+[PASS] RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid
+  time_ms=0
+[PASS] RECEIPTS: the Protected Sections Contract protects state_receipts: lines
+  time_ms=10
+[PASS] RECEIPTS: the state tool vocabulary constants equal the anchored status lines
+  time_ms=80
+[PASS] test_shell_paths_public_defaults_pass_syntax
+  time_ms=30
+[PASS] test_shell_paths_relocated_checkout_preserves_overrides
+  time_ms=2650
+[PASS] test_runtime_instructions_public_configuration_uses_orchestrail
+  time_ms=40
+[PASS] test_public_examples_umbrella_uses_neutral_services
+  time_ms=20
+[PASS] test_public_examples_quick_gate_preserves_fictional_outcomes
+  time_ms=20
+[SKIP] test_public_examples_scoped_documents_exclude_private_tokens: no local private hygiene pattern file is configured
+  time_ms=0
+[PASS] test_public_hygiene_fixture_scans_fail_closed
+  time_ms=800
+[PASS] test_public_hygiene_repository_preserves_context_and_local_ignores
+  time_ms=10
+[PASS] test_run_log_contract_documents_effective_runtime_tables
+  time_ms=190
+[PASS] test_run_log_contract_rejects_bidirectional_vocabulary_drift
+  time_ms=17620
+[PASS] test_run_log_contract_checks_shared_definitions_and_prefix_boundary
+  time_ms=580
+[PASS] LOGPRODUCER: dash-leading operands persist and known helper options remain options
+  time_ms=2060
+[PASS] LOGPRODUCER: workflow directory read and search permissions control verification
+  time_ms=1640
+[PASS] LOGPRODUCER: unknown commands emit one redacted warning without storage changes
+  time_ms=780
+[PASS] LOGPRODUCER: malformed path arguments terminate safely without storage changes
+  time_ms=620
+[PASS] LOGPRODUCER: mandatory arguments and rejected timing preserve storage
+  time_ms=460
+[PASS] LOGPRODUCER: metadata text preserves record boundaries and legacy reads
+  time_ms=5890
+[PASS] LOGPRODUCER: arbitrary nonempty flow survives every event
+  time_ms=3140
+[PASS] LOGPRODUCER: rejected and failed steps emit one diagnostic
+  time_ms=680
+[PASS] LOGPRODUCER: fallback preserves strings and filesystem failures warn safely
+  time_ms=450
+[PASS] LOGPRODUCER: run-start rejects invalid complete argument sets
+  time_ms=130
+[PASS] LOGPRODUCER: step rejects invalid fields before metadata changes
+  time_ms=4000
+[PASS] LOGPRODUCER: exact legacy aliases normalize with ordered provenance
+  time_ms=830
+[PASS] LOGPRODUCER: flow defaults and workflow names are handled safely
+  time_ms=980
+[PASS] LOGPRODUCER: success output follows persistence and rejected closes remain active
+  time_ms=1200
+[PASS] Run-log lint selects files and preserves storage
+  time_ms=360
+[PASS] Run-log lint emits ordered redacted diagnostics
+  time_ms=490
+[PASS] Run-log lint validates fields and shared vocabulary
+  time_ms=1860
+[PASS] Run-log lint reports unavailable and partial checks
+  time_ms=360
+[PASS] test_run_log_correlated_concurrent_runs_preserve_identity
+  time_ms=560
+[PASS] test_run_log_correlated_duplicates_and_out_of_order_are_idempotent
+  time_ms=440
+[PASS] test_run_log_correlated_invalid_fields_preserve_accepted_state
+  time_ms=540
+[PASS] test_run_log_correlated_lint_accepts_legacy_and_rejects_invalid_spans
+  time_ms=620
+[PASS] test_run_log_correlated_append_failure_allows_retry
+  time_ms=690
+[PASS] test_run_log_correlated_metadata_failure_allows_retry
+  time_ms=470
+[PASS] test_run_log_correlated_contract_detects_bidirectional_drift
+  time_ms=660
+[PASS] test_run_log_correlated_clock_boundaries_preserve_milliseconds
+  time_ms=400
+[PASS] test_run_log_correlated_clock_fraction_preserves_leading_zeros
+  time_ms=510
+[PASS] test_run_log_correlated_waiting_and_parent_identity_are_explicit
+  time_ms=680
+[PASS] test_run_log_private_cache_requires_canonical_positive_sequence
+  time_ms=1330
+[PASS] test_run_log_private_metadata_stays_private_across_ordinary_writes
+  time_ms=2300
+[PASS] test_run_log_correlated_new_acceptance_reports_step_name_advisory
+  time_ms=1150
+[PASS] RETRO: combined filters and limit align lint diagnostics
+  time_ms=1100
+[PASS] RETRO: invalid observations and unusable closes are excluded
+  time_ms=290
+[PASS] RETRO: empty and all-invalid corpora remain measurable honestly
+  time_ms=530
+[PASS] RETRO: incomplete lint discloses unverified observations
+  time_ms=460
+[PASS] test_run_log_acceptance_harness_isolated_and_complete
+  time_ms=68460
+[PASS] test_contract_version_root_has_exact_release_value
+  time_ms=0
+[PASS] test_contract_version_analysis_stamps_state_and_accepts_legacy
+  time_ms=10
+[PASS] test_contract_version_run_start_stamps_current_and_reads_legacy
+  time_ms=1270
+[PASS] test_contract_version_rule_history_warns_until_version_changes
+  time_ms=150
+[PASS] test_public_package_overview_and_release_policy
+  time_ms=50
+[PASS] test_public_ignore_rules_keep_local_data_ignored_and_knowledge_trackable
+  time_ms=20
+[PASS] test_public_setup_guide_uses_orchestrail_release_instructions
+  time_ms=60
+[PASS] test_public_identity_matches_exact_ledger_and_preserves_knowledge
+  time_ms=9580
+[PASS] test_validator_runtime_identity
+  time_ms=2150
+[PASS] test_usage_warning_acceptance
+  time_ms=39910
+[PASS] test_usage_report_acceptance
+  time_ms=73340
+[PASS] test_usage_resolution_acceptance
+  time_ms=29560
+[PASS] test_usage_publication_acceptance
+  time_ms=18650
+[PASS] test_usage_contract_export_acceptance
+  time_ms=1700
+[PASS] test_usage_current_snapshot_acceptance
+  time_ms=300
+[PASS] test_usage_projection_acceptance
+  time_ms=20040
+[PASS] test_usage_receipt_acceptance
+  time_ms=250
+[PASS] test_usage_analysis_corpus_acceptance
+  time_ms=270
+[PASS] test_usage_warning_policy_acceptance
+  time_ms=180
+[PASS] test_usage_pricing_scenario_acceptance
+  time_ms=170
+[PASS] test_usage_price_snapshot_acceptance
+  time_ms=200
+[PASS] test_usage_diagnostic_registry_acceptance
+  time_ms=130
+[PASS] test_usage_diagnostic_acceptance
+  time_ms=170
+[PASS] test_usage_segment_acceptance
+  time_ms=150
+[PASS] test_usage_attribution_acceptance
+  time_ms=150
+[PASS] test_usage_inventory_acceptance
+  time_ms=180
+[PASS] test_usage_bounded_source_reads_acceptance
+  time_ms=290
+[PASS] test_usage_source_normalization_acceptance
+  time_ms=5780
+[PASS] test_usage_selection_acceptance
+  time_ms=170
+[PASS] test_usage_source_profiles_acceptance
+  time_ms=230
+[PASS] test_usage_entity_acceptance
+  time_ms=230
+[PASS] test_usage_envelope_acceptance
+  time_ms=190
+[PASS] test_usage_schema_acceptance
+  time_ms=130
+[PASS] test_usage_canonical_acceptance
+  time_ms=240
+[PASS] test_model_catalog_acceptance
+  time_ms=1100
+[PASS] test_model_selection_acceptance
+  time_ms=1320
+[PASS] test_model_plan_acceptance
+  time_ms=2350
+[PASS] test_workflow_instruction_contracts
+  time_ms=130
+[PASS] test_model_workflow_acceptance
+  time_ms=4270
+[PASS] test_hook_shell_quality_acceptance
+  time_ms=7820
+[PASS] test_native_hook_adapter_acceptance
+  time_ms=112120
+[PASS] test_workflow_hook_coverage_acceptance
+  time_ms=31530
+[PASS] test_hook_timing_acceptance
+  time_ms=99360
+[PASS] test_git_rails_acceptance
+  time_ms=511910
+[PASS] test_user_hook_installation_acceptance
+  time_ms=66150
+[PASS] test_state_tool_acceptance
+  time_ms=243710
+[SKIP] test_public_hygiene_tracked_tree_excludes_private_tokens: no local private hygiene pattern file is configured
+  time_ms=50
+[PASS] GIT-RAILS: Claude capability record has exactly one git-rails section
+  time_ms=0
+[PASS] GIT-RAILS: section names the capability
+  time_ms=0
+[PASS] GIT-RAILS: section declares state yes
+  time_ms=10
+[PASS] GIT-RAILS: section pins a runtime that offers the blocking failure option
+  time_ms=20
+[PASS] GIT-RAILS: section records its verification date
+  time_ms=0
+[PASS] GIT-RAILS: section cites the official hooks, permissions and permission-modes pages
+  time_ms=10
+[PASS] GIT-RAILS: section names the PreToolUse event
+  time_ms=0
+[PASS] GIT-RAILS: section names the Bash tool
+  time_ms=10
+[PASS] GIT-RAILS: deny is exit 2 with the diagnostic on stderr
+  time_ms=0
+[PASS] GIT-RAILS: ask is exit 0 with JSON on stdout and the diagnostic on stderr
+  time_ms=10
+[PASS] GIT-RAILS: ask payload carries permissionDecision and permissionDecisionReason
+  time_ms=0
+[PASS] GIT-RAILS: allow is never emitted
+  time_ms=0
+[PASS] GIT-RAILS: ask-capable permission modes are one anchored line
+  time_ms=10
+[PASS] GIT-RAILS: ask-capable modes are documented modes that can reach a human
+  time_ms=0
+[PASS] GIT-RAILS: core ask-capable modes equal the capability record line
+  time_ms=100
+[PASS] GIT-RAILS: exact Bash permission rule semantics are recorded
+  time_ms=10
+[PASS] GIT-RAILS: prefix Bash permission rule semantics cover both wildcard forms
+  time_ms=10
+[PASS] GIT-RAILS: compound-command rule matching is recorded
+  time_ms=0
+[PASS] GIT-RAILS: precedence of permission rules over hook output is recorded
+  time_ms=0
+[PASS] GIT-RAILS: handler failure mode is the blocking option
+  time_ms=10
+[PASS] GIT-RAILS: handler timeout unit is recorded
+  time_ms=0
+[PASS] GIT-RAILS: section lists its limitations
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X1 is recorded
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X2 is recorded
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X3 is recorded
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X4 is recorded
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X5 is recorded
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X6 is recorded
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X7 is recorded
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X8 is recorded
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X9 is recorded
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X10 is recorded
+  time_ms=0
+[PASS] GIT-RAILS: logging record stays first and precedes the git-rails section
+  time_ms=30
+[PASS] GIT-RAILS: Codex declares textual rules only
+  time_ms=20
+[PASS] SAFETY: every Safety rails row has exactly one Enforcement value from the vocabulary
+  time_ms=180
+[PASS] SAFETY: pushing to a subtask branch is recorded as a textual rail
+  time_ms=0
+[PASS] SAFETY: pushing to a protected branch is recorded as a hook ask
+  time_ms=10
+[PASS] SAFETY: git push --force is recorded as a hook ask
+  time_ms=10
+[PASS] SAFETY: the replayed-branch lease push is recorded as allowed with the restack journal
+  time_ms=0
+[PASS] SAFETY: branch deletion is recorded as a hook ask
+  time_ms=10
+[PASS] SAFETY: gh pr merge is recorded as a hook ask
+  time_ms=10
+[PASS] SAFETY: blanket staging is recorded as a hook deny
+  time_ms=10
+[PASS] SAFETY: git rebase outside /restack is recorded as a hook ask
+  time_ms=0
+[PASS] SAFETY: the restack replay is recorded as allowed with the restack journal
+  time_ms=10
+[PASS] SAFETY: git reset --hard is recorded as a hook ask
+  time_ms=10
+[PASS] SAFETY: branch deletion needs owner approval, and no rule file names a spec by number
+  time_ms=10
+[PASS] SAFETY: no reader keeps the unconditional branch-deletion ban
+  time_ms=0
+[PASS] SAFETY: an Enforcement of hook: ask grants no right beyond the Policy column
+  time_ms=10
+[PASS] SAFETY: owner approval starts with an explanation in chat before the command
+  time_ms=10
+[PASS] SAFETY: owner approval covers one execution and a rejection is final
+  time_ms=10
+[PASS] SAFETY: owner approval unavailable stops and hands the command to the owner
+  time_ms=30
+[PASS] SAFETY: a denied command is never wrapped or rephrased to evade the check
+  time_ms=0
+[PASS] RESTACK: the recovery journal section documents every schema field
+  time_ms=30
+[PASS] RESTACK: publication_authorized is true only with --allow-pr
+  time_ms=10
+[PASS] RESTACK: expected_remote_tip is a SHA, "absent" or null
+  time_ms=10
+[PASS] RESTACK: order lists the branches to replay and fixes each replay base
+  time_ms=10
+[PASS] RESTACK: every replay uses the exact rebase form
+  time_ms=10
+[PASS] RESTACK: every publication uses the exact explicit-lease push form
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X11 records the checkout-bound entrypoint and the uninstall step
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X12 records the literal-word prefilter
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X13 records an unstattable registry path
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X14 records a degraded PATH
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X15 records state changed within the same command
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X16 records unlisted runners and operations
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X17 records the restack journal limits
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X18 records the user-level deny rules
+  time_ms=10
+[PASS] SAFETY: no reader claims read-only or unlisted git commands are never blocked
+  time_ms=0
+[PASS] SAFETY: unlisted operations are ungoverned, yet the hook still denies unverifiable forms and an unusable registry or runtime
+  time_ms=30
+[PASS] SAFETY: the journal-verified lease row covers every destination the journal verifies
+  time_ms=0
+[PASS] SAFETY: the lease row that asks names pushes the journal does not verify
+  time_ms=10
+[PASS] SAFETY: the opaque-forms row applies to governed git and gh invocations
+  time_ms=0
+[PASS] RESTACK: the workflow's command forms are its own, not the hook's acceptance set
+  time_ms=20
+[PASS] RESTACK: a set rebase.updateRefs stops the replay instead of a retry in another form
+  time_ms=10
+[PASS] SAFETY: no hook: ask row claims every rewrite of a pushed commit
+  time_ms=0
+[PASS] SAFETY: amending a published commit is recorded as a hook ask
+  time_ms=10
+[PASS] SAFETY: other local rewrites of a pushed branch are recorded as a textual rail
+  time_ms=20
+[PASS] GIT-RAILS: residual risk X19 records allowed local rewrites of a pushed branch
+  time_ms=0
+[PASS] GIT-RAILS: residual risk X13 separates an absent registry from a registry error
+  time_ms=10
+[PASS] RESTACK: the hook asks the owner or denies, never only asks
+  time_ms=10
+[PASS] RESTACK: a dry-run push is allowed
+  time_ms=10
+[PASS] SAFETY: no hook: ask row claims resetting a protected branch
+  time_ms=0
+[PASS] SAFETY: git reset other than --hard is recorded as unchecked on every branch
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X19 records reset on any branch, protected ones included
+  time_ms=0
+[PASS] SAFETY: the opaque-forms row names git aliases only
+  time_ms=10
+[PASS] SAFETY: the branch-deletion row is limited to git and points gh deletions at the capability record
+  time_ms=10
+[PASS] GIT-RAILS: residual risk X20 records unchecked gh aliases, branch deletion and ref writes
+  time_ms=10
+[PASS] SAFETY: git-flow defines the protected branch set on one anchored line
+  time_ms=10
+[PASS] SAFETY: an unknown default branch of the target remote denies every rule that needs the protected set
+  time_ms=10
+[PASS] SAFETY: every row that names a protected branch points at the protected set
+  time_ms=10
+[PASS] SAFETY: the merge-into-protected row excepts git pull --ff-only from the upstream
+  time_ms=0
+[PASS] SAFETY: a push to an unprotected base is recorded as a textual rail
+  time_ms=20
+[PASS] RESTACK: one unusable journal file makes every journal check ask
+  time_ms=20
+[PASS] SAFETY: the force-push row notes that dry-run forced pushes are allowed
+  time_ms=0
+[PASS] SAFETY: the protected-push row notes that a non-forced dry run is allowed
+  time_ms=10
+[PASS] USAGE: the git-rails paragraph checks Bash git and gh commands
+  time_ms=10
+[PASS] SAFETY: the Enforcement intro says a hook ask denies where no person can be prompted
+  time_ms=10
+[PASS] test_nested_validator_source_guard
+  time_ms=17920
+[PASS] test_validator_runtime_warning
+  time_ms=2470
+[PASS] test_validator_runtime_characterization
+  time_ms=1610
+[PASS] test_validator_runtime_oracle
+  time_ms=51380
+
+=== Contract Validation ===
+  Passed: 895
+  Failed: 0
+  Skipped: 2
+
+All required contracts valid.
