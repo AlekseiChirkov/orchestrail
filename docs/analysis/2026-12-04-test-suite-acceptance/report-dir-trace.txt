@@ -1,0 +1,16 @@
+Two consecutive runs of unit inventory-amendment with --report-dir, CPython 3.12.16,
+delivery revision 4e371042568a422b28cbe3ba48889e57251ca03d, 2026-12-04.
+
+first run:  bash scripts/run-tests.sh --only inventory-amendment --report-dir <scratchpad>/first
+            pass, wall 75.468 s
+second run: strace -f -qq -s 4096 -e trace=openat -o <scratchpad>/second.trace \
+              bash scripts/run-tests.sh --only inventory-amendment --report-dir <scratchpad>/second
+            pass, wall 82.408 s
+
+The trace follows the runner and every process it starts, the unit included.
+trace sha256:                                  ffa67611ffbe8e1da0de0e0a3cbb09b85a13bf166338745e823cb449127272d7
+openat calls traced:                           106332
+openat calls naming a path under the first run: 0
+openat calls naming a path under the second run: 7874
+openat calls of the process that opened scripts/check-inventory-amendment.py: 285
+search: grep -c '<scratchpad>/first' second.trace (exit 1 means no match)

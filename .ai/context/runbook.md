@@ -11,21 +11,26 @@ typecheck: (none — no standalone checker configured; focused acceptance checks
 build:     bash scripts/sync.sh --from "$(pwd)"
 
 Notes:
+- On macOS, use the [host prerequisites](environment.md#host) before invoking
+  these commands. Set `TMPDIR` to its physical path for verification.
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
   that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
+- `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
+  (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable
   provider artifacts without installing them, use
   `scripts/sync.sh --from <source-tree> --stage <empty-directory>`.
   Staging runs the required preflight and never refreshes consumer projects.
 - `scripts/validate-task.sh <task-dir>` checks one task's artifacts; run it manually when working
-  on a task under `.ai/tasks/`.
+  on a task under `.ai/tasks/`. Run `bash scripts/check-validate-task.sh` for focused
+  quick and full execution regressions outside the frozen validator inventory.
 - Focused hook suites use `scripts/validate-contracts.sh --hook-adapter-only`,
   `--hook-install-only`, `--hook-workflow-only`, `--hook-timing-only` and
   `--hook-shell-quality-only`. Runtime scenarios use disposable
   home/config/state/project/log roots rather than real user settings. The shell
   source contract uses syntax-only inspection, bounded named exceptions and
   fingerprinted unchanged baseline functions; it has no AST-Grep runtime dependency.
-- `--git-rails-only` runs `tests/git-rails.sh`: the decision core and the hook entrypoint `hooks/git-rails.sh` end to end, in disposable repositories with isolated HOME/XDG and a Python-free PATH for the fast-path cases; about 3.5 min. The full validator takes about 34–52 min (longer under memory pressure); run it with nothing else in parallel, since under memory pressure a concurrent run can be killed because a contract-version fixture re-runs it on a copy (the separate validator-runtime specification addresses this). The git-rails hook uses bash; head, tr and sed only for its fast path (without them the core decides alone); Python 3.11+ for relevant commands.
+- `--git-rails-only` runs `tests/git-rails.sh`: the decision core and the hook entrypoint `hooks/git-rails.sh` end to end, in disposable repositories with isolated HOME/XDG and a Python-free PATH for the fast-path cases; about 3.5 min. The default validator run took 459.0 s with four acceptance groups at a time and 666.9 s with one under CPython 3.12.16 when measured alone on the reference host (2026-12-04); run it with nothing else in parallel, since under memory pressure a concurrent run can be killed because a contract-version fixture re-runs it on a copy (the separate validator-runtime specification addresses this). The git-rails hook uses bash; head, tr and sed only for its fast path (without them the core decides alone); Python 3.11+ for relevant commands.
 - The registered git-rails entrypoint runs from this checkout and blocks on failure. Before checking out a revision without `hooks/git-rails.sh`, or before an earlier installer touches the receipt, run `bash scripts/install-hooks.sh uninstall` from the current checkout; otherwise every Bash call in every project is blocked until uninstall. Earlier installers refuse a receipt that holds PreToolUse or permission state.
 - When `python3` resolves to a mise shim without a configured installed version,
   isolated-PATH fixtures cannot start Python and several suites fail. Use a
@@ -43,6 +48,10 @@ Notes:
   writing provider artifacts. Run `python3 -I scripts/check-context-tiering.py` for the
   separate fixture suite. Use `measure --root . --workflow <name> --format json` with the
   launcher to inspect a workflow's mandatory and conditional closures by harness.
+- Run `python3 scripts/check-delivery-state.py`, `python3 scripts/check-delivery-git.py`,
+  `python3 scripts/check-delivery-closure.py`, `python3 scripts/check-delivery-host.py` and
+  `python3 scripts/check-delivery-workflows.py` for the offline delivery checks.
+  `python3 scripts/check-delivery-handoffs.py` joins the stage checks in a disposable repository.
 - Run `python3 -I scripts/check-context-pack.py` after changes to the context helper,
   packet rules, dispatch or packet documentation. This standard-library Python 3.11+
   suite uses isolated offline fixtures. Run the full validator and deployment separately.
@@ -151,6 +160,87 @@ manage retention: resolve the Git common directory with
 `<git-common-dir>/orchestrail-output/` (or single artifact directories inside it) while no
 task runs. Output references to removed artifacts then fail `verify` with
 `artifact-missing`; they are evidence gaps, never a pass.
+
+### Run all tests
+
+`bash scripts/run-tests.sh` runs every unit of `scripts/test-set.json` exactly once: the
+default contract validator, the offline golden suite, every standalone suite under
+`scripts/check-*` (including `scripts/check-inventory-amendment.py`, the frozen-inventory
+amendment suite, and `scripts/check-knowledge-inventory.py`, the knowledge inventory
+resolution suite, which had no documented command before), the instruction checker, the
+instruction meter's `check` and the runner's own suite. `--list` prints the units. The
+`test:` key above and the sync preflight stay on the contract validator. Options, exit
+codes and the coverage procedures are in
+[repository scripts](../../scripts/README.md#test-runner).
+
+**Ceiling.** A full run (no `--only`) in parallel mode at default jobs (the usable CPUs) on a
+reference host, a Linux x86-64 machine with at least 8 usable CPUs and 14,336 MiB
+`MemTotal`, must finish within 900 s of wall time. The verdict in the summary and the report:
+
+- `within`: at most 810 s.
+- `within-margin-warning`: above 810 s and at most 900 s; stderr `CEILING MARGIN: <wall>s of 900s`.
+- `exceeded`: above 900 s on a quiet host; stderr `CEILING EXCEEDED: <wall>s > 900s`, and exit 4
+  when every unit passed and coverage holds.
+- `exceeded-busy`: above 900 s on a busy host; stderr
+  `CEILING WARNING: <wall>s > 900s on a busy host`; the exit code depends only on the units
+  and coverage.
+- `not-enforced` (`sequential-fallback`): a `--sequential` run or any run with an
+  effective job count of 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or a host with one usable CPU).
+- `not-applicable`: an interrupted run, a partial selection, a `jobs-override` (a `--jobs` or
+  `ORCHESTRAIL_TEST_JOBS` value above 1), a host below the reference, or a suspend during the run.
+
+A quiet host has a one-minute load average of at most 1.00 and at least 6,144 MiB
+`MemAvailable` at the start, and no other contract validator, golden suite, standalone
+suite or test run at the start or while units run; any other reference host is busy.
+
+**Reference interpreters.** The ceiling binds CPython 3.12.16 and the system CPython 3.14
+(`/usr/bin/python3.14`), each measured in its own run. Each runs from a virtual environment
+holding `pytest`, whose interpreter `ORCHESTRAIL_TEST_PYTHON` names (an absolute path;
+unset, `python3` on `PATH`):
+
+```bash
+MISE_PYTHON_VERSION=3.12.16 python3 -m venv <dir> && <dir>/bin/pip install pytest
+/usr/bin/python3.14 -m venv --without-pip <dir> && <other dir>/bin/pip --python <dir>/bin/python install pytest
+```
+
+The system 3.14 has no `ensurepip`, so another environment's pip fills it. The
+[golden-run manual](../../docs/GOLDEN-RUNS.md#offline-suite-and-pytest-provisioning) gives
+the same procedures. Create the environments before any measured run.
+
+**Measurement procedure.**
+
+1. Check out the revision in a fresh worktree with a clean tree and remove every
+   `__pycache__` directory below it (cold start).
+2. Wait for a quiet host: load at most 1.00, at least 6,144 MiB available, no other suite.
+3. Run `MISE_PYTHON_VERSION=3.12.16 ORCHESTRAIL_TEST_PYTHON=<3.12.16 dir>/bin/python /usr/bin/time -v bash scripts/run-tests.sh`,
+   then, as a separate run with `MISE_PYTHON_VERSION` unset,
+   `ORCHESTRAIL_TEST_PYTHON=<3.14 dir>/bin/python /usr/bin/time -v bash scripts/run-tests.sh`.
+   Never run the two at once.
+4. A run qualifies when its report shows a full parallel run at default jobs with
+   `host.reference`, `host.quiet` and `host.cold_start` true, test conditions equal to the
+   coverage baseline's, no suspend and no interruption. Acceptance needs three consecutive
+   qualifying runs per interpreter, each exiting 0 with verdict `within` or
+   `within-margin-warning`, no coverage violation and a `/usr/bin/time -v` elapsed time of at
+   most 15:00.00. Record every attempt, qualifying or not.
+
+**Measured.** The acceptance series at default jobs (8) on a quiet reference host took
+665.8, 757.1 and 756.6 s under CPython 3.12.16 and 751.3, 750.5 and 681.5 s under CPython 3.14,
+verdict `within`, every unit passed and no coverage violation (2026-12-04, recorded in
+[the test suite acceptance](../../docs/analysis/2026-12-04-test-suite-acceptance.md)). The
+contract validator is the critical path. The sequential fallback of the same test set took
+2188.9 s (CPython 3.12.16) and 2252.5 s (3.14) at the coverage baseline's revision.
+
+**Sequential fallback.** `bash scripts/run-tests.sh --sequential`, and any run whose
+effective job count is 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or one usable CPU), runs the
+units one at a time in test-set order without shards and passes `ORCHESTRAIL_TEST_JOBS=1` to
+the validator; it prints `CEILING NOT ENFORCED: sequential fallback` before the first unit
+and after the summary. It is the rollback mode.
+`ORCHESTRAIL_TEST_JOBS=1 bash scripts/validate-contracts.sh` runs the validator's acceptance
+groups one at a time in its own shell.
+
+**Coverage.** Every full run compares itself with `scripts/test-coverage-baseline.json` and
+exits 6 when every unit passed but a test, count or pass is missing. A failing unit keeps the
+run directory, and the summary prints its last 60 lines.
 
 ### Deploy a change
 1. `bash scripts/validate-contracts.sh` — must report 0 failed.

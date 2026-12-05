@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -226,7 +227,8 @@ def inventory(root: Path) -> dict[str, tuple[int, bytes | None]]:
 
 def invoke_producer(helper: Path, arguments: list[str], root: Path) -> subprocess.CompletedProcess[str]:
     environment = dict(os.environ, ORCHESTRAIL_LOG_ROOT=str(root), ORCHESTRAIL_HOME=str(helper.parent.parent))
-    return subprocess.run(['/bin/bash', str(helper), *arguments], env=environment, text=True,
+    bash = shutil.which('bash') or '/bin/bash'
+    return subprocess.run([bash, str(helper), *arguments], env=environment, text=True,
                           capture_output=True, timeout=60)
 
 

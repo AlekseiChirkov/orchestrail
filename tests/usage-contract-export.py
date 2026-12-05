@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+BASH = shutil.which('bash') or '/bin/bash'
 SCRIPT = ROOT / "scripts" / "log-step.sh"
 MODULE = ROOT / "scripts" / "usage_telemetry_contract.py"
 
@@ -34,7 +35,7 @@ LEGACY = {
 
 
 def invoke(script=SCRIPT, args=("contract",), env=None):
-    return subprocess.run(["/bin/bash", str(script), *args], env=env, text=True,
+    return subprocess.run([BASH, str(script), *args], env=env, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
 
 

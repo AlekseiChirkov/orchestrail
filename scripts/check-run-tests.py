@@ -30,6 +30,13 @@ validator's standard input and the parallel table. For concurrent runs it covers
 count and its sources, job slots, exclusive units, shared resource tokens, memory
 admission, the longest-first start order, shards of a unittest unit, and the concurrent
 forms of log separation, process ownership, stop signals and the sequential fallback.
+Finally it reads the operating documentation: the runner sections of the runbook, the
+scripts index, the operating manual and the golden-run manual must state the all-tests
+command, the ceiling and its verdicts, the measurement procedure, the reference host and
+interpreters with their pytest provisioning, the sequential fallback, every runner option
+and exit code, the coverage baseline, approved-change and review procedures and the two
+inventory suites, the runbook must state measured run times and keep its command keys, and
+no document may claim the former 34–52 minute runtime.
 
 Concurrent fixtures record the start and end of each unit in a journal file and hold each
 other through handshake files, so overlaps are read from the order of journal lines and of
@@ -151,6 +158,20 @@ STARTING_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], dict[str
     ("capture-output", "unittest", ("{python}", "-I", "scripts/check-capture-output.py"), (),
      {"expected_seconds": 150, "exclusive": True}),
 )
+
+# Units added after the initial set, in report order after it: id, kind, argv and requires.
+# Each new tracked suite becomes a unit with measured values in the change that adds it.
+ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("delivery-state", "unittest", ("{python}", "scripts/check-delivery-state.py"), ()),
+    ("delivery-git", "unittest", ("{python}", "scripts/check-delivery-git.py"), ()),
+    ("delivery-closure", "unittest", ("{python}", "scripts/check-delivery-closure.py"), ()),
+    ("delivery-host", "unittest", ("{python}", "scripts/check-delivery-host.py"), ()),
+    ("delivery-workflows", "unittest", ("{python}", "scripts/check-delivery-workflows.py"), ()),
+    ("delivery-handoffs", "unittest", ("{python}", "scripts/check-delivery-handoffs.py"), ()),
+    ("validate-task-contract", "check", ("bash", "scripts/check-validate-task.sh"), ()),
+)
+DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
+    + ADDED_UNITS
 
 
 def starting_values(overrides: dict[str, Any]) -> dict[str, Any]:
@@ -660,8 +681,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=f"stderr={result.stderr!r}")
         lines = result.stdout.splitlines()
         self.assertEqual([line.split(" ")[0] for line in lines],
-                         [unit_id for unit_id, *_ in STARTING_UNITS])
-        for line, (unit_id, kind, *_rest) in zip(lines, STARTING_UNITS):
+                         [unit_id for unit_id, *_ in DEFINED_UNITS])
+        for line, (unit_id, kind, *_rest) in zip(lines, DEFINED_UNITS):
             unit = by_id[unit_id]
             self.assertEqual(line, " ".join((
                 unit_id, kind, str(unit["expected_seconds"]),
@@ -672,8 +693,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         definition = read_real_definition(self)
 
         self.assertEqual([unit["id"] for unit in definition["units"]],
-                         [unit_id for unit_id, *_ in STARTING_UNITS])
-        for unit, (unit_id, kind, argv, requires, _overrides) in zip(definition["units"], STARTING_UNITS):
+                         [unit_id for unit_id, *_ in DEFINED_UNITS])
+        for unit, (unit_id, kind, argv, requires) in zip(definition["units"], DEFINED_UNITS):
             with self.subTest(unit_id):
                 self.assertEqual(unit["kind"], kind)
                 self.assertEqual(unit["argv"], list(argv))
@@ -9028,6 +9049,202 @@ class ValidatorSchedulerTerminalTest(unittest.TestCase):
             b"[PASS] stub later check",
         ], describe_run(completed))
         self.assertEqual(fixture_processes(fixture.base), [])
+
+
+RUNBOOK_REL = ".ai/context/runbook.md"
+SCRIPTS_README_REL = "scripts/README.md"
+USAGE_REL = "docs/USAGE.md"
+GOLDEN_MANUAL_REL = "docs/GOLDEN-RUNS.md"
+
+# The section of each operating document that describes the test runner.
+RUNNER_SECTIONS = {
+    RUNBOOK_REL: "### Run all tests",
+    SCRIPTS_README_REL: "## Test runner",
+    USAGE_REL: "### Run all tests",
+    GOLDEN_MANUAL_REL: "## Offline suite and pytest provisioning",
+}
+CEILING_VERDICTS = (
+    "within", "within-margin-warning", "exceeded", "exceeded-busy", "not-enforced", "not-applicable",
+)
+EXIT_CODES = ("0", "1", "2", "3", "4", "5", "6", "130", "143")
+FORMER_RUNTIME_CLAIM = re.compile(r"\b34\s*(?:–|—|-|to)\s*52\b")
+PLANNING_IDENTIFIER = re.compile(
+    r"\b(?:T|REQ|AC|ADR|NFR|DM|D|A|C|U|Q)-\d+[a-z]?\b|\.ai/|\b(?:task|spec(?:ification)?)[ -]+\d+\b",
+    re.IGNORECASE,
+)
+RUNBOOK_COMMAND_KEYS = (
+    "test:      bash scripts/validate-contracts.sh",
+    'lint:      for f in scripts/*.sh hooks/*.sh tests/*.sh; do bash -n "$f" || exit 1; done; '
+    "command -v shellcheck >/dev/null && shellcheck -S warning scripts/*.sh hooks/*.sh tests/*.sh || true",
+    'build:     bash scripts/sync.sh --from "$(pwd)"',
+)
+
+
+def document_text(test: unittest.TestCase, relative: str) -> str:
+    path = SOURCE_ROOT / relative
+    if not path.is_file():
+        test.fail(f"the document {relative} does not exist")
+    return path.read_text(encoding="utf-8")
+
+
+def document_section(test: unittest.TestCase, relative: str) -> str:
+    """Return the runner section of a document: its heading through the next heading of its level or above."""
+    heading = RUNNER_SECTIONS[relative]
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = document_text(test, relative).splitlines()
+    if heading not in lines:
+        test.fail(f"{relative} has no section {heading!r} documenting the test runner")
+    start = lines.index(heading) + 1
+    end = start
+    while end < len(lines):
+        marker = re.match(r"(#{1,6})[ \t]", lines[end])
+        if marker and len(marker.group(1)) <= level:
+            break
+        end += 1
+    return "\n".join(lines[start:end])
+
+
+def prose(text: str) -> str:
+    """Collapse line breaks and runs of blanks so phrases wrapped across lines match."""
+    return " ".join(text.split())
+
+
+def first_cells(text: str) -> set[str]:
+    """Return the words of the first cell of every Markdown table row."""
+    words: set[str] = set()
+    for line in text.splitlines():
+        cells = line.strip().split("|")
+        if line.lstrip().startswith("|") and len(cells) > 2:
+            words.update(re.findall(r"[\w-]+", cells[1]))
+    return words
+
+
+class OperatingDocumentationTest(unittest.TestCase):
+    """The runbook, the scripts index, the operating manual and the golden-run manual document the runner."""
+
+    def assert_names(self, relative: str, patterns: Iterable[str]) -> None:
+        with self.subTest(document=relative):
+            text = prose(document_section(self, relative))
+            for pattern in patterns:
+                with self.subTest(pattern=pattern):
+                    self.assertRegex(text, pattern, msg=f"{relative} {RUNNER_SECTIONS[relative]!r} lacks it")
+
+    def test_each_document_names_the_all_tests_command(self) -> None:
+        for relative in RUNNER_SECTIONS:
+            self.assert_names(relative, [re.escape("bash scripts/run-tests.sh")])
+
+    def test_the_ceiling_and_every_verdict_with_the_busy_host_warning_are_stated(self) -> None:
+        patterns = [
+            r"\b900 s\b", r"\b810 s\b", re.escape("CEILING WARNING"), re.escape("CEILING EXCEEDED"),
+            *(re.escape(f"`{verdict}`") for verdict in CEILING_VERDICTS),
+        ]
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, patterns)
+
+    def test_the_measurement_procedure_is_stated(self) -> None:
+        patterns = [
+            re.escape("/usr/bin/time -v"), re.escape("__pycache__"), r"\b6,?144 MiB\b",
+            r"(?i)\bload\b", r"(?i)\bthree consecutive\b", r"(?i)\bseparate\b",
+        ]
+        for relative in (RUNBOOK_REL, USAGE_REL):
+            self.assert_names(relative, patterns)
+
+    def test_the_reference_host_and_both_reference_interpreters_are_named(self) -> None:
+        host = [r"\b8 usable CPUs\b", r"\b14,?336 MiB\b"]
+        interpreters = [
+            re.escape("MISE_PYTHON_VERSION=3.12.16"), re.escape("/usr/bin/python3.14"),
+            re.escape("ORCHESTRAIL_TEST_PYTHON"), re.escape("pytest"),
+        ]
+        for relative in (RUNBOOK_REL, USAGE_REL):
+            self.assert_names(relative, [*host, *interpreters])
+        self.assert_names(GOLDEN_MANUAL_REL, interpreters)
+
+    def test_the_golden_manual_provisions_pytest_for_both_interpreters_and_places_the_suite(self) -> None:
+        self.assert_names(GOLDEN_MANUAL_REL, [
+            r"MISE_PYTHON_VERSION=3\.12\.16 python3 -m venv <dir>",
+            re.escape("<dir>/bin/pip install pytest"),
+            re.escape("ensurepip"),
+            r"/usr/bin/python3\.14 .*(?:with_pip=False|--without-pip)",
+            r"(?:PIP_PYTHON=|--python )<dir>/bin/python\b.* install pytest",
+            re.escape("`golden-runs`"), r"\bshards\b",
+        ])
+
+    def test_the_sequential_fallback_is_stated(self) -> None:
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                re.escape("--sequential"), re.escape("CEILING NOT ENFORCED: sequential fallback"),
+            ])
+
+    def test_an_effective_job_count_of_one_selects_the_sequential_fallback(self) -> None:
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                r"`not-enforced`[^.]*\beffective job count of 1\b",
+                re.escape("--jobs 1"), re.escape("ORCHESTRAIL_TEST_JOBS=1"),
+                r"`not-applicable`[^.]*(?:`jobs-override`|jobs override)[^.]*\babove 1\b",
+            ])
+            with self.subTest(document=relative, claim="every given job count"):
+                text = prose(document_section(self, relative))
+                self.assertNotRegex(text, r"(?i)\b(?:any|a) given value makes the ceiling not applicable")
+
+    def test_every_runner_option_and_exit_code_is_documented(self) -> None:
+        result = subprocess.run(
+            [BASH, LAUNCHER_REL, "--help"], cwd=SOURCE_ROOT, env=scrubbed_environment(),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+        )
+        self.assertEqual(result.returncode, 0, msg=f"stderr={result.stderr!r}")
+        options = sorted(set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", result.stdout)) - {"--help"})
+        self.assertIn("--sequential", options)
+        for relative in (SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                *(rf"(?<![\w-]){re.escape(option)}\b" for option in options),
+                re.escape("ORCHESTRAIL_TEST_JOBS"), re.escape("ORCHESTRAIL_TEST_PYTHON"),
+            ])
+            with self.subTest(document=relative, table="exit codes"):
+                codes = first_cells(document_section(self, relative))
+                for code in EXIT_CODES:
+                    with self.subTest(exit_code=code):
+                        self.assertIn(code, codes, msg=f"{relative} has no exit-code row for {code}")
+
+    def test_the_coverage_baseline_approved_changes_and_review_obligation_are_stated(self) -> None:
+        engine = load_engine(self)
+        kinds = [re.escape(f"`{kind}`") for kind in engine.CHANGE_KINDS]
+        patterns = [
+            re.escape("scripts/test-coverage-baseline.json"), re.escape("--write-baseline"),
+            re.escape("--previous"), re.escape("--compare-coverage"), re.escape("approved_changes"),
+            re.escape("`owner`"), re.escape("`independent-review`"), *kinds,
+            r"(?i)\bindependent review", re.escape("subTest"), r"(?i)\bassertion", r"(?i)\bweakened\b",
+        ]
+        for relative in (SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, patterns)
+        self.assert_names(RUNBOOK_REL, [re.escape("scripts/test-coverage-baseline.json")])
+
+    def test_the_two_previously_undocumented_suites_are_named(self) -> None:
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                re.escape("scripts/check-inventory-amendment.py"),
+                re.escape("scripts/check-knowledge-inventory.py"),
+            ])
+
+    def test_the_runbook_states_measured_times_and_keeps_its_command_keys(self) -> None:
+        self.assert_names(RUNBOOK_REL, [
+            r"\b\d{3,4}(?:\.\d+)? s under CPython 3\.12\.16\b", r"\b\d{3,4}(?:\.\d+)? s under CPython 3\.14\b",
+        ])
+        lines = document_text(self, RUNBOOK_REL).splitlines()
+        for key in RUNBOOK_COMMAND_KEYS:
+            with self.subTest(key=key.split(":", 1)[0]):
+                self.assertIn(key, lines)
+
+    def test_no_document_claims_the_former_runtime(self) -> None:
+        for relative in RUNNER_SECTIONS:
+            with self.subTest(document=relative):
+                found = FORMER_RUNTIME_CLAIM.findall(prose(document_text(self, relative)))
+                self.assertEqual(found, [], msg=f"{relative} still claims the former 34–52 minute runtime")
+
+    def test_the_runner_sections_carry_no_planning_identifiers(self) -> None:
+        for relative in RUNNER_SECTIONS:
+            with self.subTest(document=relative):
+                found = PLANNING_IDENTIFIER.findall(document_section(self, relative))
+                self.assertEqual(found, [], msg=f"{relative} {RUNNER_SECTIONS[relative]!r}")
 
 
 if __name__ == "__main__":
