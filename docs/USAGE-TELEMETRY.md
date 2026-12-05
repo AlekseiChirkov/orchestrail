@@ -65,6 +65,12 @@ USAGE_TELEMETRY_AUTHORITY_PERMIT=/absolute/private/permit.json \
   bash scripts/log-step.sh usage-ingest --manifest /absolute/private/bundle.json
 ```
 
+On macOS, use an APFS usage store. The final publication directory must be
+owned by the publisher, block group and other writes, and have no extended ACL.
+The publisher unlinks its empty staging file before writing and clones the open
+file into the digest address atomically. The filesystem must support exclusive
+installation. Protect the store from other writers using the publisher's UID.
+
 Active publication is authorized when its registered scope is checked. A publication already in progress may finish installing its immutable bundle after the run closes; if closure is detected, it returns no receipt. Closing a run does not wait for an in-progress installation. A new publication started after closure requires an explicitly authorized late import.
 
 RSA verification uses the Python standard library. Ed25519 verification additionally requires the optional `cryptography` package. An unregistered key, invalid permissions, a missing permit or an invalid signature produce no receipt and no publication. Publication does not reread the selected source files or search the run history.
@@ -103,14 +109,16 @@ The separate `usage-report-publish.py` command requires `--directory-fd FD`,
 scenario, authority and authority-key options as `analyze`. It invokes the
 analyzer itself; an arbitrary incoming pipe is not accepted. It validates the
 entire archive, regenerates all three formats from the JSON, and
-refuses truncated or inconsistent input. It writes an unnamed temporary inode
-and installs the archive under the requested name with an atomic no-replace
-link. An exact retry succeeds; different existing content is a conflict. A producer failure prevents publication even if it emitted a complete archive.
-Exit code 2 indicates invalid or unsupported input; 3 indicates a read or write
-failure. A failure after the
-link may leave a complete installed archive; retrying the exact bytes resolves
-that uncertainty. Unsupported unnamed temporary files or atomic linking fail
-closed.
+refuses truncated or inconsistent input. It writes to an unnamed file and
+installs the complete archive atomically at an unused name. Linux uses an
+anonymous file and a no-replace link. On macOS, use APFS and the same
+owner-controlled, ACL-free destination requirements as usage publication.
+An exact retry succeeds. Different existing content is a conflict. A producer
+failure prevents publication even if it emitted a complete archive. Exit code 2
+indicates invalid or unsupported input. Exit code 3 indicates a read or write
+failure. An installation followed by a failure can leave a complete archive.
+Retrying the exact bytes resolves that uncertainty. If the filesystem lacks the
+required native operation, publication fails.
 
 The acknowledgement enables publication only for a protected deployment; it
 does not itself enforce protection. The directory descriptor is an explicit

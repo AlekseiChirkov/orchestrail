@@ -27,18 +27,32 @@ line naming it. Like `--list`, it takes no lock.
 A test run (no `--list`) first checks the platform, the run interpreter
 (ORCHESTRAIL_TEST_PYTHON, an absolute path, else `python3` on PATH), pytest when a unit
 requires it and every unit source, then takes the per-worktree lock
-`<git dir>/orchestrail-run-tests.lock`. It runs the selected units one at a time in
-test-set order from the repository root, each with its stdout and stderr in
-`<run dir>/logs/<id>.out` and `.err` and the run directory's `bin/` first on PATH; a
+`<git dir>/orchestrail-run-tests.lock`. The job count is `--jobs N`, else
+ORCHESTRAIL_TEST_JOBS, else the usable CPUs; a given value must match `^[1-9][0-9]*$` (else
+exit 2 naming its source), values above 64 count as 64, and `--sequential` with `--jobs`
+above 1 is a usage error. With `--sequential` or one job the units run one at a time in
+test-set order without shards. Otherwise they run concurrently: whenever the running units
+leave room, the runner starts the waiting item with the largest `expected_seconds` (ties in
+test-set order, then shard index) that is admissible: its effective slots `min(slots, jobs)`
+fit the free slots, no exclusive unit runs and it is not exclusive itself, it shares no
+resource token with a running unit, and the running units' `memory_mib` plus its own stays
+within 80 % of MemAvailable at start; an item is always admissible when nothing runs. A
+unittest unit with `shards: N` above 1 runs as N items `<id>.<k>`, each the bootstrap with
+`--shard k/N` and the unit's slots, memory and timeout; the unit's records are the union of
+its shards', its duration spans its first shard's start to its last shard's end, its CPU
+times are the sums of its shards' and its peak memory is the largest per-sample sum over
+its shards. Every item runs from the repository root with its stdout and stderr in
+`<run dir>/logs/<item>.out` and `.err` and the run directory's `bin/` first on PATH; a
 unittest unit runs through scripts/run_tests_unit.py, and the validator unit receives
-ORCHESTRAIL_TEST_RESULTS, ORCHESTRAIL_TEST_TIMINGS=1 and ORCHESTRAIL_TEST_JOBS=1. It
-writes `<run dir>/report.json`, prints `start <id>` and `done <id> <status> <seconds>s` to
-stderr and only the result block to stdout. The run directory is `--report-dir` or a new
-`${TMPDIR:-/tmp}/orchestrail-tests.*`, removed after a passing run unless `--keep`.
+ORCHESTRAIL_TEST_RESULTS, ORCHESTRAIL_TEST_TIMINGS=1 and ORCHESTRAIL_TEST_JOBS=<its
+effective slots>. It writes `<run dir>/report.json`, prints `start <item>` and
+`done <item> <status> <seconds>s` to stderr in event order and only the result block to
+stdout. The run directory is `--report-dir` or a new `${TMPDIR:-/tmp}/orchestrail-tests.*`,
+removed after a passing run unless `--keep`.
 
 The runner owns the processes it starts. It makes itself a child subreaper and starts each
-unit in a new session with ORCHESTRAIL_TEST_UNIT=<run id>/<unit> and a private
-TMPDIR, TMP and TEMP `<run dir>/tmp/<unit>`, removed when the unit ends. A unit with
+item in a new session with ORCHESTRAIL_TEST_UNIT=<run id>/<item> and a private
+TMPDIR, TMP and TEMP `<run dir>/tmp/<item>`, removed when the item ends. A unit with
 `isolation.home: private` also gets private HOME and XDG directories, an empty git global
 file, GIT_CONFIG_NOSYSTEM=1 and the caller's hygiene pattern path when that file exists.
 A process belongs to a unit when it is the unit's root process, its initial environment
@@ -46,10 +60,10 @@ holds the unit's marker, or it descends from such a process. When a unit ends, t
 stops (TERM, then KILL after 2 s) its remaining processes; when the last unit ends, it
 stops every other process it adopted; it counts both as leaked processes and warns about
 them on stderr. A unit running longer than its `timeout_seconds` is stopped with status
-`timeout`. SIGINT or SIGTERM stops the running unit and every other owned process in one
-wave, counting the latter as leaked, marks the running unit
-`interrupted` and the others `not-run`, writes the report and exits 130 or 143. While a
-unit runs, the sum of VmRSS over its processes is sampled once per second.
+`timeout`. SIGINT or SIGTERM starts no further item and stops every running item and every
+other owned process in one wave, counting only the latter as leaked, marks the running
+units `interrupted` and the unstarted ones `not-run`, writes the report and exits 130 or
+143. While an item runs, the sum of VmRSS over its processes is sampled once per second.
 
 The run's wall time (CLOCK_MONOTONIC) and boot time (CLOCK_BOOTTIME) are taken from the
 engine's first statement until every unit is reaped, with three decimals; the recorded boot
@@ -152,6 +166,13 @@ MINIMUM_PYTHON = (3, 11)
 PROBE_TIMEOUT_SECONDS = 60
 EXCERPT_LINES = 60
 SEQUENTIAL_JOBS = 1
+MAX_JOBS = 64
+JOBS_VARIABLE = "ORCHESTRAIL_TEST_JOBS"
+JOBS_PATTERN = re.compile(r"[1-9][0-9]*")
+MEMORY_ADMISSION_SHARE = 0.8
+# A sharded unit takes the first of these that any of its shards has; a unit some of whose
+# shards never started because of a stop signal is interrupted.
+SHARD_STATUS_ORDER = ("interrupted", "timeout", "error", "missing-dependency", "fail")
 SEQUENTIAL_BANNER = "CEILING NOT ENFORCED: sequential fallback"
 SUSPEND_TOLERANCE_SECONDS = 1.0
 PROC_ROOT = Path("/proc")
@@ -1386,10 +1407,70 @@ class UnitRun:
         self.diagnostic: str | None = None
         self.stopped_by: str | None = None
         self.peak_tree_rss_mib: float | None = None
+        self.items: list[ItemRun] = []
 
     @property
     def unit_id(self) -> str:
         return self.unit["id"]
+
+    @property
+    def sharded(self) -> bool:
+        return any(item.shard is not None for item in self.items)
+
+
+class ItemRun:
+    """One process tree the runner starts: a whole unit, or one shard of a sharded unit."""
+
+    def __init__(self, owner: UnitRun, order: int, slots: int, shard: int | None = None,
+                 shards: int = 1) -> None:
+        self.owner = owner
+        self.unit = owner.unit
+        self.order = order
+        self.slots = slots
+        self.shard = shard
+        self.shards = shards
+        self.name = self.unit["id"] if shard is None else f"{self.unit['id']}.{shard}"
+        self.status = "not-run"
+        self.exit_code: int | None = None
+        self.start_offset_seconds = 0.0
+        self.duration_seconds = 0.0
+        self.user_seconds: float | None = None
+        self.system_seconds: float | None = None
+        self.logs: list[Path] = []
+        self.diagnostic: str | None = None
+        self.stopped_by: str | None = None
+        self.peak_tree_rss_mib: float | None = None
+        self.records: Path | None = None
+        self.coverage: list[dict[str, Any]] = []
+        self.started: float | None = None
+        self.ended: float | None = None
+        self.process: subprocess.Popen[bytes] | None = None
+        self.directories: UnitDirectories | None = None
+        self.streams: list[Any] = []
+
+    @property
+    def root(self) -> int:
+        assert self.process is not None
+        return self.process.pid
+
+    @property
+    def memory_mib(self) -> int:
+        return self.unit["memory_mib"]
+
+    @property
+    def exclusive(self) -> bool:
+        return bool(unit_value(self.unit, "exclusive"))
+
+    @property
+    def resources(self) -> frozenset[str]:
+        return frozenset(unit_value(self.unit, "resources"))
+
+    def priority(self, mode: str) -> tuple[Any, ...]:
+        """Sort key: test-set order when sequential, else the longest expected first."""
+        index = self.shard if self.shard is not None else 0
+        if mode == "sequential":
+            return (self.order, index)
+        return (-self.unit["expected_seconds"], self.order, index)
 
 
 class SignalState:
@@ -1429,6 +1510,8 @@ class RunContext:
         self.hygiene_patterns = hygiene_patterns(os.environ)
         self.leaked_processes = 0
         self.foreign_during_run = 0
+        # Root processes of running items, whose exit status only their own wait collects.
+        self.running_roots: set[int] = set()
 
     @property
     def results_path(self) -> Path:
@@ -1628,13 +1711,15 @@ def create_run_directory(report_dir: Path | None, interpreter: Interpreter) -> P
     return run_dir
 
 
-def unit_command(context: RunContext, unit: dict[str, Any], records: Path | None) -> list[str]:
-    """Return the argv that starts a unit; a unittest unit runs through the bootstrap."""
+def unit_command(context: RunContext, unit: dict[str, Any], records: Path | None,
+                 shard: int | None = None, shards: int = 1) -> list[str]:
+    """Return the argv that starts a unit or one of its shards; unittest units run through the bootstrap."""
     argv = [context.interpreter.path if element == PYTHON else element for element in unit["argv"]]
     if unit["kind"] != "unittest" or records is None:
         return argv
     position = unit["argv"].index(unit["source"])
-    return [argv[0], *argv[1:position], BOOTSTRAP, "--records", str(records), "--",
+    selection = ["--shard", f"{shard}/{shards}"] if shard is not None else []
+    return [argv[0], *argv[1:position], BOOTSTRAP, "--records", str(records), *selection, "--",
             unit["source"], *argv[position + 1:]]
 
 
@@ -1656,11 +1741,12 @@ def hygiene_patterns(environment: dict[str, str] | os._Environ[str]) -> str | No
 
 
 class UnitDirectories:
-    """The private directories of one unit under `<run dir>/tmp/`."""
+    """The private directories of one unit or shard under `<run dir>/tmp/`."""
 
-    def __init__(self, run_dir: Path, unit: dict[str, Any]) -> None:
-        self.temporary = run_dir / "tmp" / unit["id"]
-        self.private = run_dir / "tmp" / f"{unit['id']}.home"
+    def __init__(self, run_dir: Path, unit: dict[str, Any], name: str | None = None) -> None:
+        name = name if name is not None else unit["id"]
+        self.temporary = run_dir / "tmp" / name
+        self.private = run_dir / "tmp" / f"{name}.home"
         self.home_mode = unit_value(unit, "isolation").get("home", "inherit")
 
     @property
@@ -1684,14 +1770,18 @@ class UnitDirectories:
             shutil.rmtree(directory, ignore_errors=True)
 
 
-def unit_environment(context: RunContext, unit: dict[str, Any],
-                     directories: UnitDirectories | None = None) -> dict[str, str]:
-    """Return the caller's environment with the run's bin/ first on PATH and the unit's isolation."""
+def unit_environment(context: RunContext, unit: dict[str, Any], directories: UnitDirectories | None = None,
+                     name: str | None = None, slots: int = SEQUENTIAL_JOBS) -> dict[str, str]:
+    """Return the caller's environment with the run's bin/ first on PATH and the unit's isolation.
+
+    `name` is the unit or shard the marker names; the validator receives its effective
+    slots as its job count.
+    """
     environment = dict(os.environ)
     path = environment.get("PATH")
     bin_dir = str(context.run_dir / "bin")
     environment["PATH"] = f"{bin_dir}{os.pathsep}{path}" if path else bin_dir
-    environment[UNIT_MARKER] = context.marker(unit["id"])
+    environment[UNIT_MARKER] = context.marker(name if name is not None else unit["id"])
     if directories is not None:
         for name in ("TMPDIR", "TMP", "TEMP"):
             environment[name] = str(directories.temporary)
@@ -1707,7 +1797,7 @@ def unit_environment(context: RunContext, unit: dict[str, Any],
     if unit["kind"] == "validator":
         environment["ORCHESTRAIL_TEST_RESULTS"] = str(context.results_path)
         environment["ORCHESTRAIL_TEST_TIMINGS"] = "1"
-        environment["ORCHESTRAIL_TEST_JOBS"] = "1"
+        environment[JOBS_VARIABLE] = str(slots)
     return environment
 
 
@@ -1888,11 +1978,14 @@ def reap_adopted(exclude: Iterable[int] = ()) -> None:
 
 
 def stop_leftovers(context: RunContext, marker: str | None) -> None:
-    """Stop the remaining processes of a unit that ended (or every owned one), counting leaks."""
+    """Stop the remaining processes of an item that ended (or every owned one), counting leaks.
+
+    The roots of items still running are neither stopped by marker nor reaped here.
+    """
     table = process_table()
     pids = attributed_processes(table, None, marker) if marker is not None else owned_processes(table)
-    context.leaked_processes += stop_processes(identities_of(table, pids))
-    reap_adopted()
+    context.leaked_processes += stop_processes(identities_of(table, pids), unreaped=context.running_roots)
+    reap_adopted(exclude=context.running_roots)
 
 
 class ChildSubreaper:
@@ -1925,13 +2018,36 @@ def read_clocks() -> tuple[float, float]:
     return time.clock_gettime(time.CLOCK_MONOTONIC), time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
-def resolve_jobs(arguments: argparse.Namespace, host: dict[str, Any]) -> tuple[int, str]:
-    """Return the job slots of a test run and their source.
+def requested_jobs(arguments: argparse.Namespace,
+                   environment: dict[str, str] | os._Environ[str] = os.environ) -> tuple[int | None, str]:
+    """Return the job count given by `--jobs` or ORCHESTRAIL_TEST_JOBS, clamped at 64, and its source.
 
-    Until concurrent scheduling exists, every run has one job, which selects the sequential
-    fallback.
+    Without either the count is None and the source `default`. A given value that is not a
+    positive decimal integer without leading zeros is a usage error naming its source, and
+    so is `--sequential` with `--jobs` above 1.
     """
-    return SEQUENTIAL_JOBS, "default"
+    if getattr(arguments, "jobs", None) is not None:
+        value, source, label = arguments.jobs, "option", "--jobs"
+    elif JOBS_VARIABLE in environment:
+        value, source, label = environment[JOBS_VARIABLE], "environment", JOBS_VARIABLE
+    else:
+        return None, "default"
+    if JOBS_PATTERN.fullmatch(value) is None:
+        raise UsageError(f"{label}: {value!r} is not a positive integer without leading zeros")
+    # A value longer than the limit's digits is above it; comparing the length first keeps a
+    # value beyond the interpreter's integer conversion limit from raising.
+    jobs = MAX_JOBS if len(value) > len(str(MAX_JOBS)) else min(int(value), MAX_JOBS)
+    if source == "option" and arguments.sequential and jobs > SEQUENTIAL_JOBS:
+        raise UsageError("--sequential cannot be combined with --jobs greater than 1")
+    return jobs, source
+
+
+def resolve_jobs(arguments: argparse.Namespace, host: dict[str, Any]) -> tuple[int, str]:
+    """Return the job slots of a test run and their source: option, variable, else the usable CPUs."""
+    jobs, source = requested_jobs(arguments)
+    if jobs is None:
+        jobs = max(SEQUENTIAL_JOBS, min(int(host.get("usable_cpus") or SEQUENTIAL_JOBS), MAX_JOBS))
+    return jobs, source
 
 
 def ceiling_verdict(*, interrupted: bool, mode: str, selection: str, jobs_source: str, reference: bool,
@@ -2167,112 +2283,278 @@ def evaluate_conditions(context: RunContext, conditions: list[dict[str, Any]]) -
     return {condition["name"]: evaluate_condition(context, condition) for condition in conditions}
 
 
-def watch(context: RunContext, run: UnitRun, process: subprocess.Popen[bytes]) -> Any:
-    """Wait for the unit's root process while sampling memory and enforcing the watchdog.
+def launch(context: RunContext, item: ItemRun) -> None:
+    """Start an item in its own session with its output in its two log files.
 
-    Returns the root's wait status and resource usage. A watchdog expiry or a stop signal
-    stops every process of the unit and records why.
+    A failure to prepare or start it is recorded as its diagnostic; the item then has no process.
     """
-    root = process.pid
-    marker = context.marker(run.unit_id)
-    started = time.monotonic()
-    timeout = run.unit["timeout_seconds"]
-    next_sample = started
-    while True:
-        pid, wait_status, usage = os.wait4(root, os.WNOHANG)
-        if pid == root:
-            return wait_status, usage
-        now = time.monotonic()
-        if context.signals.received is not None:
-            run.stopped_by = "interrupted"
-        elif now - started > timeout:
-            run.stopped_by = "timeout"
-        if run.stopped_by is not None:
-            table = process_table()
-            unit_pids = attributed_processes(table, root, marker)
-            others: set[int] = set()
-            if run.stopped_by == "interrupted":
-                # A stop signal stops every owned process in the same wave as the unit's own;
-                # those outside the unit are leaked processes of earlier units.
-                others = owned_processes(table) - unit_pids
-                context.leaked_processes += sum(is_running(identity) for identity in identities_of(table, others))
-            stop_processes(identities_of(table, unit_pids | others), unreaped=(root,))
-            _, wait_status, usage = os.wait4(root, 0)
-            return wait_status, usage
-        if now >= next_sample:
-            table = process_table()
-            sample = tree_rss_mib(attributed_processes(table, root, marker))
-            if run.peak_tree_rss_mib is None or sample > run.peak_tree_rss_mib:
-                run.peak_tree_rss_mib = round(sample, 1)
-            foreign = len(suite_process_ids(runner_pid=os.getpid(), run_id=context.run_id))
-            context.foreign_during_run = max(context.foreign_during_run, foreign)
-            next_sample += SAMPLE_INTERVAL_SECONDS
-        time.sleep(POLL_SECONDS)
-
-
-def execute(context: RunContext, run: UnitRun, records: Path | None) -> None:
-    """Start the unit in its own session with its output in its two log files and wait for it."""
-    unit_id = run.unit_id
+    item.started = time.monotonic()
+    item.start_offset_seconds = round(item.started - context.started, 3)
     logs = context.run_dir / "logs"
-    directories = UnitDirectories(context.run_dir, run.unit)
+    item.directories = UnitDirectories(context.run_dir, item.unit, item.name)
     try:
-        directories.create()
+        item.directories.create()
     except OSError as error:
-        run.diagnostic = f"cannot create its private directories: {error.strerror or error}"
-        directories.remove()
+        item.diagnostic = f"cannot create its private directories: {error.strerror or error}"
         return
     try:
-        with open(logs / f"{unit_id}.out", "wb") as out:
-            run.logs.append(logs / f"{unit_id}.out")
-            with open(logs / f"{unit_id}.err", "wb") as err:
-                run.logs.append(logs / f"{unit_id}.err")
-                command = unit_command(context, run.unit, records)
-                try:
-                    process = subprocess.Popen(
-                        command, cwd=context.root, env=unit_environment(context, run.unit, directories),
-                        stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True,
-                    )
-                except OSError as error:
-                    run.diagnostic = f"cannot start {command[0]}: {error.strerror or error}"
-                    err.write(f"run-tests: {run.diagnostic}\n".encode("utf-8", "replace"))
-                    return
-                wait_status, usage = watch(context, run, process)
-                process.returncode = os.waitstatus_to_exitcode(wait_status)
-                code = process.returncode
-                run.exit_code = code if code >= 0 else 128 - code
-                run.user_seconds = round(usage.ru_utime, 3)
-                run.system_seconds = round(usage.ru_stime, 3)
+        for suffix in (".out", ".err"):
+            path = logs / f"{item.name}{suffix}"
+            item.streams.append(open(path, "wb"))
+            item.logs.append(path)
     except OSError as error:
-        run.diagnostic = f"cannot write its log files: {error.strerror or error}"
-    finally:
-        stop_leftovers(context, context.marker(unit_id))
-        directories.remove()
+        item.diagnostic = f"cannot write its log files: {error.strerror or error}"
+        return
+    if item.unit["kind"] == "unittest":
+        item.records = context.run_dir / "records" / f"{item.name}.jsonl"
+    command = unit_command(context, item.unit, item.records, item.shard, item.shards)
+    try:
+        item.process = subprocess.Popen(
+            command, cwd=context.root,
+            env=unit_environment(context, item.unit, item.directories, item.name, item.slots),
+            stdin=subprocess.DEVNULL, stdout=item.streams[0], stderr=item.streams[1], start_new_session=True,
+        )
+    except OSError as error:
+        item.diagnostic = f"cannot start {command[0]}: {error.strerror or error}"
+        with contextlib.suppress(OSError):
+            item.streams[1].write(f"run-tests: {item.diagnostic}\n".encode("utf-8", "replace"))
+        return
+    context.running_roots.add(item.root)
 
 
-def run_unit(context: RunContext, unit: dict[str, Any]) -> UnitRun:
-    """Run one unit and derive its status, counts and coverage records."""
-    run = UnitRun(unit)
-    records = context.run_dir / "records" / f"{unit['id']}.jsonl" if unit["kind"] == "unittest" else None
-    started = time.monotonic()
-    run.start_offset_seconds = round(started - context.started, 3)
-    execute(context, run, records)
-    run.duration_seconds = round(time.monotonic() - started, 3)
-    if run.stopped_by is not None:
-        run.status = run.stopped_by
-    elif run.exit_code is None:
-        run.status = "error"
-    elif run.exit_code not in unit_value(unit, "success_exit_codes"):
-        run.status = "missing-dependency" if run.exit_code == 3 and "pytest" in unit["requires"] else "fail"
-    else:
-        run.status = "pass"
-    if unit["kind"] == "unittest":
-        collect_unittest(run, records)
-    elif unit["kind"] == "validator":
+def item_status(item: ItemRun) -> str:
+    """Derive an item's status from how it was stopped and its exit code."""
+    if item.stopped_by is not None:
+        return item.stopped_by
+    if item.exit_code is None:
+        return "error"
+    if item.exit_code not in unit_value(item.unit, "success_exit_codes"):
+        return "missing-dependency" if item.exit_code == 3 and "pytest" in item.unit["requires"] else "fail"
+    return "pass"
+
+
+def finish(context: RunContext, item: ItemRun, wait_status: int | None, usage: Any) -> None:
+    """Record an ended item: exit code and CPU times, its leftover processes stopped and its directories removed."""
+    if item.process is not None and wait_status is not None:
+        context.running_roots.discard(item.root)
+        code = os.waitstatus_to_exitcode(wait_status)
+        item.process.returncode = code
+        item.exit_code = code if code >= 0 else 128 - code
+        item.user_seconds = round(usage.ru_utime, 3)
+        item.system_seconds = round(usage.ru_stime, 3)
+    for stream in item.streams:
+        with contextlib.suppress(OSError):
+            stream.close()
+    stop_leftovers(context, context.marker(item.name))
+    if item.directories is not None:
+        item.directories.remove()
+    item.ended = time.monotonic()
+    item.duration_seconds = round(item.ended - (item.started if item.started is not None else item.ended), 3)
+    item.status = item_status(item)
+
+
+def collect_shard(item: ItemRun) -> None:
+    """Read a shard's bootstrap records; a passing shard whose records are incomplete is an error.
+
+    A shard that selects no test records nothing and still passes.
+    """
+    bootstrap = load_bootstrap()
+    try:
+        records, complete = bootstrap.read_records(item.records) if item.records is not None else ([], False)
+    except OSError:
+        records, complete = [], False
+    item.coverage = [
+        coverage_record(item.unit["id"], bootstrap.coverage_identity(item.unit["source"], record["id"]),
+                        record["outcome"], record["duration_seconds"])
+        for record in records
+    ]
+    if item.status == "pass" and not complete:
+        item.status = "error"
+        item.diagnostic = "its record file is unreadable or ends inside a record"
+
+
+def collect_whole(context: RunContext, run: UnitRun, item: ItemRun) -> None:
+    """Give an unsharded unit its item's outcome, then its counts and coverage records."""
+    for name in ("status", "exit_code", "start_offset_seconds", "duration_seconds", "user_seconds",
+                 "system_seconds", "logs", "diagnostic", "stopped_by", "peak_tree_rss_mib"):
+        setattr(run, name, getattr(item, name))
+    if run.unit["kind"] == "unittest":
+        collect_unittest(run, item.records)
+    elif run.unit["kind"] == "validator":
         collect_validator(run, context.results_path)
     else:
-        run.coverage = [coverage_record(unit["id"], unit["id"], "pass" if run.status == "pass" else "fail",
+        run.coverage = [coverage_record(run.unit_id, run.unit_id, "pass" if run.status == "pass" else "fail",
                                         run.duration_seconds)]
-    return run
+    item.status = run.status
+
+
+def aggregate_shards(run: UnitRun) -> None:
+    """Combine a sharded unit's shards: union of records, summed CPU times, first start to last end."""
+    started = [item for item in run.items if item.started is not None]
+    if not started:
+        return
+    first = min(item.started for item in started if item.started is not None)
+    last = max(item.ended if item.ended is not None else first for item in started)
+    run.start_offset_seconds = min(item.start_offset_seconds for item in started)
+    run.duration_seconds = round(last - first, 3)
+    for key in ("user_seconds", "system_seconds"):
+        values = [getattr(item, key) for item in started if getattr(item, key) is not None]
+        setattr(run, key, round(sum(values), 3) if values else None)
+    run.logs = [path for item in run.items for path in item.logs]
+    run.coverage = [record for item in run.items for record in item.coverage]
+    outcomes = [record["outcome"] for record in run.coverage]
+    run.counts = {"ran": len(outcomes), "skipped": outcomes.count("skip"),
+                  "failures": outcomes.count("fail"), "errors": outcomes.count("error")}
+    peaks = [item.peak_tree_rss_mib for item in started if item.peak_tree_rss_mib is not None]
+    if run.peak_tree_rss_mib is None and peaks:
+        run.peak_tree_rss_mib = max(peaks)
+    statuses = [item.status for item in run.items]
+    failing = next((status for status in SHARD_STATUS_ORDER if status in statuses), None)
+    if failing is None and "not-run" in statuses:
+        failing = "interrupted"
+    if failing is not None:
+        run.status = failing
+        culprit = next((item for item in run.items if item.status == failing), None)
+        run.exit_code = culprit.exit_code if culprit is not None else None
+    else:
+        run.status = "pass" if run.coverage else "empty"
+        run.exit_code = run.items[0].exit_code
+    run.diagnostic = next((item.diagnostic for item in run.items if item.diagnostic), None)
+
+
+def complete(context: RunContext, item: ItemRun, wait_status: int | None, usage: Any) -> None:
+    """Finish an item, collect what it recorded and print its `done` line."""
+    finish(context, item, wait_status, usage)
+    if item.shard is None:
+        collect_whole(context, item.owner, item)
+    else:
+        collect_shard(item)
+    print(f"done {item.name} {item.status} {item.duration_seconds:.1f}s", file=sys.stderr, flush=True)
+
+
+def admissible(item: ItemRun, running: list[ItemRun], jobs: int, memory_budget_mib: float) -> bool:
+    """Tell whether an item may start beside the running ones; any item may start when none runs."""
+    if not running:
+        return True
+    if item.exclusive or any(other.exclusive for other in running):
+        return False
+    if sum(other.slots for other in running) + item.slots > jobs:
+        return False
+    if any(item.resources & other.resources for other in running):
+        return False
+    return sum(other.memory_mib for other in running) + item.memory_mib <= memory_budget_mib
+
+
+def sample(context: RunContext, running: list[ItemRun]) -> None:
+    """Sample each running item's tree memory, each sharded unit's sum over its shards, and foreign suites."""
+    table = process_table()
+    totals: dict[int, tuple[UnitRun, float]] = {}
+    for item in running:
+        value = tree_rss_mib(attributed_processes(table, item.root, context.marker(item.name)))
+        if item.peak_tree_rss_mib is None or value > item.peak_tree_rss_mib:
+            item.peak_tree_rss_mib = round(value, 1)
+        if item.shard is not None:
+            owner, total = totals.get(id(item.owner), (item.owner, 0.0))
+            totals[id(item.owner)] = (owner, total + value)
+    for owner, total in totals.values():
+        if owner.peak_tree_rss_mib is None or total > owner.peak_tree_rss_mib:
+            owner.peak_tree_rss_mib = round(total, 1)
+    foreign = len(suite_process_ids(runner_pid=os.getpid(), run_id=context.run_id))
+    context.foreign_during_run = max(context.foreign_during_run, foreign)
+
+
+def stop_on_timeout(context: RunContext, item: ItemRun) -> None:
+    """Stop an item over its watchdog with its own processes, then collect its root."""
+    item.stopped_by = "timeout"
+    table = process_table()
+    pids = attributed_processes(table, item.root, context.marker(item.name))
+    stop_processes(identities_of(table, pids), unreaped=context.running_roots)
+    _, wait_status, usage = os.wait4(item.root, 0)
+    complete(context, item, wait_status, usage)
+
+
+def stop_wave(context: RunContext, running: list[ItemRun]) -> None:
+    """On a stop signal, stop every running item and every other owned process in one wave.
+
+    Only the processes outside the running items count as leaked.
+    """
+    table = process_table()
+    item_pids: set[int] = set()
+    for item in running:
+        item.stopped_by = "interrupted"
+        item_pids |= attributed_processes(table, item.root, context.marker(item.name))
+    others = owned_processes(table) - item_pids
+    context.leaked_processes += sum(is_running(identity) for identity in identities_of(table, others))
+    stop_processes(identities_of(table, item_pids | others), unreaped=context.running_roots)
+    for item in running:
+        _, wait_status, usage = os.wait4(item.root, 0)
+        complete(context, item, wait_status, usage)
+
+
+def plan_items(units: list[dict[str, Any]], jobs: int, mode: str) -> list[UnitRun]:
+    """Return one run per unit with its items: one per shard for a sharded unittest unit in a concurrent run."""
+    runs: list[UnitRun] = []
+    for order, unit in enumerate(units):
+        run = UnitRun(unit)
+        slots = min(unit_value(unit, "slots"), jobs)
+        shards = unit_value(unit, "shards") if mode == "parallel" and unit["kind"] == "unittest" else 1
+        if shards > 1:
+            run.items = [ItemRun(run, order, slots, shard, shards) for shard in range(shards)]
+        else:
+            run.items = [ItemRun(run, order, slots)]
+        runs.append(run)
+    return runs
+
+
+def run_scheduled(context: RunContext, units: list[dict[str, Any]], jobs: int, mode: str,
+                  memory_budget_mib: float) -> list[UnitRun]:
+    """Run the units' items within the job slots, starting the admissible item that comes first.
+
+    Free slots are filled at once whenever an item ends. After a stop signal no further item
+    starts; the unstarted ones stay `not-run`.
+    """
+    runs = plan_items(units, jobs, mode)
+    waiting = [item for run in runs for item in run.items]
+    running: list[ItemRun] = []
+    next_sample = time.monotonic()
+    while waiting or running:
+        if context.signals.received is not None:
+            if running:
+                stop_wave(context, running)
+                running.clear()
+            break
+        for candidate in sorted(waiting, key=lambda item: item.priority(mode)):
+            if context.signals.received is not None or not admissible(candidate, running, jobs, memory_budget_mib):
+                continue
+            waiting.remove(candidate)
+            print(f"start {candidate.name}", file=sys.stderr, flush=True)
+            launch(context, candidate)
+            if candidate.process is None:
+                complete(context, candidate, None, None)
+            else:
+                running.append(candidate)
+                next_sample = time.monotonic()
+        ended = False
+        for item in list(running):
+            pid, wait_status, usage = os.wait4(item.root, os.WNOHANG)
+            if pid == item.root:
+                running.remove(item)
+                complete(context, item, wait_status, usage)
+                ended = True
+            elif context.signals.received is None and \
+                    time.monotonic() - (item.started or 0.0) > item.unit["timeout_seconds"]:
+                running.remove(item)
+                stop_on_timeout(context, item)
+                ended = True
+        if running and time.monotonic() >= next_sample:
+            sample(context, running)
+            next_sample = time.monotonic() + SAMPLE_INTERVAL_SECONDS
+        if not ended and running:
+            time.sleep(POLL_SECONDS)
+    for run in runs:
+        if run.sharded:
+            aggregate_shards(run)
+    return runs
 
 
 def coverage_record(unit_id: str, identity: str, outcome: str, duration: float | None) -> dict[str, Any]:
@@ -2330,7 +2612,12 @@ def read_results(path: Path) -> tuple[list[tuple[str, str]], bool]:
 
 
 def collect_validator(run: UnitRun, results_path: Path) -> None:
-    """Turn the validator's results records into coverage identities `<description>#<n>`."""
+    """Turn the validator's results records into coverage identities `<description>#<n>`.
+
+    The validator writes its results file on every default run, so a passing validator
+    without one is an error.
+    """
+    missing = not os.path.lexists(results_path)
     try:
         records, complete = read_results(results_path)
     except OSError:
@@ -2343,7 +2630,10 @@ def collect_validator(run: UnitRun, results_path: Path) -> None:
     statuses = [status for status, _ in records]
     run.counts = {"ran": len(statuses), "skipped": statuses.count("SKIP"),
                   "failures": statuses.count("FAIL"), "errors": None}
-    if run.status == "pass" and not complete:
+    if run.status == "pass" and missing:
+        run.status = "error"
+        run.diagnostic = "it exited 0 without writing its results file"
+    elif run.status == "pass" and not complete:
         run.status = "error"
         run.diagnostic = "its results file is unreadable or ends inside a record"
 
@@ -2480,14 +2770,24 @@ def result_line(run: UnitRun) -> str:
     return f"[FAIL] {run.unit_id} {run.duration_seconds:.1f}s {run.status} exit={code}"
 
 
+def shard_report(item: ItemRun) -> dict[str, Any]:
+    return {
+        "index": item.shard, "status": item.status, "exit_code": item.exit_code,
+        "start_offset_seconds": item.start_offset_seconds, "duration_seconds": item.duration_seconds,
+        "user_seconds": item.user_seconds, "system_seconds": item.system_seconds,
+        "peak_tree_rss_mib": item.peak_tree_rss_mib, "logs": [str(path) for path in item.logs],
+    }
+
+
 def unit_report(run: UnitRun) -> dict[str, Any]:
+    slots = run.items[0].slots if run.items else min(unit_value(run.unit, "slots"), SEQUENTIAL_JOBS)
     return {
         "id": run.unit_id, "status": run.status, "exit_code": run.exit_code,
         "start_offset_seconds": run.start_offset_seconds, "duration_seconds": run.duration_seconds,
         "user_seconds": run.user_seconds, "system_seconds": run.system_seconds,
-        "effective_slots": min(unit_value(run.unit, "slots"), SEQUENTIAL_JOBS),
+        "effective_slots": slots,
         "logs": [str(path) for path in run.logs], "peak_tree_rss_mib": run.peak_tree_rss_mib,
-        "counts": run.counts, "shards": [],
+        "counts": run.counts, "shards": [shard_report(item) for item in run.items if item.shard is not None],
     }
 
 
@@ -2526,7 +2826,7 @@ def summary_lines(runs: list[UnitRun], wall: float, verdict: str, reason: str | 
 
 def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
               clock_start: tuple[float, float] | None = None) -> int:
-    """Run the selected units one at a time in test-set order and report them.
+    """Run the selected units, concurrently or one at a time in test-set order, and report them.
 
     `clock_start` holds the clock readings taken at the engine's first statement.
     """
@@ -2534,6 +2834,7 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
         clock_start = read_clocks()
     started = time.monotonic()
     started_at = utc_now()
+    requested_jobs(arguments)
     units = selected_units(definition, arguments.only)
     conditions = read_conditions(ROOT)
     setting = interpreter_setting()
@@ -2576,7 +2877,7 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
         }
         if mode == "sequential":
             print(SEQUENTIAL_BANNER, file=sys.stderr, flush=True)
-        runs = run_in_order(context, units)
+        runs = run_scheduled(context, units, jobs, mode, MEMORY_ADMISSION_SHARE * host["mem_available_mib"])
         stop_leftovers(context, None)
         if context.leaked_processes:
             print(f"WARNING: {context.leaked_processes} leaked processes stopped", file=sys.stderr, flush=True)
@@ -2669,23 +2970,6 @@ def automatic_comparison(definition: dict[str, Any], report: dict[str, Any], sel
         "baseline_revision": baseline["revision"], "relaxed_conditions": relaxed,
         "violations": [{"unit": unit_id, "identity": identity, "kind": kind} for unit_id, identity, kind in violations],
     }, False
-
-
-def run_in_order(context: RunContext, units: list[dict[str, Any]]) -> list[UnitRun]:
-    """Run the units one at a time, printing `start` and `done` progress lines to stderr.
-
-    After a stop signal no further unit starts; the remaining units stay `not-run`.
-    """
-    runs: list[UnitRun] = []
-    for unit in units:
-        if context.signals.received is not None:
-            runs.append(UnitRun(unit))
-            continue
-        print(f"start {unit['id']}", file=sys.stderr, flush=True)
-        run = run_unit(context, unit)
-        runs.append(run)
-        print(f"done {run.unit_id} {run.status} {run.duration_seconds:.1f}s", file=sys.stderr, flush=True)
-    return runs
 
 
 _BOOTSTRAP: ModuleType | None = None
@@ -2849,8 +3133,11 @@ def build_parser() -> UsageParser:
     )
     parser.add_argument("--previous", metavar="BASELINE",
                         help="with --write-baseline: keep the approved changes of BASELINE and refuse to lose its coverage")
+    parser.add_argument("--jobs", metavar="N",
+                        help="job slots (1-64, larger values count as 64); overrides ORCHESTRAIL_TEST_JOBS, "
+                             "default the usable CPUs")
     parser.add_argument("--sequential", action="store_true",
-                        help="run the units one at a time in test-set order")
+                        help="run the units one at a time in test-set order, without shards")
     parser.add_argument("--only", metavar="ID[,ID...]", help="run only the named units")
     parser.add_argument("--report-dir", metavar="DIR",
                         help="keep the run directory at DIR, which must not exist or be empty")

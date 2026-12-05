@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # scripts/setup-all-repos.sh
 # Initializes .ai/ context in all service repositories under an umbrella project.
 # Safe to re-run — never overwrites existing files. Existing CLAUDE.md files are
