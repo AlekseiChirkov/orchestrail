@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted as amended by [ADR-0037](0037-task-029-test-suite-optimization.md), which delivers
+Accepted as amended by [ADR-0040](0040-task-029-test-suite-optimization.md), which delivers
 Decisions 2 and 3, replaces the timing method of Decision 4 and limits Decision 5's exclusion
 of wall-time budgets to individual tests. [ADR-0029](0029-task-011-instruction-contract-migration.md)
 records the schema-2 amendment to the frozen validator inventory.

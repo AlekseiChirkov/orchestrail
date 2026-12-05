@@ -5,21 +5,23 @@ load: always
 
 # Workflow Global Principles
 
-These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation`, `/finalization` and their atomic counterparts) without exception.
-
 ## Phase control
 
 ### Phase transitions
 
-**Never auto-advance between phases.** After completing a phase (`/discovery`, `/execution`, `/validation`, `/finalization`), STOP completely. Do NOT invoke the next phase command. Display the next command as plain text for the user to run manually. Phase transitions are initiated by the user, except `/pipeline` and `/spec-run`, which advance only through the phases authorized by their invocation.
+**Never auto-advance between phases.** After completing a phase (`/discovery`, `/execution`, `/validation`, `/finalization`), STOP completely and display the next command. Conventional phase transitions require a user invocation, except `/pipeline` and `/spec-run` within their authorized phases. Delivery adds the scoped parent handoffs below.
 
 ### Resume
 
-**Continue, never restart.** Before any workflow, read state files. If progress exists — continue from stopping point. Never restart from scratch.
+**Continue, never restart.** Read state before every workflow and use its saved checkpoint.
+
+### Writer lease
+
+Before Git-project mutations, start verified `scripts/delivery-session.py --standalone --root <repository>` with persistent stdin per Git common directory. Hold successful sessions through the last write. Close stdin on release or partial acquisition failure. Scoped children share their live parent's lease.
 
 ### Decisions
 
-**Wait for user decisions.** Architectural / technical / ambiguous choice → present 2–3 options with trade-offs, wait for user decision. Never decide independently in ambiguous situations.
+**Wait for user decisions.** Present 2–3 options with trade-offs for ambiguous choices.
 
 ### Workflow-declared mode overrides
 
@@ -33,6 +35,7 @@ These rules govern ALL phase workflows (`/discovery`, `/execution`, `/validation
 | `/compress-state` | `--auto` passed | default |
 | `/spec-draft`, `/spec-sync`, `/bugfix` | `--auto-mode` passed | default |
 | `/spec-run` (+ `/restack`) | always, except the Discovery batch gate | never — the batch gate is its only planned stop |
+| `/deliver-spec` | direct owner invocation authorizes the scoped run | external prerequisite or decision outside the verified scope stops |
 
 `/pipeline` additionally overrides these named steps, and only these — the full table with
 rationale is `/pipeline → ## Pipeline Overrides`, and its `### Declared stops` subsection
@@ -59,4 +62,4 @@ its own and declares that step as an override (`/pipeline` → `/execution-final
 `/atomic-execution-tests --batch` is output-only: suppress duplicate digest display while recording
 the same evidence. It never adds or removes a review gate, skips RED or applies proposals.
 
-Only `/pipeline` and `/spec-run` suspend **Never auto-advance between phases** within their own run. No mode override ever suspends Guard confirmations that would overwrite existing artifacts, or the escalation conditions in the Autonomous Decision Protocol. A mode override does not license silent decisions — it licenses *unblocked* decisions, and every one must be written down.
+Direct `/deliver-spec` invocation authorizes its scoped handoffs under `contract-delivery`. Resolve and record evidenced decisions autonomously. Preserve independent gates and out-of-scope escalation.

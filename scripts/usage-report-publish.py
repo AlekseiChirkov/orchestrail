@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Publish a validated report archive into an operator-protected directory."""
 import argparse
-import ctypes
-import errno
 import io
 import os
 from pathlib import Path
@@ -12,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 
+from atomic_filesystem import directory_path, install_publication_file, open_publication_file
 import usage_telemetry_contract as contract
 import usage_telemetry_exports as exports
 
@@ -40,8 +39,12 @@ def validate_archive(data):
 
 
 def _check_location(directory):
-    current = os.readlink('/proc/self/fd/' + str(directory))
+    current = directory_path(directory)
     if not current.startswith('/') or current.endswith(' (deleted)'):
+        raise ValueError('invalid report directory')
+    named = os.stat(current, follow_symlinks=False)
+    opened = os.fstat(directory)
+    if not stat.S_ISDIR(named.st_mode) or (named.st_dev, named.st_ino) != (opened.st_dev, opened.st_ino):
         raise ValueError('invalid report directory')
     log_root = os.environ.get('ORCHESTRAIL_LOG_ROOT') or str(Path(__file__).resolve().parents[1] / 'logs')
     roots = [os.path.realpath(os.path.join(log_root, 'usage', 'v1')),
@@ -59,10 +62,9 @@ def publish(directory, name, data):
         raise ValueError('invalid report directory')
     validate_archive(data)
     location = _check_location(directory)
-    # O_TMPFILE has no directory entry while bytes are written. linkat creates
-    # the final name atomically and never replaces an existing entry.
-    descriptor = os.open('.', os.O_WRONLY | os.O_TMPFILE, 0o600, dir_fd=directory)
+    descriptor = open_publication_file(directory, 'report')
     try:
+        os.fchmod(descriptor, 0o600)
         remaining = memoryview(data)
         while remaining:
             written = os.write(descriptor, remaining)
@@ -70,16 +72,11 @@ def publish(directory, name, data):
                 raise OSError('archive write failed')
             remaining = remaining[written:]
         os.fsync(descriptor)
-        libc = ctypes.CDLL(None, use_errno=True)
-        linkat = libc.linkat
-        linkat.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
-        linkat.restype = ctypes.c_int
         if _check_location(directory) != location:
             raise ValueError('report directory moved')
-        if linkat(descriptor, b'', directory, os.fsencode(name), 0x1000):
-            error = ctypes.get_errno()
-            if error != errno.EEXIST:
-                raise OSError(error, os.strerror(error))
+        try:
+            install_publication_file(descriptor, directory, name)
+        except FileExistsError:
             existing = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
             try:
                 info = os.fstat(existing)
