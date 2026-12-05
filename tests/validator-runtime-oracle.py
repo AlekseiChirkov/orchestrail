@@ -24,8 +24,17 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "5774fae03bb7c71f7f45184a107b293af78b34b0f28ad7ffeaba69e3a779e308"
+AMENDMENT_SHA256 = "403de46c543bf550c4567180886a026da079d5d3086fcd3586ba64c7077360f1"
 APPROVED_PATHS = frozenset({
+    "scripts/atomic_filesystem.py",
+    "scripts/usage-report-publish.py",
+    "scripts/usage_telemetry_delivery.py",
+    "scripts/usage_telemetry_publication.py",
+    "tests/usage-contract-export.py",
+    "tests/usage-lifecycle-projection.py",
+    "tests/usage-normalize-cli.py",
+    "tests/usage-publication-cli.py",
+    "tests/usage-report-consumer.py",
     "scripts/usage_telemetry_outcomes.py",
     "tests/hook-timing.sh",
     "tests/hook-workflow-contract.sh",
@@ -79,9 +88,12 @@ STREAMED_EXPRESSION = re.compile(
     r'"\$\((python3 "\$REPO_ROOT/tests/[A-Za-z0-9_.-]+\.py") && echo pass \|\| (echo \'[^\'\n]*\')\)"')
 # The acceptance scheduler. A contract change under this requirement may only insert one
 # block between the scheduler's marker lines directly after the line that ends the result
-# helpers, with no result line of its own. The amendment pins the block's exact text and the
-# reconstructed source omits it, so the frozen results, expressions and check syntax stay
-# unchanged; any other change to the block needs a new amendment.
+# helpers. The block produces results only by replaying a registered group: inside a
+# function, as `check "${ACCEPTANCE_NAMES[index]}" ...`; it prints no result line, changes no
+# result counter and exits at its top level only with status 2. The amendment pins the
+# block's exact text and the reconstructed source omits it, so the frozen results,
+# expressions and check syntax stay unchanged; any other change to the block needs a new
+# amendment.
 SCHEDULER_REQUIREMENT = "REQ-60"
 SCHEDULER_TARGET = "scheduler"
 SCHEDULER_KEY = "acceptance scheduler"
@@ -89,6 +101,15 @@ RESULT_HELPERS_END = "# <<< result helpers\n"
 SCHEDULER_BLOCK = re.compile(
     r"\n# >>> acceptance scheduler\n(?:(?!# (?:>>>|<<<) )[^\n]*\n)*# <<< acceptance scheduler\n")
 SCHEDULER_MARKERS = re.compile(r"^# (?:>>>|<<<) acceptance scheduler$", re.M)
+SCHEDULER_FUNCTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\(\) \{")
+SCHEDULER_HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+COMMAND_POSITION = r"(?:^|[;&|(`{!]|\b(?:then|do|else|elif|if|while|until)\b)[ \t]*"
+SCHEDULER_CHECK = re.compile(COMMAND_POSITION + r"check(?![A-Za-z0-9_-])")
+SCHEDULER_EXIT = re.compile(COMMAND_POSITION + r"exit(?![A-Za-z0-9_-])")
+REPLAY_CHECK = re.compile(r'[ \t]+"\$\{ACCEPTANCE_NAMES\[index\]\}"[ \t]')
+RESULT_TEXT = re.compile(r"\[(?:PASS|FAIL|SKIP)\]")
+COUNTER_CHANGE = re.compile(r"(?<![A-Za-z0-9_])(?:PASS|FAIL|SKIP)[ \t]*(?:[-+*/%]?=|\+\+|--)"
+                            r"|(?:\+\+|--)[ \t]*(?:PASS|FAIL|SKIP)(?![A-Za-z0-9_])")
 BASE_AMENDMENT_FIELDS = {"schema", "paths", "removed_results", "resources", "added"}
 AMENDMENT_FIELDS = {
     1: BASE_AMENDMENT_FIELDS,
@@ -215,12 +236,44 @@ def kept_group_output(target: str, before: str) -> str | None:
     return None
 
 
+def scheduler_replays_only(block: str) -> bool:
+    """Whether a scheduler block produces results only by replaying registered groups."""
+    in_function, terminator, indented = False, None, False
+    for line in block.splitlines():
+        if terminator is not None:
+            if (line.lstrip("\t") if indented else line) == terminator:
+                terminator = None
+            elif RESULT_TEXT.search(line) or COUNTER_CHANGE.search(line):
+                return False
+            continue
+        if line.lstrip().startswith("#"):
+            continue
+        if RESULT_TEXT.search(line) or COUNTER_CHANGE.search(line):
+            return False
+        for match in SCHEDULER_CHECK.finditer(line):
+            if not in_function or REPLAY_CHECK.match(line, match.end()) is None:
+                return False
+        for match in SCHEDULER_EXIT.finditer(line):
+            if not in_function and re.match(r"[ \t]+2(?![0-9A-Za-z_])", line[match.end():]) is None:
+                return False
+        if SCHEDULER_FUNCTION.fullmatch(line):
+            if in_function:
+                return False
+            in_function = True
+        elif line == "}":
+            in_function = False
+        heredoc = SCHEDULER_HEREDOC.search(line)
+        if heredoc is not None:
+            terminator, indented = heredoc.group(3), heredoc.group(1) == "-"
+    return terminator is None and not in_function
+
+
 def scheduler_insertion(target: str, key: str, before: str, after: str) -> bool:
     """Whether a contract change inserts exactly one scheduler block after the result helpers."""
     block = after[len(before):]
     return (target == SCHEDULER_TARGET and key == SCHEDULER_KEY and before == RESULT_HELPERS_END
             and after.startswith(before) and SCHEDULER_BLOCK.fullmatch(block) is not None
-            and re.search(r"^check\b", block, re.M) is None)
+            and re.search(r"^check\b", block, re.M) is None and scheduler_replays_only(block))
 
 
 def validate_replacements(amendment: dict, root: Path) -> list:
@@ -847,6 +900,48 @@ class OracleContract(unittest.TestCase):
         self.assertNotEqual(changed_source, source)
         with self.subTest(mutation="a changed block in the source"), self.assertRaises(ValueError):
             reconstruct_source(changed_source, validate_replacements(amendment, ROOT))
+
+    def test_scheduler_block_produces_results_only_through_its_replay(self) -> None:
+        amendment = copy.deepcopy(self.amendment)
+        validate_replacements(amendment, ROOT)
+        index = next(index for index, entry in enumerate(amendment["contract_changes"])
+                     if entry["target"] == SCHEDULER_TARGET)
+        entry = amendment["contract_changes"][index]
+        end_marker = "# <<< acceptance scheduler\n"
+        replay = '    check "${ACCEPTANCE_NAMES[index]}" "$result"\n'
+        body_line = '  cat -- "$base.stdout" 2>/dev/null || :\n'
+        self.assertEqual((entry["after"].count(replay), entry["after"].count(body_line)), (1, 1))
+
+        def at_top_level(text: str) -> dict:
+            return {**entry, "after": entry["after"].replace(end_marker, text + end_marker)}
+
+        def in_function(text: str) -> dict:
+            return {**entry, "after": entry["after"].replace(body_line, body_line + text)}
+
+        mutations = {
+            "an indented literal check at the top level": at_top_level('  check "extra" "pass"\n'),
+            "a tab-indented literal check at the top level": at_top_level('\tcheck "extra" "pass"\n'),
+            "an indented replay check at the top level": at_top_level('  check "${ACCEPTANCE_NAMES[index]}" pass\n'),
+            "a literal check inside a function": {**entry, "after": entry["after"].replace(
+                replay, '    check "extra" "$result"\n')},
+            "a result line printed at the top level": at_top_level('echo "[PASS] extra"\n'),
+            "a result line printed inside a function": in_function("  printf '[FAIL] %s\\n' extra\n"),
+            "a successful exit at the top level": at_top_level("exit 0\n"),
+            "a bare exit at the top level": at_top_level("  exit\n"),
+            "a counter change at the top level": at_top_level("PASS=$((PASS + 1))\n"),
+            "a counter change inside a function": in_function("  FAIL=0\n"),
+        }
+        for name, changed in mutations.items():
+            with self.subTest(mutation=name):
+                self.assertNotEqual(changed, entry)
+                altered = copy.deepcopy(amendment)
+                altered["contract_changes"][index] = changed
+                with self.assertRaises(ValueError):
+                    validate_replacements(altered, ROOT)
+        commented = copy.deepcopy(amendment)
+        commented["contract_changes"][index] = at_top_level("# A reviewed note without a result.\n")
+        with self.subTest(control="a comment line"):
+            validate_replacements(commented, ROOT)
 
     def test_unapproved_nonstandard_check_is_rejected(self) -> None:
         source = (ROOT / "scripts/validate-contracts.sh").read_text()

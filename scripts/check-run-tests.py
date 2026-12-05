@@ -21,10 +21,22 @@ them, and its acceptance scheduler: the job count and its validation, the defaul
 count from the usable CPUs and the cgroup CPU quota, the bound on running groups, the
 classification gate, the replay of each group's streams and records at its block, a missing
 worker record, worker timing, the inline path before bash 5.1, a persistent wait failure,
-and the containment of group process trees at the end of the region and on interrupts. For concurrent runs it covers the job count and its sources, job slots, exclusive
-units, shared resource tokens, memory admission, the longest-first start order, shards of
-a unittest unit, and the concurrent forms of log separation, process ownership, stop
-signals and the sequential fallback.
+a worker group reading the terminal, groups registered from their literal result text and
+the rejection of any other text, and the containment of group process trees at the end
+of the region and on interrupts; and the real acceptance region run over stub test programs:
+results in order when groups end in reverse order, the one-job path in the validator's own
+shell with the four-job stdout, binary output, failing programs in every wrapper form, the
+validator's standard input and the parallel table. For concurrent runs it covers the job
+count and its sources, job slots, exclusive units, shared resource tokens, memory
+admission, the longest-first start order, shards of a unittest unit, and the concurrent
+forms of log separation, process ownership, stop signals and the sequential fallback.
+Finally it reads the operating documentation: the runner sections of the runbook, the
+scripts index, the operating manual and the golden-run manual must state the all-tests
+command, the ceiling and its verdicts, the measurement procedure, the reference host and
+interpreters with their pytest provisioning, the sequential fallback, every runner option
+and exit code, the coverage baseline, approved-change and review procedures and the two
+inventory suites, the runbook must state measured run times and keep its command keys, and
+no document may claim the former 34–52 minute runtime.
 
 Concurrent fixtures record the start and end of each unit in a journal file and hold each
 other through handshake files, so overlaps are read from the order of journal lines and of
@@ -51,7 +63,7 @@ directory and coordinate through handshake files; a teardown guard stops any pro
 fixture leaves behind and fails that test. No fixture starts a complete contract validator
 run or touches the checkout that runs this suite: validator fixtures run a script assembled from
 the validator's prefix through its result helpers, optionally its acceptance scheduler, stub
-results and its summary block, or a copy of the validator for its focused flags or its
+results or its real acceptance region over stub test programs, and its summary block, or a copy of the validator for its focused flags or its
 version-warning fixture, in a temporary directory without its tests.
 
 Usage: python3 -I scripts/check-run-tests.py [-v] [unittest arguments]
@@ -64,6 +76,7 @@ from __future__ import annotations
 import builtins
 import contextlib
 import errno
+import fcntl
 import hashlib
 import importlib.util
 import io
@@ -78,6 +91,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from types import ModuleType
 from typing import Any, Callable, Iterable
@@ -144,6 +158,20 @@ STARTING_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], dict[str
     ("capture-output", "unittest", ("{python}", "-I", "scripts/check-capture-output.py"), (),
      {"expected_seconds": 150, "exclusive": True}),
 )
+
+# Units added after the initial set, in report order after it: id, kind, argv and requires.
+# Each new tracked suite becomes a unit with measured values in the change that adds it.
+ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("delivery-state", "unittest", ("{python}", "scripts/check-delivery-state.py"), ()),
+    ("delivery-git", "unittest", ("{python}", "scripts/check-delivery-git.py"), ()),
+    ("delivery-closure", "unittest", ("{python}", "scripts/check-delivery-closure.py"), ()),
+    ("delivery-host", "unittest", ("{python}", "scripts/check-delivery-host.py"), ()),
+    ("delivery-workflows", "unittest", ("{python}", "scripts/check-delivery-workflows.py"), ()),
+    ("delivery-handoffs", "unittest", ("{python}", "scripts/check-delivery-handoffs.py"), ()),
+    ("validate-task-contract", "check", ("bash", "scripts/check-validate-task.sh"), ()),
+)
+DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
+    + ADDED_UNITS
 
 
 def starting_values(overrides: dict[str, Any]) -> dict[str, Any]:
@@ -653,8 +681,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=f"stderr={result.stderr!r}")
         lines = result.stdout.splitlines()
         self.assertEqual([line.split(" ")[0] for line in lines],
-                         [unit_id for unit_id, *_ in STARTING_UNITS])
-        for line, (unit_id, kind, *_rest) in zip(lines, STARTING_UNITS):
+                         [unit_id for unit_id, *_ in DEFINED_UNITS])
+        for line, (unit_id, kind, *_rest) in zip(lines, DEFINED_UNITS):
             unit = by_id[unit_id]
             self.assertEqual(line, " ".join((
                 unit_id, kind, str(unit["expected_seconds"]),
@@ -665,8 +693,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         definition = read_real_definition(self)
 
         self.assertEqual([unit["id"] for unit in definition["units"]],
-                         [unit_id for unit_id, *_ in STARTING_UNITS])
-        for unit, (unit_id, kind, argv, requires, _overrides) in zip(definition["units"], STARTING_UNITS):
+                         [unit_id for unit_id, *_ in DEFINED_UNITS])
+        for unit, (unit_id, kind, argv, requires) in zip(definition["units"], DEFINED_UNITS):
             with self.subTest(unit_id):
                 self.assertEqual(unit["kind"], kind)
                 self.assertEqual(unit["argv"], list(argv))
@@ -6613,6 +6641,8 @@ class ValidatorFocusedFlagTest(unittest.TestCase):
 JOURNAL = "journal"
 INVALID_JOBS = ("0", "04", "-1", " 2", "x")
 JOBS_VARIABLE = "ORCHESTRAIL_TEST_JOBS"
+# More digits than CPython converts from a decimal string by default (4300).
+OVERLONG_JOBS_DIGITS = 5000
 
 # A validator stand-in for journaled runs: saves the job count it received and writes one
 # results record and its result line.
@@ -6827,6 +6857,33 @@ class JobsResolutionTest(unittest.TestCase):
                 self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (64, source, "parallel"))
                 self.assertEqual((report["ceiling"]["verdict"], report["ceiling"]["reason"]),
                                  ("not-applicable", "jobs-override"))
+
+    def test_a_jobs_value_longer_than_the_integer_conversion_limit_runs_with_64_jobs(self) -> None:
+        # Python refuses to convert a decimal string of more than 4300 digits to an integer,
+        # so a valid but over-long value must clamp without that conversion.
+        fixture = self.counters_fixture()
+        value = "9" * OVERLONG_JOBS_DIGITS
+        cases = {"option": (["--jobs", value], fixture.environment()),
+                 "environment": ([], fixture.environment(**{JOBS_VARIABLE: value}))}
+        for index, (source, (arguments, environment)) in enumerate(cases.items()):
+            with self.subTest(source=source):
+                result = fixture.run(*arguments, "--report-dir", str(fixture.base / f"report-{index}"),
+                                     environment=environment)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(result.returncode, 0, result.describe())
+                report = result.report()
+                self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (64, source, "parallel"))
+                self.assertEqual(fixture.counts(VALIDATOR_ID, "first"),
+                                 {VALIDATOR_ID: index + 1, "first": index + 1})
+
+    def test_sequential_with_a_jobs_value_longer_than_the_integer_conversion_limit_is_a_usage_error(self) -> None:
+        fixture = self.counters_fixture()
+        refused = fixture.run("--sequential", "--jobs", "9" * OVERLONG_JOBS_DIGITS)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertEqual(refused.returncode, 2, refused.describe())
+        self.assertTrue(any("--sequential" in line and "--jobs" in line for line in refused.error_lines()),
+                        refused.describe())
+        self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
 
     def test_the_default_jobs_are_the_usable_cpus_and_one_selects_the_sequential_fallback(self) -> None:
         fixture = self.counters_fixture()
@@ -8218,6 +8275,976 @@ class ValidatorSchedulerClassificationTest(unittest.TestCase):
         self.assertEqual(result_lines(completed.stdout), [f"[PASS] {name}".encode() for name, _ in groups])
         states = journal_states(self, fixture.journal())
         self.assertEqual(max(len(state) for state in states), 1, states)
+
+
+FIRST_TABLE = "ACCEPTANCE_FIRST_GROUPS"
+
+# Three groups of which the last is declared first. The earlier ones prove the start order
+# through a handshake: alpha waits until the declared group has started, and beta passes only
+# when it has, so with two jobs beta passes only if the declared group took a slot before it.
+FIRST_DEFINITIONS = r'''
+stub_first_alpha() {
+  if stub_wait @MARK@/declared.started; then
+    stub_alone alpha
+  else
+    echo 'alpha never saw the declared group start'
+  fi
+}
+
+stub_first_beta() {
+  if [ -e @MARK@/declared.started ]; then
+    stub_alone beta
+  else
+    echo 'beta started before the declared group'
+  fi
+}
+
+stub_first_declared() {
+  stub_note start declared
+  : > @MARK@/declared.started
+  stub_note end declared
+  echo pass
+}
+'''
+FIRST_GROUPS = (("stub_alpha_acceptance", "stub_first_alpha"),
+                ("stub_beta_acceptance", "stub_first_beta"),
+                ("stub_declared_acceptance", "stub_first_declared"))
+INVALID_FIRST_GROUPS = {
+    "a name that is not registered": ["stub_missing_acceptance"],
+    "a group named twice": ["stub_two_acceptance", "stub_two_acceptance"],
+}
+
+
+def first_region(groups: Iterable[tuple[str, str]], first: Iterable[str]) -> str:
+    """Return the scheduler form of a region whose every group is parallel, with a first-groups list."""
+    groups = tuple(groups)
+    return (f"{FIRST_TABLE}=({' '.join(shlex.quote(name) for name in first)})\n"
+            + stub_region(groups, [name for name, _ in groups]))
+
+
+class ValidatorSchedulerFirstGroupTest(unittest.TestCase):
+    """Groups declared first start before the other groups; results still print in registration order."""
+
+    def test_a_declared_first_group_starts_before_earlier_registered_groups(self) -> None:
+        reference = SchedulerFixture(self)
+        reference.assemble_reference(EARLIER_CHECK + FIRST_DEFINITIONS + stub_checks(FIRST_GROUPS) + LATER_CHECK)
+        (reference.marks / "declared.started").touch()
+        expected = reference.execute()
+        self.assertEqual(expected.returncode, 0, describe_run(expected))
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(EARLIER_CHECK + FIRST_DEFINITIONS
+                                   + first_region(FIRST_GROUPS, ["stub_declared_acceptance"]) + LATER_CHECK)
+
+        completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="2")
+
+        self.assertEqual(result_lines(completed.stdout), [
+            b"[PASS] stub earlier check", *(f"[PASS] {name}".encode() for name, _ in FIRST_GROUPS),
+            b"[PASS] stub later check",
+        ], describe_run(completed))
+        self.assertEqual(completed.stdout, expected.stdout, describe_run(completed))
+        self.assertEqual(completed.returncode, 0, describe_run(completed))
+        journal = fixture.journal()
+        self.assertLess(journal.index("start declared"), journal.index("start beta"), journal)
+
+    def test_with_one_job_a_declared_first_group_runs_in_registration_order_in_the_validator_shell(self) -> None:
+        groups = tuple((f"stub_{name}_acceptance", f"stub_note start {name}; stub_note end {name}; {PLACED_EXPRESSION}")
+                       for name in ("one", "two", "three"))
+        runs = {}
+        for case, first in (("without a list", []), ("with the last group first", ["stub_three_acceptance"])):
+            with self.subTest(case=case):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(EARLIER_CHECK + "STUB_PLACE=\n" + first_region(groups, first) + LATER_CHECK)
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS="1")
+                self.assertEqual(completed.returncode, 0, describe_run(completed))
+                self.assertEqual(fixture.journal(), ["start earlier", "end earlier",
+                                                     "start one", "end one", "start two", "end two",
+                                                     "start three", "end three"])
+                runs[case] = completed.stdout
+        self.assertEqual(runs["with the last group first"], runs["without a list"])
+
+    def test_a_first_group_that_is_not_registered_or_named_twice_exits_2_before_any_group_runs(self) -> None:
+        groups = tuple((f"stub_{name}_acceptance", f"stub_alone {name}") for name in ("one", "two"))
+        for case, first in INVALID_FIRST_GROUPS.items():
+            for jobs in ("1", "4"):
+                with self.subTest(case=case, jobs=jobs):
+                    fixture = SchedulerFixture(self)
+                    fixture.assemble_scheduler(EARLIER_CHECK + first_region(groups, first) + LATER_CHECK)
+                    completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=jobs)
+                    self.assertEqual(completed.returncode, 2, describe_run(completed))
+                    self.assertIn(b"ERROR: ", completed.stderr, describe_run(completed))
+                    self.assertIn(first[-1].encode(), completed.stderr, describe_run(completed))
+                    self.assertEqual(result_lines(completed.stdout), [b"[PASS] stub earlier check"],
+                                     describe_run(completed))
+                    self.assertNotIn(SUMMARY_HEADER, completed.stdout, describe_run(completed))
+                    self.assertEqual(fixture.journal(), ["start earlier", "end earlier"], "no group ran")
+
+
+
+
+# A group written as its literal result text: the two lines a sequential region holds.
+LITERAL_GROUPS = (
+    'check "stub_quoted_acceptance" \\\n'
+    '  "$(printf \'%s\\n\' \'a ) "b" $c\' | grep -qF \') "b" $c\' && stub_alone quoted || echo \'quotes must survive\')"\n',
+    'check "stub_failing_acceptance" \\\n'
+    '  "$(stub_alone failing >/dev/null; echo \'a failure: (kept) "as is"\')"\n',
+)
+MALFORMED_LITERAL_GROUPS = {
+    "no line": "",
+    "one line": 'check "stub_one_acceptance" \\\n',
+    "three lines": 'check "stub_three_acceptance" \\\n  "$(echo pass)"\n  "$(echo pass)"\n',
+    "an empty name": 'check "" \\\n  "$(echo pass)"\n',
+    "a name with an expansion": 'check "stub_$HOME" \\\n  "$(echo pass)"\n',
+    "no line continuation": 'check "stub_open_acceptance"\n  "$(echo pass)"\n',
+    "an empty expression": 'check "stub_empty_acceptance" \\\n  "$()"\n',
+    "an unquoted expression": 'check "stub_bare_acceptance" \\\n  $(echo pass)\n',
+    "another command": 'echo "stub_other_acceptance" \\\n  "$(echo pass)"\n',
+}
+
+
+def literal_group(text: str) -> str:
+    """Return the scheduler form of a literal result: its text unchanged in a quoted here-document."""
+    return f"acceptance_literal_group <<'GROUP'\n{text}GROUP\n"
+
+
+class ValidatorSchedulerLiteralGroupTest(unittest.TestCase):
+    """A group registered from its literal result text runs that result unchanged; any other text stops the run."""
+
+    def test_a_literal_group_prints_what_its_literal_result_prints(self) -> None:
+        names = ["stub_quoted_acceptance", "stub_failing_acceptance"]
+        reference = SchedulerFixture(self)
+        reference.assemble_reference(EARLIER_CHECK + "".join(LITERAL_GROUPS) + LATER_CHECK)
+        expected = reference.execute()
+        self.assertEqual(result_lines(expected.stdout), [
+            b"[PASS] stub earlier check", b"[PASS] stub_quoted_acceptance",
+            b'[FAIL] stub_failing_acceptance: a failure: (kept) "as is"', b"[PASS] stub later check",
+        ], describe_run(expected))
+        for jobs in ("1", "4"):
+            with self.subTest(jobs=jobs):
+                fixture = SchedulerFixture(self)
+                fixture.assemble_scheduler(EARLIER_CHECK + f"{PARALLEL_TABLE}=({' '.join(names)})\n"
+                                           + "".join(map(literal_group, LITERAL_GROUPS))
+                                           + "run_acceptance_groups\n" + LATER_CHECK)
+                completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=jobs)
+                self.assertEqual(completed.stdout, expected.stdout, describe_run(completed))
+                self.assertEqual(completed.returncode, expected.returncode, describe_run(completed))
+
+    def test_malformed_literal_group_text_exits_2_before_any_group_runs(self) -> None:
+        for case, text in MALFORMED_LITERAL_GROUPS.items():
+            for jobs in ("1", "4"):
+                with self.subTest(case=case, jobs=jobs):
+                    fixture = SchedulerFixture(self)
+                    fixture.assemble_scheduler(EARLIER_CHECK + literal_group(LITERAL_GROUPS[0]) + literal_group(text)
+                                               + "run_acceptance_groups\n" + LATER_CHECK)
+                    completed = fixture.execute(ORCHESTRAIL_TEST_JOBS=jobs)
+                    self.assertEqual(completed.returncode, 2, describe_run(completed))
+                    self.assertIn(b"ERROR: ", completed.stderr, describe_run(completed))
+                    self.assertIn(b"acceptance group", completed.stderr, describe_run(completed))
+                    self.assertEqual(result_lines(completed.stdout), [b"[PASS] stub earlier check"],
+                                     describe_run(completed))
+                    self.assertNotIn(SUMMARY_HEADER, completed.stdout, describe_run(completed))
+                    self.assertNotIn("start quoted", fixture.journal(), "no group ran")
+
+
+# The real acceptance region. Fixtures assemble the validator's prefix, its scheduler and its
+# acceptance region, copied unchanged from the line after the end of the public identity
+# checks up to the tracked hygiene result, and replace every test program that the region runs
+# with a stub. A stub journals its run and then follows its plan: handshake files to await or
+# create, bytes to print, its standard input to read and its exit status. The groups, their
+# order and their programs come from a one-job run with a results file, in which each stub
+# records how many results were written before it ran.
+
+REGION_START = "# ── End public identity smoke checks"
+REGION_END = "hygiene_tracked_tree_result() {"
+REGION_PROGRAM = re.compile(r"tests/[A-Za-z0-9_.-]+\.(?:py|sh)")
+REGION_FUNCTION = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\(\) \{\n.*?^\}$", re.M | re.S)
+REGION_TABLE = re.compile(rf"^{PARALLEL_TABLE}=\(([^)]*)\)$", re.M)
+WORKER_VARIABLE = "ORCHESTRAIL_ACCEPTANCE_WORKER"
+COVERAGE_BASELINE_REL = "scripts/test-coverage-baseline.json"
+BASELINE_RECORD_REL = "docs/analysis/2026-12-04-test-suite-baseline.md"
+PROPOSED_CLASSIFICATION = "## Proposed parallel classification of acceptance groups"
+# Lines a failing stub prints; every wrapper excerpt is shorter.
+FAILURE_LINES = tuple(f"stub failure line {number}".encode() for number in range(1, 81))
+# Lines of every byte except NUL and newline, each with a numbered prefix.
+NOISE_LINES = tuple(f"noise {number} ".encode() + bytes(value for value in range(1, 256) if value != 10)
+                    for number in range(1, 41))
+STDIN_BYTES = b"validator input\n" * 1024
+
+# A stub test program. `$1` names the program; its plan files sit in the marks directory.
+STUB_PROGRAM = r'''#!/bin/bash
+program="$1"
+plan=@MARK@/plan/"$program"
+records=0
+if [ -n "${ORCHESTRAIL_TEST_RESULTS-}" ] && [ -f "$ORCHESTRAIL_TEST_RESULTS" ]; then
+  mapfile -d '' recorded < "$ORCHESTRAIL_TEST_RESULTS"
+  records="${#recorded[@]}"
+fi
+place=inline
+[ -z "${ORCHESTRAIL_ACCEPTANCE_WORKER+set}" ] || place=worker
+supervised=no
+runs=("${TMPDIR:-/tmp}"/validator-acceptance.*)
+[ ! -e "${runs[0]}" ] || supervised=yes
+printf '%s\t%s\t%s\t%s\n' "$program" "$records" "$place" "$supervised" >> @MARK@/runs
+if [ -n "${STUB_ANCESTRY-}" ]; then
+  pid=$$
+  while [ "$pid" -gt 1 ]; do
+    { IFS= read -r stat < "/proc/$pid/stat"; } 2>/dev/null || break
+    rest="${stat##*[)]}"
+    read -r -a fields <<< "$rest"
+    mapfile -d '' -t arguments < "/proc/$pid/cmdline"
+    printf '%s\t%s\t%s\t%s\n' "$pid" "${fields[1]}" "${fields[2]}" "${arguments[*]}" >> @MARK@/ancestry/"$program"
+    pid="${fields[1]}"
+  done
+fi
+printf 'start %s\n' "$program" >> @MARK@/journal
+if [ -f "$plan.stdin" ]; then
+  wc -c > @MARK@/"$program".stdin
+fi
+if [ -f "$plan.wait" ]; then
+  while IFS= read -r awaited; do
+    if [ -n "${STUB_NEEDS_WORKER-}" ] && [ "$place" != worker ]; then
+      printf '%s waited for %s outside a worker\n' "$program" "${awaited##*/}"
+      printf 'end %s\n' "$program" >> @MARK@/journal
+      exit 1
+    fi
+    tries=0
+    while [ ! -e "$awaited" ]; do
+      tries=$((tries + 1))
+      if [ "$tries" -gt 3000 ]; then
+        printf '%s was never released by %s\n' "$program" "${awaited##*/}"
+        printf 'end %s\n' "$program" >> @MARK@/journal
+        exit 1
+      fi
+      sleep 0.02
+    done
+  done < "$plan.wait"
+fi
+[ ! -f @MARK@/every.stderr ] || cat -- @MARK@/every.stderr >&2
+[ ! -f "$plan.stdout" ] || cat -- "$plan.stdout"
+[ ! -f "$plan.stderr" ] || cat -- "$plan.stderr" >&2
+printf 'end %s\n' "$program" >> @MARK@/journal
+if [ -f "$plan.touch" ]; then
+  while IFS= read -r path; do
+    : > "$path"
+  done < "$plan.touch"
+fi
+status=0
+[ ! -f "$plan.status" ] || read -r status < "$plan.status"
+exit "$status"
+'''
+PYTHON_STUB = "import os\nimport sys\n\nos.execv({bash!r}, [{bash!r}, {program!r}, os.path.basename(sys.argv[0])])\n"
+SHELL_STUB = 'exec {bash} {program} "${{0##*/}}"\n'
+
+
+def real_region(test: unittest.TestCase) -> str:
+    """Return the validator's acceptance region: the lines between its two anchors."""
+    lines = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8").splitlines(keepends=True)
+    starts = [index for index, line in enumerate(lines) if line.startswith(REGION_START)]
+    ends = [index for index, line in enumerate(lines) if line.startswith(REGION_END)]
+    test.assertEqual(len(starts), 1, f"{VALIDATOR_REL} must hold one line starting {REGION_START!r}")
+    test.assertEqual(len(ends), 1, f"{VALIDATOR_REL} must hold one line starting {REGION_END!r}")
+    test.assertLess(starts[0], ends[0], "the region's anchors are in order")
+    return "".join(lines[starts[0] + 1:ends[0]])
+
+
+def parallel_tables(region: str) -> list[list[str]]:
+    """Return the names of every parallel table assignment in the region, comments removed."""
+    tables = []
+    for match in REGION_TABLE.finditer(region):
+        text = "\n".join(line.split("#", 1)[0] for line in match.group(1).splitlines())
+        tables.append(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+    return tables
+
+
+def baseline_group_names() -> list[str]:
+    baseline = json.loads((SOURCE_ROOT / COVERAGE_BASELINE_REL).read_text(encoding="utf-8"))
+    return [group["name"] for group in baseline["validator_groups"]]
+
+
+def result_names(stdout: bytes) -> list[str]:
+    """Return the description of every result line, without a failure's message."""
+    names = []
+    for line in result_lines(stdout):
+        text = line[len(b"[PASS] "):].decode("utf-8", "replace")
+        names.append(text.split(": ", 1)[0] if line.startswith(b"[FAIL] ") else text)
+    return names
+
+
+def failure_block(stdout: bytes, name: str) -> list[bytes]:
+    """Return the lines of the result block that starts with `[FAIL] <name>: `."""
+    lines = stdout.split(b"\n")
+    starts = [index for index, line in enumerate(lines) if line.startswith(f"[FAIL] {name}: ".encode())]
+    if len(starts) != 1:
+        return []
+    block = [lines[starts[0]][len(f"[FAIL] {name}: "):]]
+    for line in lines[starts[0] + 1:]:
+        if line.startswith(RESULT_LINE_PREFIXES) or line in (b"", SUMMARY_HEADER):
+            break
+        block.append(line)
+    return block
+
+
+def excerpt_length(test: unittest.TestCase, region: str, program: str) -> int | None:
+    """Return the `tail -n` length of the region function that runs `program`, if it keeps an excerpt."""
+    for function in REGION_FUNCTION.finditer(region):
+        if f"tests/{program}" in function.group(0):
+            lengths = re.findall(r"tail -n (\d+)", function.group(0))
+            test.assertLessEqual(len(set(lengths)), 1, function.group(0))
+            return int(lengths[0]) if lengths else None
+    return None
+
+
+class RegionMap:
+    """The groups of the real region in order, with the stub programs each runs in order."""
+
+    def __init__(self, names: list[str], programs: list[list[str]]) -> None:
+        self.names = names
+        self.programs = programs
+
+    def every_program(self) -> list[str]:
+        return [program for group in self.programs for program in group]
+
+
+class RealRegionFixture(SchedulerFixture):
+    """A validator fixture holding the real acceptance region and a stub for each of its programs."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        super().__init__(test)
+        self.plans = self.marks / "plan"
+        self.plans.mkdir()
+        (self.marks / "ancestry").mkdir()
+        self.program = self.base / "stub-program.sh"
+        self.count = 0
+        self.region = real_region(test)
+
+    def assemble_region(self) -> None:
+        assemble_scheduler_validator(self.test, self.root, self.region)
+        self.program.write_text(STUB_PROGRAM.replace("@MARK@", shlex.quote(str(self.marks))), encoding="utf-8")
+        self.program.chmod(0o755)
+        programs = sorted(set(REGION_PROGRAM.findall(self.script.read_text(encoding="utf-8"))))
+        self.test.assertTrue(programs, "the region runs test programs")
+        for relative in programs:
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if relative.endswith(".py"):
+                path.write_text(PYTHON_STUB.format(bash=BASH, program=str(self.program)), encoding="utf-8")
+            else:
+                path.write_text(SHELL_STUB.format(bash=shlex.quote(BASH), program=shlex.quote(str(self.program))),
+                                encoding="utf-8")
+
+    def plan(self, program: str, *, wait: Iterable[Path] = (), touch: Iterable[Path] = (),
+             stdout: bytes | None = None, status: int | None = None, stdin: bool = False) -> None:
+        """Add to a stub's plan: await files, create files at its end, print, read stdin, exit."""
+        base = self.plans / program
+        if wait:
+            with open(f"{base}.wait", "a", encoding="utf-8") as handle:
+                handle.writelines(f"{path}\n" for path in wait)
+        if touch:
+            with open(f"{base}.touch", "a", encoding="utf-8") as handle:
+                handle.writelines(f"{path}\n" for path in touch)
+        if stdout is not None:
+            Path(f"{base}.stdout").write_bytes(stdout)
+        if status is not None:
+            Path(f"{base}.status").write_text(f"{status}\n", encoding="utf-8")
+        if stdin:
+            Path(f"{base}.stdin").touch()
+
+    def fresh(self) -> None:
+        """Remove the journals and handshakes of an earlier run; keep the plans."""
+        for path in self.marks.iterdir():
+            if path == self.plans:
+                continue
+            if path.is_dir():
+                shutil.rmtree(path)
+                path.mkdir()
+            else:
+                path.unlink()
+
+    def run(self, jobs: str, *, stdin: bytes | None = None,
+            **variables: str) -> tuple[subprocess.CompletedProcess[bytes], int, Path]:
+        """Run the script with a fresh results file; return the run, the validator's pid and the file."""
+        self.count += 1
+        results = self.outputs / f"results-{self.count}.bin"
+        process = subprocess.Popen(
+            [BASH, str(self.script)], cwd=self.base,
+            env=self.environment(ORCHESTRAIL_TEST_JOBS=jobs, ORCHESTRAIL_TEST_RESULTS=str(results), **variables),
+            stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        )
+        self.test.addCleanup(stop_process_group, process)
+        try:
+            stdout, stderr = process.communicate(stdin, timeout=WATCHDOG_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.test.fail(f"watchdog: the validator with {jobs} jobs did not finish")
+        return completed_of(process, stdout, stderr), process.pid, results
+
+    def runs(self) -> list[list[str]]:
+        """Return each stub run as [program, results written before it, inline|worker, supervised]."""
+        path = self.marks / "runs"
+        return [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def chain(self, program: str) -> list[tuple[int, int, int, str]]:
+        """Return a stub's (pid, parent, process group, command line) from itself up to init."""
+        path = self.marks / "ancestry" / program
+        rows = []
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            pid, parent, group, command = line.split("\t", 3)
+            rows.append((int(pid), int(parent), int(group), command))
+        return rows
+
+
+_REGION_MAPS: dict[str, RegionMap] = {}
+
+
+def region_map(test: unittest.TestCase) -> RegionMap:
+    """Return the real region's groups and programs, read once per validator source from a one-job run."""
+    digest = hashlib.sha256((SOURCE_ROOT / VALIDATOR_REL).read_bytes()).hexdigest()
+    if digest not in _REGION_MAPS:
+        fixture = RealRegionFixture(test)
+        fixture.assemble_region()
+        completed, _, results = fixture.run("1")
+        test.assertEqual(completed.returncode, 0, describe_run(completed))
+        records = results.read_bytes().split(b"\0")
+        test.assertEqual(records[-1], b"", "every results record ends with NUL")
+        names = [record.split(b"\t", 1)[1].decode("utf-8") for record in records[:-1]]
+        test.assertEqual(names, baseline_group_names(), "the region runs the baseline's groups in order")
+        programs: list[list[str]] = [[] for _ in names]
+        for program, before, _, _ in fixture.runs():
+            programs[int(before)].append(program)
+        test.assertTrue(all(programs), f"every group runs a stub program: {programs}")
+        _REGION_MAPS[digest] = RegionMap(names, programs)
+    return _REGION_MAPS[digest]
+
+
+def parallel_window(test: unittest.TestCase, mapping: RegionMap, size: int) -> list[int]:
+    """Return the first `size` consecutive groups in the parallel table, or the first `size` groups
+    while the region holds no table (the table itself is checked on its own)."""
+    tables = parallel_tables(real_region(test))
+    if not tables:
+        return list(range(size))
+    parallel = set(tables[0])
+    for start in range(len(mapping.names) - size + 1):
+        if all(mapping.names[index] in parallel for index in range(start, start + size)):
+            return list(range(start, start + size))
+    test.fail(f"the parallel table holds no {size} consecutive groups: {tables[0]}")
+
+
+def stub_counts(fixture: RealRegionFixture) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in fixture.runs():
+        counts[row[0]] = counts.get(row[0], 0) + 1
+    return counts
+
+
+class ValidatorRealRegionTest(unittest.TestCase):
+    """The real acceptance groups run through the scheduler: in order, once, and alike with one or four jobs."""
+
+    def assert_same_runs(self, single: subprocess.CompletedProcess[bytes], single_results: Path,
+                         multiple: subprocess.CompletedProcess[bytes], multiple_results: Path) -> None:
+        self.assertEqual(multiple.stdout, single.stdout, describe_run(multiple))
+        self.assertEqual(multiple.stderr, single.stderr, describe_run(multiple))
+        self.assertEqual(multiple.returncode, single.returncode, describe_run(multiple))
+        self.assertEqual(multiple_results.read_bytes(), single_results.read_bytes())
+
+    def assert_workers(self, fixture: RealRegionFixture) -> None:
+        places = {row[0]: row[2] for row in fixture.runs()}
+        self.assertTrue(places, "stub programs ran")
+        self.assertEqual(sorted(program for program, place in places.items() if place != "worker"), [],
+                         "with four jobs every group runs in a worker")
+
+    def test_groups_ending_in_reverse_order_print_in_order_like_one_job(self) -> None:
+        mapping = region_map(self)
+        window = parallel_window(self, mapping, 4)
+        fixture = RealRegionFixture(self)
+        fixture.assemble_region()
+        failing = next((index for index in window
+                        if excerpt_length(self, fixture.region, mapping.programs[index][-1])), None)
+        self.assertIsNotNone(failing, "a group in the window keeps a wrapper excerpt")
+        length = excerpt_length(self, fixture.region, mapping.programs[failing][-1])
+        ended = {index: fixture.marks / f"group-{index}.ended" for index in window}
+        for position, index in enumerate(window):
+            later = [ended[window[position + 1]]] if position + 1 < len(window) else []
+            fixture.plan(mapping.programs[index][-1], wait=later, touch=[ended[index]])
+        fixture.plan(mapping.programs[failing][-1], stdout=b"\n".join(FAILURE_LINES) + b"\n", status=1)
+
+        for path in ended.values():
+            path.touch()
+        single, _, single_results = fixture.run("1")
+        single_counts = stub_counts(fixture)
+        fixture.fresh()
+        multiple, _, multiple_results = fixture.run("4", STUB_NEEDS_WORKER="1")
+
+        self.assert_workers(fixture)
+        self.assert_same_runs(single, single_results, multiple, multiple_results)
+        self.assertEqual(multiple.returncode, 1, describe_run(multiple))
+        self.assertEqual(result_names(multiple.stdout), mapping.names, describe_run(multiple))
+        self.assertIn(SUMMARY_HEADER + f"\n  Passed: {len(mapping.names) - 1}\n  Failed: 1\n".encode(),
+                      multiple.stdout, describe_run(multiple))
+        block = failure_block(multiple.stdout, mapping.names[failing])
+        self.assertEqual(block[:length], list(FAILURE_LINES[-length:]), describe_run(multiple))
+        self.assertEqual(len(block), length + 1, f"the excerpt and one reason line: {block}")
+        expected_counts = {program: 1 for program in mapping.every_program()}
+        self.assertEqual(single_counts, expected_counts, "every stub ran once with one job")
+        self.assertEqual(stub_counts(fixture), expected_counts, "every stub ran once with four jobs")
+        journal = fixture.journal()
+        ends = [journal.index(f"end {mapping.programs[index][-1]}") for index in window]
+        self.assertEqual(ends, sorted(ends, reverse=True), f"the window's groups ended in reverse order: {journal}")
+
+    def test_one_job_runs_every_group_in_the_validator_shell_with_the_four_job_stdout(self) -> None:
+        mapping = region_map(self)
+        fixture = RealRegionFixture(self)
+        fixture.assemble_region()
+
+        single, validator, single_results = fixture.run("1", STUB_ANCESTRY="1")
+
+        self.assertEqual(single.returncode, 0, describe_run(single))
+        rows = fixture.runs()
+        self.assertEqual(sorted(row[0] for row in rows), sorted(mapping.every_program()))
+        self.assertEqual([row for row in rows if row[2:] != ["inline", "no"]], [],
+                         "with one job no group runs in a worker and no worker directory exists")
+        for program in mapping.every_program():
+            chain = fixture.chain(program)
+            pids = [row[0] for row in chain]
+            with self.subTest(program=program):
+                self.assertIn(validator, pids, f"the stub descends from the validator: {chain}")
+                top = chain[pids.index(validator)]
+                between = chain[:pids.index(validator)]
+                self.assertEqual([row for row in between if row[2] != validator], [],
+                                 "every process from the stub up to the validator is in its process group")
+                self.assertEqual([row for row in between[1:] if row[3] != top[3]], [],
+                                 "every parent below the validator is the validator's shell forked")
+
+        fixture.fresh()
+        multiple, validator, multiple_results = fixture.run("4", STUB_ANCESTRY="1")
+
+        self.assert_workers(fixture)
+        self.assert_same_runs(single, single_results, multiple, multiple_results)
+        for program in mapping.every_program():
+            chain = fixture.chain(program)
+            pids = [row[0] for row in chain]
+            with self.subTest(program=program, jobs=4):
+                self.assertIn(validator, pids, f"the stub descends from the validator: {chain}")
+                self.assertTrue([row for row in chain[:pids.index(validator)] if row[2] != validator],
+                                f"with four jobs the stub runs in a worker's process group: {chain}")
+
+    def test_binary_noise_on_both_streams_replays_byte_for_byte(self) -> None:
+        mapping = region_map(self)
+        fixture = RealRegionFixture(self)
+        fixture.assemble_region()
+        failing = next((index for index, programs in enumerate(mapping.programs)
+                        if excerpt_length(self, fixture.region, programs[-1])), None)
+        self.assertIsNotNone(failing, "a group keeps a wrapper excerpt")
+        length = excerpt_length(self, fixture.region, mapping.programs[failing][-1])
+        (fixture.marks / "every.stderr").write_bytes(NOISE_LINES[0] + b"\n")
+        fixture.plan(mapping.programs[failing][-1], stdout=b"\n".join(NOISE_LINES) + b"\n", status=1)
+
+        single, _, single_results = fixture.run("1")
+        noise = (fixture.marks / "every.stderr").read_bytes()
+        fixture.fresh()
+        (fixture.marks / "every.stderr").write_bytes(noise)
+        multiple, _, multiple_results = fixture.run("4")
+
+        self.assert_workers(fixture)
+        self.assert_same_runs(single, single_results, multiple, multiple_results)
+        self.assertEqual(failure_block(multiple.stdout, mapping.names[failing])[:length],
+                         list(NOISE_LINES[-length:]), describe_run(multiple))
+        self.assertIn(NOISE_LINES[0] + b"\n", multiple.stderr, "a streaming group's noise reaches stderr")
+
+    def test_failing_programs_in_every_wrapper_form_keep_results_and_the_summary(self) -> None:
+        mapping = region_map(self)
+        fixture = RealRegionFixture(self)
+        fixture.assemble_region()
+        chosen: dict[int, str] = {}
+        looped = next(index for index, programs in enumerate(mapping.programs) if len(programs) > 2)
+        chosen[looped] = mapping.programs[looped][0]
+        chained = next(index for index, programs in enumerate(mapping.programs)
+                       if len(programs) > 2 and index not in chosen
+                       and excerpt_length(self, fixture.region, programs[0]))
+        chosen[chained] = mapping.programs[chained][len(mapping.programs[chained]) // 2]
+        shell = next(index for index, programs in enumerate(mapping.programs)
+                     if index not in chosen and programs[0].endswith(".sh"))
+        chosen[shell] = mapping.programs[shell][0]
+        last = len(mapping.programs) - 1
+        self.assertNotIn(last, chosen)
+        chosen[last] = mapping.programs[last][-1]
+        for program in chosen.values():
+            fixture.plan(program, stdout=b"\n".join(FAILURE_LINES) + b"\n", status=1)
+
+        single, _, single_results = fixture.run("1")
+        single_counts = stub_counts(fixture)
+        fixture.fresh()
+        multiple, _, multiple_results = fixture.run("4")
+
+        self.assert_workers(fixture)
+        self.assert_same_runs(single, single_results, multiple, multiple_results)
+        self.assertEqual(multiple.returncode, 1, describe_run(multiple))
+        failed = [name for line, name in zip(result_lines(multiple.stdout), result_names(multiple.stdout))
+                  if line.startswith(b"[FAIL] ")]
+        self.assertEqual(failed, [mapping.names[index] for index in sorted(chosen)], describe_run(multiple))
+        self.assertEqual(result_names(multiple.stdout), mapping.names, describe_run(multiple))
+        self.assertIn(SUMMARY_HEADER + f"\n  Passed: {len(mapping.names) - len(chosen)}\n  Failed: {len(chosen)}\n"
+                      .encode(), multiple.stdout, describe_run(multiple))
+        self.assertEqual(stub_counts(fixture), single_counts, "the same stubs ran once with one and four jobs")
+
+    def test_groups_read_no_validator_input_with_one_or_four_jobs(self) -> None:
+        mapping = region_map(self)
+        fixture = RealRegionFixture(self)
+        fixture.assemble_region()
+        readers = (mapping.programs[0][0], mapping.programs[-1][-1])
+        for program in readers:
+            fixture.plan(program, stdin=True)
+
+        single, _, single_results = fixture.run("1", stdin=STDIN_BYTES)
+        single_reads = {program: (fixture.marks / f"{program}.stdin").read_text(encoding="utf-8").strip()
+                        for program in readers}
+        fixture.fresh()
+        multiple, _, multiple_results = fixture.run("4", stdin=STDIN_BYTES)
+        multiple_reads = {program: (fixture.marks / f"{program}.stdin").read_text(encoding="utf-8").strip()
+                          for program in readers}
+
+        self.assertEqual(single_reads, {program: "0" for program in readers},
+                         "with one job a group reads no byte of the validator's input")
+        self.assertEqual(multiple_reads, {program: "0" for program in readers},
+                         "with four jobs a group reads no byte of the validator's input")
+        self.assert_workers(fixture)
+        self.assert_same_runs(single, single_results, multiple, multiple_results)
+
+    def test_the_parallel_table_names_only_groups_the_baseline_record_classifies_parallel(self) -> None:
+        tables = parallel_tables(real_region(self))
+        self.assertEqual(len(tables), 1, f"the acceptance region assigns {PARALLEL_TABLE} once")
+        table = tables[0]
+        self.assertTrue(table, "the table names at least one group")
+        self.assertEqual(len(table), len(set(table)), f"no group is named twice: {table}")
+        groups = baseline_group_names()
+        self.assertEqual([name for name in table if name not in groups], [], "the table names only acceptance groups")
+        record = (SOURCE_ROOT / BASELINE_RECORD_REL).read_text(encoding="utf-8")
+        self.assertEqual(record.count(PROPOSED_CLASSIFICATION), 1, BASELINE_RECORD_REL)
+        section = record.split(PROPOSED_CLASSIFICATION, 1)[1].split("\n## ", 1)[0]
+        proposed = set(re.findall(r"`(test_[a-z_]+)`", section))
+        self.assertEqual([name for name in table if name not in proposed], [],
+                         "the table names only groups the resource inventory classifies parallel")
+
+
+FIRST_TABLE_ASSIGNMENT = re.compile(rf"^{FIRST_TABLE}=\(([^)]*)\)$", re.M)
+GIT_RAILS_GROUP = "test_git_rails_acceptance"
+STATE_TOOL_GROUP = "test_state_tool_acceptance"
+
+
+def first_tables(region: str) -> list[list[str]]:
+    """Return the names of every first-groups assignment in the region, comments removed."""
+    tables = []
+    for match in FIRST_TABLE_ASSIGNMENT.finditer(region):
+        text = "\n".join(line.split("#", 1)[0] for line in match.group(1).splitlines())
+        tables.append(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+    return tables
+
+
+class ValidatorRealRegionFirstGroupTest(unittest.TestCase):
+    """The real region starts git-rails and then the state tool before the other groups."""
+
+    def test_the_region_declares_git_rails_then_the_state_tool_first_from_the_parallel_table(self) -> None:
+        region = real_region(self)
+        self.assertEqual(first_tables(region), [[GIT_RAILS_GROUP, STATE_TOOL_GROUP]],
+                         f"the acceptance region assigns {FIRST_TABLE} once")
+        tables = parallel_tables(region)
+        self.assertEqual(len(tables), 1, f"the acceptance region assigns {PARALLEL_TABLE} once")
+        self.assertEqual([name for name in (GIT_RAILS_GROUP, STATE_TOOL_GROUP) if name not in tables[0]], [],
+                         "the groups declared first are parallel groups")
+
+    def test_the_declared_groups_start_before_later_groups_and_print_in_registration_order(self) -> None:
+        mapping = region_map(self)
+        rails = mapping.names.index(GIT_RAILS_GROUP)
+        state = mapping.names.index(STATE_TOOL_GROUP)
+        involved = (0, 1, 2, rails, state)
+        for index in involved:
+            for program in mapping.programs[index]:
+                self.assertEqual(sum(program in programs for programs in mapping.programs), 1,
+                                 f"{program} belongs to {mapping.names[index]} alone")
+        fixture = RealRegionFixture(self)
+        fixture.assemble_region()
+        # The first two registered groups and the state tool hold their slots until git-rails
+        # has run, so with four jobs no third group can start before both declared groups did.
+        released = fixture.marks / "git-rails.ended"
+        fixture.plan(mapping.programs[rails][-1], touch=[released])
+        for index in (0, 1, state):
+            fixture.plan(mapping.programs[index][0], wait=[released])
+
+        released.touch()
+        single, _, single_results = fixture.run("1")
+        fixture.fresh()
+        multiple, _, multiple_results = fixture.run("4", STUB_NEEDS_WORKER="1")
+
+        self.assertEqual(multiple.returncode, 0, describe_run(multiple))
+        self.assertEqual(result_names(multiple.stdout), mapping.names, describe_run(multiple))
+        self.assertEqual(multiple.stdout, single.stdout, describe_run(multiple))
+        self.assertEqual(multiple.stderr, single.stderr, describe_run(multiple))
+        self.assertEqual(multiple_results.read_bytes(), single_results.read_bytes())
+        self.assertEqual(stub_counts(fixture), {program: 1 for program in mapping.every_program()},
+                         "every stub ran once with four jobs")
+        journal = fixture.journal()
+        later = journal.index(f"start {mapping.programs[2][0]}")
+        self.assertLess(journal.index(f"start {mapping.programs[rails][0]}"), later, journal)
+        self.assertLess(journal.index(f"start {mapping.programs[state][0]}"), later, journal)
+
+
+# A group that reads the controlling terminal while it runs in a worker.
+TERMINAL_DEFINITIONS = r'''
+stub_terminal_acceptance() {
+  stub_publish_pid terminal
+  if IFS= read -r line < /dev/tty; then
+    printf 'read\n' > @MARK@/terminal.outcome
+    echo "the terminal group read: $line"
+  else
+    printf 'failed\n' > @MARK@/terminal.outcome
+    echo pass
+  fi
+}
+'''
+TERMINAL_GROUPS = (("stub_terminal_acceptance", "stub_terminal_acceptance"),
+                   ("stub_other_acceptance", "stub_alone other"))
+
+
+def claim_terminal(slave: int) -> Callable[[], None]:
+    """Return a child setup that starts a session whose controlling terminal is `slave`."""
+    def setup() -> None:
+        os.setsid()
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+    return setup
+
+
+class ValidatorSchedulerTerminalTest(unittest.TestCase):
+    """A worker group that reads the terminal fails instead of stopping the region."""
+
+    def test_a_worker_group_reading_the_terminal_fails_instead_of_stopping(self) -> None:
+        fixture = SchedulerFixture(self)
+        fixture.assemble_scheduler(EARLIER_CHECK + TERMINAL_DEFINITIONS
+                                   + stub_region(TERMINAL_GROUPS, [name for name, _ in TERMINAL_GROUPS])
+                                   + LATER_CHECK)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        try:
+            process = subprocess.Popen(
+                [BASH, str(fixture.script)], cwd=fixture.base, env=fixture.environment(ORCHESTRAIL_TEST_JOBS="4"),
+                stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(slave,),
+                preexec_fn=claim_terminal(slave),
+            )
+        finally:
+            os.close(slave)
+        self.addCleanup(stop_process_group, process)
+        wait_for_handshake(self, fixture.marks / "terminal.ready", process)
+        group = fixture.pid("terminal")
+        deadline = time.monotonic() + WATCHDOG_SECONDS
+        while process.poll() is None:
+            if process_state(group) == "T":
+                self.fail("the worker group stopped on its terminal read and holds the region")
+            if time.monotonic() > deadline:
+                self.fail("watchdog: the region did not finish")
+            time.sleep(0.02)
+        stdout, stderr = process.communicate(timeout=WATCHDOG_SECONDS)
+
+        completed = completed_of(process, stdout, stderr)
+        self.assertEqual(process.returncode, 0, describe_run(completed))
+        self.assertEqual((fixture.marks / "terminal.outcome").read_text(encoding="utf-8"), "failed\n")
+        self.assertEqual(result_lines(stdout), [
+            b"[PASS] stub earlier check", *(f"[PASS] {name}".encode() for name, _ in TERMINAL_GROUPS),
+            b"[PASS] stub later check",
+        ], describe_run(completed))
+        self.assertEqual(fixture_processes(fixture.base), [])
+
+
+RUNBOOK_REL = ".ai/context/runbook.md"
+SCRIPTS_README_REL = "scripts/README.md"
+USAGE_REL = "docs/USAGE.md"
+GOLDEN_MANUAL_REL = "docs/GOLDEN-RUNS.md"
+
+# The section of each operating document that describes the test runner.
+RUNNER_SECTIONS = {
+    RUNBOOK_REL: "### Run all tests",
+    SCRIPTS_README_REL: "## Test runner",
+    USAGE_REL: "### Run all tests",
+    GOLDEN_MANUAL_REL: "## Offline suite and pytest provisioning",
+}
+CEILING_VERDICTS = (
+    "within", "within-margin-warning", "exceeded", "exceeded-busy", "not-enforced", "not-applicable",
+)
+EXIT_CODES = ("0", "1", "2", "3", "4", "5", "6", "130", "143")
+FORMER_RUNTIME_CLAIM = re.compile(r"\b34\s*(?:–|—|-|to)\s*52\b")
+PLANNING_IDENTIFIER = re.compile(
+    r"\b(?:T|REQ|AC|ADR|NFR|DM|D|A|C|U|Q)-\d+[a-z]?\b|\.ai/|\b(?:task|spec(?:ification)?)[ -]+\d+\b",
+    re.IGNORECASE,
+)
+RUNBOOK_COMMAND_KEYS = (
+    "test:      bash scripts/validate-contracts.sh",
+    'lint:      for f in scripts/*.sh hooks/*.sh tests/*.sh; do bash -n "$f" || exit 1; done; '
+    "command -v shellcheck >/dev/null && shellcheck -S warning scripts/*.sh hooks/*.sh tests/*.sh || true",
+    'build:     bash scripts/sync.sh --from "$(pwd)"',
+)
+
+
+def document_text(test: unittest.TestCase, relative: str) -> str:
+    path = SOURCE_ROOT / relative
+    if not path.is_file():
+        test.fail(f"the document {relative} does not exist")
+    return path.read_text(encoding="utf-8")
+
+
+def document_section(test: unittest.TestCase, relative: str) -> str:
+    """Return the runner section of a document: its heading through the next heading of its level or above."""
+    heading = RUNNER_SECTIONS[relative]
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = document_text(test, relative).splitlines()
+    if heading not in lines:
+        test.fail(f"{relative} has no section {heading!r} documenting the test runner")
+    start = lines.index(heading) + 1
+    end = start
+    while end < len(lines):
+        marker = re.match(r"(#{1,6})[ \t]", lines[end])
+        if marker and len(marker.group(1)) <= level:
+            break
+        end += 1
+    return "\n".join(lines[start:end])
+
+
+def prose(text: str) -> str:
+    """Collapse line breaks and runs of blanks so phrases wrapped across lines match."""
+    return " ".join(text.split())
+
+
+def first_cells(text: str) -> set[str]:
+    """Return the words of the first cell of every Markdown table row."""
+    words: set[str] = set()
+    for line in text.splitlines():
+        cells = line.strip().split("|")
+        if line.lstrip().startswith("|") and len(cells) > 2:
+            words.update(re.findall(r"[\w-]+", cells[1]))
+    return words
+
+
+class OperatingDocumentationTest(unittest.TestCase):
+    """The runbook, the scripts index, the operating manual and the golden-run manual document the runner."""
+
+    def assert_names(self, relative: str, patterns: Iterable[str]) -> None:
+        with self.subTest(document=relative):
+            text = prose(document_section(self, relative))
+            for pattern in patterns:
+                with self.subTest(pattern=pattern):
+                    self.assertRegex(text, pattern, msg=f"{relative} {RUNNER_SECTIONS[relative]!r} lacks it")
+
+    def test_each_document_names_the_all_tests_command(self) -> None:
+        for relative in RUNNER_SECTIONS:
+            self.assert_names(relative, [re.escape("bash scripts/run-tests.sh")])
+
+    def test_the_ceiling_and_every_verdict_with_the_busy_host_warning_are_stated(self) -> None:
+        patterns = [
+            r"\b900 s\b", r"\b810 s\b", re.escape("CEILING WARNING"), re.escape("CEILING EXCEEDED"),
+            *(re.escape(f"`{verdict}`") for verdict in CEILING_VERDICTS),
+        ]
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, patterns)
+
+    def test_the_measurement_procedure_is_stated(self) -> None:
+        patterns = [
+            re.escape("/usr/bin/time -v"), re.escape("__pycache__"), r"\b6,?144 MiB\b",
+            r"(?i)\bload\b", r"(?i)\bthree consecutive\b", r"(?i)\bseparate\b",
+        ]
+        for relative in (RUNBOOK_REL, USAGE_REL):
+            self.assert_names(relative, patterns)
+
+    def test_the_reference_host_and_both_reference_interpreters_are_named(self) -> None:
+        host = [r"\b8 usable CPUs\b", r"\b14,?336 MiB\b"]
+        interpreters = [
+            re.escape("MISE_PYTHON_VERSION=3.12.16"), re.escape("/usr/bin/python3.14"),
+            re.escape("ORCHESTRAIL_TEST_PYTHON"), re.escape("pytest"),
+        ]
+        for relative in (RUNBOOK_REL, USAGE_REL):
+            self.assert_names(relative, [*host, *interpreters])
+        self.assert_names(GOLDEN_MANUAL_REL, interpreters)
+
+    def test_the_golden_manual_provisions_pytest_for_both_interpreters_and_places_the_suite(self) -> None:
+        self.assert_names(GOLDEN_MANUAL_REL, [
+            r"MISE_PYTHON_VERSION=3\.12\.16 python3 -m venv <dir>",
+            re.escape("<dir>/bin/pip install pytest"),
+            re.escape("ensurepip"),
+            r"/usr/bin/python3\.14 .*(?:with_pip=False|--without-pip)",
+            r"(?:PIP_PYTHON=|--python )<dir>/bin/python\b.* install pytest",
+            re.escape("`golden-runs`"), r"\bshards\b",
+        ])
+
+    def test_the_sequential_fallback_is_stated(self) -> None:
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                re.escape("--sequential"), re.escape("CEILING NOT ENFORCED: sequential fallback"),
+            ])
+
+    def test_an_effective_job_count_of_one_selects_the_sequential_fallback(self) -> None:
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                r"`not-enforced`[^.]*\beffective job count of 1\b",
+                re.escape("--jobs 1"), re.escape("ORCHESTRAIL_TEST_JOBS=1"),
+                r"`not-applicable`[^.]*(?:`jobs-override`|jobs override)[^.]*\babove 1\b",
+            ])
+            with self.subTest(document=relative, claim="every given job count"):
+                text = prose(document_section(self, relative))
+                self.assertNotRegex(text, r"(?i)\b(?:any|a) given value makes the ceiling not applicable")
+
+    def test_every_runner_option_and_exit_code_is_documented(self) -> None:
+        result = subprocess.run(
+            [BASH, LAUNCHER_REL, "--help"], cwd=SOURCE_ROOT, env=scrubbed_environment(),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WATCHDOG_SECONDS,
+        )
+        self.assertEqual(result.returncode, 0, msg=f"stderr={result.stderr!r}")
+        options = sorted(set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", result.stdout)) - {"--help"})
+        self.assertIn("--sequential", options)
+        for relative in (SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                *(rf"(?<![\w-]){re.escape(option)}\b" for option in options),
+                re.escape("ORCHESTRAIL_TEST_JOBS"), re.escape("ORCHESTRAIL_TEST_PYTHON"),
+            ])
+            with self.subTest(document=relative, table="exit codes"):
+                codes = first_cells(document_section(self, relative))
+                for code in EXIT_CODES:
+                    with self.subTest(exit_code=code):
+                        self.assertIn(code, codes, msg=f"{relative} has no exit-code row for {code}")
+
+    def test_the_coverage_baseline_approved_changes_and_review_obligation_are_stated(self) -> None:
+        engine = load_engine(self)
+        kinds = [re.escape(f"`{kind}`") for kind in engine.CHANGE_KINDS]
+        patterns = [
+            re.escape("scripts/test-coverage-baseline.json"), re.escape("--write-baseline"),
+            re.escape("--previous"), re.escape("--compare-coverage"), re.escape("approved_changes"),
+            re.escape("`owner`"), re.escape("`independent-review`"), *kinds,
+            r"(?i)\bindependent review", re.escape("subTest"), r"(?i)\bassertion", r"(?i)\bweakened\b",
+        ]
+        for relative in (SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, patterns)
+        self.assert_names(RUNBOOK_REL, [re.escape("scripts/test-coverage-baseline.json")])
+
+    def test_the_two_previously_undocumented_suites_are_named(self) -> None:
+        for relative in (RUNBOOK_REL, SCRIPTS_README_REL, USAGE_REL):
+            self.assert_names(relative, [
+                re.escape("scripts/check-inventory-amendment.py"),
+                re.escape("scripts/check-knowledge-inventory.py"),
+            ])
+
+    def test_the_runbook_states_measured_times_and_keeps_its_command_keys(self) -> None:
+        self.assert_names(RUNBOOK_REL, [
+            r"\b\d{3,4}(?:\.\d+)? s under CPython 3\.12\.16\b", r"\b\d{3,4}(?:\.\d+)? s under CPython 3\.14\b",
+        ])
+        lines = document_text(self, RUNBOOK_REL).splitlines()
+        for key in RUNBOOK_COMMAND_KEYS:
+            with self.subTest(key=key.split(":", 1)[0]):
+                self.assertIn(key, lines)
+
+    def test_no_document_claims_the_former_runtime(self) -> None:
+        for relative in RUNNER_SECTIONS:
+            with self.subTest(document=relative):
+                found = FORMER_RUNTIME_CLAIM.findall(prose(document_text(self, relative)))
+                self.assertEqual(found, [], msg=f"{relative} still claims the former 34–52 minute runtime")
+
+    def test_the_runner_sections_carry_no_planning_identifiers(self) -> None:
+        for relative in RUNNER_SECTIONS:
+            with self.subTest(document=relative):
+                found = PLANNING_IDENTIFIER.findall(document_section(self, relative))
+                self.assertEqual(found, [], msg=f"{relative} {RUNNER_SECTIONS[relative]!r}")
 
 
 if __name__ == "__main__":
