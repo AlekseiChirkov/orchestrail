@@ -1,0 +1,11 @@
+run	exit	seconds	alive_loops	loadavg_start	loadavg_end	mem_available_mib_start	result_line	failing_tests
+01	0	192.371	8	0.73 1.76 3.70	9.02 5.41 4.78	8386	Ran 90 tests in 192.240s; OK	none
+02	0	191.320	8	9.02 5.41 4.78	9.45 7.29 5.64	8487	Ran 90 tests in 191.178s; OK	none
+03	0	195.611	8	9.45 7.29 5.64	9.57 8.39 6.39	8513	Ran 90 tests in 195.475s; OK	none
+04	0	196.736	8	9.57 8.39 6.39	10.89 9.38 7.15	8481	Ran 90 tests in 196.595s; OK	none
+05	0	211.718	8	10.89 9.38 7.15	11.59 10.11 7.88	8436	Ran 90 tests in 211.576s; OK	none
+06	0	225.788	8	11.59 10.11 7.88	11.37 10.74 8.62	8203	Ran 90 tests in 225.640s; OK	none
+07	0	219.861	8	11.37 10.74 8.62	12.25 10.94 9.13	8206	Ran 90 tests in 219.712s; OK	none
+08	0	216.513	8	12.25 10.94 9.13	10.37 10.82 9.48	8232	Ran 90 tests in 216.364s; OK	none
+09	0	197.203	8	10.37 10.82 9.48	9.32 10.08 9.44	8301	Ran 90 tests in 197.064s; OK	none
+10	0	195.066	8	9.32 10.08 9.44	9.54 9.72 9.42	8329	Ran 90 tests in 194.928s; OK	none

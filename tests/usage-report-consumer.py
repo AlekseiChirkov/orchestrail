@@ -3,6 +3,7 @@
 import importlib.util
 import base64
 import subprocess
+import sys
 import os
 from pathlib import Path
 import tempfile
@@ -10,7 +11,6 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-import sys
 sys.path.insert(0, str(ROOT / 'scripts'))
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -85,6 +85,14 @@ class ConsumerTests(unittest.TestCase):
         result = subprocess.run([sys.executable, script, '--protected-directory-acknowledged', *args],
                                 pass_fds=[self.fd], capture_output=True)
         self.assertEqual(result.returncode, 3)
+        self.assertEqual(list(self.path.iterdir()), [])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Darwin clone destination requirements')
+    def test_inherited_acl_refuses_publication_before_staging(self):
+        subprocess.run(['/bin/chmod', '+a', 'everyone allow read,file_inherit,directory_inherit',
+                        str(self.path)], check=True)
+        with self.assertRaises(PermissionError):
+            publisher.publish(self.fd, 'revision.tar', self.archive)
         self.assertEqual(list(self.path.iterdir()), [])
 
     def test_shared_storage_rejected(self):

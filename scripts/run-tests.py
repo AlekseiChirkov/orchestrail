@@ -10,21 +10,49 @@ the first violation and the rule:
     ERROR: scripts/test-set.json: <JSON path>: <rule>: <detail>
 and exits 2 before any unit starts.
 
+`--static-inventory` prints, as one JSON array of `{path, identity, skip_markers}` in path
+and then source order, every `test_*` method defined in a module-level class that derives
+from an attribute of a module object (such as `unittest.TestCase`) or from such a class of
+the same file. It parses with `ast` and never imports or runs a test file: the `.py` unit
+sources, every tracked top-level tests/*.py and, in every tracked top-level tests/*.sh,
+each quoted here-document whose body contains `import unittest`; files under
+tests/fixtures/, tests/golden/ and tests/expected/ are skipped. Identities are
+`<path>::<Class>.<method>`, or `<path>#<label>.<n>::<Class>.<method>` for the n-th
+here-document with that delimiter label. Skip markers count the method's and its class's
+decorators calling or naming `unittest.skip`, `skipIf`, `skipUnless` or `expectedFailure`
+(directly or through a module-level name bound to such a call) and the method's
+`self.skipTest(` calls. A source that cannot be read or parsed exits 3 with an `ERROR:`
+line naming it. Like `--list`, it takes no lock.
+
 A test run (no `--list`) first checks the platform, the run interpreter
 (ORCHESTRAIL_TEST_PYTHON, an absolute path, else `python3` on PATH), pytest when a unit
 requires it and every unit source, then takes the per-worktree lock
-`<git dir>/orchestrail-run-tests.lock`. It runs the selected units one at a time in
-test-set order from the repository root, each with its stdout and stderr in
-`<run dir>/logs/<id>.out` and `.err` and the run directory's `bin/` first on PATH; a
+`<git dir>/orchestrail-run-tests.lock`. The job count is `--jobs N`, else
+ORCHESTRAIL_TEST_JOBS, else the usable CPUs; a given value must match `^[1-9][0-9]*$` (else
+exit 2 naming its source), values above 64 count as 64, and `--sequential` with `--jobs`
+above 1 is a usage error. With `--sequential` or one job the units run one at a time in
+test-set order without shards. Otherwise they run concurrently: whenever the running units
+leave room, the runner starts the waiting item with the largest `expected_seconds` (ties in
+test-set order, then shard index) that is admissible: its effective slots `min(slots, jobs)`
+fit the free slots, no exclusive unit runs and it is not exclusive itself, it shares no
+resource token with a running unit, and the running units' `memory_mib` plus its own stays
+within 80 % of MemAvailable at start; an item is always admissible when nothing runs. A
+unittest unit with `shards: N` above 1 runs as N items `<id>.<k>`, each the bootstrap with
+`--shard k/N` and the unit's slots, memory and timeout; the unit's records are the union of
+its shards', its duration spans its first shard's start to its last shard's end, its CPU
+times are the sums of its shards' and its peak memory is the largest per-sample sum over
+its shards. Every item runs from the repository root with its stdout and stderr in
+`<run dir>/logs/<item>.out` and `.err` and the run directory's `bin/` first on PATH; a
 unittest unit runs through scripts/run_tests_unit.py, and the validator unit receives
-ORCHESTRAIL_TEST_RESULTS, ORCHESTRAIL_TEST_TIMINGS=1 and ORCHESTRAIL_TEST_JOBS=1. It
-writes `<run dir>/report.json`, prints `start <id>` and `done <id> <status> <seconds>s` to
-stderr and only the result block to stdout. The run directory is `--report-dir` or a new
-`${TMPDIR:-/tmp}/orchestrail-tests.*`, removed after a passing run unless `--keep`.
+ORCHESTRAIL_TEST_RESULTS, ORCHESTRAIL_TEST_TIMINGS=1 and ORCHESTRAIL_TEST_JOBS=<its
+effective slots>. It writes `<run dir>/report.json`, prints `start <item>` and
+`done <item> <status> <seconds>s` to stderr in event order and only the result block to
+stdout. The run directory is `--report-dir` or a new `${TMPDIR:-/tmp}/orchestrail-tests.*`,
+removed after a passing run unless `--keep`.
 
 The runner owns the processes it starts. It makes itself a child subreaper and starts each
-unit in a new session with ORCHESTRAIL_TEST_UNIT=<run id>/<unit> and a private
-TMPDIR, TMP and TEMP `<run dir>/tmp/<unit>`, removed when the unit ends. A unit with
+item in a new session with ORCHESTRAIL_TEST_UNIT=<run id>/<item> and a private
+TMPDIR, TMP and TEMP `<run dir>/tmp/<item>`, removed when the item ends. A unit with
 `isolation.home: private` also gets private HOME and XDG directories, an empty git global
 file, GIT_CONFIG_NOSYSTEM=1 and the caller's hygiene pattern path when that file exists.
 A process belongs to a unit when it is the unit's root process, its initial environment
@@ -32,28 +60,77 @@ holds the unit's marker, or it descends from such a process. When a unit ends, t
 stops (TERM, then KILL after 2 s) its remaining processes; when the last unit ends, it
 stops every other process it adopted; it counts both as leaked processes and warns about
 them on stderr. A unit running longer than its `timeout_seconds` is stopped with status
-`timeout`. SIGINT or SIGTERM stops the running unit and every other owned process in one
-wave, counting the latter as leaked, marks the running unit
-`interrupted` and the others `not-run`, writes the report and exits 130 or 143. While a
-unit runs, the sum of VmRSS over its processes is sampled once per second.
+`timeout`. SIGINT or SIGTERM starts no further item and stops every running item and every
+other owned process in one wave, counting only the latter as leaked, marks the running
+units `interrupted` and the unstarted ones `not-run`, writes the report and exits 130 or
+143. While an item runs, the sum of VmRSS over its processes is sampled once per second.
+
+The run's wall time (CLOCK_MONOTONIC) and boot time (CLOCK_BOOTTIME) are taken from the
+engine's first statement until every unit is reaped, with three decimals; the recorded boot
+time is the wall time plus the rounded non-negative gap between the two intervals, and the
+suspend check uses the unrounded gap. At start the runner records the host: CPU model, usable CPUs (the affinity reduced to the rounded-up
+cgroup v2 `cpu.max` quota), memory, load, kernel, the processes of other suites
+(validator, golden suite, check suites, test runners that are neither the runner, its
+ancestors, its descendants nor holders of this run's marker), whether the host is a
+reference host and quiet, and whether no `__pycache__` exists below the checkout. While
+units run it counts other suites' processes once per second; any makes the host busy.
+The test conditions of scripts/test-conditions.json, when present, are validated (a
+violation exits 2 like a definition error) and evaluated at start, each from the
+repository root in the unit environment with its own temporary directory: exit 0 true,
+1 false, anything else or more than 10 s `unknown`. The ceiling verdict takes the first
+matching reason (interrupted, sequential fallback, partial selection, jobs override,
+host below the reference, suspended) or else compares the wall time with 900 and 810 s;
+`CEILING EXCEEDED`, `CEILING WARNING` and `CEILING MARGIN` lines go to stderr, and a
+sequential fallback prints its banner before the first unit and after the summary.
+
+Coverage baseline (scripts/test-coverage-baseline.json, schema version 1):
+`--write-baseline REPORT OUTPUT` writes it from a report of a sequential full run of the clean
+HEAD in which every unit passed and every condition of scripts/test-conditions.json is true or
+false: units, runtime records, validator group counts, revision, interpreter version and
+conditions from the report, the static inventory of the current tree and empty approved
+changes. It refuses with exit 2 and writes nothing otherwise, and never overwrites OUTPUT.
+With `--previous BASELINE` it copies that baseline's approved changes and refuses with
+exit 1, naming each item on stderr, when the new baseline loses a unit, a runtime or static
+identity, a group's run count, a pass or a skip count or marker without a matching change.
+`--compare-coverage BASELINE REPORT` prints one `<unit> <identity> <kind>` line per
+violation (missing, not-pass, newly-skipped, unit-missing, fewer-run, more-skipped,
+counts-unavailable, static-missing, more-skip-markers) and one stderr line
+`relaxed condition: <name>` per condition whose value differs from the baseline's
+(`unknown` always differs); such a condition lets its conditional identities be skipped and
+its groups skip up to the sum of their `max_extra_skips` more tests. An approved change
+counts only when complete and approved by its permitted approver (reduced-scale evidence
+must be tracked); a rename or injected clock counts only when every replacement passes
+without more skip markers, and a unit removal covers the unit's identities and groups; an
+invalid baseline, report or change exits 2 naming the file and its JSON path. A full run (no `--only`)
+compares itself with the committed baseline, records `coverage_comparison`, prints
+`COVERAGE` lines and exits 6 when every unit passed and a violation exists.
+`baseline_history_violations(root)` checks the current baseline against every version
+reachable from HEAD, both sides of every merge included, with read-only git. None of these
+commands takes the lock.
 
 Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition error,
-3 environment precondition failed (including an unusable lock or report file),
-5 another test run of the checkout holds the lock, 130/143 interrupted by SIGINT/SIGTERM.
+3 environment precondition failed (including an unusable lock or report file, or a test
+source the static inventory cannot read or parse),
+4 every unit passed and the ceiling was exceeded on a quiet reference host,
+5 another test run of the checkout holds the lock, 6 every unit passed and a coverage
+violation exists, 130/143 interrupted by SIGINT/SIGTERM. A full run whose committed
+baseline cannot be read reports an `ERROR:` line and exits 2 unless a unit failed.
 Python 3.11+ standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable, Sequence
+import ast
+from collections.abc import Callable, Iterable, Sequence
 import contextlib
 import ctypes
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import fcntl
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -72,6 +149,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFINITION = "scripts/test-set.json"
+CONDITIONS = "scripts/test-conditions.json"
 VALIDATOR_SOURCE = "scripts/validate-contracts.sh"
 GOLDEN_SUITE = "tests/golden-runs.py"
 BOOTSTRAP = "scripts/run_tests_unit.py"
@@ -88,7 +166,46 @@ MINIMUM_PYTHON = (3, 11)
 PROBE_TIMEOUT_SECONDS = 60
 EXCERPT_LINES = 60
 SEQUENTIAL_JOBS = 1
-SEQUENTIAL_VERDICT = ("not-enforced", "sequential-fallback")
+MAX_JOBS = 64
+JOBS_VARIABLE = "ORCHESTRAIL_TEST_JOBS"
+JOBS_PATTERN = re.compile(r"[1-9][0-9]*")
+MEMORY_ADMISSION_SHARE = 0.8
+# A sharded unit takes the first of these that any of its shards has; a unit some of whose
+# shards never started because of a stop signal is interrupted.
+SHARD_STATUS_ORDER = ("interrupted", "timeout", "error", "missing-dependency", "fail")
+SEQUENTIAL_BANNER = "CEILING NOT ENFORCED: sequential fallback"
+SUSPEND_TOLERANCE_SECONDS = 1.0
+PROC_ROOT = Path("/proc")
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+CONDITION_TIMEOUT_SECONDS = 10.0
+CONDITION_NAME = re.compile(r"[a-z0-9-]{1,48}")
+CONDITIONS_TOP_KEYS = ("schema_version", "condition_definitions", "conditional")
+CONDITION_KEYS = ("name", "argv", "home", "description")
+CONDITIONAL_KEYS = ("unit", "identity", "group", "condition", "max_extra_skips")
+BASELINE = "scripts/test-coverage-baseline.json"
+BASELINE_KEYS = ("schema_version", "revision", "interpreter_version", "units", "runtime", "validator_groups",
+                 "static", "environment", "approved_changes")
+RUNTIME_KEYS = ("unit", "identity", "outcome")
+BASELINE_GROUP_KEYS = ("name", "inner_ran", "inner_skipped")
+STATIC_KEYS = ("path", "identity", "skip_markers")
+APPROVED_KEYS = ("unit", "identity", "kind", "replacements", "reason", "evidence", "approved_by", "approved_on",
+                 "approval_reference")
+OWNER_KINDS = ("removed", "skipped", "count-reduced", "unit-removed")
+REVIEW_KINDS = ("renamed", "clock-injected")
+CHANGE_KINDS = (*OWNER_KINDS, "reduced-scale", *REVIEW_KINDS)
+APPROVERS = ("owner", "independent-review")
+OUTCOMES = ("pass", "fail", "error", "skip")
+OUTCOME_RANK = {"pass": 0, "skip": 1, "fail": 2, "error": 3}
+DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+REVISION_PATTERN = re.compile(r"[0-9a-f]{40}")
+HISTORY_UNAVAILABLE = "baseline history unavailable"
+REPORT_KEY_ORDER = (
+    "schema_version", "run_id", "mode", "selection", "jobs", "jobs_source", "revision", "host", "interpreter",
+    "tools", "started_at", "ended_at", "wall_seconds", "boottime_seconds", "ceiling", "units", "validator_groups",
+    "coverage", "coverage_comparison", "leaked_processes", "exit_code",
+)
+# A process of another suite: its command line names one of these.
+SUITE_PROGRAMS = (b"validate-contracts.sh", b"golden-runs.py", b"scripts/check-", b"run-tests.py")
 COUNT_KEYS = ("ran", "skipped", "failures", "errors")
 RESULT_OUTCOMES = {"PASS": "pass", "FAIL": "fail", "SKIP": "skip"}
 RESULT_PREFIXES = ("[PASS] ", "[FAIL] ", "[SKIP] ")
@@ -96,7 +213,12 @@ TIME_LINE = re.compile(r"  time_ms=(\d+)")
 RAN_LINE = re.compile(r"^Ran (\d+) tests? in ")
 SUMMARY_LINE = re.compile(r"^(?:OK|FAILED)\b")
 SKIPPED_FIELD = re.compile(r"skipped=(\d+)")
-PYTEST_PROVISIONING = "Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest"
+SKIP_DECORATORS = frozenset({"skip", "skipIf", "skipUnless", "expectedFailure"})
+STATIC_EXCLUDED = ("tests/fixtures/", "tests/golden/", "tests/expected/")
+HERE_DOCUMENT = re.compile(
+    r"(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\([A-Za-z_]\w*)|([A-Za-z_]\w*))"
+)
+PYTEST_PROVISIONING ="Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest"
 UNIT_MARKER = "ORCHESTRAIL_TEST_UNIT"
 HYGIENE_VARIABLE = "ORCHESTRAIL_HYGIENE_DENYLIST"
 HYGIENE_FILE = ("orchestrail", "hygiene-patterns.txt")
@@ -112,11 +234,6 @@ ENDED_STATES = ("Z", "X", "x")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 PR_SET_CHILD_SUBREAPER = 36
 PR_GET_CHILD_SUBREAPER = 37
-HOST_PLACEHOLDER: dict[str, Any] = dict.fromkeys((
-    "cpu_model", "usable_cpus", "affinity_cpus", "cgroup_cpu_limit", "mem_total_mib",
-    "mem_available_mib", "loadavg_1m", "kernel", "other_suite_processes",
-    "other_suite_processes_during_run", "reference", "quiet", "cold_start",
-))
 # Printed by the run interpreter as one JSON line; any `-c` prelude a wrapper adds runs first.
 INTERPRETER_PROBE = (
     "import json, sys\n"
@@ -166,13 +283,14 @@ EXCLUSION_KEYS = ("path", "reason")
 
 
 class DefinitionError(Exception):
-    """The first violation of the test-set definition."""
+    """The first violation of the test-set definition, or of another tracked file it names."""
 
-    def __init__(self, path: str, rule: str, detail: str) -> None:
-        super().__init__(f"{DEFINITION}: {path}: {rule}: {detail}")
+    def __init__(self, path: str, rule: str, detail: str, source: str = DEFINITION) -> None:
+        super().__init__(f"{source}: {path}: {rule}: {detail}")
         self.path = path
         self.rule = rule
         self.detail = detail
+        self.source = source
 
 
 def member(path: str, key: str) -> str:
@@ -425,9 +543,9 @@ def reject_constant(name: str) -> NoReturn:
     raise DefinitionError("$", "invalid-json", f"{name} is not valid JSON")
 
 
-def read_definition(root: Path) -> Any:
-    """Read and parse the definition file under root."""
-    path = root / DEFINITION
+def read_definition(root: Path, relative: str = DEFINITION) -> Any:
+    """Read and parse the definition file, or another JSON file of the same rules, under root."""
+    path = root / relative
     try:
         data = path.read_bytes()
     except FileNotFoundError:
@@ -466,6 +584,78 @@ def load_definition(root: Path) -> tuple[dict[str, Any], frozenset[str]]:
     definition = read_definition(root)
     tracked = tracked_files(root)
     return validate_definition(definition, tracked), tracked
+
+
+def check_condition_definition(value: Any, path: str, seen: set[str]) -> dict[str, Any]:
+    entry = require_object(value, path)
+    check_keys(entry, path, CONDITION_KEYS, CONDITION_KEYS)
+    name = require_string(entry["name"], member(path, "name"))
+    if not CONDITION_NAME.fullmatch(name):
+        raise DefinitionError(member(path, "name"), "name-pattern", f"{name!r} does not match {CONDITION_NAME.pattern}")
+    if name in seen:
+        raise DefinitionError(member(path, "name"), "duplicate-name", f"{name} is already defined")
+    seen.add(name)
+    argv_path = member(path, "argv")
+    argv = require_array(entry["argv"], argv_path)
+    if not argv:
+        raise DefinitionError(argv_path, "non-empty", "at least the program is required")
+    for index, element in enumerate(argv):
+        require_string(element, f"{argv_path}[{index}]")
+    home = require_string(entry["home"], member(path, "home"))
+    if home not in HOME_MODES:
+        raise DefinitionError(member(path, "home"), "enum", "must be inherit or private")
+    if not require_string(entry["description"], member(path, "description")).strip():
+        raise DefinitionError(member(path, "description"), "non-empty", "a description is required")
+    return entry
+
+
+def check_conditional(value: Any, path: str, names: set[str]) -> None:
+    entry = require_object(value, path)
+    check_keys(entry, path, CONDITIONAL_KEYS, CONDITIONAL_KEYS)
+    unit_id = require_string(entry["unit"], member(path, "unit"))
+    if not ID_PATTERN.fullmatch(unit_id):
+        raise DefinitionError(member(path, "unit"), "id-pattern", f"{unit_id!r} does not match {ID_PATTERN.pattern}")
+    named = [key for key in ("identity", "group") if isinstance(entry[key], str) and entry[key]]
+    for key in ("identity", "group"):
+        if entry[key] is not None and key not in named:
+            raise DefinitionError(member(path, key), "type", "expected a non-empty string or null")
+    if len(named) != 1:
+        raise DefinitionError(path, "identity-or-group", "exactly one of identity and group is a string")
+    condition = require_string(entry["condition"], member(path, "condition"))
+    if condition not in names:
+        raise DefinitionError(member(path, "condition"), "undefined-condition", f"{condition} is not defined")
+    require_integer(entry["max_extra_skips"], member(path, "max_extra_skips"), 0)
+
+
+def validate_conditions(document: Any) -> list[dict[str, Any]]:
+    """Return the condition definitions of a valid conditions file; raise on the first violation."""
+    top = require_object(document, "$")
+    check_keys(top, "$", CONDITIONS_TOP_KEYS, CONDITIONS_TOP_KEYS)
+    check_constant(top["schema_version"], "$.schema_version", 1)
+    seen: set[str] = set()
+    definitions = [
+        check_condition_definition(entry, f"$.condition_definitions[{index}]", seen)
+        for index, entry in enumerate(require_array(top["condition_definitions"], "$.condition_definitions"))
+    ]
+    for index, entry in enumerate(require_array(top["conditional"], "$.conditional")):
+        check_conditional(entry, f"$.conditional[{index}]", seen)
+    return definitions
+
+
+def read_condition_file(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the condition definitions and conditional entries under root; no file means none."""
+    if not (root / CONDITIONS).exists():
+        return [], []
+    try:
+        document = read_definition(root, CONDITIONS)
+        return validate_conditions(document), list(document["conditional"])
+    except DefinitionError as error:
+        raise DefinitionError(error.path, error.rule, error.detail, CONDITIONS) from None
+
+
+def read_conditions(root: Path) -> list[dict[str, Any]]:
+    """Read the test conditions under root; no file means no condition."""
+    return read_condition_file(root)[0]
 
 
 def unit_value(unit: dict[str, Any], key: str) -> Any:
@@ -572,6 +762,590 @@ def completeness_violations(root: Path) -> list[str]:
     return violations
 
 
+class InventoryError(Exception):
+    """A scanned test source that cannot be read or parsed."""
+
+
+def here_documents(text: str) -> list[tuple[str, bool, int, str]]:
+    """Return every here-document of a shell text as (label, quoted, first body line, body).
+
+    Operators are looked for only on lines outside here-document bodies; the bodies of
+    the operators on one line follow that line in order, each ending at the line that
+    equals its delimiter (after leading tabs for `<<-`) or at the end of the text.
+    """
+    lines = text.splitlines()
+    documents: list[tuple[str, bool, int, str]] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line.lstrip().startswith("#"):
+            continue
+        for match in HERE_DOCUMENT.finditer(line):
+            strip_tabs = bool(match.group(1))
+            quoted_label = match.group(2) or match.group(3) or match.group(4)
+            label = quoted_label or match.group(5)
+            first = index + 1
+            body: list[str] = []
+            while index < len(lines):
+                current = lines[index]
+                index += 1
+                if (current.lstrip("\t") if strip_tabs else current) == label:
+                    break
+                body.append(current.lstrip("\t") if strip_tabs else current)
+            documents.append((label, quoted_label is not None, first, "\n".join(body) + "\n"))
+    return documents
+
+
+def is_unittest_skip(node: ast.expr) -> bool:
+    return (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+            and node.value.id == "unittest" and node.attr in SKIP_DECORATORS)
+
+
+def skip_aliases(tree: ast.Module) -> set[str]:
+    """Return the module-level names bound to a call of a unittest skip decorator."""
+    names: set[str] = set()
+    for statement in tree.body:
+        if (isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call)
+                and is_unittest_skip(statement.value.func)):
+            names.update(target.id for target in statement.targets if isinstance(target, ast.Name))
+    return names
+
+
+def skip_decorators(decorators: Iterable[ast.expr], aliases: set[str]) -> int:
+    count = 0
+    for decorator in decorators:
+        callee = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if is_unittest_skip(callee) or (isinstance(callee, ast.Name) and callee.id in aliases):
+            count += 1
+    return count
+
+
+def skip_test_calls(method: ast.AST) -> int:
+    return sum(
+        1 for node in ast.walk(method)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "skipTest" and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "self"
+    )
+
+
+def is_test_class(node: ast.ClassDef, test_classes: set[str]) -> bool:
+    """A class derives from an attribute of a module object or from a same-file test class."""
+    return any(
+        (isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name))
+        or (isinstance(base, ast.Name) and base.id in test_classes)
+        for base in node.bases
+    )
+
+
+def module_tests(label: str, text: str, first_line: int = 1) -> list[tuple[str, int]]:
+    """Return (identity, skip markers) for every test method of the module-level test classes."""
+    try:
+        tree = ast.parse(text, filename=label)
+    except (SyntaxError, ValueError) as error:
+        line = getattr(error, "lineno", None)
+        where = f"line {first_line + line - 1}: " if isinstance(line, int) else ""
+        message = getattr(error, "msg", None) or str(error)
+        raise InventoryError(f"{label}: {where}{message}") from None
+    aliases = skip_aliases(tree)
+    test_classes: set[str] = set()
+    entries: list[tuple[str, int]] = []
+    for statement in tree.body:
+        if not isinstance(statement, ast.ClassDef) or not is_test_class(statement, test_classes):
+            continue
+        test_classes.add(statement.name)
+        class_markers = skip_decorators(statement.decorator_list, aliases)
+        for item in statement.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test_"):
+                markers = class_markers + skip_decorators(item.decorator_list, aliases) + skip_test_calls(item)
+                entries.append((f"{label}::{statement.name}.{item.name}", markers))
+    return entries
+
+
+def read_source(root: Path, path: str) -> str:
+    try:
+        return (root / path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise InventoryError(f"{path}: not UTF-8 at byte {error.start}") from None
+    except OSError as error:
+        raise InventoryError(f"{path}: {error.strerror or error}") from None
+
+
+def is_statically_scanned(path: str) -> bool:
+    return not path.startswith(STATIC_EXCLUDED)
+
+
+def static_inventory(root: Path) -> list[dict[str, Any]]:
+    """Return the static inventory of the checkout at root without importing any test file.
+
+    Scans the `.py` unit sources of the definition, every tracked top-level tests/*.py and
+    the quoted here-documents containing `import unittest` of every tracked top-level
+    tests/*.sh, in path order. Raises DefinitionError or InventoryError.
+    """
+    root = Path(root)
+    definition, tracked = load_definition(root)
+    python_files = {unit["source"] for unit in definition["units"] if unit["source"].endswith(".py")}
+    python_files.update(path for path in tracked if is_top_level_test_file(path) and path.endswith(".py"))
+    shell_files = {path for path in tracked if is_top_level_test_file(path) and path.endswith(".sh")}
+    inventory: list[dict[str, Any]] = []
+    for path in sorted((python_files | shell_files)):
+        if not is_statically_scanned(path):
+            continue
+        text = read_source(root, path)
+        if path in python_files:
+            tests = module_tests(path, text)
+        else:
+            tests = []
+            seen: dict[str, int] = {}
+            for label, quoted, first, body in here_documents(text):
+                seen[label] = seen.get(label, 0) + 1
+                if quoted and "import unittest" in body:
+                    tests.extend(module_tests(f"{path}#{label}.{seen[label]}", body, first))
+        inventory.extend({"path": path, "identity": identity, "skip_markers": markers}
+                         for identity, markers in tests)
+    return inventory
+
+
+# Coverage baseline, comparison and history. A baseline or report problem is a
+# DefinitionError whose source is the file as named on the command line.
+
+def read_json_file(path: Path, label: str) -> Any:
+    """Read a JSON file under the definition's parsing rules, naming it as `label` on error."""
+    try:
+        return read_definition(Path.cwd(), str(path))
+    except DefinitionError as error:
+        raise DefinitionError(error.path, error.rule, error.detail, label) from None
+
+
+def relabelled(label: str, check: Callable[[], Any]) -> Any:
+    """Run a validation, naming `label` as the source of its first violation."""
+    try:
+        return check()
+    except DefinitionError as error:
+        raise DefinitionError(error.path, error.rule, error.detail, label) from None
+
+
+def require_text(value: Any, path: str) -> str:
+    text = require_string(value, path)
+    if not text:
+        raise DefinitionError(path, "non-empty", "an empty string is not allowed")
+    return text
+
+
+def require_count(value: Any, path: str) -> int | None:
+    """Return an inner count: null or an integer of at least 0."""
+    if value is None:
+        return None
+    return require_integer(value, path, 0)
+
+
+def check_object(value: Any, path: str, keys: Sequence[str]) -> dict[str, Any]:
+    entry = require_object(value, path)
+    check_keys(entry, path, keys, keys)
+    return entry
+
+
+def check_approved_change(value: Any, path: str, root: Path | None,
+                          tracked: frozenset[str] | None = None) -> dict[str, Any]:
+    """Validate one approved change.
+
+    With `root`, reduced-scale evidence must be a file there that git tracks (`tracked`).
+    """
+    record = check_object(value, path, APPROVED_KEYS)
+    for key in ("unit", "identity", "reason", "approval_reference"):
+        require_text(record[key], member(path, key))
+    kind = require_string(record["kind"], member(path, "kind"))
+    if kind not in CHANGE_KINDS:
+        raise DefinitionError(member(path, "kind"), "enum", f"{kind!r} is not one of {', '.join(CHANGE_KINDS)}")
+    replacements = require_array(record["replacements"], member(path, "replacements"))
+    for index, replacement in enumerate(replacements):
+        require_text(replacement, f"{member(path, 'replacements')}[{index}]")
+    evidence = require_text(record["evidence"], member(path, "evidence"))
+    parts = evidence.split("/")
+    if evidence.startswith("/") or any(part in ("", ".", "..") for part in parts):
+        raise DefinitionError(member(path, "evidence"), "repository-path",
+                              f"{evidence!r} is not a path inside the repository")
+    approver = require_string(record["approved_by"], member(path, "approved_by"))
+    if approver not in APPROVERS:
+        raise DefinitionError(member(path, "approved_by"), "enum", f"{approver!r} is not one of {', '.join(APPROVERS)}")
+    if kind in OWNER_KINDS and approver != "owner":
+        raise DefinitionError(member(path, "approved_by"), "approver", f"a {kind} change needs approved_by owner")
+    if kind in REVIEW_KINDS:
+        if approver != "independent-review":
+            raise DefinitionError(member(path, "approved_by"), "approver",
+                                  f"a {kind} change needs approved_by independent-review")
+        if not replacements:
+            raise DefinitionError(member(path, "replacements"), "non-empty", f"a {kind} change names its replacements")
+    if kind == "reduced-scale" and root is not None:
+        if not (root / evidence).is_file():
+            raise DefinitionError(member(path, "evidence"), "evidence-missing", f"{evidence} does not exist in the tree")
+        if evidence not in (tracked if tracked is not None else tracked_files(root)):
+            raise DefinitionError(member(path, "evidence"), "evidence-untracked", f"{evidence} is not tracked by git")
+    approved_on = require_string(record["approved_on"], member(path, "approved_on"))
+    try:
+        if not DATE_PATTERN.fullmatch(approved_on):
+            raise ValueError(approved_on)
+        date.fromisoformat(approved_on)
+    except ValueError:
+        raise DefinitionError(member(path, "approved_on"), "date", f"{approved_on!r} is not a YYYY-MM-DD date") from None
+    return record
+
+
+def validate_baseline(document: Any, root: Path | None) -> dict[str, Any]:
+    """Return a valid coverage baseline (schema version 1); raise on its first violation."""
+    top = check_object(document, "$", BASELINE_KEYS)
+    check_constant(top["schema_version"], "$.schema_version", 1)
+    if not REVISION_PATTERN.fullmatch(require_string(top["revision"], "$.revision")):
+        raise DefinitionError("$.revision", "revision", "expected 40 lowercase hexadecimal digits")
+    require_text(top["interpreter_version"], "$.interpreter_version")
+    units = require_array(top["units"], "$.units")
+    for index, unit_id in enumerate(units):
+        if require_text(unit_id, f"$.units[{index}]") in units[:index]:
+            raise DefinitionError(f"$.units[{index}]", "duplicate-unit", f"{unit_id} appears twice")
+    seen: set[tuple[str, str]] = set()
+    for index, value in enumerate(require_array(top["runtime"], "$.runtime")):
+        path = f"$.runtime[{index}]"
+        record = check_object(value, path, RUNTIME_KEYS)
+        key = (require_text(record["unit"], member(path, "unit")), require_text(record["identity"], member(path, "identity")))
+        if require_string(record["outcome"], member(path, "outcome")) not in OUTCOMES:
+            raise DefinitionError(member(path, "outcome"), "enum", f"{record['outcome']!r} is not an outcome")
+        if key in seen:
+            raise DefinitionError(path, "duplicate-identity", f"{key[0]} {key[1]} appears twice")
+        seen.add(key)
+    for index, value in enumerate(require_array(top["validator_groups"], "$.validator_groups")):
+        path = f"$.validator_groups[{index}]"
+        group = check_object(value, path, BASELINE_GROUP_KEYS)
+        require_text(group["name"], member(path, "name"))
+        require_count(group["inner_ran"], member(path, "inner_ran"))
+        require_count(group["inner_skipped"], member(path, "inner_skipped"))
+    for index, value in enumerate(require_array(top["static"], "$.static")):
+        path = f"$.static[{index}]"
+        entry = check_object(value, path, STATIC_KEYS)
+        require_text(entry["path"], member(path, "path"))
+        require_text(entry["identity"], member(path, "identity"))
+        require_integer(entry["skip_markers"], member(path, "skip_markers"), 0)
+    environment = require_object(top["environment"], "$.environment")
+    for name, value in environment.items():
+        require_boolean(value, member("$.environment", name))
+    tracked: frozenset[str] | None = None
+    for index, value in enumerate(require_array(top["approved_changes"], "$.approved_changes")):
+        if root is not None and tracked is None and isinstance(value, dict) and value.get("kind") == "reduced-scale":
+            tracked = tracked_files(root)
+        check_approved_change(value, f"$.approved_changes[{index}]", root, tracked)
+    return top
+
+
+def validate_report(document: Any) -> dict[str, Any]:
+    """Check the report fields a comparison or a baseline reads; raise on the first violation."""
+    report = require_object(document, "$")
+    for key in ("units", "coverage", "validator_groups", "host"):
+        if key not in report:
+            raise DefinitionError(member("$", key), "required-key", "missing")
+    for index, value in enumerate(require_array(report["units"], "$.units")):
+        unit = require_object(value, f"$.units[{index}]")
+        require_text(unit.get("id"), f"$.units[{index}].id")
+    for index, value in enumerate(require_array(report["coverage"], "$.coverage")):
+        path = f"$.coverage[{index}]"
+        record = require_object(value, path)
+        require_text(record.get("unit"), member(path, "unit"))
+        require_text(record.get("identity"), member(path, "identity"))
+        if record.get("outcome") not in OUTCOMES:
+            raise DefinitionError(member(path, "outcome"), "enum", f"{record.get('outcome')!r} is not an outcome")
+    for index, value in enumerate(require_array(report["validator_groups"], "$.validator_groups")):
+        path = f"$.validator_groups[{index}]"
+        group = require_object(value, path)
+        require_text(group.get("name"), member(path, "name"))
+        require_count(group.get("inner_ran"), member(path, "inner_ran"))
+        require_count(group.get("inner_skipped"), member(path, "inner_skipped"))
+    host = require_object(report["host"], "$.host")
+    conditions = require_object(host.get("conditions"), "$.host.conditions")
+    for name, value in conditions.items():
+        if not (value is True or value is False or value == "unknown"):
+            raise DefinitionError(member("$.host.conditions", name), "enum", "expected true, false or unknown")
+    return report
+
+
+class Approvals:
+    """The approved changes of a baseline, looked up by kind."""
+
+    def __init__(self, records: Iterable[dict[str, Any]]) -> None:
+        self.records = list(records)
+
+    def matches(self, kinds: Iterable[str], unit: str | None, identity: str) -> list[dict[str, Any]]:
+        wanted = set(kinds)
+        return [record for record in self.records if record["kind"] in wanted and record["identity"] == identity
+                and (unit is None or record["unit"] == unit)]
+
+    def has(self, kinds: Iterable[str], unit: str | None, identity: str) -> bool:
+        return bool(self.matches(kinds, unit, identity))
+
+    def unit_removed(self, unit: str) -> bool:
+        return any(record["kind"] == "unit-removed" and record["unit"] == unit for record in self.records)
+
+    def replaced(self, unit: str | None, identity: str, satisfied: Callable[[str], bool]) -> bool:
+        """True when a renamed or clock-injected change names replacements that all satisfy `satisfied`."""
+        return any(all(satisfied(replacement) for replacement in record["replacements"])
+                   for record in self.matches(REVIEW_KINDS, unit, identity))
+
+
+class Ownership:
+    """Which unit a baseline's static paths and validator groups belong to.
+
+    A static path belongs to the unit whose runtime identities name it as `<path>::…`, else to
+    the unit of the definition with that source, else to the validator unit. A group belongs
+    to the unit with a runtime identity `<group name>#<n>`, else to the validator unit.
+    """
+
+    def __init__(self, baseline: dict[str, Any], definition: dict[str, Any] | None) -> None:
+        self.validator: str | None = None
+        self.paths: dict[str, str] = {}
+        if definition is not None:
+            self.validator = next(unit["id"] for unit in definition["units"] if unit["kind"] == "validator")
+        for record in baseline["runtime"]:
+            if "::" in record["identity"]:
+                self.paths.setdefault(record["identity"].split("::", 1)[0], record["unit"])
+        for unit in (definition or {}).get("units", []):
+            self.paths.setdefault(unit["source"], unit["id"])
+        self.groups: dict[str, str] = {}
+        for record in baseline["runtime"]:
+            name, separator, ordinal = record["identity"].rpartition("#")
+            if separator and ordinal.isdigit():
+                self.groups.setdefault(name, record["unit"])
+
+    def of_path(self, path: str) -> str | None:
+        return self.paths.get(path, self.validator)
+
+    def of_group(self, name: str) -> str | None:
+        return self.groups.get(name, self.validator)
+
+
+def condition_differs(baseline: dict[str, Any], current: dict[str, Any], name: str) -> bool:
+    """A condition differs when its current value is unknown, missing or unequal to the baseline's."""
+    value = current.get(name)
+    if value is not True and value is not False:
+        return True
+    return baseline.get(name) is not value
+
+
+def static_markers(entries: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Return each static identity's skip marker count, the highest when an identity repeats."""
+    markers: dict[str, int] = {}
+    for entry in entries:
+        markers[entry["identity"]] = max(entry["skip_markers"], markers.get(entry["identity"], 0))
+    return markers
+
+
+def compare_coverage(baseline: dict[str, Any], report: dict[str, Any], root: Path,
+                     definition: dict[str, Any]) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Compare a report and the current tree with a baseline.
+
+    Returns the violations as (unit, identity, kind) and the relaxed condition names.
+    """
+    _definitions, conditional = read_condition_file(root)
+    environment, current = baseline["environment"], report["host"]["conditions"]
+    differing = {entry["condition"] for entry in conditional if condition_differs(environment, current, entry["condition"])}
+    relaxed_identities = {(entry["unit"], entry["identity"]) for entry in conditional
+                          if entry["identity"] and entry["condition"] in differing}
+    allowance: dict[str, int] = {}
+    for entry in conditional:
+        if entry["group"] and entry["condition"] in differing:
+            allowance[entry["group"]] = allowance.get(entry["group"], 0) + entry["max_extra_skips"]
+    approvals = Approvals(baseline["approved_changes"])
+    owners = Ownership(baseline, definition)
+    defined = {unit["id"] for unit in definition["units"]}
+    reported = {unit["id"] for unit in report["units"]}
+    violations: list[tuple[str, str, str]] = []
+    absent: set[str] = set()
+    for unit_id in baseline["units"]:
+        if unit_id in reported and unit_id in defined:
+            continue
+        absent.add(unit_id)
+        if not approvals.unit_removed(unit_id):
+            violations.append((unit_id, unit_id, "unit-missing"))
+
+    outcomes: dict[tuple[str, str], str] = {}
+    for record in report["coverage"]:
+        key = (record["unit"], record["identity"])
+        previous = outcomes.get(key)
+        if previous is None or OUTCOME_RANK[record["outcome"]] > OUTCOME_RANK[previous]:
+            outcomes[key] = record["outcome"]
+    for record in baseline["runtime"]:
+        unit_id, identity = record["unit"], record["identity"]
+        if unit_id in absent:
+            continue
+        outcome = outcomes.get((unit_id, identity))
+        if outcome is None:
+            if not (approvals.has(("removed",), unit_id, identity) or approvals.replaced(
+                    unit_id, identity, lambda name: outcomes.get((unit_id, name)) == "pass")):
+                violations.append((unit_id, identity, "missing"))
+        elif outcome == "skip":
+            if record["outcome"] != "skip" and (unit_id, identity) not in relaxed_identities \
+                    and not approvals.has(("skipped",), unit_id, identity):
+                violations.append((unit_id, identity, "newly-skipped"))
+        elif outcome != "pass":
+            violations.append((unit_id, identity, "not-pass"))
+
+    groups = {group["name"]: group for group in report["validator_groups"]}
+    for group in baseline["validator_groups"]:
+        name = group["name"]
+        owner = owners.of_group(name) or name
+        if owner in absent or (group["inner_ran"] is None and group["inner_skipped"] is None):
+            continue
+        found = groups.get(name)
+        if found is None:
+            if not approvals.has(("removed", "count-reduced"), owner, name):
+                violations.append((owner, name, "missing"))
+            continue
+        if found["inner_ran"] is None or found["inner_skipped"] is None:
+            violations.append((owner, name, "counts-unavailable"))
+            continue
+        reduced = approvals.has(("count-reduced",), owner, name)
+        if group["inner_ran"] is not None and found["inner_ran"] < group["inner_ran"] and not reduced:
+            violations.append((owner, name, "fewer-run"))
+        if group["inner_skipped"] is not None and not reduced \
+                and found["inner_skipped"] > group["inner_skipped"] + allowance.get(name, 0) \
+                and not approvals.has(("skipped",), owner, name):
+            violations.append((owner, name, "more-skipped"))
+
+    current_static = static_markers(static_inventory(root))
+    for entry in baseline["static"]:
+        unit_id = owners.of_path(entry["path"]) or entry["path"]
+        if unit_id in absent:
+            continue
+        identity, limit = entry["identity"], entry["skip_markers"]
+        markers = current_static.get(identity)
+        if markers is None:
+            if not (approvals.has(("removed",), None, identity) or approvals.replaced(
+                    None, identity, lambda name: name in current_static and current_static[name] <= limit)):
+                violations.append((unit_id, identity, "static-missing"))
+        elif markers > limit and not approvals.has(("skipped",), None, identity):
+            violations.append((unit_id, identity, "more-skip-markers"))
+    return violations, sorted(differing)
+
+
+def baseline_losses(older: dict[str, Any], newer: dict[str, Any], approvals: Approvals, *,
+                    compare_skips: bool) -> list[str]:
+    """Return one message per coverage item of `older` that `newer` loses without an approved change.
+
+    An approved removal of a unit covers its runtime and static identities and its groups.
+    Skip outcomes and skip counts are compared only when `compare_skips` is true.
+    """
+    losses: list[str] = []
+    removed: set[str] = set()
+    for unit_id in older["units"]:
+        if unit_id not in newer["units"]:
+            if approvals.unit_removed(unit_id):
+                removed.add(unit_id)
+            else:
+                losses.append(f"unit {unit_id} is missing")
+    owners = Ownership(older, None)
+    newer_runtime = {(record["unit"], record["identity"]): record["outcome"] for record in newer["runtime"]}
+    for record in older["runtime"]:
+        unit_id, identity = record["unit"], record["identity"]
+        if unit_id in removed:
+            continue
+        outcome = newer_runtime.get((unit_id, identity))
+        if outcome is None:
+            if not (approvals.has(("removed",), unit_id, identity) or approvals.replaced(
+                    unit_id, identity, lambda name: newer_runtime.get((unit_id, name)) == "pass")):
+                losses.append(f"runtime identity {unit_id} {identity} is missing")
+        elif compare_skips and record["outcome"] == "pass" and outcome == "skip" \
+                and not approvals.has(("skipped",), unit_id, identity):
+            losses.append(f"runtime identity {unit_id} {identity} is skip where an earlier baseline recorded pass")
+    newer_groups = {group["name"]: group for group in newer["validator_groups"]}
+    for group in older["validator_groups"]:
+        name = group["name"]
+        if owners.of_group(name) in removed:
+            continue
+        found = newer_groups.get(name)
+        reduced = approvals.has(("count-reduced", "removed"), None, name)
+        if found is None:
+            if not reduced:
+                losses.append(f"validator group {name} is missing")
+            continue
+        if group["inner_ran"] is not None and (found["inner_ran"] is None or found["inner_ran"] < group["inner_ran"]) \
+                and not reduced:
+            losses.append(f"validator group {name} ran {found['inner_ran']} tests where an earlier baseline "
+                          f"recorded {group['inner_ran']}")
+        if compare_skips and group["inner_skipped"] is not None and found["inner_skipped"] is not None \
+                and found["inner_skipped"] > group["inner_skipped"] and not reduced \
+                and not approvals.has(("skipped",), None, name):
+            losses.append(f"validator group {name} skipped {found['inner_skipped']} tests where an earlier baseline "
+                          f"recorded {group['inner_skipped']}")
+    newer_static = static_markers(newer["static"])
+    for entry in older["static"]:
+        if owners.of_path(entry["path"]) in removed:
+            continue
+        identity, limit = entry["identity"], entry["skip_markers"]
+        markers = newer_static.get(identity)
+        if markers is None:
+            if not (approvals.has(("removed",), None, identity) or approvals.replaced(
+                    None, identity, lambda name: name in newer_static and newer_static[name] <= limit)):
+                losses.append(f"static identity {identity} is missing")
+        elif markers > limit and not approvals.has(("skipped",), None, identity):
+            losses.append(f"static identity {identity} has {markers} skip markers where an earlier baseline "
+                          f"recorded {limit}")
+    return losses
+
+
+def git_text(root: Path, *arguments: str) -> str | None:
+    output = git_output(root, *arguments)
+    return None if output is None else output.decode("utf-8", "replace")
+
+
+def baseline_history_violations(root: Path) -> list[str]:
+    """Return one message per coverage item that the current baseline lost against any committed version.
+
+    Reads every version of the baseline in the history of HEAD with read-only git. Without
+    any committed version and without a current file, nothing is checked. When the history
+    cannot be read, the only message is `baseline history unavailable`.
+    """
+    root = Path(root)
+    shallow = git_text(root, "rev-parse", "--is-shallow-repository")
+    commits = git_text(root, "rev-list", "--full-history", "HEAD", "--", BASELINE)
+    if shallow is None or shallow.strip() != "false" or commits is None:
+        return [HISTORY_UNAVAILABLE]
+    versions: list[tuple[str, Any]] = []
+    messages: list[str] = []
+    for commit in commits.split():
+        text = git_text(root, "show", f"{commit}:{BASELINE}")
+        if text is None:
+            continue
+        try:
+            versions.append((commit, json.loads(text)))
+        except json.JSONDecodeError as error:
+            messages.append(f"{BASELINE} at {commit} is not valid JSON: {error.msg}")
+    path = root / BASELINE
+    if not path.exists():
+        if versions:
+            messages.append(f"{BASELINE} is missing although {len(versions)} committed versions exist")
+        return messages
+    try:
+        current = validate_baseline(read_json_file(path, BASELINE), root)
+    except DefinitionError as error:
+        return messages + [str(error)]
+    approvals = Approvals(current["approved_changes"])
+    for commit, document in versions:
+        try:
+            older = validate_baseline(document, None)
+        except DefinitionError as error:
+            messages.append(f"{BASELINE} at {commit}: {error.path}: {error.rule}: {error.detail}")
+            continue
+        for record in older["approved_changes"]:
+            if record not in current["approved_changes"]:
+                messages.append(f"approved change {record['kind']} of {record['unit']} {record['identity']} "
+                                f"from {commit} is missing")
+        same_environment = older["environment"] == current["environment"]
+        for loss in baseline_losses(older, current, approvals, compare_skips=same_environment):
+            messages.append(f"{loss} (committed in {commit})")
+    unique: list[str] = []
+    for message in messages:
+        if message not in unique:
+            unique.append(message)
+    return unique
+
+
 def exit_code(*, usage_error: bool = False, precondition_failed: bool = False, lock_held: bool = False,
               interrupted_by: int | None = None, units_passed: bool = True,
               coverage_violation: bool = False, verdict: str | None = None) -> int:
@@ -633,10 +1407,70 @@ class UnitRun:
         self.diagnostic: str | None = None
         self.stopped_by: str | None = None
         self.peak_tree_rss_mib: float | None = None
+        self.items: list[ItemRun] = []
 
     @property
     def unit_id(self) -> str:
         return self.unit["id"]
+
+    @property
+    def sharded(self) -> bool:
+        return any(item.shard is not None for item in self.items)
+
+
+class ItemRun:
+    """One process tree the runner starts: a whole unit, or one shard of a sharded unit."""
+
+    def __init__(self, owner: UnitRun, order: int, slots: int, shard: int | None = None,
+                 shards: int = 1) -> None:
+        self.owner = owner
+        self.unit = owner.unit
+        self.order = order
+        self.slots = slots
+        self.shard = shard
+        self.shards = shards
+        self.name = self.unit["id"] if shard is None else f"{self.unit['id']}.{shard}"
+        self.status = "not-run"
+        self.exit_code: int | None = None
+        self.start_offset_seconds = 0.0
+        self.duration_seconds = 0.0
+        self.user_seconds: float | None = None
+        self.system_seconds: float | None = None
+        self.logs: list[Path] = []
+        self.diagnostic: str | None = None
+        self.stopped_by: str | None = None
+        self.peak_tree_rss_mib: float | None = None
+        self.records: Path | None = None
+        self.coverage: list[dict[str, Any]] = []
+        self.started: float | None = None
+        self.ended: float | None = None
+        self.process: subprocess.Popen[bytes] | None = None
+        self.directories: UnitDirectories | None = None
+        self.streams: list[Any] = []
+
+    @property
+    def root(self) -> int:
+        assert self.process is not None
+        return self.process.pid
+
+    @property
+    def memory_mib(self) -> int:
+        return self.unit["memory_mib"]
+
+    @property
+    def exclusive(self) -> bool:
+        return bool(unit_value(self.unit, "exclusive"))
+
+    @property
+    def resources(self) -> frozenset[str]:
+        return frozenset(unit_value(self.unit, "resources"))
+
+    def priority(self, mode: str) -> tuple[Any, ...]:
+        """Sort key: test-set order when sequential, else the longest expected first."""
+        index = self.shard if self.shard is not None else 0
+        if mode == "sequential":
+            return (self.order, index)
+        return (-self.unit["expected_seconds"], self.order, index)
 
 
 class SignalState:
@@ -675,6 +1509,9 @@ class RunContext:
         self.signals = signals if signals is not None else SignalState()
         self.hygiene_patterns = hygiene_patterns(os.environ)
         self.leaked_processes = 0
+        self.foreign_during_run = 0
+        # Root processes of running items, whose exit status only their own wait collects.
+        self.running_roots: set[int] = set()
 
     @property
     def results_path(self) -> Path:
@@ -874,13 +1711,15 @@ def create_run_directory(report_dir: Path | None, interpreter: Interpreter) -> P
     return run_dir
 
 
-def unit_command(context: RunContext, unit: dict[str, Any], records: Path | None) -> list[str]:
-    """Return the argv that starts a unit; a unittest unit runs through the bootstrap."""
+def unit_command(context: RunContext, unit: dict[str, Any], records: Path | None,
+                 shard: int | None = None, shards: int = 1) -> list[str]:
+    """Return the argv that starts a unit or one of its shards; unittest units run through the bootstrap."""
     argv = [context.interpreter.path if element == PYTHON else element for element in unit["argv"]]
     if unit["kind"] != "unittest" or records is None:
         return argv
     position = unit["argv"].index(unit["source"])
-    return [argv[0], *argv[1:position], BOOTSTRAP, "--records", str(records), "--",
+    selection = ["--shard", f"{shard}/{shards}"] if shard is not None else []
+    return [argv[0], *argv[1:position], BOOTSTRAP, "--records", str(records), *selection, "--",
             unit["source"], *argv[position + 1:]]
 
 
@@ -902,11 +1741,12 @@ def hygiene_patterns(environment: dict[str, str] | os._Environ[str]) -> str | No
 
 
 class UnitDirectories:
-    """The private directories of one unit under `<run dir>/tmp/`."""
+    """The private directories of one unit or shard under `<run dir>/tmp/`."""
 
-    def __init__(self, run_dir: Path, unit: dict[str, Any]) -> None:
-        self.temporary = run_dir / "tmp" / unit["id"]
-        self.private = run_dir / "tmp" / f"{unit['id']}.home"
+    def __init__(self, run_dir: Path, unit: dict[str, Any], name: str | None = None) -> None:
+        name = name if name is not None else unit["id"]
+        self.temporary = run_dir / "tmp" / name
+        self.private = run_dir / "tmp" / f"{name}.home"
         self.home_mode = unit_value(unit, "isolation").get("home", "inherit")
 
     @property
@@ -930,14 +1770,18 @@ class UnitDirectories:
             shutil.rmtree(directory, ignore_errors=True)
 
 
-def unit_environment(context: RunContext, unit: dict[str, Any],
-                     directories: UnitDirectories | None = None) -> dict[str, str]:
-    """Return the caller's environment with the run's bin/ first on PATH and the unit's isolation."""
+def unit_environment(context: RunContext, unit: dict[str, Any], directories: UnitDirectories | None = None,
+                     name: str | None = None, slots: int = SEQUENTIAL_JOBS) -> dict[str, str]:
+    """Return the caller's environment with the run's bin/ first on PATH and the unit's isolation.
+
+    `name` is the unit or shard the marker names; the validator receives its effective
+    slots as its job count.
+    """
     environment = dict(os.environ)
     path = environment.get("PATH")
     bin_dir = str(context.run_dir / "bin")
     environment["PATH"] = f"{bin_dir}{os.pathsep}{path}" if path else bin_dir
-    environment[UNIT_MARKER] = context.marker(unit["id"])
+    environment[UNIT_MARKER] = context.marker(name if name is not None else unit["id"])
     if directories is not None:
         for name in ("TMPDIR", "TMP", "TEMP"):
             environment[name] = str(directories.temporary)
@@ -953,7 +1797,7 @@ def unit_environment(context: RunContext, unit: dict[str, Any],
     if unit["kind"] == "validator":
         environment["ORCHESTRAIL_TEST_RESULTS"] = str(context.results_path)
         environment["ORCHESTRAIL_TEST_TIMINGS"] = "1"
-        environment["ORCHESTRAIL_TEST_JOBS"] = "1"
+        environment[JOBS_VARIABLE] = str(slots)
     return environment
 
 
@@ -978,10 +1822,10 @@ class ProcessInfo:
         return (self.pid, self.start_ticks)
 
 
-def read_process(pid: int) -> ProcessInfo | None:
+def read_process(pid: int, proc: Path = PROC_ROOT) -> ProcessInfo | None:
     """Read /proc/<pid>/stat; return None when the process does not exist."""
     try:
-        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        text = (proc / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     fields = text.rpartition(")")[2].split()
@@ -1048,13 +1892,13 @@ def stop_processes(identities: Iterable[tuple[int, int]], grace_seconds: float =
     return len(targets)
 
 
-def process_table() -> dict[int, ProcessInfo]:
+def process_table(proc: Path = PROC_ROOT) -> dict[int, ProcessInfo]:
     """Return every process currently listed in /proc."""
     table: dict[int, ProcessInfo] = {}
     with contextlib.suppress(OSError):
-        for entry in os.listdir("/proc"):
+        for entry in os.listdir(proc):
             if entry.isdigit():
-                info = read_process(int(entry))
+                info = read_process(int(entry), proc)
                 if info is not None:
                     table[info.pid] = info
     return table
@@ -1134,11 +1978,14 @@ def reap_adopted(exclude: Iterable[int] = ()) -> None:
 
 
 def stop_leftovers(context: RunContext, marker: str | None) -> None:
-    """Stop the remaining processes of a unit that ended (or every owned one), counting leaks."""
+    """Stop the remaining processes of an item that ended (or every owned one), counting leaks.
+
+    The roots of items still running are neither stopped by marker nor reaped here.
+    """
     table = process_table()
     pids = attributed_processes(table, None, marker) if marker is not None else owned_processes(table)
-    context.leaked_processes += stop_processes(identities_of(table, pids))
-    reap_adopted()
+    context.leaked_processes += stop_processes(identities_of(table, pids), unreaped=context.running_roots)
+    reap_adopted(exclude=context.running_roots)
 
 
 class ChildSubreaper:
@@ -1164,110 +2011,550 @@ class ChildSubreaper:
             self.prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0)
 
 
-def watch(context: RunContext, run: UnitRun, process: subprocess.Popen[bytes]) -> Any:
-    """Wait for the unit's root process while sampling memory and enforcing the watchdog.
+# Clocks, host facts and the ceiling verdict.
 
-    Returns the root's wait status and resource usage. A watchdog expiry or a stop signal
-    stops every process of the unit and records why.
+def read_clocks() -> tuple[float, float]:
+    """Return the CLOCK_MONOTONIC and CLOCK_BOOTTIME readings, in seconds."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC), time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def requested_jobs(arguments: argparse.Namespace,
+                   environment: dict[str, str] | os._Environ[str] = os.environ) -> tuple[int | None, str]:
+    """Return the job count given by `--jobs` or ORCHESTRAIL_TEST_JOBS, clamped at 64, and its source.
+
+    Without either the count is None and the source `default`. A given value that is not a
+    positive decimal integer without leading zeros is a usage error naming its source, and
+    so is `--sequential` with `--jobs` above 1.
     """
-    root = process.pid
-    marker = context.marker(run.unit_id)
-    started = time.monotonic()
-    timeout = run.unit["timeout_seconds"]
-    next_sample = started
-    while True:
-        pid, wait_status, usage = os.wait4(root, os.WNOHANG)
-        if pid == root:
-            return wait_status, usage
-        now = time.monotonic()
-        if context.signals.received is not None:
-            run.stopped_by = "interrupted"
-        elif now - started > timeout:
-            run.stopped_by = "timeout"
-        if run.stopped_by is not None:
-            table = process_table()
-            unit_pids = attributed_processes(table, root, marker)
-            others: set[int] = set()
-            if run.stopped_by == "interrupted":
-                # A stop signal stops every owned process in the same wave as the unit's own;
-                # those outside the unit are leaked processes of earlier units.
-                others = owned_processes(table) - unit_pids
-                context.leaked_processes += sum(is_running(identity) for identity in identities_of(table, others))
-            stop_processes(identities_of(table, unit_pids | others), unreaped=(root,))
-            _, wait_status, usage = os.wait4(root, 0)
-            return wait_status, usage
-        if now >= next_sample:
-            table = process_table()
-            sample = tree_rss_mib(attributed_processes(table, root, marker))
-            if run.peak_tree_rss_mib is None or sample > run.peak_tree_rss_mib:
-                run.peak_tree_rss_mib = round(sample, 1)
-            next_sample += SAMPLE_INTERVAL_SECONDS
-        time.sleep(POLL_SECONDS)
+    if getattr(arguments, "jobs", None) is not None:
+        value, source, label = arguments.jobs, "option", "--jobs"
+    elif JOBS_VARIABLE in environment:
+        value, source, label = environment[JOBS_VARIABLE], "environment", JOBS_VARIABLE
+    else:
+        return None, "default"
+    if JOBS_PATTERN.fullmatch(value) is None:
+        raise UsageError(f"{label}: {value!r} is not a positive integer without leading zeros")
+    # A value longer than the limit's digits is above it; comparing the length first keeps a
+    # value beyond the interpreter's integer conversion limit from raising.
+    jobs = MAX_JOBS if len(value) > len(str(MAX_JOBS)) else min(int(value), MAX_JOBS)
+    if source == "option" and arguments.sequential and jobs > SEQUENTIAL_JOBS:
+        raise UsageError("--sequential cannot be combined with --jobs greater than 1")
+    return jobs, source
 
 
-def execute(context: RunContext, run: UnitRun, records: Path | None) -> None:
-    """Start the unit in its own session with its output in its two log files and wait for it."""
-    unit_id = run.unit_id
-    logs = context.run_dir / "logs"
-    directories = UnitDirectories(context.run_dir, run.unit)
+def resolve_jobs(arguments: argparse.Namespace, host: dict[str, Any]) -> tuple[int, str]:
+    """Return the job slots of a test run and their source: option, variable, else the usable CPUs."""
+    jobs, source = requested_jobs(arguments)
+    if jobs is None:
+        jobs = max(SEQUENTIAL_JOBS, min(int(host.get("usable_cpus") or SEQUENTIAL_JOBS), MAX_JOBS))
+    return jobs, source
+
+
+def ceiling_verdict(*, interrupted: bool, mode: str, selection: str, jobs_source: str, reference: bool,
+                    quiet: bool, wall_seconds: float, boottime_seconds: float,
+                    limit_seconds: float = 900, warning_seconds: float = 810) -> tuple[str, str | None]:
+    """Return the ceiling verdict and its reason.
+
+    A run that cannot be held to the ceiling takes the first matching reason: interrupted,
+    sequential fallback, partial selection, a jobs override, a host below the reference, or
+    a suspend (boot time ahead of wall time by more than 1 s). Otherwise the wall time
+    decides: above the limit `exceeded` on a quiet host and `exceeded-busy` on a busy one,
+    above the warning `within-margin-warning`, else `within`.
+    """
+    if interrupted:
+        return "not-applicable", "interrupted"
+    if mode == "sequential":
+        return "not-enforced", "sequential-fallback"
+    if selection != "full":
+        return "not-applicable", "partial-selection"
+    if jobs_source != "default":
+        return "not-applicable", "jobs-override"
+    if not reference:
+        return "not-applicable", "host-below-reference"
+    if round(boottime_seconds - wall_seconds, 3) > SUSPEND_TOLERANCE_SECONDS:
+        return "not-applicable", "suspended"
+    if wall_seconds > limit_seconds:
+        return ("exceeded" if quiet else "exceeded-busy"), None
+    if wall_seconds > warning_seconds:
+        return "within-margin-warning", None
+    return "within", None
+
+
+def ceiling_message(verdict: str, wall_seconds: float, limit_seconds: int) -> str | None:
+    """Return the stderr line a verdict prints at the end of a run, if any."""
+    if verdict == "exceeded":
+        return f"CEILING EXCEEDED: {wall_seconds:.3f}s > {limit_seconds}s"
+    if verdict == "exceeded-busy":
+        return f"CEILING WARNING: {wall_seconds:.3f}s > {limit_seconds}s on a busy host"
+    if verdict == "within-margin-warning":
+        return f"CEILING MARGIN: {wall_seconds:.3f}s of {limit_seconds}s"
+    if verdict == "not-enforced":
+        return SEQUENTIAL_BANNER
+    return None
+
+
+def read_file(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def meminfo_mib(text: str | None, key: str) -> int:
+    """Return one /proc/meminfo value in whole MiB, 0 when it is missing."""
+    for line in (text or "").splitlines():
+        name, _, rest = line.partition(":")
+        if name == key:
+            with contextlib.suppress(IndexError, ValueError):
+                return int(rest.split()[0]) // 1024
+    return 0
+
+
+def loadavg_1m(proc: Path) -> float:
+    fields = (read_file(proc / "loadavg") or "").split()
+    with contextlib.suppress(IndexError, ValueError):
+        return float(fields[0])
+    return os.getloadavg()[0]
+
+
+def cpu_model(proc: Path) -> str | None:
+    for line in (read_file(proc / "cpuinfo") or "").splitlines():
+        name, _, value = line.partition(":")
+        if name.strip() == "model name" and value.strip():
+            return value.strip()
+    return None
+
+
+def cgroup_cpu_limit(proc: Path, cgroup: Path) -> float | None:
+    """Return quota/period of the process's cgroup v2 `cpu.max`, or None without a numeric quota."""
+    for line in (read_file(proc / "self" / "cgroup") or "").splitlines():
+        if line.startswith("0::"):
+            text = read_file(cgroup / line[3:].strip().lstrip("/") / "cpu.max")
+            fields = (text or "").split()
+            if len(fields) == 2 and fields[0] != "max":
+                with contextlib.suppress(ValueError, ZeroDivisionError):
+                    quota, period = int(fields[0]), int(fields[1])
+                    if quota > 0 and period > 0:
+                        return quota / period
+            return None
+    return None
+
+
+def default_affinity() -> Iterable[int]:
+    return os.sched_getaffinity(0)
+
+
+def cpu_counts(proc: Path, cgroup: Path,
+               affinity: Callable[[], Iterable[int]]) -> tuple[int, int, float | None]:
+    """Return the usable CPUs, the affinity CPUs and the cgroup CPU limit.
+
+    The usable CPUs are the affinity reduced to the rounded-up cgroup quota; when the
+    affinity cannot be read, one CPU is usable.
+    """
+    limit = cgroup_cpu_limit(proc, cgroup)
+    try:
+        affinity_cpus = len(set(affinity()))
+    except (OSError, AttributeError, ValueError):
+        affinity_cpus = 0
+    if affinity_cpus < 1:
+        return 1, 1, limit
+    usable = affinity_cpus if limit is None else max(1, min(affinity_cpus, math.ceil(limit)))
+    return usable, affinity_cpus, limit
+
+
+def has_bytecode_cache(root: Path) -> bool:
+    """Tell whether any `__pycache__` directory exists below root."""
+    for _, directories, _ in os.walk(root):
+        if "__pycache__" in directories:
+            return True
+    return False
+
+
+def process_owner(proc: Path, pid: int) -> int | None:
+    for line in (read_file(proc / str(pid) / "status") or "").splitlines():
+        if line.startswith("Uid:"):
+            with contextlib.suppress(IndexError, ValueError):
+                return int(line.split()[1])
+    with contextlib.suppress(OSError):
+        return (proc / str(pid)).stat().st_uid
+    return None
+
+
+def suite_process_ids(*, runner_pid: int | None = None, proc: Path = PROC_ROOT,
+                      run_id: str = "") -> set[int]:
+    """Return the live processes of this user that belong to another suite.
+
+    A suite process names the contract validator, the golden suite, a standalone check
+    suite or a test runner in its command line. The runner itself, its ancestors, the
+    processes it started or adopted and the holders of this run's unit marker never count.
+    """
+    runner = os.getpid() if runner_pid is None else runner_pid
+    table = process_table(proc)
+    excluded = {runner} | descendants(table, runner)
+    ancestor = table[runner].ppid if runner in table else None
+    while ancestor and ancestor not in excluded:
+        excluded.add(ancestor)
+        ancestor = table[ancestor].ppid if ancestor in table else None
+    marker = f"{UNIT_MARKER}={run_id}/".encode("utf-8") if run_id else None
+    uid = os.getuid()
+    found: set[int] = set()
+    for pid, info in table.items():
+        if pid in excluded or not info.alive:
+            continue
+        try:
+            command = (proc / str(pid) / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if not any(program in command for program in SUITE_PROGRAMS) or process_owner(proc, pid) != uid:
+            continue
+        if marker is not None:
+            try:
+                environment = (proc / str(pid) / "environ").read_bytes().split(b"\0")
+            except OSError:
+                environment = []
+            if any(entry.startswith(marker) for entry in environment):
+                continue
+        found.add(pid)
+    return found
+
+
+def collect_host(root: Path, definition: dict[str, Any], *, proc: Path = PROC_ROOT, cgroup: Path = CGROUP_ROOT,
+                 affinity: Callable[[], Iterable[int]] = default_affinity, runner_pid: int | None = None,
+                 run_id: str = "") -> dict[str, Any]:
+    """Return the host facts at the start of a test run, without the test conditions."""
+    reference_host = definition.get("reference_host", REFERENCE_HOST)
+    quiet_host = definition.get("quiet_host", QUIET_HOST)
+    usable, affinity_cpus, limit = cpu_counts(proc, cgroup, affinity)
+    meminfo = read_file(proc / "meminfo")
+    mem_total, mem_available = meminfo_mib(meminfo, "MemTotal"), meminfo_mib(meminfo, "MemAvailable")
+    load = loadavg_1m(proc)
+    foreign = len(suite_process_ids(runner_pid=runner_pid, proc=proc, run_id=run_id))
+    return {
+        "cpu_model": cpu_model(proc), "usable_cpus": usable, "affinity_cpus": affinity_cpus,
+        "cgroup_cpu_limit": limit, "mem_total_mib": mem_total, "mem_available_mib": mem_available,
+        "loadavg_1m": load, "kernel": os.uname().release, "other_suite_processes": foreign,
+        "other_suite_processes_during_run": 0,
+        "reference": usable >= reference_host["min_usable_cpus"] and mem_total >= reference_host["min_mem_total_mib"],
+        "quiet": (load <= quiet_host["max_loadavg_1m"] and mem_available >= quiet_host["min_mem_available_mib"]
+                  and foreign == 0),
+        "cold_start": not has_bytecode_cache(root),
+    }
+
+
+def evaluate_condition(context: RunContext, condition: dict[str, Any]) -> bool | str:
+    """Run one test condition from the repository root in the unit environment.
+
+    Exit 0 means true, 1 false; any other exit, a failed start or more than 10 s is
+    `unknown`. Every process the condition leaves is stopped.
+    """
+    pseudo_unit = {"id": f"condition.{condition['name']}", "kind": "check",
+                   "isolation": {"home": condition["home"]}}
+    directories = UnitDirectories(context.run_dir, pseudo_unit)
+    marker = context.marker(pseudo_unit["id"])
+    process: subprocess.Popen[bytes] | None = None
     try:
         directories.create()
-    except OSError as error:
-        run.diagnostic = f"cannot create its private directories: {error.strerror or error}"
+        process = subprocess.Popen(
+            condition["argv"], cwd=context.root, env=unit_environment(context, pseudo_unit, directories),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        code = process.wait(timeout=CONDITION_TIMEOUT_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        code = None
+    finally:
+        table = process_table()
+        root = process.pid if process is not None and process.returncode is None else None
+        pids = attributed_processes(table, root, marker)
+        stop_processes(identities_of(table, pids), unreaped=(root,) if root is not None else ())
+        if process is not None and process.returncode is None:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                process.wait(timeout=KILL_WAIT_SECONDS)
+        reap_adopted()
         directories.remove()
+    if code == 0:
+        return True
+    if code == 1:
+        return False
+    return "unknown"
+
+
+def evaluate_conditions(context: RunContext, conditions: list[dict[str, Any]]) -> dict[str, bool | str]:
+    return {condition["name"]: evaluate_condition(context, condition) for condition in conditions}
+
+
+def launch(context: RunContext, item: ItemRun) -> None:
+    """Start an item in its own session with its output in its two log files.
+
+    A failure to prepare or start it is recorded as its diagnostic; the item then has no process.
+    """
+    item.started = time.monotonic()
+    item.start_offset_seconds = round(item.started - context.started, 3)
+    logs = context.run_dir / "logs"
+    item.directories = UnitDirectories(context.run_dir, item.unit, item.name)
+    try:
+        item.directories.create()
+    except OSError as error:
+        item.diagnostic = f"cannot create its private directories: {error.strerror or error}"
         return
     try:
-        with open(logs / f"{unit_id}.out", "wb") as out:
-            run.logs.append(logs / f"{unit_id}.out")
-            with open(logs / f"{unit_id}.err", "wb") as err:
-                run.logs.append(logs / f"{unit_id}.err")
-                command = unit_command(context, run.unit, records)
-                try:
-                    process = subprocess.Popen(
-                        command, cwd=context.root, env=unit_environment(context, run.unit, directories),
-                        stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True,
-                    )
-                except OSError as error:
-                    run.diagnostic = f"cannot start {command[0]}: {error.strerror or error}"
-                    err.write(f"run-tests: {run.diagnostic}\n".encode("utf-8", "replace"))
-                    return
-                wait_status, usage = watch(context, run, process)
-                process.returncode = os.waitstatus_to_exitcode(wait_status)
-                code = process.returncode
-                run.exit_code = code if code >= 0 else 128 - code
-                run.user_seconds = round(usage.ru_utime, 3)
-                run.system_seconds = round(usage.ru_stime, 3)
+        for suffix in (".out", ".err"):
+            path = logs / f"{item.name}{suffix}"
+            item.streams.append(open(path, "wb"))
+            item.logs.append(path)
     except OSError as error:
-        run.diagnostic = f"cannot write its log files: {error.strerror or error}"
-    finally:
-        stop_leftovers(context, context.marker(unit_id))
-        directories.remove()
+        item.diagnostic = f"cannot write its log files: {error.strerror or error}"
+        return
+    if item.unit["kind"] == "unittest":
+        item.records = context.run_dir / "records" / f"{item.name}.jsonl"
+    command = unit_command(context, item.unit, item.records, item.shard, item.shards)
+    try:
+        item.process = subprocess.Popen(
+            command, cwd=context.root,
+            env=unit_environment(context, item.unit, item.directories, item.name, item.slots),
+            stdin=subprocess.DEVNULL, stdout=item.streams[0], stderr=item.streams[1], start_new_session=True,
+        )
+    except OSError as error:
+        item.diagnostic = f"cannot start {command[0]}: {error.strerror or error}"
+        with contextlib.suppress(OSError):
+            item.streams[1].write(f"run-tests: {item.diagnostic}\n".encode("utf-8", "replace"))
+        return
+    context.running_roots.add(item.root)
 
 
-def run_unit(context: RunContext, unit: dict[str, Any]) -> UnitRun:
-    """Run one unit and derive its status, counts and coverage records."""
-    run = UnitRun(unit)
-    records = context.run_dir / "records" / f"{unit['id']}.jsonl" if unit["kind"] == "unittest" else None
-    started = time.monotonic()
-    run.start_offset_seconds = round(started - context.started, 3)
-    execute(context, run, records)
-    run.duration_seconds = round(time.monotonic() - started, 3)
-    if run.stopped_by is not None:
-        run.status = run.stopped_by
-    elif run.exit_code is None:
-        run.status = "error"
-    elif run.exit_code not in unit_value(unit, "success_exit_codes"):
-        run.status = "missing-dependency" if run.exit_code == 3 and "pytest" in unit["requires"] else "fail"
-    else:
-        run.status = "pass"
-    if unit["kind"] == "unittest":
-        collect_unittest(run, records)
-    elif unit["kind"] == "validator":
+def item_status(item: ItemRun) -> str:
+    """Derive an item's status from how it was stopped and its exit code."""
+    if item.stopped_by is not None:
+        return item.stopped_by
+    if item.exit_code is None:
+        return "error"
+    if item.exit_code not in unit_value(item.unit, "success_exit_codes"):
+        return "missing-dependency" if item.exit_code == 3 and "pytest" in item.unit["requires"] else "fail"
+    return "pass"
+
+
+def finish(context: RunContext, item: ItemRun, wait_status: int | None, usage: Any) -> None:
+    """Record an ended item: exit code and CPU times, its leftover processes stopped and its directories removed."""
+    if item.process is not None and wait_status is not None:
+        context.running_roots.discard(item.root)
+        code = os.waitstatus_to_exitcode(wait_status)
+        item.process.returncode = code
+        item.exit_code = code if code >= 0 else 128 - code
+        item.user_seconds = round(usage.ru_utime, 3)
+        item.system_seconds = round(usage.ru_stime, 3)
+    for stream in item.streams:
+        with contextlib.suppress(OSError):
+            stream.close()
+    stop_leftovers(context, context.marker(item.name))
+    if item.directories is not None:
+        item.directories.remove()
+    item.ended = time.monotonic()
+    item.duration_seconds = round(item.ended - (item.started if item.started is not None else item.ended), 3)
+    item.status = item_status(item)
+
+
+def collect_shard(item: ItemRun) -> None:
+    """Read a shard's bootstrap records; a passing shard whose records are incomplete is an error.
+
+    A shard that selects no test records nothing and still passes.
+    """
+    bootstrap = load_bootstrap()
+    try:
+        records, complete = bootstrap.read_records(item.records) if item.records is not None else ([], False)
+    except OSError:
+        records, complete = [], False
+    item.coverage = [
+        coverage_record(item.unit["id"], bootstrap.coverage_identity(item.unit["source"], record["id"]),
+                        record["outcome"], record["duration_seconds"])
+        for record in records
+    ]
+    if item.status == "pass" and not complete:
+        item.status = "error"
+        item.diagnostic = "its record file is unreadable or ends inside a record"
+
+
+def collect_whole(context: RunContext, run: UnitRun, item: ItemRun) -> None:
+    """Give an unsharded unit its item's outcome, then its counts and coverage records."""
+    for name in ("status", "exit_code", "start_offset_seconds", "duration_seconds", "user_seconds",
+                 "system_seconds", "logs", "diagnostic", "stopped_by", "peak_tree_rss_mib"):
+        setattr(run, name, getattr(item, name))
+    if run.unit["kind"] == "unittest":
+        collect_unittest(run, item.records)
+    elif run.unit["kind"] == "validator":
         collect_validator(run, context.results_path)
     else:
-        run.coverage = [coverage_record(unit["id"], unit["id"], "pass" if run.status == "pass" else "fail",
+        run.coverage = [coverage_record(run.unit_id, run.unit_id, "pass" if run.status == "pass" else "fail",
                                         run.duration_seconds)]
-    return run
+    item.status = run.status
+
+
+def aggregate_shards(run: UnitRun) -> None:
+    """Combine a sharded unit's shards: union of records, summed CPU times, first start to last end."""
+    started = [item for item in run.items if item.started is not None]
+    if not started:
+        return
+    first = min(item.started for item in started if item.started is not None)
+    last = max(item.ended if item.ended is not None else first for item in started)
+    run.start_offset_seconds = min(item.start_offset_seconds for item in started)
+    run.duration_seconds = round(last - first, 3)
+    for key in ("user_seconds", "system_seconds"):
+        values = [getattr(item, key) for item in started if getattr(item, key) is not None]
+        setattr(run, key, round(sum(values), 3) if values else None)
+    run.logs = [path for item in run.items for path in item.logs]
+    run.coverage = [record for item in run.items for record in item.coverage]
+    outcomes = [record["outcome"] for record in run.coverage]
+    run.counts = {"ran": len(outcomes), "skipped": outcomes.count("skip"),
+                  "failures": outcomes.count("fail"), "errors": outcomes.count("error")}
+    peaks = [item.peak_tree_rss_mib for item in started if item.peak_tree_rss_mib is not None]
+    if run.peak_tree_rss_mib is None and peaks:
+        run.peak_tree_rss_mib = max(peaks)
+    statuses = [item.status for item in run.items]
+    failing = next((status for status in SHARD_STATUS_ORDER if status in statuses), None)
+    if failing is None and "not-run" in statuses:
+        failing = "interrupted"
+    if failing is not None:
+        run.status = failing
+        culprit = next((item for item in run.items if item.status == failing), None)
+        run.exit_code = culprit.exit_code if culprit is not None else None
+    else:
+        run.status = "pass" if run.coverage else "empty"
+        run.exit_code = run.items[0].exit_code
+    run.diagnostic = next((item.diagnostic for item in run.items if item.diagnostic), None)
+
+
+def complete(context: RunContext, item: ItemRun, wait_status: int | None, usage: Any) -> None:
+    """Finish an item, collect what it recorded and print its `done` line."""
+    finish(context, item, wait_status, usage)
+    if item.shard is None:
+        collect_whole(context, item.owner, item)
+    else:
+        collect_shard(item)
+    print(f"done {item.name} {item.status} {item.duration_seconds:.1f}s", file=sys.stderr, flush=True)
+
+
+def admissible(item: ItemRun, running: list[ItemRun], jobs: int, memory_budget_mib: float) -> bool:
+    """Tell whether an item may start beside the running ones; any item may start when none runs."""
+    if not running:
+        return True
+    if item.exclusive or any(other.exclusive for other in running):
+        return False
+    if sum(other.slots for other in running) + item.slots > jobs:
+        return False
+    if any(item.resources & other.resources for other in running):
+        return False
+    return sum(other.memory_mib for other in running) + item.memory_mib <= memory_budget_mib
+
+
+def sample(context: RunContext, running: list[ItemRun]) -> None:
+    """Sample each running item's tree memory, each sharded unit's sum over its shards, and foreign suites."""
+    table = process_table()
+    totals: dict[int, tuple[UnitRun, float]] = {}
+    for item in running:
+        value = tree_rss_mib(attributed_processes(table, item.root, context.marker(item.name)))
+        if item.peak_tree_rss_mib is None or value > item.peak_tree_rss_mib:
+            item.peak_tree_rss_mib = round(value, 1)
+        if item.shard is not None:
+            owner, total = totals.get(id(item.owner), (item.owner, 0.0))
+            totals[id(item.owner)] = (owner, total + value)
+    for owner, total in totals.values():
+        if owner.peak_tree_rss_mib is None or total > owner.peak_tree_rss_mib:
+            owner.peak_tree_rss_mib = round(total, 1)
+    foreign = len(suite_process_ids(runner_pid=os.getpid(), run_id=context.run_id))
+    context.foreign_during_run = max(context.foreign_during_run, foreign)
+
+
+def stop_on_timeout(context: RunContext, item: ItemRun) -> None:
+    """Stop an item over its watchdog with its own processes, then collect its root."""
+    item.stopped_by = "timeout"
+    table = process_table()
+    pids = attributed_processes(table, item.root, context.marker(item.name))
+    stop_processes(identities_of(table, pids), unreaped=context.running_roots)
+    _, wait_status, usage = os.wait4(item.root, 0)
+    complete(context, item, wait_status, usage)
+
+
+def stop_wave(context: RunContext, running: list[ItemRun]) -> None:
+    """On a stop signal, stop every running item and every other owned process in one wave.
+
+    Only the processes outside the running items count as leaked.
+    """
+    table = process_table()
+    item_pids: set[int] = set()
+    for item in running:
+        item.stopped_by = "interrupted"
+        item_pids |= attributed_processes(table, item.root, context.marker(item.name))
+    others = owned_processes(table) - item_pids
+    context.leaked_processes += sum(is_running(identity) for identity in identities_of(table, others))
+    stop_processes(identities_of(table, item_pids | others), unreaped=context.running_roots)
+    for item in running:
+        _, wait_status, usage = os.wait4(item.root, 0)
+        complete(context, item, wait_status, usage)
+
+
+def plan_items(units: list[dict[str, Any]], jobs: int, mode: str) -> list[UnitRun]:
+    """Return one run per unit with its items: one per shard for a sharded unittest unit in a concurrent run."""
+    runs: list[UnitRun] = []
+    for order, unit in enumerate(units):
+        run = UnitRun(unit)
+        slots = min(unit_value(unit, "slots"), jobs)
+        shards = unit_value(unit, "shards") if mode == "parallel" and unit["kind"] == "unittest" else 1
+        if shards > 1:
+            run.items = [ItemRun(run, order, slots, shard, shards) for shard in range(shards)]
+        else:
+            run.items = [ItemRun(run, order, slots)]
+        runs.append(run)
+    return runs
+
+
+def run_scheduled(context: RunContext, units: list[dict[str, Any]], jobs: int, mode: str,
+                  memory_budget_mib: float) -> list[UnitRun]:
+    """Run the units' items within the job slots, starting the admissible item that comes first.
+
+    Free slots are filled at once whenever an item ends. After a stop signal no further item
+    starts; the unstarted ones stay `not-run`.
+    """
+    runs = plan_items(units, jobs, mode)
+    waiting = [item for run in runs for item in run.items]
+    running: list[ItemRun] = []
+    next_sample = time.monotonic()
+    while waiting or running:
+        if context.signals.received is not None:
+            if running:
+                stop_wave(context, running)
+                running.clear()
+            break
+        for candidate in sorted(waiting, key=lambda item: item.priority(mode)):
+            if context.signals.received is not None or not admissible(candidate, running, jobs, memory_budget_mib):
+                continue
+            waiting.remove(candidate)
+            print(f"start {candidate.name}", file=sys.stderr, flush=True)
+            launch(context, candidate)
+            if candidate.process is None:
+                complete(context, candidate, None, None)
+            else:
+                running.append(candidate)
+                next_sample = time.monotonic()
+        ended = False
+        for item in list(running):
+            pid, wait_status, usage = os.wait4(item.root, os.WNOHANG)
+            if pid == item.root:
+                running.remove(item)
+                complete(context, item, wait_status, usage)
+                ended = True
+            elif context.signals.received is None and \
+                    time.monotonic() - (item.started or 0.0) > item.unit["timeout_seconds"]:
+                running.remove(item)
+                stop_on_timeout(context, item)
+                ended = True
+        if running and time.monotonic() >= next_sample:
+            sample(context, running)
+            next_sample = time.monotonic() + SAMPLE_INTERVAL_SECONDS
+        if not ended and running:
+            time.sleep(POLL_SECONDS)
+    for run in runs:
+        if run.sharded:
+            aggregate_shards(run)
+    return runs
 
 
 def coverage_record(unit_id: str, identity: str, outcome: str, duration: float | None) -> dict[str, Any]:
@@ -1325,7 +2612,12 @@ def read_results(path: Path) -> tuple[list[tuple[str, str]], bool]:
 
 
 def collect_validator(run: UnitRun, results_path: Path) -> None:
-    """Turn the validator's results records into coverage identities `<description>#<n>`."""
+    """Turn the validator's results records into coverage identities `<description>#<n>`.
+
+    The validator writes its results file on every default run, so a passing validator
+    without one is an error.
+    """
+    missing = not os.path.lexists(results_path)
     try:
         records, complete = read_results(results_path)
     except OSError:
@@ -1338,7 +2630,10 @@ def collect_validator(run: UnitRun, results_path: Path) -> None:
     statuses = [status for status, _ in records]
     run.counts = {"ran": len(statuses), "skipped": statuses.count("SKIP"),
                   "failures": statuses.count("FAIL"), "errors": None}
-    if run.status == "pass" and not complete:
+    if run.status == "pass" and missing:
+        run.status = "error"
+        run.diagnostic = "it exited 0 without writing its results file"
+    elif run.status == "pass" and not complete:
         run.status = "error"
         run.diagnostic = "its results file is unreadable or ends inside a record"
 
@@ -1475,14 +2770,24 @@ def result_line(run: UnitRun) -> str:
     return f"[FAIL] {run.unit_id} {run.duration_seconds:.1f}s {run.status} exit={code}"
 
 
+def shard_report(item: ItemRun) -> dict[str, Any]:
+    return {
+        "index": item.shard, "status": item.status, "exit_code": item.exit_code,
+        "start_offset_seconds": item.start_offset_seconds, "duration_seconds": item.duration_seconds,
+        "user_seconds": item.user_seconds, "system_seconds": item.system_seconds,
+        "peak_tree_rss_mib": item.peak_tree_rss_mib, "logs": [str(path) for path in item.logs],
+    }
+
+
 def unit_report(run: UnitRun) -> dict[str, Any]:
+    slots = run.items[0].slots if run.items else min(unit_value(run.unit, "slots"), SEQUENTIAL_JOBS)
     return {
         "id": run.unit_id, "status": run.status, "exit_code": run.exit_code,
         "start_offset_seconds": run.start_offset_seconds, "duration_seconds": run.duration_seconds,
         "user_seconds": run.user_seconds, "system_seconds": run.system_seconds,
-        "effective_slots": min(unit_value(run.unit, "slots"), SEQUENTIAL_JOBS),
+        "effective_slots": slots,
         "logs": [str(path) for path in run.logs], "peak_tree_rss_mib": run.peak_tree_rss_mib,
-        "counts": run.counts, "shards": [],
+        "counts": run.counts, "shards": [shard_report(item) for item in run.items if item.shard is not None],
     }
 
 
@@ -1499,30 +2804,39 @@ def write_report(path: Path, report: dict[str, Any]) -> None:
 
 
 def summary_lines(runs: list[UnitRun], wall: float, verdict: str, reason: str | None,
-                  report_path: Path) -> list[str]:
-    """Return the stdout block: results, excerpts of units that did not pass, summary."""
+                  report_path: Path, comparison: dict[str, Any] | None = None) -> list[str]:
+    """Return the stdout block: results, excerpts of units that did not pass, coverage violations, summary."""
     lines = [result_line(run) for run in runs]
     for run in runs:
         if run.status != "pass":
             lines.append(f"--- {run.unit_id}: last {EXCERPT_LINES} lines ---")
             lines += excerpt(run)
+    violations = comparison["violations"] if comparison is not None else []
+    lines += [f"COVERAGE {item['unit']} {item['identity']} {item['kind']}" for item in violations]
     passed = sum(run.status == "pass" for run in runs)
     lines += [
         "=== All tests ===",
         f"  Units: {passed} passed, {len(runs) - passed} not passed",
-        "  Coverage: not compared",
+        f"  Coverage: {len(violations)} violations" if comparison is not None else "  Coverage: not compared",
         f"  Wall: {wall:.3f}s; ceiling 900s: {verdict}" + (f" ({reason})" if reason else ""),
         f"  Report: {report_path}",
     ]
     return lines
 
 
-def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
-    """Run the selected units one at a time in test-set order and report them."""
+def run_units(definition: dict[str, Any], arguments: argparse.Namespace,
+              clock_start: tuple[float, float] | None = None) -> int:
+    """Run the selected units, concurrently or one at a time in test-set order, and report them.
+
+    `clock_start` holds the clock readings taken at the engine's first statement.
+    """
+    if clock_start is None:
+        clock_start = read_clocks()
     started = time.monotonic()
-    boot_started = time.clock_gettime(time.CLOCK_BOOTTIME)
     started_at = utc_now()
+    requested_jobs(arguments)
     units = selected_units(definition, arguments.only)
+    conditions = read_conditions(ROOT)
     setting = interpreter_setting()
     report_dir = checked_report_dir(arguments.report_dir)
     interpreter, problems = check_preconditions(ROOT, units, setting)
@@ -1546,47 +2860,88 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
         run_dir = create_run_directory(report_dir, interpreter)
         run_id = str(uuid.uuid4())
         context = RunContext(ROOT, run_dir, interpreter, started, run_id, signals)
+        host = collect_host(ROOT, definition, runner_pid=os.getpid(), run_id=run_id)
+        jobs, jobs_source = resolve_jobs(arguments, host)
+        mode = "sequential" if arguments.sequential or jobs == SEQUENTIAL_JOBS else "parallel"
+        if arguments.sequential:
+            jobs = SEQUENTIAL_JOBS
+        selection = "partial" if arguments.only is not None else "full"
+        host["conditions"] = evaluate_conditions(context, conditions)
         report: dict[str, Any] = {
-            "schema_version": 1, "run_id": run_id, "mode": "sequential",
-            "selection": "partial" if arguments.only is not None else "full",
-            "jobs": SEQUENTIAL_JOBS, "jobs_source": "default", "revision": revision(ROOT),
-            "host": dict(HOST_PLACEHOLDER, conditions={}),
+            "schema_version": 1, "run_id": run_id, "mode": mode, "selection": selection,
+            "jobs": jobs, "jobs_source": jobs_source, "revision": revision(ROOT), "host": host,
             "interpreter": {"path": interpreter.path, "version": interpreter.version,
                             "pytest_version": interpreter.pytest_version},
             "tools": {"bash": tool_version("bash", "--version"), "git": tool_version("git", "--version")},
             "started_at": started_at,
         }
-        runs = run_in_order(context, units)
+        if mode == "sequential":
+            print(SEQUENTIAL_BANNER, file=sys.stderr, flush=True)
+        runs = run_scheduled(context, units, jobs, mode, MEMORY_ADMISSION_SHARE * host["mem_available_mib"])
         stop_leftovers(context, None)
         if context.leaked_processes:
             print(f"WARNING: {context.leaked_processes} leaked processes stopped", file=sys.stderr, flush=True)
-        wall = round(time.monotonic() - started, 3)
-        boottime = round(time.clock_gettime(time.CLOCK_BOOTTIME) - boot_started, 3)
+        clock_end = read_clocks()
+        wall_delta = clock_end[0] - clock_start[0]
+        suspended_seconds = (clock_end[1] - clock_start[1]) - wall_delta
+        wall = round(wall_delta, 3)
+        # The clocks are read one after the other, so the boot-time interval can come out a
+        # fraction of a millisecond shorter than the wall interval; the recorded boot time is
+        # the wall time plus the non-negative gap, while the verdict sees the true gap.
+        boottime = round(wall + round(max(0.0, suspended_seconds), 3), 3)
+        verdict_boottime = wall + suspended_seconds
+        host["other_suite_processes_during_run"] = context.foreign_during_run
+        if context.foreign_during_run > 0:
+            host["quiet"] = False
         units_passed = all(run.status == "pass" for run in runs)
-        verdict, reason = SEQUENTIAL_VERDICT
-        code = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
+        limits = {"limit_seconds": definition["ceiling_seconds"], "warning_seconds": definition["warning_seconds"]}
         validator = next((run for run in runs if run.unit["kind"] == "validator"), None)
         report.update({
-            "ended_at": utc_now(), "wall_seconds": wall, "boottime_seconds": boottime,
-            "ceiling": {"limit_seconds": definition["ceiling_seconds"],
-                        "warning_seconds": definition["warning_seconds"], "verdict": verdict, "reason": reason},
             "units": [unit_report(run) for run in runs],
             "validator_groups": validator_groups(validator, context.results_path),
             "coverage": [record for run in runs for record in run.coverage],
-            "coverage_comparison": None, "leaked_processes": context.leaked_processes, "exit_code": code,
         })
+        comparison, comparison_failed = automatic_comparison(definition, report, selection,
+                                                             interrupted=signals.received is not None)
+        coverage_violation = bool(comparison and comparison["violations"])
+
+        def outcome() -> tuple[str, str | None, int]:
+            verdict, reason = ceiling_verdict(
+                interrupted=signals.received is not None, mode=mode, selection=selection,
+                jobs_source=jobs_source, reference=host["reference"], quiet=host["quiet"],
+                wall_seconds=wall, boottime_seconds=verdict_boottime, **limits)
+            code = exit_code(interrupted_by=signals.received, units_passed=units_passed,
+                             coverage_violation=coverage_violation, verdict=verdict)
+            if comparison_failed and code in (0, EXIT_CEILING):
+                code = EXIT_USAGE
+            return verdict, reason, code
+
+        verdict, reason, code = outcome()
+        report.update({
+            "ended_at": utc_now(), "wall_seconds": wall, "boottime_seconds": boottime,
+            "ceiling": dict(limits, verdict=verdict, reason=reason),
+            "coverage_comparison": comparison, "leaked_processes": context.leaked_processes, "exit_code": code,
+        })
+        # Keep the documented key order of the report.
+        report = {key: report[key] for key in REPORT_KEY_ORDER}
         report_path = run_dir / "report.json"
         try:
             write_report(report_path, report)
-            late = exit_code(interrupted_by=signals.received, units_passed=units_passed, verdict=verdict)
-            if late != code:
-                code = report["exit_code"] = late
+            late = outcome()
+            if late != (verdict, reason, code):
+                verdict, reason, code = late
+                report["ceiling"] = dict(limits, verdict=verdict, reason=reason)
+                report["exit_code"] = code
                 write_report(report_path, report)
         except OSError as error:
             print(f"ERROR: cannot write the report {report_path}: {error.strerror or error}", file=sys.stderr)
             return exit_code(precondition_failed=True)
-        print("\n".join(summary_lines(runs, wall, verdict, reason, report_path)), flush=True)
-        if units_passed and signals.received is None and report_dir is None and not arguments.keep:
+        print("\n".join(summary_lines(runs, wall, verdict, reason, report_path, comparison)), flush=True)
+        message = ceiling_message(verdict, wall, definition["ceiling_seconds"])
+        if message is not None:
+            print(message, file=sys.stderr, flush=True)
+        if units_passed and not coverage_violation and not comparison_failed and signals.received is None \
+                and report_dir is None and not arguments.keep:
             shutil.rmtree(run_dir, ignore_errors=True)
         return code
     finally:
@@ -1595,21 +2950,26 @@ def run_units(definition: dict[str, Any], arguments: argparse.Namespace) -> int:
         lock.release()
 
 
-def run_in_order(context: RunContext, units: list[dict[str, Any]]) -> list[UnitRun]:
-    """Run the units one at a time, printing `start` and `done` progress lines to stderr.
+def automatic_comparison(definition: dict[str, Any], report: dict[str, Any], selection: str, *,
+                         interrupted: bool) -> tuple[dict[str, Any] | None, bool]:
+    """Compare a finished full run with the committed coverage baseline, when one exists.
 
-    After a stop signal no further unit starts; the remaining units stay `not-run`.
+    Returns the report's `coverage_comparison` (null without a comparison) and whether the
+    baseline or the tree could not be read, which is reported as an `ERROR:` line.
     """
-    runs: list[UnitRun] = []
-    for unit in units:
-        if context.signals.received is not None:
-            runs.append(UnitRun(unit))
-            continue
-        print(f"start {unit['id']}", file=sys.stderr, flush=True)
-        run = run_unit(context, unit)
-        runs.append(run)
-        print(f"done {run.unit_id} {run.status} {run.duration_seconds:.1f}s", file=sys.stderr, flush=True)
-    return runs
+    path = ROOT / BASELINE
+    if selection != "full" or interrupted or not path.exists():
+        return None, False
+    try:
+        baseline = validate_baseline(read_json_file(path, BASELINE), ROOT)
+        violations, relaxed = compare_coverage(baseline, report, ROOT, definition)
+    except (DefinitionError, InventoryError) as error:
+        print(f"ERROR: coverage not compared: {error}", file=sys.stderr, flush=True)
+        return None, True
+    return {
+        "baseline_revision": baseline["revision"], "relaxed_conditions": relaxed,
+        "violations": [{"unit": unit_id, "identity": identity, "kind": kind} for unit_id, identity, kind in violations],
+    }, False
 
 
 _BOOTSTRAP: ModuleType | None = None
@@ -1637,6 +2997,109 @@ def load_bootstrap() -> ModuleType:
     return _BOOTSTRAP
 
 
+def compare_command(baseline_value: str, report_value: str, definition: dict[str, Any]) -> int:
+    """`--compare-coverage`: print each violation to stdout; exit 0, 1 or 2."""
+    try:
+        baseline = relabelled(baseline_value, lambda: validate_baseline(
+            read_json_file(Path(baseline_value), baseline_value), ROOT))
+        report = relabelled(report_value, lambda: validate_report(read_json_file(Path(report_value), report_value)))
+        violations, relaxed = compare_coverage(baseline, report, ROOT, definition)
+    except (DefinitionError, InventoryError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    for name in relaxed:
+        print(f"relaxed condition: {name}", file=sys.stderr)
+    for unit_id, identity, kind in violations:
+        print(f"{unit_id} {identity} {kind}")
+    return EXIT_UNIT_FAILED if violations else 0
+
+
+def baseline_refusals(report: dict[str, Any], root: Path) -> list[str]:
+    """Return why a report cannot become a baseline of the checkout at root."""
+    problems: list[str] = []
+    recorded = report.get("revision")
+    head_output = git_output(root, "rev-parse", "HEAD")
+    head = head_output.decode("ascii", "replace").strip() if head_output else None
+    if not isinstance(recorded, dict) or recorded.get("head") is None or recorded.get("head") != head:
+        problems.append(f"the report's revision is not HEAD {head}")
+    elif recorded.get("dirty_paths"):
+        problems.append("the report was taken from a dirty tree: " + ", ".join(map(str, recorded["dirty_paths"])))
+    current = revision(root)
+    if current["head"] is None:
+        problems.append("the checkout has no readable HEAD")
+    if current["dirty_paths"]:
+        problems.append("the tree is dirty: " + ", ".join(current["dirty_paths"]))
+    if report.get("mode") != "sequential":
+        problems.append(f"the report's mode is {report.get('mode')!r}, not sequential")
+    if report.get("selection") != "full":
+        problems.append(f"the report's selection is {report.get('selection')!r}, not full")
+    failed = [unit["id"] for unit in report["units"] if unit.get("status") != "pass"]
+    if failed:
+        problems.append("units did not pass: " + ", ".join(failed))
+    conditions = report["host"]["conditions"]
+    unknown = sorted(name for name, value in conditions.items() if value == "unknown")
+    if unknown:
+        problems.append("conditions are unknown: " + ", ".join(unknown))
+    missing = [entry["name"] for entry in read_conditions(root) if entry["name"] not in conditions]
+    if missing:
+        problems.append("conditions are missing from the report: " + ", ".join(missing))
+    interpreter = report.get("interpreter")
+    if not isinstance(interpreter, dict) or not isinstance(interpreter.get("version"), str) or not interpreter["version"]:
+        problems.append("the report names no interpreter version")
+    return problems
+
+
+def write_baseline(report_value: str, output_value: str, previous_value: str | None) -> int:
+    """`--write-baseline`: write a coverage baseline from a passing full report of the clean HEAD.
+
+    Refusals exit 2 and write nothing. With `--previous`, the previous approved changes are
+    copied and a baseline that loses coverage of the previous one is refused with exit 1.
+    """
+    output = Path(output_value)
+    try:
+        if output.exists() or output.is_symlink():
+            raise UsageError(f"{output_value} already exists; a baseline is never overwritten")
+        report = relabelled(report_value, lambda: validate_report(read_json_file(Path(report_value), report_value)))
+        previous = None
+        if previous_value is not None:
+            previous = relabelled(previous_value, lambda: validate_baseline(
+                read_json_file(Path(previous_value), previous_value), ROOT))
+        problems = baseline_refusals(report, ROOT)
+        if problems:
+            raise UsageError(f"{report_value} cannot become a baseline: " + "; ".join(problems))
+        baseline = {
+            "schema_version": 1, "revision": report["revision"]["head"],
+            "interpreter_version": report["interpreter"]["version"],
+            "units": [unit["id"] for unit in report["units"]],
+            "runtime": [{"unit": record["unit"], "identity": record["identity"], "outcome": record["outcome"]}
+                        for record in report["coverage"]],
+            "validator_groups": [{"name": group["name"], "inner_ran": group.get("inner_ran"),
+                                  "inner_skipped": group.get("inner_skipped")} for group in report["validator_groups"]],
+            "static": static_inventory(ROOT),
+            "environment": dict(report["host"]["conditions"]),
+            "approved_changes": [] if previous is None else list(previous["approved_changes"]),
+        }
+        relabelled(output_value, lambda: validate_baseline(json.loads(json.dumps(baseline)), ROOT))
+    except (UsageError, DefinitionError, InventoryError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    if previous is not None:
+        losses = baseline_losses(previous, baseline, Approvals(baseline["approved_changes"]), compare_skips=True)
+        if losses:
+            for loss in losses:
+                print(f"coverage lost: {loss}", file=sys.stderr)
+            print(f"ERROR: the new baseline loses {len(losses)} items of {previous_value} without an approved change",
+                  file=sys.stderr)
+            return EXIT_UNIT_FAILED
+    try:
+        with open(output, "x", encoding="utf-8") as handle:
+            handle.write(json.dumps(baseline, ensure_ascii=False, indent=2) + "\n")
+    except OSError as error:
+        print(f"ERROR: cannot write {output_value}: {error.strerror or error}", file=sys.stderr)
+        return EXIT_USAGE
+    return 0
+
+
 class UsageParser(argparse.ArgumentParser):
     """Argument parser whose usage errors exit 2 with a stderr message."""
 
@@ -1651,12 +3114,30 @@ def build_parser() -> UsageParser:
         description="Run the repository test set defined in scripts/test-set.json.",
         allow_abbrev=False,
     )
-    parser.add_argument(
+    listing = parser.add_mutually_exclusive_group()
+    listing.add_argument(
         "--list", action="store_true",
         help="print `id kind expected_seconds slots shards` per unit and exit",
     )
+    listing.add_argument(
+        "--static-inventory", action="store_true",
+        help="print every test method found by parsing the test sources, as JSON, and exit",
+    )
+    listing.add_argument(
+        "--compare-coverage", nargs=2, metavar=("BASELINE", "REPORT"),
+        help="compare a report and the current tree with a coverage baseline and print each violation",
+    )
+    listing.add_argument(
+        "--write-baseline", nargs=2, metavar=("REPORT", "OUTPUT"),
+        help="write a coverage baseline from a passing full report of the clean HEAD; never overwrites OUTPUT",
+    )
+    parser.add_argument("--previous", metavar="BASELINE",
+                        help="with --write-baseline: keep the approved changes of BASELINE and refuse to lose its coverage")
+    parser.add_argument("--jobs", metavar="N",
+                        help="job slots (1-64, larger values count as 64); overrides ORCHESTRAIL_TEST_JOBS, "
+                             "default the usable CPUs")
     parser.add_argument("--sequential", action="store_true",
-                        help="run the units one at a time in test-set order")
+                        help="run the units one at a time in test-set order, without shards")
     parser.add_argument("--only", metavar="ID[,ID...]", help="run only the named units")
     parser.add_argument("--report-dir", metavar="DIR",
                         help="keep the run directory at DIR, which must not exist or be empty")
@@ -1666,7 +3147,11 @@ def build_parser() -> UsageParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    arguments = build_parser().parse_args(argv)
+    clock_start = read_clocks()
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    if arguments.previous is not None and arguments.write_baseline is None:
+        parser.error("--previous requires --write-baseline")
     try:
         definition, _tracked = load_definition(ROOT)
     except DefinitionError as error:
@@ -1676,9 +3161,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         for line in list_lines(definition):
             print(line)
         return 0
+    if arguments.static_inventory:
+        try:
+            inventory = static_inventory(ROOT)
+        except DefinitionError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return EXIT_USAGE
+        except InventoryError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return EXIT_PRECONDITION
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+        return 0
+    if arguments.compare_coverage is not None:
+        return compare_command(*arguments.compare_coverage, definition)
+    if arguments.write_baseline is not None:
+        return write_baseline(*arguments.write_baseline, arguments.previous)
     try:
-        return run_units(definition, arguments)
-    except UsageError as error:
+        return run_units(definition, arguments, clock_start)
+    except (UsageError, DefinitionError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return exit_code(usage_error=True)
 

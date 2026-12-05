@@ -1,0 +1,3051 @@
+{
+ "slowdowns": {
+  "contract-validator": 1.197,
+  "golden-runs": 0.577,
+  "context-tiering": 1.915,
+  "lint-instructions-suite": 1.909,
+  "context-pack": 2.037,
+  "controller-step": 2.172,
+  "inventory-amendment": 1.981,
+  "knowledge-inventory": 0.949,
+  "repo-set": 1.779,
+  "audit-instructions-suite": 2.23,
+  "deploy-skills": 1.944,
+  "finalization-coordinator": 1.919,
+  "finalization-safety": 1.809,
+  "finalization-workflow": 2.249,
+  "spec-draft-contract": 1.327,
+  "lint-instructions": 1.663,
+  "measure-context": 1.524,
+  "run-tests-suite": 2.882,
+  "capture-output": 1.437
+ },
+ "validator": {
+  "solo_prefix": 117.2,
+  "solo_tail": 52.5,
+  "contended_prefix": 157.8,
+  "contended_tail": 75.0,
+  "group_slowdowns": {
+   "test_usage_warning_acceptance": 2.591,
+   "test_usage_report_acceptance": 2.644,
+   "test_usage_resolution_acceptance": 2.561,
+   "test_usage_publication_acceptance": 2.279,
+   "test_usage_contract_export_acceptance": 2.197,
+   "test_usage_current_snapshot_acceptance": 2.833,
+   "test_usage_projection_acceptance": 2.462,
+   "test_usage_receipt_acceptance": 2.5,
+   "test_usage_analysis_corpus_acceptance": 2.429,
+   "test_usage_warning_policy_acceptance": 2.667,
+   "test_usage_pricing_scenario_acceptance": 2.667,
+   "test_usage_price_snapshot_acceptance": 2.714,
+   "test_usage_diagnostic_registry_acceptance": 2.0,
+   "test_usage_diagnostic_acceptance": 2.333,
+   "test_usage_segment_acceptance": 2.667,
+   "test_usage_attribution_acceptance": 2.5,
+   "test_usage_inventory_acceptance": 2.286,
+   "test_usage_bounded_source_reads_acceptance": 2.375,
+   "test_usage_source_normalization_acceptance": 2.764,
+   "test_usage_selection_acceptance": 2.5,
+   "test_usage_source_profiles_acceptance": 2.857,
+   "test_usage_entity_acceptance": 2.571,
+   "test_usage_envelope_acceptance": 2.714,
+   "test_usage_schema_acceptance": 3.5,
+   "test_usage_canonical_acceptance": 2.375,
+   "test_model_catalog_acceptance": 2.742,
+   "test_model_selection_acceptance": 2.639,
+   "test_model_plan_acceptance": 2.75,
+   "test_workflow_instruction_contracts": 2.0,
+   "test_model_workflow_acceptance": 2.76,
+   "test_hook_shell_quality_acceptance": 2.89,
+   "test_native_hook_adapter_acceptance": 1.726,
+   "test_workflow_hook_coverage_acceptance": 2.09,
+   "test_hook_timing_acceptance": 2.601,
+   "test_git_rails_acceptance": 2.067,
+   "test_user_hook_installation_acceptance": 2.289,
+   "test_state_tool_acceptance": 2.012
+  }
+ },
+ "measured_makespan_3.12.16": 955.011,
+ "predictions": {
+  "3.12.16": {
+   "as measured; measured slowdowns; 6144 MiB": {
+    "makespan": 952.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "audit-instructions-suite": [
+      177.0,
+      478.7
+     ],
+     "finalization-workflow": [
+      276.5,
+      486.1
+     ],
+     "controller-step": [
+      371.7,
+      561.3
+     ],
+     "run-tests-suite": [
+      260.5,
+      603.0
+     ],
+     "lint-instructions-suite": [
+      478.7,
+      632.0
+     ],
+     "inventory-amendment": [
+      486.1,
+      636.8
+     ],
+     "finalization-safety": [
+      636.8,
+      660.5
+     ],
+     "finalization-coordinator": [
+      561.3,
+      662.8
+     ],
+     "context-pack": [
+      632.0,
+      680.3
+     ],
+     "lint-instructions": [
+      662.8,
+      680.8
+     ],
+     "deploy-skills": [
+      660.5,
+      682.9
+     ],
+     "spec-draft-contract": [
+      682.9,
+      683.1
+     ],
+     "measure-context": [
+      683.1,
+      683.5
+     ],
+     "repo-set": [
+      680.8,
+      684.9
+     ],
+     "knowledge-inventory": [
+      680.3,
+      688.7
+     ],
+     "context-tiering": [
+      603.0,
+      707.0
+     ],
+     "contract-validator": [
+      0.0,
+      797.4
+     ],
+     "capture-output": [
+      797.4,
+      952.1
+     ]
+    }
+   },
+   "as measured; measured slowdowns; 2700 MiB": {
+    "makespan": 952.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "audit-instructions-suite": [
+      177.0,
+      478.7
+     ],
+     "finalization-workflow": [
+      276.5,
+      486.1
+     ],
+     "controller-step": [
+      371.7,
+      561.3
+     ],
+     "run-tests-suite": [
+      260.5,
+      603.0
+     ],
+     "lint-instructions-suite": [
+      478.7,
+      632.0
+     ],
+     "inventory-amendment": [
+      486.1,
+      636.8
+     ],
+     "finalization-safety": [
+      636.8,
+      660.5
+     ],
+     "finalization-coordinator": [
+      561.3,
+      662.8
+     ],
+     "context-pack": [
+      632.0,
+      680.3
+     ],
+     "lint-instructions": [
+      662.8,
+      680.8
+     ],
+     "deploy-skills": [
+      660.5,
+      682.9
+     ],
+     "spec-draft-contract": [
+      682.9,
+      683.1
+     ],
+     "measure-context": [
+      683.1,
+      683.5
+     ],
+     "repo-set": [
+      680.8,
+      684.9
+     ],
+     "knowledge-inventory": [
+      680.3,
+      688.7
+     ],
+     "context-tiering": [
+      603.0,
+      707.0
+     ],
+     "contract-validator": [
+      0.0,
+      797.4
+     ],
+     "capture-output": [
+      797.4,
+      952.1
+     ]
+    }
+   },
+   "as measured; slowdowns +10 %; 6144 MiB": {
+    "makespan": 1047.3,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "audit-instructions-suite": [
+      194.7,
+      526.6
+     ],
+     "finalization-workflow": [
+      304.2,
+      534.7
+     ],
+     "controller-step": [
+      408.8,
+      617.4
+     ],
+     "run-tests-suite": [
+      286.6,
+      663.3
+     ],
+     "lint-instructions-suite": [
+      526.6,
+      695.2
+     ],
+     "inventory-amendment": [
+      534.7,
+      700.5
+     ],
+     "finalization-safety": [
+      700.5,
+      726.6
+     ],
+     "finalization-coordinator": [
+      617.4,
+      729.2
+     ],
+     "context-pack": [
+      695.2,
+      748.3
+     ],
+     "lint-instructions": [
+      729.2,
+      749.0
+     ],
+     "deploy-skills": [
+      726.6,
+      751.2
+     ],
+     "spec-draft-contract": [
+      751.2,
+      751.4
+     ],
+     "measure-context": [
+      751.4,
+      751.8
+     ],
+     "repo-set": [
+      749.0,
+      753.4
+     ],
+     "knowledge-inventory": [
+      748.3,
+      757.6
+     ],
+     "context-tiering": [
+      663.3,
+      777.7
+     ],
+     "contract-validator": [
+      0.0,
+      877.1
+     ],
+     "capture-output": [
+      877.1,
+      1047.3
+     ]
+    }
+   },
+   "as measured; slowdowns +10 %; 2700 MiB": {
+    "makespan": 1047.3,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "audit-instructions-suite": [
+      194.7,
+      526.6
+     ],
+     "finalization-workflow": [
+      304.2,
+      534.7
+     ],
+     "controller-step": [
+      408.8,
+      617.4
+     ],
+     "run-tests-suite": [
+      286.6,
+      663.3
+     ],
+     "lint-instructions-suite": [
+      526.6,
+      695.2
+     ],
+     "inventory-amendment": [
+      534.7,
+      700.5
+     ],
+     "finalization-safety": [
+      700.5,
+      726.6
+     ],
+     "finalization-coordinator": [
+      617.4,
+      729.2
+     ],
+     "context-pack": [
+      695.2,
+      748.3
+     ],
+     "lint-instructions": [
+      729.2,
+      749.0
+     ],
+     "deploy-skills": [
+      726.6,
+      751.2
+     ],
+     "spec-draft-contract": [
+      751.2,
+      751.4
+     ],
+     "measure-context": [
+      751.4,
+      751.8
+     ],
+     "repo-set": [
+      749.0,
+      753.4
+     ],
+     "knowledge-inventory": [
+      748.3,
+      757.6
+     ],
+     "context-tiering": [
+      663.3,
+      777.7
+     ],
+     "contract-validator": [
+      0.0,
+      877.1
+     ],
+     "capture-output": [
+      877.1,
+      1047.3
+     ]
+    }
+   },
+   "start-first groups; measured slowdowns; 6144 MiB": {
+    "makespan": 890.4,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "audit-instructions-suite": [
+      177.0,
+      478.7
+     ],
+     "finalization-workflow": [
+      276.5,
+      486.1
+     ],
+     "controller-step": [
+      371.7,
+      561.3
+     ],
+     "run-tests-suite": [
+      260.5,
+      603.0
+     ],
+     "lint-instructions-suite": [
+      478.7,
+      632.0
+     ],
+     "inventory-amendment": [
+      486.1,
+      636.8
+     ],
+     "finalization-safety": [
+      636.8,
+      660.5
+     ],
+     "finalization-coordinator": [
+      561.3,
+      662.8
+     ],
+     "context-pack": [
+      632.0,
+      680.3
+     ],
+     "lint-instructions": [
+      662.8,
+      680.8
+     ],
+     "deploy-skills": [
+      660.5,
+      682.9
+     ],
+     "spec-draft-contract": [
+      682.9,
+      683.1
+     ],
+     "measure-context": [
+      683.1,
+      683.5
+     ],
+     "repo-set": [
+      680.8,
+      684.9
+     ],
+     "knowledge-inventory": [
+      680.3,
+      688.7
+     ],
+     "context-tiering": [
+      603.0,
+      707.0
+     ],
+     "contract-validator": [
+      0.0,
+      735.6
+     ],
+     "capture-output": [
+      735.6,
+      890.4
+     ]
+    }
+   },
+   "start-first groups; measured slowdowns; 2700 MiB": {
+    "makespan": 890.4,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "audit-instructions-suite": [
+      177.0,
+      478.7
+     ],
+     "finalization-workflow": [
+      276.5,
+      486.1
+     ],
+     "controller-step": [
+      371.7,
+      561.3
+     ],
+     "run-tests-suite": [
+      260.5,
+      603.0
+     ],
+     "lint-instructions-suite": [
+      478.7,
+      632.0
+     ],
+     "inventory-amendment": [
+      486.1,
+      636.8
+     ],
+     "finalization-safety": [
+      636.8,
+      660.5
+     ],
+     "finalization-coordinator": [
+      561.3,
+      662.8
+     ],
+     "context-pack": [
+      632.0,
+      680.3
+     ],
+     "lint-instructions": [
+      662.8,
+      680.8
+     ],
+     "deploy-skills": [
+      660.5,
+      682.9
+     ],
+     "spec-draft-contract": [
+      682.9,
+      683.1
+     ],
+     "measure-context": [
+      683.1,
+      683.5
+     ],
+     "repo-set": [
+      680.8,
+      684.9
+     ],
+     "knowledge-inventory": [
+      680.3,
+      688.7
+     ],
+     "context-tiering": [
+      603.0,
+      707.0
+     ],
+     "contract-validator": [
+      0.0,
+      735.6
+     ],
+     "capture-output": [
+      735.6,
+      890.4
+     ]
+    }
+   },
+   "start-first groups; slowdowns +10 %; 6144 MiB": {
+    "makespan": 979.4,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "audit-instructions-suite": [
+      194.7,
+      526.6
+     ],
+     "finalization-workflow": [
+      304.2,
+      534.7
+     ],
+     "controller-step": [
+      408.8,
+      617.4
+     ],
+     "run-tests-suite": [
+      286.6,
+      663.3
+     ],
+     "lint-instructions-suite": [
+      526.6,
+      695.2
+     ],
+     "inventory-amendment": [
+      534.7,
+      700.5
+     ],
+     "finalization-safety": [
+      700.5,
+      726.6
+     ],
+     "finalization-coordinator": [
+      617.4,
+      729.2
+     ],
+     "context-pack": [
+      695.2,
+      748.3
+     ],
+     "lint-instructions": [
+      729.2,
+      749.0
+     ],
+     "deploy-skills": [
+      726.6,
+      751.2
+     ],
+     "spec-draft-contract": [
+      751.2,
+      751.4
+     ],
+     "measure-context": [
+      751.4,
+      751.8
+     ],
+     "repo-set": [
+      749.0,
+      753.4
+     ],
+     "knowledge-inventory": [
+      748.3,
+      757.6
+     ],
+     "context-tiering": [
+      663.3,
+      777.7
+     ],
+     "contract-validator": [
+      0.0,
+      809.2
+     ],
+     "capture-output": [
+      809.2,
+      979.4
+     ]
+    }
+   },
+   "start-first groups; slowdowns +10 %; 2700 MiB": {
+    "makespan": 979.4,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "audit-instructions-suite": [
+      194.7,
+      526.6
+     ],
+     "finalization-workflow": [
+      304.2,
+      534.7
+     ],
+     "controller-step": [
+      408.8,
+      617.4
+     ],
+     "run-tests-suite": [
+      286.6,
+      663.3
+     ],
+     "lint-instructions-suite": [
+      526.6,
+      695.2
+     ],
+     "inventory-amendment": [
+      534.7,
+      700.5
+     ],
+     "finalization-safety": [
+      700.5,
+      726.6
+     ],
+     "finalization-coordinator": [
+      617.4,
+      729.2
+     ],
+     "context-pack": [
+      695.2,
+      748.3
+     ],
+     "lint-instructions": [
+      729.2,
+      749.0
+     ],
+     "deploy-skills": [
+      726.6,
+      751.2
+     ],
+     "spec-draft-contract": [
+      751.2,
+      751.4
+     ],
+     "measure-context": [
+      751.4,
+      751.8
+     ],
+     "repo-set": [
+      749.0,
+      753.4
+     ],
+     "knowledge-inventory": [
+      748.3,
+      757.6
+     ],
+     "context-tiering": [
+      663.3,
+      777.7
+     ],
+     "contract-validator": [
+      0.0,
+      809.2
+     ],
+     "capture-output": [
+      809.2,
+      979.4
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; measured slowdowns; 6144 MiB": {
+    "makespan": 772.3,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "audit-instructions-suite": [
+      177.0,
+      478.7
+     ],
+     "finalization-workflow": [
+      371.7,
+      581.3
+     ],
+     "capture-output": [
+      276.5,
+      590.2
+     ],
+     "run-tests-suite": [
+      260.5,
+      603.0
+     ],
+     "controller-step": [
+      478.7,
+      668.3
+     ],
+     "finalization-coordinator": [
+      603.0,
+      704.6
+     ],
+     "lint-instructions-suite": [
+      581.3,
+      734.6
+     ],
+     "contract-validator": [
+      0.0,
+      735.6
+     ],
+     "repo-set": [
+      735.6,
+      739.7
+     ],
+     "spec-draft-contract": [
+      739.7,
+      739.8
+     ],
+     "measure-context": [
+      739.8,
+      740.2
+     ],
+     "inventory-amendment": [
+      590.2,
+      740.8
+     ],
+     "knowledge-inventory": [
+      735.6,
+      744.1
+     ],
+     "context-pack": [
+      704.6,
+      752.8
+     ],
+     "lint-instructions": [
+      735.6,
+      753.6
+     ],
+     "deploy-skills": [
+      735.6,
+      758.0
+     ],
+     "finalization-safety": [
+      734.6,
+      758.3
+     ],
+     "context-tiering": [
+      668.3,
+      772.3
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; measured slowdowns; 2700 MiB": {
+    "makespan": 772.3,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "audit-instructions-suite": [
+      177.0,
+      478.7
+     ],
+     "finalization-workflow": [
+      276.5,
+      486.1
+     ],
+     "run-tests-suite": [
+      260.5,
+      603.0
+     ],
+     "lint-instructions-suite": [
+      486.1,
+      639.4
+     ],
+     "controller-step": [
+      478.7,
+      668.3
+     ],
+     "capture-output": [
+      371.7,
+      685.3
+     ],
+     "context-pack": [
+      685.3,
+      733.5
+     ],
+     "contract-validator": [
+      0.0,
+      735.6
+     ],
+     "repo-set": [
+      735.6,
+      739.7
+     ],
+     "spec-draft-contract": [
+      739.7,
+      739.8
+     ],
+     "measure-context": [
+      739.8,
+      740.2
+     ],
+     "finalization-coordinator": [
+      639.4,
+      741.0
+     ],
+     "knowledge-inventory": [
+      735.6,
+      744.1
+     ],
+     "lint-instructions": [
+      735.6,
+      753.6
+     ],
+     "inventory-amendment": [
+      603.0,
+      753.7
+     ],
+     "finalization-safety": [
+      733.5,
+      757.3
+     ],
+     "deploy-skills": [
+      735.6,
+      758.0
+     ],
+     "context-tiering": [
+      668.3,
+      772.3
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; slowdowns +10 %; 6144 MiB": {
+    "makespan": 849.6,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "audit-instructions-suite": [
+      194.7,
+      526.6
+     ],
+     "finalization-workflow": [
+      408.8,
+      639.3
+     ],
+     "capture-output": [
+      304.2,
+      649.1
+     ],
+     "run-tests-suite": [
+      286.6,
+      663.3
+     ],
+     "controller-step": [
+      526.6,
+      735.2
+     ],
+     "finalization-coordinator": [
+      663.3,
+      775.1
+     ],
+     "lint-instructions-suite": [
+      639.3,
+      808.0
+     ],
+     "contract-validator": [
+      0.0,
+      809.2
+     ],
+     "repo-set": [
+      809.2,
+      813.6
+     ],
+     "spec-draft-contract": [
+      813.6,
+      813.8
+     ],
+     "measure-context": [
+      813.8,
+      814.2
+     ],
+     "inventory-amendment": [
+      649.1,
+      814.9
+     ],
+     "knowledge-inventory": [
+      809.2,
+      818.5
+     ],
+     "context-pack": [
+      775.1,
+      828.2
+     ],
+     "lint-instructions": [
+      809.2,
+      829.0
+     ],
+     "deploy-skills": [
+      809.2,
+      833.8
+     ],
+     "finalization-safety": [
+      808.0,
+      834.1
+     ],
+     "context-tiering": [
+      735.2,
+      849.6
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; slowdowns +10 %; 2700 MiB": {
+    "makespan": 849.6,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "audit-instructions-suite": [
+      194.7,
+      526.6
+     ],
+     "finalization-workflow": [
+      304.2,
+      534.7
+     ],
+     "run-tests-suite": [
+      286.6,
+      663.3
+     ],
+     "lint-instructions-suite": [
+      534.7,
+      703.4
+     ],
+     "controller-step": [
+      526.6,
+      735.2
+     ],
+     "capture-output": [
+      408.8,
+      753.8
+     ],
+     "context-pack": [
+      753.8,
+      806.9
+     ],
+     "contract-validator": [
+      0.0,
+      809.2
+     ],
+     "repo-set": [
+      809.2,
+      813.6
+     ],
+     "spec-draft-contract": [
+      813.6,
+      813.8
+     ],
+     "measure-context": [
+      813.8,
+      814.2
+     ],
+     "finalization-coordinator": [
+      703.4,
+      815.1
+     ],
+     "knowledge-inventory": [
+      809.2,
+      818.5
+     ],
+     "lint-instructions": [
+      809.2,
+      829.0
+     ],
+     "inventory-amendment": [
+      663.3,
+      829.1
+     ],
+     "finalization-safety": [
+      806.9,
+      833.0
+     ],
+     "deploy-skills": [
+      809.2,
+      833.8
+     ],
+     "context-tiering": [
+      735.2,
+      849.6
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; measured slowdowns; 6144 MiB": {
+    "makespan": 786.8,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "run-tests-suite": [
+      177.0,
+      519.5
+     ],
+     "capture-output": [
+      260.5,
+      574.2
+     ],
+     "audit-instructions-suite": [
+      276.5,
+      578.3
+     ],
+     "finalization-workflow": [
+      371.7,
+      581.3
+     ],
+     "context-tiering": [
+      581.3,
+      685.2
+     ],
+     "controller-step": [
+      519.5,
+      709.1
+     ],
+     "lint-instructions-suite": [
+      574.2,
+      727.5
+     ],
+     "inventory-amendment": [
+      578.3,
+      728.9
+     ],
+     "contract-validator": [
+      0.0,
+      735.6
+     ],
+     "spec-draft-contract": [
+      735.6,
+      735.8
+     ],
+     "measure-context": [
+      735.8,
+      736.2
+     ],
+     "repo-set": [
+      735.6,
+      739.7
+     ],
+     "knowledge-inventory": [
+      735.6,
+      744.1
+     ],
+     "finalization-safety": [
+      727.5,
+      751.2
+     ],
+     "deploy-skills": [
+      728.9,
+      751.3
+     ],
+     "lint-instructions": [
+      735.6,
+      753.6
+     ],
+     "context-pack": [
+      709.1,
+      757.4
+     ],
+     "finalization-coordinator": [
+      685.2,
+      786.8
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; measured slowdowns; 2700 MiB": {
+    "makespan": 777.3,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      177.0
+     ],
+     "golden-runs.0": [
+      0.0,
+      260.5
+     ],
+     "golden-runs.3": [
+      0.0,
+      276.5
+     ],
+     "golden-runs.1": [
+      0.0,
+      371.7
+     ],
+     "finalization-workflow": [
+      276.5,
+      486.1
+     ],
+     "run-tests-suite": [
+      177.0,
+      519.5
+     ],
+     "audit-instructions-suite": [
+      260.5,
+      562.3
+     ],
+     "lint-instructions-suite": [
+      519.5,
+      672.8
+     ],
+     "controller-step": [
+      486.1,
+      675.7
+     ],
+     "capture-output": [
+      371.7,
+      685.3
+     ],
+     "inventory-amendment": [
+      562.3,
+      712.9
+     ],
+     "context-pack": [
+      685.3,
+      733.5
+     ],
+     "contract-validator": [
+      0.0,
+      735.6
+     ],
+     "spec-draft-contract": [
+      735.6,
+      735.8
+     ],
+     "measure-context": [
+      735.8,
+      736.2
+     ],
+     "finalization-safety": [
+      712.9,
+      736.7
+     ],
+     "repo-set": [
+      735.6,
+      739.7
+     ],
+     "knowledge-inventory": [
+      735.6,
+      744.1
+     ],
+     "lint-instructions": [
+      735.6,
+      753.6
+     ],
+     "deploy-skills": [
+      733.5,
+      755.9
+     ],
+     "context-tiering": [
+      672.8,
+      776.8
+     ],
+     "finalization-coordinator": [
+      675.7,
+      777.3
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; slowdowns +10 %; 6144 MiB": {
+    "makespan": 865.5,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "run-tests-suite": [
+      194.7,
+      571.5
+     ],
+     "capture-output": [
+      286.6,
+      631.5
+     ],
+     "audit-instructions-suite": [
+      304.2,
+      636.0
+     ],
+     "finalization-workflow": [
+      408.8,
+      639.3
+     ],
+     "context-tiering": [
+      639.3,
+      753.7
+     ],
+     "controller-step": [
+      571.5,
+      780.1
+     ],
+     "lint-instructions-suite": [
+      631.5,
+      800.2
+     ],
+     "inventory-amendment": [
+      636.0,
+      801.8
+     ],
+     "contract-validator": [
+      0.0,
+      809.2
+     ],
+     "spec-draft-contract": [
+      809.2,
+      809.3
+     ],
+     "measure-context": [
+      809.3,
+      809.8
+     ],
+     "repo-set": [
+      809.2,
+      813.6
+     ],
+     "knowledge-inventory": [
+      809.2,
+      818.5
+     ],
+     "finalization-safety": [
+      800.2,
+      826.3
+     ],
+     "deploy-skills": [
+      801.8,
+      826.5
+     ],
+     "lint-instructions": [
+      809.2,
+      829.0
+     ],
+     "context-pack": [
+      780.1,
+      833.2
+     ],
+     "finalization-coordinator": [
+      753.7,
+      865.5
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; slowdowns +10 %; 2700 MiB": {
+    "makespan": 855.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      194.7
+     ],
+     "golden-runs.0": [
+      0.0,
+      286.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      304.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      408.8
+     ],
+     "finalization-workflow": [
+      304.2,
+      534.7
+     ],
+     "run-tests-suite": [
+      194.7,
+      571.5
+     ],
+     "audit-instructions-suite": [
+      286.6,
+      618.4
+     ],
+     "lint-instructions-suite": [
+      571.5,
+      740.1
+     ],
+     "controller-step": [
+      534.7,
+      743.3
+     ],
+     "capture-output": [
+      408.8,
+      753.8
+     ],
+     "inventory-amendment": [
+      618.4,
+      784.2
+     ],
+     "context-pack": [
+      753.8,
+      806.9
+     ],
+     "contract-validator": [
+      0.0,
+      809.2
+     ],
+     "spec-draft-contract": [
+      809.2,
+      809.3
+     ],
+     "measure-context": [
+      809.3,
+      809.8
+     ],
+     "finalization-safety": [
+      784.2,
+      810.3
+     ],
+     "repo-set": [
+      809.2,
+      813.6
+     ],
+     "knowledge-inventory": [
+      809.2,
+      818.5
+     ],
+     "lint-instructions": [
+      809.2,
+      829.0
+     ],
+     "deploy-skills": [
+      806.9,
+      831.5
+     ],
+     "context-tiering": [
+      740.1,
+      854.5
+     ],
+     "finalization-coordinator": [
+      743.3,
+      855.1
+     ]
+    }
+   }
+  },
+  "3.14": {
+   "as measured; measured slowdowns; 6144 MiB": {
+    "makespan": 958.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "audit-instructions-suite": [
+      188.1,
+      508.0
+     ],
+     "finalization-workflow": [
+      293.9,
+      510.1
+     ],
+     "controller-step": [
+      395.0,
+      589.4
+     ],
+     "run-tests-suite": [
+      276.9,
+      624.9
+     ],
+     "inventory-amendment": [
+      510.1,
+      656.5
+     ],
+     "lint-instructions-suite": [
+      508.0,
+      665.4
+     ],
+     "finalization-safety": [
+      665.4,
+      688.9
+     ],
+     "finalization-coordinator": [
+      589.4,
+      695.6
+     ],
+     "context-pack": [
+      656.5,
+      703.3
+     ],
+     "knowledge-inventory": [
+      703.3,
+      711.6
+     ],
+     "deploy-skills": [
+      688.9,
+      711.9
+     ],
+     "spec-draft-contract": [
+      711.9,
+      712.1
+     ],
+     "measure-context": [
+      712.1,
+      712.5
+     ],
+     "lint-instructions": [
+      695.6,
+      713.8
+     ],
+     "repo-set": [
+      711.6,
+      715.8
+     ],
+     "context-tiering": [
+      624.9,
+      726.7
+     ],
+     "contract-validator": [
+      0.0,
+      795.1
+     ],
+     "capture-output": [
+      795.1,
+      958.1
+     ]
+    }
+   },
+   "as measured; measured slowdowns; 2700 MiB": {
+    "makespan": 958.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "audit-instructions-suite": [
+      188.1,
+      508.0
+     ],
+     "finalization-workflow": [
+      293.9,
+      510.1
+     ],
+     "controller-step": [
+      395.0,
+      589.4
+     ],
+     "run-tests-suite": [
+      276.9,
+      624.9
+     ],
+     "inventory-amendment": [
+      510.1,
+      656.5
+     ],
+     "lint-instructions-suite": [
+      508.0,
+      665.4
+     ],
+     "finalization-safety": [
+      665.4,
+      688.9
+     ],
+     "finalization-coordinator": [
+      589.4,
+      695.6
+     ],
+     "context-pack": [
+      656.5,
+      703.3
+     ],
+     "knowledge-inventory": [
+      703.3,
+      711.6
+     ],
+     "deploy-skills": [
+      688.9,
+      711.9
+     ],
+     "spec-draft-contract": [
+      711.9,
+      712.1
+     ],
+     "measure-context": [
+      712.1,
+      712.5
+     ],
+     "lint-instructions": [
+      695.6,
+      713.8
+     ],
+     "repo-set": [
+      711.6,
+      715.8
+     ],
+     "context-tiering": [
+      624.9,
+      726.7
+     ],
+     "contract-validator": [
+      0.0,
+      795.1
+     ],
+     "capture-output": [
+      795.1,
+      958.1
+     ]
+    }
+   },
+   "as measured; slowdowns +10 %; 6144 MiB": {
+    "makespan": 1053.9,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "audit-instructions-suite": [
+      206.9,
+      558.8
+     ],
+     "finalization-workflow": [
+      323.2,
+      561.1
+     ],
+     "controller-step": [
+      434.5,
+      648.2
+     ],
+     "run-tests-suite": [
+      304.6,
+      687.4
+     ],
+     "inventory-amendment": [
+      561.1,
+      722.1
+     ],
+     "lint-instructions-suite": [
+      558.8,
+      731.9
+     ],
+     "finalization-safety": [
+      731.9,
+      757.8
+     ],
+     "finalization-coordinator": [
+      648.2,
+      765.1
+     ],
+     "context-pack": [
+      722.1,
+      773.6
+     ],
+     "knowledge-inventory": [
+      773.6,
+      782.7
+     ],
+     "deploy-skills": [
+      757.8,
+      783.1
+     ],
+     "spec-draft-contract": [
+      783.1,
+      783.3
+     ],
+     "measure-context": [
+      783.3,
+      783.7
+     ],
+     "lint-instructions": [
+      765.1,
+      785.1
+     ],
+     "repo-set": [
+      782.7,
+      787.4
+     ],
+     "context-tiering": [
+      687.4,
+      799.4
+     ],
+     "contract-validator": [
+      0.0,
+      874.6
+     ],
+     "capture-output": [
+      874.6,
+      1053.9
+     ]
+    }
+   },
+   "as measured; slowdowns +10 %; 2700 MiB": {
+    "makespan": 1053.9,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "audit-instructions-suite": [
+      206.9,
+      558.8
+     ],
+     "finalization-workflow": [
+      323.2,
+      561.1
+     ],
+     "controller-step": [
+      434.5,
+      648.2
+     ],
+     "run-tests-suite": [
+      304.6,
+      687.4
+     ],
+     "inventory-amendment": [
+      561.1,
+      722.1
+     ],
+     "lint-instructions-suite": [
+      558.8,
+      731.9
+     ],
+     "finalization-safety": [
+      731.9,
+      757.8
+     ],
+     "finalization-coordinator": [
+      648.2,
+      765.1
+     ],
+     "context-pack": [
+      722.1,
+      773.6
+     ],
+     "knowledge-inventory": [
+      773.6,
+      782.7
+     ],
+     "deploy-skills": [
+      757.8,
+      783.1
+     ],
+     "spec-draft-contract": [
+      783.1,
+      783.3
+     ],
+     "measure-context": [
+      783.3,
+      783.7
+     ],
+     "lint-instructions": [
+      765.1,
+      785.1
+     ],
+     "repo-set": [
+      782.7,
+      787.4
+     ],
+     "context-tiering": [
+      687.4,
+      799.4
+     ],
+     "contract-validator": [
+      0.0,
+      874.6
+     ],
+     "capture-output": [
+      874.6,
+      1053.9
+     ]
+    }
+   },
+   "start-first groups; measured slowdowns; 6144 MiB": {
+    "makespan": 891.0,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "audit-instructions-suite": [
+      188.1,
+      508.0
+     ],
+     "finalization-workflow": [
+      293.9,
+      510.1
+     ],
+     "controller-step": [
+      395.0,
+      589.4
+     ],
+     "run-tests-suite": [
+      276.9,
+      624.9
+     ],
+     "inventory-amendment": [
+      510.1,
+      656.5
+     ],
+     "lint-instructions-suite": [
+      508.0,
+      665.4
+     ],
+     "finalization-safety": [
+      665.4,
+      688.9
+     ],
+     "finalization-coordinator": [
+      589.4,
+      695.6
+     ],
+     "context-pack": [
+      656.5,
+      703.3
+     ],
+     "knowledge-inventory": [
+      703.3,
+      711.6
+     ],
+     "deploy-skills": [
+      688.9,
+      711.9
+     ],
+     "spec-draft-contract": [
+      711.9,
+      712.1
+     ],
+     "measure-context": [
+      712.1,
+      712.5
+     ],
+     "lint-instructions": [
+      695.6,
+      713.8
+     ],
+     "repo-set": [
+      711.6,
+      715.8
+     ],
+     "context-tiering": [
+      624.9,
+      726.7
+     ],
+     "contract-validator": [
+      0.0,
+      728.0
+     ],
+     "capture-output": [
+      728.0,
+      891.0
+     ]
+    }
+   },
+   "start-first groups; measured slowdowns; 2700 MiB": {
+    "makespan": 891.0,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "audit-instructions-suite": [
+      188.1,
+      508.0
+     ],
+     "finalization-workflow": [
+      293.9,
+      510.1
+     ],
+     "controller-step": [
+      395.0,
+      589.4
+     ],
+     "run-tests-suite": [
+      276.9,
+      624.9
+     ],
+     "inventory-amendment": [
+      510.1,
+      656.5
+     ],
+     "lint-instructions-suite": [
+      508.0,
+      665.4
+     ],
+     "finalization-safety": [
+      665.4,
+      688.9
+     ],
+     "finalization-coordinator": [
+      589.4,
+      695.6
+     ],
+     "context-pack": [
+      656.5,
+      703.3
+     ],
+     "knowledge-inventory": [
+      703.3,
+      711.6
+     ],
+     "deploy-skills": [
+      688.9,
+      711.9
+     ],
+     "spec-draft-contract": [
+      711.9,
+      712.1
+     ],
+     "measure-context": [
+      712.1,
+      712.5
+     ],
+     "lint-instructions": [
+      695.6,
+      713.8
+     ],
+     "repo-set": [
+      711.6,
+      715.8
+     ],
+     "context-tiering": [
+      624.9,
+      726.7
+     ],
+     "contract-validator": [
+      0.0,
+      728.0
+     ],
+     "capture-output": [
+      728.0,
+      891.0
+     ]
+    }
+   },
+   "start-first groups; slowdowns +10 %; 6144 MiB": {
+    "makespan": 980.2,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "audit-instructions-suite": [
+      206.9,
+      558.8
+     ],
+     "finalization-workflow": [
+      323.2,
+      561.1
+     ],
+     "controller-step": [
+      434.5,
+      648.2
+     ],
+     "run-tests-suite": [
+      304.6,
+      687.4
+     ],
+     "inventory-amendment": [
+      561.1,
+      722.1
+     ],
+     "lint-instructions-suite": [
+      558.8,
+      731.9
+     ],
+     "finalization-safety": [
+      731.9,
+      757.8
+     ],
+     "finalization-coordinator": [
+      648.2,
+      765.1
+     ],
+     "context-pack": [
+      722.1,
+      773.6
+     ],
+     "knowledge-inventory": [
+      773.6,
+      782.7
+     ],
+     "deploy-skills": [
+      757.8,
+      783.1
+     ],
+     "spec-draft-contract": [
+      783.1,
+      783.3
+     ],
+     "measure-context": [
+      783.3,
+      783.7
+     ],
+     "lint-instructions": [
+      765.1,
+      785.1
+     ],
+     "repo-set": [
+      782.7,
+      787.4
+     ],
+     "context-tiering": [
+      687.4,
+      799.4
+     ],
+     "contract-validator": [
+      0.0,
+      800.8
+     ],
+     "capture-output": [
+      800.8,
+      980.2
+     ]
+    }
+   },
+   "start-first groups; slowdowns +10 %; 2700 MiB": {
+    "makespan": 980.2,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "audit-instructions-suite": [
+      206.9,
+      558.8
+     ],
+     "finalization-workflow": [
+      323.2,
+      561.1
+     ],
+     "controller-step": [
+      434.5,
+      648.2
+     ],
+     "run-tests-suite": [
+      304.6,
+      687.4
+     ],
+     "inventory-amendment": [
+      561.1,
+      722.1
+     ],
+     "lint-instructions-suite": [
+      558.8,
+      731.9
+     ],
+     "finalization-safety": [
+      731.9,
+      757.8
+     ],
+     "finalization-coordinator": [
+      648.2,
+      765.1
+     ],
+     "context-pack": [
+      722.1,
+      773.6
+     ],
+     "knowledge-inventory": [
+      773.6,
+      782.7
+     ],
+     "deploy-skills": [
+      757.8,
+      783.1
+     ],
+     "spec-draft-contract": [
+      783.1,
+      783.3
+     ],
+     "measure-context": [
+      783.3,
+      783.7
+     ],
+     "lint-instructions": [
+      765.1,
+      785.1
+     ],
+     "repo-set": [
+      782.7,
+      787.4
+     ],
+     "context-tiering": [
+      687.4,
+      799.4
+     ],
+     "contract-validator": [
+      0.0,
+      800.8
+     ],
+     "capture-output": [
+      800.8,
+      980.2
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; measured slowdowns; 6144 MiB": {
+    "makespan": 804.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "audit-instructions-suite": [
+      188.1,
+      508.0
+     ],
+     "finalization-workflow": [
+      395.0,
+      611.2
+     ],
+     "capture-output": [
+      293.9,
+      624.2
+     ],
+     "run-tests-suite": [
+      276.9,
+      624.9
+     ],
+     "controller-step": [
+      508.0,
+      702.3
+     ],
+     "contract-validator": [
+      0.0,
+      728.0
+     ],
+     "finalization-coordinator": [
+      624.9,
+      731.1
+     ],
+     "knowledge-inventory": [
+      731.1,
+      739.4
+     ],
+     "repo-set": [
+      739.4,
+      743.6
+     ],
+     "spec-draft-contract": [
+      743.6,
+      743.8
+     ],
+     "measure-context": [
+      743.8,
+      744.2
+     ],
+     "lint-instructions": [
+      728.0,
+      746.2
+     ],
+     "deploy-skills": [
+      728.0,
+      751.0
+     ],
+     "finalization-safety": [
+      728.0,
+      751.5
+     ],
+     "lint-instructions-suite": [
+      611.2,
+      768.6
+     ],
+     "inventory-amendment": [
+      624.2,
+      770.6
+     ],
+     "context-pack": [
+      728.0,
+      774.8
+     ],
+     "context-tiering": [
+      702.3,
+      804.1
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; measured slowdowns; 2700 MiB": {
+    "makespan": 804.1,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "audit-instructions-suite": [
+      188.1,
+      508.0
+     ],
+     "finalization-workflow": [
+      293.9,
+      510.1
+     ],
+     "run-tests-suite": [
+      276.9,
+      624.9
+     ],
+     "lint-instructions-suite": [
+      510.1,
+      667.5
+     ],
+     "controller-step": [
+      508.0,
+      702.3
+     ],
+     "capture-output": [
+      395.0,
+      725.3
+     ],
+     "contract-validator": [
+      0.0,
+      728.0
+     ],
+     "knowledge-inventory": [
+      728.0,
+      736.2
+     ],
+     "repo-set": [
+      736.2,
+      740.5
+     ],
+     "spec-draft-contract": [
+      740.5,
+      740.6
+     ],
+     "measure-context": [
+      740.6,
+      741.0
+     ],
+     "lint-instructions": [
+      728.0,
+      746.2
+     ],
+     "deploy-skills": [
+      728.0,
+      751.0
+     ],
+     "finalization-safety": [
+      728.0,
+      751.5
+     ],
+     "inventory-amendment": [
+      624.9,
+      771.3
+     ],
+     "context-pack": [
+      725.3,
+      772.2
+     ],
+     "finalization-coordinator": [
+      667.5,
+      773.8
+     ],
+     "context-tiering": [
+      702.3,
+      804.1
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; slowdowns +10 %; 6144 MiB": {
+    "makespan": 884.5,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "audit-instructions-suite": [
+      206.9,
+      558.8
+     ],
+     "finalization-workflow": [
+      434.5,
+      672.3
+     ],
+     "capture-output": [
+      323.2,
+      686.6
+     ],
+     "run-tests-suite": [
+      304.6,
+      687.4
+     ],
+     "controller-step": [
+      558.8,
+      772.5
+     ],
+     "contract-validator": [
+      0.0,
+      800.8
+     ],
+     "finalization-coordinator": [
+      687.4,
+      804.2
+     ],
+     "knowledge-inventory": [
+      804.2,
+      813.3
+     ],
+     "repo-set": [
+      813.3,
+      818.0
+     ],
+     "spec-draft-contract": [
+      818.0,
+      818.1
+     ],
+     "measure-context": [
+      818.1,
+      818.6
+     ],
+     "lint-instructions": [
+      800.8,
+      820.9
+     ],
+     "deploy-skills": [
+      800.8,
+      826.1
+     ],
+     "finalization-safety": [
+      800.8,
+      826.7
+     ],
+     "lint-instructions-suite": [
+      672.3,
+      845.5
+     ],
+     "inventory-amendment": [
+      686.6,
+      847.6
+     ],
+     "context-pack": [
+      800.8,
+      852.4
+     ],
+     "context-tiering": [
+      772.5,
+      884.5
+     ]
+    }
+   },
+   "start-first groups, capture helper shared; slowdowns +10 %; 2700 MiB": {
+    "makespan": 884.5,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "audit-instructions-suite": [
+      206.9,
+      558.8
+     ],
+     "finalization-workflow": [
+      323.2,
+      561.1
+     ],
+     "run-tests-suite": [
+      304.6,
+      687.4
+     ],
+     "lint-instructions-suite": [
+      561.1,
+      734.3
+     ],
+     "controller-step": [
+      558.8,
+      772.5
+     ],
+     "capture-output": [
+      434.5,
+      797.9
+     ],
+     "contract-validator": [
+      0.0,
+      800.8
+     ],
+     "knowledge-inventory": [
+      800.8,
+      809.9
+     ],
+     "repo-set": [
+      809.9,
+      814.6
+     ],
+     "spec-draft-contract": [
+      814.6,
+      814.7
+     ],
+     "measure-context": [
+      814.7,
+      815.2
+     ],
+     "lint-instructions": [
+      800.8,
+      820.9
+     ],
+     "deploy-skills": [
+      800.8,
+      826.1
+     ],
+     "finalization-safety": [
+      800.8,
+      826.7
+     ],
+     "inventory-amendment": [
+      687.4,
+      848.4
+     ],
+     "context-pack": [
+      797.9,
+      849.4
+     ],
+     "finalization-coordinator": [
+      734.3,
+      851.1
+     ],
+     "context-tiering": [
+      772.5,
+      884.5
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; measured slowdowns; 6144 MiB": {
+    "makespan": 821.8,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "run-tests-suite": [
+      188.1,
+      536.1
+     ],
+     "capture-output": [
+      276.9,
+      607.2
+     ],
+     "finalization-workflow": [
+      395.0,
+      611.2
+     ],
+     "audit-instructions-suite": [
+      293.9,
+      613.7
+     ],
+     "context-tiering": [
+      613.7,
+      715.5
+     ],
+     "contract-validator": [
+      0.0,
+      728.0
+     ],
+     "controller-step": [
+      536.1,
+      730.5
+     ],
+     "knowledge-inventory": [
+      730.5,
+      738.7
+     ],
+     "repo-set": [
+      738.7,
+      743.0
+     ],
+     "spec-draft-contract": [
+      743.0,
+      743.1
+     ],
+     "measure-context": [
+      743.1,
+      743.5
+     ],
+     "lint-instructions": [
+      728.0,
+      746.2
+     ],
+     "deploy-skills": [
+      728.0,
+      751.0
+     ],
+     "finalization-safety": [
+      728.0,
+      751.5
+     ],
+     "inventory-amendment": [
+      611.2,
+      757.6
+     ],
+     "lint-instructions-suite": [
+      607.2,
+      764.7
+     ],
+     "context-pack": [
+      728.0,
+      774.8
+     ],
+     "finalization-coordinator": [
+      715.5,
+      821.8
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; measured slowdowns; 2700 MiB": {
+    "makespan": 810.7,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      188.1
+     ],
+     "golden-runs.0": [
+      0.0,
+      276.9
+     ],
+     "golden-runs.3": [
+      0.0,
+      293.9
+     ],
+     "golden-runs.1": [
+      0.0,
+      395.0
+     ],
+     "finalization-workflow": [
+      293.9,
+      510.1
+     ],
+     "run-tests-suite": [
+      188.1,
+      536.1
+     ],
+     "audit-instructions-suite": [
+      276.9,
+      596.8
+     ],
+     "lint-instructions-suite": [
+      536.1,
+      693.5
+     ],
+     "controller-step": [
+      510.1,
+      704.5
+     ],
+     "capture-output": [
+      395.0,
+      725.3
+     ],
+     "contract-validator": [
+      0.0,
+      728.0
+     ],
+     "knowledge-inventory": [
+      728.0,
+      736.2
+     ],
+     "repo-set": [
+      736.2,
+      740.5
+     ],
+     "spec-draft-contract": [
+      740.5,
+      740.6
+     ],
+     "measure-context": [
+      740.6,
+      741.0
+     ],
+     "inventory-amendment": [
+      596.8,
+      743.1
+     ],
+     "lint-instructions": [
+      728.0,
+      746.2
+     ],
+     "deploy-skills": [
+      728.0,
+      751.0
+     ],
+     "finalization-safety": [
+      728.0,
+      751.5
+     ],
+     "context-pack": [
+      725.3,
+      772.2
+     ],
+     "context-tiering": [
+      693.5,
+      795.3
+     ],
+     "finalization-coordinator": [
+      704.5,
+      810.7
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; slowdowns +10 %; 6144 MiB": {
+    "makespan": 903.9,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "run-tests-suite": [
+      206.9,
+      589.7
+     ],
+     "capture-output": [
+      304.6,
+      668.0
+     ],
+     "finalization-workflow": [
+      434.5,
+      672.3
+     ],
+     "audit-instructions-suite": [
+      323.2,
+      675.1
+     ],
+     "context-tiering": [
+      675.1,
+      787.1
+     ],
+     "contract-validator": [
+      0.0,
+      800.8
+     ],
+     "controller-step": [
+      589.7,
+      803.5
+     ],
+     "knowledge-inventory": [
+      803.5,
+      812.5
+     ],
+     "repo-set": [
+      812.5,
+      817.2
+     ],
+     "spec-draft-contract": [
+      817.2,
+      817.4
+     ],
+     "measure-context": [
+      817.4,
+      817.8
+     ],
+     "lint-instructions": [
+      800.8,
+      820.9
+     ],
+     "deploy-skills": [
+      800.8,
+      826.1
+     ],
+     "finalization-safety": [
+      800.8,
+      826.7
+     ],
+     "inventory-amendment": [
+      672.3,
+      833.3
+     ],
+     "lint-instructions-suite": [
+      668.0,
+      841.2
+     ],
+     "context-pack": [
+      800.8,
+      852.4
+     ],
+     "finalization-coordinator": [
+      787.1,
+      903.9
+     ]
+    }
+   },
+   "start-first groups, capture helper shared, recalibrated expected_seconds; slowdowns +10 %; 2700 MiB": {
+    "makespan": 891.7,
+    "items": {
+     "golden-runs.2": [
+      0.0,
+      206.9
+     ],
+     "golden-runs.0": [
+      0.0,
+      304.6
+     ],
+     "golden-runs.3": [
+      0.0,
+      323.2
+     ],
+     "golden-runs.1": [
+      0.0,
+      434.5
+     ],
+     "finalization-workflow": [
+      323.2,
+      561.1
+     ],
+     "run-tests-suite": [
+      206.9,
+      589.7
+     ],
+     "audit-instructions-suite": [
+      304.6,
+      656.4
+     ],
+     "lint-instructions-suite": [
+      589.7,
+      762.9
+     ],
+     "controller-step": [
+      561.1,
+      774.9
+     ],
+     "capture-output": [
+      434.5,
+      797.9
+     ],
+     "contract-validator": [
+      0.0,
+      800.8
+     ],
+     "knowledge-inventory": [
+      800.8,
+      809.9
+     ],
+     "repo-set": [
+      809.9,
+      814.6
+     ],
+     "spec-draft-contract": [
+      814.6,
+      814.7
+     ],
+     "measure-context": [
+      814.7,
+      815.2
+     ],
+     "inventory-amendment": [
+      656.4,
+      817.4
+     ],
+     "lint-instructions": [
+      800.8,
+      820.9
+     ],
+     "deploy-skills": [
+      800.8,
+      826.1
+     ],
+     "finalization-safety": [
+      800.8,
+      826.7
+     ],
+     "context-pack": [
+      797.9,
+      849.4
+     ],
+     "context-tiering": [
+      762.9,
+      874.9
+     ],
+     "finalization-coordinator": [
+      774.9,
+      891.7
+     ]
+    }
+   }
+  }
+ }
+}
