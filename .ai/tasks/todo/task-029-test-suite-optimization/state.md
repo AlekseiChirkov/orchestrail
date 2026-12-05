@@ -6,7 +6,7 @@ base_branch: main
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: in-progress
+- validation: complete
 
 ## Task Analysis
 → archived to state-archive.md
@@ -955,7 +955,7 @@ T-11-fix-main-integration | Integration with the advanced main | atomic-tests: g
   branch: fix/delivery-instruction-contracts
   base_branch: docs/planned-makespan-bound
   base_commit: 1b1f3d80931c275f759508daca87f624425830d1
-  commits: 344a2444804d281439aea538a59f549779653230, 241d9d6f950ffd8b221a641c3f0e4cd790db77fe, 7a1210e18abd2331a958ad9fcbcee3759778cbec, 8ebd7758ad00474e4a8cff1843c23a1e75e665c1, ab25922dbf20fdc0bece1772ac98a3203212ece3, dce6e0acb2fe3d86870159df2f4d9886ef57e2fb, ddad61b61dabde494633a081e3717f6f05723ccd, 1937e5967ee2f7c2ab106c17bfe35f819176c094, 7711ddfe3d42fcb271ceee8a757dc473cff4ac53
+  commits: 344a2444804d281439aea538a59f549779653230, 241d9d6f950ffd8b221a641c3f0e4cd790db77fe, 7a1210e18abd2331a958ad9fcbcee3759778cbec, 8ebd7758ad00474e4a8cff1843c23a1e75e665c1, ab25922dbf20fdc0bece1772ac98a3203212ece3, dce6e0acb2fe3d86870159df2f4d9886ef57e2fb, ddad61b61dabde494633a081e3717f6f05723ccd, 1937e5967ee2f7c2ab106c17bfe35f819176c094, 7711ddfe3d42fcb271ceee8a757dc473cff4ac53, 3e7bf36e1ba07554e16a604ad7c28d82b3d7735f
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/261
   notes: fix-task for approved issue 7; the merge and runner-unit commits on docs/planned-makespan-bound are recorded with that branch; RED/GREEN evidence, measurements and every independent REQ-63 review line are in ## Integration with main
          tdd: integration — RED: completeness test on the merged tree, definition tests against the 19-unit definition, instruction suite 17 failures, full runner exit 1 on 7a1210e and dce6e0a; GREEN: 26/26 units on ddad61b under both interpreters, coverage clean after the owner-approved skips (7711ddf), complete validator exit 0
@@ -1551,7 +1551,7 @@ deltas: 4 (implemented-differently: 3, not-implemented: 0, implemented-beyond: 1
 spec: .ai/specs/029-test-suite-optimization.md
 
 ## Final Verification
-verification-record: {"observed_at":"2026-12-05T04:21:57+06:00","provenance":"Orchestrator-run complete default contract validator, alone on a quiet host (load 0.13, 7958 MiB available), after the independent task-level validator's contract check and code review","coverage":"complete default validator on the final delivery tree cd9ea41 (product code unchanged since the acceptance revision 268f78e3c0f3f95ab1be627ad6f0cd91bc0e8ffe; later commits are documentation and records); the six acceptance runner runs at 268f78e cover every unit under CPython 3.12.16 and 3.14; integration with the advanced main is verified separately before merge","source_tips":{".":"cd9ea41c4c98cd1019a930ee3fb60d2af5c60677"},"commands":[{"argv":["env","MISE_PYTHON_VERSION=3.12.16","bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"All required contracts valid. (Skipped: 2) OUTPUT 5bd0dd4467f1b1a012623ae2ac3d182b | sha256:dbf6db828e59934dec66cb3008c610c116080b326348c0e4c5f23724ed9c287c | exit:0 | capture:complete","stderr":""}]}
+verification-record: {"observed_at":"2026-12-05T06:53:30+06:00","provenance":"Orchestrator-run complete default contract validator, alone on the host, on the recorded delivery tip after integration with main; the full test runner ran on the same product tree under CPython 3.12.16 and 3.14 (26/26 units, within the ceiling) and its coverage comparison is clean with the owner-approved skips","coverage":"complete default validator on the final delivery tree 3e7bf36e1ba07554e16a604ad7c28d82b3d7735f (product files identical to 7711ddf; the coverage comparison of the ddad61b runner reports against the 7711ddf baseline exits 0 for both interpreters); the acceptance series at 268f78e and the integrated runs at ddad61b cover every unit","source_tips":{".":"3e7bf36e1ba07554e16a604ad7c28d82b3d7735f"},"commands":[{"argv":["env","MISE_PYTHON_VERSION=3.12.16","bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"All required contracts valid. (Failed: 0, Skipped: 2) OUTPUT 0a0b189060795bcacccaa4e4c1c11c65 | sha256:bd43b5c445abdeb1094b90c04f1e50ae676f3ef242c4d7ddd3611c87dcf9c8e2 | exit:0 | capture:complete","stderr":""}]}
 
 ## Improvement Proposals (T-10-fix-planned-makespan-bound)
 
