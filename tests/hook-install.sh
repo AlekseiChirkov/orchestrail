@@ -788,13 +788,14 @@ class HookInstallation(unittest.TestCase):
         codex_cap = self.checkout / 'harness' / 'codex' / 'capabilities.md'
         self.assertTrue(claude_cap.exists(), 'sync requires declared native hook capability')
         self.assertTrue(codex_cap.exists(), 'sync requires an explicit fallback capability')
-        for target, body, capability in (
-            (self.home / '.claude' / 'CLAUDE.md', self.checkout / 'harness' / 'claude' / 'always-on.md', claude_cap),
-            (self.home / '.codex' / 'AGENTS.md', self.checkout / 'harness' / 'codex' / 'always-on.md', codex_cap)):
+        for target, body, capability, installation in (
+            (self.home / '.claude' / 'CLAUDE.md', self.checkout / 'harness' / 'claude' / 'always-on.md', claude_cap, 'installed'),
+            (self.home / '.codex' / 'AGENTS.md', self.checkout / 'harness' / 'codex' / 'always-on.md', codex_cap, 'unavailable')):
             content = target.read_text()
             self.assertTrue(content.startswith(body.read_text()))
             self.assertEqual(content.count(capability.read_text().strip()), 1)
-            self.assertIn('installed', content) if 'claude' in str(target) else self.assertIn('unavailable', content)
+            results = [json.loads(line.split(': ', 1)[1])['status'] for line in content.splitlines() if line.startswith('installation-result: ')]
+            self.assertEqual(results, [installation], str(target))
         first = ((self.home / '.claude' / 'CLAUDE.md').read_bytes(), (self.home / '.codex' / 'AGENTS.md').read_bytes())
         self.sync()
         self.assertEqual(first, ((self.home / '.claude' / 'CLAUDE.md').read_bytes(), (self.home / '.codex' / 'AGENTS.md').read_bytes()))

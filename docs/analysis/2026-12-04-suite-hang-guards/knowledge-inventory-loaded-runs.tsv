@@ -1,0 +1,4 @@
+run	exit	seconds	alive_loops	loadavg_start	loadavg_end	mem_available_mib_start	result_line	failing_tests
+01	0	10.223	8	0.86 0.92 0.98	2.11 1.18 1.07	7508	Ran 4 tests in 10.117s; OK	none
+02	0	10.978	8	2.11 1.18 1.07	4.87 1.84 1.29	7515	Ran 4 tests in 10.836s; OK	none
+03	0	14.915	8	4.87 1.84 1.29	6.07 2.26 1.44	7509	Ran 4 tests in 14.776s; OK	none

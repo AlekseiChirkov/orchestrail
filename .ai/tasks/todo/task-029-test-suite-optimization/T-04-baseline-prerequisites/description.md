@@ -3,7 +3,7 @@ Every unit that the baseline run needs passes under both reference interpreters:
 
 ## Context
 - type: composite
-- children: T-04a, T-04b
+- children: T-04a, T-04b, T-04c
 - Dependencies: T-01 (runner for the integrated check), T-03 (DM-5 records for the review evidence).
 - Constraints: REQ-20 requires these prerequisite changes to land before the coverage baseline and each review record to show the default validator's DM-5 records and the affected suite's test count before and after, equal apart from added results; no test is weakened (REQ-63).
 - Reason: two independent repairs, each with its own criteria cluster, that jointly make the baseline run possible.
