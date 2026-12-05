@@ -158,6 +158,7 @@ has loaded context. Their Guards detect completed work before overwrite.
 | Validation | `/validation-contract`, `/validation-review`, `/validation-issues`, `/validation-create-fixes`, `/validation-classify-fixes` (always called by fix creation), `/validation-execute-fixes`, `/validation-finalize` |
 | Automatic phases | `/pipeline` |
 | Context-bounded delivery | `/spec-run`, `/restack` |
+| Autonomous end-to-end delivery | `/deliver-spec <spec-path> [--base <branch>]` with the session's existing GitHub permissions |
 | Entry points | `/spec-draft`, `/bugfix`, `/onboard-legacy-project` |
 | Knowledge utilities | `/context-pack`, `/compress-state`, `/adr-new`, `/spec-sync`, `/retro` |
 | Suggested delivery text | `/suggest-commit-message`, `/suggest-pr-description`, `/suggest-commit-pr` |

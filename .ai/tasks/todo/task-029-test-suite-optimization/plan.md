@@ -32,6 +32,8 @@
 | T-09c | Suite subprocess watchdogs are hang guards | leaf | classification → watchdog RED → raise to hang guards → suites under both interpreters → loaded runs → complete validator | T-09a | reviewed |  |  |
 | T-09b | Acceptance measurement and record | leaf | delivery revision → environments → 3.12.16 series → 3.14 series → AC-55/44/43/46 → history and overhead → decision point 3 and record | T-09c | reviewed |  |  |
 | T-09d | Controller packet-read bound without slack | leaf | scratch over-reading helper passes → bound without extra chunk → helper fails, suite passes at four TMPDIR lengths under both interpreters | T-09b | reviewed |  |  |
+| T-10-fix-planned-makespan-bound | Planned-makespan bound record | leaf | revise the bound in the specification and task contract → state it in the decision record → independent review | T-09 | reviewed |  |  |
+| T-11-fix-main-integration | Integration with the advanced main | leaf | merge main → RED on the merged tree → register suites and repair sources and pins → owner-approved skips → independent reviews → full runs and validator | T-10-fix-planned-makespan-bound | reviewed |  |  |
 
 ## Execution Strategy
 
@@ -93,6 +95,8 @@ Orchestrator from returned deltas; T-09a returns the delivery ADR delta.
 | T-09c | leaf | S1=5, S2=1, S3=1, S4=false, S5=1 | Fix sibling: two suites' fixed subprocess timeouts expired under load during T-09a; one cause, one criteria cluster, required before the acceptance series |
 | T-09b | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Acceptance evidence for one revision |
 | T-09d | leaf | S1=3, S2=1, S3=1, S4=false, S5=1 | Fix sibling: the independent REQ-63 review found the controller packet-read test loosened by one chunk; one test expression, one criterion cluster |
+| T-10-fix-planned-makespan-bound | leaf | S1=3, S2=1, S3=1, S4=false, S5=1 | Fix task: approved task-level issue 1 (AC-41 planned-makespan bound), records-only, one criteria cluster |
+| T-11-fix-main-integration | leaf | S1=6, S2=1, S3=1, S4=false, S5=1 | Fix task: approved task-level issue 7 (integration with the advanced main), one cause, one criteria cluster |
 
 Top-level count: nine subtasks (five composites, four leaves; seventeen leaves in total),
 above the soft target of eight. Merging candidates were scored with the Autonomous Decision

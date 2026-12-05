@@ -142,6 +142,11 @@ state: unknown
 
 Limitations: Session Git tool access lacks versioned verification.
 
+name: delivery-host
+state: unknown
+
+Limitations: Verify the active host before delivery.
+
 ## Current finalization policy
 
 The receipt verification record preserves its original citation. The current policy is

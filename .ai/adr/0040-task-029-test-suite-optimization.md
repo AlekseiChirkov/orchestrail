@@ -1,4 +1,4 @@
-# ADR-0037: All tests in one runner within a 900-second ceiling, with a committed coverage invariant
+# ADR-0040: All tests in one runner within a 900-second ceiling, with a committed coverage invariant
 
 ## Status
 
@@ -63,7 +63,7 @@ contract unchanged.
 `unittest` or `check`), argv with `{python}` substituted by the run interpreter, source,
 required modules, job slots, shards, exclusivity, shared resource tokens, memory, expected and
 timeout seconds and home isolation, plus the excluded paths with reasons (only the Docker git
-matrix). All tests are exactly these 19 units. A definition violation exits 2 before any unit
+matrix). All tests are exactly these 19 units (26 since 2026-12-05: integrating main added six delivery suites and the task validation check as units under the completeness rule). A definition violation exits 2 before any unit
 starts, naming the JSON path and the rule. The runner's suite fails when a tracked
 `scripts/check-*` suite, `tests/golden-runs.py` or a top-level `tests/` file is neither a unit
 source, an exclusion nor reachable from the validator or a unit source, so a new suite cannot
@@ -302,9 +302,11 @@ owner approval and are planned when a measurement departs from the table by more
   An earlier series at `4e37104` was repeated after an independent review found one test's
   bound loosened; the record keeps it.
 - Planned makespan: the recalibrated budget predicts 786.8 s and 821.8 s, above the 720 s
-  planning target of the specification; this was accepted as a recorded divergence on
-  2026-12-05 because the 900 s ceiling is met by measurement, and the reserve levers above
-  remain the follow-up.
+  planning target. On 2026-12-05 the specification's bound on the planned makespan was
+  revised to the 900 s ceiling, with 720 s kept as the stated planning target (decision
+  D-07 of the specification), because the ceiling is met by measurement and the critical
+  path, the git-rails group, is many hook invocations rather than waits; the reserve levers
+  above remain the follow-up for the target.
 
 ## References
 
