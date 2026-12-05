@@ -8,12 +8,14 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+BASH = shutil.which('bash') or '/bin/bash'
 SCRIPT = ROOT / 'scripts/log-step.sh'
 
 def load(name, path):
@@ -116,7 +118,7 @@ class LifecycleProjectionTests(unittest.TestCase):
         self.authority_env['USAGE_TELEMETRY_LIFECYCLE_PERMIT'] = str(self.permit_path)
 
     def invoke(self, *args, env=None):
-        result = subprocess.run(['/bin/bash', str(SCRIPT), *args], text=True,
+        result = subprocess.run([BASH, str(SCRIPT), *args], text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env=env or self.env, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)

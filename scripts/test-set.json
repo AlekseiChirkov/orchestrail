@@ -26,14 +26,14 @@
       "slots": 4,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 2048,
-      "expected_seconds": 1500,
+      "memory_mib": 576,
+      "expected_seconds": 669,
       "timeout_seconds": 3600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "golden-runs",
@@ -53,14 +53,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 1024,
-      "expected_seconds": 720,
+      "memory_mib": 384,
+      "expected_seconds": 372,
       "timeout_seconds": 1440,
-      "shards": 1,
+      "shards": 4,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "context-tiering",
@@ -78,14 +78,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 75,
+      "memory_mib": 192,
+      "expected_seconds": 104,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "lint-instructions-suite",
@@ -103,14 +103,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 110,
+      "memory_mib": 192,
+      "expected_seconds": 154,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "context-pack",
@@ -128,14 +128,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 35,
+      "memory_mib": 384,
+      "expected_seconds": 49,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "controller-step",
@@ -153,14 +153,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 120,
+      "memory_mib": 192,
+      "expected_seconds": 190,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "inventory-amendment",
@@ -178,14 +178,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 75,
+      "memory_mib": 192,
+      "expected_seconds": 151,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "knowledge-inventory",
@@ -203,14 +203,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 10,
+      "memory_mib": 96,
+      "expected_seconds": 9,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "repo-set",
@@ -227,14 +227,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 5,
+      "memory_mib": 96,
+      "expected_seconds": 4,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "audit-instructions-suite",
@@ -252,14 +252,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
-      "timeout_seconds": 600,
+      "memory_mib": 288,
+      "expected_seconds": 302,
+      "timeout_seconds": 604,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "deploy-skills",
@@ -277,14 +277,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 192,
+      "expected_seconds": 23,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "finalization-coordinator",
@@ -301,14 +301,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 96,
+      "expected_seconds": 102,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "finalization-safety",
@@ -325,14 +325,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 192,
+      "expected_seconds": 19,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "finalization-workflow",
@@ -349,14 +349,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 300,
+      "memory_mib": 192,
+      "expected_seconds": 167,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "spec-draft-contract",
@@ -373,14 +373,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
+      "memory_mib": 96,
       "expected_seconds": 1,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "lint-instructions",
@@ -398,14 +398,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 15,
+      "memory_mib": 96,
+      "expected_seconds": 18,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "measure-context",
@@ -425,14 +425,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
+      "memory_mib": 96,
       "expected_seconds": 1,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "run-tests-suite",
@@ -450,14 +450,14 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 120,
-      "timeout_seconds": 600,
+      "memory_mib": 576,
+      "expected_seconds": 343,
+      "timeout_seconds": 686,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "capture-output",
@@ -473,16 +473,184 @@
         0
       ],
       "slots": 1,
-      "exclusive": true,
+      "exclusive": false,
       "resources": [],
-      "memory_mib": 512,
-      "expected_seconds": 150,
+      "memory_mib": 576,
+      "expected_seconds": 237,
+      "timeout_seconds": 662,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-state",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-state.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-state.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 2,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
         "home": "inherit"
       },
-      "provisional": true
+      "provisional": false
+    },
+    {
+      "id": "delivery-git",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-git.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-git.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-closure",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-closure.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-closure.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-host",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-host.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-host.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-workflows",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-workflows.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-workflows.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-handoffs",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-handoffs.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-handoffs.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 8,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "validate-task-contract",
+      "kind": "check",
+      "source": "scripts/check-validate-task.sh",
+      "argv": [
+        "bash",
+        "scripts/check-validate-task.sh"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
     }
   ],
   "excluded": [

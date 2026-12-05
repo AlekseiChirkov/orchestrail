@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+"""Run the deterministic delivery handoffs together in a disposable repository."""
+
+from dataclasses import replace
+from functools import partial
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from delivery_closure import verify_staged
+from delivery_controller import Checkpoints
+from delivery_git import Pull
+from delivery_state import Blocked, Lease, bind, resume
+from finalization_archive import identity
+
+
+FIXTURE_SPEC = importlib.util.spec_from_file_location(
+    "finalization_fixture", Path(__file__).with_name("check-phase-finalize.py"),
+)
+assert FIXTURE_SPEC is not None and FIXTURE_SPEC.loader is not None
+FIXTURE = importlib.util.module_from_spec(FIXTURE_SPEC)
+FIXTURE_SPEC.loader.exec_module(FIXTURE)
+
+
+WORKER_SPEC = importlib.util.spec_from_file_location(
+    "worker_fixture", Path(__file__).with_name("check-controller-step.py"),
+)
+assert WORKER_SPEC is not None and WORKER_SPEC.loader is not None
+WORKER = importlib.util.module_from_spec(WORKER_SPEC)
+WORKER_SPEC.loader.exec_module(WORKER)
+
+
+class HandoffTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.spec = ".ai/specs/change.md"
+        self.git("init", "-q", "-b", "dev")
+        self.git("config", "user.name", "Delivery Test")
+        self.git("config", "user.email", "delivery@example.invalid")
+        self.write(self.spec, "# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
+        self.write(".ai/memory/state.md", "Initial state.\n")
+        self.git("add", "--", self.spec, ".ai/memory/state.md")
+        self.git("commit", "-qm", "Add reviewed source spec")
+        self.git("remote", "add", "origin", "https://github.com/example/repo.git")
+        self.start = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", self.start)
+        self.git("branch", "--set-upstream-to=origin/dev", "dev")
+        self.binding = bind(self.root, self.spec, "dev", "https://github.com/example/repo", self.start,
+                            repository_id=17)
+        self.task = self.root / ".ai/tasks/todo/task-change"
+
+    def git(self, *args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(self.root), *args], text=True, stderr=subprocess.PIPE
+        ).strip()
+
+    def write(self, relative: str, content: str) -> Path:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        return path
+
+    def prepare_integrated(self, controller: Checkpoints, *, stack_size: int = 1,
+                           product: bool = False, exercise_policy: bool = False) -> str:
+        controller.begin_draft()
+        draft = self.root / self.spec
+        revised = draft.read_bytes() + b"\nReady revision.\n"
+        controller.begin_draft_write(hashlib.sha256(revised).hexdigest())
+        draft.write_bytes(revised)
+        controller.draft_ready({
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest,
+            "reviewed_digest": hashlib.sha256(draft.read_bytes()).hexdigest(),
+            "review_evidence": "controlled independent critique receipt",
+        })
+        controller.begin_development()
+        if product:
+            controller.record_decision({
+                "id": "product-location", "scope": "delegated", "checkpoint": "discovery:batch",
+                "receipt": "controlled ready draft handoff", "options": ["repository", "outside"],
+                "answer": "repository", "authority": "Reviewed local task scope.",
+                "rationale": "Keep the requested product inside the repository.",
+            })
+        self.git("checkout", "-qb", "feature/example")
+        self.git("add", "--", self.spec)
+        if product:
+            self.write("product", "delivered\n")
+            self.git("add", "--", "product")
+        self.git("commit", "-qm", "Deliver reviewed spec")
+        head = self.git("rev-parse", "HEAD")
+        pull = Pull("example/repo", 1, "dev", "feature/example", head, "open", False)
+        readiness = {
+            "command": "pre-review", "status": "ready",
+            "resolution": {"task_path": str(self.task), "spec_path": str(draft)},
+            "repositories": [{
+                "path": str(self.root), "base_branch": "dev", "candidates": [{
+                    "pr": "https://github.com/example/repo/pull/1", "branch": pull.branch,
+                    "original_tip": head, "base_commit": self.start,
+                    "pr_receipt": {"state": "OPEN", "base_ref": "dev", "head_sha": head},
+                }],
+            }],
+        }
+        pulls = [pull]
+        for number in range(2, stack_size + 1):
+            predecessor = pulls[-1]
+            branch = "feature/follow-up" if number == 2 else f"feature/follow-up-{number}"
+            self.git("checkout", "-qb", branch)
+            filename = f"follow-up-{number}"
+            self.write(filename, f"Follow-up change {number}.\n")
+            self.git("add", "--", filename)
+            self.git("commit", "-qm", f"Add follow-up {number}")
+            next_head = self.git("rev-parse", "HEAD")
+            follow_up = Pull("example/repo", number, predecessor.branch, branch, next_head, "open", False)
+            pulls.append(follow_up)
+            readiness["repositories"][0]["candidates"].append({
+                "pr": f"https://github.com/example/repo/pull/{number}", "branch": follow_up.branch,
+                "original_tip": next_head, "base_commit": predecessor.head,
+                "pr_receipt": {"state": "OPEN", "base_ref": predecessor.branch, "head_sha": next_head},
+            })
+        controller.ready_stack(self.task, readiness, pulls)
+        plan = controller.next_merge(self.start)
+        with self.assertRaisesRegex(Blocked, "no unresolved integration plan"):
+            controller.publication_command(pull, self.start)
+        controller.begin_merge(plan, self.git("rev-parse", f"{head}^{{tree}}"))
+        self.assertEqual(controller.publication_command(pull, self.start), (
+            "gh", "api", "--hostname", "github.com", "--method", "PUT",
+            "repos/example/repo/pulls/1/merge", "--raw-field", f"sha={head}",
+            "--raw-field", "merge_method=merge",
+        ))
+        for changed in (replace(pull, base="main"), replace(pull, number=9), replace(pull, draft=True)):
+            with self.assertRaises(Blocked):
+                controller.publication_command(changed, self.start)
+        with self.assertRaisesRegex(Blocked, "target revision"):
+            controller.publication_command(pull, head)
+        if exercise_policy:
+            policy = self.provider_policy(self.start)
+            for field, value, reason in (
+                ("allow_merge_commit", False, "merge commits"),
+                ("linear_history", True, "linear history"),
+                ("strict_up_to_date", True, "up-to-date"),
+                ("auto_delete_heads", True, "automatically deletes"),
+                ("target_tip", head, "does not match"),
+            ):
+                with self.subTest(field=field):
+                    with self.assertRaisesRegex(Blocked, reason):
+                        controller.begin_publication(pull, self.start, {**policy, field: value})
+                    self.assertFalse(controller.lease.read()["pending_provider_effects"])
+        prepared = self.begin_publication(controller, pull, self.start)
+        self.assertEqual(prepared["action"], "merge")
+        self.assertEqual(prepared["github"], {
+            "repository_full_name": "example/repo", "pr_number": 1,
+            "expected_head_sha": head, "merge_method": "merge",
+        })
+        with self.assertRaisesRegex(Blocked, "pending provider effect"):
+            self.begin_publication(controller, pull, self.start)
+        self.git("checkout", "-q", "dev")
+        self.git("merge", "--no-ff", "-qm", "Merge example feature", pull.branch)
+        integrated = self.git("rev-parse", "HEAD")
+        controller.reconcile_publication(Pull(
+            "example/repo", 1, "dev", pull.branch, head, "merged", False,
+            integrated, "2026-12-03T00:00:00Z",
+        ), integrated)
+        return integrated
+
+    def completed_finalization(self, controller: Checkpoints, knowledge_edit: bool = False,
+                               move_spec: bool = False) -> Path:
+        controller.begin_finalization()
+        archived = self.root / ".ai/tasks/completed/task-change"
+        self.write(".ai/tasks/completed/task-change/state.md",
+                   "## Phases\n- validation: complete\n- finalization: complete\n")
+        stable = identity(self.root, self.task)
+        original_spec = self.root / self.spec
+        current_spec = original_spec
+        spec_digest = hashlib.sha256(original_spec.read_bytes()).hexdigest()
+        archive_intent = {}
+        if move_spec:
+            current_spec = self.root / ".ai/specs/completed/change.md"
+            current_spec.parent.mkdir()
+            original_spec.rename(current_spec)
+            archive_intent = {"move_spec": True, "spec_destination": str(current_spec), "moving_links": []}
+        knowledge_changes = []
+        if knowledge_edit:
+            updated = self.write(".ai/memory/state.md", "Integrated state.\n")
+            knowledge_changes.append({
+                "path": ".ai/memory/state.md",
+                "before_sha256": hashlib.sha256(b"Initial state.\n").hexdigest(),
+                "after_sha256": hashlib.sha256(updated.read_bytes()).hexdigest(),
+            })
+        path = self.write(f".ai/context/finalization/{stable}/journal.json", json.dumps({
+            "schema_version": 1, "id": stable, "project_root": str(self.root),
+            "task_original": str(self.task), "task_current": str(archived),
+            "spec_original": str(original_spec), "spec_current": str(current_spec),
+            "snapshot_path": str(self.root / ".ai/context/finalization" / stable / "snapshot"),
+            "repositories": [], "actions": [], "complete": True,
+            "authorization": {"invocation": FIXTURE.HELPER.stem, "task_path": str(self.task), "cleanup": True},
+            "archive_intent": archive_intent, "manifest": {"spec_sha256": spec_digest, "task_files": {}},
+            "knowledge_changes": knowledge_changes,
+        }))
+        result = {
+            "command": "finish", "status": "complete", "complete": True,
+            "resolution": {"task_path": str(archived), "original_task_path": str(self.task),
+                           "spec_path": str(current_spec)},
+            "journal_path": str(path), "revision": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "manifest": {"task_files": {}, "spec_sha256": spec_digest},
+            "knowledge_changes": knowledge_changes,
+        }
+        if knowledge_edit:
+            for altered in ({"manifest": {"task_files": {}, "spec_sha256": "0" * 64}}, {"knowledge_changes": []}):
+                with self.assertRaisesRegex(Blocked, "Finalization result differs from the journal"):
+                    controller.accept_finalization({**result, **altered})
+            saved = path.read_bytes()
+            path.write_bytes(b"{}")
+            with self.assertRaisesRegex(Blocked, "Finalization journal is invalid"):
+                controller.accept_finalization({**result, "revision": hashlib.sha256(b"{}").hexdigest()})
+            path.write_bytes(saved)
+        if move_spec:
+            target_tip = self.git("rev-parse", "HEAD")
+            self.git("update-ref", "refs/remotes/origin/dev", target_tip)
+            origin = self.git("remote", "get-url", "origin")
+            self.assertEqual(resume(self.root, current_spec, "dev", origin, target_tip, repository_id=17), self.binding)
+        controller.accept_finalization(result)
+        return path
+
+    def test_draft_resume_recovers_only_the_planned_bytes_before_review(self) -> None:
+        draft = self.root / self.spec
+        original = draft.read_bytes()
+        planned = original + b"\nReviewed candidate.\n"
+        digest = hashlib.sha256(planned).hexdigest()
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", self.start, "--repository-id", "17"]
+
+        def session(*requests: dict, resume_run: bool = False) -> list[dict]:
+            arguments = [*command, "--resume"] if resume_run else command
+            result = subprocess.run(arguments, input="".join(json.dumps(row) + "\n" for row in requests),
+                                    text=True, capture_output=True, timeout=10)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return [json.loads(line) for line in result.stdout.splitlines()]
+
+        start_result = session({"action": "check-policy", "target_tip": self.start,
+                                "policy": self.provider_policy(self.start)},
+                               {"action": "begin-draft"}, {"action": "begin-draft-write", "digest": digest},
+                               {"action": "recover-draft-write"})
+        self.assertTrue(start_result[3]["ok"], start_result[3])
+        self.assertEqual("before", start_result[4]["result"]["outcome"])
+        stale = session({"action": "accept-draft", "report": {
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest,
+            "reviewed_digest": self.binding.original_digest, "review_evidence": "previous review",
+        }}, {"action": "status"}, resume_run=True)
+        self.assertFalse(stale[1]["ok"])
+        self.assertEqual("draft", stale[2]["result"]["stage"])
+        self.assertEqual(digest, stale[2]["result"]["intent"]["write"]["after"])
+        draft.write_bytes(original + b"\nUnknown edit.\n")
+        refused = session({"action": "recover-draft-write"}, resume_run=True)
+        self.assertFalse(refused[1]["ok"])
+        self.assertIn("unattributed draft", refused[1]["error"])
+        draft.write_bytes(planned)
+        reviewed = session({"action": "recover-draft-write"}, {"action": "accept-draft", "report": {
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest, "reviewed_digest": digest,
+            "review_evidence": "controlled independent critique receipt",
+        }}, {"action": "status"}, resume_run=True)
+        self.assertEqual({"outcome": "needs-review", "digest": digest}, reviewed[1]["result"])
+        self.assertTrue(reviewed[2]["ok"], reviewed[2])
+        self.assertEqual("development", reviewed[3]["result"]["stage"])
+        self.write(".ai/tasks/todo/task-change/state.md",
+                   f"spec_path: {self.spec}\nflow: full\n"
+                   "## Phases\n- discovery: complete\n- execution: complete\n- validation: in-progress\n")
+        pre_review = subprocess.run([sys.executable, str(FIXTURE.HELPER), "pre-review", str(self.task),
+                                     "--root", str(self.root)], text=True, capture_output=True, timeout=10)
+        self.assertEqual(1, pre_review.returncode, pre_review.stdout + pre_review.stderr)
+        readiness = json.loads(pre_review.stdout)
+        self.assertEqual("blocked", readiness["status"])
+        reason = readiness["failures"][0]["reason"]
+        self.assertIn("validation must be complete", reason)
+        blocked = session({"action": "begin-development"}, {"action": "accept-ready-stack", "task": str(self.task),
+                                                           "readiness": readiness, "pulls": []},
+                          {"action": "report", "blocker": reason}, resume_run=True)
+        self.assertFalse(blocked[2]["ok"])
+        report = blocked[3]["result"]
+        self.assertEqual("blocked", report["outcome"])
+        self.assertEqual("/deliver-spec .ai/specs/change.md --base dev", report["resume"])
+        self.assertEqual("development", report["stage"])
+        self.assertEqual(reason, report["blocker"])
+        self.assertEqual([], report["pull_requests"])
+
+    def test_resume_between_integration_and_verified_noop(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller)
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.completed_finalization(controller)
+            self.assertEqual(controller.begin_closure(integrated), ())
+            self.assertEqual(lease.read()["stage"], "complete")
+
+    def test_cannot_publish_closure_before_finalization(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            with self.assertRaisesRegex(Blocked, "Finalization"):
+                controller.begin_closure(self.start)
+
+    def test_live_session_holds_the_lease_between_commands(self) -> None:
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", self.start, "--repository-id", "17"]
+        with subprocess.Popen(command, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
+            try:
+                self.assertEqual(json.loads(process.stdout.readline())["stage"], "draft")
+                process.stdin.write('{"action":"begin-development"}\n')
+                process.stdin.flush()
+                self.assertEqual(json.loads(process.stdout.readline()), {
+                    "ok": False, "error": "development requires one accepted draft receipt",
+                })
+                process.stdin.write('{"action":"accept-draft","report":[]}\n')
+                process.stdin.flush()
+                self.assertEqual(json.loads(process.stdout.readline()), {
+                    "ok": False, "error": "invalid delivery session request",
+                })
+                with self.assertRaisesRegex(Blocked, "already active"):
+                    with Lease(self.binding):
+                        self.fail("the session released its lease")
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
+                self.assertIn("provider preflight", json.loads(process.stdout.readline())["error"])
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": self.provider_policy(self.start)}) + "\n")
+                process.stdin.flush()
+                self.assertTrue(json.loads(process.stdout.readline())["ok"])
+                incompatible = {**self.provider_policy(self.start), "linear_history": True}
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": incompatible}) + "\n")
+                process.stdin.flush()
+                self.assertIn("linear history", json.loads(process.stdout.readline())["error"])
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
+                self.assertIn("provider preflight", json.loads(process.stdout.readline())["error"])
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": self.provider_policy(self.start)}) + "\n")
+                process.stdin.flush()
+                self.assertTrue(json.loads(process.stdout.readline())["ok"])
+                self.git("update-ref", "-d", "refs/remotes/origin/dev", self.start)
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
+                self.assertFalse(json.loads(process.stdout.readline())["ok"])
+                tree = self.git("rev-parse", f"{self.start}^{{tree}}")
+                advanced = self.git("commit-tree", tree, "-p", self.start, "-m", "Advance fixture upstream")
+                self.git("update-ref", "refs/remotes/origin/dev", advanced)
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": advanced,
+                                                "policy": self.provider_policy(advanced)}) + "\n")
+                process.stdin.flush()
+                self.assertIn("starting target generation", json.loads(process.stdout.readline())["error"])
+                self.git("update-ref", "refs/remotes/origin/dev", self.start)
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": self.start,
+                                                "policy": self.provider_policy(self.start)}) + "\n")
+                process.stdin.flush()
+                self.assertTrue(json.loads(process.stdout.readline())["ok"])
+                process.stdin.write('{"action":"begin-draft"}\n')
+                process.stdin.flush()
+                self.assertEqual(json.loads(process.stdout.readline()), {"ok": True, "result": None})
+                process.stdin.close()
+                self.assertEqual(process.wait(timeout=5), 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        with subprocess.Popen([*command, "--resume"], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
+            output, _ = process.communicate('{"action":"status"}\n', timeout=5)
+            records = [json.loads(line) for line in output.splitlines()]
+            self.assertEqual(process.returncode, 0)
+            self.assertEqual(records[1]["result"]["intent"]["spec"], self.spec)
+
+    def test_second_pr_retargets_before_its_merge_command(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            original = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{original.head}^{{tree}}"))
+            self.assertEqual(controller.publication_command(original, first_merge), (
+                "gh", "api", "--hostname", "github.com", "--method", "PATCH",
+                "repos/example/repo/pulls/2", "--raw-field", "base=dev",
+            ))
+            retargeted = replace(original, base="dev", merge_commit="a" * 40)
+            with self.assertRaisesRegex(Blocked, "reconcile the retarget"):
+                controller.publication_command(retargeted, first_merge)
+            prepared = self.begin_publication(controller, original, first_merge)
+            self.assertEqual(prepared["github"], {
+                "repository_full_name": "example/repo", "pr_number": 2, "base_branch": "dev",
+            })
+            with self.assertRaisesRegex(Blocked, "retarget did not preserve"):
+                controller.reconcile_publication(original, first_merge)
+            self.assertTrue(lease.read()["pending_provider_effects"])
+            controller.accept_retarget(plan, retargeted, first_merge)
+            controller.reconcile_publication(replace(retargeted, merge_commit="b" * 40), first_merge)
+            effect = {"stage": "integration", "action": "merge", "number": original.number}
+            lease.provider_pending(effect, True)
+            with self.assertRaisesRegex(Blocked, "pending provider effect"):
+                controller.publication_command(retargeted, first_merge)
+            lease.provider_pending(effect, False)
+            self.assertEqual(controller.publication_command(retargeted, first_merge)[5:7], (
+                "PUT", "repos/example/repo/pulls/2/merge",
+            ))
+            for _ in range(3):
+                prepared = self.begin_publication(controller, retargeted, first_merge)
+                with self.assertRaisesRegex(Blocked, "authoritative refusal without effect"):
+                    controller.confirm_unapplied(prepared["intent"], retargeted, first_merge, "unknown")
+                controller.confirm_unapplied(prepared["intent"], retargeted, first_merge, "transient-no-effect")
+            with self.assertRaisesRegex(Blocked, "attempt limit"):
+                self.begin_publication(controller, retargeted, first_merge)
+
+    def begin_publication(self, controller: Checkpoints, pull: Pull, tip: str) -> dict:
+        return controller.begin_publication(pull, tip, self.provider_policy(tip))
+
+    def provider_policy(self, tip: str) -> dict:
+        return {"repository": "example/repo", "repository_id": self.binding.repository_id, "target": "dev", "target_tip": tip,
+                "allow_merge_commit": True, "linear_history": False, "strict_up_to_date": False,
+                "auto_delete_heads": False}
+
+    def test_incompatible_live_provider_rules_block_the_first_stack_merge(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.prepare_integrated(controller, stack_size=2, exercise_policy=True)
+
+    def test_parent_decision_preserves_a_committed_red_checkpoint(self) -> None:
+        worker = WORKER.ControllerRecoveryTests()
+        worker.setUp()
+        self.addCleanup(worker.doCleanups)
+        fixture = worker.fixture
+        root = fixture.work.resolve()
+        spec_path = ".ai/specs/checkpoint-example.md"
+        WORKER.write(root / spec_path, "# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
+        binding = replace(self.binding, root=root, common_dir=root / ".git", spec=spec_path,
+                          starting_tip=fixture.base)
+        worker.configure("red")
+        worker.selected_leaf = "T-08-fix-finalization-recovery"
+        for path in (fixture.state, fixture.plan):
+            WORKER.write(path, path.read_text().replace("T-01", worker.selected_leaf))
+        fixture.description.parent.rename(fixture.task / worker.selected_leaf)
+        attempt = worker.dispatch()
+        case = fixture.work / "tests/test_example.py"
+        WORKER.write(case, "from pathlib import Path\nassert Path('product').is_file()\n")
+        result = subprocess.run([sys.executable, str(case)], cwd=root, capture_output=True)
+        self.assertEqual(1, result.returncode)
+        self.assertIn(b"AssertionError", result.stderr)
+        message = worker.compose_saved(attempt, "red", worker.body("red"))
+        checkpoint = worker.commit_message(message)
+        worker.save_proposal(message)
+        actual = worker.receipt(message, checkpoint)
+        worker.document(actual)
+        event = message["event_id"]
+        WORKER.write(fixture.task / f"checkpoints/receipts/{event}.json", actual.stdout)
+        worker.assert_state(event, "receipted", "none")
+        with Lease(binding) as lease:
+            lease.begin("draft", {"spec": spec_path})
+            lease.accept("draft", {"verdict": "controlled READY FOR DEVELOPMENT"})
+            lease.begin("development", {"spec": spec_path})
+            controller = Checkpoints(binding, lease)
+            decision = {"id": "output-location", "scope": "delegated", "checkpoint": "execution:red",
+                        "red_commit": checkpoint, "receipt": event,
+                        "options": ["workspace", "external"], "answer": "workspace",
+                        "authority": "The reviewed specification requires scoped local changes.",
+                        "rationale": "The workspace already defines the output contract."}
+            with self.assertRaisesRegex(Blocked, "delegated"):
+                controller.record_decision({**decision, "scope": "outside"})
+            with self.assertRaisesRegex(Blocked, "RED commit"):
+                controller.record_decision({key: value for key, value in decision.items() if key != "red_commit"})
+            with self.assertRaisesRegex(Blocked, "checkpoint receipt"):
+                controller.record_decision({**decision, "receipt": "unverified-text"})
+            controller.record_decision(decision)
+        with Lease(binding) as lease:
+            controller = Checkpoints(binding, lease)
+            self.assertEqual([decision], controller.report("required review pending")["decisions"])
+            self.assertEqual(checkpoint, fixture.git("rev-parse", "HEAD").stdout.decode().strip())
+            worker.assert_state(event, "receipted", "none")
+            WORKER.write(root / "product", "delivered\n")
+            resumed = subprocess.run([sys.executable, str(case)], cwd=root, capture_output=True)
+            self.assertEqual(0, resumed.returncode, resumed.stderr)
+
+    def test_pending_polls_respect_provider_delay_and_reconciliation_deadline(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            self.begin_publication(controller, pull, first_merge)
+            self.assertTrue(hasattr(controller, "schedule_poll"), "the session must enforce pending poll timing")
+            controller.schedule_poll(0)
+            self.assertEqual({"ready": False, "wait_seconds": 15}, controller.poll_pending())
+            moment[0] = 14.1
+            self.assertEqual({"ready": False, "wait_seconds": 1}, controller.poll_pending())
+            moment[0] = 15.0
+            self.assertEqual({"ready": True, "wait_seconds": 0}, controller.poll_pending())
+            controller.schedule_poll(31)
+            moment[0] = 45.0
+            self.assertEqual({"ready": False, "wait_seconds": 1}, controller.poll_pending())
+            moment[0] = 46.0
+            self.assertEqual({"ready": True, "wait_seconds": 0}, controller.poll_pending())
+            moment[0] = 899.0
+            with self.assertRaisesRegex(Blocked, "reconciliation budget"):
+                controller.schedule_poll(0)
+            moment[0] = 900.0
+            with self.assertRaisesRegex(Blocked, "reconciliation budget"):
+                controller.poll_pending()
+            self.assertTrue(lease.read()["pending_provider_effects"])
+            self.assertEqual(first_merge, self.git("rev-parse", "dev"))
+
+    def test_pending_checks_block_publication_until_a_fresh_poll(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            controller.schedule_poll(31)
+            with self.assertRaisesRegex(Blocked, "pending checks"):
+                self.begin_publication(controller, pull, first_merge)
+            self.assertFalse(lease.read()["pending_provider_effects"])
+            moment[0] = 31.0
+            self.assertTrue(controller.poll_pending()["ready"])
+            self.assertEqual("retarget", self.begin_publication(controller, pull, first_merge)["action"])
+
+    def test_confirmed_transient_retry_honors_provider_delay(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = controller.wall_clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            prepared = self.begin_publication(controller, pull, first_merge)
+            try:
+                controller.confirm_unapplied(prepared["intent"], pull, first_merge,
+                                            "transient-no-effect", retry_after=31)
+            except TypeError:
+                self.fail("confirmed transient retries must accept the provider delay")
+            moment[0] = 30.9
+            with self.assertRaisesRegex(Blocked, "provider retry delay"):
+                self.begin_publication(controller, pull, first_merge)
+            self.assertFalse(lease.read()["pending_provider_effects"])
+            moment[0] = 31.0
+            retried = self.begin_publication(controller, pull, first_merge)
+            self.assertEqual(prepared, retried)
+            self.assertTrue(lease.read()["pending_provider_effects"])
+
+    def test_confirmed_provider_delay_survives_a_new_session(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = controller.wall_clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            prepared = self.begin_publication(controller, pull, first_merge)
+            controller.confirm_unapplied(prepared["intent"], pull, first_merge,
+                                        "transient-no-effect", retry_after=31)
+        moment[0] = 1.0
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = controller.wall_clock = lambda: moment[0]
+            with self.assertRaisesRegex(Blocked, "provider retry delay"):
+                self.begin_publication(controller, pull, first_merge)
+            moment[0] = 31.0
+            self.assertEqual(prepared, self.begin_publication(controller, pull, first_merge))
+
+    def test_accepted_retarget_releases_the_poll_window_for_the_independent_merge(self) -> None:
+        moment = [0.0]
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.clock = lambda: moment[0]
+            first_merge = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first_merge)
+            pull = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            controller.schedule_poll(0)
+            moment[0] = 899.0
+            self.assertTrue(controller.poll_pending()["ready"])
+            self.begin_publication(controller, pull, first_merge)
+            retargeted = replace(pull, base="dev")
+            controller.reconcile_publication(retargeted, first_merge)
+            moment[0] = 900.0
+            self.assertEqual("merge", self.begin_publication(controller, retargeted, first_merge)["action"])
+
+    def test_archive_alias_is_recovered_before_the_parent_receipt(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.prepare_integrated(controller)
+            self.completed_finalization(controller, move_spec=True)
+            self.assertEqual(lease.read()["stage"], "closure")
+
+    def test_finalizes_three_stacked_pulls_and_publishes_the_tracked_spec_archive(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller, stack_size=3, product=True)
+            for number in (2, 3):
+                plan = controller.next_merge(integrated)
+                original = plan.entry.pull
+                self.assertEqual(number, original.number)
+                controller.begin_merge(plan, self.git('rev-parse', f'{original.head}^{{tree}}'))
+                self.assertEqual('retarget', self.begin_publication(controller, original, integrated)['action'])
+                retargeted = replace(original, base='dev')
+                controller.reconcile_publication(retargeted, integrated)
+                if number == 2:
+                    request = self.begin_publication(controller, retargeted, integrated)
+                    controller.confirm_unapplied(request['intent'], retargeted, integrated, 'transient-no-effect')
+                self.assertEqual('merge', self.begin_publication(controller, retargeted, integrated)['action'])
+                self.git('merge', '--no-ff', '-qm', f'Merge {original.branch}', original.branch)
+                result = self.git('rev-parse', 'HEAD')
+                self.assertEqual(f'{result} {integrated} {original.head}',
+                                 self.git('rev-list', '--parents', '-n', '1', result))
+                observed = replace(retargeted, state='merged', merge_commit=result,
+                                   merged_at=f'2026-12-04T03:00:0{number}Z')
+                controller.reconcile_publication(observed, result)
+                integrated = result
+            merges = controller.stage_evidence('integration')
+            self.assertEqual([1, 2, 3], [row['number'] for row in merges])
+            finalizer = FIXTURE.FinalizationChecks()
+            finalizer.root = finalizer.repo = self.root
+            finalizer.task, finalizer.spec = self.task, self.root / self.spec
+            finalizer.base, finalizer.tip = self.start, self.git('rev-parse', 'feature/example')
+            finalizer.evidence = self.root / '.git/evidence.json'
+            self.git('config', 'orchestrail.fixture', 'true')
+            remote = self.root / '.git/isolated-origin.git'
+            self.git('clone', '--bare', '-q', str(self.root), str(remote))
+            self.git('config', f'url.{remote.as_uri()}.insteadOf', 'https://github.com/example/repo.git')
+            entries = controller.frozen_stack()
+            self.git('push', 'origin', *(f':{entry.pull.branch}' for entry in entries))
+            leaves = [(1, entries[0]), (2, entries[0]), (3, entries[1]), (4, entries[2])]
+            self.write('.ai/tasks/todo/task-change/plan.md', '## Subtasks\n| ID | Name | Status |\n'
+                       '|---|---|---|\n' + ''.join(f'| T-{number:02} | Deliver | reviewed |\n' for number, _ in leaves))
+            finalizer.write_state()
+            state = self.task / 'state.md'
+            intro = state.read_text().split('T-01 | ', 1)[0]
+            progress = ''.join(
+                f'T-{number:02} | Deliver | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+                f'  branch: {entry.pull.branch}\n  base_branch: {entry.pull.base}\n  base_commit: {entry.point}\n'
+                f'  commits: {entry.pull.head}\n  pr: https://github.com/example/repo/pull/{entry.pull.number}\n'
+                '  blocker: none\n  notes: controlled tests passed\n' for number, entry in leaves
+            )
+            state.write_text(intro.replace('.ai/specs/delivery.md', self.spec)
+                             .replace('base_branch: main', 'base_branch: dev') + progress + FIXTURE.SUPPORT)
+            pull_requests = [
+                {'url': f"https://github.com/example/repo/pull/{row['number']}", 'repository': str(self.root),
+                 'state': 'MERGED', 'head_ref': row['branch'], 'head_sha': row['head'], 'base_ref': 'dev',
+                 'merge_commit': row['merge_commit'], 'merged_at': row['merged_at']} for row in merges
+            ]
+            finalizer.put_evidence = partial(finalizer.put_evidence, pull_requests=pull_requests)
+            finalizer.put_evidence()
+            controller.begin_finalization()
+            prepared = finalizer.prepare()
+            attested = finalizer.attested(finalizer.clean_actions(prepared))
+            archived = finalizer.checkpoint('archive', attested)
+            self.assertEqual('archived', archived['status'], archived)
+            final = finalizer.checkpoint('finish', archived)
+            self.assertEqual('complete', final['status'], final)
+            with self.assertRaisesRegex(Blocked, "journal outcomes"):
+                controller.accept_finalization({**final, "outcomes": {**final["outcomes"], "deployment": "attested"}})
+            controller.accept_finalization(final)
+
+            changes = controller.begin_closure(integrated)
+            expected = {'.ai/specs/completed/change.md', self.spec}
+            self.assertEqual(expected, {change.path for change in changes})
+            branch = 'docs/close-delivery'
+            controller.reserve_closure_branch(branch, integrated)
+            self.git('switch', '-qc', branch)
+            self.git('add', '--', *sorted(expected))
+            verify_staged(self.root, integrated, changes)
+            self.git('commit', '-qm', 'Publish verified archive')
+            head = self.git('rev-parse', 'HEAD')
+            controller.accept_closure_commit(branch, head)
+            pull = Pull('example/repo', 4, 'dev', branch, head, 'open', False)
+            controller.plan_closure(pull, integrated)
+            self.begin_publication(controller, pull, integrated)
+            self.git('switch', '-q', 'dev')
+            self.git('merge', '--no-ff', '-qm', 'Merge verified archive', branch)
+            revision = self.git('rev-parse', 'HEAD')
+            controller.reconcile_publication(replace(pull, state='merged', merge_commit=revision,
+                                                    merged_at='2026-12-04T03:00:00Z'), revision)
+            self.assertEqual('complete', lease.read()['stage'])
+            self.git('config', '--unset', f'url.{remote.as_uri()}.insteadOf')
+            self.git('update-ref', 'refs/remotes/origin/dev', revision)
+
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", revision, "--repository-id", "17", "--resume"]
+        completed = subprocess.run(command, text=True, capture_output=True, input='{"action":"report"}\n', timeout=10)
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        report = json.loads(completed.stdout.splitlines()[-1])["result"]
+        self.assertEqual("complete", report["outcome"])
+        self.assertEqual(self.spec, report["spec_original"])
+        self.assertEqual(".ai/specs/completed/change.md", report["spec_current"])
+        self.assertEqual(str(self.task), report["task_original"])
+        self.assertEqual(str(self.root / ".ai/tasks/completed/task-change"), report["task_current"])
+        self.assertEqual(integrated, report["integration_tip"])
+        self.assertEqual([row["url"] for row in pull_requests] + ["https://github.com/example/repo/pull/4"],
+                         [row["url"] for row in report["pull_requests"]])
+        self.assertEqual("complete", report["finalization"])
+        self.assertEqual("unverified", report["deployment"])
+        self.assertEqual(revision, report["closure"]["merge_commit"])
+        self.assertEqual("repository", report["decisions"][0]["answer"])
+        self.assertEqual("transient-no-effect", report["recovered_errors"][0]["outcome"])
+
+    def test_bound_closure_commit_on_verified_target(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller)
+            self.completed_finalization(controller, knowledge_edit=True)
+            changes = controller.begin_closure(integrated)
+            self.assertEqual([change.path for change in changes], [".ai/memory/state.md"])
+            self.git("branch", "docs/occupied", integrated)
+            with self.assertRaisesRegex(Blocked, "closure branch already exists"):
+                controller.reserve_closure_branch("docs/occupied", integrated)
+            self.write("unrelated", "A disjoint integration change.\n")
+            self.git("add", "--", "unrelated")
+            self.git("commit", "-qm", "Add unrelated change")
+            advanced = self.git("rev-parse", "HEAD")
+            controller.reserve_closure_branch("docs/closure", advanced)
+            self.git("checkout", "-qb", "docs/closure")
+            self.git("add", "--", ".ai/memory/state.md")
+            self.git("commit", "-qm", "Record completion")
+            head = self.git("rev-parse", "HEAD")
+            pull = Pull("example/repo", 2, "dev", "docs/closure", head, "open", False)
+            with self.assertRaisesRegex(Blocked, "reserved closure commit"):
+                controller.plan_closure(pull, advanced)
+            controller.accept_closure_commit("docs/closure", head)
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            controller.reserve_closure_branch("docs/closure", advanced)
+            with self.assertRaisesRegex(Blocked, "reserved closure commit"):
+                controller.plan_closure(replace(pull, branch="docs/foreign"), advanced)
+            plan = controller.plan_closure(pull, advanced)
+            self.assertEqual(self.begin_publication(controller, pull, advanced)["argv"][6], "repos/example/repo/pulls/2/merge")
+            self.git("checkout", "-q", "dev")
+            self.git("merge", "--no-ff", "-qm", "Merge closure records", pull.branch)
+            live = self.git("rev-parse", "HEAD")
+            receipt = Pull("example/repo", 2, "dev", pull.branch, head, "merged", False,
+                           live, "2026-12-03T00:00:01Z")
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            recovered = controller.pending_closure()
+            self.assertEqual(recovered, plan)
+            self.assertEqual(controller.reconcile_publication(receipt, live), live)
+            self.assertEqual(lease.read()["stage"], "complete")
+
+
+if __name__ == "__main__":
+    unittest.main()
