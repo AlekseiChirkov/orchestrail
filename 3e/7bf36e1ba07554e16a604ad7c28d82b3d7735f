@@ -1,0 +1,27 @@
+.ai/memory/progress.md
+  s_3f8849c1d50935::t_137a3b0a9380e4 483-484
+.ai/memory/state.md
+  s_3f8849c1d50935::t_8895ba0bbe3a49 21
+.ai/tasks/todo/task-029-test-suite-optimization/T-11-fix-main-integration/description.md
+  s_3f8849c1d50935::t_87f7cf64ffbcfc 1-29
+.ai/tasks/todo/task-029-test-suite-optimization/plan.md
+  s_3f8849c1d50935::t_1ab481f1992cc2 36,99
+.ai/tasks/todo/task-029-test-suite-optimization/state.md
+  s_3f8849c1d50935::t_3bc3ebba59b99d 4,115,141,170,207,235,265,295,326,360,390,417,446,479,503,546,588,627,687,747,771,841,865,927,939,951-963,1522-1524,1540,1543-1544
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3e7bf36e1ba07554e16a604ad7c28d82b3d7735f",
+  "prompts": {},
+  "sessions": {
+    "s_3f8849c1d50935": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "992277b8-4a42-49ee-a890-d3e821cbeb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
