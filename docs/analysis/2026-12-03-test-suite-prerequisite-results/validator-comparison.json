@@ -1,0 +1,288 @@
+{
+  "summary": {
+    "stdout_without_time_lines_identical": true,
+    "stderr_identical": false,
+    "stderr_identical_apart_from_unittest_durations": true,
+    "result_lines": 897,
+    "time_lines": 897,
+    "time_lines_follow_result_blocks": true,
+    "time_ms_total": 661870,
+    "results_records": 897,
+    "results_file_complete": true,
+    "records_match_result_lines_one_to_one": true,
+    "record_statuses": {
+      "PASS": 895,
+      "FAIL": 0,
+      "SKIP": 2
+    },
+    "acceptance_groups": 37,
+    "group_logs": 37,
+    "groups_with_inner_counts": 36,
+    "groups_without_inner_counts": [
+      "test_workflow_instruction_contracts"
+    ],
+    "inner_ran_total": 3873,
+    "inner_skipped_total": 21
+  },
+  "groups": [
+    {
+      "ordinal": 1,
+      "name": "test_usage_warning_acceptance",
+      "inner_ran": 141,
+      "inner_skipped": 0,
+      "log_bytes": 2690
+    },
+    {
+      "ordinal": 2,
+      "name": "test_usage_report_acceptance",
+      "inner_ran": 175,
+      "inner_skipped": 1,
+      "log_bytes": 2934
+    },
+    {
+      "ordinal": 3,
+      "name": "test_usage_resolution_acceptance",
+      "inner_ran": 243,
+      "inner_skipped": 0,
+      "log_bytes": 3778
+    },
+    {
+      "ordinal": 4,
+      "name": "test_usage_publication_acceptance",
+      "inner_ran": 56,
+      "inner_skipped": 20,
+      "log_bytes": 988
+    },
+    {
+      "ordinal": 5,
+      "name": "test_usage_contract_export_acceptance",
+      "inner_ran": 7,
+      "inner_skipped": 0,
+      "log_bytes": 105
+    },
+    {
+      "ordinal": 6,
+      "name": "test_usage_current_snapshot_acceptance",
+      "inner_ran": 15,
+      "inner_skipped": 0,
+      "log_bytes": 114
+    },
+    {
+      "ordinal": 7,
+      "name": "test_usage_projection_acceptance",
+      "inner_ran": 51,
+      "inner_skipped": 0,
+      "log_bytes": 739
+    },
+    {
+      "ordinal": 8,
+      "name": "test_usage_receipt_acceptance",
+      "inner_ran": 9,
+      "inner_skipped": 0,
+      "log_bytes": 107
+    },
+    {
+      "ordinal": 9,
+      "name": "test_usage_analysis_corpus_acceptance",
+      "inner_ran": 8,
+      "inner_skipped": 0,
+      "log_bytes": 106
+    },
+    {
+      "ordinal": 10,
+      "name": "test_usage_warning_policy_acceptance",
+      "inner_ran": 6,
+      "inner_skipped": 0,
+      "log_bytes": 104
+    },
+    {
+      "ordinal": 11,
+      "name": "test_usage_pricing_scenario_acceptance",
+      "inner_ran": 8,
+      "inner_skipped": 0,
+      "log_bytes": 106
+    },
+    {
+      "ordinal": 12,
+      "name": "test_usage_price_snapshot_acceptance",
+      "inner_ran": 11,
+      "inner_skipped": 0,
+      "log_bytes": 110
+    },
+    {
+      "ordinal": 13,
+      "name": "test_usage_diagnostic_registry_acceptance",
+      "inner_ran": 6,
+      "inner_skipped": 0,
+      "log_bytes": 104
+    },
+    {
+      "ordinal": 14,
+      "name": "test_usage_diagnostic_acceptance",
+      "inner_ran": 7,
+      "inner_skipped": 0,
+      "log_bytes": 105
+    },
+    {
+      "ordinal": 15,
+      "name": "test_usage_segment_acceptance",
+      "inner_ran": 6,
+      "inner_skipped": 0,
+      "log_bytes": 104
+    },
+    {
+      "ordinal": 16,
+      "name": "test_usage_attribution_acceptance",
+      "inner_ran": 7,
+      "inner_skipped": 0,
+      "log_bytes": 105
+    },
+    {
+      "ordinal": 17,
+      "name": "test_usage_inventory_acceptance",
+      "inner_ran": 9,
+      "inner_skipped": 0,
+      "log_bytes": 107
+    },
+    {
+      "ordinal": 18,
+      "name": "test_usage_bounded_source_reads_acceptance",
+      "inner_ran": 14,
+      "inner_skipped": 0,
+      "log_bytes": 113
+    },
+    {
+      "ordinal": 19,
+      "name": "test_usage_source_normalization_acceptance",
+      "inner_ran": 28,
+      "inner_skipped": 0,
+      "log_bytes": 226
+    },
+    {
+      "ordinal": 20,
+      "name": "test_usage_selection_acceptance",
+      "inner_ran": 7,
+      "inner_skipped": 0,
+      "log_bytes": 105
+    },
+    {
+      "ordinal": 21,
+      "name": "test_usage_source_profiles_acceptance",
+      "inner_ran": 15,
+      "inner_skipped": 0,
+      "log_bytes": 114
+    },
+    {
+      "ordinal": 22,
+      "name": "test_usage_entity_acceptance",
+      "inner_ran": 8,
+      "inner_skipped": 0,
+      "log_bytes": 106
+    },
+    {
+      "ordinal": 23,
+      "name": "test_usage_envelope_acceptance",
+      "inner_ran": 21,
+      "inner_skipped": 0,
+      "log_bytes": 120
+    },
+    {
+      "ordinal": 24,
+      "name": "test_usage_schema_acceptance",
+      "inner_ran": 11,
+      "inner_skipped": 0,
+      "log_bytes": 110
+    },
+    {
+      "ordinal": 25,
+      "name": "test_usage_canonical_acceptance",
+      "inner_ran": 13,
+      "inner_skipped": 0,
+      "log_bytes": 112
+    },
+    {
+      "ordinal": 26,
+      "name": "test_model_catalog_acceptance",
+      "inner_ran": 18,
+      "inner_skipped": 0,
+      "log_bytes": 208
+    },
+    {
+      "ordinal": 27,
+      "name": "test_model_selection_acceptance",
+      "inner_ran": 24,
+      "inner_skipped": 0,
+      "log_bytes": 4491
+    },
+    {
+      "ordinal": 28,
+      "name": "test_model_plan_acceptance",
+      "inner_ran": 26,
+      "inner_skipped": 0,
+      "log_bytes": 125
+    },
+    {
+      "ordinal": 29,
+      "name": "test_workflow_instruction_contracts",
+      "inner_ran": null,
+      "inner_skipped": null,
+      "log_bytes": 0
+    },
+    {
+      "ordinal": 30,
+      "name": "test_model_workflow_acceptance",
+      "inner_ran": 30,
+      "inner_skipped": 0,
+      "log_bytes": 129
+    },
+    {
+      "ordinal": 31,
+      "name": "test_hook_shell_quality_acceptance",
+      "inner_ran": 2,
+      "inner_skipped": 0,
+      "log_bytes": 360
+    },
+    {
+      "ordinal": 32,
+      "name": "test_native_hook_adapter_acceptance",
+      "inner_ran": 38,
+      "inner_skipped": 0,
+      "log_bytes": 6100
+    },
+    {
+      "ordinal": 33,
+      "name": "test_workflow_hook_coverage_acceptance",
+      "inner_ran": 5,
+      "inner_skipped": 0,
+      "log_bytes": 885
+    },
+    {
+      "ordinal": 34,
+      "name": "test_hook_timing_acceptance",
+      "inner_ran": 51,
+      "inner_skipped": 0,
+      "log_bytes": 8417
+    },
+    {
+      "ordinal": 35,
+      "name": "test_git_rails_acceptance",
+      "inner_ran": 2336,
+      "inner_skipped": 0,
+      "log_bytes": 320928
+    },
+    {
+      "ordinal": 36,
+      "name": "test_user_hook_installation_acceptance",
+      "inner_ran": 78,
+      "inner_skipped": 0,
+      "log_bytes": 13874
+    },
+    {
+      "ordinal": 37,
+      "name": "test_state_tool_acceptance",
+      "inner_ran": 383,
+      "inner_skipped": 0,
+      "log_bytes": 484
+    }
+  ]
+}

@@ -32,20 +32,19 @@ During Discovery, `/discovery-analyze` collects every class-B ambiguity into
 `state.md → ## Open Questions (batch)` instead of resolving it. Class A ambiguities continue
 to be resolved autonomously and recorded in `### Assumptions` with their source, unchanged.
 
-Before creating the first branch, the orchestrator presents the batch to the human as one
+Before creating the first branch, the standalone orchestrator presents the batch to the human as one
 list — each question with 2–3 options and the arbiter's recommendation — and **waits**. The
 answers are written into `### Assumptions` and become part of the task contract.
 
-The human is asked **once**, at the point where answering is cheapest: before any branch,
-any test, any line of code. This is also a review of the spec itself, which is where a
-spec-driven flow wants its quality gate.
+In verified delivery, send the batch to the parent under `contract-delivery → ## Child handoffs`.
 
 ### Class B discovered during Execution
 
-A leak means Discovery missed something. The run **stops**: record the question in
-`## Open Questions (batch)` with the subtask that hit it, leave the branch and its commits
-intact, report, and wait. Do not guess. A wrong requirement invalidates every phase built on
-top of it, and in a stack it invalidates every branch above it too.
+Record the question in `## Open Questions (batch)` with the subtask that hit it and
+keep the branch and its commits. Standalone execution **stops** and waits for the answer.
+Verified delivery forwards the question to the parent and preserves accepted RED evidence.
+Resume at the affected checkpoint after the parent records its scoped decision.
+If the parent lacks the evidence or scope to decide, **stop** at that checkpoint.
 
 ### Conditions that always stop the run, regardless of class
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end checks for the explicitly configured offline normalizer."""
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import hashlib
 import importlib.util
@@ -26,6 +27,22 @@ fixtures = load('source_fixtures', ROOT / 'tests/usage-bounded-source-reads.py')
 profiles = load('profile_fixtures', ROOT / 'tests/usage-source-profiles.py')
 contract = load('contract', ROOT / 'scripts/usage_telemetry_contract.py')
 CLI = ROOT / 'scripts/usage-telemetry.py'
+
+
+def fill_nonblocking_pipe(descriptor):
+    os.set_blocking(descriptor, False)
+    block = bytes(os.fpathconf(descriptor, 'PC_PIPE_BUF'))
+    queued = 0
+    while True:
+        try:
+            queued += os.write(descriptor, block)
+        except BlockingIOError:
+            return queued
+
+
+def read_socket(reader):
+    with reader.makefile('rb') as stream:
+        return stream.read()
 
 
 class NormalizeCliTests(unittest.TestCase):
@@ -71,19 +88,18 @@ class NormalizeCliTests(unittest.TestCase):
                               capture_output=True, text=True, env=env or self.env, timeout=10)
 
     def test_nonblocking_pipe_never_reports_success_for_truncated_bundle(self):
-        import fcntl
         self.write_records([self.raw, self.raw, self.raw])
         expected = self.run_cli().stdout.encode()
         read_fd, write_fd = os.pipe()
         try:
-            fcntl.fcntl(write_fd, fcntl.F_SETPIPE_SZ, 4096)
-            os.set_blocking(write_fd, False)
+            queued = fill_nonblocking_pipe(write_fd)
             result = subprocess.run([sys.executable, '-u', str(CLI), 'normalize',
                                      '--profile', 'synthetic-profile', '--input-manifest', str(self.manifest)],
                                     stdout=write_fd, stderr=subprocess.PIPE, env=self.env, timeout=10)
             os.close(write_fd)
             write_fd = -1
-            received = os.read(read_fd, len(expected) + 1)
+            with os.fdopen(os.dup(read_fd), 'rb') as stream:
+                received = stream.read(queued + len(expected) + 1)[queued:]
             if result.returncode == 0:
                 self.assertEqual(received, expected)
             else:
@@ -95,14 +111,12 @@ class NormalizeCliTests(unittest.TestCase):
                 os.close(write_fd)
 
     def test_buffered_nonblocking_pipe_reports_sanitized_failure(self):
-        import fcntl
         self.write_records([self.raw, self.raw, self.raw])
         env = self.env.copy()
         env.pop('PYTHONUNBUFFERED', None)
         read_fd, write_fd = os.pipe()
         try:
-            fcntl.fcntl(write_fd, fcntl.F_SETPIPE_SZ, 4096)
-            os.set_blocking(write_fd, False)
+            fill_nonblocking_pipe(write_fd)
             result = subprocess.run([sys.executable, str(CLI), 'normalize',
                                      '--profile', 'synthetic-profile', '--input-manifest', str(self.manifest)],
                                     stdout=write_fd, stderr=subprocess.PIPE, env=env, timeout=10)
@@ -294,18 +308,16 @@ class NormalizeCliTests(unittest.TestCase):
         reader, writer = socket.socketpair()
         self.addCleanup(reader.close)
         self.addCleanup(writer.close)
-        result = subprocess.run([sys.executable, str(CLI), 'normalize', '--profile',
-                                 'synthetic-profile', '--input-manifest', str(self.manifest)],
-                                stdout=writer, stderr=subprocess.PIPE, env=self.env, timeout=10)
-        writer.close()
-        chunks = []
-        while True:
-            data = reader.recv(65536)
-            if not data:
-                break
-            chunks.append(data)
+        with ThreadPoolExecutor() as pool:
+            output = pool.submit(read_socket, reader)
+            try:
+                result = subprocess.run([sys.executable, str(CLI), 'normalize', '--profile',
+                                         'synthetic-profile', '--input-manifest', str(self.manifest)],
+                                        stdout=writer, stderr=subprocess.PIPE, env=self.env, timeout=10)
+            finally:
+                writer.close()
+            bundle = json.loads(output.result(timeout=10))
         self.assertEqual(result.returncode, 0, result.stderr)
-        bundle = json.loads(b''.join(chunks))
         self.assertEqual(contract.validate_usage_bundle(bundle)['run_id'], '1a2b3c4d')
 
     def test_closed_pipe_returns_failure_with_sanitized_diagnostics(self):

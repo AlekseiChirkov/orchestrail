@@ -1,0 +1,550 @@
+{
+  "schema_version": 1,
+  "condition_definitions": [
+    {
+      "name": "effective-user-root",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import os\n    holds = os.geteuid() == 0\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The effective user is root, so file permission bits restrict nothing; tests of unreadable or unwritable files and directories skip."
+    },
+    {
+      "name": "setsid-available",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import shutil\n    holds = shutil.which('setsid') is not None\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "A setsid program is on PATH; the git-rails escaped-children watchdog test needs it."
+    },
+    {
+      "name": "temporary-path-git-word",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import os, re, tempfile\n    pattern = re.compile(r'(^|[^A-Za-z0-9_.-])(git|gh)([^A-Za-z0-9_.-]|$)')\n    with tempfile.TemporaryDirectory(prefix='entry ') as scratch:\n        holds = pattern.search(os.path.join(os.path.realpath(scratch), 'work')) is not None\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "A temporary work tree path contains a delimited git or gh word, which the git-rails prefilter would see; every git-rails entrypoint fixture test skips."
+    },
+    {
+      "name": "hygiene-patterns-configured",
+      "argv": [
+        "bash",
+        "-c",
+        "if [ \"${ORCHESTRAIL_HYGIENE_DENYLIST+x}\" = x ]; then [ -n \"$ORCHESTRAIL_HYGIENE_DENYLIST\" ] && exit 0; exit 2; fi; if [ -n \"${XDG_CONFIG_HOME:-}\" ]; then config=\"$XDG_CONFIG_HOME\"; elif [ -n \"${HOME:-}\" ]; then config=\"$HOME/.config\"; else exit 1; fi; [ -e \"$config/orchestrail/hygiene-patterns.txt\" ] && exit 0; exit 1"
+      ],
+      "home": "inherit",
+      "description": "A local private hygiene pattern file is configured (ORCHESTRAIL_HYGIENE_DENYLIST or the configuration directory); without it the two hygiene results of the contract validator skip."
+    },
+    {
+      "name": "locale-c-utf8",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import locale\n    try:\n        locale.setlocale(locale.LC_CTYPE, 'C.UTF-8')\n    except locale.Error:\n        holds = False\n    else:\n        holds = True\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The C library knows the C.UTF-8 locale; the per-locale audit output tests skip without it."
+    },
+    {
+      "name": "locale-en-us-utf8",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import locale\n    try:\n        locale.setlocale(locale.LC_CTYPE, 'en_US.UTF-8')\n    except locale.Error:\n        holds = False\n    else:\n        holds = True\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The C library knows the en_US.UTF-8 locale; the per-locale audit output tests skip without it."
+    },
+    {
+      "name": "git-2-41-or-later",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import re, shutil, subprocess\n    git = shutil.which(\"git\")\n    output = \"\"\n    if git is not None:\n        output = subprocess.run([git, \"--version\"], capture_output=True, text=True, check=False).stdout\n    found = re.search(r\"(\\d+)\\.(\\d+)(?:\\.(\\d+))?\", output)\n    release = (int(found.group(1)), int(found.group(2)), int(found.group(3) or 0)) if found else (0, 0, 0)\n    holds = git is not None and (release[:2] >= (2, 41))\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The git on PATH is 2.41 or later, which reads attributes from a fixed tree; the attribute filter isolation tests skip on an older git."
+    },
+    {
+      "name": "git-2-45-or-later",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import re, shutil, subprocess\n    git = shutil.which(\"git\")\n    output = \"\"\n    if git is not None:\n        output = subprocess.run([git, \"--version\"], capture_output=True, text=True, check=False).stdout\n    found = re.search(r\"(\\d+)\\.(\\d+)(?:\\.(\\d+))?\", output)\n    release = (int(found.group(1)), int(found.group(2)), int(found.group(3) or 0)) if found else (0, 0, 0)\n    holds = git is not None and (release[:2] >= (2, 45))\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The git on PATH is 2.45 or later, which can leave an object of a partial clone missing; the partial clone isolation tests skip on an older git."
+    },
+    {
+      "name": "git-before-2-41",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import re, shutil, subprocess\n    git = shutil.which(\"git\")\n    output = \"\"\n    if git is not None:\n        output = subprocess.run([git, \"--version\"], capture_output=True, text=True, check=False).stdout\n    found = re.search(r\"(\\d+)\\.(\\d+)(?:\\.(\\d+))?\", output)\n    release = (int(found.group(1)), int(found.group(2)), int(found.group(3) or 0)) if found else (0, 0, 0)\n    holds = git is not None and (release < (2, 41, 0))\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The git on PATH is older than 2.41.0; the documented attribute-source residual test runs only then."
+    },
+    {
+      "name": "git-before-2-31",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import re, shutil, subprocess\n    git = shutil.which(\"git\")\n    output = \"\"\n    if git is not None:\n        output = subprocess.run([git, \"--version\"], capture_output=True, text=True, check=False).stdout\n    found = re.search(r\"(\\d+)\\.(\\d+)(?:\\.(\\d+))?\", output)\n    release = (int(found.group(1)), int(found.group(2)), int(found.group(3) or 0)) if found else (0, 0, 0)\n    holds = git is not None and (release < (2, 31, 0))\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The git on PATH is older than 2.31.0; the documented configuration-count residual test runs only then."
+    },
+    {
+      "name": "git-overlong-attribute-filter",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import ast\n    from pathlib import Path\n    tree = ast.parse(Path('scripts/check-audit-instructions.py').read_text(encoding='utf-8'))\n    limited = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)\n                   and any(getattr(target, 'id', None) == 'ATTRIBUTE_LIMIT_RELEASES' for target in node.targets))\n    \n    import re, shutil, subprocess\n    git = shutil.which(\"git\")\n    output = \"\"\n    if git is not None:\n        output = subprocess.run([git, \"--version\"], capture_output=True, text=True, check=False).stdout\n    found = re.search(r\"(\\d+)\\.(\\d+)(?:\\.(\\d+))?\", output)\n    release = (int(found.group(1)), int(found.group(2)), int(found.group(3) or 0)) if found else (0, 0, 0)\n    first = {tuple(int(part) for part in name.split('.')[:2]): int(name.split('.')[2]) for name in limited}\n    limits = release[:2] >= (2, 40) or (release[:2] in first and release[2] >= first[release[:2]])\n    holds = git is not None and release >= (2, 31, 0) and not limits\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The git on PATH is 2.31.0 or later without the attribute line limit; the overlong attribute line residual test runs only then."
+    },
+    {
+      "name": "temporary-filesystem-case-insensitive",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import os, tempfile\n    with tempfile.TemporaryDirectory() as scratch:\n        open(os.path.join(scratch, 'retro.md'), 'w').close()\n        holds = os.path.exists(os.path.join(scratch, 'Retro.md'))\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The temporary file system folds case; the case-folded workflow name test skips."
+    },
+    {
+      "name": "dev-full-present",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import os\n    holds = os.path.exists('/dev/full')\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "/dev/full exists; the full-device output test skips without it."
+    },
+    {
+      "name": "dev-null-character-device",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import os, stat\n    holds = stat.S_ISCHR(os.stat('/dev/null').st_mode)\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "/dev/null is a character device; the device link test skips otherwise."
+    },
+    {
+      "name": "search-only-directory-semantics",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import tempfile\n    from pathlib import Path\n    with tempfile.TemporaryDirectory() as scratch:\n        directory = Path(scratch) / 'principles'\n        directory.mkdir()\n        source = directory / 'domain.md'\n        source.write_bytes(b'x')\n        directory.chmod(0o111)\n        try:\n            try:\n                source.read_bytes()\n                readable = True\n            except PermissionError:\n                readable = False\n            try:\n                list(directory.iterdir())\n                listed = True\n            except PermissionError:\n                listed = False\n        finally:\n            directory.chmod(0o700)\n    holds = readable and not listed\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "A known file is readable through a search-only directory whose listing is refused; the search-only directory freshness test skips otherwise."
+    },
+    {
+      "name": "unnamed-temporary-files",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import os, tempfile\n    flag = getattr(os, 'O_TMPFILE', 0)\n    holds = False\n    if flag:\n        with tempfile.TemporaryDirectory() as scratch:\n            try:\n                descriptor = os.open(scratch, flag | os.O_RDWR, 0o600)\n            except OSError:\n                pass\n            else:\n                os.close(descriptor)\n                holds = True\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The temporary file system supports unnamed files; the reader interruption test of the capture helper skips otherwise."
+    },
+    {
+      "name": "unshare-user-network-namespace",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    import shutil, subprocess\n    unshare, true = shutil.which('unshare'), shutil.which('true')\n    holds = unshare is not None and true is not None and subprocess.run(\n        [unshare, '--user', '--net', true], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n        check=False).returncode == 0\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "unshare --user --net true succeeds; the golden reference checks in an unshared network namespace skip otherwise."
+    },
+    {
+      "name": "ed25519-verifier",
+      "argv": [
+        "python3",
+        "-I",
+        "-B",
+        "-c",
+        "import sys\ntry:\n    try:\n        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey\n    except ImportError:\n        holds = False\n    else:\n        holds = True\nexcept SystemExit:\n    raise\nexcept BaseException:\n    sys.exit(2)\nsys.exit(0 if holds else 1)\n"
+      ],
+      "home": "inherit",
+      "description": "The optional Ed25519 verifier (the cryptography package) is importable by the run interpreter; the independent authority tests of the usage publication and report fixtures skip without it."
+    }
+  ],
+  "conditional": [
+    {
+      "unit": "contract-validator",
+      "identity": "test_public_examples_scoped_documents_exclude_private_tokens#1",
+      "group": null,
+      "condition": "hygiene-patterns-configured",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_public_hygiene_tracked_tree_excludes_private_tokens#1",
+      "group": null,
+      "condition": "hygiene-patterns-configured",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "contract-validator",
+      "identity": null,
+      "group": "test_state_tool_acceptance",
+      "condition": "effective-user-root",
+      "max_extra_skips": 4
+    },
+    {
+      "unit": "contract-validator",
+      "identity": null,
+      "group": "test_usage_publication_acceptance",
+      "condition": "ed25519-verifier",
+      "max_extra_skips": 20
+    },
+    {
+      "unit": "contract-validator",
+      "identity": null,
+      "group": "test_usage_report_acceptance",
+      "condition": "ed25519-verifier",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "contract-validator",
+      "identity": null,
+      "group": "test_git_rails_acceptance",
+      "condition": "effective-user-root",
+      "max_extra_skips": 6
+    },
+    {
+      "unit": "contract-validator",
+      "identity": null,
+      "group": "test_git_rails_acceptance",
+      "condition": "setsid-available",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "contract-validator",
+      "identity": null,
+      "group": "test_git_rails_acceptance",
+      "condition": "temporary-path-git-word",
+      "max_extra_skips": 70
+    },
+    {
+      "unit": "golden-runs",
+      "identity": "tests/golden-runs.py::GoldenManifestTests.test_reference_checks_pass_in_an_unshared_network_namespace",
+      "group": null,
+      "condition": "unshare-user-network-namespace",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "lint-instructions-suite",
+      "identity": "scripts/check-lint-instructions.py::InstructionMetadataTests.test_reports_casefolded_installed_workflow_names",
+      "group": null,
+      "condition": "temporary-filesystem-case-insensitive",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "context-pack",
+      "identity": "scripts/check-context-pack.py::StableBoundaryRegressionTests.test_readable_sources_in_search_only_directory_remain_fresh",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "context-pack",
+      "identity": "scripts/check-context-pack.py::StablePackTests.test_unreadable_source_is_unknown_and_build_is_refused",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "context-pack",
+      "identity": "scripts/check-context-pack.py::StableBoundaryRegressionTests.test_readable_sources_in_search_only_directory_remain_fresh",
+      "group": null,
+      "condition": "search-only-directory-semantics",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::AdapterFileLookupTests.test_adapter_file_below_an_unsearchable_templates_directory_refuses_the_root",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::ReaderWalkTests.test_unreadable_directory_that_cannot_hold_a_reader_does_not_refuse_the_root",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::RenderWriteTests.test_render_write_into_a_directory_without_write_permission_leaves_no_file",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::UnreadableRootTests.test_file_name_that_is_not_utf8_is_refused_without_writing",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::UnreadableRootTests.test_root_that_cannot_be_searched_is_reported_as_unreadable",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::UnreadableRootTests.test_unreadable_directory_among_readers_is_reported_instead_of_skipped",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::VerifyMigrationSpecificationTests.test_unreadable_or_undecodable_migration_specification_is_spec09_unavailable",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::RenderCommandTests.test_region_is_utf8_in_every_locale_and_equals_the_written_region",
+      "group": null,
+      "condition": "locale-c-utf8",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::VerifyOutputBoundaryTreeTests.test_report_path_with_a_byte_that_is_not_utf8_is_escaped_in_every_locale",
+      "group": null,
+      "condition": "locale-c-utf8",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::RenderCommandTests.test_region_is_utf8_in_every_locale_and_equals_the_written_region",
+      "group": null,
+      "condition": "locale-en-us-utf8",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::VerifyOutputBoundaryTreeTests.test_report_path_with_a_byte_that_is_not_utf8_is_escaped_in_every_locale",
+      "group": null,
+      "condition": "locale-en-us-utf8",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::AttributeFilterIsolationTests.test_clean_filter_of_the_repository_selected_by_committed_attributes_never_runs",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::AttributeFilterIsolationTests.test_filter_selected_by_the_global_attributes_file_never_runs",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::AttributeFilterIsolationTests.test_filter_selected_by_the_repository_information_attributes_never_runs",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::AttributeFilterIsolationTests.test_process_filter_of_the_global_configuration_selected_by_attributes_never_runs",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::AttributeFilterVerifyTests.test_strict_verify_runs_no_attribute_selected_filter_and_stays_silent",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitMetadataLineEndTests.test_common_directory_with_a_trailing_space_keeps_its_filters_blank",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitMetadataLineEndTests.test_git_file_naming_a_directory_with_a_trailing_space_keeps_its_filters_blank",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitMetadataLineEndTests.test_information_attribute_line_with_a_nul_before_the_line_limit_runs_no_filter",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitRepositoryShapeTests.test_filter_name_with_a_no_break_space_is_blanked_as_git_reads_the_name",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitRepositoryShapeTests.test_first_in_first_out_entry_named_git_is_never_opened",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitRepositoryShapeTests.test_git_file_with_an_embedded_nul_is_read_up_to_the_nul_as_git_reads_it",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitRepositoryShapeTests.test_information_attribute_line_longer_than_git_reads_keeps_the_tree_readable",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitRepositoryShapeTests.test_many_information_attribute_filters_keep_the_tree_readable",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitRepositoryShapeTests.test_repository_with_sha256_object_names_reads_its_work_tree_and_runs_no_filter",
+      "group": null,
+      "condition": "git-2-41-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::PartialCloneIsolationTests.test_review_commit_lookup_fetches_nothing_and_reports_the_unknown_commit",
+      "group": null,
+      "condition": "git-2-45-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::PartialCloneIsolationTests.test_status_fetches_no_missing_object_and_still_lists_the_staged_change",
+      "group": null,
+      "condition": "git-2-45-or-later",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitIsolationResidualTests.test_filter_selected_by_committed_attributes_runs_on_a_git_without_attr_source",
+      "group": null,
+      "condition": "git-before-2-41",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitIsolationResidualTests.test_filter_named_by_information_attributes_runs_on_a_git_without_config_count",
+      "group": null,
+      "condition": "git-before-2-31",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitIsolationResidualTests.test_overlong_information_attribute_line_runs_its_filter_on_a_git_without_limits",
+      "group": null,
+      "condition": "git-overlong-attribute-filter",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::OutputFailureTests.test_full_device_as_standard_output_exits_two_with_one_error_line",
+      "group": null,
+      "condition": "dev-full-present",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "audit-instructions-suite",
+      "identity": "scripts/check-audit-instructions.py::GitMetadataReadTests.test_link_to_a_device_node_is_never_opened",
+      "group": null,
+      "condition": "dev-null-character-device",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "capture-output",
+      "identity": "scripts/check-capture-output.py::RefusalTests.test_read_only_common_directory_refuses",
+      "group": null,
+      "condition": "effective-user-root",
+      "max_extra_skips": 1
+    },
+    {
+      "unit": "capture-output",
+      "identity": "scripts/check-capture-output.py::RetrievalTests.test_reader_killed_after_opening_its_response_leaves_no_store_entry",
+      "group": null,
+      "condition": "unnamed-temporary-files",
+      "max_extra_skips": 1
+    }
+  ]
+}

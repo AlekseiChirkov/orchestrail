@@ -24,6 +24,7 @@ import uuid
 Record: TypeAlias = dict[str, object]
 Environment: TypeAlias = dict[str, str]
 SOURCE = Path(sys.argv[1])
+BASH = shutil.which('bash') or '/bin/bash'
 
 
 def compact(value: object) -> str:
@@ -91,14 +92,14 @@ class HookTiming(unittest.TestCase):
 
     def command(self, request: tuple[Path, list[str]], **options: object) -> subprocess.CompletedProcess[str]:
         script, args = request
-        return subprocess.run(['/bin/bash', str(script), *args], cwd=self.project,
+        return subprocess.run([BASH, str(script), *args], cwd=self.project,
                               env=options.get('env', self.env), input=options.get('payload'),
                               text=True, capture_output=True, timeout=25)
 
     def analyze(self, paths: list[Path | str], env: Environment | None = None) -> Record:
         launcher = self.checkout / 'scripts/run-log-timing.sh'
         before = {str(p): p.read_bytes() for p in paths if isinstance(p, Path) and p.is_file()}
-        command = ['/bin/bash', str(launcher), *map(str, paths)] if launcher.exists() else ['/bin/bash', '-c', ':']
+        command = [BASH, str(launcher), *map(str, paths)] if launcher.exists() else [BASH, '-c', ':']
         result = subprocess.run(command, cwd=self.project, env=env or self.env,
                                 text=True, capture_output=True, timeout=25)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -539,7 +540,7 @@ class HookTiming(unittest.TestCase):
         if not real.exists():
             self.helper.rename(real)
         self.helper.write_text('#!/bin/bash\nif [ "${1:-}" = lint ]; then\n' + body +
-                               '\nexit 0\nfi\nexec /bin/bash ' + shlex.quote(str(real)) + ' "$@"\n')
+                               '\nexit 0\nfi\nexec ' + shlex.quote(BASH) + ' ' + shlex.quote(str(real)) + ' "$@"\n')
 
     def test_timing_incomplete_or_malformed_lint_never_authorizes_metrics(self) -> None:
         selected = self.write(self.corpus([self.span(('a', (0, 10000)))]))
@@ -613,7 +614,7 @@ class HookTiming(unittest.TestCase):
                'stat -c "%a" "$ORCHESTRAIL_LOG_ROOT" "${snapshot[0]}" > "$TIMING_MODES"\n' + \
                'cmp "${snapshot[0]}" "$TIMING_ORIGINAL" || exit 1\n' + \
                'printf "%s" "$ORCHESTRAIL_LOG_ROOT" > "$TIMING_TRACE"\n' + \
-               'exec /bin/bash ' + shlex.quote(str(real)) + ' "$@"'
+               'exec ' + shlex.quote(BASH) + ' ' + shlex.quote(str(real)) + ' "$@"'
         self.lint_shim(body)
         self.env.update(TIMING_TRACE=str(trace), TIMING_ORIGINAL=str(selected), TIMING_MODES=str(self.root / 'modes'))
         data = self.analyze([selected])
@@ -627,13 +628,13 @@ class HookTiming(unittest.TestCase):
         self.helper.rename(real)
         trace = self.root / 'contract-calls'
         self.helper.write_text('#!/bin/bash\nif [ "${1:-}" = contract ]; then\n'
-                               'printf x >> "$TIMING_CONTRACT_TRACE"\nfi\nexec /bin/bash ' + shlex.quote(str(real)) + ' "$@"\n')
+                               'printf x >> "$TIMING_CONTRACT_TRACE"\nfi\nexec ' + shlex.quote(BASH) + ' ' + shlex.quote(str(real)) + ' "$@"\n')
         self.env['TIMING_CONTRACT_TRACE'] = str(trace)
         data = self.analyze([selected])
         self.assertEqual(data['coverage']['lint_status'], 'ok')
         self.assertEqual(trace.read_text(), 'x')
         self.helper.write_text('#!/bin/bash\nif [ "${1:-}" = contract ]; then printf "hook.required=bad\\n"; exit 0; fi\n'
-                               'exec /bin/bash ' + shlex.quote(str(real)) + ' "$@"\n')
+                               'exec ' + shlex.quote(BASH) + ' ' + shlex.quote(str(real)) + ' "$@"\n')
         self.unavailable(self.analyze([selected]))
 
     def test_timing_retro_docs_preserve_loader_and_describe_honest_measures(self) -> None:
