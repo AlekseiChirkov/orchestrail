@@ -6,10 +6,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = "test_public_identity_matches_exact_ledger_and_preserves_knowledge"
+# A hang guard, not a speed limit: the identity check over this repository takes about 9 s
+# alone and several times longer while other suites keep each usable CPU busy.
+IDENTITY_CHECK_TIMEOUT = 120
 TASK_MOVES = (
     ("00", "001", "sensitive-data-scrub"),
     ("01", "002", "git-source-of-truth"),
@@ -87,13 +91,28 @@ class KnowledgeInventoryTests(unittest.TestCase):
     def check(self, repo: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["bash", "-c", f"{identity_check()}\n{CHECK}"], cwd=repo,
-            env=self.env, capture_output=True, text=True, timeout=15,
+            env=self.env, capture_output=True, text=True, timeout=IDENTITY_CHECK_TIMEOUT,
         )
 
     def test_source_checkout_matches_public_identity_ledger(self) -> None:
         result = self.check(ROOT)
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_identity_check_waits_for_the_whole_hang_guard(self) -> None:
+        calls: list[dict[str, object]] = []
+
+        def record(arguments: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+            calls.append(options)
+            return subprocess.CompletedProcess(arguments, 0, "", "")
+
+        with mock.patch.object(subprocess, "run", record):
+            result = self.check(ROOT)
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(calls), 1, calls)
+        self.assertGreaterEqual(calls[0]["timeout"], IDENTITY_CHECK_TIMEOUT,
+                                "The identity check's watchdog must be the hang guard, not a speed limit.")
 
     def test_accepts_exact_recorded_relocations_and_existing_fallbacks(self) -> None:
         moves = {

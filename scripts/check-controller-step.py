@@ -1267,6 +1267,15 @@ class ControllerCompositionTests(unittest.TestCase):
         packet = self.packet("observed-tail", "5" * 64, large=True)
         self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.; context-packet: implementer " + packet + "\n")
         packet_path = self.fixture.work / (".git/orchestrail-context/packets/" + packet[7:] + ".md")
+        # The helper reads backwards in 4096-byte chunks until it holds four newlines: the last
+        # three lines plus the newline that ends the fourth from the end. The manifest line
+        # embeds absolute fixture roots, so derive the bound from those fixture bytes rounded
+        # up to whole chunks, with no spare one, and keep it far below a whole-packet read.
+        chunk = 4096
+        content = packet_path.read_bytes()
+        needed = sum(len(line) for line in content.splitlines(keepends=True)[-3:]) + 1
+        bound = -(-needed // chunk) * chunk
+        self.assertLess(bound * 4, len(content), (bound, len(content)))
         sys.dont_write_bytecode = True
         spec = importlib.util.spec_from_file_location("checkpoint_packet_observation", ENGINE)
         module = importlib.util.module_from_spec(spec)
@@ -1304,6 +1313,10 @@ class ControllerCompositionTests(unittest.TestCase):
         def wrapped(opener: object) -> object:
             def opening(*args: object, **kwargs: object) -> object:
                 stream = opener(*args, **kwargs)
+                # os.fdopen opens through the patched io.open; wrap a stream once so
+                # each read is counted once.
+                if isinstance(stream, ObservedFile):
+                    return stream
                 try:
                     observed = Path(os.readlink("/proc/self/fd/" + str(stream.fileno())))
                 except (OSError, AttributeError):
@@ -1324,8 +1337,8 @@ class ControllerCompositionTests(unittest.TestCase):
             result = json.loads(output.getvalue())
             self.assertEqual(result["packet_digest"], packet)
             self.assertTrue(observations, "Packet reads must be observed for each command")
-            self.assertTrue(all(offset >= packet_path.stat().st_size - 8192 for offset, size in observations), observations)
-            self.assertLessEqual(sum(size for offset, size in observations), 8192)
+            self.assertTrue(all(offset >= packet_path.stat().st_size - bound for offset, size in observations), observations)
+            self.assertLessEqual(sum(size for offset, size in observations), bound)
             text_output.detach()
             return result
 
