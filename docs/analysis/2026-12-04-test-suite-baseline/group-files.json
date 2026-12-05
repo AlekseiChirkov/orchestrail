@@ -1,0 +1,215 @@
+{
+ "test_usage_warning_acceptance": [
+  "tests/usage-alert-status.py",
+  "tests/usage-collection-segments.py",
+  "tests/usage-duration-warnings.py",
+  "tests/usage-status-canonical-bindings.py",
+  "tests/usage-status-cli-integration.py",
+  "tests/usage-status-coverage-integration.py",
+  "tests/usage-status-delivery-integration.py",
+  "tests/usage-status-duration-integration.py",
+  "tests/usage-status-duration-kinds.py",
+  "tests/usage-status-duration-precision.py",
+  "tests/usage-status-fraction-coverage.py",
+  "tests/usage-status-input-schema.py",
+  "tests/usage-status-integration.py",
+  "tests/usage-status-large-authority.py",
+  "tests/usage-status-large-parts.py",
+  "tests/usage-status-multiple-bundles.py",
+  "tests/usage-status-no-pricing.py",
+  "tests/usage-status-output-relocation.py",
+  "tests/usage-status-owner-scopes.py",
+  "tests/usage-status-parts-cli.py",
+  "tests/usage-status-revision.py",
+  "tests/usage-status-scope-evidence.py",
+  "tests/usage-status-scoped-completeness.py",
+  "tests/usage-warning-delivery-boundary.py",
+  "tests/usage-warning-delivery-durability.py",
+  "tests/usage-warning-delivery.py"
+ ],
+ "test_usage_report_acceptance": [
+  "tests/usage-accepted-outcomes.py",
+  "tests/usage-analyze-cli-errors.py",
+  "tests/usage-analyze-cli-evidence.py",
+  "tests/usage-context-evidence-timing.py",
+  "tests/usage-duration-analysis.py",
+  "tests/usage-empty-retrospective.py",
+  "tests/usage-fixed-corpus.py",
+  "tests/usage-frozen-context-evidence.py",
+  "tests/usage-frozen-pricing-inputs.py",
+  "tests/usage-group-statistics.py",
+  "tests/usage-multibundle-report.py",
+  "tests/usage-offline-acceptance.py",
+  "tests/usage-outcome-tool-cost.py",
+  "tests/usage-outcome-unattributed-workload.py",
+  "tests/usage-report-consumer.py",
+  "tests/usage-report-dimensions.py",
+  "tests/usage-report-epochs.py",
+  "tests/usage-report-evidence-fields.py",
+  "tests/usage-report-exports.py",
+  "tests/usage-report-multibundle-fields.py",
+  "tests/usage-report-optional-pricing.py",
+  "tests/usage-report-overlap-ownership.py",
+  "tests/usage-report-overlap-tools.py",
+  "tests/usage-resolved-report-integration.py",
+  "tests/usage-retrospective-integration.py",
+  "tests/usage-retrospective-outcome-timing.py",
+  "tests/usage-unpriced-accepted-outcome.py",
+  "tests/usage-unpriced-report.py"
+ ],
+ "test_usage_resolution_acceptance": [
+  "tests/usage-causal-ownership.py",
+  "tests/usage-cumulative-epochs.py",
+  "tests/usage-exact-cost.py",
+  "tests/usage-inventory-completeness.py",
+  "tests/usage-ownership-empty-scope.py",
+  "tests/usage-price-applicability.py",
+  "tests/usage-price-evidence-schema.py",
+  "tests/usage-producer-epochs-bundle.py",
+  "tests/usage-producer-epochs-cli.py",
+  "tests/usage-producer-epochs.py",
+  "tests/usage-producer-measurement-finality.py",
+  "tests/usage-producer-resolution.py",
+  "tests/usage-producer-streams.py",
+  "tests/usage-resolution-cache-capabilities.py",
+  "tests/usage-resolution-conditional.py",
+  "tests/usage-resolution-correction-order.py",
+  "tests/usage-resolution-coverage.py",
+  "tests/usage-resolution-empty-scope.py",
+  "tests/usage-resolution-epochs.py",
+  "tests/usage-resolution-evidence.py",
+  "tests/usage-resolution-integration.py",
+  "tests/usage-resolution-measurement-finality.py",
+  "tests/usage-resolution-no-prices.py",
+  "tests/usage-resolution-ownership.py",
+  "tests/usage-resolution-partial-stream.py",
+  "tests/usage-resolution-privacy.py",
+  "tests/usage-resolution-regressions.py",
+  "tests/usage-resolution-report-evidence.py",
+  "tests/usage-resolution-response-details.py",
+  "tests/usage-resolution-revisions.py",
+  "tests/usage-resolution-token-components.py",
+  "tests/usage-resolution-tokens.py",
+  "tests/usage-resolution-tool-ownership.py",
+  "tests/usage-resolution-tools.py",
+  "tests/usage-response-identity.py",
+  "tests/usage-stream-revisions.py"
+ ],
+ "test_usage_publication_acceptance": [
+  "tests/usage-authority-permit.py",
+  "tests/usage-authority-rsa-permit.py",
+  "tests/usage-authority-rsa.py",
+  "tests/usage-publication-cli.py",
+  "tests/usage-publication-close-nonblocking.py",
+  "tests/usage-publication-late-import.py",
+  "tests/usage-publication-provenance.py",
+  "tests/usage-publication-run-race.py",
+  "tests/usage-usage-publication.py"
+ ],
+ "test_usage_contract_export_acceptance": [
+  "tests/usage-contract-export.py"
+ ],
+ "test_usage_current_snapshot_acceptance": [
+  "tests/usage-current-run-snapshot-schema.py"
+ ],
+ "test_usage_projection_acceptance": [
+  "tests/usage-lifecycle-authority.py",
+  "tests/usage-lifecycle-projection-no-prices.py",
+  "tests/usage-lifecycle-projection-schema.py",
+  "tests/usage-lifecycle-projection-states.py",
+  "tests/usage-lifecycle-projection-token-scalars.py",
+  "tests/usage-lifecycle-projection-trust.py",
+  "tests/usage-lifecycle-projection.py"
+ ],
+ "test_usage_receipt_acceptance": [
+  "tests/usage-usage-receipt-schema.py"
+ ],
+ "test_usage_analysis_corpus_acceptance": [
+  "tests/usage-analysis-corpus-schema.py"
+ ],
+ "test_usage_warning_policy_acceptance": [
+  "tests/usage-warning-policy-schema.py"
+ ],
+ "test_usage_pricing_scenario_acceptance": [
+  "tests/usage-pricing-scenario-schema.py"
+ ],
+ "test_usage_price_snapshot_acceptance": [
+  "tests/usage-price-snapshot-schema.py"
+ ],
+ "test_usage_diagnostic_registry_acceptance": [
+  "tests/usage-diagnostic-registry.py"
+ ],
+ "test_usage_diagnostic_acceptance": [
+  "tests/usage-diagnostic-schema.py"
+ ],
+ "test_usage_segment_acceptance": [
+  "tests/usage-collection-segment-schema.py"
+ ],
+ "test_usage_attribution_acceptance": [
+  "tests/usage-attribution-schema.py"
+ ],
+ "test_usage_inventory_acceptance": [
+  "tests/usage-inventory-schema.py"
+ ],
+ "test_usage_bounded_source_reads_acceptance": [
+  "tests/usage-bounded-source-reads.py"
+ ],
+ "test_usage_source_normalization_acceptance": [
+  "tests/usage-normalize-cli.py",
+  "tests/usage-source-normalization.py"
+ ],
+ "test_usage_selection_acceptance": [
+  "tests/usage-source-selection.py"
+ ],
+ "test_usage_source_profiles_acceptance": [
+  "tests/usage-source-profiles.py"
+ ],
+ "test_usage_entity_acceptance": [
+  "tests/usage-entity-schemas.py"
+ ],
+ "test_usage_envelope_acceptance": [
+  "tests/usage-observation-bundle-schema.py"
+ ],
+ "test_usage_schema_acceptance": [
+  "tests/usage-typed-schema.py"
+ ],
+ "test_usage_canonical_acceptance": [
+  "tests/usage-canonical-encoding.py"
+ ],
+ "test_model_catalog_acceptance": [
+  "tests/model-catalog.py"
+ ],
+ "test_model_selection_acceptance": [
+  "tests/model-selection.py"
+ ],
+ "test_model_plan_acceptance": [
+  "tests/model-plan.py"
+ ],
+ "test_workflow_instruction_contracts": [
+  "tests/workflow-instructions.py"
+ ],
+ "test_model_workflow_acceptance": [
+  "tests/model-workflow.py"
+ ],
+ "test_hook_shell_quality_acceptance": [
+  "tests/hook-shell-quality.sh"
+ ],
+ "test_native_hook_adapter_acceptance": [
+  "tests/log-step-hook.sh"
+ ],
+ "test_workflow_hook_coverage_acceptance": [
+  "tests/hook-workflow-contract.sh"
+ ],
+ "test_hook_timing_acceptance": [
+  "tests/hook-timing.sh"
+ ],
+ "test_git_rails_acceptance": [
+  "tests/git-rails.sh"
+ ],
+ "test_user_hook_installation_acceptance": [
+  "tests/hook-install.sh"
+ ],
+ "test_state_tool_acceptance": [
+  "tests/state-tool.py"
+ ]
+}

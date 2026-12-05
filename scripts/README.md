@@ -18,6 +18,12 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `run-log-timing.sh` | Analyze only explicit run files with exact millisecond interval and coverage results. |
 | `validate-contracts.sh` | Check repository-wide workflow contracts. |
 | `validate-task.sh` | Validate one task directory passed as an argument. |
+| `run-tests.sh` | Run all tests: every unit of `test-set.json` once, in parallel within a 900 s ceiling, with an automatic coverage comparison. See [Test runner](#test-runner). |
+| `run-tests.py` | Engine of `run-tests.sh`: definition checks, scheduling, process ownership, ceiling verdict, report and the coverage baseline commands. Python 3.11+ standard library only. |
+| `run_tests_unit.py` | Unit bootstrap: runs a unittest unit's source as `__main__`, as direct execution would, and records each test's outcome, for one shard when the unit is sharded. |
+| `check-run-tests.py` | Acceptance suite of the test runner, the contract validator's acceptance scheduler and the runner's operating documentation, in temporary fixture checkouts; standalone. |
+| `check-inventory-amendment.py` | Acceptance suite of the contract validator's frozen-inventory amendment: runs the inventory oracle in isolated copies to check reviewed replacements, the schema upgrade and bounded contract changes; standalone. |
+| `check-knowledge-inventory.py` | Acceptance suite of knowledge inventory resolution in isolated Git repositories: the public identity ledger, recorded task relocations and fallbacks, and rejection of missing, ambiguous or untracked paths; standalone. |
 | `measure-context.sh` | Run the read-only instruction meter with the adjacent Python engine. |
 | `measure-context.py` | Check instruction loads and budgets, measure or compare workflow closures, and check a baseline-bound obligation map. Uses Python 3.11+ and the standard library. |
 | `check-context-tiering.py` | Run standalone instruction meter, report, obligation and isolated deployment acceptance tests. |
@@ -37,6 +43,133 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `audit-instructions.py` | Read-only audit tool for rules, workflows and harness adapters: `extract` writes a deterministic inventory of the audited and reader files, their reference edges and candidate findings; `verify` checks the inventory, its hand-written assessment and the audit report and prints one line per violation; `render --write` regenerates the report's generated region. Python 3.11+ standard library only; standalone, outside the validator inventory. |
 | `check-audit-instructions.py` | Acceptance suite for `audit-instructions.py`, against disposable fixture roots and git repositories; standalone, outside the validator inventory. |
 | `audit-git-matrix/` | `run.sh` runs the `check-audit-instructions.py` suite in one container per git release that the audit tool's git isolation names (git built from its kernel.org source tarball by the `Dockerfile`; the build needs network access and Docker); standalone, outside the validator inventory. |
+
+## Test runner
+
+Run all tests from the source checkout:
+
+```bash
+bash scripts/run-tests.sh
+```
+
+The launcher needs Linux and Python 3.11 or newer and runs the engine `run-tests.py`. It
+starts every unit of `scripts/test-set.json` exactly once and never retries one: the default
+contract validator, the offline golden suite in shards, every `scripts/check-*` suite (among
+them `scripts/check-inventory-amendment.py` and `scripts/check-knowledge-inventory.py`), the
+instruction checker, the instruction meter's `check` and the runner's own suite. Only the
+container matrix `audit-git-matrix/run.sh` is excluded. A new `scripts/check-*` suite or
+top-level `tests/` file fails the runner's suite until it becomes a unit, an exclusion or a
+validator reference. Progress lines, warnings and banners go to stderr; stdout carries one
+`[PASS]` or `[FAIL]` line per unit, the last 60 lines of each unit that did not pass,
+`COVERAGE` violation lines and a summary naming the absolute path of `report.json`. A run
+that did not pass keeps its run directory.
+
+| Option | Effect |
+|---|---|
+| none | Run the units in parallel: a free job slot starts the waiting unit with the largest expected time whose slots, memory, exclusivity and shared resources fit. |
+| `--jobs N` | Job slots from 1 to 64 (larger values count as 64); overrides `ORCHESTRAIL_TEST_JOBS`; default the usable CPUs. A value of 1 selects the sequential fallback; a value above 1 makes the ceiling not applicable. |
+| `--sequential` | Sequential fallback: one unit at a time in test-set order, without shards; the validator receives `ORCHESTRAIL_TEST_JOBS=1`. A usage error with `--jobs` above 1. |
+| `--only ID[,ID...]` | Run only the named units; no ceiling and no coverage comparison. |
+| `--report-dir DIR` | Keep the run directory at DIR, which must not exist or be empty. |
+| `--keep` | Keep the temporary run directory after a passing run. |
+| `--list` | Print `id kind expected_seconds slots shards` per unit. |
+| `--static-inventory` | Print every test method found by parsing the test sources, as JSON, without importing or running them. |
+| `--compare-coverage BASELINE REPORT` | Compare a report and the current tree with a coverage baseline. |
+| `--write-baseline REPORT OUTPUT` | Write a coverage baseline from a passing full report of the clean `HEAD`; never overwrites OUTPUT. |
+| `--previous BASELINE` | With `--write-baseline`: keep the approved changes of BASELINE and refuse to lose its coverage. |
+
+`ORCHESTRAIL_TEST_PYTHON` names the run interpreter, an absolute path; unset, `python3` on
+`PATH` is used. It must be Python 3.11 or newer and import `pytest`, which the golden suite
+needs; otherwise the run exits 3 and prints a provisioning command. `ORCHESTRAIL_TEST_JOBS`
+sets the job slots like `--jobs`. A test run holds a lock per worktree; `--list`,
+`--static-inventory` and the coverage commands take none.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Every unit passed, no coverage violation, verdict other than `exceeded` (`exceeded-busy` included) |
+| 1 | At least one unit did not pass (`fail`, `timeout`, `missing-dependency`, `empty`, `error` or `interrupted`) |
+| 2 | Usage or definition error before any unit started |
+| 3 | Environment precondition failed: platform, interpreter, `pytest` or a unit source |
+| 4 | Every unit passed and coverage holds, verdict `exceeded` |
+| 5 | Another test run of this checkout holds the lock |
+| 6 | Every unit passed and a coverage violation exists |
+| 130, 143 | Interrupted by SIGINT or SIGTERM |
+
+When several apply, 130 or 143 wins, then 1, then 6, then 4. `--compare-coverage` exits 0
+without a violation, 1 with violations and 2 for unreadable or invalid input.
+
+### Ceiling and verdicts
+
+A full parallel run at default jobs on a reference host (at least 8 usable CPUs and
+14,336 MiB `MemTotal`) must end within 900 s. The summary's verdict is:
+
+- `within`: at most 810 s.
+- `within-margin-warning`: above 810 s and at most 900 s; stderr `CEILING MARGIN: <wall>s of 900s`.
+- `exceeded`: above 900 s on a quiet host; stderr `CEILING EXCEEDED: <wall>s > 900s`; exit 4.
+- `exceeded-busy`: above 900 s on a busy host; stderr
+  `CEILING WARNING: <wall>s > 900s on a busy host`; the exit code is unaffected.
+- `not-enforced` (`sequential-fallback`): a `--sequential` run or any run with an effective
+  job count of 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or a host with one usable CPU),
+  which runs the units one at a time without shards and prints
+  `CEILING NOT ENFORCED: sequential fallback` before the first unit and after the summary.
+- `not-applicable`, with the first matching reason of `interrupted`, `partial-selection`,
+  `jobs-override` (a `--jobs` or `ORCHESTRAIL_TEST_JOBS` value above 1),
+  `host-below-reference` and `suspended`.
+
+The quiet-host conditions, the measurement procedure, the reference interpreters and the
+measured times are in the [operating manual](../docs/USAGE.md#run-all-tests).
+
+### Coverage baseline
+
+`scripts/test-coverage-baseline.json` holds every unit, every executed test identity with its
+outcome, each validator acceptance group's inner run and skip counts, the static inventory of
+test methods with their skip markers, the test conditions and `approved_changes`. Every full
+run compares itself with it and exits 6 on a violation; the runner's suite also fails when
+the current baseline loses anything that an earlier committed version recorded.
+
+1. Write a baseline from a sequential full run of a clean `HEAD` in which every unit passed
+   and no test condition of `scripts/test-conditions.json` was `unknown`:
+
+   ```bash
+   bash scripts/run-tests.sh --sequential --report-dir <run dir>
+   bash scripts/run-tests.sh --write-baseline <run dir>/report.json <new baseline> --previous scripts/test-coverage-baseline.json
+   ```
+
+   Then replace the committed file with the new baseline in its own commit. With
+   `--previous` the command keeps every approved change and refuses with exit 1, naming each
+   item, when the new baseline loses a unit, an identity, a group's run count, a pass or a
+   skip count or marker without a matching approved change.
+2. Compare a report by hand with
+   `bash scripts/run-tests.sh --compare-coverage scripts/test-coverage-baseline.json <run dir>/report.json`.
+   Each violation prints as `<unit> <identity> <kind>`, the kind being `missing`, `not-pass`,
+   `newly-skipped`, `unit-missing`, `fewer-run`, `more-skipped`, `counts-unavailable`,
+   `static-missing` or `more-skip-markers`. A test condition whose value differs from the
+   baseline's (`unknown` always differs) lets its conditional tests skip, and its groups skip
+   at most its `max_extra_skips` more tests.
+
+A test leaves the baseline, skips, runs less or changes identity only through a complete
+entry of `approved_changes` (`unit`, `identity`, `kind`, `replacements`, `reason`,
+`evidence`, `approved_by`, `approved_on` and `approval_reference`, the URL of the review or
+a tracked path holding the review record) with the approver its kind requires:
+
+| Kind | Permits | `approved_by` |
+|---|---|---|
+| `removed` | a test identity disappears | `owner` |
+| `skipped` | a passing test skips | `owner` |
+| `count-reduced` | a group runs fewer tests or skips more | `owner` |
+| `unit-removed` | a unit leaves the test set or merges into another | `owner` |
+| `renamed` | identities replaced by the `replacements`, which must pass | `independent-review` |
+| `clock-injected` | a real-time wait replaced by an injected clock; a retained real-time test is among the `replacements` | `independent-review` |
+| `reduced-scale` | a smaller workload that a tracked `evidence` file proves still crosses every boundary of the original | `independent-review` or `owner` |
+
+An incomplete entry, a wrong approver or missing evidence makes the comparison exit 2 naming
+the entry's index.
+
+**Review obligation.** The comparison cannot see a weakened assertion, a swapped table row
+or a smaller workload. Every change that modifies a test file therefore needs an independent
+review whose record confirms that no test-data row, `subTest` parameter set or assertion was
+deleted or weakened, and that no literal size, count, duration or memory value that
+determines a test's work was reduced without an approved change.
 
 ## Checkpoint acceptance
 

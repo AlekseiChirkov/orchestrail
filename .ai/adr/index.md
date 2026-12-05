@@ -27,7 +27,7 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0015 | Optional cached catalog and conservative model resolution | Accepted | 2026-10-28 | [0015-task-04-cached-model-selection.md](0015-task-04-cached-model-selection.md) |
 | 0016 | Additive usage telemetry | Accepted | 2026-10-30 | [0016-task-05-additive-usage-telemetry.md](0016-task-05-additive-usage-telemetry.md) |
 | 0017 | Enforced git rails through a PreToolUse hook with owner-approval asks | Accepted | 2026-11-05 | [0017-task-06-enforced-git-rails-hook.md](0017-task-06-enforced-git-rails-hook.md) |
-| 0018 | Bounded contract validator runtime with preserved expression semantics | Provisional (schema-2 inventory amendment recorded by ADR-0029) | 2026-11-05 | [0018-task-06-1-bounded-validator-runtime.md](0018-task-06-1-bounded-validator-runtime.md) |
+| 0018 | Bounded contract validator runtime with preserved expression semantics | Accepted as amended by ADR-0040 (schema-2 inventory amendment recorded by ADR-0029) | 2026-11-05 | [0018-task-06-1-bounded-validator-runtime.md](0018-task-06-1-bounded-validator-runtime.md) |
 | 0019 | Independent bounded Devil's Advocate review in specification authoring | Accepted | 2026-11-13 | [0019-task-unknown-spec-draft-devils-advocate-review.md](0019-task-unknown-spec-draft-devils-advocate-review.md) |
 | 0020 | Source guard timeouts are watchdogs, not budgets | Accepted | 2026-11-13 | [0020-task-unknown-source-guard-watchdog-timeouts.md](0020-task-unknown-source-guard-watchdog-timeouts.md) |
 | 0021 | Schedule the state tool with a kernel-released lock, `scripts/` path and ignore rules | Accepted | 2026-11-13 | [0021-task-07-schedule-state-tool.md](0021-task-07-schedule-state-tool.md) |
@@ -49,3 +49,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0037 | Native no-replace filesystem operations for macOS | Accepted | 2026-12-03 | [0037-macos-host-compatibility.md](0037-macos-host-compatibility.md) |
 | 0038 | Autonomous delivery authority | Accepted | 2026-12-03 | [0038-task-030-autonomous-delivery-authority.md](0038-task-030-autonomous-delivery-authority.md) |
 | 0039 | Require a runtime match for scoped capability evidence | Accepted | 2026-12-04 | [0039-scoped-capability-evidence.md](0039-scoped-capability-evidence.md) |
+| 0040 | All tests in one runner within a 900-second ceiling, with a committed coverage invariant | Accepted | 2026-12-04 | [0040-task-029-test-suite-optimization.md](0040-task-029-test-suite-optimization.md) |

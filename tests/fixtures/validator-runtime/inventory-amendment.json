@@ -12604,7 +12604,7 @@
           "after": [
             {
               "path": "tests/hook-install.sh",
-              "sha256": "43cf8ccb087bd72b899d964255f3bb35b4958b005e0ede1497fbfd89b00ad7a4",
+              "sha256": "e1746c1166b1c0a288515fd1f72e7109bce3c0c10e129e6b3b66dd9178cd79a6",
               "provenance": "direct lexical reference"
             }
           ],
@@ -12852,227 +12852,227 @@
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 811,
+              "line": 812,
               "line_sha256": "6ddef56c26a3274e04e6e6427b7a358e9de1426f7d5f276fd81e74b63bf5ea28"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 812,
+              "line": 813,
               "line_sha256": "bd74163a992a449bd78392520b2fd8182e5ad075252d8e1567d4f15ee681e800"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 815,
+              "line": 816,
               "line_sha256": "ce86fe28f1b9952fbc2f21b1d579c6ec01fc0f03cc7415875236119a2243fe22"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 816,
+              "line": 817,
               "line_sha256": "b0c7938404e916960e4e725a1f4657b244035a58f7761c8961ddcd7cded6d987"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 817,
+              "line": 818,
               "line_sha256": "9abf1b09c821cc82eafc90c2da50676388d6d7cbd0ecdbd30142875a6143190c"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 818,
+              "line": 819,
               "line_sha256": "6d7d0f5432a6302511cb8916e9ce56b1d39131c075a064aeee3e4d5701d9606c"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 819,
+              "line": 820,
               "line_sha256": "016d56da0bbfdb71a887e004cf89c1236ad7f558ffd5ae0e53945219b9e1ce8d"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 820,
+              "line": 821,
               "line_sha256": "e37f3c7234dbf42245446f2bbb9405c347ec05a088e7f40ba0ef7d8837557bfa"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 821,
+              "line": 822,
               "line_sha256": "942ed8460b7e42ab8b5a2e2735b1b9686292f60dc189c171b59b41ad8dda0724"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 893,
+              "line": 894,
               "line_sha256": "55247ac636ae894fef7c4becdc5cb80d4ac57f2986ce6b3b1f6a9d74d7039ec2"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 894,
+              "line": 895,
               "line_sha256": "6c17c118c45344a83da7e1eee8d208f85b65b04fe0f25cc8246224c95bc008b4"
-            },
-            {
-              "path": "tests/hook-install.sh",
-              "line": 899,
-              "line_sha256": "d79583d6a3bcffef11837b0c7d369698352b5b5077d25efe342ed196c0a458fd"
             },
             {
               "path": "tests/hook-install.sh",
               "line": 900,
+              "line_sha256": "d79583d6a3bcffef11837b0c7d369698352b5b5077d25efe342ed196c0a458fd"
+            },
+            {
+              "path": "tests/hook-install.sh",
+              "line": 901,
               "line_sha256": "fb89b338a5f7edf7be87bbc857a80938b924935b56db43a4dfa83ac1577d5708"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 908,
+              "line": 909,
               "line_sha256": "2ddedaabc15eb440dc072aa2f2302d3c59db27b1332beac17353cce8ccec9a30"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 968,
+              "line": 969,
               "line_sha256": "e37f3c7234dbf42245446f2bbb9405c347ec05a088e7f40ba0ef7d8837557bfa"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 969,
+              "line": 970,
               "line_sha256": "5f940836bb6d86fd34d4d8a3a1b400433ea65e06c3af899e2b4a28da3f8f0f88"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 981,
+              "line": 982,
               "line_sha256": "68d56623aaccda9edbf2b4cbea57bcc1feac58eeba0d61a82b67df237d659f47"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 983,
+              "line": 984,
               "line_sha256": "0946916dda28a7dff124fdb093a3e4b35bcaa7152a49e3f426b70c71b39fe3e7"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 993,
+              "line": 994,
               "line_sha256": "43e755dcd382e94886280cbeb664dfdfc147a9f38320c51a9a48e9a9f178c116"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1047,
+              "line": 1048,
               "line_sha256": "7f1851accde42f4b038f93fe1af4fcb525d37e492b3f8b29bc1b33ddc0d6ae0c"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1059,
+              "line": 1060,
               "line_sha256": "d9ea03a71975d6654617ce9a5b27dd953a4e9561e535cb893dd80fd15d4ebd6e"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1127,
+              "line": 1128,
               "line_sha256": "b5f7602b971d0b9cd347c84f0e44c0805723f0b77c41bd84f4231d34babd014f"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1130,
+              "line": 1131,
               "line_sha256": "62796b4aa6f38f5ad6544db85d7081c0590854ba3003e97e5f3300ab175451e1"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1163,
+              "line": 1164,
               "line_sha256": "e720be1612d3f169f35a1a9ae5eadd4d7e8318573b67f80abfd41bd8c15e2c99"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1193,
+              "line": 1194,
               "line_sha256": "1e1cca239a82d3580e9fb4b357d5374f4a46f25a5c2492b8a1e7c0e423012a63"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1219,
+              "line": 1220,
               "line_sha256": "ccf831c012dcba4f1d2c6f52202bc6a32d6eb4f314645d53bc9774b28d851167"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1304,
+              "line": 1305,
               "line_sha256": "7f1851accde42f4b038f93fe1af4fcb525d37e492b3f8b29bc1b33ddc0d6ae0c"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1316,
+              "line": 1317,
               "line_sha256": "7f1851accde42f4b038f93fe1af4fcb525d37e492b3f8b29bc1b33ddc0d6ae0c"
-            },
-            {
-              "path": "tests/hook-install.sh",
-              "line": 1404,
-              "line_sha256": "55247ac636ae894fef7c4becdc5cb80d4ac57f2986ce6b3b1f6a9d74d7039ec2"
             },
             {
               "path": "tests/hook-install.sh",
               "line": 1405,
+              "line_sha256": "55247ac636ae894fef7c4becdc5cb80d4ac57f2986ce6b3b1f6a9d74d7039ec2"
+            },
+            {
+              "path": "tests/hook-install.sh",
+              "line": 1406,
               "line_sha256": "6c17c118c45344a83da7e1eee8d208f85b65b04fe0f25cc8246224c95bc008b4"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1455,
+              "line": 1456,
               "line_sha256": "d200b7b07573cf2f2ba408a2d2903aef1ff6fbe88a0d88e5d1bac32a5ee90d5a"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1458,
+              "line": 1459,
               "line_sha256": "1383c85bccf329ca0f58fc9a00e7fb576451b07d49526aab87f3991147454d4a"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1459,
+              "line": 1460,
               "line_sha256": "e37f3c7234dbf42245446f2bbb9405c347ec05a088e7f40ba0ef7d8837557bfa"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1460,
+              "line": 1461,
               "line_sha256": "5cf33953cd3b0ad7f72c0cbe98decc58dc0fb39d3600653ebe0588aa7ab6a7f6"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1496,
+              "line": 1497,
               "line_sha256": "b5f7602b971d0b9cd347c84f0e44c0805723f0b77c41bd84f4231d34babd014f"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1497,
+              "line": 1498,
               "line_sha256": "87b3ca70c3785a3da2339e888d80fcc5c18d452649faa879296883354fdae768"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1566,
+              "line": 1567,
               "line_sha256": "72cea65fba03c27575ee107f3b15e550715e00bf17c7bacdabcffa7177d8e77f"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1587,
+              "line": 1588,
               "line_sha256": "2e30da8ad81d4e2bfb09378d77150f4e755d643690310cdc2bc5eed80f02123a"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1606,
+              "line": 1607,
               "line_sha256": "8c7cdc7413ff55a3b44edc150f20bd39b0cf75561aba64aa083d3e4b83887dab"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1629,
+              "line": 1630,
               "line_sha256": "4a32c02a221e23ff7a39fd3b7ec059bd764ba2c8a30489787fbeef0e7f6bb3a8"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1635,
+              "line": 1636,
               "line_sha256": "ccfddc6c6f43da64986954887f28233171eec1e21ccbc9a74bf49730d453b685"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1671,
+              "line": 1672,
               "line_sha256": "ada746c2e6855033e34ded5ef0b38ccdba12b3e936107951287c5b692b72402f"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1672,
+              "line": 1673,
               "line_sha256": "06e76c8fb3578da1d48873a41bc05c9965337bc9717bc66e7deeeccd21e6c6ec"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1707,
+              "line": 1708,
               "line_sha256": "7839a91f9960254eabea751e1ea7a4b88d58975341704ee1b9f996b96f613505"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1738,
+              "line": 1739,
               "line_sha256": "9896e6d6c9ac74875e0daad207c39e554ef53837ac52347322aeed2989ab616e"
             }
           ],
@@ -13525,7 +13525,7 @@
         {
           "after": [
             {
-              "line": 1419,
+              "line": 1420,
               "line_sha256": "847cd3f226c315ab682f408acfac091a3fbddd3e9bf5b794cb3feb3f42fc83a0",
               "path": "tests/hook-install.sh"
             }
@@ -13544,7 +13544,7 @@
         {
           "after": [
             {
-              "line": 1226,
+              "line": 1227,
               "line_sha256": "2c7cc1dce5f7a702f55b4fedf04b3f42808e9c844c11893f1b2ca45a0fde642e",
               "path": "tests/hook-install.sh"
             }
@@ -13680,86 +13680,86 @@
             {
               "path": "tests/hook-install.sh",
               "line": 792,
-              "line_sha256": "331d5f1e19e3501217bbf8e99061ae88385b7953832cfa29929eb093e5c6c46d"
+              "line_sha256": "61692bbe3da28c84273612b155f9fd36240df42e4cc981cac447238566d0327f"
             },
             {
               "path": "tests/hook-install.sh",
               "line": 793,
-              "line_sha256": "705415f3221ea942a82ae4f440d26957dd61ce6e97d2aa5028b71c8fe731cf08"
+              "line_sha256": "833bf85aaa27e9c011d94509df5107c77de86dd97a6d8b247be06e45f4ee89be"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 798,
+              "line": 799,
               "line_sha256": "b999b59b0cc96dc3c0036a947f50eafc5980f5c1404a198ac77d44c687e71af2"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 800,
+              "line": 801,
               "line_sha256": "99cf3715de10acdf5d24772dc5fd701826525faf1003011f226d3fc4be0c9063"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 806,
+              "line": 807,
               "line_sha256": "32ab84c57dc5fb51db99d04b11cbeb8cfa7b0f5e06063a99d49151f1d531597c"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 807,
+              "line": 808,
               "line_sha256": "1aa8febe1cf6513ccf7fdd2a753b7c58aac23bf5527419f4fbffc29484c92bbf"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 813,
+              "line": 814,
               "line_sha256": "33137fc63189aff973930695eb775eff4f510ac11db14fe80605f1079db6c0da"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 823,
+              "line": 824,
               "line_sha256": "38dd71e0a7ad5ef2bd88375789650284f60825fef4f63945ff821f8f0c7c70db"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 835,
+              "line": 836,
               "line_sha256": "234f7e4029b662ba6725f1d1b2912bea857c8d3517e9e27860e9b4951bdacaad"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 837,
+              "line": 838,
               "line_sha256": "e212db8f3266a2b7c7e9e01fe6d9424a992858ff0a880052d82cf515e083935e"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 907,
+              "line": 908,
               "line_sha256": "00febcf98a3f29827e285129ac5554e95871ada6e06c68c3fc585f83fdd9b797"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 908,
+              "line": 909,
               "line_sha256": "2ddedaabc15eb440dc072aa2f2302d3c59db27b1332beac17353cce8ccec9a30"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1035,
+              "line": 1036,
               "line_sha256": "ea4aa55c877709c7c47edc99cebd79fda56b178b0552afa76a3b879e6fc343c6"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1037,
+              "line": 1038,
               "line_sha256": "5f200382075e88d2f6a438ab51a32d5fd975a70b9f10a8154c13daafde503adf"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1038,
+              "line": 1039,
               "line_sha256": "c2427664790aef583f69a6ae61022d18f05b525bc54a83439679e072bb8c4bba"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1196,
+              "line": 1197,
               "line_sha256": "0364752068020c3288c89d82feb260c427a4498c88cf7eb629834eb7fa0a5181"
             },
             {
               "path": "tests/hook-install.sh",
-              "line": 1741,
+              "line": 1742,
               "line_sha256": "0364752068020c3288c89d82feb260c427a4498c88cf7eb629834eb7fa0a5181"
             }
           ],
@@ -14012,82 +14012,82 @@
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 835,
+              "line": 836,
               "line_sha256": "234f7e4029b662ba6725f1d1b2912bea857c8d3517e9e27860e9b4951bdacaad",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 837,
+              "line": 838,
               "line_sha256": "e212db8f3266a2b7c7e9e01fe6d9424a992858ff0a880052d82cf515e083935e",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 965,
+              "line": 966,
               "line_sha256": "582d50a4640e875de469429cd4ad67567ab01744ee07714120ad11fe281775b3",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 967,
+              "line": 968,
               "line_sha256": "664abe4dace52ccfc643eac50ac75e0e71ac6840ca23d2d297606e17b622e6be",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 974,
+              "line": 975,
               "line_sha256": "ab62376afccd13bf655e49013348b2cc64f20e94d7fb4d4db3c331566261d6fe",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1039,
+              "line": 1040,
               "line_sha256": "9f02fdca55d04203634d623600652ea6f5d24f839519a4fb0611553cc1db2d97",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1041,
+              "line": 1042,
               "line_sha256": "51bb63e2962573d29c4c570c6f5364c2048592ff7529d6023adac91f35354588",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1067,
+              "line": 1068,
               "line_sha256": "7869b8145a13e506ddb3b8f8330b16df71fde9965daaed0576fb9bbf7aaa2f4d",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1074,
+              "line": 1075,
               "line_sha256": "82bd19430da3b1875939b58aedd527ee1670e6dab9092ea5e223d0c7142420dc",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1129,
+              "line": 1130,
               "line_sha256": "feb78f48993c5be7936a2ad7edbf059664770fe9559773351f10843dee8bd779",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1131,
+              "line": 1132,
               "line_sha256": "a1dbf67a41be833689388aa7ff7cee3c6b17e08a183ad08b10f3558d6de8e55d",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1272,
+              "line": 1273,
               "line_sha256": "3dd92b68828841101619173266f2f0c62f55de30edb5e0086af68e518ae3a62a",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1333,
+              "line": 1334,
               "line_sha256": "5b6f17b1c8f2b5872c19f1dd11b6db0e444896df418c8b2fce1b99441e68e194",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1420,
+              "line": 1421,
               "line_sha256": "e811d1ea8525380214cdbec8c2dff602c1c576172a385608a67388cab02651be",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1431,
+              "line": 1432,
               "line_sha256": "d1d7e98a1bfe64c38fab23d3729950cc2bed74452862e565cebb40e81cad5a99",
               "path": "tests/hook-install.sh"
             },
             {
-              "line": 1456,
+              "line": 1457,
               "line_sha256": "d0f5f9ea7e02508af9e92fcd5dd4f91fb9d2dbdc9f5e19baa4649329d129d111",
               "path": "tests/hook-install.sh"
             }
@@ -17112,6 +17112,286 @@
       "reason": "Verify the canonical resolution line and each exact heading on its declared split owner.",
       "requirement": "REQ-14",
       "target": "result"
+    },
+    {
+      "after": "test_usage_publication_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-publication.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-cli.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-provenance.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-run-race.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-close-nonblocking.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-late-import.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_publication_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-publication.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-cli.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-provenance.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-authority-rsa-permit.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-run-race.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-close-nonblocking.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-publication-late-import.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_publication_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_contract_export_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-contract-export.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_contract_export_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-contract-export.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_contract_export_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_current_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-current-run-snapshot-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_current_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-current-run-snapshot-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_current_snapshot_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_projection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-schema.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-states.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-no-prices.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-token-scalars.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-trust.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-authority.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_projection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-schema.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-states.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-no-prices.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-token-scalars.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection-trust.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-authority.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-lifecycle-projection.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_projection_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_receipt_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-receipt-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_receipt_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-usage-receipt-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_receipt_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_analysis_corpus_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-analysis-corpus-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_analysis_corpus_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-analysis-corpus-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_analysis_corpus_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_warning_policy_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-warning-policy-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_warning_policy_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-warning-policy-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_warning_policy_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_pricing_scenario_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-pricing-scenario-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_pricing_scenario_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-pricing-scenario-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_pricing_scenario_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_price_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-price-snapshot-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_price_snapshot_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-price-snapshot-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_price_snapshot_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_diagnostic_registry_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-registry.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_diagnostic_registry_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-registry.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n}",
+      "key": "test_usage_diagnostic_registry_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_diagnostic_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_diagnostic_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-diagnostic-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_diagnostic_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_segment_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-collection-segment-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_segment_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-collection-segment-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_segment_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_attribution_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-attribution-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_attribution_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-attribution-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_attribution_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_inventory_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-inventory-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_inventory_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-inventory-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_inventory_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_bounded_source_reads_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-bounded-source-reads.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_bounded_source_reads_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-bounded-source-reads.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_bounded_source_reads_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_source_normalization_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-normalization.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-normalize-cli.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_source_normalization_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-normalization.py\" 2>&1 && python3 \"$REPO_ROOT/tests/usage-normalize-cli.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_source_normalization_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-selection.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-selection.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_selection_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_source_profiles_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-profiles.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_source_profiles_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-source-profiles.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_source_profiles_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_entity_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-entity-schemas.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_entity_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-entity-schemas.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_entity_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_envelope_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-observation-bundle-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_envelope_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-observation-bundle-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_envelope_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_schema_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-typed-schema.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_schema_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-typed-schema.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_schema_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_usage_canonical_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-canonical-encoding.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_usage_canonical_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/usage-canonical-encoding.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_usage_canonical_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_catalog_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-catalog.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_catalog_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-catalog.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_model_catalog_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-selection.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_selection_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-selection.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_model_selection_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_plan_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-plan.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_plan_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-plan.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_model_plan_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_model_workflow_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-workflow.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 60\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_model_workflow_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/model-workflow.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 60\n    return 1\n  }\n}",
+      "key": "test_model_workflow_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_hook_shell_quality_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-shell-quality.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_hook_shell_quality_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-shell-quality.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_hook_shell_quality_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_native_hook_adapter_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/log-step-hook.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_native_hook_adapter_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/log-step-hook.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n}",
+      "key": "test_native_hook_adapter_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_workflow_hook_coverage_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-workflow-contract.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_workflow_hook_coverage_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-workflow-contract.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_workflow_hook_coverage_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_hook_timing_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-timing.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_hook_timing_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-timing.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_hook_timing_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_git_rails_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/git-rails.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_git_rails_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/git-rails.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_git_rails_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_user_hook_installation_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-install.sh\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_user_hook_installation_acceptance() {\n  local output\n  output=\"$(bash \"$REPO_ROOT/tests/hook-install.sh\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 20\n    return 1\n  }\n}",
+      "key": "test_user_hook_installation_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "test_state_tool_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/state-tool.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}",
+      "before": "test_state_tool_acceptance() {\n  local output\n  output=\"$(python3 \"$REPO_ROOT/tests/state-tool.py\" 2>&1)\" || {\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n}",
+      "key": "test_state_tool_acceptance",
+      "reason": "Keep the acceptance group's complete output in its group log while a usable results file is set; an unset or unusable results path leaves the guard false, so the excerpt, result, stdout, stderr and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "body"
+    },
+    {
+      "after": "\"$( (python3 \"$REPO_ROOT/tests/workflow-instructions.py\" 2>&1 >&3 3>&- | tee \"$ACCEPTANCE_GROUP_LOG\" >&2 3>&-; exit \"${PIPESTATUS[0]}\") 3>&1 && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')\"",
+      "before": "\"$(python3 \"$REPO_ROOT/tests/workflow-instructions.py\" && echo pass || echo 'workflow entry points, bootstrap and mode contracts must be consistent')\"",
+      "key": "test_workflow_instruction_contracts",
+      "reason": "Stream the group's stderr through tee into its group log, which is /dev/null unless a usable results file is set; its stdout capture, stderr bytes, result and exit status are unchanged.",
+      "requirement": "REQ-43a",
+      "target": "result"
+    },
+    {
+      "after": "# <<< result helpers\n\n# >>> acceptance scheduler\n# Acceptance groups are registered with `acceptance_group <name> <expression>`, or with\n# `acceptance_literal_group` reading the group's sequential result text on stdin: exactly\n# the two lines `check \"<name>\" \\` and `  \"$(<expression>)\"`, the name free of quotes,\n# backslashes, `$` and backquotes; any other text exits 2 before any group runs. Groups\n# are run by `run_acceptance_groups`, which prints `check \"<name>\" \"$(<expression>)\"` for\n# each group in registration order, the expression reading stdin from /dev/null.\n# ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once: unset, the usable CPUs\n# up to 4 (the affinity reduced to the rounded-up cgroup v2 `cpu.max` quota, else 1); set,\n# a positive integer without leading zeros, clamped to 37, else the run exits 2 before its\n# first result. Focused flags exit earlier and never read it. With one job, or before bash\n# 5.1, which lacks `wait -n -p`, every group runs in this shell. With more, each group\n# runs in its own worker: a background subshell in its own process group, ignoring the\n# terminal's background read and write stops, whose stdout, stderr, result, status and\n# group log go to private files, replayed at the group's block once every earlier block is\n# printed; a worker that leaves no complete record reports `acceptance worker record\n# missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run beside others; any other\n# group runs alone. Workers start the groups named in ACCEPTANCE_FIRST_GROUPS first, in that\n# list's order, then the others in registration order; a listed name that is not registered,\n# or is listed twice, exits 2 before any group runs, whatever the job count. A worker owns its process group, every process whose environment holds\n# its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new\n# sessions) and their descendants. When a worker ends, its remaining processes are stopped\n# (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after\n# every owned process has ended. When waiting for the workers fails three times in a row,\n# the region stops every worker, starts no further group and reports each group without a\n# complete record as missing. INT or TERM stops every owned process the same way and exits\n# 130 or 143 without a summary.\nACCEPTANCE_JOBS=1\nif [ \"${ORCHESTRAIL_TEST_JOBS+set}\" = set ]; then\n  if ! [[ \"$ORCHESTRAIL_TEST_JOBS\" =~ ^[1-9][0-9]*$ ]]; then\n    printf 'ERROR: ORCHESTRAIL_TEST_JOBS must be a positive integer without leading zeros, not %q\\n' \\\n      \"$ORCHESTRAIL_TEST_JOBS\" >&2\n    exit 2\n  fi\n  if [ \"${#ORCHESTRAIL_TEST_JOBS}\" -gt 2 ] || [ \"$ORCHESTRAIL_TEST_JOBS\" -gt 37 ]; then\n    ACCEPTANCE_JOBS=37\n  else\n    ACCEPTANCE_JOBS=\"$ORCHESTRAIL_TEST_JOBS\"\n  fi\nelse\n  acceptance_cpus=\"$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null)\" ||\n    acceptance_cpus=\"$(getconf _NPROCESSORS_ONLN 2>/dev/null)\" || acceptance_cpus=1\n  if [[ \"$acceptance_cpus\" =~ ^[1-9][0-9]{0,5}$ ]]; then\n    # The cgroup v2 quota of this process's own cgroup, rounded up, bounds the affinity.\n    acceptance_cgroup=\n    acceptance_quota=\n    acceptance_period=\n    acceptance_extra=\n    if [ -r /proc/self/cgroup ]; then\n      while IFS= read -r acceptance_line; do\n        case \"$acceptance_line\" in\n          0::*) acceptance_cgroup=\"${acceptance_line#0::}\"; break ;;\n        esac\n      done < /proc/self/cgroup || :\n    fi\n    acceptance_cpu_max=\"/sys/fs/cgroup/${acceptance_cgroup#/}/cpu.max\"\n    if [ -n \"$acceptance_cgroup\" ] && [ -r \"$acceptance_cpu_max\" ]; then\n      read -r acceptance_quota acceptance_period acceptance_extra < \"$acceptance_cpu_max\" || :\n    fi\n    if [[ \"$acceptance_quota\" =~ ^[0-9]{1,18}$ && \"$acceptance_period\" =~ ^[0-9]{1,18}$ ]] &&\n      [ -z \"$acceptance_extra\" ] && [ $((10#$acceptance_quota)) -gt 0 ] &&\n      [ $((10#$acceptance_period)) -gt 0 ]; then\n      acceptance_quota=$(((10#$acceptance_quota + 10#$acceptance_period - 1) / 10#$acceptance_period))\n      [ \"$acceptance_quota\" -ge \"$acceptance_cpus\" ] || acceptance_cpus=\"$acceptance_quota\"\n    fi\n    ACCEPTANCE_JOBS=$((acceptance_cpus < 4 ? acceptance_cpus : 4))\n  fi\n  unset acceptance_cpus acceptance_cgroup acceptance_line acceptance_cpu_max acceptance_quota \\\n    acceptance_period acceptance_extra\nfi\n\nACCEPTANCE_NAMES=()\nACCEPTANCE_EXPRESSIONS=()\nACCEPTANCE_PARALLEL_GROUPS=()\nACCEPTANCE_FIRST_GROUPS=()\nACCEPTANCE_RUN_DIR=\nACCEPTANCE_EXCLUSIVE=0\ndeclare -A ACCEPTANCE_RUNNING=()\n\nacceptance_group() {\n  ACCEPTANCE_NAMES+=(\"$1\")\n  ACCEPTANCE_EXPRESSIONS+=(\"$2\")\n}\n\nacceptance_literal_group() {\n  local head='^check \"([^\"\\\\$`]+)\" \\\\$' tail='^  \"\\$\\((.+)\\)\"$' name\n  local -a lines=()\n  mapfile -t lines\n  if [ \"${#lines[@]}\" -ne 2 ] || ! [[ \"${lines[0]}\" =~ $head ]]; then\n    printf 'ERROR: an acceptance group must be two literal result lines, not %q\\n' \"${lines[*]-}\" >&2\n    exit 2\n  fi\n  name=\"${BASH_REMATCH[1]}\"\n  if ! [[ \"${lines[1]}\" =~ $tail ]]; then\n    printf 'ERROR: acceptance group %s must end with one \"$(<expression>)\" line, not %q\\n' \\\n      \"$name\" \"${lines[1]}\" >&2\n    exit 2\n  fi\n  acceptance_group \"$name\" \"${BASH_REMATCH[1]}\"\n}\n\nacceptance_is_parallel() {\n  local name\n  for name in \"${ACCEPTANCE_PARALLEL_GROUPS[@]}\"; do\n    [ \"$name\" != \"$1\" ] || return 0\n  done\n  return 1\n}\n\n# Stop the processes owned by the workers with the given marker (a trailing slash matches\n# every worker of this run) and process groups: TERM, then KILL after 2 s, until all ended.\nacceptance_stop_owned() {\n  python3 -I - \"$@\" <<'PYACCEPTANCESTOP' || :\nimport os\nimport signal\nimport sys\nimport time\n\nmarker = os.fsencode(\"ORCHESTRAIL_ACCEPTANCE_WORKER=\" + sys.argv[1])\nevery_worker = marker.endswith(b\"/\")\ngroups = {int(value) for value in sys.argv[2:] if value.isdigit()}\nGRACE_SECONDS = 2.0\nmarks = {}\n# A started stop completes; the validator handles INT and TERM once it returns.\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n\n\ndef live(state):\n    return state not in (b\"Z\", b\"X\")\n\n\ndef process_table():\n    table = {}\n    for entry in os.listdir(\"/proc\"):\n        if entry.isdigit():\n            try:\n                with open(f\"/proc/{entry}/stat\", \"rb\") as handle:\n                    fields = handle.read().rpartition(b\")\")[2].split()\n                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19])\n            except (OSError, IndexError, ValueError):\n                pass\n    return table\n\n\ndef is_marked(pid, start):\n    if (pid, start) not in marks:\n        try:\n            with open(f\"/proc/{pid}/environ\", \"rb\") as handle:\n                items = handle.read().split(b\"\\0\")\n        except OSError:\n            items = []\n        marks[pid, start] = any(item == marker or (every_worker and item.startswith(marker)) for item in items)\n    return marks[pid, start]\n\n\ndef owned(table):\n    protected, pid = set(), os.getpid()\n    while pid in table and pid not in protected:\n        protected.add(pid)\n        pid = table[pid][1]\n    found = {pid for pid, (state, _, group, start) in table.items()\n             if pid not in protected and live(state) and (group in groups or is_marked(pid, start))}\n    children = {}\n    for pid, (_, parent, _, _) in table.items():\n        children.setdefault(parent, []).append(pid)\n    pending = list(found)\n    while pending:\n        for child in children.get(pending.pop(), ()):\n            if child not in found and child not in protected and live(table[child][0]):\n                found.add(child)\n                pending.append(child)\n    return found\n\n\nbegan, terminated = time.monotonic(), set()\nwhile True:\n    table = process_table()\n    alive = owned(table)\n    if not alive:\n        break\n    elapsed = time.monotonic() - began\n    number = signal.SIGTERM if elapsed < GRACE_SECONDS else signal.SIGKILL\n    for pid in alive:\n        if number == signal.SIGKILL or (pid, table[pid][3]) not in terminated:\n            try:\n                os.kill(pid, number)\n            except OSError:\n                pass\n            terminated.add((pid, table[pid][3]))\n    if elapsed > GRACE_SECONDS + 5:\n        sys.exit(1)\n    time.sleep(0.02)\nPYACCEPTANCESTOP\n}\n\nacceptance_interrupt() {\n  trap '' INT TERM\n  if [ -n \"$ACCEPTANCE_RUN_DIR\" ]; then\n    acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/\" \"${!ACCEPTANCE_RUNNING[@]}\"\n    rm -rf -- \"$ACCEPTANCE_RUN_DIR\"\n  fi\n  exit \"$1\"\n}\n\n# Start the worker of group $1 in its own process group with private output files.\nacceptance_start_worker() {\n  local index=\"$1\" base=\"$ACCEPTANCE_RUN_DIR/$1\"\n  set -m\n  (\n    trap '' TTIN TTOU\n    export ORCHESTRAIL_ACCEPTANCE_WORKER=\"$base\"\n    ACCEPTANCE_GROUP_LOG=/dev/null\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || ACCEPTANCE_GROUP_LOG=\"$base.log\"\n    started=0\n    finished=0\n    ! read_result_uptime_ms || started=\"$RESULT_UPTIME_MS\"\n    result=\"$(eval \"${ACCEPTANCE_EXPRESSIONS[index]}\")\" || :\n    ! read_result_uptime_ms || finished=\"$RESULT_UPTIME_MS\"\n    printf '%s' \"$result\" > \"$base.result\"\n    printf '%s\\n' \"$((finished > started ? finished - started : 0))\" > \"$base.status.tmp\"\n    mv -f -- \"$base.status.tmp\" \"$base.status\"\n  ) > \"$base.stdout\" 2> \"$base.stderr\" < /dev/null &\n  ACCEPTANCE_RUNNING[$!]=\"$index\"\n  set +m\n}\n\n# Print the block of group $1 from its worker's private files.\nacceptance_replay() {\n  local index=\"$1\" base=\"$ACCEPTANCE_RUN_DIR/$1\" duration result\n  cat -- \"$base.stdout\" 2>/dev/null || :\n  cat -- \"$base.stderr\" >&2 2>/dev/null || :\n  if [ -f \"$base.status\" ] && [ -f \"$base.result\" ] && read -r duration < \"$base.status\" &&\n    [[ \"$duration\" =~ ^[0-9]+$ ]]; then\n    result=\n    IFS= read -r -d '' result < \"$base.result\" || :\n    if [ -n \"$ACCEPTANCE_GROUP_DIR\" ] && [ -e \"$base.log\" ]; then\n      mv -f -- \"$base.log\" \"$ACCEPTANCE_GROUP_LOG\" 2>/dev/null || :\n    fi\n    if [ \"$RESULT_TIMINGS\" = 1 ] && read_result_uptime_ms; then\n      RESULT_UPTIME_MS=$((RESULT_UPTIME_MS - duration))\n    fi\n    check \"${ACCEPTANCE_NAMES[index]}\" \"$result\"\n  else\n    check \"${ACCEPTANCE_NAMES[index]}\" 'acceptance worker record missing'\n  fi\n}\n\n# Whether group $1 may start now: a parallel group while fewer than the jobs run and no\n# other group runs alone, any other group only when nothing runs.\nacceptance_admissible() {\n  local running=\"${#ACCEPTANCE_RUNNING[@]}\"\n  if [ \"$ACCEPTANCE_EXCLUSIVE\" = 1 ]; then\n    return 1\n  fi\n  if acceptance_is_parallel \"${ACCEPTANCE_NAMES[$1]}\"; then\n    [ \"$running\" -lt \"$ACCEPTANCE_JOBS\" ]\n  else\n    [ \"$running\" -eq 0 ]\n  fi\n}\n\nacceptance_run_workers() {\n  local count=\"${#ACCEPTANCE_NAMES[@]}\" next=0 printed=0 failures=0 pid index status\n  local name\n  local -a ended=() order=()\n  local -A finished=() first=()\n  # Start order: the groups named in ACCEPTANCE_FIRST_GROUPS in that order, then the others\n  # in registration order. Blocks are still printed in registration order.\n  for name in \"${ACCEPTANCE_FIRST_GROUPS[@]}\"; do\n    for ((index = 0; index < count; index++)); do\n      if [ \"${ACCEPTANCE_NAMES[index]}\" = \"$name\" ]; then\n        order+=(\"$index\")\n        first[$index]=1\n      fi\n    done\n  done\n  for ((index = 0; index < count; index++)); do\n    [ -n \"${first[$index]+set}\" ] || order+=(\"$index\")\n  done\n  ACCEPTANCE_RUNNING=()\n  ACCEPTANCE_EXCLUSIVE=0\n  ACCEPTANCE_RUN_DIR=\"$(mktemp -d \"${TMPDIR:-/tmp}/validator-acceptance.XXXXXX\" 2>/dev/null)\" ||\n    ACCEPTANCE_RUN_DIR=\n  if [ -z \"$ACCEPTANCE_RUN_DIR\" ]; then\n    for ((index = 0; index < count; index++)); do\n      check \"${ACCEPTANCE_NAMES[index]}\" 'acceptance worker record missing'\n    done\n    return 0\n  fi\n  trap 'acceptance_interrupt 130' INT\n  trap 'acceptance_interrupt 143' TERM\n  while [ \"$printed\" -lt \"$count\" ]; do\n    while [ \"$next\" -lt \"$count\" ] && acceptance_admissible \"${order[next]}\"; do\n      acceptance_is_parallel \"${ACCEPTANCE_NAMES[${order[next]}]}\" || ACCEPTANCE_EXCLUSIVE=1\n      acceptance_start_worker \"${order[next]}\"\n      next=$((next + 1))\n    done\n    while [ \"$printed\" -lt \"$count\" ] && [ -n \"${finished[$printed]+set}\" ]; do\n      acceptance_replay \"$printed\"\n      printed=$((printed + 1))\n    done\n    [ \"${#ACCEPTANCE_RUNNING[@]}\" -gt 0 ] || continue\n    pid=\n    status=0\n    wait -n -p pid || status=$?\n    if [ -z \"$pid\" ] && [ \"$status\" -eq 127 ]; then\n      # No job is left to wait for: every recorded worker has ended.\n      ended=(\"${!ACCEPTANCE_RUNNING[@]}\")\n    elif [ -n \"$pid\" ] && [ -n \"${ACCEPTANCE_RUNNING[$pid]+set}\" ]; then\n      ended=(\"$pid\")\n    elif [ -n \"$pid\" ]; then\n      failures=0\n      continue\n    else\n      failures=$((failures + 1))\n      [ \"$failures\" -ge 3 ] || continue\n      # Waiting keeps failing: stop every worker and start no further group.\n      printf 'ERROR: acceptance workers cannot be awaited (wait status %s); stopping them\\n' \\\n        \"$status\" >&2\n      ended=(\"${!ACCEPTANCE_RUNNING[@]}\")\n      for ((index = next; index < count; index++)); do\n        finished[${order[index]}]=1\n      done\n      next=\"$count\"\n    fi\n    failures=0\n    for pid in \"${ended[@]}\"; do\n      index=\"${ACCEPTANCE_RUNNING[$pid]}\"\n      unset 'ACCEPTANCE_RUNNING[$pid]'\n      acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/$index\" \"$pid\"\n      acceptance_is_parallel \"${ACCEPTANCE_NAMES[index]}\" || ACCEPTANCE_EXCLUSIVE=0\n      finished[$index]=1\n    done\n  done\n  acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/\"\n  trap - INT TERM\n  rm -rf -- \"$ACCEPTANCE_RUN_DIR\"\n  ACCEPTANCE_RUN_DIR=\n}\n\n# Exit 2 unless every name in ACCEPTANCE_FIRST_GROUPS is a registered group listed once.\nacceptance_check_first_groups() {\n  local name registered index\n  local -A listed=()\n  for name in \"${ACCEPTANCE_FIRST_GROUPS[@]}\"; do\n    registered=0\n    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do\n      [ \"${ACCEPTANCE_NAMES[index]}\" != \"$name\" ] || registered=1\n    done\n    if [ \"$registered\" = 0 ] || [ -n \"${listed[$name]+set}\" ]; then\n      printf 'ERROR: ACCEPTANCE_FIRST_GROUPS must name each registered acceptance group at most once, not %q\\n' \\\n        \"$name\" >&2\n      exit 2\n    fi\n    listed[$name]=1\n  done\n}\n\nrun_acceptance_groups() {\n  local index\n  acceptance_check_first_groups\n  if [ \"$ACCEPTANCE_JOBS\" -gt 1 ] && [ \"${#ACCEPTANCE_NAMES[@]}\" -gt 0 ] &&\n    { [ \"${BASH_VERSINFO[0]}\" -gt 5 ] ||\n      { [ \"${BASH_VERSINFO[0]}\" -eq 5 ] && [ \"${BASH_VERSINFO[1]}\" -ge 1 ]; }; }; then\n    acceptance_run_workers\n  else\n    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do\n      check \"${ACCEPTANCE_NAMES[index]}\" \"$(eval \"${ACCEPTANCE_EXPRESSIONS[index]}\" < /dev/null)\"\n    done\n  fi\n  ACCEPTANCE_NAMES=()\n  ACCEPTANCE_EXPRESSIONS=()\n}\n# <<< acceptance scheduler\n",
+      "before": "# <<< result helpers\n",
+      "key": "acceptance scheduler",
+      "reason": "The acceptance scheduler is inserted after the result helpers; it registers no result and changes no existing result, expression or body.",
+      "requirement": "REQ-60",
+      "target": "scheduler"
     }
   ]
 }

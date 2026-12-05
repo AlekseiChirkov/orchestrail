@@ -856,6 +856,88 @@ measure each clean checkout with the same engine and pass `--deployed-manifest` 
 manifest from its isolated deployment. `check` also runs before provider writes in normal
 sync and staging. The fixture suite is a separate command.
 
+### Run all tests
+
+```bash
+bash scripts/run-tests.sh
+```
+
+The test runner starts every unit of `scripts/test-set.json` exactly once, in parallel, and
+never retries one: the default contract validator, the offline golden suite in shards, every
+`scripts/check-*` suite (among them `scripts/check-inventory-amendment.py` for the validator's
+frozen-inventory amendment and `scripts/check-knowledge-inventory.py` for knowledge inventory
+resolution), the instruction checker, the instruction meter's `check` and the runner's own
+suite. Sync's preflight and the runbook's `test:` command still run the contract validator
+alone. The [scripts reference](../scripts/README.md#test-runner) holds the full option and
+coverage reference.
+
+| Option or variable | Effect |
+|---|---|
+| `--jobs N`, `ORCHESTRAIL_TEST_JOBS` | Job slots, 1 to 64; default the usable CPUs. A value of 1 selects the sequential fallback; a value above 1 makes the ceiling not applicable. |
+| `--sequential` | Sequential fallback: one unit at a time in test-set order, without shards. |
+| `--only ID[,ID...]` | Run only the named units; no ceiling and no coverage comparison. |
+| `--report-dir DIR`, `--keep` | Keep the run directory at DIR, or keep the temporary one after a passing run. |
+| `--list`, `--static-inventory` | Print the units, or every test method found by parsing the test sources. |
+| `--compare-coverage BASELINE REPORT` | Compare a report and the current tree with a coverage baseline. |
+| `--write-baseline REPORT OUTPUT`, `--previous BASELINE` | Write a coverage baseline, keeping the previous one's approved changes and coverage. |
+| `ORCHESTRAIL_TEST_PYTHON` | The run interpreter, an absolute path; unset, `python3` on `PATH`. |
+
+| Exit | Meaning |
+|---|---|
+| 0 | Every unit passed, no coverage violation, verdict other than `exceeded` |
+| 1 | At least one unit did not pass |
+| 2 | Usage or definition error before any unit started |
+| 3 | Environment precondition failed (platform, interpreter, `pytest`, unit source) |
+| 4 | Every unit passed and coverage holds, verdict `exceeded` |
+| 5 | Another test run of this checkout holds the lock |
+| 6 | Every unit passed and a coverage violation exists |
+| 130, 143 | Interrupted by SIGINT or SIGTERM |
+
+**Ceiling.** A full parallel run at default jobs on a reference host, a Linux x86-64 machine
+with at least 8 usable CPUs and 14,336 MiB `MemTotal`, must end within 900 s. Verdicts:
+`within` (at most 810 s); `within-margin-warning` (up to 900 s, stderr `CEILING MARGIN`);
+`exceeded` (above 900 s on a quiet host, stderr `CEILING EXCEEDED`, exit 4); `exceeded-busy`
+(above 900 s on a busy host, stderr `CEILING WARNING: <wall>s > 900s on a busy host`, exit
+code unaffected); `not-enforced` for `--sequential` and for any run with an effective job
+count of 1 (`--jobs 1`, `ORCHESTRAIL_TEST_JOBS=1` or one usable CPU), which runs the units
+one at a time without shards and prints `CEILING NOT ENFORCED: sequential fallback` before
+the first unit and after the summary; and `not-applicable` for an interrupted run, a partial
+selection, a jobs override above 1, a host below the reference or a suspended run. A quiet
+host has a one-minute load of at most 1.00 and at least 6,144 MiB `MemAvailable` at the
+start and no other suite or test run before or during the run.
+
+**Reference interpreters.** The ceiling binds CPython 3.12.16 (`MISE_PYTHON_VERSION=3.12.16`)
+and the system CPython 3.14 (`/usr/bin/python3.14`), each in a virtual environment holding
+`pytest` and named by `ORCHESTRAIL_TEST_PYTHON`:
+
+```bash
+MISE_PYTHON_VERSION=3.12.16 python3 -m venv <dir> && <dir>/bin/pip install pytest
+/usr/bin/python3.14 -m venv --without-pip <dir> && <other dir>/bin/pip --python <dir>/bin/python install pytest
+```
+
+**Measurement.** Use a fresh worktree with a clean tree, remove every `__pycache__` below it,
+wait for a quiet host (load, memory, no other suite), and run
+`/usr/bin/time -v bash scripts/run-tests.sh` once per interpreter, as separate runs one after
+the other, with `MISE_PYTHON_VERSION=3.12.16` set only for the 3.12.16 run. Acceptance needs
+three consecutive qualifying runs per interpreter, each exiting 0 with verdict `within` or
+`within-margin-warning`, no coverage violation and at most 15:00.00 elapsed; record every
+attempt. The acceptance series on a quiet reference host took 665.8, 757.1 and 756.6 s under
+CPython 3.12.16 and 751.3, 750.5 and 681.5 s under CPython 3.14, verdict `within`
+([record](analysis/2026-12-04-test-suite-acceptance.md)).
+
+**Coverage.** Every full run compares itself with `scripts/test-coverage-baseline.json` and
+exits 6 on a missing, failing or newly skipped test, a group that runs fewer or skips more
+tests, or a lost static test method. Write a new baseline from a sequential full run of a
+clean `HEAD` with `--write-baseline <report> <new file> --previous scripts/test-coverage-baseline.json`
+and commit it in place of the old one. A test may leave, skip, run less or change identity
+only through a complete `approved_changes` entry: `removed`, `skipped`, `count-reduced` and
+`unit-removed` need `approved_by` `owner`; `renamed` and `clock-injected` need
+`independent-review` and passing `replacements`; `reduced-scale` needs `independent-review`
+or `owner` and a tracked `evidence` file proving the smaller workload crosses every boundary
+of the original. Every change to a test file also needs an independent review whose record
+confirms that no test-data row, `subTest` parameter set or assertion was deleted or weakened
+and no literal size, count, duration or memory value that sets a test's work was reduced.
+
 ### What NOT to do
 
 - Edit adapter and skill sources in the Orchestrail checkout. Changing a managed
@@ -891,6 +973,7 @@ installed rules and receive refreshed links at each adapter's declared project l
 | `docs/USAGE.md`            | This document.                                                                    |
 | `docs/SPEC-RUN-QUICKSTART.md` | Operating procedure for `/spec-run`: preflight, the batch gate, what stops the run, the branch stack you get, merging and `/restack`, interruption recovery. |
 | `scripts/validate-contracts.sh`    | Contract checks across the three layers, including optional tracked-file public hygiene. Run by `scripts/sync.sh` before every deploy; any failure blocks deployment. |
+| `scripts/run-tests.sh`             | Run all tests: every unit of `scripts/test-set.json` once, in parallel, within a 900 s ceiling and against the committed coverage baseline. See [Run all tests](#run-all-tests). |
 | `scripts/sync.sh`                  | Deploy skills and global instructions to declared harness targets. The source tree defaults to the repository root (the parent of `scripts/`). `--from <dir>` takes precedence over `ORCHESTRAIL_HOME`. |
 | `scripts/validate-task.sh`         | Applies the canonical contracts to ONE task directory's artifacts (`state.md`, `plan.md`, `description.md`) rather than to the workflow definitions. Run by `/discovery-finalize` and `/execution-finalize`; exit 1 blocks the phase. |
 | `scripts/state-tool.py`    | Optional reader and editor of one task's `## Subtask Progress` section: structural parser, per-task lock, expected revision, idempotent operation receipts, one JSON result per call. No workflow calls it yet; see section 11. |

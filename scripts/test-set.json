@@ -1,0 +1,662 @@
+{
+  "schema_version": 1,
+  "ceiling_seconds": 900,
+  "warning_seconds": 810,
+  "reference_host": {
+    "min_usable_cpus": 8,
+    "min_mem_total_mib": 14336
+  },
+  "quiet_host": {
+    "max_loadavg_1m": 1.0,
+    "min_mem_available_mib": 6144
+  },
+  "units": [
+    {
+      "id": "contract-validator",
+      "kind": "validator",
+      "source": "scripts/validate-contracts.sh",
+      "argv": [
+        "bash",
+        "scripts/validate-contracts.sh"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 4,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 576,
+      "expected_seconds": 669,
+      "timeout_seconds": 3600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "golden-runs",
+      "kind": "unittest",
+      "source": "tests/golden-runs.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "tests/golden-runs.py"
+      ],
+      "requires": [
+        "pytest"
+      ],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 384,
+      "expected_seconds": 372,
+      "timeout_seconds": 1440,
+      "shards": 4,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "context-tiering",
+      "kind": "unittest",
+      "source": "scripts/check-context-tiering.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-context-tiering.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 104,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "lint-instructions-suite",
+      "kind": "unittest",
+      "source": "scripts/check-lint-instructions.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-lint-instructions.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 154,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "context-pack",
+      "kind": "unittest",
+      "source": "scripts/check-context-pack.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-context-pack.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 384,
+      "expected_seconds": 49,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "controller-step",
+      "kind": "unittest",
+      "source": "scripts/check-controller-step.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-controller-step.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 190,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "inventory-amendment",
+      "kind": "unittest",
+      "source": "scripts/check-inventory-amendment.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-inventory-amendment.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 151,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "knowledge-inventory",
+      "kind": "unittest",
+      "source": "scripts/check-knowledge-inventory.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-knowledge-inventory.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 9,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "repo-set",
+      "kind": "unittest",
+      "source": "scripts/check-repo-set.py",
+      "argv": [
+        "{python}",
+        "scripts/check-repo-set.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 4,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "audit-instructions-suite",
+      "kind": "unittest",
+      "source": "scripts/check-audit-instructions.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-audit-instructions.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 288,
+      "expected_seconds": 302,
+      "timeout_seconds": 604,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "deploy-skills",
+      "kind": "unittest",
+      "source": "scripts/check-deploy-skills.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-deploy-skills.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 23,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "finalization-coordinator",
+      "kind": "unittest",
+      "source": "scripts/check-phase-finalize.py",
+      "argv": [
+        "{python}",
+        "scripts/check-phase-finalize.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 102,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "finalization-safety",
+      "kind": "unittest",
+      "source": "scripts/check-finalization-safety.py",
+      "argv": [
+        "{python}",
+        "scripts/check-finalization-safety.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 19,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "finalization-workflow",
+      "kind": "unittest",
+      "source": "scripts/check-finalization-workflow.py",
+      "argv": [
+        "{python}",
+        "scripts/check-finalization-workflow.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 167,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "spec-draft-contract",
+      "kind": "check",
+      "source": "scripts/check-spec-draft.sh",
+      "argv": [
+        "bash",
+        "scripts/check-spec-draft.sh"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "lint-instructions",
+      "kind": "check",
+      "source": "scripts/lint-instructions.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/lint-instructions.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 18,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "measure-context",
+      "kind": "check",
+      "source": "scripts/measure-context.sh",
+      "argv": [
+        "bash",
+        "scripts/measure-context.sh",
+        "check",
+        "--root",
+        "."
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "run-tests-suite",
+      "kind": "unittest",
+      "source": "scripts/check-run-tests.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-run-tests.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 576,
+      "expected_seconds": 343,
+      "timeout_seconds": 686,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "capture-output",
+      "kind": "unittest",
+      "source": "scripts/check-capture-output.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-capture-output.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 576,
+      "expected_seconds": 237,
+      "timeout_seconds": 662,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-state",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-state.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-state.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 2,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-git",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-git.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-git.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-closure",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-closure.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-closure.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-host",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-host.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-host.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-workflows",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-workflows.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-workflows.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-handoffs",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-handoffs.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-handoffs.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 8,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "validate-task-contract",
+      "kind": "check",
+      "source": "scripts/check-validate-task.sh",
+      "argv": [
+        "bash",
+        "scripts/check-validate-task.sh"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    }
+  ],
+  "excluded": [
+    {
+      "path": "scripts/audit-git-matrix/run.sh",
+      "reason": "needs Docker and network access; standalone container matrix"
+    }
+  ]
+}

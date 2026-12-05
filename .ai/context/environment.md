@@ -73,7 +73,8 @@ the selected path and never creates the store; an empty log override uses `<root
 
 ## Host
 - Linux and macOS use a current Bash, Python 3.11+, `jq`, Git and `flock`.
-  Use Bash 5 and GNU coreutils ahead of the macOS system tools, with the same
+  Use Bash 5.1 or newer (the contract validator's acceptance scheduler uses
+  `wait -n -p`) and GNU coreutils ahead of the macOS system tools, with the same
   PATH available to the harness process for its hooks. See [initial setup](../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
   `gh` is required for authoritative finalization PR reads and authorized PR
   publication. `shellcheck` is optional.
