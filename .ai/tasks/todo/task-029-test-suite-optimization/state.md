@@ -861,7 +861,7 @@ T-09b | Acceptance measurement and record | atomic-tests: n-a | atomic-execution
   last_action: pav-close done — DoD met (AC-48, AC-55, AC-44/43/46 records, AC-19, AC-53, NFR-05); six reports at 268f78e verified against the record (within, 19/19, 0 violations, quiet/cold, walls 665.8–757.1 s), 44/44 test-file commits covered by REQ-63 statements, evidence sanitized losslessly
   branch: docs/test-suite-remeasure
   base_branch: fix/controller-read-bound
-  base_commit: 1d680ad
+  base_commit: 1d680ad92b8c4ddcb4547244b6d93671a0af094e
   commits: 268f78e3c0f3f95ab1be627ad6f0cd91bc0e8ffe, fa0e23554cbe84f97cb51797818a309db1f54310, e1b6239563987dce840aa2af57d4e4b17c52c13f, e73c82b3d12194a685b9d2430ec54fa9de912a35, 2cf61393a03c2acc7edfd0d75116aa0ee4acab5f, 5ba0eefc8a196ecce57176b5e477d3255c44d2d9, 7bbe3181abbf8523841250c815f3f9950908b92b, be7d09ffce52c29c52316af6238b4b601df26187, 661e19fc623241d9d4539aed5e71e48f9a13024e, f943c0c9ac4fee2ec72709bd46f0e4037df9f9a1, cd9ea41c4c98cd1019a930ee3fb60d2af5c60677
   target_files: docs/analysis/<date>-test-suite-acceptance.md, docs/analysis/<date>-test-suite-acceptance/, docs/README.md, .ai/context/runbook.md, scripts/README.md, docs/USAGE.md, docs/GOLDEN-RUNS.md
   blocker: none
@@ -880,7 +880,8 @@ T-09b | Acceptance measurement and record | atomic-tests: n-a | atomic-execution
   notes: AC-19 through 268f78e: 45 commits, 25 before and 20 after 4436156, 0 on another line, no merges
   notes: verification: OperatingDocumentationTest 13 OK under 3.12.16 (84fd9d47253c9112a8d5ab7f518bbd80) and 3.14.4 (b5222adb68e5f7315778593e19ff0c1a); lint-instructions exit 0 (7930db6e41a0ad96bfa1eb10e3665e3e); no separate complete validator (the six acceptance runs include it at 268f78e)
   context-packet: validator sha256:39cd32bdcfaa3d6ea0703586373d1f1c84718c7e07723a6891776e48ab2af3e2
-  pr: https://github.com/AlekseiChirkov/orchestrail/pull/259 (first measurement: https://github.com/AlekseiChirkov/orchestrail/pull/257)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/259
+  notes: first measurement branch docs/test-suite-acceptance: https://github.com/AlekseiChirkov/orchestrail/pull/257
   notes: context-receipt: validator packet sha256:39cd32bdcfaa3d6ea0703586373d1f1c84718c7e07723a6891776e48ab2af3e2 fresh epoch 1
   notes: pav-check DONE — six acceptance JSONs: revision 268f78e, verdict within, exit 0, 19/19 pass, 0 violations/relaxed/leaks, quiet+cold+reference, 18 conditions equal, 37 groups 3873/21; walls, time -v figures and unit table equal the record; committed JSON/stdout/stderr equal the raw copies after the <scratchpad> prefix map, raw sha256 equal the record; 24/25 OUTPUT lines verify (overhead capture gone, as disclosed); USAGE.md, runbook.md and docs/README.md cite the same numbers; no /tmp, /home or private token; no planning identifier in record, index line, doc diffs or commits
   notes: pav-check — AC-53 44/44 commits cited in record and state, spot-checked a9a6404, 7dcf50a, 108c686, 29827f1, 391ce93, afb317b+d546f90+2cf088c; AC-19 recomputed 45 = 25 + 20, 0 other, 0 merges; tdd n-a justification valid
@@ -955,7 +956,7 @@ T-11-fix-main-integration | Integration with the advanced main | atomic-tests: g
   branch: fix/delivery-instruction-contracts
   base_branch: docs/planned-makespan-bound
   base_commit: 1b1f3d80931c275f759508daca87f624425830d1
-  commits: 344a2444804d281439aea538a59f549779653230, 241d9d6f950ffd8b221a641c3f0e4cd790db77fe, 7a1210e18abd2331a958ad9fcbcee3759778cbec, 8ebd7758ad00474e4a8cff1843c23a1e75e665c1, ab25922dbf20fdc0bece1772ac98a3203212ece3, dce6e0acb2fe3d86870159df2f4d9886ef57e2fb, ddad61b61dabde494633a081e3717f6f05723ccd, 1937e5967ee2f7c2ab106c17bfe35f819176c094, 7711ddfe3d42fcb271ceee8a757dc473cff4ac53, 3e7bf36e1ba07554e16a604ad7c28d82b3d7735f
+  commits: 344a2444804d281439aea538a59f549779653230, 241d9d6f950ffd8b221a641c3f0e4cd790db77fe, 7a1210e18abd2331a958ad9fcbcee3759778cbec, 8ebd7758ad00474e4a8cff1843c23a1e75e665c1, ab25922dbf20fdc0bece1772ac98a3203212ece3, dce6e0acb2fe3d86870159df2f4d9886ef57e2fb, ddad61b61dabde494633a081e3717f6f05723ccd, 1937e5967ee2f7c2ab106c17bfe35f819176c094, 7711ddfe3d42fcb271ceee8a757dc473cff4ac53, 3e7bf36e1ba07554e16a604ad7c28d82b3d7735f, 806b80dcaafe3d367abd149f2dbd757c02be41d5
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/261
   notes: fix-task for approved issue 7; the merge and runner-unit commits on docs/planned-makespan-bound are recorded with that branch; RED/GREEN evidence, measurements and every independent REQ-63 review line are in ## Integration with main
          tdd: integration — RED: completeness test on the merged tree, definition tests against the 19-unit definition, instruction suite 17 failures, full runner exit 1 on 7a1210e and dce6e0a; GREEN: 26/26 units on ddad61b under both interpreters, coverage clean after the owner-approved skips (7711ddf), complete validator exit 0
