@@ -45,6 +45,33 @@ Python in isolated mode. The suite and the evaluator install no dependencies. Th
 also exercises the reference checks inside a locally isolated network namespace when
 the host permits it. The namespace check is reported as skipped when unavailable.
 
+The repository's test runner, `bash scripts/run-tests.sh`, runs this suite as the unit
+`golden-runs`, split into four shards that run beside the other units; every shard
+needs `pytest`, so a run interpreter without it stops the test run before any unit
+starts. The runner's time ceiling is accepted under two reference interpreters, each
+measured in its own test run from a virtual environment holding `pytest`. Set
+`ORCHESTRAIL_TEST_PYTHON` to that environment's `<dir>/bin/python`.
+
+For CPython 3.12.16 through mise, the command above works with the version selected:
+
+```sh
+MISE_PYTHON_VERSION=3.12.16 python3 -m venv <dir> && <dir>/bin/pip install pytest
+```
+
+The system CPython 3.14, `/usr/bin/python3.14`, has no `ensurepip`, so the command above
+fails for it. Create its environment without pip, then install `pytest` into it with the
+pip of another environment, such as the 3.12.16 one at `<other dir>`:
+
+```sh
+/usr/bin/python3.14 -c 'import venv; venv.create("<dir>", with_pip=False)'
+PIP_PYTHON=<dir>/bin/python <other dir>/bin/pip install pytest
+```
+
+`PIP_PYTHON` makes that pip install into the interpreter it names. Provision both
+environments before a measured test run; installation time is not part of the
+measurement. Keep `MISE_PYTHON_VERSION=3.12.16` set for the 3.12.16 test run and unset
+for the 3.14 one.
+
 ## Case catalog
 
 The shipped [case catalog](../tests/golden/cases/) contains synthetic Python projects,

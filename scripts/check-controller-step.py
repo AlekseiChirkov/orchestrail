@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import inspect
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import typing
 import unittest
 
 
@@ -245,6 +247,50 @@ class ControllerInspectionTests(unittest.TestCase):
             self.assertIn("python-unsupported", str(error))
         else:
             self.fail("Python 3.10 must raise the unavailable result")
+
+    def test_version_runs_under_the_running_interpreter_outside_the_checkout(self) -> None:
+        outside = self.root / "outside"
+        outside.mkdir()
+        result = subprocess.run([PYTHON, "-I", str(ENGINE), "version"], cwd=outside,
+                                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                                capture_output=True, check=False, timeout=20)
+        interpreter = "Python " + ".".join(map(str, sys.version_info[:3]))
+        self.assertEqual(result.returncode, 0,
+                         interpreter + ": " + result.stderr.decode(errors="replace"))
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, canonical(VERSION))
+
+    def test_every_helper_annotation_resolves_under_the_running_interpreter(self) -> None:
+        interpreter = "Python " + ".".join(map(str, sys.version_info[:3]))
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        self.addCleanup(setattr, sys, "dont_write_bytecode", previous)
+        spec = importlib.util.spec_from_file_location("checkpoint_annotations", ENGINE)
+        self.assertIsNotNone(spec)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        try:
+            spec.loader.exec_module(module)
+        except Exception as error:
+            self.fail(interpreter + " cannot import the helper: " + type(error).__name__ + ": " + str(error))
+        annotated = []
+        for value in vars(module).values():
+            if getattr(value, "__module__", None) != spec.name:
+                continue
+            if inspect.isfunction(value):
+                annotated.append(value)
+            elif inspect.isclass(value):
+                annotated.append(value)
+                annotated += [member for member in vars(value).values() if inspect.isfunction(member)]
+        self.assertGreater(len(annotated), 100, "The helper's functions and classes must be inspected")
+        unresolved = []
+        for value in annotated:
+            try:
+                typing.get_type_hints(value)
+            except Exception as error:
+                unresolved.append(value.__qualname__ + ": " + type(error).__name__ + ": " + str(error))
+        self.assertEqual(unresolved, [], interpreter)
 
     def test_unknown_command_has_empty_stdout_and_one_reason(self) -> None:
         self.error(self.fixture.command("unexpected"), 2, "unknown-command")
@@ -1221,6 +1267,15 @@ class ControllerCompositionTests(unittest.TestCase):
         packet = self.packet("observed-tail", "5" * 64, large=True)
         self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.; context-packet: implementer " + packet + "\n")
         packet_path = self.fixture.work / (".git/orchestrail-context/packets/" + packet[7:] + ".md")
+        # The helper reads backwards in 4096-byte chunks until it holds four newlines: the last
+        # three lines plus the newline that ends the fourth from the end. The manifest line
+        # embeds absolute fixture roots, so derive the bound from those fixture bytes rounded
+        # up to whole chunks, with no spare one, and keep it far below a whole-packet read.
+        chunk = 4096
+        content = packet_path.read_bytes()
+        needed = sum(len(line) for line in content.splitlines(keepends=True)[-3:]) + 1
+        bound = -(-needed // chunk) * chunk
+        self.assertLess(bound * 4, len(content), (bound, len(content)))
         sys.dont_write_bytecode = True
         spec = importlib.util.spec_from_file_location("checkpoint_packet_observation", ENGINE)
         module = importlib.util.module_from_spec(spec)
@@ -1258,6 +1313,10 @@ class ControllerCompositionTests(unittest.TestCase):
         def wrapped(opener: object) -> object:
             def opening(*args: object, **kwargs: object) -> object:
                 stream = opener(*args, **kwargs)
+                # os.fdopen opens through the patched io.open; wrap a stream once so
+                # each read is counted once.
+                if isinstance(stream, ObservedFile):
+                    return stream
                 try:
                     observed = Path(os.readlink("/proc/self/fd/" + str(stream.fileno())))
                 except (OSError, AttributeError):
@@ -1278,8 +1337,8 @@ class ControllerCompositionTests(unittest.TestCase):
             result = json.loads(output.getvalue())
             self.assertEqual(result["packet_digest"], packet)
             self.assertTrue(observations, "Packet reads must be observed for each command")
-            self.assertTrue(all(offset >= packet_path.stat().st_size - 8192 for offset, size in observations), observations)
-            self.assertLessEqual(sum(size for offset, size in observations), 8192)
+            self.assertTrue(all(offset >= packet_path.stat().st_size - bound for offset, size in observations), observations)
+            self.assertLessEqual(sum(size for offset, size in observations), bound)
             text_output.detach()
             return result
 
