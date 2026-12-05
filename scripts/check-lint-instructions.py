@@ -1189,6 +1189,7 @@ class InstructionMetadataTests(unittest.TestCase):
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
+                "contract-delivery",
                 *sorted(split_targets - set(ALWAYS_LOADED_RULES)),
             ),
         }
@@ -1742,7 +1743,7 @@ class RuleSourceMigration(unittest.TestCase):
                          {target for values in mapped_rules.values() for target in values}
                          | {"contract-loads", "contract-reports", "contract-context", "contract-output",
                             "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
-                            "contract-delta-operations", "contract-delta-policy"})
+                            "contract-delta-operations", "contract-delta-policy", "contract-delivery"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
@@ -1893,9 +1894,16 @@ class RuleSourceMigration(unittest.TestCase):
                 '   Failed check: repeat step 5 once against current bytes; a second failure → **stop**:\n'
                 '| stop | Exit 1 with any anchored code through `journal-record-invalid`; exit 2 `input-too-large`, `file-missing`, `invalid-arguments`, `unknown-command`; save `conflict`; second failed `git apply --check` | **stop**: "Checkpoint rejected: <codes and next actions>. Reconcile the evidence before resuming." Keep branch, commits and journal intact. |\n'
             )
+            # Autonomous delivery stops when a forwarded question exceeds the parent's verified
+            # scope, and before development when the draft receipt does not match.
+            delivery_stops = (
+                'If the parent lacks the evidence or scope to decide, **stop** at that checkpoint.\n'
+                'verified scope, **stop** and retain the pending question and checkpoint.\n'
+                'or a mismatched receipt **stop** before any development branch.\n'
+            )
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
-                                              context_pack_failure, checkpoint_stops]),
+                                              context_pack_failure, checkpoint_stops, delivery_stops]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
@@ -2031,7 +2039,7 @@ phase-pipeline pipeline orchestrated "-" <spec-path|task-directory>
 """
 COMMANDS = tuple(tuple(line.split(maxsplit=4)) for line in COMMAND_MOVES.splitlines())
 UNCHANGED_WORKFLOWS = {
-    "orchestrated": ("spec-run",),
+    "orchestrated": ("spec-run", "deliver-spec"),
     "entry": ("spec-draft", "spec-sync", "bugfix", "onboard-legacy-project"),
     "utility": ("adr-new", "context-pack", "retro", "restack", "compress-state",
                 "suggest-commit-message", "suggest-commit-pr", "suggest-pr-description"),

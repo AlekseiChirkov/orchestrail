@@ -926,6 +926,14 @@ retires that stem as a rule name and `scripts/lint-instructions.py` reports the 
 in `scripts/**`, so the stem as a unit id would fail U-04 and U-16 (revised 2026-12-05; see
 `## Change Log`).
 
+Units added after the initial set (2026-12-05, integration with main): main added six
+delivery suites and the task validation check while this delivery was open; under REQ-03
+they follow U-19 in report order as `delivery-state`, `delivery-git`, `delivery-closure`,
+`delivery-host`, `delivery-workflows`, `delivery-handoffs` (unittest, `{python}
+scripts/check-delivery-*.py`, without `-I` as documented) and `validate-task-contract`
+(check, `bash scripts/check-validate-task.sh`), each with one slot, no shard and values
+measured under both reference interpreters.
+
 ### C-8 Files created or changed
 
 Created: `scripts/run-tests.sh`, `scripts/run-tests.py`, `scripts/run_tests_unit.py`,
@@ -1048,6 +1056,9 @@ REQ-57 record (AC-48, AC-55).
   `bash scripts/run-tests.sh --list` runs, then it prints exactly the ids U-01–U-19 of C-7
   in order, with the slots and shards of the REQ-46 budget table (the C-7 values while no
   budget table exists), and `excluded` holds exactly `scripts/audit-git-matrix/run.sh`.
+  - *Note, 2026-12-05:* after the integration with main the delivered definition lists the
+    initial U-01–U-19 followed by the seven units added under REQ-03 (see C-7); the runner
+    suite pins both lists exactly.
 - **AC-03 (REQ-03)** Given a fixture repository with an extra tracked
   `scripts/check-extra.py`, and separately an extra `tests/orphan.py` named by no file, when
   the completeness test runs, then it fails naming each path; after adding a unit, an
@@ -1627,3 +1638,13 @@ SY-1 was replaced by a requirement revision decided under the owner's delegation
   clauses; A-16 is marked superseded for the bound | Source: `## Decisions` D-07; task state
   Assumptions "AC-41 planned-makespan revision" | SY-1 is superseded (class now
   `implemented-differently`).
+
+### 2026-12-05 — integration with main
+
+- Main advanced by an autonomous delivery feature while this delivery was open. The
+  decision record of this specification moved from ADR-0037 to ADR-0040 (main took 0037);
+  references in this specification to "ADR-0037" for this delivery's record before this
+  entry mean ADR-0040.
+- C-7 gains the seven units main's suites require under REQ-03; AC-02 carries a dated note.
+  REQ-02 (the initial definition) is unchanged | Source: task state Assumptions
+  "Integration with the advanced main" and "Main's new suites in the runner definition".

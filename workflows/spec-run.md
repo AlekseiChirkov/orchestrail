@@ -204,8 +204,8 @@ An absent journal uses existing reconciliation. Route changes follow
    After any authorized helper reconciliation, apply the remaining preflight results.
    Apply the clean-tree check on resume after any verified delivery draft admission or
    accepted checkpoint reconciliation. Other uncommitted tracked work, including
-   tracked task bookkeeping, stops before mutation. Report exact paths and the pending
-   checkpoint. Never stash or commit work merely to clear this gate.
+   tracked task bookkeeping, stops before mutation: report exact paths and the pending
+   checkpoint. Never stash or commit it merely to clear this gate.
 4. Resolve pending `## Open Questions (batch)` before resuming any execution. Preserve
    answered assumptions, and reconsider unstarted design/decomposition if answers change
    them. Conflicts with already built work stop for a recorded decision.
