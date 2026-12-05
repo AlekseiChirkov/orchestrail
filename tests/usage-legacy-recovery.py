@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+BASH = shutil.which('bash') or '/bin/bash'
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 
@@ -46,7 +47,7 @@ class RecoveryTests(unittest.TestCase):
         self.digest = hashlib.sha256(self.encoded).hexdigest()
 
     def command(self, *args, env=None):
-        return subprocess.run(['/bin/bash', str(ROOT / 'scripts/log-step.sh'), *args],
+        return subprocess.run([BASH, str(ROOT / 'scripts/log-step.sh'), *args],
                               env=env or self.env, capture_output=True, text=True, timeout=15)
 
     def start(self, env=None):
@@ -205,7 +206,7 @@ class RecoveryTests(unittest.TestCase):
         env = fixture.env | {'PATH': str(bindir) + os.pathsep + fixture.env['PATH'],
                              'TEST_SCRIPTS': str(ROOT / 'scripts'), 'TEST_PUBLIC_KEY': str(public)}
         def invoke(mode):
-            result = subprocess.run(['/bin/bash', str(ROOT / 'scripts/log-step.sh'), 'usage-ingest',
+            result = subprocess.run([BASH, str(ROOT / 'scripts/log-step.sh'), 'usage-ingest',
                                      '--manifest', str(fixture.output)],
                                     env=env | {'ORCHESTRAIL_USAGE_MODE': mode},
                                     capture_output=True, text=True, timeout=15)

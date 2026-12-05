@@ -13,6 +13,7 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `setup-all-repos.sh` | Initialize service repositories under an umbrella. |
 | `link-skills.sh` | Link global Claude skills into a project that has local skills. Run from that project. |
 | `log-step.sh` | Append pipeline run and step events to the local log store. |
+| `atomic_filesystem.py` | Provide native no-replace publication and archive operations on Linux and macOS. |
 | `install-hooks.sh` | Install or uninstall owned user hook entries with the adjacent standard-library Python engine. |
 | `run-log-timing.sh` | Analyze only explicit run files with exact millisecond interval and coverage results. |
 | `validate-contracts.sh` | Check repository-wide workflow contracts. |
@@ -408,3 +409,39 @@ No requirement edit or deployment permission is inferred.
 The hook's receipt scan is bounded to 64 files. Report excess files as a recoverable blocker
 with exact identities/paths; the owner can archive obsolete receipt files while retaining
 stable journals and recovery evidence. Never discard unrelated evidence or bypass the bound.
+
+## Specification delivery evidence
+
+`delivery_state.py` binds a local input and verifies the exact draft handoff.
+Its versioned records and live lease stay under the Git common directory.
+`delivery_git.py` consumes the existing readiness result and exact promoted PR
+observations to verify candidate trees and merge receipts. `delivery_closure.py`
+binds the Finalization result to its persisted journal and verifies the complete
+closure delta. `delivery_controller.py` records accepted stage boundaries.
+
+Start `python3 -B scripts/delivery-session.py --root <project> --spec <path>
+--base <branch> --origin <URL> --target-tip <full-sha> --repository-id <id>`
+with persistent stdin. Provide `--resume` when continuing an existing binding.
+The first response identifies the bound stage. Each following input line is a
+JSON object with an `action` and the named evidence fields below. The response
+has `ok` and either `result` or `error`. The process holds its Git common directory
+lease until stdin closes or the process exits.
+
+| Action | Evidence fields |
+|---|---|
+| `status`, `begin-draft`, `begin-development`, `begin-finalization`, `verify-staged-closure` | None |
+| `accept-draft`, `accept-finalization` | `report` from the child workflow |
+| `accept-ready-stack` | `task`, `readiness`, `pulls` |
+| `next-merge`, `begin-closure` | `target_tip` |
+| `begin-merge` | `target_tip`, `verified_tree` |
+| `begin-publication`, `reconcile-publication`, `plan-closure` | `pull`, `target_tip` |
+| `confirm-unapplied` | saved `intent`, fresh `pull` and `target_tip`, provider-confirmed `provider_outcome` of `transient-no-effect` |
+| `reserve-closure-branch` | `branch`, `target_tip` |
+| `accept-closure-commit` | `branch`, `head` |
+
+`Checkpoints.begin_publication` verifies the freshly observed PR and target and
+persists the pending effect before returning a synchronous CLI request and the
+equivalent GitHub connector arguments. `Checkpoints.reconcile_publication` accepts
+one authoritative effect and retains the pending operation when verification
+fails. The fixture suites use disposable repositories and controlled provider
+results.

@@ -8,12 +8,14 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+BASH = shutil.which('bash') or '/bin/bash'
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 def load(name, path):
@@ -237,7 +239,7 @@ class PublicationCliTests(unittest.TestCase):
         (tools / 'dirname').symlink_to('/usr/bin/dirname')
         env = self.env | {'PATH': str(tools)}
         # Invoke bash by its absolute path because PATH intentionally omits Python.
-        result = subprocess.run(['/bin/bash', str(ROOT / 'scripts/log-step.sh'), 'usage-ingest',
+        result = subprocess.run([BASH, str(ROOT / 'scripts/log-step.sh'), 'usage-ingest',
                                  '--manifest', str(self.output)], env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), '')
