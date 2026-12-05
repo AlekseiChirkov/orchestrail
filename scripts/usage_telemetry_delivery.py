@@ -144,8 +144,11 @@ def _locked(path):
     directory, name = _directory(path)
     try:
         lock_name = '.' + name + '.lock'
-        lock = os.open(lock_name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600,
-                       dir_fd=directory)
+        flags = os.O_RDWR | os.O_NOFOLLOW
+        try:
+            lock = os.open(lock_name, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+        except FileExistsError:
+            lock = os.open(lock_name, flags, dir_fd=directory)
         try:
             info = _regular(lock)
             if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:

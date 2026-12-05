@@ -14,24 +14,31 @@
 | T-02a | Static test inventory | leaf | AC-18 fixture tree → real-tree check → file set → class resolution → skip markers and identities | T-01 | reviewed |  |  |
 | T-02b | Coverage baseline writing, comparison and history guard | leaf | write-baseline fixtures → comparison fixtures → automatic comparison and history fixtures → DM-4 and write → compare → exit 6 → history check | T-02a | reviewed |  |  |
 | T-03 | Validator results file, group logs and opt-in timing | leaf | parent evidence → assembler and AC-39 RED → results and timing in check → group logs → amendment and guard re-pin → full-run equivalence | T-01a | reviewed |  |  |
-| T-04 | Baseline prerequisites | composite | (children: T-04a, T-04b, T-04c) | T-01, T-03 | in-progress |  |  |
+| T-04 | Baseline prerequisites | composite | (children: T-04a, T-04b, T-04c) | T-01, T-03 | reviewed |  |  |
 | T-04a | Controller helper under Python 3.11 and later | leaf | before evidence → regression RED on 3.12 → annotation fix → remaining 3.12 failures → 3.11/3.12/3.14 runs → after evidence | T-03 | reviewed |  |  |
 | T-04b | Lint suite under CPU contention | leaf | 10 loaded runs → evidence or reproduction → fix → repeat stress → evidence | T-03, T-04a | reviewed |  |  |
-| T-04c | Controller packet read bound under the runner | leaf | reproduction with a long TMPDIR → test bound correction → runner command under 3.12.16 and 3.14 → evidence | T-04a, T-04b | not-started |  |  |
-| T-05 | Baseline profile, budget and coverage baseline | leaf | RED via runner → skip-site inventory and conditions → two sequential profiles → write baseline → inventories → budget → decision point 1 → record and measured definition | T-02, T-03, T-04 | not-started |  |  |
-| T-06 | Parallel scheduling and sharding | leaf | jobs and slot fixtures → shard and concurrent-form fixtures → jobs resolution → scheduler loop → shards and aggregation → real-tree equivalence | T-05 | not-started |  |  |
-| T-07 | Validator acceptance concurrency | composite | (children: T-07a, T-07b) | T-05, T-03 | not-started |  |  |
-| T-07a | Acceptance scheduler core | leaf | scheduler assembler → AC-35/37/50/51 RED → jobs validation → workers and replay → containment and signals → amendment and re-pin | T-05, T-03 | not-started |  |  |
-| T-07b | Validator integration of the scheduler | leaf | AC-36/38 RED → real groups through scheduler → parallel table → amendment, re-pin, ledger → jobs 1 vs 4 full runs → validator budget update | T-07a | not-started |  |  |
-| T-08 | Suite optimization levers and budget verification | leaf | lever plan → shared setup → clocks → single-pass scanners → reduced scale → definition changes → approved changes → measurement → decision point 2 | T-05, T-06, T-07 | not-started |  |  |
-| T-09 | Documentation, decision record and acceptance | composite | (children: T-09a, T-09b) | T-08 | not-started |  |  |
-| T-09a | Documentation and decision record | leaf | documentation test RED → runbook → scripts README and USAGE → GOLDEN-RUNS → ADR delta → validator and lint | T-08 | not-started |  |  |
-| T-09b | Acceptance measurement and record | leaf | delivery revision → environments → 3.12.16 series → 3.14 series → AC-55/44/43/46 → history and overhead → decision point 3 and record | T-09a | not-started |  |  |
+| T-04c | Controller packet read bound under the runner | leaf | reproduction with a long TMPDIR → test bound correction → runner command under 3.12.16 and 3.14 → evidence | T-04a, T-04b | reviewed |  |  |
+| T-05a | Unit bootstrap keeps the program file absolute | leaf | fixture RED → absolute run_path source → runner suite and real unit | T-04 | reviewed |  |  |
+| T-05b | Hook installation test independent of the directory name | leaf | reproduction under a claude path → target comparison → guard re-pin → complete validator | T-05a | reviewed |  |  |
+| T-05c | Retired-name scan skips the coverage baseline | leaf | fixture RED → exclusion → lint on the tree with the pending baseline → complete validator | T-05b | reviewed |  |  |
+| T-05 | Baseline profile, budget and coverage baseline | leaf | RED via runner → skip-site inventory and conditions → two sequential profiles → write baseline → inventories → budget → decision point 1 → record and measured definition | T-02, T-03, T-04, T-05c | reviewed |  |  |
+| T-06 | Parallel scheduling and sharding | leaf | jobs and slot fixtures → shard and concurrent-form fixtures → jobs resolution → scheduler loop → shards and aggregation → real-tree equivalence | T-05 | reviewed |  |  |
+| T-07 | Validator acceptance concurrency | composite | (children: T-07a, T-07b) | T-05, T-03 | reviewed |  |  |
+| T-07a | Acceptance scheduler core | leaf | scheduler assembler → AC-35/37/50/51 RED → jobs validation → workers and replay → containment and signals → amendment and re-pin | T-05, T-03 | reviewed |  |  |
+| T-07b | Validator integration of the scheduler | leaf | AC-36/38 RED → real groups through scheduler → parallel table → amendment, re-pin, ledger → jobs 1 vs 4 full runs → validator budget update | T-07a | reviewed |  |  |
+| T-08 | Suite optimization levers and budget verification | leaf | lever plan → shared setup → clocks → single-pass scanners → reduced scale → definition changes → approved changes → measurement → decision point 2 | T-05, T-06, T-07 | reviewed |  |  |
+| T-09 | Documentation, decision record and acceptance | composite | (children: T-09a, T-09c, T-09b, T-09d) | T-08 | reviewed |  |  |
+| T-09a | Documentation and decision record | leaf | documentation test RED → runbook → scripts README and USAGE → GOLDEN-RUNS → ADR delta → validator and lint | T-08 | reviewed |  |  |
+| T-09c | Suite subprocess watchdogs are hang guards | leaf | classification → watchdog RED → raise to hang guards → suites under both interpreters → loaded runs → complete validator | T-09a | reviewed |  |  |
+| T-09b | Acceptance measurement and record | leaf | delivery revision → environments → 3.12.16 series → 3.14 series → AC-55/44/43/46 → history and overhead → decision point 3 and record | T-09c | reviewed |  |  |
+| T-09d | Controller packet-read bound without slack | leaf | scratch over-reading helper passes → bound without extra chunk → helper fails, suite passes at four TMPDIR lengths under both interpreters | T-09b | reviewed |  |  |
+| T-10-fix-planned-makespan-bound | Planned-makespan bound record | leaf | revise the bound in the specification and task contract → state it in the decision record → independent review | T-09 | reviewed |  |  |
+| T-11-fix-main-integration | Integration with the advanced main | leaf | merge main → RED on the merged tree → register suites and repair sources and pins → owner-approved skips → independent reviews → full runs and validator | T-10-fix-planned-makespan-bound | reviewed |  |  |
 
 ## Execution Strategy
 
 Strictly sequential, one branch per leaf in this order: T-01a, T-01b, T-01c, T-01d, T-01e,
-T-02a, T-02b, T-03, T-04a, T-04b, T-05, T-06, T-07a, T-07b, T-08, T-09a, T-09b. Composites
+T-02a, T-02b, T-03, T-04a, T-04b, T-05, T-06, T-07a, T-07b, T-08, T-09a, T-09c, T-09b. Composites
 execute their children in listed order; each composite's integration validation runs after
 its last child is reviewed. Dependencies above are all satisfied by this order.
 
@@ -85,7 +92,11 @@ Orchestrator from returned deltas; T-09a returns the delivery ADR delta.
 | T-08 | leaf | S1=9, S2=1, S3=1, S4=false, S5=1 | One component (making the budget real); if the lever plan spans several independent suites with separate criteria, the runtime tripwire promotes it to a composite with one child per suite |
 | T-09 | composite (Type 2) | S1=n/a, S2=2, S3=2, S4=false, S5=2 | Documentation/decision record vs acceptance measurement (AC-47; AC-48/55) |
 | T-09a | leaf | S1=6, S2=1, S3=1, S4=false, S5=1 | Documents and ADR delta, one cluster |
+| T-09c | leaf | S1=5, S2=1, S3=1, S4=false, S5=1 | Fix sibling: two suites' fixed subprocess timeouts expired under load during T-09a; one cause, one criteria cluster, required before the acceptance series |
 | T-09b | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Acceptance evidence for one revision |
+| T-09d | leaf | S1=3, S2=1, S3=1, S4=false, S5=1 | Fix sibling: the independent REQ-63 review found the controller packet-read test loosened by one chunk; one test expression, one criterion cluster |
+| T-10-fix-planned-makespan-bound | leaf | S1=3, S2=1, S3=1, S4=false, S5=1 | Fix task: approved task-level issue 1 (AC-41 planned-makespan bound), records-only, one criteria cluster |
+| T-11-fix-main-integration | leaf | S1=6, S2=1, S3=1, S4=false, S5=1 | Fix task: approved task-level issue 7 (integration with the advanced main), one cause, one criteria cluster |
 
 Top-level count: nine subtasks (five composites, four leaves; seventeen leaves in total),
 above the soft target of eight. Merging candidates were scored with the Autonomous Decision

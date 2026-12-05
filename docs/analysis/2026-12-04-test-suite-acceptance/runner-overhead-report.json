@@ -1,0 +1,609 @@
+{
+  "schema_version": 1,
+  "run_id": "b74d5214-de0d-4fb6-8e7b-79432f0f2135",
+  "mode": "parallel",
+  "selection": "full",
+  "jobs": 8,
+  "jobs_source": "default",
+  "revision": {
+    "head": "69435e36148d9f2cdfc43959e245bbf128621287",
+    "dirty_paths": []
+  },
+  "host": {
+    "cpu_model": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
+    "usable_cpus": 8,
+    "affinity_cpus": 8,
+    "cgroup_cpu_limit": null,
+    "mem_total_mib": 15178,
+    "mem_available_mib": 8167,
+    "loadavg_1m": 0.96,
+    "kernel": "7.0.0-44-generic",
+    "other_suite_processes": 0,
+    "other_suite_processes_during_run": 0,
+    "reference": true,
+    "quiet": true,
+    "cold_start": true,
+    "conditions": {}
+  },
+  "interpreter": {
+    "path": "<scratchpad>/pytest-venv/bin/python",
+    "version": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "pytest_version": "9.2.0"
+  },
+  "tools": {
+    "bash": "GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)",
+    "git": "git version 2.53.0"
+  },
+  "started_at": "2026-12-04T17:38:19.220+00:00",
+  "ended_at": "2026-12-04T17:38:19.604+00:00",
+  "wall_seconds": 0.387,
+  "boottime_seconds": 0.387,
+  "ceiling": {
+    "limit_seconds": 900,
+    "warning_seconds": 810,
+    "verdict": "within",
+    "reason": null
+  },
+  "units": [
+    {
+      "id": "validator",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.115,
+      "duration_seconds": 0.017,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/validator.out",
+        "<scratchpad>/nfr05/run/logs/validator.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": 0,
+        "skipped": 0,
+        "failures": 0,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-01",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.116,
+      "duration_seconds": 0.03,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-01.out",
+        "<scratchpad>/nfr05/run/logs/instant-01.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-02",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.116,
+      "duration_seconds": 0.042,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-02.out",
+        "<scratchpad>/nfr05/run/logs/instant-02.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-03",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.116,
+      "duration_seconds": 0.054,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-03.out",
+        "<scratchpad>/nfr05/run/logs/instant-03.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-04",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.117,
+      "duration_seconds": 0.066,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-04.out",
+        "<scratchpad>/nfr05/run/logs/instant-04.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-05",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.117,
+      "duration_seconds": 0.078,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-05.out",
+        "<scratchpad>/nfr05/run/logs/instant-05.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-06",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.117,
+      "duration_seconds": 0.09,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-06.out",
+        "<scratchpad>/nfr05/run/logs/instant-06.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-07",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.118,
+      "duration_seconds": 0.102,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-07.out",
+        "<scratchpad>/nfr05/run/logs/instant-07.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-08",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.22,
+      "duration_seconds": 0.016,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-08.out",
+        "<scratchpad>/nfr05/run/logs/instant-08.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-09",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.22,
+      "duration_seconds": 0.029,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-09.out",
+        "<scratchpad>/nfr05/run/logs/instant-09.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-10",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.221,
+      "duration_seconds": 0.04,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-10.out",
+        "<scratchpad>/nfr05/run/logs/instant-10.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-11",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.221,
+      "duration_seconds": 0.052,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-11.out",
+        "<scratchpad>/nfr05/run/logs/instant-11.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-12",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.222,
+      "duration_seconds": 0.064,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-12.out",
+        "<scratchpad>/nfr05/run/logs/instant-12.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-13",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.222,
+      "duration_seconds": 0.076,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-13.out",
+        "<scratchpad>/nfr05/run/logs/instant-13.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-14",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.222,
+      "duration_seconds": 0.087,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-14.out",
+        "<scratchpad>/nfr05/run/logs/instant-14.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-15",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.223,
+      "duration_seconds": 0.099,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-15.out",
+        "<scratchpad>/nfr05/run/logs/instant-15.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-16",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.322,
+      "duration_seconds": 0.014,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-16.out",
+        "<scratchpad>/nfr05/run/logs/instant-16.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-17",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.322,
+      "duration_seconds": 0.026,
+      "user_seconds": 0.0,
+      "system_seconds": 0.001,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-17.out",
+        "<scratchpad>/nfr05/run/logs/instant-17.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-18",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.323,
+      "duration_seconds": 0.038,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-18.out",
+        "<scratchpad>/nfr05/run/logs/instant-18.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    },
+    {
+      "id": "instant-19",
+      "status": "pass",
+      "exit_code": 0,
+      "start_offset_seconds": 0.323,
+      "duration_seconds": 0.049,
+      "user_seconds": 0.001,
+      "system_seconds": 0.0,
+      "effective_slots": 1,
+      "logs": [
+        "<scratchpad>/nfr05/run/logs/instant-19.out",
+        "<scratchpad>/nfr05/run/logs/instant-19.err"
+      ],
+      "peak_tree_rss_mib": null,
+      "counts": {
+        "ran": null,
+        "skipped": null,
+        "failures": null,
+        "errors": null
+      },
+      "shards": []
+    }
+  ],
+  "validator_groups": [],
+  "coverage": [
+    {
+      "unit": "instant-01",
+      "identity": "instant-01",
+      "outcome": "pass",
+      "duration_seconds": 0.03
+    },
+    {
+      "unit": "instant-02",
+      "identity": "instant-02",
+      "outcome": "pass",
+      "duration_seconds": 0.042
+    },
+    {
+      "unit": "instant-03",
+      "identity": "instant-03",
+      "outcome": "pass",
+      "duration_seconds": 0.054
+    },
+    {
+      "unit": "instant-04",
+      "identity": "instant-04",
+      "outcome": "pass",
+      "duration_seconds": 0.066
+    },
+    {
+      "unit": "instant-05",
+      "identity": "instant-05",
+      "outcome": "pass",
+      "duration_seconds": 0.078
+    },
+    {
+      "unit": "instant-06",
+      "identity": "instant-06",
+      "outcome": "pass",
+      "duration_seconds": 0.09
+    },
+    {
+      "unit": "instant-07",
+      "identity": "instant-07",
+      "outcome": "pass",
+      "duration_seconds": 0.102
+    },
+    {
+      "unit": "instant-08",
+      "identity": "instant-08",
+      "outcome": "pass",
+      "duration_seconds": 0.016
+    },
+    {
+      "unit": "instant-09",
+      "identity": "instant-09",
+      "outcome": "pass",
+      "duration_seconds": 0.029
+    },
+    {
+      "unit": "instant-10",
+      "identity": "instant-10",
+      "outcome": "pass",
+      "duration_seconds": 0.04
+    },
+    {
+      "unit": "instant-11",
+      "identity": "instant-11",
+      "outcome": "pass",
+      "duration_seconds": 0.052
+    },
+    {
+      "unit": "instant-12",
+      "identity": "instant-12",
+      "outcome": "pass",
+      "duration_seconds": 0.064
+    },
+    {
+      "unit": "instant-13",
+      "identity": "instant-13",
+      "outcome": "pass",
+      "duration_seconds": 0.076
+    },
+    {
+      "unit": "instant-14",
+      "identity": "instant-14",
+      "outcome": "pass",
+      "duration_seconds": 0.087
+    },
+    {
+      "unit": "instant-15",
+      "identity": "instant-15",
+      "outcome": "pass",
+      "duration_seconds": 0.099
+    },
+    {
+      "unit": "instant-16",
+      "identity": "instant-16",
+      "outcome": "pass",
+      "duration_seconds": 0.014
+    },
+    {
+      "unit": "instant-17",
+      "identity": "instant-17",
+      "outcome": "pass",
+      "duration_seconds": 0.026
+    },
+    {
+      "unit": "instant-18",
+      "identity": "instant-18",
+      "outcome": "pass",
+      "duration_seconds": 0.038
+    },
+    {
+      "unit": "instant-19",
+      "identity": "instant-19",
+      "outcome": "pass",
+      "duration_seconds": 0.049
+    }
+  ],
+  "coverage_comparison": null,
+  "leaked_processes": 0,
+  "exit_code": 0
+}
