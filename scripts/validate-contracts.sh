@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # scripts/validate-contracts.sh
 # Validates consistency of workflow contracts in Orchestrail.
 # Run with bash /path/to/orchestrail/scripts/validate-contracts.sh.
@@ -717,7 +717,9 @@ check() {
 # group log go to private files, replayed at the group's block once every earlier block is
 # printed; a worker that leaves no complete record reports `acceptance worker record
 # missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run beside others; any other
-# group runs alone. A worker owns its process group, every process whose environment holds
+# group runs alone. Workers start the groups named in ACCEPTANCE_FIRST_GROUPS first, in that
+# list's order, then the others in registration order; a listed name that is not registered,
+# or is listed twice, exits 2 before any group runs, whatever the job count. A worker owns its process group, every process whose environment holds
 # its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new
 # sessions) and their descendants. When a worker ends, its remaining processes are stopped
 # (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after
@@ -772,6 +774,7 @@ fi
 ACCEPTANCE_NAMES=()
 ACCEPTANCE_EXPRESSIONS=()
 ACCEPTANCE_PARALLEL_GROUPS=()
+ACCEPTANCE_FIRST_GROUPS=()
 ACCEPTANCE_RUN_DIR=
 ACCEPTANCE_EXCLUSIVE=0
 declare -A ACCEPTANCE_RUNNING=()
@@ -961,8 +964,22 @@ acceptance_admissible() {
 
 acceptance_run_workers() {
   local count="${#ACCEPTANCE_NAMES[@]}" next=0 printed=0 failures=0 pid index status
-  local -a ended=()
-  local -A finished=()
+  local name
+  local -a ended=() order=()
+  local -A finished=() first=()
+  # Start order: the groups named in ACCEPTANCE_FIRST_GROUPS in that order, then the others
+  # in registration order. Blocks are still printed in registration order.
+  for name in "${ACCEPTANCE_FIRST_GROUPS[@]}"; do
+    for ((index = 0; index < count; index++)); do
+      if [ "${ACCEPTANCE_NAMES[index]}" = "$name" ]; then
+        order+=("$index")
+        first[$index]=1
+      fi
+    done
+  done
+  for ((index = 0; index < count; index++)); do
+    [ -n "${first[$index]+set}" ] || order+=("$index")
+  done
   ACCEPTANCE_RUNNING=()
   ACCEPTANCE_EXCLUSIVE=0
   ACCEPTANCE_RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/validator-acceptance.XXXXXX" 2>/dev/null)" ||
@@ -976,9 +993,9 @@ acceptance_run_workers() {
   trap 'acceptance_interrupt 130' INT
   trap 'acceptance_interrupt 143' TERM
   while [ "$printed" -lt "$count" ]; do
-    while [ "$next" -lt "$count" ] && acceptance_admissible "$next"; do
-      acceptance_is_parallel "${ACCEPTANCE_NAMES[next]}" || ACCEPTANCE_EXCLUSIVE=1
-      acceptance_start_worker "$next"
+    while [ "$next" -lt "$count" ] && acceptance_admissible "${order[next]}"; do
+      acceptance_is_parallel "${ACCEPTANCE_NAMES[${order[next]}]}" || ACCEPTANCE_EXCLUSIVE=1
+      acceptance_start_worker "${order[next]}"
       next=$((next + 1))
     done
     while [ "$printed" -lt "$count" ] && [ -n "${finished[$printed]+set}" ]; do
@@ -1005,7 +1022,7 @@ acceptance_run_workers() {
         "$status" >&2
       ended=("${!ACCEPTANCE_RUNNING[@]}")
       for ((index = next; index < count; index++)); do
-        finished[$index]=1
+        finished[${order[index]}]=1
       done
       next="$count"
     fi
@@ -1024,8 +1041,27 @@ acceptance_run_workers() {
   ACCEPTANCE_RUN_DIR=
 }
 
+# Exit 2 unless every name in ACCEPTANCE_FIRST_GROUPS is a registered group listed once.
+acceptance_check_first_groups() {
+  local name registered index
+  local -A listed=()
+  for name in "${ACCEPTANCE_FIRST_GROUPS[@]}"; do
+    registered=0
+    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do
+      [ "${ACCEPTANCE_NAMES[index]}" != "$name" ] || registered=1
+    done
+    if [ "$registered" = 0 ] || [ -n "${listed[$name]+set}" ]; then
+      printf 'ERROR: ACCEPTANCE_FIRST_GROUPS must name each registered acceptance group at most once, not %q\n' \
+        "$name" >&2
+      exit 2
+    fi
+    listed[$name]=1
+  done
+}
+
 run_acceptance_groups() {
   local index
+  acceptance_check_first_groups
   if [ "$ACCEPTANCE_JOBS" -gt 1 ] && [ "${#ACCEPTANCE_NAMES[@]}" -gt 0 ] &&
     { [ "${BASH_VERSINFO[0]}" -gt 5 ] ||
       { [ "${BASH_VERSINFO[0]}" -eq 5 ] && [ "${BASH_VERSINFO[1]}" -ge 1 ]; }; }; then
@@ -4196,6 +4232,7 @@ import sys
 import tempfile
 
 scenario, helper = sys.argv[1:]
+bash = shutil.which("bash")
 base = dict(event="step", ts="2026-01-01T00:00:00Z", run_id="1234abcd",
             seq=1, pipeline="execution", flow="unknown", step="retired-workflow", outcome="ok")
 with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
@@ -4214,7 +4251,7 @@ with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
         return hashes
     def invoke(*args, extra=None):
         before_read = snapshot()
-        result = subprocess.run(['/bin/bash', helper, 'lint', *args], env=env | (extra or {}),
+        result = subprocess.run([bash, helper, 'lint', *args], env=env | (extra or {}),
                                 text=True, capture_output=True, timeout=10)
         assert snapshot() == before_read, "lint changed historical fixture checksums"
         assert result.returncode == 0, result
@@ -5194,7 +5231,7 @@ test_contract_version_rule_history_warns_until_version_changes() (
   # Keep the real startup and warning code, stopping before ordinary checks.
   # The previous fixture copied the complete tree and ran the validator three
   # times; only warning and exit behavior is relevant to this history check.
-  expected_prefix_sha256='19fd1241cbb073314d904a5bc7cfa5fd1d2e14da424a010b8506d5a9475ad9b1'
+  expected_prefix_sha256='d4bd71fdf0dccc1995dfe98b31880060d71197a100801969b4fdd48821dd12e3'
   write_contract_warning_prefix() {
     python3 - "$1" "$2" "$expected_prefix_sha256" <<'PYWARNING'
 from pathlib import Path
@@ -5467,7 +5504,9 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     status=0
-    grep -aEion -- "$identity_pattern" "$scratch/normalized" > "$scratch/matches" || status=$?
+    { grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
+      printf 'Identity scan failed on %s\n' "$file"; return 1;
+    }
     case "$status" in
       0|1) ;;
       *) printf 'Identity scan failed on %s\n' "$file"; return 1 ;;
@@ -6157,6 +6196,12 @@ ACCEPTANCE_PARALLEL_GROUPS=(
   test_hook_timing_acceptance
   test_git_rails_acceptance
   test_user_hook_installation_acceptance
+  test_state_tool_acceptance
+)
+# The longest groups start first, so that the slowest of them does not begin near the end
+# of the region and bound its wall time; results are still printed in registration order.
+ACCEPTANCE_FIRST_GROUPS=(
+  test_git_rails_acceptance
   test_state_tool_acceptance
 )
 run_acceptance_groups

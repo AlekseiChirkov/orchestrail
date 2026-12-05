@@ -6,14 +6,13 @@ A bundle or a hash-shaped identifier cannot authorize its own publication. The
 caller's verifier must reject any bundle it has not independently established.
 """
 import copy
-import ctypes
-import errno
 import hashlib
 import os
 from pathlib import Path
-import secrets
 import stat
+import sys
 
+from atomic_filesystem import install_publication_file as _install, open_publication_file
 from usage_telemetry_contract import (canonical_bytes, observation_id,
     validate_usage_bundle, validate_usage_receipt, validate_decimal,
     validate_lifecycle_projection)
@@ -61,21 +60,6 @@ def _verify_file(directory, name, expected):
             raise ValueError('publication changed')
     finally:
         os.close(fd)
-
-
-def _install(temporary_fd, directory, name):
-    """Link an unnamed file without replacement; unsupported systems fail closed."""
-    library = ctypes.CDLL(None, use_errno=True)
-    link = getattr(library, 'linkat', None)
-    if link is None:
-        raise OSError(errno.ENOTSUP, 'atomic publication unavailable')
-    link.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                     ctypes.c_char_p, ctypes.c_int)
-    link.restype = ctypes.c_int
-    # AT_EMPTY_PATH links the already-open anonymous file, not a replaceable path.
-    if link(temporary_fd, b'', directory, os.fsencode(name), 0x1000) != 0:
-        code = ctypes.get_errno()
-        raise OSError(code, 'atomic publication failed')
 
 
 def publish_usage(bundle, *, root, mode, scope, authorize):
@@ -128,10 +112,7 @@ def publish_usage(bundle, *, root, mode, scope, authorize):
             _verify_directory(usage_fd, 'v1', target_fd)
             return receipt
 
-        if not hasattr(os, 'O_TMPFILE'):
-            raise OSError(errno.ENOTSUP, 'anonymous publication unavailable')
-        temporary_fd = os.open('.', os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC,
-                               0o600, dir_fd=target_fd)
+        temporary_fd = open_publication_file(target_fd, 'usage')
         os.fchmod(temporary_fd, 0o600)
         view = memoryview(encoded)
         while view:
@@ -150,11 +131,12 @@ def publish_usage(bundle, *, root, mode, scope, authorize):
         else:
             os.fsync(target_fd)
             _verify_file(target_fd, name, encoded)
-            installed = os.stat(name, dir_fd=target_fd, follow_symlinks=False)
-            staged = os.fstat(temporary_fd)
-            if ((installed.st_dev, installed.st_ino) != (staged.st_dev, staged.st_ino)
-                    or staged.st_nlink != 1):
-                raise ValueError('publication changed')
+            if sys.platform != 'darwin':
+                installed = os.stat(name, dir_fd=target_fd, follow_symlinks=False)
+                staged = os.fstat(temporary_fd)
+                if ((installed.st_dev, installed.st_ino) != (staged.st_dev, staged.st_ino)
+                        or staged.st_nlink != 1):
+                    raise ValueError('publication changed')
         _verify_directory(root_fd, 'usage', usage_fd)
         _verify_directory(usage_fd, 'v1', target_fd)
         return receipt

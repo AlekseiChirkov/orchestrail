@@ -53,8 +53,8 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 288,
-      "expected_seconds": 685,
+      "memory_mib": 384,
+      "expected_seconds": 372,
       "timeout_seconds": 1440,
       "shards": 4,
       "isolation": {
@@ -79,7 +79,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 55,
+      "expected_seconds": 104,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -104,7 +104,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 83,
+      "expected_seconds": 154,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -128,8 +128,8 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 192,
-      "expected_seconds": 24,
+      "memory_mib": 384,
+      "expected_seconds": 49,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -154,7 +154,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 90,
+      "expected_seconds": 190,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -179,7 +179,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 77,
+      "expected_seconds": 151,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -228,7 +228,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 3,
+      "expected_seconds": 4,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -252,9 +252,9 @@
       "slots": 1,
       "exclusive": false,
       "resources": [],
-      "memory_mib": 192,
-      "expected_seconds": 144,
-      "timeout_seconds": 600,
+      "memory_mib": 288,
+      "expected_seconds": 302,
+      "timeout_seconds": 604,
       "shards": 1,
       "isolation": {
         "home": "inherit"
@@ -278,7 +278,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 12,
+      "expected_seconds": 23,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -302,7 +302,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 56,
+      "expected_seconds": 102,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -326,7 +326,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 14,
+      "expected_seconds": 19,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -350,7 +350,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 192,
-      "expected_seconds": 97,
+      "expected_seconds": 167,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -399,7 +399,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 11,
+      "expected_seconds": 18,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -451,8 +451,8 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 576,
-      "expected_seconds": 121,
-      "timeout_seconds": 600,
+      "expected_seconds": 343,
+      "timeout_seconds": 686,
       "shards": 1,
       "isolation": {
         "home": "inherit"
@@ -473,10 +473,178 @@
         0
       ],
       "slots": 1,
-      "exclusive": true,
+      "exclusive": false,
       "resources": [],
       "memory_mib": 576,
-      "expected_seconds": 114,
+      "expected_seconds": 237,
+      "timeout_seconds": 662,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-state",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-state.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-state.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 2,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-git",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-git.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-git.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-closure",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-closure.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-closure.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-host",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-host.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-host.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-workflows",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-workflows.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-workflows.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "delivery-handoffs",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-handoffs.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-handoffs.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 192,
+      "expected_seconds": 8,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": false
+    },
+    {
+      "id": "validate-task-contract",
+      "kind": "check",
+      "source": "scripts/check-validate-task.sh",
+      "argv": [
+        "bash",
+        "scripts/check-validate-task.sh"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {

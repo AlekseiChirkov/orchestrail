@@ -1,0 +1,23 @@
+Command being timed: "bash scripts/run-tests.sh --report-dir <scratchpad>/t08/run2-3.12.16"
+User time (seconds): 3070.31
+System time (seconds): 885.78
+Percent of CPU this job got: 519%
+Elapsed (wall clock) time (h:mm:ss or m:ss): 12:42.22
+Average shared text size (kbytes): 0
+Average unshared data size (kbytes): 0
+Average stack size (kbytes): 0
+Average total size (kbytes): 0
+Maximum resident set size (kbytes): 123428
+Average resident set size (kbytes): 0
+Major (requiring I/O) page faults: 9132
+Minor (reclaiming a frame) page faults: 203666605
+Voluntary context switches: 2033690
+Involuntary context switches: 1626580
+Swaps: 0
+File system inputs: 5168
+File system outputs: 6064
+Socket messages sent: 0
+Socket messages received: 0
+Signals delivered: 0
+Page size (bytes): 4096
+Exit status: 0

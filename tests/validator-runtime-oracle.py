@@ -24,8 +24,17 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "7756791941f44c085d2dada2f37718d9e30562dfb4d176ad42521a687ad47d59"
+AMENDMENT_SHA256 = "403de46c543bf550c4567180886a026da079d5d3086fcd3586ba64c7077360f1"
 APPROVED_PATHS = frozenset({
+    "scripts/atomic_filesystem.py",
+    "scripts/usage-report-publish.py",
+    "scripts/usage_telemetry_delivery.py",
+    "scripts/usage_telemetry_publication.py",
+    "tests/usage-contract-export.py",
+    "tests/usage-lifecycle-projection.py",
+    "tests/usage-normalize-cli.py",
+    "tests/usage-publication-cli.py",
+    "tests/usage-report-consumer.py",
     "scripts/usage_telemetry_outcomes.py",
     "tests/hook-timing.sh",
     "tests/hook-workflow-contract.sh",

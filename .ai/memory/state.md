@@ -6,6 +6,10 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+
+The macOS host requirements and supported telemetry filesystems are recorded in
+[environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
+
 Specification references were reviewed against the three-digit mapping; corrections and
 the outstanding parallel-program reconciliation are recorded in [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 
@@ -14,7 +18,7 @@ relocated the phase-one review task. Its journal records the former paths. Read-
 inspection now verifies the exact archived paths when supplied with the recorded relocation
 evidence. See [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
 
-- [Test suite optimization](../tasks/todo/task-029-test-suite-optimization/state.md) | phase: discovery | status: complete | note: plan ready, 22 subtasks (9 top-level, 17 leaves, 5 composites); flow full; no open owner questions; the run stops at three decision points if the 900 s ceiling would need an owner-approved change.
+- [Test suite optimization](../tasks/todo/task-029-test-suite-optimization/state.md) | phase: validation | status: complete | note: delivered in stacked PRs #230–#261; acceptance at 268f78e within the 900 s ceiling (665.8–757.1 s under 3.12.16, 681.5–751.3 s under 3.14); AC-41 revised (D-07: planned makespan ≤ 900 s against the 720 s target, reserve levers for the gap); integrated with main 9ed114f (26 units; 662.6 s under 3.12.16 and 675.1 s under 3.14; two macOS-only skips approved by the owner); spec synced with five non-blocking open questions; awaiting merge and finalization.
 - [Parallel execution direction](../specs/027-parallel-execution-program.md) | status: planning | note: owner requested automatic parallel execution across the task graph in both execution entry points and parallel-aware Discovery, retaining stacked PRs; program-level specification and delivery map prepared, with Git materialization, capability enforcement and recovery contracts still blocking implementation; former spec 23 consolidated; specs 020 and 024 retain separate scope and require review. No runtime implementation started.
 
 
@@ -28,6 +32,8 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Autonomous specification delivery](../tasks/completed/task-030-autonomous-spec-delivery/state.md) | completed | note: the direct invocation, ordered integration, bounded recovery and finalization handoffs were independently verified in isolated repositories. Six implementation pull requests are integrated in main through `972fdfd908b07d635e87f08848a18d90ba8e56c3`.
+- [Scoped capability evidence](../adr/0039-scoped-capability-evidence.md) | completed | note: the declarations record freshly demonstrated isolated dispatch, follow-up retention, and disposable Git writes for the verified runtime; task artifact validation accepts quick execution with inline evidence and preserves full-tier checks.
 - [Bounded tool output](../tasks/completed/task-016-bounded-tool-output/state.md) | completed | note: optional standard-library capture helper (run, read, verify, limits) with byte-exact artifacts under the Git common directory, bounded previews, four diagnostic parsers, git-rails wrapper recognition and the on-demand output rule cited by five workflows; integrated at `1483dd9a9a1bfbc0ecdd1f1869dd388d3bb20472` through PRs #213, #215, #216, #218, #219, #221, #224. Deferred scope resolved on 2026-12-03: the strict `--limit-bytes` grammar is fixed, the wrapper-name prefilter forwarding stays the recorded residual risk with its capability line pinned, and all 19 retained proposals are applied or were already closed; the [specification](../specs/completed/016-bounded-tool-output.md) is archived. The follow-up branch `fix/bounded-output-follow-ups` and its PR are to come.
 - [Deterministic checkpoints](../tasks/completed/task-015-orchestrator-overhead/state.md) | completed | note: read-only checkpoint inspection, composition, rendering, receipts and resume integrated at `5ed94179ede9413e4424401cfcc53ae4313664dc` through PRs #212, #214, #217, #220, #222, #223.
 - [Reusable project context](../tasks/completed/task-014-task-context-and-reuse/state.md) | completed | note: stable packs, role packets and direct-source fallback were integrated and verified at `ec03eeed41613888c3905b0caa877bf8b28bf1ec` through PRs #207–#211.
