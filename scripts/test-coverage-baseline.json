@@ -33784,5 +33784,28 @@
     "unshare-user-network-namespace": true,
     "ed25519-verifier": false
   },
-  "approved_changes": []
+  "approved_changes": [
+    {
+      "unit": "contract-validator",
+      "identity": "test_usage_report_acceptance",
+      "kind": "skipped",
+      "replacements": [],
+      "reason": "macOS-only publication refusal tests added with native macOS support skip on non-Darwin hosts",
+      "evidence": "tests/usage-report-consumer.py",
+      "approved_by": "owner",
+      "approved_on": "2026-12-05",
+      "approval_reference": "Owner answer of 2026-12-05 during the integration of the test runner with main, approving both macOS-only skips"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_usage_publication_acceptance",
+      "kind": "skipped",
+      "replacements": [],
+      "reason": "macOS-only publication refusal tests added with native macOS support skip on non-Darwin hosts",
+      "evidence": "tests/usage-usage-publication.py",
+      "approved_by": "owner",
+      "approved_on": "2026-12-05",
+      "approval_reference": "Owner answer of 2026-12-05 during the integration of the test runner with main, approving both macOS-only skips"
+    }
+  ]
 }

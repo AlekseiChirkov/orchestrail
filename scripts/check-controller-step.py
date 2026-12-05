@@ -1267,14 +1267,14 @@ class ControllerCompositionTests(unittest.TestCase):
         packet = self.packet("observed-tail", "5" * 64, large=True)
         self.state("n-a", execution="complete", notes="  notes: tdd: none — Documentation only.; context-packet: implementer " + packet + "\n")
         packet_path = self.fixture.work / (".git/orchestrail-context/packets/" + packet[7:] + ".md")
-        # The helper reads backwards in 4096-byte chunks until it holds the packet's four
-        # trailing lines. The manifest line embeds absolute fixture roots, so its length
-        # follows the temporary directory; derive the bound from the fixture's own trailing
-        # lines (whole chunks plus one) and keep it far below a whole-packet read.
+        # The helper reads backwards in 4096-byte chunks until it holds four newlines: the last
+        # three lines plus the newline that ends the fourth from the end. The manifest line
+        # embeds absolute fixture roots, so derive the bound from those fixture bytes rounded
+        # up to whole chunks, with no spare one, and keep it far below a whole-packet read.
         chunk = 4096
         content = packet_path.read_bytes()
-        trailing = sum(len(line) for line in content.splitlines(keepends=True)[-4:])
-        bound = (-(-trailing // chunk) + 1) * chunk
+        needed = sum(len(line) for line in content.splitlines(keepends=True)[-3:]) + 1
+        bound = -(-needed // chunk) * chunk
         self.assertLess(bound * 4, len(content), (bound, len(content)))
         sys.dont_write_bytecode = True
         spec = importlib.util.spec_from_file_location("checkpoint_packet_observation", ENGINE)

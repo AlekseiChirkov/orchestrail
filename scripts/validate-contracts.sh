@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # scripts/validate-contracts.sh
 # Validates consistency of workflow contracts in Orchestrail.
 # Run with bash /path/to/orchestrail/scripts/validate-contracts.sh.
@@ -4232,6 +4232,7 @@ import sys
 import tempfile
 
 scenario, helper = sys.argv[1:]
+bash = shutil.which("bash")
 base = dict(event="step", ts="2026-01-01T00:00:00Z", run_id="1234abcd",
             seq=1, pipeline="execution", flow="unknown", step="retired-workflow", outcome="ok")
 with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
@@ -4250,7 +4251,7 @@ with tempfile.TemporaryDirectory(prefix="run-log-lint-") as scratch:
         return hashes
     def invoke(*args, extra=None):
         before_read = snapshot()
-        result = subprocess.run(['/bin/bash', helper, 'lint', *args], env=env | (extra or {}),
+        result = subprocess.run([bash, helper, 'lint', *args], env=env | (extra or {}),
                                 text=True, capture_output=True, timeout=10)
         assert snapshot() == before_read, "lint changed historical fixture checksums"
         assert result.returncode == 0, result
@@ -5230,7 +5231,7 @@ test_contract_version_rule_history_warns_until_version_changes() (
   # Keep the real startup and warning code, stopping before ordinary checks.
   # The previous fixture copied the complete tree and ran the validator three
   # times; only warning and exit behavior is relevant to this history check.
-  expected_prefix_sha256='19fd1241cbb073314d904a5bc7cfa5fd1d2e14da424a010b8506d5a9475ad9b1'
+  expected_prefix_sha256='d4bd71fdf0dccc1995dfe98b31880060d71197a100801969b4fdd48821dd12e3'
   write_contract_warning_prefix() {
     python3 - "$1" "$2" "$expected_prefix_sha256" <<'PYWARNING'
 from pathlib import Path
@@ -5503,7 +5504,9 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     status=0
-    grep -aEion -- "$identity_pattern" "$scratch/normalized" > "$scratch/matches" || status=$?
+    { grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
+      printf 'Identity scan failed on %s\n' "$file"; return 1;
+    }
     case "$status" in
       0|1) ;;
       *) printf 'Identity scan failed on %s\n' "$file"; return 1 ;;

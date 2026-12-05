@@ -16,6 +16,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
+import atomic_filesystem
+
 
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -75,6 +77,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(receipt['scope'], SCOPE)
         self.assertFalse(receipt['duplicate'])
         self.assertEqual(self.artifact.read_bytes(), self.expected)
+        self.assertEqual(list(self.artifact.parent.iterdir()), [self.artifact])
         self.assertEqual(stat.S_IMODE(self.artifact.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.artifact.parent.stat().st_mode), 0o700)
         self.assert_lifecycle_intact()
@@ -262,11 +265,30 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(self.artifact.read_bytes(), self.expected)
         self.assert_lifecycle_intact()
 
+    def test_staged_data_has_no_path_when_installation_begins(self):
+        install = publication._install
+
+        def check_stage(descriptor, directory, name):
+            self.assertEqual(os.fstat(descriptor).st_nlink, 0)
+            self.assertEqual(os.listdir(directory), [])
+            return install(descriptor, directory, name)
+
+        with patch.object(publication, '_install', check_stage):
+            self.assertFalse(self.publish()['duplicate'])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Darwin clone destination requirements')
+    def test_unprotected_directory_refuses_publication_before_staging(self):
+        self.artifact.parent.mkdir(parents=True)
+        self.artifact.parent.chmod(0o777)
+        with self.assertRaises(PermissionError):
+            self.publish()
+        self.assertEqual(list(self.artifact.parent.iterdir()), [])
+
     def test_foreign_temporary_collision_is_never_deleted_or_modified(self):
         self.artifact.parent.mkdir(parents=True)
         foreign = self.artifact.parent / ('.usage-' + 'a' * 32 + '.tmp')
         foreign.write_bytes(b'foreign private data')
-        with patch.object(publication.secrets, 'token_hex', return_value='a' * 32):
+        with patch.object(atomic_filesystem.secrets, 'token_hex', return_value='a' * 32):
             try:
                 self.publish()
             except (ValueError, OSError):
@@ -278,7 +300,7 @@ class PublicationTests(unittest.TestCase):
         with patch.object(publication, '_install', side_effect=OSError('unsupported atomic installation')):
             with self.assertRaises(OSError):
                 self.publish()
-        self.assertFalse(self.artifact.exists())
+        self.assertEqual(list(self.artifact.parent.iterdir()), [])
         self.assert_lifecycle_intact()
 
 

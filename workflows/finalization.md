@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery.md
     - path: rules/contract-finalization-state.md
     - path: rules/contract-git-branches.md
     - path: rules/contract-git-enforcement.md
@@ -45,6 +46,11 @@ This is the narrow required-helper exception; optional logging, jq, model guidan
 unrelated build tools remain optional unless the project's verification contract needs them.
 
 ## Guard
+
+For a verified delivery parent apply `contract-delivery → ## Child handoffs`.
+Require the same ordinary evidence and cleanup authority for the exact task.
+Use the same checkout, refresh and cleanup actions with the current Finalization
+plan and permitted tools. Apply the same read-back checks before accepting results.
 
 Read task state and the referenced spec before writing. Use helper `inspect` with the exact
 selected target and explicit `--root <physical-project-root>`. A spec must map to one task;
