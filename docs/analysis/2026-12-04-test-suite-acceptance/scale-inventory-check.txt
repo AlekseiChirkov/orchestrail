@@ -1,0 +1,25 @@
+Scale inventory of the baseline record compared with the delivery revision.
+
+Baseline revision: 8d9b7d8ee0191aad5a8b1a5da4783c030c4e98c8 (the coverage baseline's revision)
+Delivery revision: 4e371042568a422b28cbe3ba48889e57251ca03d
+Inventory: the "scale" map of the baseline profile (277 tests) plus the seven literals listed
+for validator results of at least 10,000 ms (scripts/validate-contracts.sh lines 4735, 4757,
+4770, 4775, 4776, 4781, 4784).
+
+Method: each file was compared between the two revisions line by line (difflib opcodes);
+a listed value is kept when its baseline line belongs to an unchanged block, so the line,
+and with it the value, exists unchanged at the delivery revision.
+
+Entries: 548 (386 distinct path, line and value triples)
+Lines unchanged at the delivery revision: 382
+Lines changed: 4, every one a subprocess timeout raised to a hang guard, none reduced:
+  scripts/check-lint-instructions.py:2176  timeout=30  -> timeout=CHECKER_TIMEOUT (120)
+    CanonicalWorkflowMigration.test_strict_checker_accepts_the_complete_migration
+  scripts/check-lint-instructions.py:1979  timeout=30  -> timeout=CHECKER_TIMEOUT (120)
+    RuleMigrationRepairTests.test_export_checks_preserved_sections_without_git_metadata
+  scripts/check-lint-instructions.py:1985  timeout=30  -> timeout=CHECKER_TIMEOUT (120)
+    RuleMigrationRepairTests.test_export_checks_preserved_sections_without_git_metadata
+  scripts/check-knowledge-inventory.py:90  timeout=15  -> timeout=IDENTITY_CHECK_TIMEOUT (120)
+    KnowledgeInventoryTests.test_accepts_exact_recorded_relocations_and_existing_fallbacks
+Approved changes in scripts/test-coverage-baseline.json: none (no reduced-scale and no
+clock-injected record).

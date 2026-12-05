@@ -1,0 +1,677 @@
+"""Verify child handoffs and retain delivery evidence without mutating Git refs."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+import json
+from math import ceil, isfinite
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+from time import monotonic, time
+from typing import Any
+
+from delivery_closure import Change, accepted_finish, closure_delta
+from delivery_git import (
+    Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
+    is_ancestor, paths_overlap, plan_merge, verify_merge,
+)
+from delivery_state import (
+    RECORD_LIMIT, Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification, upstream_tip,
+)
+
+
+OperationKey = tuple[str, str, int, str, str]
+RECONCILIATION_SECONDS = 900
+POLL_SECONDS = 15
+
+
+@dataclass
+class PollWindow:
+    deadline: float
+    earliest: float
+    evidence_needed: bool = True
+
+
+class Checkpoints:
+    def __init__(self, binding: Binding, lease: Lease) -> None:
+        if lease.binding != binding:
+            raise Blocked("checkpoint lease and delivery binding differ")
+        self.binding = binding
+        self.lease = lease
+        self.publication_attempts: dict[OperationKey, int] = {}
+        self.retry_times: dict[OperationKey, float] = {}
+        self.clock = monotonic
+        self.wall_clock = time
+        self.draft_policy_tip: str | None = None
+        self.poll_windows: dict[OperationKey, PollWindow] = {}
+
+    def check_policy(self, policy: dict[str, Any], target_tip: str) -> None:
+        self.draft_policy_tip = None
+        if upstream_tip(self.binding.root, self.binding.base) != target_tip:
+            raise Blocked("provider preflight target does not match the verified upstream")
+        if self.lease.read()["stage"] == "draft" and target_tip != self.binding.starting_tip:
+            raise Blocked("draft provider preflight must match the starting target generation")
+        self.require_policy(policy, target_tip)
+        self.draft_policy_tip = target_tip
+
+    def require_draft_policy(self) -> None:
+        if self.draft_policy_tip is None:
+            raise Blocked("provider preflight must pass before drafting")
+        verified_tip = self.draft_policy_tip
+        self.draft_policy_tip = None
+        if upstream_tip(self.binding.root, self.binding.base) != verified_tip:
+            raise Blocked("provider preflight target no longer matches the verified upstream")
+        if verified_tip != self.binding.starting_tip or git(self.binding.root, "rev-parse", "HEAD") != verified_tip:
+            raise Blocked("draft checkout no longer matches the verified starting target generation")
+        self.draft_policy_tip = verified_tip
+
+    def begin_draft(self) -> None:
+        intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
+                  "original_blob": self.binding.original_blob}
+        current = self.lease.read()
+        if (current["stage"] == "draft" and current["intent"]
+                and all(current["intent"].get(name) == value for name, value in intent.items())):
+            return
+        self.lease.begin("draft", intent)
+
+    def recover_draft_write(self) -> dict[str, str]:
+        current = self.lease.read()
+        if current["stage"] != "draft" or not current["intent"]:
+            raise Blocked("draft write has no active intent")
+        path, _ = specification(self.binding.root, self.binding.spec)
+        observed = file_digest(path)
+        reviewed_draft(self.binding, observed)
+        pending = current["intent"].get("write")
+        if pending and observed == pending["after"]:
+            return {"outcome": "needs-review", "digest": observed}
+        starting = pending["before"] if pending else self.binding.original_digest
+        if observed != starting:
+            raise Blocked("unattributed draft bytes differ from the persisted write intent")
+        return {"outcome": "before", "digest": observed}
+
+    def begin_draft_write(self, digest: str) -> None:
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise Blocked("draft write requires the intended SHA-256 digest")
+        observed = self.recover_draft_write()
+        current = self.lease.read()
+        pending = current["intent"].get("write")
+        if pending and pending["after"] == digest:
+            return
+        if pending and observed["outcome"] == "before":
+            raise Blocked("the pending draft write must be reconciled first")
+        current["intent"]["write"] = {"before": observed["digest"], "after": digest}
+        self.lease.write(current)
+
+    def draft_ready(self, report: dict[str, Any]) -> None:
+        if (
+            report.get("verdict") != "READY FOR DEVELOPMENT"
+            or report.get("spec") != self.binding.spec
+            or report.get("original_digest") != self.binding.original_digest
+            or not isinstance(report.get("reviewed_digest"), str)
+            or not isinstance(report.get("review_evidence"), str)
+            or not report["review_evidence"].strip()
+        ):
+            raise Blocked("draft handoff lacks exact reviewed evidence")
+        observed = self.recover_draft_write()
+        if self.lease.read()["intent"].get("write") and observed["outcome"] != "needs-review":
+            raise Blocked("planned draft bytes are not present for review")
+        if report["reviewed_digest"] != observed["digest"]:
+            raise Blocked("reviewed draft digest differs from the reconciled write")
+        paths = reviewed_draft(self.binding, report["reviewed_digest"])
+        self.lease.accept("draft", {**report, "admitted_paths": list(paths)})
+
+    def begin_development(self) -> None:
+        reports = self.stage_evidence("draft")
+        if len(reports) != 1:
+            raise Blocked("development requires one accepted draft receipt")
+        report, = reports
+        intent = {
+            "spec": self.binding.spec, "reviewed_digest": report["reviewed_digest"],
+            "base": self.binding.base, "draft_receipt": report["review_evidence"],
+        }
+        current = self.lease.read()
+        if current["intent"] is None:
+            reviewed_draft(self.binding, report["reviewed_digest"])
+        self.lease.begin("development", intent)
+
+    def record_decision(self, decision: dict[str, Any]) -> None:
+        record = self.lease.read()
+        if record["stage"] != "development" or not record["intent"] or decision.get("scope") != "delegated":
+            raise Blocked("decision is outside the active delegated development scope")
+        fields = ("id", "checkpoint", "receipt", "answer", "authority", "rationale")
+        if any(not isinstance(decision.get(field), str) or not decision[field].strip() for field in fields):
+            raise Blocked("decision requires its checkpoint, authority and rationale")
+        options = decision.get("options")
+        if (not isinstance(options, list) or any(not isinstance(option, str) or not option.strip() for option in options)
+                or len(set(options)) < 2 or decision["answer"] not in options):
+            raise Blocked("decision must select one of the recorded options")
+        red = decision.get("red_commit")
+        if decision["checkpoint"] == "execution:red" and red is None:
+            raise Blocked("execution decision requires the accepted RED commit")
+        if red is not None:
+            self.verify_red_checkpoint(decision["receipt"], red)
+        decisions = record.setdefault("decisions", [])
+        for previous in decisions:
+            if previous["id"] == decision["id"]:
+                if previous != decision:
+                    raise Blocked("delegated decision conflicts with the recorded answer")
+                return
+        decisions.append(decision)
+        self.lease.write(record)
+
+    def verify_red_checkpoint(self, event: str, red: str) -> None:
+        root = self.binding.root
+        if (not isinstance(red, str) or not OID.fullmatch(red) or red == self.binding.starting_tip
+                or not is_ancestor(root, red, git(root, "rev-parse", "HEAD"))):
+            raise Blocked("the recorded RED commit is unavailable in the current checkpoint")
+        if not event.endswith(".red") or Path(event).name != event:
+            raise Blocked("decision lacks an accepted RED checkpoint receipt")
+        task = root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
+        receipt = task / "checkpoints/receipts" / f"{event}.json"
+        helper = Path(__file__).resolve().with_name("controller-step.py")
+        arguments = [sys.executable, "-I", str(helper), "reconcile", "--work", str(root), "--task", str(task)]
+        try:
+            result = subprocess.run(arguments, cwd=root, capture_output=True, timeout=20, check=True,
+                                    env={**os.environ, "ORCHESTRAIL_HOME": str(helper.parent.parent)})
+            evidence = json.loads(result.stdout)
+            if not any(item.get("event_id") == event and item.get("expected") == "red"
+                       and item.get("state") == "receipted"
+                       for item in evidence.get("events", [])) or receipt.resolve(strict=True) != receipt:
+                raise Blocked("decision lacks an accepted RED checkpoint receipt")
+            with receipt.open("rb") as stream:
+                data = stream.read(RECORD_LIMIT + 1)
+            observed = json.loads(data) if len(data) <= RECORD_LIMIT else {}
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise Blocked("unable to verify the accepted RED checkpoint receipt") from error
+        if observed.get("event_id") != event or (observed.get("commit") or {}).get("sha") != red:
+            raise Blocked("the accepted RED checkpoint receipt identifies a different commit")
+
+    def report(self, blocker: str | None = None) -> dict[str, Any]:
+        record = self.lease.read()
+        complete = record["stage"] == "complete"
+        if not complete and (not isinstance(blocker, str) or not blocker.strip()):
+            raise Blocked("an incomplete report requires the exact current blocker")
+        development = self.stage_evidence("development")
+        finalization = self.stage_evidence("finalization")
+        closure = self.stage_evidence("closure")
+        integrated = self.stage_evidence("integration")
+        if complete and not all((development, finalization, closure, integrated)):
+            raise Blocked("completed delivery is missing terminal evidence")
+        original_task = development[0]["task"] if development else None
+        outcome = {
+            "outcome": "complete" if complete else "blocked", "stage": record["stage"],
+            "target": self.binding.base, "repository": self.binding.origin,
+            "spec_original": self.binding.spec, "spec_current": record.get("spec_current", self.binding.spec),
+            "task_original": original_task,
+            "task_current": finalization[0]["resolution"]["task_path"] if finalization else original_task,
+            "pull_requests": [
+                {"url": f"https://github.com/{row['repository']}/pull/{row['number']}",
+                 "merge_commit": row["merge_commit"], "head": row["head"]}
+                for row in integrated
+            ],
+            "starting_tip": self.binding.starting_tip,
+            "integration_tip": integrated[-1]["merge_commit"] if integrated else None,
+            "finalization": finalization[0]["status"] if finalization else "pending",
+            "deployment": finalization[0].get("outcomes", {}).get("deployment", "unverified")
+            if finalization else "unverified",
+            "closure": closure[-1] if closure else {"outcome": "pending"},
+            "decisions": record.get("decisions", []), "recovered_errors": record.get("recovered_errors", []),
+        }
+        if closure and closure[-1]["outcome"] == "published":
+            published = closure[-1]
+            outcome["pull_requests"].append({
+                "url": f"https://github.com/{published['repository']}/pull/{published['number']}",
+                "head": published["head"], "merge_commit": published["merge_commit"],
+            })
+        if not complete:
+            outcome.update(blocker=blocker, resume=shlex.join(["/deliver-spec", self.binding.spec, "--base", self.binding.base]))
+        if record.get("terminal_report") != outcome:
+            record["terminal_report"] = outcome
+            self.lease.write(record)
+        return outcome
+
+    def ready_stack(
+        self, task: Path, readiness: dict[str, Any], observed: Iterable[Pull],
+    ) -> tuple[Entry, ...]:
+        expected = self.binding.root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
+        if task != expected:
+            raise Blocked("development selected a different task")
+        entries = freeze_ready_stack(self.binding, task, readiness, observed)
+        self.lease.accept("development", {
+            "task": str(task), "stack": [asdict(entry) for entry in entries],
+            "readiness": readiness,
+        })
+        return entries
+
+    def stage_evidence(self, stage: str) -> list[dict[str, Any]]:
+        return [row["evidence"] for row in self.lease.read()["receipts"] if row.get("stage") == stage]
+
+    def frozen_stack(self) -> tuple[Entry, ...]:
+        rows = self.stage_evidence("development")
+        if len(rows) != 1:
+            raise Blocked("no unique verified stack receipt")
+        return tuple(
+            Entry(
+                Pull(**entry["pull"]), entry["point"], entry["target"],
+                tuple((number, head) for number, head in entry["predecessors"]),
+                tuple((path, None if identity is None else tuple(identity))
+                      for path, identity in entry["changes"]),
+            )
+            for entry in rows[0]["stack"]
+        )
+
+    def pending_merge(self) -> Merge:
+        """Restore the exact pre-operation plan for authoritative reconciliation."""
+        current = self.lease.read()
+        intent = current["intent"]
+        if current["stage"] != "integration" or not intent:
+            raise Blocked("no unresolved integration plan")
+        entries = self.frozen_stack()
+        accepted = self.stage_evidence("integration")
+        index = len(accepted)
+        if index >= len(entries) or entries[index].pull.number != intent.get("number"):
+            raise Blocked("persisted merge plan is out of stack order")
+        restored = self.next_merge(intent["target_tip"])
+        if restored.tree != intent.get("expected_tree") or restored.entry.pull.head != intent.get("head"):
+            raise Blocked("persisted merge plan no longer matches repository objects")
+        return restored
+
+    def next_merge(self, live_tip: str, closure_paths: Iterable[str] = ()) -> Merge:
+        entries = self.frozen_stack()
+        accepted = self.stage_evidence("integration")
+        if len(accepted) >= len(entries):
+            raise Blocked("all stack entries are already integrated")
+        if [row["number"] for row in accepted] != [entry.pull.number for entry in entries[:len(accepted)]]:
+            raise Blocked("existing integration receipts are out of order")
+        accepted_tip = accepted[-1]["merge_commit"] if accepted else self.binding.starting_tip
+        remaining = set(closure_paths)
+        for entry in entries[len(accepted) + 1:]:
+            remaining.update(path for path, _ in entry.changes)
+        return plan_merge(
+            self.binding.root, entries[len(accepted)], accepted_tip, live_tip,
+            [row["merge_commit"] for row in accepted], remaining_paths=remaining,
+        )
+
+    def begin_merge(self, plan: Merge, verified_tree: str) -> None:
+        if plan.tree != verified_tree or self.next_merge(plan.target_tip) != plan:
+            raise Blocked("independent candidate check does not match the next stack merge")
+        self.lease.begin("integration", {
+            "number": plan.entry.pull.number, "head": plan.entry.pull.head,
+            "original_base": plan.entry.pull.base, "destination": plan.entry.target,
+            "target_tip": plan.target_tip, "expected_tree": plan.tree,
+        })
+
+    def accept_retarget(self, plan: Merge, authoritative: Pull, target_tip: str) -> None:
+        original = plan.entry.pull
+        if (
+            original.base == plan.entry.target or target_tip != plan.target_tip
+            or authoritative.repository != original.repository or authoritative.number != original.number
+            or authoritative.branch != original.branch or authoritative.head != original.head
+            or authoritative.base != plan.entry.target or authoritative.state != "open" or authoritative.draft
+        ):
+            raise Blocked("retarget did not preserve the authorized PR and checked target")
+        if self.pending_merge() != plan:
+            raise Blocked("retarget receipt differs from the in-flight merge plan")
+        current = self.lease.read()["intent"]
+        retarget = asdict(authoritative)
+        retarget.pop("merge_commit")
+        retarget.pop("merged_at")
+        previous = current.get("retarget")
+        if previous and all(previous.get(key) == value for key, value in retarget.items()):
+            return
+        self.lease.extend("integration", current, {"retarget": retarget})
+
+    def accept_merge(self, plan: Merge, authoritative: Pull, live_tip: str) -> str:
+        before = dict(self.lease.read()["intent"] or {})
+        retarget = before.pop("retarget", None)
+        if before != {
+            "number": plan.entry.pull.number, "head": plan.entry.pull.head,
+            "original_base": plan.entry.pull.base, "destination": plan.entry.target,
+            "target_tip": plan.target_tip, "expected_tree": plan.tree,
+        }:
+            raise Blocked("merge evidence does not match the accepted intent")
+        if plan.entry.pull.base != plan.entry.target and retarget is None:
+            raise Blocked("stack PR retarget has no authoritative receipt")
+        merge = verify_merge(self.binding.root, plan, authoritative, live_tip)
+        final = len(self.stage_evidence("integration")) + 1 == len(self.frozen_stack())
+        self.lease.accept(
+            "integration", {**asdict(authoritative), "accepted_target": merge,
+                            "observed_target": live_tip, "retarget": retarget},
+            advance=final,
+        )
+        return merge
+
+    def begin_finalization(self) -> None:
+        stack = self.frozen_stack()
+        merges = self.stage_evidence("integration")
+        if not merges or len(stack) != len(merges):
+            raise Blocked("stack integration is incomplete")
+        self.lease.begin("finalization", {
+            "task": self.stage_evidence("development")[0]["task"],
+            "target_tip": merges[-1]["accepted_target"], "destination": self.binding.base,
+        })
+
+    def accept_finalization(self, trusted_result: dict[str, Any]) -> None:
+        accepted = accepted_finish(self.binding.root, trusted_result)
+        resolution = accepted["resolution"]
+        intent = self.lease.read()["intent"]
+        if intent is None or intent["task"] != resolution["original_task_path"]:
+            raise Blocked("Finalization belongs to a different task")
+        self.lease.accept("finalization", accepted, current_spec=Path(resolution["spec_path"]))
+
+    def begin_closure(self, integrated_tip: str) -> tuple[Change, ...]:
+        final = self.stage_evidence("finalization")
+        if len(final) != 1:
+            raise Blocked("closure requires accepted Finalization")
+        merges = self.stage_evidence("integration")
+        if not merges or not is_ancestor(self.binding.root, merges[-1]["merge_commit"], integrated_tip):
+            raise Blocked("closure baseline does not contain the verified stack")
+        delta = closure_delta(self.binding.root, integrated_tip, final[0])
+        self.lease.begin("closure", {"tip": integrated_tip, "delta": [asdict(change) for change in delta]})
+        if not delta:
+            self.lease.accept("closure", {"outcome": "verified-no-op", "tip": integrated_tip})
+        return delta
+
+    def closure_intent(self) -> dict[str, Any]:
+        current = self.lease.read()
+        intent = current.get("intent")
+        if current["stage"] != "closure" or not intent or not intent.get("delta"):
+            raise Blocked("closure publication has no accepted delta")
+        return intent
+
+    def reserve_closure_branch(self, branch: str, live_tip: str) -> None:
+        """Record the expected branch and tree before creating any closure ref."""
+        intent = self.closure_intent()
+        existing = intent.get("publication")
+        if existing is not None:
+            if (existing["branch"], existing["parent"]) != (branch, live_tip):
+                raise Blocked("closure branch already reserved under a different name or parent")
+            return
+        root = self.binding.root
+        if not branch or branch.startswith("-") or git(root, "check-ref-format", "--branch", branch) != branch:
+            raise Blocked("invalid closure branch")
+        refs = {f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"}
+        names = git(root, "for-each-ref", "--format=%(refname)", *sorted(refs)).splitlines()
+        if refs.intersection(names) or branch in {entry.pull.branch for entry in self.frozen_stack()}:
+            raise Blocked("closure branch already exists or belongs to the delivery stack")
+        accepted_tip = intent["tip"]
+        if not is_ancestor(root, accepted_tip, live_tip):
+            raise Blocked("closure target advance is not a proven descendant")
+        tree = commit_tree(root, live_tip)
+        drift = changes_between(commit_tree(root, accepted_tip), tree)
+        if paths_overlap((path for path, _ in drift), (row["path"] for row in intent["delta"])):
+            raise Blocked("target advance overlaps the accepted closure delta")
+        for change in intent["delta"]:
+            if change["after"] is None:
+                del tree[change["path"]]
+            else:
+                tree[change["path"]] = tuple(change["after"])
+        algorithm = git(root, "rev-parse", "--show-object-format")
+        self.lease.extend("closure", intent, {"publication": {
+            "branch": branch, "base": self.binding.base, "repository": self.binding.origin,
+            "parent": live_tip, "tree": encoded_tree_id(tree, algorithm),
+        }})
+
+    def accept_closure_commit(self, branch: str, head: str) -> None:
+        """Bind the verified local commit before publishing it or opening a pull request."""
+        intent = self.closure_intent()
+        publication = intent.get("publication")
+        root = self.binding.root
+        if (not publication or publication["branch"] != branch or not OID.fullmatch(head)
+                or git(root, "show-ref", "--verify", "--hash", f"refs/heads/{branch}") != head
+                or git(root, "rev-list", "--parents", "-n", "1", head).split() != [head, publication["parent"]]
+                or git(root, "rev-parse", f"{head}^{{tree}}") != publication["tree"]):
+            raise Blocked("closure commit differs from the reserved branch, parent or tree")
+        if "head" in intent:
+            if intent["head"] != head:
+                raise Blocked("closure commit already accepted at a different head")
+            return
+        self.lease.extend("closure", intent, {"head": head})
+
+    def plan_closure(self, pull: Pull, live_tip: str) -> Merge:
+        intent = self.closure_intent()
+        publication = intent.get("publication", {})
+        if (pull.repository, pull.base, pull.branch, pull.head) != (
+            publication.get("repository"), publication.get("base"), publication.get("branch"), intent.get("head"),
+        ):
+            raise Blocked("closure PR differs from the reserved closure commit")
+        if pull.number in {entry.pull.number for entry in self.frozen_stack()}:
+            raise Blocked("closure PR reuses a stack PR")
+        base = publication["parent"]
+        entry, = freeze(self.binding.root, self.binding.origin, self.binding.base, [(pull, base)])
+        parents = git(self.binding.root, "rev-list", "--parents", "-n", "1", pull.head).split()
+        if parents != [pull.head, base]:
+            raise Blocked("closure PR must contain one commit from the verified target")
+        expected = tuple((row["path"], None if row["after"] is None else tuple(row["after"]))
+                         for row in intent["delta"])
+        original = commit_tree(self.binding.root, base)
+        if entry.changes != expected or any(
+            original.get(row["path"]) != (None if row["before"] is None else tuple(row["before"]))
+            for row in intent["delta"]
+        ):
+            raise Blocked("closure commit differs from the exact accepted delta")
+        plan = plan_merge(self.binding.root, entry, base, live_tip, [])
+        merge = {"number": pull.number, "head": pull.head, "tip": live_tip, "tree": plan.tree}
+        if "merge" in intent:
+            if intent["merge"] != merge:
+                raise Blocked("closure merge intent is unresolved or changed")
+        else:
+            self.lease.extend("closure", intent, {"merge": merge})
+        return plan
+
+    def pending_closure(self) -> Merge:
+        """Restore the pre-merge plan after a lost closure publication response."""
+        intent = self.closure_intent()
+        publication, merge = intent.get("publication"), intent.get("merge")
+        if not publication or not merge:
+            raise Blocked("no unresolved closure merge plan")
+        pull = Pull(self.binding.origin, merge["number"], self.binding.base,
+                    publication["branch"], merge["head"], "open", False)
+        return self.plan_closure(pull, merge["tip"])
+
+    def publication_plan(self, stage: str) -> Merge:
+        if stage == "integration":
+            return self.pending_merge()
+        if stage == "closure":
+            return self.pending_closure()
+        raise Blocked("delivery stage has no publication operation")
+
+    def poll_key(self) -> OperationKey:
+        record = self.lease.read()
+        stage = record["stage"]
+        plan = self.publication_plan(stage)
+        effect = next(iter(record.get("pending_provider_effects", {}).values()), {})
+        return (stage, effect.get("action", "checks"), plan.entry.pull.number,
+                plan.entry.pull.head, plan.target_tip)
+
+    @staticmethod
+    def validate_retry_delay(delay: int | float) -> None:
+        if type(delay) not in {int, float} or delay < 0 or (type(delay) is float and not isfinite(delay)):
+            raise Blocked("provider retry delay must be finite and nonnegative")
+
+    def schedule_poll(self, retry_after: int | float) -> None:
+        """Record the earliest allowed read after a pending response."""
+        self.validate_retry_delay(retry_after)
+        key = self.poll_key()
+        now = self.clock()
+        window = self.poll_windows.setdefault(key, PollWindow(now + RECONCILIATION_SECONDS, now))
+        wait = max(POLL_SECONDS, min(retry_after, RECONCILIATION_SECONDS))
+        window.earliest = max(window.earliest, now + wait)
+        window.evidence_needed = True
+        if window.earliest >= window.deadline:
+            raise Blocked("provider reconciliation budget exhausted")
+
+    def poll_pending(self) -> dict[str, bool | int]:
+        """Release one poll slot within the current invocation's wait budget."""
+        window = self.poll_windows.get(self.poll_key())
+        if window is None:
+            raise Blocked("schedule a reconciliation poll for the prepared operation")
+        now = self.clock()
+        if now >= window.deadline or window.earliest >= window.deadline:
+            raise Blocked("provider reconciliation budget exhausted")
+        if now < window.earliest:
+            return {"ready": False, "wait_seconds": ceil(window.earliest - now)}
+        window.earliest = now + POLL_SECONDS
+        window.evidence_needed = False
+        return {"ready": True, "wait_seconds": 0}
+
+    @staticmethod
+    def publication_key(intent: dict[str, Any], action: str) -> OperationKey:
+        return (intent["stage"], action, intent["number"], intent["head"], intent["target_tip"])
+
+    def publication_intent(self, stage: str, plan: Merge, action: str) -> dict[str, Any]:
+        pull = plan.entry.pull
+        return {
+            "stage": stage, "action": action, "repository": pull.repository,
+            "number": pull.number, "branch": pull.branch, "head": pull.head,
+            "original_base": pull.base, "target": plan.entry.target,
+            "target_tip": plan.target_tip, "tree": plan.tree,
+        }
+
+    def checked_publication(self, observed: Pull, target_tip: str, *, reconciling: bool = False) -> dict[str, Any]:
+        record = self.lease.read()
+        stage = record["stage"]
+        plan = self.publication_plan(stage)
+        if record.get("pending_provider_effects") and not reconciling:
+            raise Blocked("reconcile the pending provider effect before another request")
+        if target_tip != plan.target_tip:
+            raise Blocked("hosted target revision changed since verification")
+        original = plan.entry.pull
+        if (observed.repository, observed.number, observed.branch, observed.head) != (
+            original.repository, original.number, original.branch, original.head,
+        ) or observed.state != "open" or observed.draft:
+            raise Blocked("hosted PR differs from the prepared publication operation")
+        if original.base != self.binding.base and not record["intent"].get("retarget"):
+            if stage != "integration" or observed.base != original.base:
+                raise Blocked("reconcile the retarget before another request")
+            return self.publication_intent(stage, plan, "retarget")
+        if observed.base != self.binding.base:
+            raise Blocked("hosted PR does not target the selected integration branch")
+        return self.publication_intent(stage, plan, "merge")
+
+    @staticmethod
+    def publication_argv(intent: dict[str, Any]) -> tuple[str, ...]:
+        prefix = ("gh", "api", "--hostname", "github.com", "--method")
+        endpoint = f"repos/{intent['repository']}/pulls/{intent['number']}"
+        if intent["action"] == "retarget":
+            return (*prefix, "PATCH", endpoint, "--raw-field", f"base={intent['target']}")
+        return (*prefix, "PUT", endpoint + "/merge", "--raw-field", f"sha={intent['head']}",
+                "--raw-field", "merge_method=merge")
+
+    def publication_command(self, observed: Pull, target_tip: str) -> tuple[str, ...]:
+        """Preview the exact GitHub CLI command without recording an attempt."""
+        return self.publication_argv(self.checked_publication(observed, target_tip))
+
+    def require_policy(self, policy: dict[str, Any], target_tip: str, *, head: str | None = None,
+                       stack_count: int = 0, source_refs_needed: bool = True) -> None:
+        if (
+            policy.get("repository"), policy.get("repository_id"), policy.get("target"), policy.get("target_tip")
+        ) != (self.binding.origin, self.binding.repository_id, self.binding.base, target_tip):
+            raise Blocked("provider policy does not match the verified repository and target generation")
+        if self.binding.repository_id is not None and type(policy["repository_id"]) is not int:
+            raise Blocked("effective provider policy needs an authoritative repository ID")
+        fields = ("allow_merge_commit", "linear_history", "strict_up_to_date", "auto_delete_heads")
+        if any(type(policy.get(field)) is not bool for field in fields):
+            raise Blocked("effective provider branch rules are incomplete")
+        if not policy["allow_merge_commit"]:
+            raise Blocked("provider does not allow merge commits")
+        if policy["linear_history"]:
+            raise Blocked("provider requires linear history")
+        if source_refs_needed and policy["auto_delete_heads"]:
+            raise Blocked("provider automatically deletes required stack head refs")
+        if policy["strict_up_to_date"] and (
+            stack_count > 1 or (head is not None and not is_ancestor(self.binding.root, target_tip, head))
+        ):
+            raise Blocked("strict up-to-date rule cannot keep the reviewed stack eligible")
+
+    def begin_publication(self, observed: Pull, target_tip: str, policy: dict[str, Any]) -> dict[str, Any]:
+        """Record the unresolved effect before handing it to the active GitHub transport."""
+        intent = self.checked_publication(observed, target_tip)
+        integration = intent["stage"] == "integration"
+        self.require_policy(policy, target_tip, head=observed.head,
+                            stack_count=len(self.frozen_stack()) if integration else 1,
+                            source_refs_needed=integration)
+        github = {"repository_full_name": intent["repository"], "pr_number": intent["number"]}
+        if intent["action"] == "retarget":
+            github["base_branch"] = intent["target"]
+        else:
+            github.update(expected_head_sha=intent["head"], merge_method="merge")
+        key = self.publication_key(intent, intent["action"])
+        now = self.clock()
+        checks = self.poll_windows.get(self.publication_key(intent, "checks"))
+        if checks and now >= checks.deadline:
+            raise Blocked("provider reconciliation budget exhausted")
+        if checks and checks.evidence_needed:
+            raise Blocked("pending checks require a fresh poll before publication")
+        wait = max(self.retry_times.get(key, now) - now,
+                   self.lease.provider_retry_deadline(intent) - self.wall_clock())
+        if wait > 0:
+            raise Blocked(f"provider retry delay has {ceil(wait)} seconds remaining")
+        attempts = self.publication_attempts.get(key, 0)
+        if attempts >= 3:
+            raise Blocked("provider attempt limit reached for this operation")
+        self.lease.provider_pending(intent, True)
+        self.publication_attempts[key] = attempts + 1
+        return {"action": intent["action"], "intent": intent,
+                "argv": self.publication_argv(intent), "github": github}
+
+    def confirm_unapplied(
+        self, intent: dict[str, Any], observed: Pull, target_tip: str, provider_outcome: str,
+        *, retry_after: int | float = 0,
+    ) -> None:
+        """Allow a bounded retry only after an explicit provider refusal and unchanged facts."""
+        if provider_outcome != "transient-no-effect":
+            raise Blocked("retry requires an authoritative refusal without effect")
+        current = self.checked_publication(observed, target_tip, reconciling=True)
+        if current != intent or not self.lease.provider_pending(current):
+            raise Blocked("the unapplied request differs from the pending provider effect")
+        self.validate_retry_delay(retry_after)
+        if retry_after >= RECONCILIATION_SECONDS:
+            raise Blocked("provider retry delay exceeds the reconciliation budget")
+        key = self.publication_key(current, current["action"])
+        self.retry_times[key] = self.clock() + retry_after
+        deadline = self.wall_clock() + retry_after if retry_after else None
+        self.lease.provider_pending(current, False, retry_not_before=deadline, confirmed_transient=True)
+
+    def reconcile_publication(self, observed: Pull, live_tip: str) -> str | None:
+        """Accept one authoritative effect and retain the intent on every mismatch."""
+        record = self.lease.read()
+        stage = record["stage"]
+        pending = tuple(record.get("pending_provider_effects", {}).values())
+        if len(pending) != 1:
+            raise Blocked("no unique pending provider effect")
+        intent, = pending
+        action = intent.get("action")
+        plan = self.publication_plan(stage)
+        if action not in {"merge", "retarget"} or intent != self.publication_intent(stage, plan, action):
+            raise Blocked("pending provider effect differs from the verified publication plan")
+        if stage == "integration" and action == "retarget":
+            self.accept_retarget(plan, observed, live_tip)
+            self.lease.provider_pending(intent, False)
+            self.poll_windows.pop(self.publication_key(intent, "checks"), None)
+            return None
+        if action != "merge":
+            raise Blocked("the closure pull request must already target the integration branch")
+        if stage == "integration":
+            return self.accept_merge(plan, observed, live_tip)
+        return self.accept_closure(plan, observed, live_tip)
+
+    def accept_closure(self, plan: Merge, receipt: Pull, live_tip: str) -> str:
+        intent = self.lease.read()["intent"]
+        if not intent or intent.get("merge") != {
+            "number": plan.entry.pull.number, "head": plan.entry.pull.head,
+            "tip": plan.target_tip, "tree": plan.tree,
+        }:
+            raise Blocked("closure receipt differs from the approved intent")
+        merge = verify_merge(self.binding.root, plan, receipt, live_tip)
+        original = commit_tree(self.binding.root, plan.target_tip)
+        merged = commit_tree(self.binding.root, merge)
+        if changes_between(original, merged) != plan.entry.changes:
+            raise Blocked("integrated closure delta differs from the approved PR")
+        self.lease.accept("closure", {"outcome": "published", **asdict(receipt), "live_tip": live_tip})
+        return merge
