@@ -518,16 +518,19 @@ raise SystemExit(module.main(['version'], version_info=(3, 10, 0)))
                 self.assertNotIn("annotations", {alias.name for alias in node.names})
 
     def test_old_runtime_reports_before_loading_the_engine(self) -> None:
-        driver = """import builtins, runpy, sys
+        driver = """import builtins, sys
+launcher = sys.argv[1]
+with open(launcher, "rb") as source:
+    entry_code = compile(source.read(), launcher, "exec")
 original_import = builtins.__import__
 def limited_import(name, *args, **kwargs):
     if name in {"dataclasses", "typing"}:
         raise ImportError("This module is unavailable on the simulated legacy runtime: " + name)
     return original_import(name, *args, **kwargs)
 sys.version_info = (3, 4, 10)
-sys.argv = [sys.argv[1], "version"]
+sys.argv = [launcher, "version"]
 builtins.__import__ = limited_import
-runpy.run_path(sys.argv[0], run_name="__main__")
+exec(entry_code, {"__file__": launcher, "__name__": "__main__"})
 """
         result = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(HELPER)],
                                 cwd=self.repo, env=self.env, capture_output=True, timeout=20)
