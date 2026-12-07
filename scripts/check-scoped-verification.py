@@ -3282,5 +3282,357 @@ class ReviewRefreshGateTests(unittest.TestCase):
         self.paragraph(shared, "review", "publication", "fallback", "before", "apply")
 
 
+class InactiveFixConsumerTests(unittest.TestCase):
+    """Exercise real completion and delivery readers with retained withdrawn fixes."""
+
+    write = PreparationTests.write
+    git = PreparationTests.git
+    section = ReviewWorkflowContractTests.section
+    withdrawn_id = "T-02-fix-withdrawn"
+
+    def setUp(self) -> None:
+        PreparationTests.setUp(self)
+        self.env["FINALIZATION_TEST_ROOT"] = str(self.root)
+        self.git("branch", "integration", self.base)
+        self.active = (
+            "T-01 | active product | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n"
+            "  last_action: independently reviewed\n  target_files: src/a.py\n  blocker: none\n"
+            "  notes: tdd: red digest — AC-1 checked independently\n"
+            f"  branch: fixture\n  base_branch: integration\n  base_commit: {self.base}\n  commits: {self.head}\n"
+        )
+        self.approved = "None"
+        self.deferred = "None"
+        self.classification = ""
+        self.integration_decisions = ""
+        self.fix_block = ""
+        self.extra_blocks = ""
+        self.created = []
+        self.plan_rows = ["| T-01 | Active product | leaf | reviewed |"]
+        self.render()
+        self.assert_completion(0)
+        baseline = self.delivery()
+        self.assertEqual(baseline["items"], ["T-01"])
+        self.assertEqual(baseline["groups"][0]["original_commits"], [self.head])
+
+    def render(self) -> str:
+        verification = {
+            "source_tips": {".": self.head}, "observed_at": "2026-12-07T12:00:00+00:00",
+            "provenance": "independent disposable fixture", "coverage": "current product behavior",
+            "commands": [{"argv": ["true"], "exit_code": 0, "stdout": "", "stderr": ""}],
+        }
+        state = (
+            "flow: full\nbase_branch: integration\n## Phases\n- execution: complete\n- validation: in-progress\n"
+            "## Solution Design\n### Invariants\n- Preserve behavior.\n### Acceptance Criteria\n"
+            "- Deliver product.\n### Off-limits\n- Preserve unrelated work.\n## Subtask Progress\n"
+            + self.active + self.fix_block + self.extra_blocks
+            + "## Contract Check\ncontract-format: exact\n### Invariants\n| Invariant | Status |\n|---|---|\n"
+            "| Preserve behavior. | PASS: independent inspection. |\n### Acceptance Criteria\n"
+            "| Criterion | Status |\n|---|---|\n| Deliver product. | PASS: current behavior verified. |\n"
+            "### Off-limits\n| Constraint | Status |\n|---|---|\n"
+            "| Preserve unrelated work. | PASS: unrelated files retained. |\n"
+            "## Code Review\n### Findings\nNone\n### Summary\nIndependent review found no remaining defects.\n"
+            f"## Issue List\n### Approved\n{self.approved}\n### Deferred\n{self.deferred}\n"
+            "## Fix-Tasks\nfixes-created: complete\n"
+            f"fixes-count: {len(self.created)}\nCreated: {', '.join(self.created) or 'none'}\n"
+            + ("### Fix Classification\n" + self.classification + "\n" if self.classification else "")
+            + self.integration_decisions
+            + "## Final Verification\nverification-record: " + json.dumps(verification, sort_keys=True) + "\n"
+        )
+        self.write(TASK / "state.md", state)
+        self.write(TASK / "plan.md", "## Subtasks\n| ID | Name | Type | Status |\n|---|---|---|---|\n"
+                   + "\n".join(self.plan_rows) + "\n")
+        return state
+
+    def approval_digest(self, state: str) -> str:
+        """Bind exact trimmed section bodies, keyed by heading, in canonical JSON."""
+        fixes = self.section(state, "## Fix-Tasks")
+        selected = {
+            "## Issue List": self.section(state, "## Issue List").strip(),
+            "## Fix-Tasks → ### Fix Classification": (
+                self.section(fixes, "### Fix Classification").strip()
+                if "### Fix Classification" in fixes.splitlines() else ""),
+        }
+        for heading in sorted(re.findall(r"^## Integration Issues \([^\n]+\)$", state, re.M)):
+            selected[heading] = self.section(state, heading).strip()
+        return digest(canonical(selected))
+
+    def stamp(self, state: str) -> str:
+        marker = f"verification: withdrawn {self.withdrawn_id} {self.approval_digest(state)}"
+        lines = state.splitlines()
+        start = next(index for index, line in enumerate(lines) if line.startswith(self.withdrawn_id + " |"))
+        end = next((index for index in range(start + 1, len(lines))
+                    if lines[index] and not lines[index].startswith("  ")), len(lines))
+        notes = [index for index in range(start + 1, end) if lines[index].startswith("  notes:")]
+        self.assertTrue(notes)
+        index = notes[-1]
+        while index + 1 < end and lines[index + 1].startswith("    "):
+            index += 1
+        separator = "; " if lines[index].strip() != "notes:" else " "
+        lines[index] += separator + marker
+        state = "\n".join(lines) + "\n"
+        self.write(TASK / "state.md", state)
+        return state
+
+    def withdraw(self, *, mixed: bool = False, composite: bool = False) -> str:
+        self.created = [self.withdrawn_id]
+        self.deferred = "1. Retired repair — current authoritative approval withdrawn."
+        self.classification = (
+            "| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |\n"
+            "|---|---|---|---|---|---|---|---|\n"
+            f"| #1 Retired repair | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |"
+        )
+        self.fix_block = (
+            f"{self.withdrawn_id} | retained historical fix | atomic-tests: not-started | "
+            "atomic-execution: not-started | atomic-validation: not-started\n"
+            "  last_action: not-started\n  target_files:\n  blocker: none\n  notes:\n"
+        )
+        self.plan_rows.append(f"| {self.withdrawn_id} | Retained repair | leaf | not-started |")
+        self.write(TASK / self.withdrawn_id / "description.md",
+                   "## Goal\nRepair the previously assigned scope.\n## Context\nHistorical assignment.\n"
+                   "## Acceptance Criteria\n- Resolve the assigned repair.\n")
+        if mixed:
+            self.approved = "1. Retained repair — approve only the separately assigned active scope."
+            self.deferred = "2. Removed behavior — approval of the original mixed group withdrawn."
+            self.classification += (
+                f"\n| #2 Removed behavior | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |\n"
+                "| #1 Retained repair | important | pass | pass | pass | pass | shared | T-04-fix-current |"
+            )
+            self.created.append("T-04-fix-current")
+            self.extra_blocks += self.active.replace("T-01 | active product", "T-04-fix-current | current repair")
+            self.plan_rows.append("| T-04-fix-current | Current repair | leaf | reviewed |")
+            self.write(TASK / "T-04-fix-current/description.md",
+                       "## Goal\nRepair the still-approved scope only.\n## Acceptance Criteria\n- Resolve issue 1.\n")
+        if composite:
+            self.extra_blocks += (
+                "[composite] T-03 | combined product | integration-validation: complete | rollup: done\n"
+                f"  children: T-01, {self.withdrawn_id}\n  blocker: none\n"
+                "  notes: integration validation passed — current combined fixture tree checked\n"
+            )
+            self.plan_rows.append("| T-03 | Combined product | composite | reviewed |")
+            self.integration_decisions = (
+                "## Integration Issues (T-03)\n### Approved\nNone\n### Deferred\n"
+                "1. Retired repair — authoritative integration approval withdrawn.\n"
+            )
+        return self.stamp(self.render())
+
+    def assert_completion(self, status: int) -> subprocess.CompletedProcess:
+        before = snapshot(self.repo)
+        result = subprocess.run([sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"),
+                                 str(self.task / "state.md"), "--before-completion"],
+                                cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        self.assertEqual(snapshot(self.repo), before, "The completion reader changed its input repository")
+        self.assertEqual(result.returncode, status, result.stderr)
+        if status:
+            self.assertRegex(result.stderr, r"^[a-z][a-z-]+: ")
+        return result
+
+    def delivery(self, *, status: int = 0, validate: bool = False) -> dict:
+        program = r"""
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from finalization_evidence import validation, delivery_scope, grouped_items
+from finalization_support import Refusal
+root, task = Path(sys.argv[2]), Path(sys.argv[3])
+state = (task / 'state.md').read_text()
+try:
+    if sys.argv[4] == 'validate':
+        validation(state, task, canonical=True, before_completion=True)
+    specs, assigned = delivery_scope(root, task, state, {}, 'full')
+    groups = [group for spec in specs for group in grouped_items(Path(spec['path']), assigned[spec['name']])]
+    print(json.dumps({'items': [item['id'] for members in assigned.values() for item in members],
+                      'repositories': [spec['name'] for spec in specs], 'groups': groups}, sort_keys=True))
+except Refusal as error:
+    print(json.dumps({'check': error.check, 'reason': error.reason}, sort_keys=True))
+    sys.exit(1)
+"""
+        before = snapshot(self.repo)
+        result = subprocess.run([sys.executable, "-I", "-c", program, str(SOURCE / "scripts"),
+                                 str(self.repo), str(self.task), "validate" if validate else "scope"],
+                                cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        self.assertEqual(snapshot(self.repo), before, "The delivery reader changed its input repository")
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+        return json.loads(result.stdout)
+
+    def test_baseline_actual_completion_and_delivery_readers_accept_active_history(self) -> None:
+        self.assert_completion(0)
+        self.assertEqual(self.delivery(validate=True)["items"], ["T-01"])
+
+    def test_before_completion_accepts_a_bound_withdrawal_without_rewriting_history(self) -> None:
+        state = self.withdraw()
+        self.assertIn("atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started", state)
+        self.assert_completion(0)
+        self.assertEqual((self.task / "state.md").read_text(), state)
+        self.assertIn(f"| {self.withdrawn_id} | Retained repair | leaf | not-started |",
+                      (self.task / "plan.md").read_text())
+
+    def test_delivery_scope_excludes_valid_withdrawal_before_branch_and_commit_grouping(self) -> None:
+        self.withdraw()
+        result = self.delivery()
+        self.assertEqual(result["items"], ["T-01"])
+        self.assertEqual(result["repositories"], ["."])
+        self.assertEqual([member["leaf"] for group in result["groups"] for member in group["members"]], ["T-01"])
+        self.assertEqual(result["groups"][0]["original_commits"], [self.head])
+
+    def test_approval_classification_and_integration_changes_invalidate_the_note(self) -> None:
+        state = self.withdraw(composite=True)
+        variants = {
+            "task approvals": state.replace("### Approved\nNone", "### Approved\n1. Retired repair — approved again.", 1),
+            "classification": state.replace("#1 Retired repair", "#1 Different repair", 1),
+            "integration decision": state.replace("authoritative integration approval withdrawn", "integration approval unresolved"),
+        }
+        for name, changed in variants.items():
+            with self.subTest(change=name):
+                self.write(TASK / "state.md", changed)
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_fresh_hash_does_not_override_an_approved_or_partly_approved_old_assignment(self) -> None:
+        state = self.withdraw()
+        for approved in ("1. Retired repair — still approved.", "1. Retired repair — approved with narrower scope."):
+            with self.subTest(approved=approved):
+                changed = state.replace("### Approved\nNone", "### Approved\n" + approved, 1)
+                self.stamp(changed)
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_missing_mismatched_or_later_stale_withdrawal_notes_fail_closed(self) -> None:
+        state = self.withdraw()
+        marker = f"verification: withdrawn {self.withdrawn_id} {self.approval_digest(state)}"
+        variants = {
+            "absent": state.replace(marker, ""),
+            "wrong digest": state.replace(marker, marker.rsplit(" ", 1)[0] + " sha256:" + "0" * 64),
+            "wrong identity": state.replace(marker, marker.replace(self.withdrawn_id, "T-09-fix-other")),
+            "latest stale": state.replace(marker, marker + "; " + marker.rsplit(" ", 1)[0] + " sha256:" + "0" * 64),
+            "malformed": state.replace(marker, marker + " extra"),
+            "duplicate authority": state + "\n## Issue List\n### Approved\nNone\n### Deferred\nNone\n",
+        }
+        for name, changed in variants.items():
+            with self.subTest(note=name):
+                self.write(TASK / "state.md", changed)
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_bound_notes_cannot_hide_started_or_forged_execution_evidence(self) -> None:
+        state = self.withdraw()
+        block = state.split(self.withdrawn_id + " |", 1)[1].split("## Contract Check", 1)[0]
+        variants = {
+            "execution started": block.replace("atomic-execution: not-started", "atomic-execution: in-progress"),
+            "tests performed": block.replace("atomic-tests: not-started", "atomic-tests: green"),
+            "review started": block.replace("atomic-validation: not-started", "atomic-validation: in-progress"),
+            "missing lifecycle": block.replace(" | atomic-execution: not-started", ""),
+            "changed files": block.replace("  target_files:\n", "  target_files: src/a.py\n"),
+            "commits": block + f"  commits: {self.head}\n",
+            "pull request": block + "  pr: https://github.com/example/project/pull/1\n",
+            "TDD note": block.replace("  notes:", "  notes: tdd: red digest — execution happened;", 1),
+            "GREEN output": block.replace("  notes:", "  notes: tdd: green output — retained execution;", 1),
+            "execution action": block.replace("last_action: not-started", "last_action: implementation completed"),
+        }
+        for name, changed in variants.items():
+            with self.subTest(evidence=name):
+                self.write(TASK / "state.md", state.replace(block, changed, 1))
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_inactive_plan_status_must_remain_canonically_not_started(self) -> None:
+        self.withdraw()
+        original = (self.task / "plan.md").read_text()
+        row = f"| {self.withdrawn_id} | Retained repair | leaf | not-started |"
+        for status in ("in-progress", "done", "reviewed", "deferred"):
+            with self.subTest(plan_status=status):
+                self.write(TASK / "plan.md", original.replace(row, row.replace("not-started", status)))
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_refreshed_integration_approval_cannot_be_hidden_by_a_fresh_note(self) -> None:
+        state = self.withdraw(composite=True)
+        old = "## Integration Issues (T-03)\n### Approved\nNone"
+        self.assertIn(old, state)
+        changed = state.replace(old, "## Integration Issues (T-03)\n### Approved\n1. Retired repair — approved again.")
+        self.stamp(changed)
+        self.assert_completion(1)
+        self.delivery(status=1)
+
+    def test_a_withdrawal_note_never_excludes_an_ordinary_leaf(self) -> None:
+        state = (self.task / "state.md").read_text()
+        marker = f"verification: withdrawn T-01 {self.approval_digest(state)}"
+        self.write(TASK / "state.md", state.replace("  notes:", "  notes: " + marker + ";", 1))
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        changed = (self.task / "state.md").read_text().replace("atomic-tests: green", "atomic-tests: not-started")
+        self.write(TASK / "state.md", changed)
+        self.assert_completion(1)
+        self.delivery(status=1, validate=True)
+
+    def test_active_tdd_and_repository_assignment_gates_survive_exclusion(self) -> None:
+        state = self.withdraw()
+        self.write(TASK / "state.md", state.replace("atomic-tests: green", "atomic-tests: not-started", 1))
+        self.assert_completion(1)
+        self.delivery(status=1, validate=True)
+        self.write(TASK / "state.md", state.replace("  branch: fixture", "  repo: unknown\n  branch: fixture", 1))
+        self.delivery(status=1)
+
+    def test_composite_child_history_is_retained_while_only_active_members_are_delivered(self) -> None:
+        state = self.withdraw(composite=True)
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        self.assertIn(f"children: T-01, {self.withdrawn_id}", (self.task / "state.md").read_text())
+        self.assertEqual((self.task / "state.md").read_text(), state)
+
+    def test_new_active_mapping_can_replace_a_withdrawn_mixed_group_without_erasing_it(self) -> None:
+        state = self.withdraw(mixed=True)
+        self.assert_completion(0)
+        result = self.delivery()
+        self.assertEqual(result["items"], ["T-01", "T-04-fix-current"])
+        self.assertIn(f"Created: {self.withdrawn_id}, T-04-fix-current", state)
+        self.assertIn(f"| #1 Retired repair | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |", state)
+        self.assertIn("| #1 Retained repair | important | pass | pass | pass | pass | shared | T-04-fix-current |", state)
+        self.assertEqual((self.task / "state.md").read_text(), state)
+
+    def test_fresh_last_notes_entry_supersedes_old_context_without_changing_lifecycle(self) -> None:
+        state = self.withdraw()
+        changed = state.replace("current authoritative approval withdrawn", "current authoritative approval withdrawn with updated reason")
+        self.stamp(changed)
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+
+
+class ReviewCompatibilityInstructionTests(unittest.TestCase):
+    """The producers expose evidence their existing completion consumers can verify."""
+
+    source = ReviewWorkflowContractTests.source
+    workflow = ReviewWorkflowContractTests.workflow
+    section = ReviewWorkflowContractTests.section
+    contains = ReviewWorkflowContractTests.contains
+    ordered = ReviewWorkflowContractTests.ordered
+    paragraph = ReviewRefreshGateTests.paragraph
+
+    def test_withdrawal_producer_binds_notes_to_current_authoritative_decisions(self) -> None:
+        text = self.workflow("validation-execute-fixes")
+        self.contains(text, "verification: withdrawn <fix-id> sha256:<approval-context>", "canonical JSON",
+                      "## Issue List", "### Fix Classification", "## Integration Issues", "not-started")
+        self.paragraph(text, "notes", "after", "classification", "SHA-256")
+        self.paragraph(text, "no", "commits", "PR", "TDD", "target_files:")
+
+    def test_classifier_appends_current_unassigned_work_without_reusing_mixed_history(self) -> None:
+        text = self.workflow("validation-classify-fixes")
+        guard = self.section(text, "## Guard")
+        self.contains(guard, "current approval readiness", "currently authorized assignment")
+        self.assertNotIn("classify only newly approved issues", " ".join(guard.split()))
+        self.paragraph(text, "historical mapping", "new mapping", "distinct", "still-approved")
+        self.paragraph(text, "append", "preserve", "mixed", "description")
+
+    def test_composite_done_persists_subject_and_active_children_before_final_review_entry(self) -> None:
+        text = self.workflow("composite-validation")
+        close = self.section(text, "## Step 2 — Verdict and close / fix")
+        done = close.split("**If DONE:**", 1)[1].split("**If NEEDS WORK:**", 1)[0]
+        self.contains(done, "subject_digest", "active_children", "recordless", "snapshot", "paths", "modes", "bytes")
+        self.ordered(done, "Persist", "subject_digest", "active_children", "DM-8")
+        guard = self.section(text, "## Guard")
+        self.contains(guard, "persisted", "subject_digest", "active_children", "recompute", "recordless")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
