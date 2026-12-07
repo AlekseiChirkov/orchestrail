@@ -1,0 +1,19 @@
+scripts/test-set.json
+  s_635c23d097e391::t_b6a88edc489e43 14-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23f5eb495d0ed55ccde843046477db615fded46e",
+  "prompts": {},
+  "sessions": {
+    "s_635c23d097e391": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2508e-3020-78d2-a692-a7d79a6c7316",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
