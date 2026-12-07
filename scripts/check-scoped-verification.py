@@ -326,6 +326,34 @@ class PreparationTests(unittest.TestCase):
         self.assert_subject(self.prepare(listed=("src/missing.py", "src/b.py", "tests/test_a.py")),
                             entries, base=self.base, clean=False)
 
+    def test_manifest_records_file_directory_replacements_at_each_path(self) -> None:
+        self.write("file-before", "old file\n")
+        self.write("directory-before/child", "old child\n")
+        self.git("add", "--", "file-before", "directory-before/child")
+        self.git("commit", "-m", "test: establish replacement paths")
+        self.head = self.git("rev-parse", "HEAD").strip()
+        self.base = self.head
+
+        (self.repo / "file-before").unlink()
+        self.write("file-before/new-child", "new child\n")
+        (self.repo / "directory-before/child").unlink()
+        (self.repo / "directory-before").rmdir()
+        self.write("directory-before", "new file\n")
+
+        entries = [self.entry("A", "directory-before", b"new file\n"),
+                   self.entry("D", "directory-before/child"),
+                   self.entry("D", "file-before"),
+                   self.entry("A", "file-before/new-child", b"new child\n")]
+        for listed in ((), ("file-before", "directory-before/child")):
+            with self.subTest(listed=listed):
+                self.assert_subject(self.prepare(listed=listed), entries, base=self.base, clean=False)
+
+    def test_manifest_hashes_a_directory_symlink_as_link_text(self) -> None:
+        (self.repo / "source-link").symlink_to("src", target_is_directory=True)
+        entries = [self.entry("listed", "source-link", b"src")]
+        self.assert_subject(self.prepare(base=False, listed=("source-link",)), entries,
+                            base=None, clean=False)
+
     def test_absolute_duplicate_and_service_paths_use_top_level_names(self) -> None:
         self.write("svc/x.py", "X = 1\n")
         self.write(TASK / "T-02-beta/description.md", LEAF.replace("## Context\n", "## Context\nworking_dir: ../../../../../svc\n"))
@@ -359,6 +387,16 @@ class PreparationTests(unittest.TestCase):
         for path in ("escape/../a.py", "src/jump/../a.py"):
             with self.subTest(path=path):
                 self.invoke(self.arguments(base=False, listed=(path,)), status=2, error="path-invalid")
+
+    def test_description_parent_navigation_checks_the_supplied_path(self) -> None:
+        outside = self.root / "outside-description"
+        (outside / "child").mkdir(parents=True)
+        (outside / "description.md").write_text(LEAF + "\nOutside.\n")
+        leaf = (self.task / DESCRIPTION).parent
+        (leaf / "jump").symlink_to(outside / "child", target_is_directory=True)
+        args = self.arguments(base=False, listed=())
+        args[args.index("--description") + 1] = str(leaf / "jump/../description.md")
+        self.invoke(args, status=2, error="path-invalid")
 
     def test_nested_and_foreign_linked_repositories_are_refused(self) -> None:
         nested = self.repo / "nested"
