@@ -1121,6 +1121,35 @@ def owned_metadata_change(root: Path, repo: Path, relative: str, journal: dict |
     return owns_knowledge(root, path, journal)
 
 
+def worktree_locations(repo: Path) -> dict[str, list[str]]:
+    """Read the existing branch-to-checkout inventory without changing worktrees."""
+    locations: dict[str, list[str]] = {}
+    location = ''
+    for line in git(repo, 'worktree', 'list', '--porcelain').splitlines():
+        if line.startswith('worktree '):
+            location = line[9:]
+        elif line.startswith('branch refs/heads/'):
+            require(location, 'worktree-unverified', 'Worktree branch has no recorded location')
+            locations.setdefault(line[len('branch refs/heads/'):], []).append(location)
+    return locations
+
+
+def pristine_allocation_checkouts(repo: Path, branch: str, base: str) -> None:
+    """A base ref cannot establish non-execution while its checkout contains work."""
+    for location in worktree_locations(repo).get(branch, []):
+        checkout = Path(location)
+        require(checkout.is_absolute() and checkout.is_dir(), 'withdrawal-unresolved',
+                'Allocated branch checkout is missing or invalid')
+        require(git(checkout, 'rev-parse', '--show-toplevel') == str(checkout)
+                and git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+                == git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+                and git(checkout, 'symbolic-ref', '--quiet', 'HEAD', codes=(0, 1)) == 'refs/heads/' + branch
+                and commit(checkout, 'HEAD') == base,
+                'withdrawal-unresolved', 'Allocated branch checkout identity or HEAD changed')
+        require(not git(checkout, 'status', '--porcelain', '-z', '--untracked-files=all'),
+                'withdrawal-unresolved', 'Allocated branch checkout contains tracked or untracked work')
+
+
 def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str) -> tuple[list[dict], dict]:
     items = blocks(state)
     inactive = inactive_fixes(state, task, items) if flow == 'full' else set()
@@ -1154,6 +1183,7 @@ def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str
                 allocated = git(repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, codes=(0, 1))
                 require(allocated == base and commit(repo, base) == base, 'withdrawal-unresolved',
                         'Withdrawn allocated branch is missing or no longer at its recorded base')
+                pristine_allocation_checkouts(repo, branch, base)
             continue
         name = field(item['body'], 'repo') or ('.' if len(specs) == 1 and specs[0]['name'] == '.' else None)
         require(name in assigned, 'repository-set-invalid', f'Leaf {item["id"]} is not assigned to the recorded repository set')
@@ -1361,14 +1391,7 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
         configured = git(repo, 'config', '--get-all', 'orchestrail.protectedBranch', codes=(0, 1)).splitlines()
         protected = list(dict.fromkeys(['main', 'master', 'release/*', base, *configured, *([remote_default] if remote_default else [])]))
         current = git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD', codes=(0, 1))
-        worktrees = git(repo, 'worktree', 'list', '--porcelain')
-        locations: dict[str, list[str]] = {}
-        location = ''
-        for line in worktrees.splitlines():
-            if line.startswith('worktree '):
-                location = line[9:]
-            elif line.startswith('branch refs/heads/'):
-                locations.setdefault(line[len('branch refs/heads/'):], []).append(location)
+        locations = worktree_locations(repo)
         target = {'branch': base, 'ref': integration_ref, 'tip': integration_tip}
         candidates = branch_candidates(root, original_task, original_spec, entry,
                                        assigned[entry['name']], protected, heads, metadata_inventory)
