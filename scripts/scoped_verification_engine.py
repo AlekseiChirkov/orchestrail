@@ -1,10 +1,12 @@
-"""Private Python 3.11+ engine for review preparation and check receipts.
+"""Private Python 3.11+ engine for preparation, check receipts and review records.
 
 The public scoped-verification.py entry point checks the runtime before loading
 this module by path. Preparation never writes. Check execution stores immutable
 receipts in the Git common directory and only reuses independently verified,
 previously referenced evidence. Every operation prints one canonical JSON line;
 check outcomes remain separate from helper input, storage and interruption errors.
+Review publication validates the sampled history and current evidence before an
+exclusive write; it never launches a check or writes workflow state.
 """
 
 from __future__ import annotations
@@ -31,6 +33,14 @@ JSON: TypeAlias = None | bool | int | str | list["JSON"] | dict[str, "JSON"]
 CHECKS = ("test", "lint", "typecheck")
 LEAF_ID = re.compile(r"T-[0-9]{2,}[a-z]?(-fix-[a-z0-9]+(-[a-z0-9]+)*)?\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+FULL_SCOPE = {"leaf": "full-leaf", "task": "full-task", "composite": "full-integration"}
+RECHECK_REASONS = {"no-prior-record", "prior-record-invalid", "prior-not-latest", "prior-accepted",
+                  "prior-subject-dirty", "prior-subject-unavailable", "contract-changed",
+                  "cross-leaf-change", "review-surface-expanded", "merged-result"}
+METHODS = {"inspection", "check:test", "check:lint", "check:typecheck"}
+RISKS = {"contract", "security", "data-integrity", "migration", "shared-dependency", "uncertain"}
+REREVIEW_REASONS = {"new-obligation", "evidence-changed", "prior-not-met", "finding-linked",
+                   "no-evidence-paths", "check-evidence"}
 HEADING = re.compile(rb" {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
 FENCE = re.compile(rb" {0,3}(`{3,}|~{3,})(.*)$")
 ITEM = re.compile(rb"(?:[-*+] |[0-9]+[.)] )")
@@ -487,8 +497,212 @@ def initial_recheck(level: str) -> dict[str, JSON]:
             "fix_diff": [], "open_findings": [], "rereview": [], "carry_eligible": []}
 
 
-def prepare(args: argparse.Namespace) -> dict[str, JSON]:
+@dataclass(frozen=True)
+class HistoryEntry:
+    path: Path
+    number: int
+    regular: bool
+    file_sha256: str | None
+    record: dict | None
+
+
+@dataclass(frozen=True)
+class ReviewHistory:
+    scope: str
+    entries: tuple[HistoryEntry, ...]
+
+    @property
+    def digest(self) -> str:
+        return sha256(canonical([[entry.path.name, entry.file_sha256 or "invalid"]
+                                 for entry in self.entries]))
+
+    @property
+    def next_sequence(self) -> int:
+        return 1 + max((entry.number for entry in self.entries if entry.regular), default=0)
+
+
+def review_history(task: Path, scope: str) -> ReviewHistory:
+    """Enumerate once, then bind identity and validation to each single byte sample."""
+    try:
+        directory = store_directory(task, "verification/reviews/" + scope)
+        names = [path for path in directory.iterdir() if re.fullmatch(r"[1-9][0-9]*\.json", path.name)]
+    except FileNotFoundError:
+        return ReviewHistory(scope, ())
+    except OSError as exc:
+        raise VerificationError("store-unwritable", "Cannot safely read review history", 3) from exc
+    entries = []
+    for path in sorted(names, key=lambda item: int(item.stem)):
+        regular, file_hash, record = False, None, None
+        try:
+            regular = stat.S_ISREG(path.lstat().st_mode)
+            data = store_bytes(task, path)
+            file_hash = sha256(data)
+            candidate = strict_json(data)
+            if valid_review_reference(candidate, scope, int(path.stem)):
+                record = candidate
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        entries.append(HistoryEntry(path, int(path.stem), regular, file_hash, record))
+    return ReviewHistory(scope, tuple(entries))
+
+
+def leaf_blocks(state: Markdown) -> dict[str, list[str]]:
+    section = state.section(((2, "Subtask Progress"),))
+    blocks: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in section.body.decode().splitlines() if section else []:
+        match = re.match(r"(?:\[composite\] )?(T-[^ |]+) \| ", line)
+        if match and LEAF_ID.fullmatch(match[1]):
+            if match[1] in blocks:
+                raise VerificationError("contract-ambiguous", "Repeated leaf progress block")
+            current = blocks.setdefault(match[1], [])
+            current.append(line)
+        elif current is not None and line.startswith("  "):
+            current.append(line)
+        else:
+            current = None
+    return blocks
+
+
+def latest_marker(state: Markdown, level: str, scope: str, step: str) -> str | None:
+    prefix = f"verification: review {scope} {step} "
+    entries = []
+    if level == "task":
+        section = state.section(((2, "Contract Check" if step == "contract" else "Code Review"),))
+        lines = section.body.decode().splitlines() if section else []
+        entries = [value.strip() for line in lines for value in line.split("; ")]
+    else:
+        notes = False
+        for line in leaf_blocks(state).get(scope, [])[1:]:
+            field = re.match(r"^  ([a-z_-]+):\s*(.*)$", line)
+            if field:
+                notes = field[1] == "notes"
+                if notes:
+                    entries.extend(value.strip() for value in field[2].split("; "))
+            elif notes:
+                entries.extend(value.strip() for value in line.strip().split("; "))
+    return next((entry for entry in reversed(entries) if entry.startswith(prefix)), None)
+
+
+def cross_leaf_change(inputs: Inputs, scope: str, paths: set[str]) -> bool:
+    if not paths:
+        return False
+    for key, lines in leaf_blocks(inputs.state).items():
+        if key == scope or lines[0].startswith("[composite]"):
+            continue
+        targets = next((line.split(":", 1)[1].strip() for line in lines[1:]
+                        if line.startswith("  target_files:")), "")
+        descriptions = list(inputs.task.glob(key + "-*/description.md"))
+        if len(descriptions) > 1:
+            raise VerificationError("contract-ambiguous", "More than one description owns a leaf")
+        work = inputs.repo.work
+        if descriptions:
+            _, description = checked_path(descriptions[0], inputs.task, inputs.task)
+            context = Markdown(read_source(description)).section(((2, "Context"),))
+            value = first_field(context.body, "working_dir") if context else None
+            if value:
+                work = description.parent / value
+        for value in targets.split(","):
+            if not value.strip():
+                continue
+            try:
+                name, _ = inputs.repo.path(value.strip(), base=work)
+            except VerificationError as exc:
+                if exc.code == "path-invalid":
+                    continue
+                raise
+            if name in paths:
+                return True
+    return False
+
+
+def recheck_plan(inputs: Inputs, prep: dict, history: ReviewHistory) -> tuple[dict, dict | None]:
+    plan = initial_recheck(prep["level"])
+    invalid = False
+    selected = None
+    for entry in reversed(history.entries):
+        if entry.record is None:
+            invalid = True
+        elif entry.record["step"] == prep["step"]:
+            selected = entry
+            break
+    prior = selected.record if selected else None
+    if selected:
+        plan["prior"] = {"path": str(selected.path), "file_sha256": selected.file_sha256,
+                         "record_digest": prior["record_digest"], "seq": prior["seq"], "verdict": prior["verdict"]}
+        plan["open_findings"] = [item["id"] for item in prior["findings"]
+                                 if item["status"] in {"open", "owner-decision"}]
+        head = prior["subject"]["head"]
+        available = head is not None and inputs.repo.revision(head, required=False) is not None
+        if available:
+            plan["fix_diff"] = change_manifest(inputs.repo, inputs.task, head, [])["entries"]
+    if prep["level"] == "composite":
+        return plan, prior
+    if invalid or prior is None:
+        plan["reasons"] = ["prior-record-invalid" if invalid else "no-prior-record"]
+        return plan, prior
+    reasons = set()
+    marker = (f"verification: review {prep['scope_key']} {prep['step']} "
+              f"#{prior['seq']} {prior['scope']} {selected.file_sha256}")
+    if latest_marker(inputs.state, prep["level"], prep["scope_key"], prep["step"]) != marker:
+        reasons.add("prior-not-latest")
+    if prep["level"] == "leaf" and prior["verdict"] != "NEEDS WORK":
+        reasons.add("prior-accepted")
+    if not prior["subject"]["clean"]:
+        reasons.add("prior-subject-dirty")
+    if not available:
+        reasons.add("prior-subject-unavailable")
+    old, new = prior["contract"], prep["contract"]
+    if (old["contract_digest"] != new["contract_digest"] or
+            (old["task_contract_hash"] is not None and new["task_contract_hash"] is not None
+             and old["task_contract_hash"] != new["task_contract_hash"])):
+        reasons.add("contract-changed")
+    fix_paths = {item["path"] for item in plan["fix_diff"]}
+    if prep["level"] == "leaf" and cross_leaf_change(inputs, prep["scope_key"], fix_paths):
+        reasons.add("cross-leaf-change")
+    known_paths = fix_paths | {item["path"] for item in prior["subject"]["entries"]}
+    if any(item["path"] not in known_paths for item in prep["subject"]["entries"]):
+        reasons.add("review-surface-expanded")
+    plan["reasons"] = sorted(reasons)
+    if reasons:
+        return plan, prior
+    plan["minimum_scope"] = "finding-led"
+    previous = {item["id"]: item for item in prior["obligations"]}
+    linked = {key for item in prior["findings"] if item["id"] in plan["open_findings"]
+              for key in item["obligations"]}
+    for item in prep["obligations"]:
+        old = previous.get(item["id"])
+        why = None
+        if old is None:
+            why = "new-obligation"
+        else:
+            changed = False
+            for evidence in old["evidence_paths"]:
+                try:
+                    _, path = inputs.repo.path(evidence["path"], base=inputs.repo.root)
+                    changed |= file_digest(path) != evidence["sha256"]
+                except VerificationError:
+                    changed = True
+            if changed:
+                why = "evidence-changed"
+            elif old["state"] not in {"verified", "carried"}:
+                why = "prior-not-met"
+            elif item["id"] in linked:
+                why = "finding-linked"
+            elif not old["evidence_paths"] or not old["method"]:
+                why = "no-evidence-paths"
+            elif any(method.startswith("check:") for method in old["method"]):
+                why = "check-evidence"
+        if why:
+            plan["rereview"].append({"id": item["id"], "why": why})
+        elif old["method"] == ["inspection"]:
+            plan["carry_eligible"].append(item["id"])
+    return plan, prior
+
+
+def preparation_context(args: argparse.Namespace) -> tuple[dict, Inputs, ReviewHistory, dict | None]:
     inputs = resolve_inputs(args)
+    history = review_history(inputs.task, args.scope_key)
     contract, obligations, warnings = coverage(inputs, args)
     preparation: dict[str, JSON] = {
         "schema_version": 1, "kind": "review_preparation", "level": args.level,
@@ -498,10 +712,15 @@ def prepare(args: argparse.Namespace) -> dict[str, JSON]:
         "checks": check_definitions(inputs.ai, warnings),
         "atomic_tests": atomic_tests(inputs.state, args.scope_key) if args.level == "leaf" else None,
         "subject": change_manifest(inputs.repo, inputs.task, args.base, args.listed),
-        "recheck": initial_recheck(args.level), "history_digest": sha256(canonical([])),
+        "history_digest": history.digest,
     }
+    preparation["recheck"], prior = recheck_plan(inputs, preparation, history)
     preparation["preparation_digest"] = sha256(canonical(preparation)[:-1])
-    return preparation
+    return preparation, inputs, history, prior
+
+
+def prepare(args: argparse.Namespace) -> dict[str, JSON]:
+    return preparation_context(args)[0]
 
 
 class Parser(argparse.ArgumentParser):
@@ -646,7 +865,7 @@ def publication_matches(root: Path, path: Path, data: bytes) -> bool:
         return False
 
 
-def publish_bytes(root: Path, relative: str, data: bytes) -> Path:
+def publish_bytes(root: Path, relative: str, data: bytes, *, exclusive: bool = False) -> Path:
     """Publish once by a hard link; existing bytes are never replaced or repaired."""
     target = root / relative
     parent = store_directory(root, target.parent.relative_to(root).as_posix(), create=True)
@@ -663,7 +882,7 @@ def publish_bytes(root: Path, relative: str, data: bytes) -> Path:
         try:
             os.link(temporary, target, follow_symlinks=False)
         except OSError:
-            if not publication_matches(root, target, data):
+            if exclusive or not publication_matches(root, target, data):
                 raise
         committed = True
     finally:
@@ -1078,10 +1297,10 @@ def evidence_rows(value: object) -> bool:
         and (row["sha256"] is None or is_digest(row["sha256"])) for row in value)
 
 
-def valid_review_finding(finding: dict, scope: str) -> bool:
+def valid_review_finding(finding: dict, scope: str, *, draft: bool = False) -> bool:
     keys = {"id", "severity", "title", "obligations", "locations", "evidence", "status", "same_as", "check", "decision"}
     if (not fields(finding, keys) or not isinstance(finding["id"], str)
-            or not re.fullmatch(re.escape(scope) + r"/F[1-9][0-9]*", finding["id"])
+            or (not draft and not re.fullmatch(re.escape(scope) + r"/F[1-9][0-9]*", finding["id"]))
             or finding["severity"] not in {"critical", "important", "optional"}
             or not isinstance(finding["title"], str) or not finding["title"]
             or finding["status"] not in {"open", "owner-decision", "resolved", "withdrawn", "owner-accepted"}
@@ -1098,6 +1317,8 @@ def valid_review_finding(finding: dict, scope: str) -> bool:
         if (not fields(location, {"path", "line"}) or not relative_evidence_path(location["path"])
                 or (location["line"] is not None and (type(location["line"]) is not int or location["line"] < 1))):
             return False
+    if draft:
+        return finding["decision"] is None or isinstance(finding["decision"], str)
     if finding["status"] == "owner-accepted":
         return isinstance(finding["decision"], str) and bool(re.fullmatch(
             r"(?:task:state\.md|ai:adr/[^/:]+\.md):[1-9][0-9]*", finding["decision"]))
@@ -1220,10 +1441,120 @@ def valid_review_reference(record: dict, scope: str, number: int) -> bool:
             or any(item["severity"] in {"critical", "important"} and item["status"] in {"open", "owner-decision"}
                    for item in record["findings"])):
         return False
-    return True
+    return valid_review_relations(record)
 
 
-def referenced_receipts(task: Path) -> dict[str, list[dict]]:
+def valid_manifest_entries(value: object, *, listed: bool) -> bool:
+    if not isinstance(value, list):
+        return False
+    statuses = {"A", "M", "D", "T"} | ({"listed"} if listed else set())
+    for item in value:
+        if (not fields(item, {"status", "path", "sha256"}) or item["status"] not in statuses
+                or not relative_evidence_path(item["path"])
+                or (item["sha256"] is not None and not is_digest(item["sha256"]))):
+            return False
+    names = [item["path"] for item in value]
+    return names == sorted(set(names))
+
+
+def valid_review_relations(record: dict) -> bool:
+    """Validate nested closed schemas and stored facts without rereading old inputs."""
+    recheck = record["recheck"]
+    if (not sorted_strings(recheck["reasons"], RECHECK_REASONS)
+            or not valid_manifest_entries(recheck["fix_diff"], listed=False)
+            or not valid_manifest_entries(record["subject"]["entries"], listed=True)):
+        return False
+    expected_reasons = set(recheck["reasons"])
+    if record["minimum_scope"] == "finding-led" and record["scope"] != "finding-led":
+        expected_reasons.add("reviewer-widened")
+    if record["expansion_reasons"] != sorted(expected_reasons):
+        return False
+    prior = recheck["prior"]
+    if prior is not None and (not fields(prior, {"path", "file_sha256", "record_digest", "seq", "verdict"})
+            or not isinstance(prior["path"], str) or not prior["path"]
+            or not is_digest(prior["file_sha256"]) or not is_digest(prior["record_digest"])
+            or type(prior["seq"]) is not int or prior["seq"] < 1
+            or prior["verdict"] not in (None, "DONE", "NEEDS WORK")):
+        return False
+    pattern = re.escape(record["scope_key"]) + r"/F[1-9][0-9]*"
+    if (len(recheck["open_findings"]) != len(set(recheck["open_findings"]))
+            or not all(re.fullmatch(pattern, name) for name in recheck["open_findings"])):
+        return False
+    ids = {item["id"] for item in record["obligations"]}
+    rereview = recheck["rereview"]
+    if not all(fields(item, {"id", "why"}) and item["id"] in ids
+               and item["why"] in REREVIEW_REASONS for item in rereview):
+        return False
+    rereview_ids = [item["id"] for item in rereview]
+    carry = recheck["carry_eligible"]
+    if (len(rereview_ids) != len(set(rereview_ids)) or len(carry) != len(set(carry))
+            or not set(carry) <= ids or set(carry) & set(rereview_ids)):
+        return False
+    if record["minimum_scope"] == "finding-led":
+        if recheck["reasons"] or prior is None or set(carry) | set(rereview_ids) != ids:
+            return False
+    elif carry or rereview:
+        return False
+    if record["level"] == "leaf" and record["tdd_audit"]["atomic_tests"] not in {
+            "not-started", "red", "green", "n-a", "failed", "pinned", "absent"}:
+        return False
+    if (record["level"] != "leaf" and record["tdd_audit"]["atomic_tests"] is not None
+            and record["tdd_audit"]["atomic_tests"] not in {
+                "not-started", "red", "green", "n-a", "failed", "pinned", "absent"}):
+        return False
+    required = {item["path"] for item in (recheck["fix_diff"] if record["scope"] == "finding-led"
+                                         else record["subject"]["entries"])}
+    if not required <= set(record["reviewed_paths"]):
+        return False
+    if record["scope"] == "finding-led" and (
+            sorted(item["path"] for item in record["interface_impact"]) != sorted(required)
+            or any(item["classification"] != "none" for item in record["interface_impact"])):
+        return False
+    outcomes = record["outcomes"]
+    if (not all(valid_outcome(item) for item in outcomes)
+            or sorted(item["finding"] for item in outcomes) != sorted(recheck["open_findings"])):
+        return False
+    findings = {item["id"]: item for item in record["findings"]}
+    for item in outcomes:
+        finding = findings.get(item["finding"])
+        if item["outcome"] in {"remains", "owner-decision"}:
+            if finding is None or finding["status"] not in {"open", "owner-decision"}:
+                return False
+        elif finding is not None and finding["status"] != item["outcome"]:
+            return False
+        if item["outcome"] == "withdrawn" and not evidence_text_present(item["evidence"]):
+            return False
+        if item["outcome"] == "owner-accepted":
+            if not isinstance(item["decision"], str) or not re.fullmatch(
+                    r"(?:task:state\.md|ai:adr/[^/:]+\.md):[1-9][0-9]*", item["decision"]):
+                return False
+        elif item["decision"] is not None:
+            return False
+    passed = {item["check"] for item in record["checks"] if item["command_status"] == {"kind": "exit", "code": 0}}
+    for item in record["obligations"]:
+        expected_kind = {"AC": "acceptance", "INV": "invariant", "OFF": "off-limits"}[item["id"].split("-", 1)[0]]
+        if item["kind"] != expected_kind:
+            return False
+        if item["state"] == "carried" and (item["id"] not in carry or prior is None
+                or item["carried_from"] != prior["seq"] or item["method"] != ["inspection"]
+                or not item["evidence_paths"]):
+            return False
+        if item["state"] == "verified" and (("inspection" in item["method"]
+                and not item["evidence_paths"] and not item["note"].strip())
+                or any(method[6:] not in passed for method in item["method"] if method.startswith("check:"))):
+            return False
+    if any(item["command_status"]["code"] != 0 and not any(
+            finding["check"] == item["check"] and finding["severity"] in {"critical", "important"}
+            for finding in record["findings"]) for item in record["checks"]):
+        return False
+    met = (all(item["state"] in {"verified", "carried"} for item in record["obligations"])
+           and all(item["command_status"]["code"] == 0 for item in record["checks"])
+           and not any(item["severity"] in {"critical", "important"} and item["status"] in {"open", "owner-decision"}
+                       for item in record["findings"]))
+    return record["level"] == "task" or record["verdict"] == ("DONE" if met else "NEEDS WORK")
+
+
+def referenced_receipts(task: Path, sampled: ReviewHistory | None = None) -> dict[str, list[dict]]:
     """Read only physical, regular, self-verified records from this exact task."""
     found = {}
     try:
@@ -1232,18 +1563,12 @@ def referenced_receipts(task: Path) -> dict[str, list[dict]]:
             if scope.name != "task" and not LEAF_ID.fullmatch(scope.name):
                 continue
             try:
-                directory = store_directory(task, "verification/reviews/" + scope.name)
-                for path in directory.iterdir():
-                    if not re.fullmatch(r"[1-9][0-9]*\.json", path.name):
-                        continue
-                    try:
-                        record = strict_json(store_bytes(task, path))
-                        if valid_review_reference(record, scope.name, int(path.stem)):
-                            for item in record["checks"]:
-                                found.setdefault(item["receipt_id"], []).append(item)
-                    except (OSError, ValueError, KeyError, TypeError):
-                        continue
-            except OSError:
+                history = sampled if sampled and scope.name == sampled.scope else review_history(task, scope.name)
+                for entry in history.entries:
+                    if entry.record:
+                        for item in entry.record["checks"]:
+                            found.setdefault(item["receipt_id"], []).append(item)
+            except (OSError, VerificationError):
                 continue
     except OSError:
         pass
@@ -1383,6 +1708,327 @@ def execute_run(args: argparse.Namespace, attempt: ExecutionState) -> dict:
         raise RunError(exc.code, exc.detail, exc.status, attempt.started, attempt.command_status) from exc
 
 
+class RecordRefused(VerificationError):
+    """Return all applicable draft refusal reasons in canonical order."""
+
+    def __init__(self, reasons: set[str]) -> None:
+        super().__init__("record-refused", "Review draft does not satisfy the current review contract", 1)
+        self.reasons = sorted(reasons)
+
+
+def valid_evidence_text(value: object) -> bool:
+    return isinstance(value, str) or (isinstance(value, list) and all(isinstance(item, str) for item in value))
+
+
+def evidence_text_present(value: str | list[str]) -> bool:
+    return bool(value.strip()) if isinstance(value, str) else any(item.strip() for item in value)
+
+
+def valid_outcome(value: object) -> bool:
+    return (fields(value, {"finding", "outcome", "evidence", "decision"})
+            and isinstance(value["finding"], str)
+            and value["outcome"] in {"resolved", "remains", "withdrawn", "owner-decision", "owner-accepted"}
+            and valid_evidence_text(value["evidence"])
+            and (value["decision"] is None or isinstance(value["decision"], str)))
+
+
+def valid_draft(draft: dict) -> bool:
+    """Check closed shapes before interpreting any draft-controlled paths or identities."""
+    keys = {"level", "step", "scope_key", "preparation_digest", "tier", "scope", "obligations", "checks",
+            "reviewed_paths", "interface_impact", "tdd_audit", "findings", "outcomes", "verdict"}
+    if (not fields(draft, keys)
+            or not all(isinstance(draft[key], str) for key in ("level", "step", "scope_key"))
+            or not is_digest(draft["preparation_digest"]) or not isinstance(draft["tier"], str)
+            or draft["scope"] not in {*FULL_SCOPE.values(), "finding-led"}
+            or draft["verdict"] not in ("DONE", "NEEDS WORK", None)
+            or not sorted_strings(draft["reviewed_paths"])
+            or not all(relative_evidence_path(path) for path in draft["reviewed_paths"])
+            or not fields(draft["tdd_audit"], {"atomic_tests", "outcome"})
+            or draft["tdd_audit"]["outcome"] not in {"performed", "not-applicable"}
+            or (draft["tdd_audit"]["atomic_tests"] is not None
+                and not isinstance(draft["tdd_audit"]["atomic_tests"], str))):
+        return False
+    for name in ("obligations", "checks", "findings", "outcomes", "interface_impact"):
+        if not isinstance(draft[name], list) or not all(isinstance(item, dict) for item in draft[name]):
+            return False
+    for item in draft["obligations"]:
+        if (not fields(item, {"id", "state", "method", "evidence_paths", "risks", "note"})
+                or not isinstance(item["id"], str) or not isinstance(item["state"], str)
+                or not sorted_strings(item["method"], METHODS) or not sorted_strings(item["risks"], RISKS)
+                or not evidence_rows(item["evidence_paths"]) or not isinstance(item["note"], str)):
+            return False
+    for item in draft["checks"]:
+        if (not fields(item, {"check", "receipt_id"}) or item["check"] not in CHECKS
+                or not is_digest(item["receipt_id"])):
+            return False
+    for item in draft["interface_impact"]:
+        if (not fields(item, {"path", "classification"}) or not relative_evidence_path(item["path"])
+                or item["classification"] not in {"none", "interface-change", "invariant-change", "unknown"}):
+            return False
+    return (all(valid_review_finding(item, draft["scope_key"], draft=True) for item in draft["findings"])
+            and all(valid_outcome(item) for item in draft["outcomes"]))
+
+
+def decision_resolves(inputs: Inputs, reference: str | None, finding: str) -> bool:
+    """Resolve a disposition only in the owner's permitted source locations."""
+    if not isinstance(reference, str):
+        return False
+    match = re.fullmatch(r"(task:state\.md|ai:adr/([^/:]+\.md)):([1-9][0-9]*)", reference)
+    if not match:
+        return False
+    try:
+        if match[2] is None:
+            document = inputs.state
+        else:
+            _, path = checked_path("adr/" + match[2], inputs.ai, resolve(inputs.ai))
+            document = Markdown(regular_bytes(path))
+        number = int(match[3]) - 1
+        if number >= len(document.lines) or not re.search(
+                r"(?<![A-Za-z0-9_/-])" + re.escape(finding) + r"(?![A-Za-z0-9_/-])",
+                document.lines[number].decode("utf-8")):
+            return False
+        if match[2] is not None:
+            return True
+        ancestors = []
+        for heading in document.headings:
+            if heading.line > number:
+                break
+            while ancestors and ancestors[-1].level >= heading.level:
+                ancestors.pop()
+            ancestors.append(heading)
+        allowed = (((2, "Task Analysis"), (3, "Assumptions")),
+                   ((2, "Issue List"), (3, "Deferred")), ((2, "Open Questions (batch)"),))
+        names = [(heading.level, heading.title) for heading in ancestors]
+        for section in allowed:
+            document.section(section)
+            if all(item in names for item in section):
+                return True
+    except (OSError, ValueError, UnicodeError, VerificationError):
+        pass
+    return False
+
+
+def record_checks(inputs: Inputs, prep: dict, draft: dict,
+                  history: ReviewHistory, reasons: set[str]) -> list[dict]:
+    """Verify current receipts without running a check or creating a receipt store."""
+    names = [item["check"] for item in draft["checks"]]
+    defined = [item["check"] for item in prep["checks"]["defined"]]
+    if sorted(names) != sorted(defined):
+        reasons.add("check-missing")
+    references = referenced_receipts(inputs.task, history)
+    data = read_source(inputs.ai / "context/runbook.md", optional=True)
+    section = Markdown(data).section(((2, "Commands"),)) if data else None
+    checks = []
+    for check in draft["checks"]:
+        name = check["check"]
+        if name not in defined:
+            continue
+        value = first_field(section.body, name) if section else None
+        if value is None or not value or value.startswith(("<", "(")):
+            reasons.add("check-missing")
+            continue
+        _, current, _ = check_inputs(inputs.repo, inputs.task, name, value, shell_candidate(inputs.repo.work))
+        relative = ("orchestrail-verification/receipts/" + current["inputs_digest"][7:] + "/"
+                    + check["receipt_id"][7:] + ".json")
+        path = inputs.repo.common / relative
+        try:
+            receipt = strict_json(store_bytes(inputs.repo.common, path))
+        except FileNotFoundError:
+            reasons.add("check-missing")
+            continue
+        except (OSError, ValueError, UnicodeError):
+            reasons.update({"check-missing", "check-incomplete"})
+            continue
+        try:
+            if (not valid_receipt(receipt, path, current["inputs_digest"])
+                    or receipt["check"] != name):
+                reasons.update({"check-missing", "check-incomplete"})
+                continue
+            same_tree = receipt["inputs_after"]["tree_digest"] == current["tree_digest"]
+            if not same_tree:
+                reasons.add("check-missing")
+            evidence, _ = receipt_evidence(inputs.repo, receipt)
+        except (OSError, ValueError, KeyError, TypeError):
+            reasons.add("check-incomplete")
+            continue
+        if evidence != "usable" or receipt["command_status"]["kind"] != "exit":
+            reasons.add("check-incomplete")
+        elif receipt["command_status"]["code"] != 0 and not any(
+                item["check"] == name and item["severity"] in {"important", "critical"}
+                for item in draft["findings"]):
+            reasons.add("check-failure-unreported")
+        if not same_tree:
+            continue
+        action = "reused" if any(item["check"] == name and item["command_status"] == receipt["command_status"]
+                                  for item in references.get(check["receipt_id"], [])) else "executed"
+        checks.append(check | {"command_status": receipt["command_status"], "evidence": evidence, "action": action})
+    return checks
+
+
+def record_findings(inputs: Inputs, prep: dict, draft: dict, history: ReviewHistory,
+                    prior: dict | None, reasons: set[str]) -> None:
+    expected = prep["recheck"]["open_findings"]
+    outcomes = draft["outcomes"]
+    if sorted(item["finding"] for item in outcomes) != sorted(expected):
+        reasons.add("prior-outcome-missing")
+    findings = {item["id"]: item for item in draft["findings"]}
+    if len(findings) != len(draft["findings"]):
+        reasons.add("finding-id-invalid")
+    previous = {item["id"]: item for item in prior["findings"]} if prior else {}
+    known = {item["id"] for entry in history.entries if entry.record
+             for item in entry.record["findings"]}
+    highest = max((int(name.rsplit("/F", 1)[1]) for name in known), default=0)
+    for outcome in outcomes:
+        finding = findings.get(outcome["finding"])
+        disposition = outcome["outcome"]
+        if disposition in {"remains", "owner-decision"}:
+            if finding is None or finding["status"] not in {"open", "owner-decision"}:
+                reasons.add("prior-outcome-missing")
+        elif finding is not None and finding["status"] != disposition:
+            reasons.add("prior-outcome-missing")
+        if disposition == "withdrawn" and not evidence_text_present(outcome["evidence"]):
+            reasons.add("withdrawal-unjustified")
+        if disposition == "owner-accepted":
+            if not decision_resolves(inputs, outcome["decision"], outcome["finding"]):
+                reasons.add("owner-decision-unreferenced")
+        elif outcome["decision"] is not None:
+            reasons.add("draft-invalid")
+    for finding in draft["findings"]:
+        match = re.fullmatch(re.escape(prep["scope_key"]) + r"/F([1-9][0-9]*)", finding["id"])
+        if (not match or (finding["id"] not in previous and
+                (int(match[1]) <= highest or finding["status"] not in {"open", "owner-decision"}))
+                or (finding["id"] in previous and previous[finding["id"]]["status"] not in {"open", "owner-decision"}
+                    and finding["status"] in {"open", "owner-decision"})
+                or (finding["same_as"] is not None and finding["same_as"] not in known)):
+            reasons.add("finding-id-invalid")
+        if finding["status"] == "owner-accepted":
+            if not decision_resolves(inputs, finding["decision"], finding["id"]):
+                reasons.add("owner-decision-unreferenced")
+        elif finding["decision"] is not None:
+            reasons.add("draft-invalid")
+
+
+def record_obligations(inputs: Inputs, prep: dict, draft: dict, prior: dict | None,
+                       checks: list[dict], reasons: set[str]) -> list[dict]:
+    plan = {item["id"]: item for item in prep["obligations"]}
+    if (sorted(item["id"] for item in draft["obligations"]) != sorted(plan)
+            or any(item["state"] not in {"verified", "carried", "unverified", "failed"}
+                   for item in draft["obligations"])):
+        reasons.add("obligations-mismatch")
+    old = {item["id"]: item for item in prior["obligations"]} if prior else {}
+    passed = {item["check"] for item in checks if item["evidence"] == "usable"
+              and item["command_status"] == {"kind": "exit", "code": 0}}
+    result = []
+    for item in draft["obligations"]:
+        row = dict(item)
+        if item["id"] in plan:
+            row.update({key: plan[item["id"]][key] for key in ("kind", "text_sha256")})
+        if item["state"] == "carried":
+            previous = old.get(item["id"])
+            if (draft["scope"] != "finding-led" or item["id"] not in prep["recheck"]["carry_eligible"]
+                    or item["evidence_paths"] or previous is None):
+                reasons.add("carry-invalid")
+            elif item["method"] != previous["method"] or previous["method"] != ["inspection"]:
+                reasons.add("evidence-missing")
+            else:
+                row.update(evidence_paths=previous["evidence_paths"], carried_from=prior["seq"])
+        else:
+            for evidence in item["evidence_paths"]:
+                _, path = inputs.repo.path(evidence["path"], base=inputs.repo.root)
+                if file_digest(path) != evidence["sha256"]:
+                    reasons.add("preparation-stale")
+            if item["state"] == "verified":
+                if (not item["method"] or ("inspection" in item["method"]
+                        and not item["evidence_paths"] and not item["note"].strip())
+                        or any(method[6:] not in passed for method in item["method"] if method.startswith("check:"))):
+                    reasons.add("evidence-missing")
+        result.append(row)
+    return result
+
+
+def record_scope(inputs: Inputs, prep: dict, draft: dict, reasons: set[str]) -> None:
+    full = FULL_SCOPE[prep["level"]]
+    minimum = prep["recheck"]["minimum_scope"]
+    if draft["scope"] not in {full, "finding-led"} or (minimum == full and draft["scope"] != full):
+        reasons.add("scope-too-narrow")
+    if draft["scope"] == "finding-led":
+        required = {item["path"] for item in prep["recheck"]["fix_diff"]}
+        impacts = draft["interface_impact"]
+        if (sorted(item["path"] for item in impacts) != sorted(required)
+                or any(item["classification"] != "none" for item in impacts)):
+            reasons.add("scope-too-narrow")
+    else:
+        required = {item["path"] for item in prep["subject"]["entries"]}
+        if draft["interface_impact"]:
+            reasons.add("draft-invalid")
+    if not required <= set(draft["reviewed_paths"]):
+        reasons.add("coverage-incomplete")
+    paths = draft["reviewed_paths"] + [item["path"] for item in draft["interface_impact"]]
+    paths += [location["path"] for finding in draft["findings"] for location in finding["locations"]]
+    deletions = {item["path"] for item in prep["subject"]["entries"] + prep["recheck"]["fix_diff"]
+                 if item["status"] == "D"}
+    for path in paths:
+        inputs.repo.path(path, base=inputs.repo.root, allow_directory=path in deletions)
+
+
+def publish_record(args: argparse.Namespace) -> dict:
+    prep, inputs, history, prior = preparation_context(args)
+    try:
+        draft = strict_json(regular_bytes(Path.cwd() / args.draft))
+        valid = valid_draft(draft)
+    except (OSError, ValueError, KeyError, TypeError):
+        valid = False
+    if not valid:
+        raise RecordRefused({"draft-invalid"})
+    reasons: set[str] = set()
+    if any(draft[key] != prep[key] for key in ("level", "step", "scope_key")):
+        reasons.add("draft-invalid")
+    if prep["preparation_digest"] != draft["preparation_digest"]:
+        reasons.add("preparation-stale")
+    if draft["tier"] != "standard":
+        reasons.add("tier-invalid")
+    audit = draft["tdd_audit"]
+    if (audit["outcome"] != ("performed" if prep["level"] == "leaf" else "not-applicable")
+            or (prep["level"] == "leaf" and audit["atomic_tests"] != prep["atomic_tests"])
+            or (audit["atomic_tests"] is not None and audit["atomic_tests"] not in {
+                "not-started", "red", "green", "n-a", "failed", "pinned", "absent"})):
+        reasons.add("tdd-audit-invalid")
+    record_scope(inputs, prep, draft, reasons)
+    record_findings(inputs, prep, draft, history, prior, reasons)
+    checks = record_checks(inputs, prep, draft, history, reasons)
+    obligations = record_obligations(inputs, prep, draft, prior, checks, reasons)
+    all_met = (all(item["state"] in {"verified", "carried"} for item in obligations)
+               and not any(item["severity"] in {"critical", "important"}
+                           and item["status"] in {"open", "owner-decision"} for item in draft["findings"])
+               and len(checks) == len(prep["checks"]["defined"])
+               and all(item["command_status"] == {"kind": "exit", "code": 0}
+                       and item["evidence"] == "usable" for item in checks))
+    expected_verdict = None if prep["level"] == "task" else "DONE" if all_met else "NEEDS WORK"
+    if draft["verdict"] != expected_verdict:
+        reasons.add("verdict-inconsistent")
+    if reasons:
+        raise RecordRefused(reasons)
+    expanded = set(prep["recheck"]["reasons"])
+    if draft["scope"] != "finding-led" and prep["recheck"]["minimum_scope"] == "finding-led":
+        expanded.add("reviewer-widened")
+    record = draft | {"schema_version": 1, "kind": "review_record", "seq": history.next_sequence,
+                      "minimum_scope": prep["recheck"]["minimum_scope"], "expansion_reasons": sorted(expanded),
+                      "subject": prep["subject"], "contract": prep["contract"], "recheck": prep["recheck"],
+                      "checks": checks, "obligations": obligations,
+                      "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    record["record_digest"] = sha256(canonical(record)[:-1])
+    payload = canonical(record)
+    try:
+        path = publish_bytes(inputs.task, f"verification/reviews/{args.scope_key}/{history.next_sequence}.json",
+                             payload, exclusive=True)
+    except FileExistsError as exc:
+        raise VerificationError("record-conflict", "The reserved review record already exists", 3) from exc
+    except OSError as exc:
+        raise VerificationError("store-unwritable", "Cannot safely publish the review record", 3) from exc
+    return {"ok": True, "subcommand": "record", "record_path": str(path),
+            "file_sha256": sha256(payload), "seq": history.next_sequence}
+
+
 def arguments(argv: list[str]) -> argparse.Namespace:
     parser = Parser(add_help=False, allow_abbrev=False)
     commands = parser.add_subparsers(dest="subcommand", required=True)
@@ -1434,13 +2080,15 @@ def dispatch_response(argv: list[str], attempt: ExecutionState) -> int:
         elif args.subcommand == "run":
             result = execute_run(args, attempt)
         else:
-            raise VerificationError("usage", "This build supports preparation; execution and publication are unavailable")
+            result = publish_record(args)
         status = 0
     except KeyboardInterrupt:
         result = {"ok": False, "subcommand": subcommand, "error": "interrupted", "detail": "Operation interrupted"}
         status = 4
     except VerificationError as exc:
         result = {"ok": False, "subcommand": subcommand, "error": exc.code, "detail": exc.detail}
+        if isinstance(exc, RecordRefused):
+            result["reasons"] = exc.reasons
         if subcommand == "run":
             result["started"] = getattr(exc, "started", False)
             if getattr(exc, "command_status", None) is not None:
