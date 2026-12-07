@@ -200,10 +200,12 @@ class Repository:
 
     def __init__(self, work: Path) -> None:
         self.work = resolve(work)
+        # Preserve user configuration selection for native ignore semantics, but
+        # discard repository/index overrides and command-line config injection.
+        config_environment = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
         self.env = {name: value for name, value in os.environ.items()
-                    if not name.startswith("GIT_")}
-        self.env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0",
-                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+                    if not name.startswith("GIT_") or name in config_environment}
+        self.env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
         top = self.git("rev-parse", "--show-toplevel", required=False)
         if top is None:
             raise VerificationError("not-a-repository", f"Not a Git work tree: {work}", 4)
@@ -253,11 +255,22 @@ class Repository:
         return self.owners[directory]
 
     def path(self, value: str, *, base: Path | None = None) -> tuple[str, Path]:
+        origin = (base or self.work) / value
+        physical = resolve(origin)
         lexical = absolute(value, base or self.work)
-        physical = resolve(lexical)
-        if not within(lexical, self.root) or not within(physical, self.root):
+        normalized_physical = resolve(lexical)
+        if (not within(lexical, self.root) or not within(physical, self.root)
+                or not within(normalized_physical, self.root)):
             raise VerificationError("path-invalid", f"Path escapes the work tree: {value}")
-        if self.owner(lexical.parent) != self.root or self.owner(physical.parent) != self.root:
+        # Collapsing '..' before resolving a directory symlink can select another
+        # file. Compare final entries as well as ultimate targets: two different
+        # final symlinks can point at the same file but have different link bytes.
+        original_entry = resolve(origin.parent) / origin.name
+        normalized_entry = resolve(lexical.parent) / lexical.name
+        if physical != normalized_physical or original_entry != normalized_entry:
+            raise VerificationError("path-invalid", f"Normalization changes the evidence path: {value}")
+        if (self.owner(origin.parent) != self.root or self.owner(lexical.parent) != self.root
+                or self.owner(physical.parent) != self.root):
             raise VerificationError("path-invalid", f"Path belongs to another work tree: {value}")
         if lexical.is_dir():
             raise VerificationError("path-invalid", f"Expected a file path: {value}")
