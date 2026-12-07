@@ -1363,5 +1363,223 @@ raise SystemExit(result.returncode)
                 self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x" * index)
 
 
+class ReceiptBoundaryTests(unittest.TestCase):
+    """Pin receipt provenance and the exact execution/publication boundaries."""
+
+    write = PreparationTests.write
+    git = PreparationTests.git
+    arguments = PreparationTests.arguments
+    invoke = PreparationTests.invoke
+    prepare = PreparationTests.prepare
+    command = CheckRunTests.command
+    run_args = CheckRunTests.run_args
+    run_check = CheckRunTests.run_check
+    store = CheckRunTests.store
+    seed_review = CheckRunTests.seed_review
+    replace_receipt = CheckRunTests.replace_receipt
+    capture_home = CheckRunTests.capture_home
+
+    def setUp(self) -> None:
+        PreparationTests.setUp(self)
+        self.env["PATH"] = "/usr/bin:/bin"
+
+    def run_from_caller(self) -> tuple[dict, dict]:
+        result = subprocess.run([sys.executable, "-I", str(HELPER), *self.run_args()],
+                                cwd=self.root, env=self.env, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        body = json.loads(result.stdout)
+        self.assertEqual(result.stdout, canonical(body))
+        receipt = json.loads(Path(body["receipt_path"]).read_bytes())
+        return body, receipt
+
+    def relative_shell(self, exit_code: int) -> Path:
+        wrapper = self.repo / "cache/bash"
+        wrapper.write_text(f"#!/bin/sh\nprintf x >> cache/launches\nexit {exit_code}\n", encoding="utf-8")
+        wrapper.chmod(0o755)
+        self.env["PATH"] = "cache:/usr/bin:/bin"
+        return wrapper
+
+    def test_relative_path_records_the_shell_selected_in_the_command_directory(self) -> None:
+        self.command("true")
+        wrapper = self.relative_shell(0)
+        body, receipt = self.run_from_caller()
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 0})
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+        self.assertEqual(receipt["command"]["argv0_path"], str(wrapper.resolve()))
+        self.assertEqual(receipt["command"]["argv0_sha256"], digest(wrapper.read_bytes()))
+
+    def test_replacing_an_ignored_relative_path_shell_invalidates_its_receipt(self) -> None:
+        self.command("true")
+        self.relative_shell(0)
+        _, first = self.run_from_caller()
+        self.seed_review(first)
+        wrapper = self.relative_shell(7)
+        body, receipt = self.run_from_caller()
+        self.assertEqual(body["action"], "executed")
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 7})
+        self.assertNotEqual(receipt["inputs"]["inputs_digest"], first["inputs"]["inputs_digest"])
+        self.assertEqual(receipt["command"]["argv0_sha256"], digest(wrapper.read_bytes()))
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def test_erasing_the_stored_manifest_copy_cannot_authorize_capture_reuse(self) -> None:
+        self.command("printf x >> cache/launches")
+        self.capture_home()
+        first, receipt = self.run_check()
+        receipt["output"]["manifest"] = None
+        path = self.replace_receipt(first, receipt)
+        stored = path.read_bytes()
+        self.seed_review(json.loads(stored))
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("receipt-damaged:" + path.name, body["reuse_refused"])
+        self.assertEqual(path.read_bytes(), stored)
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def test_a_resealed_review_narrower_than_its_minimum_does_not_authorize_reuse(self) -> None:
+        self.command("printf x >> cache/launches")
+        _, receipt = self.run_check()
+        path = self.seed_review(receipt)
+        record = json.loads(path.read_bytes())
+        self.assertEqual(record["minimum_scope"], "full-leaf")
+        record["scope"] = "finding-led"
+        record.pop("record_digest")
+        record["record_digest"] = digest(canonical(record)[:-1])
+        path.write_bytes(canonical(record))
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("not-referenced", body["reuse_refused"])
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def publication_fault(self, phase: str) -> subprocess.CompletedProcess:
+        """Inject only at the receipt's real hard-link or subsequent temp cleanup."""
+        driver = '''import os, pathlib, runpy, signal, sys
+phase = sys.argv[1]
+original_link = os.link
+original_unlink = pathlib.Path.unlink
+committed = set()
+def receipt_link(source, destination, *args, **kwargs):
+    target = pathlib.Path(destination)
+    chosen = "/receipts/" in os.fspath(target) and target.suffix == ".json"
+    if chosen and phase == "before":
+        pathlib.Path("cache/injection").write_text(phase)
+        os.kill(os.getpid(), signal.SIGTERM)
+    result = original_link(source, destination, *args, **kwargs)
+    if chosen:
+        committed.add(target.parent)
+        pathlib.Path("cache/injection").write_text(phase)
+        if phase == "after":
+            os.kill(os.getpid(), signal.SIGTERM)
+    return result
+def temporary_unlink(path, *args, **kwargs):
+    if phase == "cleanup" and path.parent in committed and path.name.startswith(".tmp-"):
+        raise PermissionError("Fixture denies cleanup after committed receipt publication")
+    return original_unlink(path, *args, **kwargs)
+os.link = receipt_link
+pathlib.Path.unlink = temporary_unlink
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+        return subprocess.run([sys.executable, "-I", "-B", "-c", driver, phase, str(HELPER),
+                               *self.run_args(reuse=False)], cwd=self.repo, env=self.env,
+                              capture_output=True, timeout=20)
+
+    def assert_committed_outcome(self, result: subprocess.CompletedProcess) -> None:
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        body = json.loads(result.stdout)
+        self.assertEqual(result.stdout, canonical(body))
+        self.assertEqual((body["ok"], body["action"], body["evidence"]), (True, "executed", "usable"))
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 0})
+        path = Path(body["receipt_path"])
+        receipt = json.loads(path.read_bytes())
+        self.assertEqual(path.read_bytes(), canonical(receipt))
+        self.assertEqual(body["receipt_id"], receipt["receipt_id"])
+        unsigned = {key: value for key, value in receipt.items() if key != "receipt_id"}
+        self.assertEqual(receipt["receipt_id"], digest(canonical(unsigned)[:-1]))
+        self.assertEqual(list((self.store / "receipts").rglob("*.json")), [path])
+
+    def test_receipt_publication_is_the_commit_boundary_for_interruption(self) -> None:
+        self.command("printf x >> cache/launches")
+        for phase in ("before", "after"):
+            with self.subTest(phase=phase):
+                result = self.publication_fault(phase)
+                self.assertEqual((self.repo / "cache/injection").read_text(), phase)
+                if phase == "before":
+                    self.assertEqual(result.returncode, 4, result.stdout + result.stderr)
+                    body = json.loads(result.stdout)
+                    self.assertEqual(result.stdout, canonical(body))
+                    self.assertEqual((body["ok"], body["error"], body["started"]), (False, "interrupted", True))
+                    self.assertEqual(list((self.store / "receipts").rglob("*.json")), [])
+                    self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+                else:
+                    self.assert_committed_outcome(result)
+                    self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def test_temporary_cleanup_failure_preserves_the_committed_result(self) -> None:
+        self.command("printf x >> cache/launches")
+        result = self.publication_fault("cleanup")
+        self.assertEqual((self.repo / "cache/injection").read_text(), "cleanup")
+        self.assert_committed_outcome(result)
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def test_interrupting_a_reuse_verifier_proves_no_new_check_started(self) -> None:
+        import shlex
+        import signal
+        import time
+        self.command("printf x >> cache/launches")
+        home = self.capture_home()
+        _, receipt = self.run_check()
+        self.seed_review(receipt)
+        before = {path: path.read_bytes() for path in (self.store / "receipts").rglob("*.json")}
+        marker = self.root / "verifier-started"
+        self.capture_home('if [ "$1" = verify ]; then\n'
+                          f'  printf "%s" "$$" > {shlex.quote(str(marker))}\n'
+                          '  exec sleep 30\nfi\n'
+                          f'exec bash {shlex.quote(str(home / "scripts/real-capture-output.sh"))} "$@"\n')
+        process = subprocess.Popen([sys.executable, "-I", str(HELPER), *self.run_args()],
+                                   cwd=self.repo, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 5
+            while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(marker.exists(), "The reuse-only verifier did not reach its start marker")
+            process.send_signal(signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=10)
+            self.assertEqual(process.returncode, 4, stdout + stderr)
+            body = json.loads(stdout)
+            self.assertEqual(stdout, canonical(body))
+            self.assertEqual(body["error"], "interrupted")
+            self.assertIs(body["started"], False)
+            self.assertEqual({path: path.read_bytes() for path in (self.store / "receipts").rglob("*.json")}, before)
+            self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+            if marker.exists():
+                try:
+                    os.killpg(int(marker.read_text()), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def test_intact_unpublished_capture_does_not_poison_a_later_reusable_receipt(self) -> None:
+        self.command("printf x >> cache/launches")
+        self.capture_home('while [ "$1" != -- ]; do shift; done\nshift\n"$@"\n'
+                          "printf 'capture: v1 unpublished\\nOUTPUT none — publish-failed\\n'\nexit 125\n")
+        first, aborted = self.run_check()
+        self.assertEqual(first["command_status"], {"kind": "aborted", "label": "unknown"})
+        self.assertIsNone(aborted["output"]["artifact_id"])
+        original = Path(first["receipt_path"]).read_bytes()
+        self.capture_home()
+        second, successful = self.run_check(reuse=False)
+        self.assertEqual(second["evidence"], "usable")
+        self.assertEqual(successful["inputs"]["inputs_digest"], aborted["inputs"]["inputs_digest"])
+        self.seed_review(successful)
+        body, _ = self.run_check()
+        self.assertEqual((body["action"], body["receipt_id"], body["reuse_refused"]),
+                         ("reused", second["receipt_id"], []))
+        self.assertEqual(Path(first["receipt_path"]).read_bytes(), original)
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
