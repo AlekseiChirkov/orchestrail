@@ -1,0 +1,27 @@
+scripts/finalization_evidence.py
+  s_09553ac931b252::t_e3d46f904c694f 223-224,242-243,249-417,473-474,478-479,1092-1094
+workflows/composite-validation.md
+  s_09553ac931b252::t_f5a6a2a8651865 103-107,194-202,259
+workflows/validation-classify-fixes.md
+  s_09553ac931b252::t_450759d7f05073 38-41,56-61
+workflows/validation-create-fixes.md
+  s_09553ac931b252::t_c8185075dce31b 151-152
+workflows/validation-execute-fixes.md
+  s_09553ac931b252::t_7e3b553256f40c 90-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8df6d426e7b07e2bd3fb9c7ea3a8ae51a7063bf2",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
