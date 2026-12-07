@@ -70,6 +70,24 @@ def resolve(path: Path) -> Path:
         raise VerificationError("path-invalid", f"Cannot resolve path: {path}") from exc
 
 
+def checked_path(value: str | Path, base: Path, root: Path) -> tuple[Path, Path]:
+    """Keep lexical labels only when they bind the originally supplied entry."""
+    origin = base / value
+    physical = resolve(origin)
+    lexical = absolute(value, base)
+    normalized_physical = resolve(lexical)
+    if (not within(lexical, root) or not within(physical, root)
+            or not within(normalized_physical, root)):
+        raise VerificationError("path-invalid", f"Path escapes its allowed root: {value}")
+    # Resolve parent navigation before collapsing it. Compare final entries too:
+    # different final symlinks may share a target but have different link bytes.
+    original_entry = resolve(origin.parent) / origin.name
+    normalized_entry = resolve(lexical.parent) / lexical.name
+    if physical != normalized_physical or original_entry != normalized_entry:
+        raise VerificationError("path-invalid", f"Normalization changes the evidence path: {value}")
+    return lexical, physical
+
+
 def read_source(path: Path, *, optional: bool = False) -> bytes | None:
     """Read one regular UTF-8 source, preserving its exact original bytes."""
     try:
@@ -254,25 +272,15 @@ class Repository:
             self.owners[directory] = resolve(Path(os.fsdecode(top.rstrip(b"\n")))) if top else None
         return self.owners[directory]
 
-    def path(self, value: str, *, base: Path | None = None) -> tuple[str, Path]:
+    def path(self, value: str, *, base: Path | None = None,
+             allow_directory: bool = False) -> tuple[str, Path]:
         origin = (base or self.work) / value
-        physical = resolve(origin)
-        lexical = absolute(value, base or self.work)
-        normalized_physical = resolve(lexical)
-        if (not within(lexical, self.root) or not within(physical, self.root)
-                or not within(normalized_physical, self.root)):
-            raise VerificationError("path-invalid", f"Path escapes the work tree: {value}")
-        # Collapsing '..' before resolving a directory symlink can select another
-        # file. Compare final entries as well as ultimate targets: two different
-        # final symlinks can point at the same file but have different link bytes.
-        original_entry = resolve(origin.parent) / origin.name
-        normalized_entry = resolve(lexical.parent) / lexical.name
-        if physical != normalized_physical or original_entry != normalized_entry:
-            raise VerificationError("path-invalid", f"Normalization changes the evidence path: {value}")
+        lexical, physical = checked_path(value, base or self.work, self.root)
+        physical_parent = physical if physical.is_dir() else physical.parent
         if (self.owner(origin.parent) != self.root or self.owner(lexical.parent) != self.root
-                or self.owner(physical.parent) != self.root):
+                or self.owner(physical_parent) != self.root):
             raise VerificationError("path-invalid", f"Path belongs to another work tree: {value}")
-        if lexical.is_dir():
+        if not allow_directory and lexical.is_dir() and not lexical.is_symlink():
             raise VerificationError("path-invalid", f"Expected a file path: {value}")
         name = lexical.relative_to(self.root).as_posix()
         try:
@@ -303,7 +311,7 @@ def file_digest(path: Path) -> str | None:
         if not stat.S_ISREG(mode):
             raise VerificationError("path-invalid", f"Not a regular file or symlink: {path}")
         return sha256(path.read_bytes())
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as exc:
         raise VerificationError("path-invalid", f"Cannot read evidence path: {path}") from exc
@@ -315,10 +323,6 @@ def change_manifest(repo: Repository, task: Path, base: str | None,
     prefix = repo.excluded_prefix(task)
     paths: dict[str, str] = {}
     base_sha = repo.revision(base, required=True) if base is not None else None
-    for value in listed:
-        name, _ = repo.path(value)
-        if not excluded(name, prefix):
-            paths[name] = "listed"
     if base_sha:
         diff = repo.git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                         "--name-status", "-z", base_sha, "--", cwd=repo.root)
@@ -336,10 +340,20 @@ def change_manifest(repo: Repository, task: Path, base: str | None,
                 name = os.fsdecode(raw)
                 if not excluded(name, prefix):
                     paths[name] = "A"
+    for value in listed:
+        # A formerly tracked file may now be a directory. Its deletion status
+        # takes precedence; ordinary listed directories are still invalid below.
+        name, _ = repo.path(value, allow_directory=True)
+        repo.path(value, allow_directory=paths.get(name) == "D")
+        if not excluded(name, prefix):
+            paths.setdefault(name, "listed")
     entries: list[JSON] = []
     for name, status in sorted(paths.items()):
-        name, path = repo.path(name, base=repo.root)
-        entries.append({"status": status, "path": name, "sha256": file_digest(path)})
+        name, path = repo.path(name, base=repo.root, allow_directory=status == "D")
+        # Git's deleted file is absent even when a directory now occupies its
+        # name, or a parent is now a file and the old child reports ENOTDIR.
+        entries.append({"status": status, "path": name,
+                        "sha256": None if status == "D" else file_digest(path)})
     status_data = repo.git("status", "--porcelain=v1", "-z", "--untracked-files=all", cwd=repo.root)
     clean = not any(not excluded(os.fsdecode(row[3:]), prefix)
                     for row in status_data.split(b"\0") if row)
@@ -359,21 +373,18 @@ class Inputs:
 
 
 def resolve_inputs(args: argparse.Namespace) -> Inputs:
-    repo = Repository(absolute(args.work, Path.cwd()))
-    task = resolve(absolute(args.task, Path.cwd()))
-    ai = resolve(absolute(args.ai_dir, Path.cwd())) if args.ai_dir else repo.work / ".ai"
+    repo = Repository(Path.cwd() / args.work)
+    task = resolve(Path.cwd() / args.task)
+    ai = resolve(Path.cwd() / args.ai_dir) if args.ai_dir else repo.work / ".ai"
     description: Path | None = None
     if args.description:
-        lexical = absolute(args.description, Path.cwd())
-        description = resolve(lexical)
-        if not within(lexical, task) or not within(description, task):
-            raise VerificationError("path-invalid", "Description must belong to the task directory")
+        _, description = checked_path(args.description, Path.cwd(), task)
     state_path = task / "state.md"
     if not within(resolve(state_path), task):
         raise VerificationError("path-invalid", "Task state escapes its task directory")
     # Validate listed ownership before opening any source or evidence files.
     for value in args.listed:
-        repo.path(value)
+        repo.path(value, allow_directory=True)
     state = Markdown(read_source(state_path))
     return Inputs(repo, task, ai, description, state)
 
