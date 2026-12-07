@@ -4,7 +4,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Type | Status | Model (Claude) | Model (Codex) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T-01 | Prepare review evidence and manifests | Resolve the worktree, plan check and coverage inputs, build the exact change manifest | — | leaf | pending |  | gpt-6-astra |
+| T-01 | Prepare review evidence and manifests | Resolve the worktree, plan check and coverage inputs, build the exact change manifest | — | leaf | reviewed |  | gpt-6-astra |
 | T-02 | Execute checks and verify their receipts | Resolve effective inputs, execute or reuse one check, validate both forms of captured evidence | T-01 | leaf | pending |  | gpt-6-astra |
 | T-03 | Publish review records and plan rechecks | Read independent history, select required coverage, validate and publish one immutable record | T-02 | leaf | pending |  | gpt-6-astra |
 | T-04 | Apply verification across review workflows | State the canonical review procedure, wire callers and coordinator handoff, prove freshness and stale-state gates | T-03 | leaf | pending |  | gpt-6-astra |
