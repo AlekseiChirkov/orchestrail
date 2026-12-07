@@ -1,0 +1,19 @@
+scripts/check-scoped-verification.py
+  s_c10d2f1cef9b12::t_c5228f37f0f567 294-309,350-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05c935e11f51ec51ffc6508aaba42083b4188294",
+  "prompts": {},
+  "sessions": {
+    "s_c10d2f1cef9b12": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dc2f-7e93-a795-d5bb4288ab30",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
