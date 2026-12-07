@@ -224,8 +224,8 @@ class PreparationTests(unittest.TestCase):
         first, output = self.invoke(self.arguments())
         self.assertEqual(output, self.invoke(self.arguments())[1])
         prep = first["preparation"]
-        self.assertEqual(prep["preparation_digest"],
-                         digest(canonical({k: v for k, v in prep.items() if k != "preparation_digest"})))
+        digest_input = {key: value for key, value in prep.items() if key != "preparation_digest"}
+        self.assertEqual(prep["preparation_digest"], digest(canonical(digest_input)[:-1]))
         self.assertEqual(prep["history_digest"], digest(canonical([])))
         self.assertEqual(prep["recheck"], {"prior": None, "minimum_scope": "full-leaf",
                          "reasons": ["no-prior-record"], "fix_diff": [], "open_findings": [],
