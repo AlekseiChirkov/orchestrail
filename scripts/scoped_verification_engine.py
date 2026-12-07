@@ -61,6 +61,15 @@ def within(path: Path, root: Path) -> bool:
 
 def resolve(path: Path) -> Path:
     try:
+        # Non-strict resolution tolerates missing terminal paths, but must not
+        # erase an impossible traversal such as a regular file followed by '..'.
+        # Keep raw prefixes so the filesystem checks symlink navigation itself.
+        cursor = Path(path.anchor) if path.anchor else Path.cwd()
+        parts = path.parts[1:] if path.anchor else path.parts
+        for part in parts:
+            if part == ".." and not cursor.is_dir():
+                raise VerificationError("path-invalid", f"Parent navigation requires a directory: {path}")
+            cursor = cursor / part
         return path.resolve()
     except (OSError, RuntimeError, ValueError) as exc:
         raise VerificationError("path-invalid", f"Cannot resolve path: {path}") from exc
@@ -298,12 +307,14 @@ def excluded(path: str, prefix: str | None) -> bool:
     return prefix is not None and (prefix == "." or path == prefix or path.startswith(prefix + "/"))
 
 
-def file_digest(path: Path) -> str | None:
+def file_digest(path: Path, *, absent_directory: bool = False) -> str | None:
     """Hash a symlink's target string, never the contents of its destination."""
     try:
         mode = path.lstat().st_mode
         if stat.S_ISLNK(mode):
             return sha256(os.fsencode(os.readlink(path)))
+        if absent_directory and stat.S_ISDIR(mode):
+            return None
         if not stat.S_ISREG(mode):
             raise VerificationError("path-invalid", f"Not a regular file or symlink: {path}")
         return sha256(path.read_bytes())
@@ -346,10 +357,10 @@ def change_manifest(repo: Repository, task: Path, base: str | None,
     entries: list[JSON] = []
     for name, status in sorted(paths.items()):
         name, path = repo.path(name, base=repo.root, allow_directory=status == "D")
-        # Git's deleted file is absent even when a directory now occupies its
-        # name, or a parent is now a file and the old child reports ENOTDIR.
+        # An index deletion can leave ignored worktree bytes behind. Hash those
+        # bytes, while a directory replacing the old file still means absence.
         entries.append({"status": status, "path": name,
-                        "sha256": None if status == "D" else file_digest(path)})
+                        "sha256": file_digest(path, absent_directory=status == "D")})
     status_data = repo.git("status", "--porcelain=v1", "-z", "--untracked-files=all", cwd=repo.root)
     clean = not any(not excluded(os.fsdecode(row[3:]), prefix)
                     for row in status_data.split(b"\0") if row)

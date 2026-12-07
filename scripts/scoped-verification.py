@@ -12,7 +12,7 @@ import sys
 from types import ModuleType
 
 
-def version_supported(version_info: tuple) -> bool:
+def version_supported(version_info: "tuple[int, ...]") -> bool:
     return version_info[:2] >= (3, 11)
 
 
