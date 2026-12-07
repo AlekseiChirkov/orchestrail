@@ -148,8 +148,8 @@ Quick tasks apply approved fixes inline in `/validation`; do not create atomic f
 
 5. Update `state.md`:
    Upsert a canonical block for each new fix under `## Subtask Progress`, preserving existing progress. Initialize new blocks with
-   `atomic-tests: not-started`, both atomic phases `not-started`, `blocker: none`,
-   and required `target_files:` / `notes:` even when empty.
+   `atomic-tests: not-started`, both atomic phases `not-started`, `last_action: not-started`,
+   `blocker: none`, and required `target_files:` / `notes:` even when empty.
    a. Upsert `## Fix-Tasks` (create if absent), unioning prior/new Created IDs once and counting the complete list:
    ```
    ## Fix-Tasks

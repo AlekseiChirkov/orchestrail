@@ -87,6 +87,32 @@ read its actual lifecycle fields, not the historical count. New approvals withou
 return to fix creation. Exclude only proven inactive historical fixes from derived active
 children; preserve ordinary, approved and completed children and the stored membership list.
 
+For machine completion and delivery, the existing authorized state writer records an additive
+`notes:` entry only after current classification and approval resolution are final:
+`verification: withdrawn <fix-id> sha256:<approval-context>`. Under `/spec-run`, return it as
+a delta for the orchestrator. Compute SHA-256 over canonical JSON: a UTF-8 object with sorted
+keys, compact separators, literal Unicode and one trailing newline. Keys are `## Issue List`,
+`## Fix-Tasks → ### Fix Classification`, and every exact `## Integration Issues (<id>)` heading;
+values are their trimmed section bodies using the existing visible-state parser (fenced examples
+excluded), with an empty string for absent classification. Duplicate sections are unresolved.
+The last withdrawal entry must match this exact current authority; refresh it only after
+re-proving eligibility, never by merely copying a new hash over contradictory evidence.
+
+Keep all three atomic lifecycle fields and the plan status `not-started`, `last_action: not-started`,
+empty `target_files:` and `blocker: none`; require no commits, PR, TDD results, source changes,
+branch execution artifacts or other execution evidence. The machine exclusion accepts only exact
+withdrawal entries in these notes and these known fields; unexplained content is uncertain.
+Preserve older withdrawal entries. A current approval cannot be hidden by a hash: every surviving
+issue needs a distinct active reviewed assignment covering only approved work; unresolved integration
+approvals stop. Use actual stored composite membership to locate relevant integration decisions, then match
+classified issue numbers and titles against authoritative decisions. Membership alone does not
+turn a task-approved child into an integration-approved fix. Equal numbers across scopes are
+not matching identities; ambiguous authority stops. Preserve title identity when appending a
+reason to an approval or deferral. An authoritative
+successful replacement with both decision lists empty can revoke earlier assignments; no extra
+Deferred entry is required. Missing historical classification or ambiguous issue ownership stops. Both completion
+and delivery independently validate this predicate; ordinary leaves are never excluded by a note.
+
 ### Execute current work
 
 1. Read `## Fix-Tasks → Created:` and match every listed ID to its plan row, description,

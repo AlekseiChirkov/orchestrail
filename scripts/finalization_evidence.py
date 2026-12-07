@@ -220,7 +220,8 @@ def contract_coverage(contract: str, check: str, heading: str, *, strict: bool =
         covered.add(label)
 
 
-def reviewed_fix_plan_ids(created: list[str], indexed: dict[str, dict], statuses: dict[str, str]) -> dict[str, str]:
+def reviewed_fix_plan_ids(created: list[str], indexed: dict[str, dict], statuses: dict[str, str],
+                          inactive: set[str] | None = None) -> dict[str, str]:
     """Resolve the fix directory, progress block and plan row without altering their IDs."""
     short_ids: set[str] = set()
     plan_ids: dict[str, str] = {}
@@ -238,10 +239,180 @@ def reviewed_fix_plan_ids(created: list[str], indexed: dict[str, dict], statuses
         require(progress and planned, 'approved-fix-unresolved', f'Approved fix {identifier} is unresolved')
         item = indexed[progress[0]]
         fields = {part.strip() for part in item['header'].split('|')[2:]}
-        require(not item['composite'] and 'atomic-validation: complete' in fields and statuses[planned[0]] == 'reviewed',
+        require(not item['composite'] and ((inactive and progress[0] in inactive) or
+                ('atomic-validation: complete' in fields and statuses[planned[0]] == 'reviewed')),
                 'approved-fix-unresolved', f'Approved fix {identifier} is unresolved')
         plan_ids[progress[0]] = planned[0]
     return plan_ids
+
+
+def inactive_fixes(state: str, task: Path, items: list[dict]) -> set[str]:
+    """Validate current withdrawal notes without changing retained inventory or lifecycle."""
+    fixes = section(state, '## Fix-Tasks')
+    created = [value.strip() for value in (field(fixes, 'Created') or '').split(',')]
+    indexed = {item['id']: item for item in items}
+    candidates = [item for item in items if item['id'] in created
+                  and 'verification: withdrawn' in item['body']]
+    if not candidates:
+        return set()
+    statuses = plan_statuses(task)
+    require(field(fixes, 'fixes-created') == 'complete'
+            and field(fixes, 'fixes-count') == str(len(created))
+            and len(created) == len(set(created)), 'withdrawal-unresolved',
+            'Withdrawal requires the complete preserved fix inventory')
+    for heading in ('## Contract Check', '## Code Review'):
+        require(not re.search(r'^(?:blocked:|stale:)', section(state, heading), re.M),
+                'withdrawal-unresolved', 'A blocked or stale review cannot authorize withdrawal')
+    classification = section(fixes, '### Fix Classification')
+    authority = {'## Issue List': section(state, '## Issue List'),
+                 '## Fix-Tasks → ### Fix Classification': classification}
+    for line in visible_lines(state):
+        if re.fullmatch(r'## Integration Issues \([^\n]+\)', line):
+            authority[line] = section(state, line)
+    require(authority['## Issue List'] and classification, 'withdrawal-unresolved',
+            'Withdrawal requires current issue decisions and historical classification')
+    expected = 'sha256:' + digest((json.dumps(authority, ensure_ascii=False, sort_keys=True,
+                                             separators=(',', ':')) + '\n').encode('utf-8'))
+    decisions: dict[str, tuple[set[str], set[str]]] = {}
+    decision_titles: dict[str, dict[str, str]] = {}
+
+    def issue_title(value: str) -> str:
+        # Keep the numbered issue's title, excluding an appended decision explanation.
+        return norm(re.split(r'\s+[—–-]\s+', value, maxsplit=1)[0].strip('`* '))
+
+    for heading, body in authority.items():
+        if heading == '## Fix-Tasks → ### Fix Classification':
+            continue
+        require(not re.search(r'^(?:blocked:|stale:)', body, re.M), 'withdrawal-unresolved',
+                'Withdrawal authority is blocked or stale')
+        groups = []
+        titles: dict[str, str] = {}
+        for label in ('Approved', 'Deferred'):
+            value = section(body, '### ' + label)
+            require(value, 'withdrawal-unresolved', 'Withdrawal requires explicit issue decisions')
+            numbers = re.findall(r'^\s*(\d+)\.', value, re.M)
+            require(len(numbers) == len(set(numbers)) and
+                    (numbers or norm(value) in {'none', '(none)', '—', '-'}),
+                    'withdrawal-unresolved', 'Ambiguous withdrawal decisions')
+            for number, title in re.findall(r'^\s*(\d+)\.\s+(.+)$', value, re.M):
+                titles[number] = issue_title(title)
+            require(set(numbers) <= set(titles) and all(titles[number] for number in numbers),
+                    'withdrawal-unresolved', 'Issue decisions lack stable classified identities')
+            groups.append(set(numbers))
+        require(groups[0].isdisjoint(groups[1]), 'withdrawal-unresolved', 'Contradictory issue decisions')
+        decisions[heading] = (groups[0], groups[1])
+        decision_titles[heading] = titles
+    assignments: dict[str, set[str]] = {}
+    classified_titles: dict[str, dict[str, str]] = {}
+    rows = [line for line in classification.splitlines() if line.lstrip().startswith('|')]
+    cells = lambda line: [cell.strip().strip('`') for cell in line.strip().strip('|').split('|')]
+    require(len(rows) >= 3, 'withdrawal-unresolved', 'Missing historical classification rows')
+    headings = cells(rows[0])
+    require('Issue' in headings and 'Branch' in headings, 'withdrawal-unresolved', 'Missing classification identity')
+    for row in rows[2:]:
+        values = cells(row)
+        require(len(values) == len(headings), 'withdrawal-unresolved', 'Malformed classification row')
+        issue = re.match(r'^#(\d+)\b', values[headings.index('Issue')])
+        identifier = values[headings.index('Branch')]
+        require(issue and FIX_ID.fullmatch(identifier), 'withdrawal-unresolved', 'Unresolved classification identity')
+        number = issue.group(1)
+        title = issue_title(values[headings.index('Issue')][issue.end():].strip())
+        prior = classified_titles.setdefault(identifier, {}).get(number)
+        require(title and (prior is None or prior == title), 'withdrawal-unresolved',
+                'Historical classification has ambiguous issue identity')
+        classified_titles[identifier][number] = title
+        assignments.setdefault(identifier, set()).add(number)
+    inactive: set[str] = set()
+    for item in candidates:
+        identifier, body = item['id'], item['body']
+        require(not item['composite'] and identifier in assignments, 'withdrawal-unresolved',
+                'Withdrawal must identify an assigned historical fix')
+        fields = [part.strip() for part in item['header'].split('|')[2:]]
+        require(all(fields.count(key + ': not-started') == 1 and
+                    sum(part.startswith(key + ':') for part in fields) == 1
+                    for key in ('atomic-tests', 'atomic-execution', 'atomic-validation'))
+                and statuses.get(identifier) == 'not-started', 'withdrawal-unresolved',
+                'Withdrawn fix lifecycle and plan must remain not-started')
+        require(field(body, 'last_action') == 'not-started' and field(body, 'target_files') == ''
+                and field(body, 'blocker') == 'none', 'withdrawal-unresolved',
+                'Withdrawn fix has uncertain action, changed files or blocker')
+        # Unknown fields or prose cannot be used to conceal execution evidence.
+        notes: list[str] = []
+        in_notes = False
+        for line in body.splitlines():
+            if not line.strip():
+                continue
+            match = re.match(r'^  (last_action|target_files|blocker|notes):\s*(.*)$', line)
+            if match:
+                in_notes = match.group(1) == 'notes'
+                if in_notes:
+                    notes.append(match.group(2))
+            else:
+                require(in_notes and line.startswith('    '), 'withdrawal-unresolved',
+                        'Withdrawn fix contains unknown or execution evidence')
+                notes.append(line.strip())
+        entries = [entry.strip() for entry in re.split(r'[;\n]', '\n'.join(notes)) if entry.strip()]
+        pattern = r'verification: withdrawn ' + re.escape(identifier) + r' sha256:[0-9a-f]{64}'
+        require(entries and all(re.fullmatch(pattern, entry) for entry in entries)
+                and entries[-1] == f'verification: withdrawn {identifier} {expected}',
+                'withdrawal-unresolved', 'Latest withdrawal note is malformed, stale or contains execution evidence')
+        inactive.add(identifier)
+    # Membership locates relevant integration decisions; it does not change an issue's source.
+    scopes = {identifier: {'## Issue List'} for identifier in assignments}
+    memberships: set[str] = set()
+    for item in items:
+        if not item['composite']:
+            continue
+        heading = f"## Integration Issues ({item['id']})"
+        for child in (field(item['body'], 'children') or '').split(','):
+            identifier = child.strip()
+            if identifier in assignments:
+                require(identifier not in memberships, 'withdrawal-unresolved',
+                        'Historical fix has ambiguous composite ownership')
+                memberships.add(identifier)
+                if heading in decisions:
+                    scopes[identifier].add(heading)
+    for heading in decisions:
+        if heading != '## Issue List':
+            composite_id = heading.removeprefix('## Integration Issues (').removesuffix(')')
+            require(composite_id in indexed and indexed[composite_id]['composite'],
+                    'withdrawal-unresolved', 'Integration decisions lack their composite ownership')
+
+    def matches(identifier: str, number: str, heading: str) -> bool:
+        return (heading in scopes[identifier] and
+                classified_titles[identifier][number] == decision_titles[heading].get(number))
+
+    active_assignments = set(assignments) - inactive
+    for identifier in inactive:
+        # An authoritative replacement may remove old issues entirely. Matching current
+        # approvals still prevent excluding an unchanged fully authorized assignment.
+        still_approved = {number for number in assignments[identifier]
+                          if any(number in approved and matches(identifier, number, heading)
+                                 for heading, (approved, _) in decisions.items())}
+        require(assignments[identifier] - still_approved, 'withdrawal-unresolved',
+                'Current authority still approves the entire historical assignment')
+    for heading, (approved, _) in decisions.items():
+        for issue in approved:
+            matching = [identifier for identifier in active_assignments
+                        if issue in assignments[identifier] and matches(identifier, issue, heading)]
+            require(matching, 'approved-fix-unresolved', 'Current approval has no active assignment')
+            for identifier in matching:
+                require(identifier in created and identifier in indexed
+                        and all(number in approved and matches(identifier, number, heading)
+                                for number in assignments[identifier]),
+                        'approved-fix-unresolved', 'Current assignment is missing or covers unapproved work')
+                require(all(sum(number in scope_approved and matches(identifier, number, scope)
+                                for scope, (scope_approved, _) in decisions.items()) == 1
+                            for number in assignments[identifier]),
+                        'approved-fix-unresolved', 'Current assignment has ambiguous issue authority')
+                item = indexed[identifier]
+                require(not item['composite'] and statuses.get(identifier) == 'reviewed'
+                        and 'atomic-execution: complete' in item['header']
+                        and 'atomic-validation: complete' in item['header']
+                        and ('atomic-tests: green' in item['header'] or
+                             ('atomic-tests: n-a' in item['header'] and 'tdd: none' in item['body'])),
+                        'approved-fix-unresolved', 'Current approval requires an active independently reviewed fix')
+    return inactive
 
 
 def validation_details(state: str, task: Path, *, canonical: bool,
@@ -299,10 +470,13 @@ def validation_details(state: str, task: Path, *, canonical: bool,
         indexed = {item['id']: item for item in items}
         if norm(approved) not in empty:
             require(created_ids, 'approved-fix-unresolved', 'Approved issues have no reviewed repair')
-        fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses)
+        inactive = inactive_fixes(state, task, items)
+        fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')
         for item in items:
+            if item['id'] in inactive:
+                continue
             if item['composite']:
                 combined = item['header'] + '\n' + item['body']
                 children = field(item['body'], 'children')
@@ -915,6 +1089,9 @@ def owned_metadata_change(root: Path, repo: Path, relative: str, journal: dict |
 
 def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str) -> tuple[list[dict], dict]:
     items = blocks(state)
+    if flow == 'full':
+        inactive = inactive_fixes(state, task, items)
+        items = [item for item in items if item['id'] not in inactive]
     if flow == 'quick':
         delivery = section(state, '## Delivery')
         if delivery:

@@ -100,6 +100,11 @@ Derive active children from the actual `children:` list, excluding only proven i
 fixes; preserve stored membership. Keep ordinary, approved and completed children active.
 Unapproved started or uncertain work stops through that same readiness procedure.
 
+Recompute the combined subject and derived membership and compare them with the persisted
+`subject_digest` and `active_children` evidence in notes. Resolve the immutable record or, for
+recordless evidence, recompute the full saved snapshot of paths, modes and bytes; an unverifiable
+snapshot cannot establish current integration. Treat missing or mismatched evidence as stale.
+
 3. Check `integration-validation` field in the composite block:
    - If `integration-validation: complete` and its verified evidence matches the current
      combined tree and derived active children → **stop**: "Integration validation already
@@ -186,6 +191,15 @@ all composite state writes are deltas under `/spec-run`; only the orchestrator a
 
 **If DONE:**
 
+Persist the exact integrated `subject_digest` and sorted `active_children` IDs as additive
+integration evidence in the existing composite `notes:` (or its shared-file delta). Bind the
+immutable record path and digest to that subject. For recordless review, retain a resolvable,
+complete snapshot of the reviewed combined tree's paths, modes and bytes, its digest, repository
+identities and selected surface; the next Guard must recompute it. Revalidate this subject and
+membership immediately before publication; unverifiable evidence blocks DONE. Preserve historical
+membership and earlier evidence. Write this evidence before the final DM-8 entry; introduce no
+new state field or lifecycle status.
+
 1. Update composite block in parent `state.md`:
    - Set `integration-validation: complete`.
    - Set `rollup: done` (confirming complete execution + validation).
@@ -242,7 +256,7 @@ all composite state writes are deltas under `/spec-run`; only the orchestrator a
      preserve matching lists as the source of membership.
    - Add T-04d to `plan.md → ## Subtasks` table with `Type: leaf` and `Status: not-started`.
    - If `## Fix-Tasks` already exists, append each new sibling once to `Created:` and update `fixes-count:`; preserve existing entries/classification.
-   - Add a canonical leaf block with `atomic-tests: not-started`, empty `target_files:` / `notes:`, and `blocker: none` in `state.md → ## Subtask Progress`.
+   - Add a canonical leaf block with `atomic-tests: not-started`, `last_action: not-started`, empty `target_files:` / `notes:`, and `blocker: none` in `state.md → ## Subtask Progress`.
    - **Revert the composite's `integration-validation` field to `not-started`** in the composite block (the composite is not reviewed until the fix closes and integration validation re-runs).
    - Update `plan.md` composite row `Status` back to `in-progress`.
 
