@@ -508,10 +508,45 @@ raise SystemExit(module.main(['version'], version_info=(3, 10, 0)))
         self.assertEqual(body["error"], "runtime-unavailable")
         self.assertTrue(body["detail"])
 
+    def test_entry_point_uses_syntax_accepted_by_python_that_supports_isolated_mode(self) -> None:
+        try:
+            syntax = ast.parse(HELPER.read_text(), feature_version=(3, 4))
+        except SyntaxError as exc:
+            self.fail(f"The runtime check cannot be reached with legacy Python syntax: {exc}")
+        for node in ast.walk(syntax):
+            if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+                self.assertNotIn("annotations", {alias.name for alias in node.names})
+
+    def test_old_runtime_reports_before_loading_the_engine(self) -> None:
+        driver = """import builtins, runpy, sys
+original_import = builtins.__import__
+def limited_import(name, *args, **kwargs):
+    if name in {"dataclasses", "typing"}:
+        raise ImportError("This module is unavailable on the simulated legacy runtime: " + name)
+    return original_import(name, *args, **kwargs)
+sys.version_info = (3, 4, 10)
+sys.argv = [sys.argv[1], "version"]
+builtins.__import__ = limited_import
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(HELPER)],
+                                cwd=self.repo, env=self.env, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 4, result.stderr)
+        body = json.loads(result.stdout)
+        self.assertEqual(result.stdout, canonical(body))
+        self.assertEqual((body["ok"], body["subcommand"], body["error"]),
+                         (False, "version", "runtime-unavailable"))
+
     def test_helper_has_no_network_imports_or_model_launches(self) -> None:
         self.assertTrue(HELPER.is_file(), "review preparation helper is missing")
-        tree = ast.parse(HELPER.read_text())
+        engine = HELPER.with_name("scoped_verification_engine.py")
         forbidden = {"socket", "http", "urllib", "ssl", "ftplib", "smtplib", "asyncio"}
+        for source in (HELPER, engine):
+            with self.subTest(source=source.name):
+                self.assertTrue(source.is_file(), "verification source is missing")
+                self.assert_read_only_imports(ast.parse(source.read_text()), forbidden)
+
+    def assert_read_only_imports(self, tree: ast.AST, forbidden: set[str]) -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 self.assertFalse(forbidden & {alias.name.split(".")[0] for alias in node.names})
