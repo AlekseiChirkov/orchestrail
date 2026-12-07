@@ -1,0 +1,21 @@
+scripts/scoped-verification.py
+  s_635c23d097e391::t_30993906c3030d 2,5-7,12,15,19-22,24-30,32-36,39-47,50-51,54-57,59-62
+scripts/scoped_verification_engine.py
+  s_635c23d097e391::t_fb15326ff19815 1-560
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7cccf7f76c6ee9fbb2d9dfb4c29739a78b7bbae",
+  "prompts": {},
+  "sessions": {
+    "s_635c23d097e391": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2508e-3020-78d2-a692-a7d79a6c7316",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
