@@ -2699,5 +2699,83 @@ class ReviewDefensiveTests(unittest.TestCase):
                 self.refuse(draft, "tdd-audit-invalid", level=level)
 
 
+class ReviewEvidenceBoundaryTests(unittest.TestCase):
+    """Keep prose evidence and error serialization consistent at public boundaries."""
+
+    setUp = PreparationTests.setUp
+    write = PreparationTests.write
+    git = PreparationTests.git
+    arguments = PreparationTests.arguments
+    invoke = PreparationTests.invoke
+    prepare = PreparationTests.prepare
+    run_args = CheckRunTests.run_args
+    run_check = CheckRunTests.run_check
+    store = CheckRunTests.store
+    receipts = ReviewRecordTests.receipts
+    finding = ReviewRecordTests.finding
+    draft = ReviewRecordTests.draft
+    draft_file = ReviewRecordTests.draft_file
+    record_args = ReviewRecordTests.record_args
+    publish = ReviewRecordTests.publish
+    seal = ReviewRecordTests.seal
+    marker = ReviewRecordTests.marker
+    mark = ReviewRecordTests.mark
+    specimen = ReviewRecordTests.specimen
+
+    def test_leaf_description_prose_with_an_observation_publishes(self) -> None:
+        notes = (
+            "The implementation returns 1, as required by the leaf description.",
+            "The leaf description requires a return value of 1 and the implementation returns 1.",
+        )
+        for note in notes:
+            with self.subTest(note=note):
+                draft = self.draft(self.prepare(), self.receipts())
+                draft["obligations"][0].update(evidence_paths=[], note=note)
+                self.publish(draft)
+
+    def test_resealed_pathless_ok_note_authorizes_neither_recheck_nor_receipt_reuse(self) -> None:
+        path, record = self.specimen(mark=False)
+        record["obligations"][0].update(evidence_paths=[], note="OK")
+        self.seal(record, path)
+        self.mark(path, record)
+        before = snapshot(self.repo)
+        recheck = self.prepare()["recheck"]
+        self.assertEqual(snapshot(self.repo), before)
+        check, _ = self.run_check()
+        self.assertEqual(recheck["reasons"], ["prior-record-invalid"],
+                         f"Invalid inspection note selected scope {recheck['minimum_scope']} "
+                         f"and receipt action {check['action']}")
+        self.assertIsNone(recheck["prior"])
+        self.assertEqual(recheck["minimum_scope"], "full-leaf")
+        self.assertEqual(recheck["carry_eligible"], [])
+        self.assertEqual(check["action"], "executed")
+        self.assertIn("not-referenced", check["reuse_refused"])
+
+    def test_raw_non_utf8_listed_arguments_always_return_canonical_json_errors(self) -> None:
+        for listed in (b"src/bad\xff.py", b"../bad\xff.py"):
+            with self.subTest(listed=listed):
+                args = [os.fsencode(value) for value in self.arguments(listed=())]
+                before = snapshot(self.repo)
+                result = subprocess.run([os.fsencode(sys.executable), b"-I", os.fsencode(HELPER),
+                                         *args, b"--listed", listed], cwd=self.repo, env=self.env,
+                                        capture_output=True, timeout=20)
+                self.assertEqual(len(result.stdout.splitlines()), 1,
+                                 f"Expected one JSON error line; stderr={result.stderr!r}")
+                try:
+                    body = json.loads(result.stdout.decode("utf-8"))
+                    expected = canonical(body)
+                except (ValueError, UnicodeError) as exc:
+                    self.fail(f"The CLI error is not canonical UTF-8 JSON: {exc}")
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(result.returncode, 2)
+                self.assertIs(body["ok"], False)
+                self.assertEqual(body["subcommand"], "prepare")
+                self.assertEqual(body["error"], "path-invalid")
+                self.assertIsInstance(body["detail"], str)
+                self.assertTrue(body["detail"])
+                self.assertNotIn(b"Traceback", result.stderr)
+                self.assertEqual(snapshot(self.repo), before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
