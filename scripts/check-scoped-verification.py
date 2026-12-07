@@ -348,6 +348,19 @@ class PreparationTests(unittest.TestCase):
             with self.subTest(listed=listed):
                 self.assert_subject(self.prepare(listed=listed), entries, base=self.base, clean=False)
 
+    def test_index_deletion_hashes_ignored_bytes_that_remain_in_the_worktree(self) -> None:
+        self.write("cache/retained", "tracked before removal\n")
+        self.git("add", "-f", "--", "cache/retained")
+        self.git("commit", "-m", "test: establish ignored tracked content")
+        self.head = self.git("rev-parse", "HEAD").strip()
+        self.base = self.head
+        self.write("cache/retained", "current ignored bytes\n")
+        self.git("rm", "--cached", "--", "cache/retained")
+
+        self.assertEqual(self.git("ls-files", "--others", "--exclude-standard"), "")
+        entries = [self.entry("D", "cache/retained", b"current ignored bytes\n")]
+        self.assert_subject(self.prepare(listed=()), entries, base=self.base, clean=False)
+
     def test_manifest_hashes_a_directory_symlink_as_link_text(self) -> None:
         (self.repo / "source-link").symlink_to("src", target_is_directory=True)
         entries = [self.entry("listed", "source-link", b"src")]
@@ -397,6 +410,30 @@ class PreparationTests(unittest.TestCase):
         args = self.arguments(base=False, listed=())
         args[args.index("--description") + 1] = str(leaf / "jump/../description.md")
         self.invoke(args, status=2, error="path-invalid")
+
+    def test_parent_navigation_requires_a_real_directory_before_each_parent_step(self) -> None:
+        leaf = (self.task / DESCRIPTION).parent
+        for parent in (self.repo, self.task, leaf, self.repo / ".ai"):
+            (parent / "blocker").write_text("not a directory\n")
+        invalid_paths = {
+            "--work": str(self.repo / "blocker/.."),
+            "--task": str(self.task / "blocker/.."),
+            "--description": str(leaf / "blocker/../description.md"),
+            "--ai-dir": str(self.repo / ".ai/blocker/.."),
+            "--listed": "blocker/../src/a.py",
+        }
+        for option, supplied in invalid_paths.items():
+            with self.subTest(option=option):
+                args = self.arguments(base=False, listed=())
+                if option in args:
+                    args[args.index(option) + 1] = supplied
+                else:
+                    args.extend([option, supplied])
+                self.invoke(args, status=2, error="path-invalid")
+        self.invoke(self.arguments(base=False, listed=("missing/../src/a.py",)),
+                    status=2, error="path-invalid")
+        subject = self.prepare(base=False, listed=("src/../src/a.py",))
+        self.assertEqual([entry["path"] for entry in subject["subject"]["entries"]], ["src/a.py"])
 
     def test_nested_and_foreign_linked_repositories_are_refused(self) -> None:
         nested = self.repo / "nested"
