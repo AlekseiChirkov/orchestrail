@@ -595,12 +595,16 @@ Do **not** give it the Implementer's reasoning or report. Instruct it to run `/a
 `/atomic-validation-propose --batch` → `/atomic-validation-close`.
 Require its final response to contain every report form in step order (Check, then Completion
 when closure ran), followed by every `delta` block produced by the validation batch.
-Accept the review transaction through its saved receipt before advancing to a PR or branch;
-manual-route boundaries retain the existing review and delta acceptance gates.
+Before transaction acceptance or delta application, verify the publication or qualified
+full-review fallback for all review deltas: leaf, composite, plan, proposals, compression
+and other shared changes. This gate applies before any accepting helper transaction and
+before manual application; a completion report alone never authorizes these writes.
 
 Review publication handoff: sequential reviewers may write their own immutable record and
 private draft, including composite reviewers. Verify the returned path, byte digest and matching
-review subject before accepting their verdict or composite delta. On interruption accept only
+review subject before accepting their verdict or any delta. Read the actual immutable record,
+check its level, step, scope key, workspace and current subject against the assignment, and
+match its verdict and preparation digest to the returned delta. On interruption accept only
 that verified matching record and delta, or use full independent review while preserving the
 existing record. Only the orchestrator applies composite deltas.
 
@@ -614,11 +618,28 @@ of the assigned workspace. The reviewer returns that identity, its reviewed draf
 Compare every returned identity field with the pinned values and revalidate using only those
 pinned paths and options. A different workspace or subject is stale: publish nothing.
 Save a matching draft under `<task>/verification/drafts/`, run `record` in the reviewed
-workspace, then apply the delta and derive the verification marker from the publication result.
+workspace. Verify the publication result against the actual saved record path, byte digest,
+identity, current reviewed subject, verdict and proposed state delta; retain the delta without
+applying it until the acceptance gate below. Derive the verification marker from this verified
+publication result, never from an unaccepted draft.
 On invalid or refused draft, give reasons to one fresh independent reviewer and retry once;
 a second refusal selects full review by an independent reviewer. A publication conflict reads
 and preserves the latest winning state and record, without a competing marker. This handoff
 introduces no parallel dispatch or recovery scheduler.
+
+Verify the full-review fallback result from the independent reviewer's actual complete check
+and inspection evidence, actual verdict and proposed delta. Require full scope, current inputs,
+the required TDD audit, all check outcomes and the observed permitted recordless reason.
+A draft, refusal, missing record or `none` marker alone is not fallback evidence. An incomplete
+check or `none — blocked` stops acceptance; retain no successful closure delta. A qualified
+recordless full-review fallback may use `unavailable`, `disabled`, `native-required`,
+`multi-repository` or `helper-error` only when the actual evidence supports that reason.
+
+Accept the review transaction through its saved receipt only after the applicable publication
+or fallback verification above, before advancing to a PR or branch. Apply all review deltas
+through that transaction once; the manual route has the same verification gate before writes.
+On resume, verify the publication or fallback before trusting an accepted review receipt and
+never replay an already applied delta. Preserve existing NEEDS WORK stops and state ownership.
 
 Keep the three-skill validation batch and its internal prompt steps approximate under
 `contract-run-log-routing → ## Workflow coverage and routing`.
@@ -651,7 +672,12 @@ repository, its branch and its PR URL (or "local branch"), per
 
 A subtask that is `blocked` or whose validation `failed` gets no PR.
 
-**4.6 Shared state.** Before applying changes from any report with a `Boundary:` field,
+**4.6 Shared state.** For a review return, verify its actual publication or qualified full-review
+fallback under step 4.3 before accepting a transaction or applying any review delta. This applies
+to helper and manual routes and every leaf, composite, plan, proposal, compression and knowledge
+change; do not apply a review delta early through generic checkpoint handling.
+
+Before applying changes from any report with a `Boundary:` field,
 apply `contract-reports → ## Consuming reports`: inspect every complete `delta` block,
 reject unterminated or elided blocks, and verify each evidence reference with the worker's
 WORK_DIR and parent task directory. Failed or unavailable verification never proves

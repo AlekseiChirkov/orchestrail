@@ -121,14 +121,20 @@ only that writer replaces the marker after success. Preserve prior evidence, ass
 completed fixes; reuse previous decisions only when supported by refreshed findings.
 Do not skip to fixes after a refreshed contract while downstream sections remain stale.
 
+Compute current approval readiness from current approvals under
+`/validation-execute-fixes → ### Current approval readiness` before routing fixes or completion.
+Preserve historical assignments while resolving every uncertain or started unapproved fix.
+
 On resume, use persisted outputs, not directory existence:
 - `## Contract Check` → contract check ran; enforce its critical-failure decision before review.
 - `## Code Review` → review ran.
 - `## Issue List` with both decision subsections → issue decisions recorded.
 - `## Fix-Tasks` with `fixes-created: complete`, valid Created list, and every approved
-  issue assigned → fix creation finished. Newly approved unassigned issues resume step 4
+  issue holding a currently authorized assignment → fix creation finished. Newly approved unassigned issues resume step 4
   in append mode; never discard completed fixes.
-- `fixes-count: 0`, or every listed fix is `reviewed` → fix execution finished.
+- Every fix required by current approval readiness is `reviewed` and affected composites
+  have current integration evidence → fix execution finished. Historical counts alone
+  neither skip execution nor prevent completion; pending integration resumes step 5.
 A partial/malformed output resumes its writer. Never infer "all fixes reviewed" from an
 empty directory glob. Report the selected resume step; set `validation: in-progress`.
 Open an owned run only after prerequisites and flow are known.
@@ -143,7 +149,8 @@ Run sequentially, skipping only completed steps whose evidence remains valid:
 2. `/validation-review <task-directory>`.
 3. `/validation-issues <task-directory>` — record approval/deferral before applying findings.
 4. `/validation-create-fixes <task-directory>` — full tier only; it calls `/validation-classify-fixes`.
-5. `/validation-execute-fixes <task-directory>` — full tier only, skipped when `fixes-count: 0`.
+5. `/validation-execute-fixes <task-directory>` — full tier only; skip only when current
+   approval readiness proves all required fixes and current integration complete.
 6. `/validation-finalize <task-directory>` — after approved work and final checks succeed.
 
 For `flow: quick`, steps 1–3 remain mandatory against `## Contract (quick)`.

@@ -112,8 +112,11 @@ When scoped verification falls back, follow the full review and check classifica
 
 Before each check and before publication, apply the mutation rule in
 `contract-verification → ## Review procedure` to every required result, including the
-independent GREEN check and native runs. Refresh stale results and repeat affected inspection
-after the first input change; no check may execute more than twice. If the same check changes
+independent GREEN check where required and native runs. After the first input change, refresh
+all stale required checks against current inputs, including any required independent GREEN
+execution, then run `prepare` again when available and repeat affected inspection before
+publication or accepting a fallback result. Without the helper, rederive the full inspection
+surface from current inputs for native fallback. No check may execute more than twice. If the same check changes
 inputs on both runs, use detail `inputs changed on both runs`. If a different check or an
 intervening edit changes inputs again, name the first stale required check and use
 `inputs changed again during review`. Evidence that remains stale takes the same blocker
@@ -125,21 +128,29 @@ If a required check cannot complete, set the leaf's
 below, and **stop**: "verification check <name> could not complete — <detail>. Rerun
 `/atomic-validation-check` after resolving this check."
 
+After runbook checks, complete the independent GREEN execution below before invoking
+`prepare` or judging semantic criteria. The frozen-set audit remains a separate obligation.
+
+**Check completeness:**
+
+Read `atomic-tests:` from the leaf block.
+
+- `green` → run the `test:` command over this subtask's tests through
+  `contract-output → ## Capture` and confirm they still pass.
+
+Apply the same check completion and mutation gates to that independent execution. A blocker
+stops before preparation or criterion judgment; do not reuse a semantic result from older inputs.
 After required checks, use `prepare` to select scope before semantic inspection. In full
 review read every manifest path. In finding-led review inspect every fix-diff path in full,
 required evidence paths and additional context; carry only eligible obligations and answer
 every open finding. Widen for an interface, shared invariant or unknown impact. Full fallback
 performs the complete existing inspection. Never weaken the separate TDD audit below.
 
-**Check completeness:**
 - Each Acceptance Criterion from `T-XX/description.md`: met / not met / partial. Mark `[INCOMPLETE]` if not fully met.
 
 **TDD check** (load the `contract-tdd` rule for the contract being enforced):
 
-Read `atomic-tests:` from the leaf block.
-
-- `green` → run the `test:` command over this subtask's tests through
-  `contract-output → ## Capture` and confirm they still pass.
+For `green`, retain the observed independent execution above and perform the separate audit.
   Then audit the test set itself:
   1. **AC coverage** — every Acceptance Criterion maps to at least one test. An uncovered
      criterion is an `important` finding, even when the criterion is met by inspection.

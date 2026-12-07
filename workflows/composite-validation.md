@@ -95,15 +95,23 @@ Step 0 — Prerequisites
 2. Read parent `state.md`. Locate the composite block `[composite] T-XX | …` in `## Subtask Progress`.
    If block is missing → **stop**: "No composite block found for T-XX in state.md. Run `/discovery-decompose` first."
 
+Compute current approval readiness under `/validation-execute-fixes → ### Current approval readiness`.
+Derive active children from the actual `children:` list, excluding only proven inactive historical
+fixes; preserve stored membership. Keep ordinary, approved and completed children active.
+Unapproved started or uncertain work stops through that same readiness procedure.
+
 3. Check `integration-validation` field in the composite block:
-   - If `integration-validation: complete` → **stop**: "Integration validation already complete. Re-running will overwrite. Confirm? (yes/no)" Wait for explicit confirmation.
+   - If `integration-validation: complete` and its verified evidence matches the current
+     combined tree and derived active children → **stop**: "Integration validation already
+     complete. Re-running will overwrite. Confirm? (yes/no)" Wait for explicit confirmation.
+     Missing or stale current-tree evidence instead resumes step 1 without erasing the old record.
    - If `integration-validation: in-progress` or `failed` → rerun the integration check against current evidence; reuse recorded decisions and existing fix siblings rather than recreating them.
    - If `integration-validation: not-started` or absent → start from step 1.
 
-4. Verify all children are individually reviewed:
-   - Read `children:` list from the composite block.
-   - For each child: check `atomic-validation: complete` in its leaf block.
-   - If any child is NOT `complete` → **stop**: "Integration validation cannot run: child T-XXb is not yet reviewed (atomic-validation: <current status>). Complete all children first."
+4. Verify the derived active children are individually reviewed:
+   - For each active child: check `atomic-validation: complete` in its leaf block.
+   - If any active child is NOT `complete` → **stop**: "Integration validation cannot run:
+     active child T-XXb is not yet reviewed (atomic-validation: <current status>). Complete active children first."
 
 ---
 
@@ -115,15 +123,18 @@ their existing stop route. Under `/spec-run`, include this initialization and su
 result in the composite delta; only the orchestrator persists shared state. Initialize the
 proposed review state before checks without introducing a separate dispatch checkpoint.
 
-Resolve the complete integration surface from every child's `target_files:` and own
+Resolve the complete integration surface from every active child's `target_files:` and own
 `working_dir:` before selecting command instances; this is ownership resolution, not inspection.
 After the Guard and composite initialization, run the defined checks from the selected service runbooks under `contract-verification → ## Review procedure`. Run eligible checks through `run --reuse`. Otherwise use `contract-output → ## Capture` when available, or run directly. Report undefined checks as evidence gaps.
 Read captured check results per `contract-output → ## Reading output` and handle their evidence and gaps per `contract-output → ## Evidence`.
 
 Before each check and before publication, apply the mutation rule in
 `contract-verification → ## Review procedure` to every required result, including the
-independent GREEN check and native runs. Refresh stale results and repeat affected inspection
-after the first input change; no check may execute more than twice. If the same check changes
+independent GREEN check where required and native runs. After the first input change, refresh
+all stale required checks against current inputs, including any required independent GREEN
+execution, then run `prepare` again when available and repeat affected inspection before
+publication or accepting a fallback result. Without the helper, rederive the full inspection
+surface from current inputs for native fallback. No check may execute more than twice. If the same check changes
 inputs on both runs, use detail `inputs changed on both runs`. If a different check or an
 intervening edit changes inputs again, name the first stale required check and use
 `inputs changed again during review`. Evidence that remains stale takes the same blocker
@@ -140,7 +151,7 @@ never select finding-led integration scope.
 
 1. Read composite `description.md → ## Acceptance Criteria` (these are integration-level criteria — verified AFTER children, against the combined result of all children's work).
 2. Read parent `state.md → ## Solution Design → ### Invariants` and `### Off-limits`.
-3. Collect all `target_files:` from every child's leaf block in `## Subtask Progress`. Union of all files changed by any child = the integration surface.
+3. Collect all `target_files:` from every active child's leaf block in `## Subtask Progress`. Union of all files changed by active children = the integration surface.
 4. Read the changed files.
 
 Check each integration Acceptance Criterion with executable evidence; mark partial/unmet

@@ -38,8 +38,9 @@ sections continue through the existing guards below; presence alone does not cle
 2. Check `## Phases → validation`. If `complete` → **stop**: "Validation phase is already complete. Re-running will overwrite existing artifacts. Confirm to proceed? (yes/no)" Wait for explicit confirmation.
 3. Check `## Fix-Tasks → fixes-created`:
    - If the section is missing or the marker is absent → **stop**: "`/validation-create-fixes` has not been completed. Run it first."
-   - If the marker is `complete` and `fixes-count: 0` is present → **stop**: "No fix-tasks were created (all issues deferred). `/validation-execute-fixes` has nothing to do. Proceed to `/validation-finalize`."
-   - If the marker is `complete` with `fixes-count` greater than 0 → continue.
+   - If the marker is `complete`, compute current approval readiness below from current
+     approvals, regardless of historical `fixes-count`. With no required pending fix, proceed
+     to step 4's integration readiness; do not skip it solely because no new fix will execute.
 4. Otherwise → continue.
 
 ---
@@ -51,10 +52,48 @@ full bootstrap when standalone. Quick tasks execute approved fixes inline in `/v
 
 ## Instructions
 
+### Current approval readiness
+
+Compute current approval readiness from the refreshed task and integration issue decisions
+and their resolution evidence, every historical `Created:` assignment and composite fix
+assignment, its complete description, plan row and progress block. Ordinary children with no
+fix assignment require no issue-approval record. Retain prior approvals still supported by refreshed findings or resolution
+evidence; a finding no longer being open is not itself revocation. Do not infer an assignment
+from an identifier or an empty directory. Missing or conflicting ownership/approval evidence
+is uncertain, not permission to run or exclude work. A successful authoritative refreshed
+Issue List replacing earlier approvals can establish revocation without a new revocation
+record or field; missing or contradictory evidence remains unresolved.
+
+Exclude a fix as inactive only when authorization for its complete assigned scope was revoked,
+the fix is demonstrably never-started and has no execution evidence. Verify not-started lifecycle
+fields and the absence of attributable test results, code changes, commits and other execution
+artifacts; a description and assignment alone are not execution. Any unapproved work that is
+started or uncertain → **stop**: "Resolve the unapproved fix's actual scope and evidence before
+continuing." For a grouped assignment, every issue must remain supported by current approvals
+before running any of it; a partially approved group → **stop**: "Resolve all assigned issues
+before running this grouped fix." Do not silently narrow or rewrite its description.
+
+For a proven never-started partially approved group, first resolve authorization for the old
+mixed assignment. Once its full-scope authorization is revoked, use `/validation-create-fixes`'s
+existing append route and `/validation-classify-fixes` to assign only still-approved work.
+Preserve the old assignment and description as history; never execute that original mixed
+description or treat it as a currently authorized assignment for the remaining issues.
+
+Preserve history: `Created:`, `fixes-count`, descriptions, assignments, `children:`, plan rows
+and progress blocks remain intact. An inactive exclusion is derived, not a persisted status.
+Ordinary work, approved fixes and completed work remain required unless the exact exclusion
+above is proven. Every required fix must be assigned and `reviewed` before completion;
+read its actual lifecycle fields, not the historical count. New approvals without assignments
+return to fix creation. Exclude only proven inactive historical fixes from derived active
+children; preserve ordinary, approved and completed children and the stored membership list.
+
+### Execute current work
+
 1. Read `## Fix-Tasks → Created:` and match every listed ID to its plan row, description,
    and canonical leaf block. Include both `T-XX-fix-<slug>` and `T-XXc-fix-<slug>`;
    do not use a top-level-only glob. A missing artifact → **stop**: "Repair incomplete fix-task creation before executing."
-2. Execute only pending fixes still backed by current approvals after issue refresh. Preserve
+2. Recompute current approval readiness after issue refresh. Execute only pending fixes
+   for which all assigned issues are still backed by current approvals. Preserve
    valid prior assignments and completed fixes. A fresh unassigned approval resumes
    `/validation-create-fixes` through its append route before execution.
    Process fixes strictly sequentially in dependency order, with the readiness and resume
@@ -69,7 +108,12 @@ full bootstrap when standalone. Quick tasks execute approved fixes inline in `/v
    - After review, run `/compress-state --auto` on parent state, preserving protected fields.
    - Re-read the Created list and plan after every cycle; composite integration may append
      approved fix siblings. Complete these before declaring the fix cycle finished.
-4. Confirm every Created entry is `reviewed` and affected composites passed integration.
+4. Confirm every fix required by current approval readiness is `reviewed`; preserved
+   inactive history does not block completion. Require successful integration evidence for
+   every affected composite on the current tree and derived active children. If fresh
+   integration is needed after withdrawal, resume `/atomic-validation-close` at step 5 with
+   an already reviewed active child, through its bounded integration-only Guard. Keep all
+   live verification blockers effective; no new composite invoker is introduced.
    Apply `contract-verification → ## Recheck` to each fresh review.
    Re-run `/validation-contract` and `/validation-review` for the changed surface; preserve original issue
    decisions and record resolution evidence. New findings require another decision cycle,

@@ -122,8 +122,11 @@ replaces its stale marker; a refreshed contract alone never completes downstream
 
 Before each check and before publication, apply the mutation rule in
 `contract-verification → ## Review procedure` to every required result, including the
-independent GREEN check and native runs. Refresh stale results and repeat affected inspection
-after the first input change; no check may execute more than twice. If the same check changes
+independent GREEN check where required and native runs. After the first input change, refresh
+all stale required checks against current inputs, including any required independent GREEN
+execution, then run `prepare` again when available and repeat affected inspection before
+publication or accepting a fallback result. Without the helper, rederive the full inspection
+surface from current inputs for native fallback. No check may execute more than twice. If the same check changes
 inputs on both runs, use detail `inputs changed on both runs`. If a different check or an
 intervening edit changes inputs again, name the first stale required check and use
 `inputs changed again during review`. Evidence that remains stale takes the same blocker
