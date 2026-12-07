@@ -1,0 +1,21 @@
+scripts/check-capture-output.py
+  s_09553ac931b252::t_399a9fb6a43cbc 4083-4089,4148-4149,4151,4156-4168
+scripts/check-scoped-verification.py
+  s_09553ac931b252::t_7617feb412fd38 15,2781-3131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b31ac5d8d2c8b73af72dee18b97ca68f69d2edae",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
