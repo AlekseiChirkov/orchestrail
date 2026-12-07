@@ -1,0 +1,19 @@
+scripts/scoped_verification_engine.py
+  s_445cc6146a2396::t_d75e928bc108e1 545-546,755-756,759,761-767,773,788-789,791-794,810,875-876,904-910,935,938-942,961,1065,1129,1147,1308-1309,1313,1320-1321,1323,1341-1342,1422,1435,1455,1457
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "781071c2018d25be534d6721a1a2b04cf0139bc5",
+  "prompts": {},
+  "sessions": {
+    "s_445cc6146a2396": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250cb-01e9-7f22-892f-c1733dc8e631",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
