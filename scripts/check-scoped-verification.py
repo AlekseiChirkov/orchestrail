@@ -1682,6 +1682,28 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertIn("not-referenced", body["reuse_refused"])
         self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
 
+    def test_unreadable_shell_is_unknown_input_even_when_it_executes(self) -> None:
+        import shutil
+
+        self.command("printf x >> cache/launches")
+        search = self.env.get("PATH", os.defpath)
+        source_shell = shutil.which("bash", path=search)
+        self.assertIsNotNone(source_shell)
+        executable = self.repo / "cache/bash"
+        shutil.copyfile(source_shell, executable)
+        executable.chmod(0o111)
+        self.env["PATH"] = os.pathsep.join(("cache", search))
+        body, receipt = self.run_from_caller()
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 0})
+        self.assertEqual(receipt["command"]["argv0_path"], str(executable.resolve()))
+        self.assertIsNone(receipt["command"]["argv0_sha256"])
+        self.assertFalse(body["reusable"])
+        self.assertIn("unknown-input:unreadable", body["not_reusable_reasons"])
+        self.seed_review(receipt)
+        fresh, _ = self.run_from_caller()
+        self.assertEqual(fresh["action"], "executed")
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
