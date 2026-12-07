@@ -1381,7 +1381,6 @@ class ReceiptBoundaryTests(unittest.TestCase):
 
     def setUp(self) -> None:
         PreparationTests.setUp(self)
-        self.env["PATH"] = "/usr/bin:/bin"
 
     def run_from_caller(self) -> tuple[dict, dict]:
         result = subprocess.run([sys.executable, "-I", str(HELPER), *self.run_args()],
@@ -1578,6 +1577,109 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual((body["action"], body["receipt_id"], body["reuse_refused"]),
                          ("reused", second["receipt_id"], []))
         self.assertEqual(Path(first["receipt_path"]).read_bytes(), original)
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def test_signal_during_final_stdout_write_preserves_the_committed_outcome(self) -> None:
+        self.command("printf x >> cache/launches")
+        driver = '''import os, pathlib, runpy, signal, sys
+original = sys.stdout
+class BinaryBoundary:
+    fired = False
+    def write(self, data):
+        if not self.fired and b'"subcommand":"run"' in data:
+            self.fired = True
+            receipts = list(pathlib.Path(".git/orchestrail-verification/receipts").rglob("*.json"))
+            pathlib.Path("cache/stdout-injection").write_text(str(len(receipts)))
+            os.kill(os.getpid(), signal.SIGTERM)
+        return original.buffer.write(data)
+    def flush(self):
+        return original.buffer.flush()
+class OutputBoundary:
+    buffer = BinaryBoundary()
+    def write(self, data):
+        return original.write(data)
+    def flush(self):
+        return original.flush()
+    def __getattr__(self, name):
+        return getattr(original, name)
+sys.stdout = OutputBoundary()
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(HELPER),
+                                 *self.run_args(reuse=False)], cwd=self.repo, env=self.env,
+                                capture_output=True, timeout=20)
+        self.assertEqual((self.repo / "cache/stdout-injection").read_text(), "1")
+        self.assertEqual(len(list((self.store / "receipts").rglob("*.json"))), 1)
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+        self.assert_committed_outcome(result)
+
+    def assert_selected_shell_cannot_fall_through(self, *, delegated: bool) -> None:
+        import shlex
+        import shutil
+        self.command("printf x >> cache/check-launches")
+        if delegated:
+            self.capture_home()
+        actual_bash = shutil.which("bash", path=self.env["PATH"])
+        actual_sh = shutil.which("sh", path=self.env["PATH"])
+        self.assertIsNotNone(actual_bash)
+        self.assertIsNotNone(actual_sh)
+        first, second = self.root / "first-bin", self.root / "second-bin"
+        first.mkdir()
+        second.mkdir()
+        selected = first / "bash"
+        selected.write_text(f"#!{self.root / 'missing-interpreter'}\nexit 99\n", encoding="utf-8")
+        selected.chmod(0o755)
+        alternate = second / "bash"
+        alternate.write_text(f"#!{actual_sh}\nprintf a >> cache/alternate-launches\n"
+                             f"exec {shlex.quote(actual_bash)} \"$@\"\n", encoding="utf-8")
+        alternate.chmod(0o755)
+        self.env["PATH"] = os.pathsep.join((str(first), str(second), self.env["PATH"]))
+        body, receipt = self.run_check(reuse=False)
+        self.assertEqual(receipt["command"]["argv0_path"], str(selected.resolve()))
+        self.assertEqual(receipt["command"]["argv0_sha256"], digest(selected.read_bytes()))
+        marker = self.repo / "cache/alternate-launches"
+        self.assertFalse(marker.exists(), f"A later PATH candidate ran: {marker.read_bytes() if marker.exists() else None!r}")
+        self.assertFalse((self.repo / "cache/check-launches").exists())
+        self.assertEqual(body["command_status"]["kind"], "start-error")
+        self.assertEqual(body["evidence"], "unusable")
+        self.assertFalse(body["reusable"])
+        self.assertIn("abnormal-exit", body["not_reusable_reasons"])
+        self.assertEqual(receipt["command"]["argv"], ["bash", "-c", "printf x >> cache/check-launches"])
+
+    def test_direct_launch_does_not_fall_through_an_unstartable_selected_shell(self) -> None:
+        self.assert_selected_shell_cannot_fall_through(delegated=False)
+
+    def test_delegated_launch_does_not_fall_through_an_unstartable_selected_shell(self) -> None:
+        self.assert_selected_shell_cannot_fall_through(delegated=True)
+
+    def test_leaf_record_with_inapplicable_tdd_audit_cannot_authorize_reuse(self) -> None:
+        self.command("printf x >> cache/launches")
+        _, receipt = self.run_check()
+        path = self.seed_review(receipt)
+        record = json.loads(path.read_bytes())
+        record["tdd_audit"]["outcome"] = "not-applicable"
+        record.pop("record_digest")
+        record["record_digest"] = digest(canonical(record)[:-1])
+        path.write_bytes(canonical(record))
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("not-referenced", body["reuse_refused"])
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def test_full_scope_record_with_interface_impact_cannot_authorize_reuse(self) -> None:
+        self.command("printf x >> cache/launches")
+        _, receipt = self.run_check()
+        path = self.seed_review(receipt)
+        record = json.loads(path.read_bytes())
+        self.assertEqual(record["scope"], "full-leaf")
+        record["interface_impact"] = [{"path": "src/a.py", "classification": "none"}]
+        record.pop("record_digest")
+        record["record_digest"] = digest(canonical(record)[:-1])
+        path.write_bytes(canonical(record))
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("not-referenced", body["reuse_refused"])
         self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
 
 
