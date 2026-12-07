@@ -541,6 +541,7 @@ class ExecutionState:
 
     started: bool | None = False
     command_status: dict | None = None
+    publication: tuple[Path, Path, bytes] | None = None
 
 
 def strict_json(data: bytes) -> dict:
@@ -634,12 +635,22 @@ def store_bytes(root: Path, path: Path) -> bytes:
     return regular_bytes(path)
 
 
+def publication_matches(root: Path, path: Path, data: bytes) -> bool:
+    """Observe a committed immutable file even before the linking call returns."""
+    try:
+        return (store_bytes(root, path) == data
+                and stat.S_IMODE(path.lstat().st_mode) == 0o600)
+    except OSError:
+        return False
+
+
 def publish_bytes(root: Path, relative: str, data: bytes) -> Path:
     """Publish once by a hard link; existing bytes are never replaced or repaired."""
     target = root / relative
     parent = store_directory(root, target.parent.relative_to(root).as_posix(), create=True)
     temporary = parent / f".tmp-{os.getpid()}-{secrets.token_hex(8)}"
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    committed = False
     try:
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "wb") as stream:
@@ -649,11 +660,18 @@ def publish_bytes(root: Path, relative: str, data: bytes) -> Path:
         store_directory(root, target.parent.relative_to(root).as_posix())
         try:
             os.link(temporary, target, follow_symlinks=False)
-        except FileExistsError:
-            if store_bytes(root, target) != data or stat.S_IMODE(target.lstat().st_mode) != 0o600:
-                raise OSError("Existing immutable evidence does not match its content address")
+        except OSError:
+            if not publication_matches(root, target, data):
+                raise
+        committed = True
     finally:
-        temporary.unlink(missing_ok=True)
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            # A private temporary name is cleanup debt, not a reversal of the
+            # successful exclusive publication of the immutable target.
+            if not committed:
+                raise
     return target
 
 
@@ -734,7 +752,11 @@ def input_identity(check: str, command: dict, inputs: dict) -> str:
 
 def check_inputs(repo: Repository, task: Path, check: str, value: str) -> tuple[dict, dict, set[str]]:
     tree, reasons = effective_tree(repo, task)
-    executable = shutil.which("bash")
+    # Popen searches relative and empty PATH entries after changing to work.
+    # Bind identity to that same search without changing the check's argv.
+    search_path = os.pathsep.join(str(repo.work / entry) if not os.path.isabs(entry) else entry
+                                  for entry in os.get_exec_path())
+    executable = shutil.which("bash", path=search_path)
     executable = str(Path(executable).resolve()) if executable else None
     executable_digest = None
     if executable:
@@ -755,7 +777,8 @@ def check_inputs(repo: Repository, task: Path, check: str, value: str) -> tuple[
 
 
 def command_process(argv: list[str], work: Path, *, delegated: bool = False,
-                    attempt: ExecutionState | None = None) -> tuple[int | None, bytes, bytes, str | None]:
+                    attempt: ExecutionState | None = None,
+                    launches_check: bool = True) -> tuple[int | None, bytes, bytes, str | None]:
     """Launch once, forward interruption to the child's group, and reap before returning."""
     child = None
     interrupted = None
@@ -775,18 +798,22 @@ def command_process(argv: list[str], work: Path, *, delegated: bool = False,
             child = subprocess.Popen(argv, cwd=work, stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         except OSError as exc:
-            if attempt is not None:
+            if attempt is not None and launches_check:
                 attempt.started = False
             if interrupted:
-                raise RunError("interrupted", "Check invocation interrupted", 4, False) from exc
+                raise RunError("interrupted", "Check invocation interrupted", 4,
+                               attempt.started if attempt else False,
+                               attempt.command_status if attempt else None) from exc
             return None, b"", b"", str(exc) or type(exc).__name__
-        if attempt is not None:
+        if attempt is not None and launches_check:
             attempt.started = None if delegated else True
         if interrupted:
             forward(interrupted, None)
         stdout, stderr = child.communicate()
         if interrupted:
-            raise RunError("interrupted", "Check invocation interrupted", 4, None if delegated else True)
+            raise RunError("interrupted", "Check invocation interrupted", 4,
+                           attempt.started if attempt else False,
+                           attempt.command_status if attempt else None)
         return child.returncode, stdout, stderr, None
     finally:
         for number, handler in previous.items():
@@ -823,14 +850,17 @@ def mapped_capture_status(manifest: dict) -> dict:
     return result
 
 
-def capture_manifest(repo: Repository, output: dict, command: dict, helper: Path) -> dict:
+def capture_manifest(repo: Repository, output: dict, command: dict, helper: Path, *,
+                     stored: bool = False, attempt: ExecutionState | None = None) -> dict:
     """Verify the reference, the actual manifest and every copied binding together."""
     match = OUTPUT_REFERENCE.fullmatch(output.get("reference") or "")
     if not match or (output.get("artifact_id"), output.get("manifest_sha256")) != match.groups()[:2]:
         raise ValueError("Capture reference does not match receipt")
+    if stored and not fields(output.get("manifest"), MANIFEST_FIELDS):
+        raise ValueError("Stored capture evidence must retain the exact manifest copy")
     code, stdout, _, failure = command_process(
         ["bash", str(helper), "verify", "--reference", output["reference"], "--work", str(repo.work)],
-        repo.work, delegated=True)
+        repo.work, delegated=True, attempt=attempt, launches_check=False)
     if failure or code != 0:
         raise ValueError("Capture verification failed")
     verified = strict_json(stdout)
@@ -896,7 +926,7 @@ def execute_check(repo: Repository, check: str, command: dict,
     if match and lines[0] == "capture: v1 " + match[1]:
         output.update(reference=lines[-1], artifact_id=match[1], manifest_sha256=match[2])
         try:
-            output["manifest"] = capture_manifest(repo, output, command, helper)
+            output["manifest"] = capture_manifest(repo, output, command, helper, attempt=attempt)
             status = mapped_capture_status(output["manifest"])
             started = output["manifest"]["command_status"].get("started")
             attempt.started = started if type(started) is bool else None
@@ -913,7 +943,17 @@ def execute_check(repo: Repository, check: str, command: dict,
     return {"kind": "aborted", "label": "unknown"}, output, None
 
 
-def receipt_evidence(repo: Repository, receipt: dict) -> tuple[str, str | None]:
+def unpublished_capture(receipt: dict) -> bool:
+    """Recognize intact no-artifact evidence without disguising a failed reference."""
+    return (receipt["output"] == {"mode": "capture-output", "reference": None,
+            "artifact_id": None, "manifest_sha256": None, "manifest": None}
+            and receipt["command_status"] == {"kind": "aborted", "label": "unknown"}
+            and receipt["reusable"] is False
+            and {"abnormal-exit", "capture-failed"} <= set(receipt["not_reusable_reasons"]))
+
+
+def receipt_evidence(repo: Repository, receipt: dict,
+                     attempt: ExecutionState | None = None) -> tuple[str, str | None]:
     """Derive usability afresh; an on-disk claim never substitutes for evidence."""
     output = receipt["output"]
     if output["mode"] == "direct":
@@ -929,11 +969,13 @@ def receipt_evidence(repo: Repository, receipt: dict) -> tuple[str, str | None]:
         except (OSError, KeyError, TypeError):
             return "unusable", "receipt-damaged"
     else:
+        if unpublished_capture(receipt):
+            return "unusable", None
         helper = capture_helper()
         if helper is None:
             return "unusable", "capture-unverifiable"
         try:
-            manifest = capture_manifest(repo, output, receipt["command"], helper)
+            manifest = capture_manifest(repo, output, receipt["command"], helper, stored=True, attempt=attempt)
             if mapped_capture_status(manifest) != receipt["command_status"]:
                 return "unusable", "receipt-damaged"
             if manifest["capture_status"] != "complete":
@@ -1060,6 +1102,8 @@ def valid_review_reference(record: dict, scope: str, number: int) -> bool:
     if (record["step"] not in steps[level] or (scope == "task") != (level == "task")
             or record["scope"] not in {full, "finding-led"}
             or record["minimum_scope"] not in {full, "finding-led"}
+            or (record["scope"] == "finding-led" and record["minimum_scope"] != "finding-led")
+            or (level == "composite" and "finding-led" in {record["scope"], record["minimum_scope"]})
             or (level == "task" and record["verdict"] is not None)
             or (level != "task" and record["verdict"] not in {"DONE", "NEEDS WORK"})
             or not sorted_strings(record["expansion_reasons"]) or not sorted_strings(record["reviewed_paths"])
@@ -1184,7 +1228,8 @@ def referenced_receipts(task: Path) -> dict[str, list[dict]]:
 
 
 def reuse_receipt(repo: Repository, task: Path, store: Path, inputs: dict,
-                  declared: bool, requested: bool) -> tuple[dict | None, Path | None, list[str]]:
+                  declared: bool, requested: bool,
+                  attempt: ExecutionState | None = None) -> tuple[dict | None, Path | None, list[str]]:
     refused = set()
     if not requested:
         return None, None, ["disabled-by-flag"]
@@ -1200,7 +1245,7 @@ def reuse_receipt(repo: Repository, task: Path, store: Path, inputs: dict,
             receipt = strict_json(store_bytes(repo.common, path))
             if not valid_receipt(receipt, path, inputs["inputs_digest"]):
                 raise ValueError("Receipt identity or schema is invalid")
-            evidence, reason = receipt_evidence(repo, receipt)
+            evidence, reason = receipt_evidence(repo, receipt, attempt)
             if reason:
                 refused.add("receipt-damaged:" + path.name if reason == "receipt-damaged" else reason)
             elif receipt["reusable"] and evidence == "usable":
@@ -1242,6 +1287,10 @@ def run_check(args: argparse.Namespace) -> dict:
     attempt = ExecutionState()
 
     def interrupt(number: int, frame: object) -> None:
+        if attempt.publication is not None and publication_matches(*attempt.publication):
+            # The hard link is the commit point. A signal may arrive after the
+            # kernel has linked the receipt but before os.link returns to Python.
+            return
         raise RunError("interrupted", "Check invocation interrupted", 4,
                        attempt.started, attempt.command_status)
 
@@ -1268,7 +1317,7 @@ def execute_run(args: argparse.Namespace, attempt: ExecutionState) -> dict:
     command, inputs, reasons = check_inputs(repo, task, args.check, value)
     try:
         store = preflight_store(repo, inputs["inputs_digest"])
-        receipt, path, refused = reuse_receipt(repo, task, store, inputs, declared, args.reuse)
+        receipt, path, refused = reuse_receipt(repo, task, store, inputs, declared, args.reuse, attempt)
         if receipt is not None:
             return run_result(repo, receipt, path, "reused", [], "usable")
         status, output, started = execute_check(repo, args.check, command, attempt)
@@ -1295,8 +1344,10 @@ def execute_run(args: argparse.Namespace, attempt: ExecutionState) -> dict:
         # second wrapper merely to repeat that same publication-time decision.
         evidence = "usable" if capture_complete and status["kind"] == "exit" else "unusable"
         receipt["receipt_id"] = sha256(canonical(receipt)[:-1])
-        path = publish_bytes(repo.common, "orchestrail-verification/receipts/" + inputs["inputs_digest"][7:]
-                             + "/" + receipt["receipt_id"][7:] + ".json", canonical(receipt))
+        relative = "orchestrail-verification/receipts/" + inputs["inputs_digest"][7:] + "/" + receipt["receipt_id"][7:] + ".json"
+        payload = canonical(receipt)
+        attempt.publication = (repo.common, repo.common / relative, payload)
+        path = publish_bytes(repo.common, relative, payload)
         return run_result(repo, receipt, path, "executed", refused, evidence)
     except OSError as exc:
         raise RunError("store-unwritable", "Cannot safely store check evidence", 3,
