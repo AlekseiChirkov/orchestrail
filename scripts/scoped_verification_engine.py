@@ -542,6 +542,8 @@ class ExecutionState:
     started: bool | None = False
     command_status: dict | None = None
     publication: tuple[Path, Path, bytes] | None = None
+    executable: str | None = None
+    response_ready: bool = False
 
 
 def strict_json(data: bytes) -> dict:
@@ -750,20 +752,25 @@ def input_identity(check: str, command: dict, inputs: dict) -> str:
     return sha256(canonical({"check": check, "command": command, **projection}))
 
 
-def check_inputs(repo: Repository, task: Path, check: str, value: str) -> tuple[dict, dict, set[str]]:
-    tree, reasons = effective_tree(repo, task)
+def shell_candidate(work: Path) -> str | None:
+    """Select one absolute PATH candidate without changing the command vector."""
     # Popen searches relative and empty PATH entries after changing to work.
     # Bind identity to that same search without changing the check's argv.
-    search_path = os.pathsep.join(str(repo.work / entry) if not os.path.isabs(entry) else entry
+    search_path = os.pathsep.join(str(work / entry) if not os.path.isabs(entry) else entry
                                   for entry in os.get_exec_path())
-    executable = shutil.which("bash", path=search_path)
-    executable = str(Path(executable).resolve()) if executable else None
+    return shutil.which("bash", path=search_path)
+
+
+def check_inputs(repo: Repository, task: Path, check: str, value: str,
+                 candidate: str | None) -> tuple[dict, dict, set[str]]:
+    tree, reasons = effective_tree(repo, task)
+    executable = str(Path(candidate).resolve()) if candidate else None
     executable_digest = None
     if executable:
         try:
             executable_digest = sha256(regular_bytes(Path(executable)))
         except OSError:
-            pass
+            reasons.add("unknown-input:unreadable")
     command = {"argv": ["bash", "-c", value], "argv0_path": executable,
                "argv0_sha256": executable_digest, "cwd": repo.work.relative_to(repo.root).as_posix()}
     environment = b"".join(os.fsencode(name) + b"=" + os.fsencode(value) + b"\0"
@@ -778,8 +785,13 @@ def check_inputs(repo: Repository, task: Path, check: str, value: str) -> tuple[
 
 def command_process(argv: list[str], work: Path, *, delegated: bool = False,
                     attempt: ExecutionState | None = None,
-                    launches_check: bool = True) -> tuple[int | None, bytes, bytes, str | None]:
+                    launches_check: bool = True,
+                    executable: str | None) -> tuple[int | None, bytes, bytes, str | None]:
     """Launch once, forward interruption to the child's group, and reap before returning."""
+    if executable is None:
+        if attempt is not None and launches_check:
+            attempt.started = False
+        return None, b"", b"", "No bash executable resolves in the command directory"
     child = None
     interrupted = None
 
@@ -795,7 +807,7 @@ def command_process(argv: list[str], work: Path, *, delegated: bool = False,
     previous = {number: signal.signal(number, forward) for number in (signal.SIGINT, signal.SIGTERM)}
     try:
         try:
-            child = subprocess.Popen(argv, cwd=work, stdin=subprocess.DEVNULL,
+            child = subprocess.Popen(argv, executable=executable, cwd=work, stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         except OSError as exc:
             if attempt is not None and launches_check:
@@ -860,7 +872,8 @@ def capture_manifest(repo: Repository, output: dict, command: dict, helper: Path
         raise ValueError("Stored capture evidence must retain the exact manifest copy")
     code, stdout, _, failure = command_process(
         ["bash", str(helper), "verify", "--reference", output["reference"], "--work", str(repo.work)],
-        repo.work, delegated=True, attempt=attempt, launches_check=False)
+        repo.work, delegated=True, attempt=attempt, launches_check=False,
+        executable=attempt.executable if attempt is not None else shell_candidate(repo.work))
     if failure or code != 0:
         raise ValueError("Capture verification failed")
     verified = strict_json(stdout)
@@ -888,9 +901,13 @@ def capture_manifest(repo: Repository, output: dict, command: dict, helper: Path
 
 
 def direct_execution(repo: Repository, command: dict, fallback: str,
-                     attempt: ExecutionState) -> tuple[dict, dict, bool]:
-    attempt.started = None
-    code, stdout, stderr, failure = command_process(command["argv"], repo.work, attempt=attempt)
+                     attempt: ExecutionState, *, launch_failure: str | None = None) -> tuple[dict, dict, bool]:
+    attempt.started = False if attempt.executable is None or launch_failure is not None else None
+    if launch_failure is None:
+        code, stdout, stderr, failure = command_process(command["argv"], repo.work,
+            attempt=attempt, executable=attempt.executable)
+    else:
+        code, stdout, stderr, failure = None, b"", b"", launch_failure
     if failure:
         status = {"kind": "start-error", "detail": failure}
     elif code < 0:
@@ -915,10 +932,14 @@ def execute_check(repo: Repository, check: str, command: dict,
     helper = capture_helper()
     if not enabled or helper is None:
         return direct_execution(repo, command, "disabled" if not enabled else "unavailable", attempt)
-    attempt.started = None
+    attempt.started = False if attempt.executable is None else None
     code, stdout, stderr, failure = command_process(
         ["bash", str(helper), "run", "--purpose", "test" if check == "test" else "lint",
-         "--", *command["argv"]], repo.work, delegated=True, attempt=attempt)
+         "--", *command["argv"]], repo.work, delegated=True, attempt=attempt, executable=attempt.executable)
+    if failure:
+        # The capture launcher and check select the same shell. Its proven
+        # launch failure cannot be repaired by another PATH search or attempt.
+        return direct_execution(repo, command, "unavailable", attempt, launch_failure=failure)
     output = {"mode": "capture-output", "reference": None, "artifact_id": None,
               "manifest_sha256": None, "manifest": None}
     lines = stdout.decode("utf-8", "replace").splitlines()
@@ -937,7 +958,7 @@ def execute_check(repo: Repository, check: str, command: dict,
     # Only the wrapper's exact prelaunch refusal grammar licenses a direct attempt.
     refusal = re.search(rb"(?m)^capture-output: ([a-z-]+): started=no: ", stderr)
     if not stdout and ((code == 125 and refusal) or
-                       (code in {126, 127} and b"capture-output:" not in stderr) or failure):
+                       (code in {126, 127} and b"capture-output:" not in stderr)):
         return direct_execution(repo, command,
                                 refusal[1].decode("ascii") if code == 125 and refusal else "unavailable", attempt)
     return {"kind": "aborted", "label": "unknown"}, output, None
@@ -1041,6 +1062,7 @@ def valid_receipt(receipt: dict, path: Path, inputs_digest: str) -> bool:
     else:
         return False
     return not receipt["reusable"] or (not receipt["not_reusable_reasons"]
+        and command["argv0_path"] is not None and command["argv0_sha256"] is not None
         and receipt["inputs_after"]["tree_digest"] == inputs["tree_digest"]
         and receipt["command_status"]["kind"] == "exit")
 
@@ -1104,6 +1126,7 @@ def valid_review_reference(record: dict, scope: str, number: int) -> bool:
             or record["minimum_scope"] not in {full, "finding-led"}
             or (record["scope"] == "finding-led" and record["minimum_scope"] != "finding-led")
             or (level == "composite" and "finding-led" in {record["scope"], record["minimum_scope"]})
+            or (record["scope"] != "finding-led" and record["interface_impact"] != [])
             or (level == "task" and record["verdict"] is not None)
             or (level != "task" and record["verdict"] not in {"DONE", "NEEDS WORK"})
             or not sorted_strings(record["expansion_reasons"]) or not sorted_strings(record["reviewed_paths"])
@@ -1121,7 +1144,7 @@ def valid_review_reference(record: dict, scope: str, number: int) -> bool:
             or not fields(recheck, {"prior", "minimum_scope", "reasons", "fix_diff", "open_findings", "rereview", "carry_eligible"})
             or recheck["minimum_scope"] != record["minimum_scope"]
             or not fields(record["tdd_audit"], {"atomic_tests", "outcome"})
-            or record["tdd_audit"]["outcome"] not in {"performed", "not-applicable"}):
+            or record["tdd_audit"]["outcome"] != ("performed" if level == "leaf" else "not-applicable")):
         return False
     for key in ("base", "head"):
         if subject[key] is not None and (not isinstance(subject[key], str) or
@@ -1282,21 +1305,22 @@ def run_result(repo: Repository, receipt: dict, path: Path, action: str,
     return result
 
 
-def run_check(args: argparse.Namespace) -> dict:
-    """Handle interruption throughout the run, including outside the child lifetime."""
+def dispatch(argv: list[str]) -> int:
+    """Keep run interruption handling active through the final JSON write and flush."""
     attempt = ExecutionState()
 
     def interrupt(number: int, frame: object) -> None:
-        if attempt.publication is not None and publication_matches(*attempt.publication):
+        if attempt.response_ready or (attempt.publication is not None and publication_matches(*attempt.publication)):
             # The hard link is the commit point. A signal may arrive after the
             # kernel has linked the receipt but before os.link returns to Python.
             return
         raise RunError("interrupted", "Check invocation interrupted", 4,
                        attempt.started, attempt.command_status)
 
-    previous = {number: signal.signal(number, interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
+    previous = ({number: signal.signal(number, interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
+                if argv and argv[0] == "run" else {})
     try:
-        return execute_run(args, attempt)
+        return dispatch_response(argv, attempt)
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)
@@ -1314,7 +1338,8 @@ def execute_run(args: argparse.Namespace, attempt: ExecutionState) -> dict:
     if not value or value.startswith(("<", "(")):
         raise VerificationError("check-undefined", "Requested check is not defined in the local runbook")
     declared = args.check in {name.strip() for name in (first_field(section.body, "reusable") or "").split(",")}
-    command, inputs, reasons = check_inputs(repo, task, args.check, value)
+    attempt.executable = shell_candidate(repo.work)
+    command, inputs, reasons = check_inputs(repo, task, args.check, value, attempt.executable)
     try:
         store = preflight_store(repo, inputs["inputs_digest"])
         receipt, path, refused = reuse_receipt(repo, task, store, inputs, declared, args.reuse, attempt)
@@ -1394,7 +1419,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def dispatch(argv: list[str]) -> int:
+def dispatch_response(argv: list[str], attempt: ExecutionState) -> int:
     """Handle an invocation after the public entry point accepts the runtime."""
     values = list(argv)
     subcommand = values[0] if values else ""
@@ -1407,7 +1432,7 @@ def dispatch(argv: list[str]) -> int:
         elif args.subcommand == "prepare":
             result = {"ok": True, "subcommand": "prepare", "preparation": prepare(args)}
         elif args.subcommand == "run":
-            result = run_check(args)
+            result = execute_run(args, attempt)
         else:
             raise VerificationError("usage", "This build supports preparation; execution and publication are unavailable")
         status = 0
@@ -1427,5 +1452,7 @@ def dispatch(argv: list[str]) -> int:
         status = 2
     if not result["ok"] and subcommand == "run" and "started" not in result:
         result["started"] = False
+    attempt.response_ready = subcommand == "run"
     sys.stdout.buffer.write(canonical(result))
+    sys.stdout.buffer.flush()
     return status
