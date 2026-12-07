@@ -246,6 +246,29 @@ def reviewed_fix_plan_ids(created: list[str], indexed: dict[str, dict], statuses
     return plan_ids
 
 
+def withdrawal_allocation(state: str, body: str) -> tuple[str, str | None, str | None]:
+    """Check recorded allocation shape without Git, network or execution inference."""
+    repositories = recorded_repositories(state)
+    names = {name for name, _ in repositories} if repositories else {'.'}
+    repository = field(body, 'repo')
+    if repository is None and not repositories:
+        repository = '.'
+    require(repository in names, 'repository-set-invalid',
+            'Withdrawn fix routing must identify its recorded repository')
+    branch, base_branch, base = (field(body, key) for key in ('branch', 'base_branch', 'base_commit'))
+    if any(value is not None for value in (branch, base_branch, base)):
+        require(all(isinstance(name, str) and BRANCH.fullmatch(name) and '..' not in name
+                    and '\\' not in name and not name.endswith('.')
+                    and all(part and not part.startswith('.') and not part.endswith('.lock')
+                            for part in name.split('/'))
+                    for name in (branch, base_branch))
+                and base is not None and SHA.fullmatch(base), 'withdrawal-unresolved',
+                'Allocation needs valid branch/base_branch names and a full base_commit')
+    require(field(body, 'commits') in {None, ''} and field(body, 'pr') in {None, '', 'none'},
+            'withdrawal-unresolved', 'Withdrawn allocation contains commit or PR evidence')
+    return repository, branch, base
+
+
 def inactive_fixes(state: str, task: Path, items: list[dict]) -> set[str]:
     """Validate current withdrawal notes without changing retained inventory or lifecycle."""
     fixes = section(state, '## Fix-Tasks')
@@ -253,7 +276,8 @@ def inactive_fixes(state: str, task: Path, items: list[dict]) -> set[str]:
     indexed = {item['id']: item for item in items}
     candidates = [item for item in items if item['id'] in created
                   and 'verification: withdrawn' in item['body']]
-    if not candidates:
+    classification = section(fixes, '### Fix Classification')
+    if not candidates and not classification:
         return set()
     statuses = plan_statuses(task)
     require(field(fixes, 'fixes-created') == 'complete'
@@ -263,7 +287,6 @@ def inactive_fixes(state: str, task: Path, items: list[dict]) -> set[str]:
     for heading in ('## Contract Check', '## Code Review'):
         require(not re.search(r'^(?:blocked:|stale:)', section(state, heading), re.M),
                 'withdrawal-unresolved', 'A blocked or stale review cannot authorize withdrawal')
-    classification = section(fixes, '### Fix Classification')
     authority = {'## Issue List': section(state, '## Issue List'),
                  '## Fix-Tasks → ### Fix Classification': classification}
     for line in visible_lines(state):
@@ -336,13 +359,14 @@ def inactive_fixes(state: str, task: Path, items: list[dict]) -> set[str]:
         require(field(body, 'last_action') == 'not-started' and field(body, 'target_files') == ''
                 and field(body, 'blocker') == 'none', 'withdrawal-unresolved',
                 'Withdrawn fix has uncertain action, changed files or blocker')
+        withdrawal_allocation(state, body)
         # Unknown fields or prose cannot be used to conceal execution evidence.
         notes: list[str] = []
         in_notes = False
         for line in body.splitlines():
             if not line.strip():
                 continue
-            match = re.match(r'^  (last_action|target_files|blocker|notes):\s*(.*)$', line)
+            match = re.match(r'^  (last_action|target_files|blocker|notes|repo|branch|base_branch|base_commit|commits|pr):\s*(.*)$', line)
             if match:
                 in_notes = match.group(1) == 'notes'
                 if in_notes:
@@ -395,7 +419,8 @@ def inactive_fixes(state: str, task: Path, items: list[dict]) -> set[str]:
         for issue in approved:
             matching = [identifier for identifier in active_assignments
                         if issue in assignments[identifier] and matches(identifier, issue, heading)]
-            require(matching, 'approved-fix-unresolved', 'Current approval has no active assignment')
+            require(len(matching) == 1, 'approved-fix-unresolved',
+                    'Current approval requires exactly one active assignment')
             for identifier in matching:
                 require(identifier in created and identifier in indexed
                         and all(number in approved and matches(identifier, number, heading)
@@ -941,17 +966,26 @@ def remote_refs(repo: Path) -> tuple[dict[str, str], str | None]:
     return refs, default
 
 
-def repository_specs(root: Path, state: str, items: list[dict]) -> list[dict]:
+def recorded_repositories(state: str) -> list[tuple[str, str]]:
+    """Read the canonical repository declaration without consulting Git."""
     recorded = section(state, '## Repositories')
-    if recorded:
-        pairs: list[tuple[str, str]] = []
-        for line in recorded.splitlines():
-            if not line.strip() or line.startswith('cross_repo_dependencies:'):
-                continue
-            match = re.fullmatch(r'- repo: ([A-Za-z0-9][A-Za-z0-9._-]*) \| base_branch: (\S+)', line)
-            require(match is not None, 'repository-set-invalid', 'Malformed recorded repository set')
-            pairs.append(match.groups())
-        require(pairs and len({name for name, _ in pairs}) == len(pairs), 'repository-set-invalid', 'Repository set is empty or duplicated')
+    if not recorded:
+        return []
+    pairs: list[tuple[str, str]] = []
+    for line in recorded.splitlines():
+        if not line.strip() or line.startswith('cross_repo_dependencies:'):
+            continue
+        match = re.fullmatch(r'- repo: ([A-Za-z0-9][A-Za-z0-9._-]*) \| base_branch: (\S+)', line)
+        require(match is not None, 'repository-set-invalid', 'Malformed recorded repository set')
+        pairs.append(match.groups())
+    require(pairs and len({name for name, _ in pairs}) == len(pairs), 'repository-set-invalid',
+            'Repository set is empty or duplicated')
+    return pairs
+
+
+def repository_specs(root: Path, state: str, items: list[dict]) -> list[dict]:
+    pairs = recorded_repositories(state)
+    if pairs:
         return [{'name': name, 'path': str(safe_path(root / name, root)), 'base_branch': base} for name, base in pairs]
     root_git = process(['git', 'rev-parse', '--show-toplevel'], root)
     require(root_git.returncode == 0 and Path(root_git.stdout.strip()) == root, 'repository-set-missing', 'Non-Git umbrella requires its recorded repository set')
@@ -1089,9 +1123,7 @@ def owned_metadata_change(root: Path, repo: Path, relative: str, journal: dict |
 
 def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str) -> tuple[list[dict], dict]:
     items = blocks(state)
-    if flow == 'full':
-        inactive = inactive_fixes(state, task, items)
-        items = [item for item in items if item['id'] not in inactive]
+    inactive = inactive_fixes(state, task, items) if flow == 'full' else set()
     if flow == 'quick':
         delivery = section(state, '## Delivery')
         if delivery:
@@ -1108,10 +1140,20 @@ def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str
                                  if key in {'repo', 'branch', 'base_branch', 'base_commit', 'pr'})
                 items.append({'id': row.get('id', 'delivery'), 'composite': False, 'header': '',
                               'body': body, 'commits': row.get('commits')})
-    specs = repository_specs(root, state, items)
+    specs = repository_specs(root, state, [item for item in items if item['id'] not in inactive])
     assigned: dict[str, list[dict]] = {item['name']: [] for item in specs}
     for item in items:
         if item['composite']:
+            continue
+        if item['id'] in inactive:
+            name, branch, base = withdrawal_allocation(state, item['body'])
+            require(name in assigned, 'repository-set-invalid', 'Withdrawn fix routing is unresolved')
+            if branch is not None:
+                repo = Path(next(spec['path'] for spec in specs if spec['name'] == name))
+                branch = valid_branch(repo, branch)
+                allocated = git(repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, codes=(0, 1))
+                require(allocated == base and commit(repo, base) == base, 'withdrawal-unresolved',
+                        'Withdrawn allocated branch is missing or no longer at its recorded base')
             continue
         name = field(item['body'], 'repo') or ('.' if len(specs) == 1 and specs[0]['name'] == '.' else None)
         require(name in assigned, 'repository-set-invalid', f'Leaf {item["id"]} is not assigned to the recorded repository set')

@@ -102,8 +102,16 @@ Keep all three atomic lifecycle fields and the plan status `not-started`, `last_
 empty `target_files:` and `blocker: none`; require no commits, PR, TDD results, source changes,
 branch execution artifacts or other execution evidence. The machine exclusion accepts only exact
 withdrawal entries in these notes and these known fields; unexplained content is uncertain.
+Preserve valid `repo:` routing. Optional allocation metadata must contain valid `branch:` and
+`base_branch:` names plus a full `base_commit:` together; `commits:` must be absent or empty,
+and `pr:` absent, empty or canonical `none`. Before recording withdrawal, the authorized publisher
+checks the actual local allocated branch still points exactly at that base and no attributable
+work occurred. The before-completion reader checks only recorded evidence, with no Git or network
+access. Delivery independently reads the exact local ref and base commit, stopping if missing or
+divergent; it excludes unused allocation from delivery and cleanup groups without deleting its
+branch or routing metadata.
 Preserve older withdrawal entries. A current approval cannot be hidden by a hash: every surviving
-issue needs a distinct active reviewed assignment covering only approved work; unresolved integration
+issue needs exactly one distinct active reviewed assignment covering only approved work; unresolved integration
 approvals stop. Use actual stored composite membership to locate relevant integration decisions, then match
 classified issue numbers and titles against authoritative decisions. Membership alone does not
 turn a task-approved child into an integration-approved fix. Equal numbers across scopes are
@@ -111,7 +119,9 @@ not matching identities; ambiguous authority stops. Preserve title identity when
 reason to an approval or deferral. An authoritative
 successful replacement with both decision lists empty can revoke earlier assignments; no extra
 Deferred entry is required. Missing historical classification or ambiguous issue ownership stops. Both completion
-and delivery independently validate this predicate; ordinary leaves are never excluded by a note.
+and delivery independently validate this predicate and classification uniqueness even without a
+withdrawal note. Preserve the legacy path without concrete classification evidence; ordinary
+leaves are never excluded by a note.
 
 ### Execute current work
 
