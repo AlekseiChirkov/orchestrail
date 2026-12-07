@@ -1,0 +1,51 @@
+rules/contract-orchestration-roles.md
+  s_09553ac931b252::t_562caf04bbd206 75-76,78
+rules/contract-orchestration-state.md
+  s_09553ac931b252::t_627b3856e545a9 41,46-55
+rules/contract-verification.md
+  s_09553ac931b252::t_fc8ac8c1c28592 1-40
+templates/.ai/context/runbook.md
+  s_09553ac931b252::t_3b64927d5ee4d7 17-18
+workflows/atomic-validation-check.md
+  s_09553ac931b252::t_9bf68f50b4e8df 24,68-75,90-96,100-101,107-132,186-193,201-217,226-230
+workflows/atomic-validation-close.md
+  s_09553ac931b252::t_d2bf6339a47593 47-51
+workflows/atomic-validation-propose.md
+  s_09553ac931b252::t_d8476b675b7446 54-58
+workflows/atomic-validation.md
+  s_09553ac931b252::t_5bc0ae65e38a8c 78-81
+workflows/composite-validation.md
+  s_09553ac931b252::t_e3fcda53b31b74 21,51-70,74,113-139,152-159,168-175
+workflows/spec-run.md
+  s_09553ac931b252::t_cee4b6b28edc23 560-561,601-622
+workflows/validation-contract.md
+  s_09553ac931b252::t_f3004293842b77 15,61-79,88-97,102,108-128,132-136,163-166,169-176
+workflows/validation-create-fixes.md
+  s_09553ac931b252::t_ba828146f4d116 34-41
+workflows/validation-execute-fixes.md
+  s_09553ac931b252::t_2b572714d1e0c6 16,29-36,57-60,73
+workflows/validation-finalize.md
+  s_09553ac931b252::t_392e80bc1c2d2b 30-37
+workflows/validation-issues.md
+  s_09553ac931b252::t_5a311f71a15e91 31-38,51-54,64,67-70
+workflows/validation-review.md
+  s_09553ac931b252::t_e9c09e4b844d4a 20,50-53,67-85,94-103,109,112-131,149-153,161-162,168-175
+workflows/validation.md
+  s_09553ac931b252::t_34fc635c0362cf 20,115-123,152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "884bf1598350d133c7906af5fe15cb49de42375e",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
