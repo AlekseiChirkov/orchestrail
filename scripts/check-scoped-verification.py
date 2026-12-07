@@ -3928,5 +3928,32 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
         self.assertEqual((fixture.task / "state.md").read_text(), state)
 
 
+class LinkedWithdrawalCheckoutTests(unittest.TestCase):
+    def test_a_base_ref_does_not_hide_source_edits_in_its_linked_checkout(self) -> None:
+        fixture = AllocationOnlyWithdrawalTests.fixture(self)
+        state = AllocationOnlyWithdrawalTests.allocation(self, fixture)
+        worktree = fixture.root / "withdrawn-checkout"
+        fixture.git("worktree", "add", str(worktree), "withdrawn-allocation")
+        self.assertEqual(fixture.delivery()["items"], ["T-01"])
+        for relative in ("src/a.py", "src/unfinished.py"):
+            with self.subTest(path=relative):
+                modified = worktree / relative
+                original = modified.read_bytes() if modified.exists() else None
+                edited = (original or b"") + b"\n# Uncommitted repair in the allocated checkout.\n"
+                modified.write_bytes(edited)
+                try:
+                    fixture.assert_completion(0)
+                    fixture.delivery(status=1)
+                    self.assertEqual(modified.read_bytes(), edited)
+                    self.assertEqual((fixture.task / "state.md").read_text(), state)
+                    self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(),
+                                     fixture.base)
+                finally:
+                    if original is None:
+                        modified.unlink()
+                    else:
+                        modified.write_bytes(original)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
