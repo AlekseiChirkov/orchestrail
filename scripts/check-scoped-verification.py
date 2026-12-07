@@ -598,5 +598,770 @@ exec(entry_code, {"__file__": launcher, "__name__": "__main__"})
                     self.assertFalse(literals & {"claude", "codex", "windsurf"})
 
 
+class CheckRunTests(unittest.TestCase):
+    """Exercise execution and receipt reuse through the public process boundary."""
+
+    setUp = PreparationTests.setUp
+    write = PreparationTests.write
+    git = PreparationTests.git
+    arguments = PreparationTests.arguments
+    invoke = PreparationTests.invoke
+    prepare = PreparationTests.prepare
+
+    def command(self, value: str, *, reusable: str = "test") -> None:
+        self.write(".ai/context/runbook.md",
+                   f"## Commands\ntest: {value}\nlint: (none)\ntypecheck: (none)\n"
+                   f"build: printf forbidden > cache/build\nreusable: {reusable}\n")
+        (self.repo / "cache").mkdir(exist_ok=True)
+
+    def run_args(self, *, check: str = "test", reuse: bool = True,
+                 work: Path | None = None, task: Path | None = None) -> list[str]:
+        return ["run", "--check", check, "--task", str(task or self.task),
+                "--work", str(work or self.repo)] + (["--reuse"] if reuse else [])
+
+    def run_check(self, **kwargs: object) -> tuple[dict, dict]:
+        body, _ = self.invoke(self.run_args(**kwargs))
+        self.assertEqual(set(body), {"ok", "subcommand", "check", "action", "receipt_id",
+                         "receipt_path", "command_status", "evidence", "reusable", "not_reusable_reasons",
+                         "reuse_refused", "stdout_path", "stderr_path", "output_reference"})
+        path = Path(body["receipt_path"])
+        receipt = json.loads(path.read_bytes())
+        self.assertEqual(set(receipt), {"schema_version", "kind", "check", "command", "inputs",
+                         "inputs_after", "command_status", "output", "reusable", "not_reusable_reasons",
+                         "created_at", "nonce", "receipt_id"})
+        self.assertEqual((receipt["schema_version"], receipt["kind"]), (1, "check_receipt"))
+        self.assertEqual(body["check"], receipt["check"])
+        self.assertRegex(receipt["nonce"], r"^[0-9a-f]{16}$")
+        self.assertRegex(receipt["created_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(path.read_bytes(), canonical(receipt))
+        unsigned = {key: value for key, value in receipt.items() if key != "receipt_id"}
+        self.assertEqual(receipt["receipt_id"], digest(canonical(unsigned)[:-1]))
+        self.assertEqual(body["receipt_id"], receipt["receipt_id"])
+        self.assertEqual(path, self.store / "receipts" /
+                         receipt["inputs"]["inputs_digest"].removeprefix("sha256:") /
+                         (receipt["receipt_id"].removeprefix("sha256:") + ".json"))
+        self.assertEqual(body["command_status"], receipt["command_status"])
+        self.assertEqual(body["reusable"], receipt["reusable"])
+        self.assertEqual(body["not_reusable_reasons"], receipt["not_reusable_reasons"])
+        self.assertEqual(body["reuse_refused"], sorted(body["reuse_refused"]))
+        self.assertEqual(receipt["not_reusable_reasons"], sorted(receipt["not_reusable_reasons"]))
+        return body, receipt
+
+    @property
+    def store(self) -> Path:
+        return self.repo / ".git/orchestrail-verification"
+
+    def seed_review(self, *receipts: dict, task: Path | None = None) -> Path:
+        """Publish a complete, self-digested specimen pending the record command."""
+        prep = self.prepare()
+        failures = [item for item in receipts if item["command_status"].get("code") != 0]
+        record = {
+            "schema_version": 1, "kind": "review_record", "level": "leaf", "step": "check",
+            "scope_key": "T-01", "seq": 1, "preparation_digest": prep["preparation_digest"],
+            "tier": "standard", "scope": "full-leaf",
+            "minimum_scope": prep["recheck"]["minimum_scope"],
+            "expansion_reasons": prep["recheck"]["reasons"],
+            "subject": prep["subject"], "contract": prep["contract"], "recheck": prep["recheck"],
+            "obligations": [{"id": item["id"], "kind": item["kind"],
+                             "text_sha256": item["text_sha256"], "state": "verified",
+                             "method": ["inspection"], "evidence_paths": [], "risks": [],
+                             "note": "Inspected the acceptance contract and fixture source."}
+                            for item in prep["obligations"]],
+            "checks": [{"check": item["check"], "receipt_id": item["receipt_id"],
+                        "command_status": item["command_status"], "evidence": "usable",
+                        "action": "executed"} for item in receipts],
+            "reviewed_paths": sorted(item["path"] for item in prep["subject"]["entries"]),
+            "interface_impact": [], "tdd_audit": {"atomic_tests": "green", "outcome": "performed"},
+            "findings": [{"id": f"T-01/F{index}", "severity": "important",
+                          "title": "The check failed", "obligations": [], "locations": [],
+                          "evidence": ["Observed the check receipt."], "status": "open",
+                          "same_as": None, "check": item["check"], "decision": None}
+                         for index, item in enumerate(failures, 1)],
+            "outcomes": [], "verdict": "NEEDS WORK" if failures else "DONE",
+            "created_at": "2026-12-07T00:00:00Z",
+        }
+        record["record_digest"] = digest(canonical(record)[:-1])
+        path = (task or self.task) / "verification/reviews/T-01/1.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(canonical(record))
+        return path
+
+    def replace_receipt(self, body: dict, receipt: dict) -> Path:
+        """Create a self-digested adversarial specimen, retaining the input bucket."""
+        receipt = dict(receipt)
+        receipt.pop("receipt_id", None)
+        receipt["receipt_id"] = digest(canonical(receipt)[:-1])
+        original = Path(body["receipt_path"])
+        original.unlink()
+        path = original.with_name(receipt["receipt_id"].removeprefix("sha256:") + ".json")
+        path.write_bytes(canonical(receipt))
+        return path
+
+    def tree_rows(self) -> list[list]:
+        """Independent regular-file oracle for the exact effective-tree fixtures."""
+        result = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                                cwd=self.repo, env=self.env, capture_output=True, check=True)
+        rows = []
+        for raw in sorted(set(result.stdout.split(b"\0")) - {b""}):
+            name = raw.decode("utf-8")
+            if name == str(TASK) or name.startswith(str(TASK) + "/"):
+                continue
+            path = self.repo / name
+            if path.is_symlink():
+                rows.append([name, "symlink", False, digest(os.fsencode(os.readlink(path)))])
+            elif path.exists():
+                rows.append([name, "file", bool(path.stat().st_mode & 0o111), digest(path.read_bytes())])
+            else:
+                rows.append([name, "deleted", False, None])
+        return rows
+
+    def capture_home(self, wrapper: str | None = None) -> Path:
+        home = self.root / "capture-home"
+        scripts = home / "scripts"
+        scripts.mkdir(parents=True, exist_ok=True)
+        for name in ("capture-output.sh", "capture-output.py"):
+            (scripts / name).write_bytes((SOURCE / "scripts" / name).read_bytes())
+        if wrapper is not None:
+            (scripts / "real-capture-output.sh").write_bytes((scripts / "capture-output.sh").read_bytes())
+            (scripts / "capture-output.sh").write_text(wrapper, encoding="utf-8")
+        self.env.pop("ORCHESTRAIL_OUTPUT_CAPTURE", None)
+        self.env["ORCHESTRAIL_HOME"] = str(home)
+        return home
+
+    def test_direct_result_is_canonical_private_and_preserves_nonzero_exit(self) -> None:
+        self.command("printf 'out café'; printf 'err payload' >&2; exit 3")
+        self.env["FIXTURE_PRIVATE_VALUE"] = "private-environment-sentinel"
+        before = snapshot(self.repo)
+        body, receipt = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 3})
+        self.assertEqual(body["evidence"], "usable")
+        self.assertTrue(body["reusable"])
+        self.assertEqual(body["reuse_refused"], ["no-receipt"])
+        self.assertEqual(receipt["output"]["mode"], "direct")
+        self.assertEqual(receipt["output"]["capture_status"], "complete")
+        self.assertEqual(receipt["output"]["fallback"], "disabled")
+        self.assertIsNone(body["output_reference"])
+        self.assertNotIn(b"out caf", canonical(body))
+        self.assertNotIn(b"err payload", canonical(body))
+        self.assertNotIn(b"private-environment-sentinel", canonical(receipt))
+        self.assertIn("café".encode(), Path(body["receipt_path"]).read_bytes())
+        for stream, data in (("stdout", "out café".encode()), ("stderr", b"err payload")):
+            path = Path(body[stream + "_path"])
+            self.assertEqual(path, self.store / "outputs" / digest(data).removeprefix("sha256:"))
+            self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(receipt["output"][stream], {"sha256": digest(data), "bytes": len(data)})
+        self.assertEqual(Path(body["receipt_path"]).stat().st_mode & 0o777, 0o600)
+        after = snapshot(self.repo)
+        for path, value in before.items():
+            self.assertEqual(after[path], value, path)
+        self.assertTrue(all(path.startswith(".git/orchestrail-verification/") or
+                            path == ".git/orchestrail-verification" for path in after.keys() - before.keys()))
+        for path in self.store.rglob("*"):
+            if path.is_dir():
+                self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+
+    def test_effective_inputs_hash_exact_tree_environment_command_and_worktree(self) -> None:
+        import platform
+        import shutil
+        self.command("true")
+        self.write("src/café.py", "VALUE = 3\n")
+        (self.repo / "src/a.py").chmod(0o755)
+        (self.repo / "src/b.py").unlink()
+        (self.repo / "src/link.py").symlink_to("a.py")
+        self.write("cache/ignored", "ignored\n")
+        self.write(TASK / "local-progress", "excluded\n")
+        self.env.update(PWD="ignored-pwd", OLDPWD="ignored-oldpwd", SHLVL="77", _="ignored-last")
+        expected_tree = digest(canonical(self.tree_rows()))
+        _, receipt = self.run_check()
+        bash = Path(shutil.which("bash", path=self.env["PATH"])).resolve()
+        self.assertEqual(receipt["command"], {"argv": ["bash", "-c", "true"],
+                         "argv0_path": str(bash), "argv0_sha256": digest(bash.read_bytes()), "cwd": "."})
+        inputs = receipt["inputs"]
+        self.assertEqual(inputs["tree_digest"], expected_tree)
+        self.assertEqual(receipt["inputs_after"], {"tree_digest": expected_tree})
+        env_bytes = b"".join(os.fsencode(key) + b"=" + os.fsencode(value) + b"\0"
+                             for key, value in sorted(self.env.items())
+                             if key not in {"PWD", "OLDPWD", "SHLVL", "_"})
+        self.assertEqual(inputs["environment_digest"], digest(env_bytes))
+        self.assertEqual(inputs["worktree_id"], digest(str(self.repo.resolve()).encode()))
+        self.assertEqual(inputs["platform"], {"system": platform.system(), "release": platform.release(),
+                                             "machine": platform.machine()})
+        self.assertRegex(inputs["inputs_digest"], r"^sha256:[0-9a-f]{64}$")
+
+    def test_only_a_verified_same_task_reference_enables_reuse(self) -> None:
+        self.command("printf x >> cache/launches")
+        first, receipt = self.run_check()
+        second, _ = self.run_check()
+        self.assertEqual(second["action"], "executed")
+        self.assertIn("not-referenced", second["reuse_refused"])
+        self.assertNotEqual(first["receipt_id"], second["receipt_id"])
+        original = Path(first["receipt_path"]).read_bytes()
+        self.seed_review(receipt)
+        reused, _ = self.run_check()
+        self.assertEqual((reused["action"], reused["receipt_id"], reused["reuse_refused"]),
+                         ("reused", first["receipt_id"], []))
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+        self.assertEqual(Path(first["receipt_path"]).read_bytes(), original)
+
+    def test_untrusted_review_records_do_not_authorize_reuse(self) -> None:
+        self.command("printf x >> cache/launches")
+        _, receipt = self.run_check()
+        record = self.seed_review(receipt)
+        raw = record.read_bytes()
+        record.write_bytes(raw.replace(b'"tier":"standard"', b'"tier":"economy"'))
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("not-referenced", body["reuse_refused"])
+        record.unlink()
+        target = self.root / "external-record.json"
+        target.write_bytes(raw)
+        record.symlink_to(target)
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("not-referenced", body["reuse_refused"])
+        record.unlink()
+        self.seed_review(receipt, task=self.root / "different-task")
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("not-referenced", body["reuse_refused"])
+
+    def test_reuse_ignores_task_progress_ignored_files_and_shell_bookkeeping(self) -> None:
+        self.command("printf x >> cache/launches")
+        first, receipt = self.run_check()
+        self.seed_review(receipt)
+        self.write("cache/generated", "ignored\n")
+        self.write(TASK / "state.md", STATE + "\nProgress only.\n")
+        self.env.update(PWD="different", OLDPWD="different", SHLVL="99", _="different")
+        body, _ = self.run_check()
+        self.assertEqual((body["action"], body["receipt_id"]), ("reused", first["receipt_id"]))
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def test_source_untracked_environment_command_and_mode_changes_invalidate_reuse(self) -> None:
+        self.command("printf x >> cache/launches")
+        _, receipt = self.run_check()
+        self.seed_review(receipt)
+        original = (self.repo / "src/b.py").read_bytes()
+        for change in ("source", "untracked", "environment", "command", "executable"):
+            with self.subTest(change=change):
+                if change == "source":
+                    self.write("src/b.py", "B = 2\n")
+                elif change == "untracked":
+                    self.write("src/new.py", "NEW = 1\n")
+                elif change == "environment":
+                    self.env["CHECK_VARIANT"] = "new"
+                elif change == "command":
+                    self.command("printf x >> cache/launches; true")
+                else:
+                    (self.repo / "src/b.py").chmod(0o755)
+                body, fresh = self.run_check()
+                self.assertEqual(body["action"], "executed")
+                self.assertNotEqual(fresh["inputs"]["inputs_digest"], receipt["inputs"]["inputs_digest"])
+                (self.repo / "src/b.py").write_bytes(original)
+                (self.repo / "src/b.py").chmod(0o644)
+                (self.repo / "src/new.py").unlink(missing_ok=True)
+                self.env.pop("CHECK_VARIANT", None)
+                self.command("printf x >> cache/launches")
+
+    def test_linked_worktree_has_separate_identity_and_shared_receipt_store(self) -> None:
+        self.command("true")
+        _, first = self.run_check()
+        self.seed_review(first)
+        work = self.root / "linked-worktree"
+        self.git("worktree", "add", "--detach", str(work), self.head)
+        (work / ".ai/context/runbook.md").write_bytes((self.repo / ".ai/context/runbook.md").read_bytes())
+        (work / TASK / "state.md").write_text(STATE + "\nProgress only.\n")
+        body, receipt = self.run_check(work=work)
+        self.assertEqual(body["action"], "executed")
+        self.assertEqual(receipt["inputs"]["tree_digest"], first["inputs"]["tree_digest"])
+        self.assertNotEqual(receipt["inputs"]["worktree_id"], first["inputs"]["worktree_id"])
+        self.assertEqual(receipt["inputs"]["worktree_id"], digest(str(work.resolve()).encode()))
+
+    def test_failing_referenced_result_remains_failing_when_reused(self) -> None:
+        self.command("printf x >> cache/launches; exit 7")
+        first, receipt = self.run_check()
+        self.seed_review(receipt)
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "reused")
+        self.assertEqual(body["receipt_id"], first["receipt_id"])
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 7})
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def test_conflicting_usable_receipts_force_execution_even_without_two_references(self) -> None:
+        self.command("printf x >> cache/launches; test ! -f cache/fail")
+        _, first = self.run_check()
+        self.seed_review(first)
+        self.write("cache/fail", "fail\n")
+        second, failed = self.run_check(reuse=False)
+        self.assertEqual(failed["inputs"]["inputs_digest"], first["inputs"]["inputs_digest"])
+        self.assertEqual(second["command_status"], {"kind": "exit", "code": 1})
+        self.assertIn("disabled-by-flag", second["reuse_refused"])
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("conflicting-receipts", body["reuse_refused"])
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xxx")
+
+    def test_lexicographically_first_referenced_receipt_is_selected(self) -> None:
+        self.command("true")
+        first, first_receipt = self.run_check()
+        second, second_receipt = self.run_check(reuse=False)
+        record = self.seed_review(first_receipt)
+        first_record = record.read_bytes()
+        self.seed_review(second_receipt)
+        second_record = json.loads(record.read_bytes())
+        record.write_bytes(first_record)
+        second_record["seq"] = 2
+        second_record.pop("record_digest")
+        second_record["record_digest"] = digest(canonical(second_record)[:-1])
+        record.with_name("2.json").write_bytes(canonical(second_record))
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "reused")
+        self.assertEqual(body["receipt_id"], min(first["receipt_id"], second["receipt_id"]))
+
+    def test_damaged_stream_is_reported_and_existing_evidence_is_not_overwritten(self) -> None:
+        self.command("printf payload; printf x >> cache/launches")
+        first, receipt = self.run_check()
+        self.seed_review(receipt)
+        original = Path(first["receipt_path"]).read_bytes()
+        Path(first["stdout_path"]).write_bytes(b"damaged")
+        body, _ = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertTrue(any(item.startswith("receipt-damaged:") for item in body["reuse_refused"]))
+        self.assertEqual(Path(first["receipt_path"]).read_bytes(), original)
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def test_receipt_filename_self_digest_and_embedded_identity_are_verified(self) -> None:
+        self.command("true")
+        first, receipt = self.run_check()
+        self.seed_review(receipt)
+        path = Path(first["receipt_path"])
+        saved = path.read_bytes()
+        for alteration in ("self-digest", "filename", "embedded-inputs", "schema"):
+            with self.subTest(alteration=alteration):
+                path.write_bytes(saved)
+                candidate = json.loads(saved)
+                if alteration == "self-digest":
+                    candidate["created_at"] = "2026-12-07T00:00:01Z"
+                    path.write_bytes(canonical(candidate))
+                elif alteration == "filename":
+                    path.rename(path.with_name("0" * 64 + ".json"))
+                else:
+                    if alteration == "embedded-inputs":
+                        candidate["command"]["cwd"] = "another-directory"
+                    else:
+                        candidate["schema_version"] = 99
+                    path = self.replace_receipt(first, candidate)
+                body, _ = self.run_check()
+                self.assertEqual(body["action"], "executed")
+                self.assertTrue(any(reason.startswith("receipt-damaged:") for reason in body["reuse_refused"]))
+                for existing in Path(first["receipt_path"]).parent.glob("*.json"):
+                    existing.unlink()
+                path = Path(first["receipt_path"])
+
+    def test_not_declared_and_missing_checks_cannot_be_reused_or_launched(self) -> None:
+        self.command("printf x >> cache/launches", reusable="")
+        body, receipt = self.run_check()
+        self.assertFalse(receipt["reusable"])
+        self.assertIn("not-declared", receipt["not_reusable_reasons"])
+        self.assertIn("not-declared", body["reuse_refused"])
+        for check in ("build", "typecheck"):
+            with self.subTest(check=check):
+                before = snapshot(self.repo)
+                failure, _ = self.invoke(self.run_args(check=check), status=2, error="check-undefined")
+                self.assertFalse(failure["started"])
+                self.assertEqual(snapshot(self.repo), before)
+        self.assertFalse((self.repo / "cache/build").exists())
+
+    def test_tree_mutation_is_recorded_and_never_reusable(self) -> None:
+        self.command("printf 'GENERATED = 1\\n' > src/gen.py")
+        before = digest(canonical(self.tree_rows()))
+        body, receipt = self.run_check()
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 0})
+        self.assertEqual(receipt["inputs"]["tree_digest"], before)
+        self.assertEqual(receipt["inputs_after"]["tree_digest"], digest(canonical(self.tree_rows())))
+        self.assertNotEqual(receipt["inputs_after"]["tree_digest"], before)
+        self.assertFalse(receipt["reusable"])
+        self.assertIn("inputs-changed-during-run", receipt["not_reusable_reasons"])
+
+    def test_nested_repository_and_gitlink_inputs_are_unknown(self) -> None:
+        self.command("true")
+        expected = self.tree_rows()
+        nested = self.repo / "vendor/nested"
+        nested.mkdir(parents=True)
+        self.git("init", "--initial-branch=fixture", cwd=nested)
+        (nested / "file").write_text("nested\n")
+        self.git("add", "--", "file", cwd=nested)
+        self.git("commit", "-m", "test: establish nested fixture", cwd=nested)
+        self.git("update-index", "--add", "--cacheinfo", "160000", self.head, "vendor/gitlink")
+        body, receipt = self.run_check()
+        self.assertFalse(body["reusable"])
+        self.assertIn("unknown-input:nested-repository", receipt["not_reusable_reasons"])
+        self.assertIn("unknown-input:submodule", receipt["not_reusable_reasons"])
+        expected.extend([["vendor/gitlink", "unknown", False, None],
+                         ["vendor/nested/", "unknown", False, None]])
+        self.assertEqual(receipt["inputs"]["tree_digest"], digest(canonical(sorted(expected))))
+
+    def test_unmerged_unreadable_and_non_utf8_paths_are_unknown(self) -> None:
+        self.command("true")
+        expected = self.tree_rows()
+        oid = self.git("rev-parse", "HEAD:src/a.py").strip()
+        index = f"0 {'0' * 40}\tsrc/a.py\n100644 {oid} 1\tsrc/a.py\n100644 {oid} 2\tsrc/a.py\n"
+        result = subprocess.run(["git", "update-index", "--index-info"], input=index.encode(),
+                                cwd=self.repo, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        raw_path = os.fsencode(self.repo) + b"/src/raw-\xff.py"
+        with open(raw_path, "wb") as handle:
+            handle.write(b"raw path\n")
+        unreadable = self.repo / "src/b.py"
+        unreadable.chmod(0)
+        self.addCleanup(unreadable.chmod, 0o644)
+        body, receipt = self.run_check()
+        self.assertFalse(body["reusable"])
+        self.assertIn("unknown-input:unmerged", receipt["not_reusable_reasons"])
+        self.assertIn("unknown-input:unreadable", receipt["not_reusable_reasons"])
+        self.assertIn("unknown-input:path-encoding", receipt["not_reusable_reasons"])
+        expected = [([row[0], "unknown", False, None] if row[0] in {"src/a.py", "src/b.py"}
+                     else row) for row in expected]
+        raw_name = b"src/raw-\xff.py"
+        ordered = [(os.fsencode(row[0]), row) for row in expected]
+        ordered.append((raw_name, [raw_name.hex(), "unknown-path-bytes", False, None]))
+        self.assertEqual(receipt["inputs"]["tree_digest"],
+                         digest(canonical([row for _, row in sorted(ordered)])))
+
+    def test_broken_external_and_excluded_symlink_targets_are_unknown(self) -> None:
+        self.command("true")
+        (self.repo / "src/broken").symlink_to("missing")
+        (self.repo / "src/external").symlink_to(self.root / "outside")
+        (self.root / "outside").write_text("outside\n")
+        (self.repo / "src/excluded").symlink_to(self.task / "state.md")
+        body, receipt = self.run_check()
+        self.assertFalse(body["reusable"])
+        self.assertIn("unknown-input:symlink-target", receipt["not_reusable_reasons"])
+
+    def test_signal_exit_is_distinct_from_a_shell_exit_code(self) -> None:
+        self.command("kill -9 $$")
+        body, receipt = self.run_check()
+        self.assertEqual(body["command_status"], {"kind": "signal", "signal": 9})
+        self.assertEqual(body["evidence"], "unusable")
+        self.assertFalse(body["reusable"])
+        self.assertIn("abnormal-exit", receipt["not_reusable_reasons"])
+
+    def test_unresolved_shell_publishes_a_start_error_without_launch(self) -> None:
+        import shutil
+        self.command("printf x >> cache/launches")
+        binary = self.root / "only-git"
+        binary.mkdir()
+        (binary / "git").symlink_to(shutil.which("git"))
+        self.env["PATH"] = str(binary)
+        body, receipt = self.run_check()
+        self.assertEqual(body["command_status"]["kind"], "start-error")
+        self.assertTrue(body["command_status"]["detail"])
+        self.assertIsNone(receipt["command"]["argv0_path"])
+        self.assertIsNone(receipt["command"]["argv0_sha256"])
+        self.assertIn("abnormal-exit", receipt["not_reusable_reasons"])
+        self.assertFalse((self.repo / "cache/launches").exists())
+
+    def test_unsafe_or_unwritable_store_refuses_before_launch(self) -> None:
+        self.command("printf x >> cache/launches")
+        outside = self.root / "outside-store"
+        outside.mkdir()
+        self.store.symlink_to(outside, target_is_directory=True)
+        body, _ = self.invoke(self.run_args(), status=3, error="store-unwritable")
+        self.assertFalse(body["started"])
+        self.assertFalse((self.repo / "cache/launches").exists())
+        self.assertEqual(list(outside.iterdir()), [])
+        self.store.unlink()
+        self.store.mkdir(mode=0o500)
+        self.addCleanup(self.store.chmod, 0o700)
+        body, _ = self.invoke(self.run_args(), status=3, error="store-unwritable")
+        self.assertFalse(body["started"])
+        self.assertFalse((self.repo / "cache/launches").exists())
+
+    def publication_failure(self, *, uncertain: bool) -> None:
+        self.command("printf x >> cache/launches")
+        if uncertain:
+            self.capture_home('while [ "$1" != -- ]; do shift; done\nshift\n"$@"\n'
+                              "printf 'capture: v1 unpublished\\nOUTPUT none — publish-failed\\n'\nexit 125\n")
+        driver = '''import os, runpy, sys
+original = os.link
+def deny_receipt(source, destination, *args, **kwargs):
+    if "/receipts/" in os.fspath(destination) and os.path.exists("cache/launches"):
+        raise PermissionError("Fixture denies final receipt publication")
+    return original(source, destination, *args, **kwargs)
+os.link = deny_receipt
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(HELPER), *self.run_args()],
+                                cwd=self.repo, env=self.env, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 3, result.stdout)
+        body = json.loads(result.stdout)
+        self.assertEqual(result.stdout, canonical(body))
+        self.assertEqual(body["error"], "store-unwritable")
+        self.assertIs(body["started"], None if uncertain else True)
+        if not uncertain:
+            self.assertEqual(body["command_status"], {"kind": "exit", "code": 0})
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+        self.assertEqual(list((self.store / "receipts").rglob("*.json")), [])
+
+    def test_post_launch_publication_failure_reports_started_without_replay(self) -> None:
+        self.publication_failure(uncertain=False)
+
+    def test_uncertain_capture_publication_failure_reports_unknown_without_replay(self) -> None:
+        self.publication_failure(uncertain=True)
+
+    def interrupt_case(self, *, capture: bool, interrupt: int) -> None:
+        import signal
+        import time
+        self.command("echo $$ > cache/pid; exec sleep 30")
+        if capture:
+            self.capture_home()
+        process = subprocess.Popen([sys.executable, "-I", str(HELPER), *self.run_args()],
+                                   cwd=self.repo, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        pid_path = self.repo / "cache/pid"
+        try:
+            deadline = time.monotonic() + 5
+            while not pid_path.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            if process.poll() is not None:
+                output, error = process.communicate()
+                self.fail(f"run ended before launching its check: {process.returncode}; {output!r}; {error!r}")
+            self.assertTrue(pid_path.exists(), "The check did not reach its launch marker")
+            child = int(pid_path.read_text())
+            process.send_signal(interrupt)
+            output, error = process.communicate(timeout=10)
+            self.assertEqual(process.returncode, 4, error)
+            body = json.loads(output)
+            self.assertEqual(output, canonical(body))
+            self.assertEqual(body["error"], "interrupted")
+            self.assertIsNot(body["started"], False)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                try:
+                    os.killpg(child, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.02)
+            else:
+                self.fail("The interrupted command process group still exists")
+            self.assertEqual(list((self.store / "receipts").rglob("*.json")), [])
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+            if pid_path.exists():
+                try:
+                    os.killpg(int(pid_path.read_text()), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def test_interrupt_terminates_child_group_and_publishes_no_receipt(self) -> None:
+        import signal
+        self.interrupt_case(capture=False, interrupt=signal.SIGTERM)
+
+    def test_capture_interrupt_is_forwarded_without_receipt_or_replay(self) -> None:
+        import signal
+        self.interrupt_case(capture=True, interrupt=signal.SIGINT)
+
+    def test_real_capture_binds_manifest_command_and_stream_evidence(self) -> None:
+        import shlex
+        self.command("printf 'capture café'; printf 'separate error' >&2; exit 3")
+        log = self.root / "wrapper-arguments"
+        home = self.root / "capture-home"
+        self.capture_home(f'printf "%s\\0" "$@" >> {shlex.quote(str(log))}\n'
+                          f'exec bash {shlex.quote(str(home / "scripts/real-capture-output.sh"))} "$@"\n')
+        body, receipt = self.run_check()
+        output = receipt["output"]
+        self.assertEqual(output["mode"], "capture-output")
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 3})
+        self.assertEqual(body["evidence"], "usable")
+        self.assertTrue(body["reusable"])
+        self.assertIsNone(body["stdout_path"])
+        self.assertIsNone(body["stderr_path"])
+        self.assertEqual(body["output_reference"], output["reference"])
+        self.assertRegex(output["reference"], r"^OUTPUT [0-9a-f]{32} \| sha256:[0-9a-f]{64} \| exit:3 \| capture:complete$")
+        artifact = self.repo / ".git/orchestrail-output" / output["artifact_id"]
+        raw = (artifact / "manifest.json").read_bytes()
+        manifest = json.loads(raw)
+        self.assertEqual(output["manifest_sha256"], hashlib.sha256(raw).hexdigest())
+        keys = {"capture_status", "command_status", "purpose", "argv_sha256", "cwd", "worktree",
+                "head", "started_at", "ended_at"}
+        self.assertEqual(output["manifest"], {key: manifest[key] for key in keys})
+        argv_bytes = json.dumps(receipt["command"]["argv"], ensure_ascii=True, sort_keys=True,
+                                separators=(",", ":")).encode("ascii")
+        self.assertEqual(manifest["argv_sha256"], hashlib.sha256(argv_bytes).hexdigest())
+        self.assertEqual(manifest["cwd"], str(self.repo.resolve()))
+        self.assertEqual(manifest["purpose"], "test")
+        self.assertEqual(log.read_bytes().split(b"\0")[:6],
+                         [b"run", b"--purpose", b"test", b"--", b"bash", b"-c"])
+        self.assertIn(b"verify\0--reference\0", log.read_bytes())
+        self.assertNotIn(b"--timeout-seconds", log.read_bytes())
+        self.assertNotIn(b"--limit-bytes", log.read_bytes())
+        self.assertEqual(list((self.store / "outputs").glob("*")), [])
+
+    def test_capture_artifact_loss_and_unavailable_verifier_force_fresh_execution(self) -> None:
+        import shutil
+        self.command("printf x >> cache/launches")
+        home = self.capture_home()
+        first, receipt = self.run_check()
+        self.seed_review(receipt)
+        artifact = self.repo / ".git/orchestrail-output" / receipt["output"]["artifact_id"]
+        shutil.rmtree(artifact)
+        body, fresh = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertTrue(any(reason.startswith("receipt-damaged:") for reason in body["reuse_refused"]))
+        self.seed_review(fresh)
+        (home / "scripts/capture-output.sh").rename(home / "scripts/unavailable.sh")
+        body, direct = self.run_check()
+        self.assertEqual(body["action"], "executed")
+        self.assertIn("capture-unverifiable", body["reuse_refused"])
+        self.assertEqual(direct["output"]["mode"], "direct")
+        self.assertEqual(direct["output"]["fallback"], "unavailable")
+        self.assertEqual(direct["inputs"]["inputs_digest"], receipt["inputs"]["inputs_digest"])
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xxx")
+
+    def test_self_digested_capture_manifest_and_status_tampering_is_rejected(self) -> None:
+        self.command("printf x >> cache/launches")
+        self.capture_home()
+        for field in ("cwd", "argv_sha256", "purpose", "command_status"):
+            with self.subTest(field=field):
+                body, receipt = self.run_check(reuse=False)
+                if field == "command_status":
+                    receipt["command_status"] = {"kind": "exit", "code": 7}
+                else:
+                    receipt["output"]["manifest"][field] = "incorrect"
+                path = self.replace_receipt(body, receipt)
+                tampered = json.loads(path.read_bytes())
+                self.seed_review(tampered)
+                result, _ = self.run_check()
+                self.assertEqual(result["action"], "executed")
+                self.assertTrue(any(reason.startswith("receipt-damaged:") for reason in result["reuse_refused"]))
+
+    def test_capture_refusal_falls_back_once_and_disabled_switch_is_explicit(self) -> None:
+        self.command("printf x >> cache/launches; echo git")
+        self.capture_home()
+        body, receipt = self.run_check()
+        self.assertEqual(receipt["output"]["mode"], "direct")
+        self.assertEqual(receipt["output"]["fallback"], "git-command-refused")
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+        self.env["ORCHESTRAIL_OUTPUT_CAPTURE"] = "off"
+        _, receipt = self.run_check()
+        self.assertEqual(receipt["output"]["fallback"], "disabled")
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
+
+    def test_capture_unsafe_store_refusal_uses_direct_execution_once(self) -> None:
+        self.command("printf x >> cache/launches")
+        self.capture_home()
+        (self.repo / ".git/orchestrail-output").write_text("not a directory\n")
+        _, receipt = self.run_check()
+        self.assertEqual(receipt["output"]["mode"], "direct")
+        self.assertEqual(receipt["output"]["fallback"], "store-unsafe")
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def test_capture_published_exit_127_is_a_result_not_a_prelaunch_refusal(self) -> None:
+        self.command("printf x >> cache/launches; missing-fixture-command")
+        self.capture_home()
+        body, receipt = self.run_check()
+        self.assertEqual(receipt["output"]["mode"], "capture-output")
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 127})
+        self.assertEqual(body["evidence"], "usable")
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def test_uncertain_capture_never_replays_a_possibly_started_check(self) -> None:
+        self.command("printf x >> cache/launches")
+        self.capture_home('while [ "$1" != -- ]; do shift; done\nshift\n"$@"\n'
+                          "printf 'capture: v1 unpublished\\nOUTPUT none — publish-failed\\n'\nexit 125\n")
+        body, receipt = self.run_check()
+        self.assertEqual(body["command_status"], {"kind": "aborted", "label": "unknown"})
+        self.assertEqual(body["evidence"], "unusable")
+        self.assertEqual(receipt["output"], {"mode": "capture-output", "reference": None,
+                         "artifact_id": None, "manifest_sha256": None, "manifest": None})
+        self.assertEqual(receipt["not_reusable_reasons"], ["abnormal-exit", "capture-failed"])
+        self.assertFalse(body["reusable"])
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def test_capture_verify_failure_after_publication_does_not_replay(self) -> None:
+        import shlex
+        self.command("printf x >> cache/launches")
+        home = self.root / "capture-home"
+        self.capture_home('if [ "$1" = verify ]; then printf "{}\\n"; exit 1; fi\n'
+                          f'exec bash {shlex.quote(str(home / "scripts/real-capture-output.sh"))} "$@"\n')
+        body, receipt = self.run_check()
+        self.assertEqual(body["command_status"], {"kind": "aborted", "label": "unknown"})
+        self.assertEqual(body["evidence"], "unusable")
+        self.assertIn("capture-failed", receipt["not_reusable_reasons"])
+        self.assertFalse(body["reusable"])
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def capture_verification_fixture(self, variant: str) -> None:
+        """Use a real captured artifact and a controlled verification response."""
+        import shlex
+        home = self.root / "capture-home"
+        shim = self.root / "capture-shim.py"
+        self.capture_home(f"exec {shlex.quote(sys.executable)} {shlex.quote(str(shim))} \"$@\"\n")
+        source = '''import hashlib, json, pathlib, subprocess, sys
+real = pathlib.Path(__file__).parent / "capture-home/scripts/real-capture-output.sh"
+variant = VARIANT
+args = sys.argv[1:]
+if args[0] == "verify":
+    reference = args[args.index("--reference") + 1]
+    parts = reference.split(" | ")
+    artifact_id = parts[0].split()[1]
+    manifest_sha256 = parts[1].removeprefix("sha256:")
+    reply = {"artifact_id": artifact_id, "capture_status": parts[3].removeprefix("capture:"),
+             "command": "verify", "label": parts[2], "manifest_sha256": manifest_sha256,
+             "schema_version": 1, "status": "ok"}
+    if variant == "wrong-id":
+        reply["artifact_id"] = "0" * 32
+    elif variant == "wrong-digest":
+        reply["manifest_sha256"] = "0" * 64
+    print(json.dumps(reply, sort_keys=True, separators=(",", ":")))
+    raise SystemExit(0)
+result = subprocess.run(["bash", str(real), *args], capture_output=True)
+lines = result.stdout.decode().splitlines()
+if variant == "partial" and lines and lines[0].startswith("capture: v1 "):
+    artifact_id = lines[0].split()[2]
+    path = pathlib.Path.cwd() / ".git/orchestrail-output" / artifact_id / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["capture_status"] = "partial"
+    raw = (json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\\n").encode()
+    path.write_bytes(raw)
+    manifest_sha256 = hashlib.sha256(raw).hexdigest()
+    lines[-1] = f"OUTPUT {artifact_id} | sha256:{manifest_sha256} | {manifest['command_status']['label']} | capture:partial"
+    sys.stdout.write("\\n".join(lines) + "\\n")
+else:
+    sys.stdout.buffer.write(result.stdout)
+sys.stderr.buffer.write(result.stderr)
+raise SystemExit(result.returncode)
+'''
+        shim.write_text(source.replace("variant = VARIANT", "variant = " + repr(variant)), encoding="utf-8")
+
+    def test_partial_published_capture_retains_reference_but_is_not_usable(self) -> None:
+        self.command("printf x >> cache/launches")
+        self.capture_verification_fixture("partial")
+        body, receipt = self.run_check()
+        self.assertEqual(body["command_status"], {"kind": "exit", "code": 0})
+        self.assertEqual(receipt["output"]["manifest"]["capture_status"], "partial")
+        self.assertRegex(receipt["output"]["artifact_id"], r"^[0-9a-f]{32}$")
+        self.assertTrue(body["output_reference"].endswith("capture:partial"))
+        self.assertEqual(body["evidence"], "unusable")
+        self.assertFalse(body["reusable"])
+        self.assertIn("capture-failed", receipt["not_reusable_reasons"])
+        self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x")
+
+    def test_successful_verify_reply_must_match_artifact_id_and_manifest_digest(self) -> None:
+        self.command("printf x >> cache/launches")
+        for index, variant in enumerate(("wrong-id", "wrong-digest"), 1):
+            with self.subTest(variant=variant):
+                self.capture_verification_fixture(variant)
+                body, receipt = self.run_check()
+                self.assertEqual(body["command_status"], {"kind": "aborted", "label": "unknown"})
+                self.assertEqual(body["evidence"], "unusable")
+                self.assertFalse(body["reusable"])
+                self.assertIn("capture-failed", receipt["not_reusable_reasons"])
+                self.assertEqual((self.repo / "cache/launches").read_bytes(), b"x" * index)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
