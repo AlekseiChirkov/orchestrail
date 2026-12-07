@@ -61,6 +61,18 @@ def canonical(value: JSON) -> bytes:
                        separators=(",", ":")) + "\n").encode("utf-8")
 
 
+def diagnostic_json(value: JSON) -> JSON:
+    """Escape OS surrogate bytes only in diagnostics, preserving scalar Unicode."""
+    if isinstance(value, str):
+        return value.encode("utf-8", errors="backslashreplace").decode("utf-8")
+    if isinstance(value, list):
+        return [diagnostic_json(item) for item in value]
+    if isinstance(value, dict):
+        return {key.encode("utf-8", errors="backslashreplace").decode("utf-8"): diagnostic_json(item)
+                for key, item in value.items()}
+    return value
+
+
 def sha256(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
@@ -1575,6 +1587,7 @@ def valid_review_relations(record: dict) -> bool:
         elif item["decision"] is not None:
             return False
     passed = {item["check"] for item in record["checks"] if item["command_status"] == {"kind": "exit", "code": 0}}
+    historical_labels = inspection_labels([source[0] for source in record["contract"]["sources"]], None)
     for item in record["obligations"]:
         expected_kind = {"AC": "acceptance", "INV": "invariant", "OFF": "off-limits"}[item["id"].split("-", 1)[0]]
         if item["kind"] != expected_kind:
@@ -1584,7 +1597,8 @@ def valid_review_relations(record: dict) -> bool:
                 or not item["evidence_paths"]):
             return False
         if item["state"] == "verified" and (("inspection" in item["method"]
-                and not item["evidence_paths"] and not item["note"].strip())
+                and not item["evidence_paths"]
+                and not inspection_observation(item["note"], historical_labels | {item["id"]}))
                 or any(method[6:] not in passed for method in item["method"] if method.startswith("check:"))):
             return False
     if any(item["command_status"]["code"] != 0 and not any(
@@ -2001,21 +2015,35 @@ def record_findings(prep: dict, draft: dict, history: ReviewHistory,
             reasons.add("draft-invalid")
 
 
-def inspection_note(note: str, obligation: dict | None) -> bool:
-    """Screen source-only prose without prescribing an observation format or verb."""
-    if obligation is None:
-        return False
-    tokens = re.findall(r"\w+", note.casefold())
-    source_parts = obligation["source"].split(" → ")
-    location = source_parts[0].partition(":")[2]
-    labels = {location, Path(location).name, obligation["id"]}
-    labels.update(part.lstrip("# ") for part in source_parts[1:])
-    labels.update({
+def inspection_labels(sources: list[str], kind: str | None) -> set[str]:
+    """Derive ordinary source references from labels without reconstructing old files."""
+    labels: set[str] = set()
+    for source in sources:
+        source_parts = source.split(" → ")
+        namespace, _, location = source_parts[0].partition(":")
+        labels.update({location, Path(location).name, Path(location).stem})
+        labels.update(part.lstrip("# ") for part in source_parts[1:])
+        if namespace == "task" and location != "state.md":
+            labels.update({"leaf description", "subtask description", "task description",
+                           "composite description", "leaf contract", "subtask contract", "composite contract"})
+        elif namespace == "task":
+            labels.update({"task state", "state file", "task contract"})
+        elif namespace == "spec":
+            labels.update({"specification", "source specification", "spec"})
+    ordinary = {
         "acceptance": {"acceptance criterion", "acceptance criteria", "acceptance contract",
                        "acceptance requirement", "acceptance requirements"},
         "invariant": {"invariant", "invariants"},
         "off-limits": {"off limits", "offlimits", "scope restrictions", "excluded changes"},
-    }[obligation["kind"]])
+    }
+    for references in ordinary.values() if kind is None else (ordinary[kind],):
+        labels.update(references)
+    return labels
+
+
+def inspection_observation(note: str, labels: set[str]) -> bool:
+    """Screen source-only prose without prescribing an observation format or verb."""
+    tokens = re.findall(r"\w+", note.casefold())
     source_tokens: set[int] = set()
     for label in labels:
         words = re.findall(r"\w+", label.casefold())
@@ -2030,11 +2058,18 @@ def inspection_note(note: str, obligation: dict | None) -> bool:
     # predicates or require punctuation, clauses, field names or a sentence form.
     scaffolding = set((
         "a an the this that its their of for from in on at under and or as to with by "
-        "is are was were be been being it i we leaf task composite current contract "
+        "is are was were be been being it i we leaf subtask task composite current contract "
         "source heading section criterion criteria requirement requirements item items "
         "first second third implementation review inspection read reviewed inspected examined checked"
     ).split())
     return any(index not in source_tokens and token not in scaffolding for index, token in enumerate(tokens))
+
+
+def inspection_note(note: str, obligation: dict | None) -> bool:
+    if obligation is None:
+        return False
+    labels = inspection_labels([obligation["source"]], obligation["kind"]) | {obligation["id"]}
+    return inspection_observation(note, labels)
 
 
 def record_obligations(inputs: Inputs, prep: dict, draft: dict, prior: dict | None,
@@ -2224,6 +2259,8 @@ def dispatch_response(argv: list[str], attempt: ExecutionState) -> int:
         status = 2
     if not result["ok"] and subcommand == "run" and "started" not in result:
         result["started"] = False
+    if not result["ok"]:
+        result = diagnostic_json(result)
     attempt.response_ready = subcommand == "run"
     sys.stdout.buffer.write(canonical(result))
     sys.stdout.buffer.flush()
