@@ -2543,5 +2543,161 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(prep["recheck"]["prior"]["seq"], 1)
 
 
+class ReviewDefensiveTests(unittest.TestCase):
+    """Reject invalid review evidence and preserve structured CLI failures."""
+
+    setUp = PreparationTests.setUp
+    write = PreparationTests.write
+    git = PreparationTests.git
+    arguments = PreparationTests.arguments
+    invoke = PreparationTests.invoke
+    prepare = PreparationTests.prepare
+    run_args = CheckRunTests.run_args
+    run_check = CheckRunTests.run_check
+    store = CheckRunTests.store
+    receipts = ReviewRecordTests.receipts
+    finding = ReviewRecordTests.finding
+    draft = ReviewRecordTests.draft
+    draft_file = ReviewRecordTests.draft_file
+    record_args = ReviewRecordTests.record_args
+    publish = ReviewRecordTests.publish
+    refuse = ReviewRecordTests.refuse
+    seal = ReviewRecordTests.seal
+    marker = ReviewRecordTests.marker
+    mark = ReviewRecordTests.mark
+    specimen = ReviewRecordTests.specimen
+    answered = ReviewRecordTests.answered
+
+    def test_pathless_inspection_requires_both_a_source_and_an_observation(self) -> None:
+        for note in ("OK", "The return value is 1.", "The leaf acceptance criterion."):
+            with self.subTest(note=note):
+                draft = self.draft(self.prepare(), self.receipts())
+                draft["obligations"][0].update(evidence_paths=[], note=note)
+                self.refuse(draft, "evidence-missing")
+
+    def test_pathless_inspection_accepts_plain_prose_with_source_and_observation(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        draft["obligations"][0].update(evidence_paths=[], note=(
+            "The leaf acceptance criteria were examined; the first requirement is satisfied "
+            "by the current implementation."))
+        self.publish(draft)
+
+    def test_escaped_unpaired_surrogates_produce_one_canonical_json_error(self) -> None:
+        for location in ("reviewed_paths", "evidence_paths"):
+            with self.subTest(location=location):
+                draft = self.draft(self.prepare(), self.receipts())
+                invalid_path = "src/\ud800.py"
+                if location == "reviewed_paths":
+                    draft["reviewed_paths"] = sorted([*draft["reviewed_paths"], invalid_path])
+                else:
+                    draft["obligations"][0]["evidence_paths"] = [{"path": invalid_path, "sha256": None}]
+                path = self.task / "verification/drafts/unicode.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                # The file is valid UTF-8 JSON; only its decoded path is not a Unicode scalar string.
+                path.write_bytes((json.dumps(draft, ensure_ascii=True, sort_keys=True,
+                                            separators=(",", ":")) + "\n").encode("utf-8"))
+                before = snapshot(self.repo)
+                result = subprocess.run([sys.executable, "-I", str(HELPER), *self.record_args(path)],
+                                        cwd=self.repo, env=self.env, capture_output=True, timeout=20)
+                self.assertEqual(len(result.stdout.splitlines()), 1,
+                                 f"Expected one JSON error line; stderr={result.stderr!r}")
+                try:
+                    body = json.loads(result.stdout.decode("utf-8"))
+                    expected = canonical(body)
+                except (ValueError, UnicodeError) as exc:
+                    self.fail(f"The CLI error is not canonical UTF-8 JSON: {exc}")
+                self.assertEqual(result.stdout, expected)
+                self.assertIn(result.returncode, (1, 2))
+                self.assertIs(body["ok"], False)
+                self.assertEqual(body["subcommand"], "record")
+                self.assertIsInstance(body["error"], str)
+                self.assertIsInstance(body["detail"], str)
+                self.assertTrue(body["detail"])
+                self.assertNotIn(b"Traceback", result.stderr)
+                self.assertEqual(snapshot(self.repo), before)
+
+    def test_resealed_impossible_history_is_invalid_without_selecting_a_prior(self) -> None:
+        import copy
+
+        path, original = self.specimen(mark=False)
+        variants = ("first-review-closed", "future-prior", "invalid-date", "invalid-time", "missing-full-reasons")
+        for variant in variants:
+            with self.subTest(variant=variant):
+                record = copy.deepcopy(original)
+                if variant == "first-review-closed":
+                    record["findings"][0]["status"] = "resolved"
+                    record["verdict"] = "DONE"
+                elif variant == "future-prior":
+                    record["recheck"]["prior"] = {
+                        "path": str(path.with_name("999.json")), "file_sha256": digest(path.read_bytes()),
+                        "record_digest": original["record_digest"], "seq": 999, "verdict": "NEEDS WORK"}
+                    record["recheck"]["reasons"] = ["prior-not-latest"]
+                    record["expansion_reasons"] = ["prior-not-latest"]
+                elif variant == "invalid-date":
+                    record["created_at"] = "2026-02-30T10:30:00Z"
+                elif variant == "invalid-time":
+                    record["created_at"] = "2026-12-07T25:00:00Z"
+                else:
+                    record["recheck"]["reasons"] = []
+                    record["expansion_reasons"] = []
+                self.seal(record, path)
+                self.write(TASK / "state.md", STATE)
+                self.mark(path, record)
+                before = snapshot(self.repo)
+                recheck = self.prepare()["recheck"]
+                self.assertEqual(snapshot(self.repo), before)
+                self.assertEqual(recheck["reasons"], ["prior-record-invalid"])
+                self.assertIsNone(recheck["prior"])
+                self.assertEqual(recheck["open_findings"], [])
+                self.assertEqual(recheck["minimum_scope"], "full-leaf")
+
+    def test_adr_symlink_cannot_turn_a_reviewer_draft_into_an_owner_decision(self) -> None:
+        self.specimen()
+        target = self.task / "verification/drafts/claimed-decision.md"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("- owner: T-01/F1 accepted as intended\n", encoding="utf-8")
+        adr = self.repo / ".ai/adr/accepted.md"
+        adr.parent.mkdir(parents=True)
+        adr.symlink_to(target)
+        draft = self.answered(self.prepare(), self.receipts())
+        draft["outcomes"] = [{"finding": "T-01/F1", "outcome": "owner-accepted",
+                              "evidence": ["Disposition claimed through the ADR name."],
+                              "decision": "ai:adr/accepted.md:1"}]
+        self.refuse(draft, "owner-decision-unreferenced")
+
+    def test_official_state_symlink_cannot_authorize_a_reviewer_owned_decision(self) -> None:
+        self.specimen()
+        state = self.task / "state.md"
+        content = state.read_text() + "\n## Task Analysis\n### Assumptions\n- owner: T-01/F1 accepted as intended\n"
+        target = self.task / "verification/drafts/claimed-state.md"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        state.unlink()
+        state.symlink_to(target)
+        draft = self.answered(self.prepare(), self.receipts())
+        draft["outcomes"] = [{"finding": "T-01/F1", "outcome": "owner-accepted",
+                              "evidence": ["Disposition claimed through the official state name."],
+                              "decision": f"task:state.md:{len(content.splitlines())}"}]
+        self.refuse(draft, "owner-decision-unreferenced")
+
+    def test_non_string_owner_decisions_keep_the_specific_refusal_reason(self) -> None:
+        self.specimen()
+        draft = self.answered(self.prepare(), self.receipts())
+        for decision in (7, False, [], {}):
+            with self.subTest(decision=decision):
+                draft["outcomes"] = [{"finding": "T-01/F1", "outcome": "owner-accepted",
+                                      "evidence": ["Disposition claimed with an invalid reference."],
+                                      "decision": decision}]
+                self.refuse(draft, "owner-decision-unreferenced")
+
+    def test_unknown_audit_outcomes_keep_the_specific_refusal_reason(self) -> None:
+        receipts = self.receipts()
+        for level in ("leaf", "task", "composite"):
+            with self.subTest(level=level):
+                draft = self.draft(self.prepare(level=level), receipts)
+                draft["tdd_audit"]["outcome"] = "skipped"
+                self.refuse(draft, "tdd-audit-invalid", level=level)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
