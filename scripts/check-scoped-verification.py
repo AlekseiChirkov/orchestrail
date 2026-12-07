@@ -3699,5 +3699,234 @@ class FixApprovalSourceTests(unittest.TestCase):
                 self.assertEqual((fixture.task / "state.md").read_text(), state)
 
 
+class AllocationOnlyWithdrawalTests(unittest.TestCase):
+    """Separate recorded allocation from executed work and delivery ownership."""
+
+    fixture = WithdrawalApprovalBoundaryTests.fixture
+
+    def allocation(self, fixture: InactiveFixConsumerTests, extra: str = "") -> str:
+        fixture.withdraw()
+        fixture.git("branch", "withdrawn-allocation", fixture.base)
+        fixture.fix_block += (
+            "  repo: .\n  branch: withdrawn-allocation\n  base_branch: integration\n"
+            f"  base_commit: {fixture.base}\n" + extra
+        )
+        return fixture.stamp(fixture.render())
+
+    def assert_excluded(self, fixture: InactiveFixConsumerTests) -> None:
+        result = fixture.delivery()
+        self.assertEqual(result["items"], ["T-01"])
+        self.assertEqual([group["branch"] for group in result["groups"]], ["fixture"])
+        self.assertEqual([member["leaf"] for group in result["groups"] for member in group["members"]],
+                         ["T-01"])
+
+    def test_repository_routing_alone_is_not_execution_evidence(self) -> None:
+        fixture = self.fixture()
+        fixture.withdraw()
+        fixture.fix_block += "  repo: .\n"
+        state = fixture.stamp(fixture.render())
+        with self.subTest(reader="completion"):
+            fixture.assert_completion(0)
+        with self.subTest(reader="delivery"):
+            self.assert_excluded(fixture)
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+    def test_local_allocation_at_base_is_preserved_outside_delivery_and_cleanup_groups(self) -> None:
+        for label, fields in (("absent", ""), ("empty", "  commits:\n  pr:\n"),
+                              ("local-only", "  commits:\n  pr: none\n")):
+            with self.subTest(fields=label):
+                fixture = self.fixture()
+                state = self.allocation(fixture, fields)
+                self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(), fixture.base)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(0)
+                with self.subTest(reader="delivery"):
+                    self.assert_excluded(fixture)
+                self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(), fixture.base)
+                self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+    def test_before_completion_with_allocation_executes_no_git_or_network_operations(self) -> None:
+        fixture = self.fixture()
+        self.allocation(fixture, "  commits:\n  pr: none\n")
+        program = r"""
+import runpy, sys
+from pathlib import Path
+script, state = sys.argv[1:]
+sys.path.insert(0, str(Path(script).parent))
+def deny_external(event, arguments):
+    if event.startswith('socket.') or event in {'subprocess.Popen', 'os.system', 'os.posix_spawn'}:
+        raise RuntimeError('metadata-only completion attempted external operation: ' + event)
+sys.addaudithook(deny_external)
+sys.argv = [script, state, '--before-completion']
+runpy.run_path(script, run_name='__main__')
+"""
+        before = snapshot(fixture.repo)
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", program,
+                                 str(SOURCE / "scripts/finalization_evidence.py"), str(fixture.task / "state.md")],
+                                cwd=fixture.repo, env=fixture.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(snapshot(fixture.repo), before)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("metadata-only completion attempted external operation", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout + result.stderr, "")
+
+    def test_named_repository_routing_is_validated_before_excluding_allocation(self) -> None:
+        fixture = self.fixture()
+        self.allocation(fixture, "  commits:\n  pr: none\n")
+        fixture.active += "  repo: service\n"
+        fixture.fix_block = fixture.fix_block.replace("  repo: .\n", "  repo: service\n")
+        state = fixture.render().replace("## Phases\n", "## Repositories\n- repo: service | base_branch: integration\n## Phases\n")
+        fixture.stamp(state)
+        umbrella = fixture.root / "umbrella"
+        umbrella.mkdir()
+        service = umbrella / "service"
+        fixture.repo.rename(service)
+        fixture.repo, fixture.task = service, service / TASK
+        with self.subTest(reader="completion"):
+            fixture.assert_completion(0)
+        # The delivery reader's work root is the umbrella; its task still belongs to service.
+        fixture.repo = umbrella
+        try:
+            with self.subTest(reader="delivery"):
+                result = fixture.delivery()
+                self.assertEqual(result["repositories"], ["service"])
+                self.assertEqual(result["items"], ["T-01"])
+                self.assertEqual([group["branch"] for group in result["groups"]], ["fixture"])
+        finally:
+            fixture.repo = service
+        self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(), fixture.base)
+
+    def test_delivery_refuses_an_allocated_branch_that_moved_or_disappeared(self) -> None:
+        for condition in ("diverged", "missing"):
+            with self.subTest(branch=condition):
+                fixture = self.fixture()
+                self.allocation(fixture)
+                if condition == "diverged":
+                    fixture.git("branch", "-f", "withdrawn-allocation", fixture.head)
+                else:
+                    fixture.git("branch", "-D", "withdrawn-allocation")
+                fixture.delivery(status=1)
+
+    def test_incomplete_or_invalid_allocation_and_routing_are_not_silently_excluded(self) -> None:
+        fixture = self.fixture()
+        state = self.allocation(fixture)
+        variants = {
+            "missing base": state.replace(f"  base_commit: {fixture.base}\n## Contract Check", "## Contract Check"),
+            "missing base branch": state.replace("  branch: withdrawn-allocation\n  base_branch: integration\n",
+                                                  "  branch: withdrawn-allocation\n"),
+            "short base": state.replace(f"  base_commit: {fixture.base}\n## Contract Check",
+                                        f"  base_commit: {fixture.base[:12]}\n## Contract Check"),
+            "invalid branch": state.replace("  branch: withdrawn-allocation\n", "  branch: ../outside\n"),
+            "invalid base branch": state.replace("  branch: withdrawn-allocation\n  base_branch: integration\n",
+                                                   "  branch: withdrawn-allocation\n  base_branch: ../outside\n"),
+            "unknown repo": state.replace("  repo: .\n", "  repo: unknown\n"),
+            "empty repo": state.replace("  repo: .\n", "  repo:\n"),
+            "escaping repo": state.replace("  repo: .\n", "  repo: ../outside\n"),
+            "duplicate repo": state.replace("  repo: .\n", "  repo: .\n  repo: .\n"),
+        }
+        for label, changed in variants.items():
+            with self.subTest(metadata=label):
+                self.assertNotEqual(changed, state, "The negative fixture must change its allocation metadata")
+                fixture.write(TASK / "state.md", changed)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+    def test_allocation_does_not_hide_recorded_or_actual_execution_artifacts(self) -> None:
+        fixture = self.fixture()
+        state = self.allocation(fixture)
+        fixture.write("src/withdrawn.py", "value = 'executed'\n")
+        variants = {
+            "commit": state.replace("  branch: withdrawn-allocation\n",
+                                    f"  branch: withdrawn-allocation\n  commits: {fixture.head}\n"),
+            "PR": state.replace("  branch: withdrawn-allocation\n",
+                                "  branch: withdrawn-allocation\n  pr: https://github.com/example/project/pull/1\n"),
+            "source": state.replace("  target_files:\n", "  target_files: src/withdrawn.py\n"),
+            "test result": state.replace("  branch: withdrawn-allocation\n",
+                                         "  branch: withdrawn-allocation\n  test_result: PASS\n"),
+        }
+        for label, changed in variants.items():
+            with self.subTest(evidence=label):
+                fixture.write(TASK / "state.md", changed)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+
+class UniqueCurrentFixAssignmentTests(unittest.TestCase):
+    """A current issue has one reviewed assignment within its own authority scope."""
+
+    fixture = WithdrawalApprovalBoundaryTests.fixture
+
+    def assignments(self, fixture: InactiveFixConsumerTests, *, composite: bool, history: bool) -> None:
+        if history:
+            fixture.withdraw()
+        fixture.approved = "None" if composite else "1. Current repair."
+        title = "Current repair"
+        rows = []
+        for identifier in ("T-04-fix-current", "T-05-fix-duplicate"):
+            fixture.created.append(identifier)
+            fixture.plan_rows.append(f"| {identifier} | Current repair | leaf | reviewed |")
+            fixture.extra_blocks += fixture.active.replace("T-01 | active product", f"{identifier} | current repair")
+            rows.append(f"| #1 {title} | important | pass | pass | pass | pass | shared | {identifier} |")
+            fixture.write(TASK / identifier / "description.md", "## Goal\nRepair the current issue.\n")
+        if not fixture.classification:
+            fixture.classification = ("| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |\n"
+                                      "|---|---|---|---|---|---|---|---|")
+        fixture.classification += "\n" + "\n".join(rows)
+        if composite:
+            fixture.extra_blocks += (
+                "[composite] T-03 | integration product | integration-validation: complete | rollup: done\n"
+                "  children: T-01, T-04-fix-current, T-05-fix-duplicate\n"
+                "  blocker: none\n  notes: integration validation passed\n"
+            )
+            fixture.plan_rows.append("| T-03 | Integration product | composite | reviewed |")
+            fixture.integration_decisions = ("## Integration Issues (T-03)\n### Approved\n1. Current repair.\n"
+                                             "### Deferred\nNone\n")
+        elif history:
+            fixture.deferred = "None"
+        state = fixture.render()
+        if history:
+            fixture.stamp(state)
+
+    def test_duplicate_reviewed_task_assignments_refuse_with_or_without_withdrawal_history(self) -> None:
+        for history in (False, True):
+            with self.subTest(history=history):
+                fixture = self.fixture()
+                self.assignments(fixture, composite=False, history=history)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+    def test_duplicate_reviewed_composite_assignments_refuse_with_or_without_withdrawal_history(self) -> None:
+        for history in (False, True):
+            with self.subTest(history=history):
+                fixture = self.fixture()
+                self.assignments(fixture, composite=True, history=history)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+    def test_same_ordinal_in_distinct_task_and_composite_issues_remains_valid(self) -> None:
+        fixture = self.fixture()
+        self.assignments(fixture, composite=True, history=True)
+        fixture.approved = "1. Task repair."
+        fixture.deferred = "None"
+        fixture.classification = fixture.classification.replace(
+            "#1 Current repair | important | pass | pass | pass | pass | shared | T-04-fix-current",
+            "#1 Task repair | important | pass | pass | pass | pass | shared | T-04-fix-current")
+        fixture.extra_blocks = fixture.extra_blocks.replace(
+            "children: T-01, T-04-fix-current, T-05-fix-duplicate", "children: T-01, T-05-fix-duplicate")
+        state = fixture.stamp(fixture.render())
+        fixture.assert_completion(0)
+        self.assertEqual(fixture.delivery(validate=True)["items"],
+                         ["T-01", "T-04-fix-current", "T-05-fix-duplicate"])
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
