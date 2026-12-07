@@ -44,12 +44,12 @@ Use f.
 
 ## Subtask Progress
 T-01 | alpha | atomic-tests: green | atomic-execution: complete | atomic-validation: in-progress
-  last_action: pae-finalize done
+  last_action: execution finalized
   target_files: src/a.py, tests/test_a.py
   blocker: none
   notes: tdd: red digest — AC-1 → test_f
 T-02 | beta | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done
+  last_action: execution finalized
   target_files: src/b.py
   blocker: none
   notes:
@@ -234,7 +234,7 @@ class PreparationTests(unittest.TestCase):
 
     def test_contract_hashes_change_only_with_owned_source_bytes(self) -> None:
         original = self.prepare()["contract"]["contract_digest"]
-        self.write(TASK / "state.md", STATE.replace("pae-finalize done", "new progress"))
+        self.write(TASK / "state.md", STATE.replace("execution finalized", "new progress"))
         self.assertEqual(self.prepare()["contract"]["contract_digest"], original)
         self.write(TASK / DESCRIPTION, LEAF + "\nExtra text.\n")
         changed = self.prepare()["contract"]["contract_digest"]
