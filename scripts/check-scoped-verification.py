@@ -291,6 +291,22 @@ class PreparationTests(unittest.TestCase):
                    self.entry("listed", "tests/test_a.py", b"from src.a import f\n")]
         self.assert_subject(self.prepare(), entries, base=self.base, clean=True)
 
+    def test_subject_matches_git_when_user_configuration_ignores_a_file(self) -> None:
+        user_config = self.root / "user" / "gitconfig"
+        user_config.parent.mkdir()
+        excludes = self.root / "user" / "exclude"
+        excludes.write_text("globally-ignored.py\n")
+        self.env["GIT_CONFIG_GLOBAL"] = str(user_config)
+        self.git("config", "--global", "core.excludesFile", str(excludes))
+        self.write("globally-ignored.py", "VALUE = 1\n")
+        self.assertEqual(self.git("ls-files", "--others", "--exclude-standard"), "")
+        self.assertEqual(self.git("status", "--porcelain=v1", "--untracked-files=all"), "")
+        with self.subTest(base=False):
+            self.assert_subject(self.prepare(base=False, listed=()), [], base=None, clean=True)
+        with self.subTest(base=True):
+            entries = [self.entry("M", "src/a.py", b"def f():\n    return 2\n")]
+            self.assert_subject(self.prepare(listed=()), entries, base=self.base, clean=True)
+
     def test_unborn_repository_has_null_head_and_empty_manifest(self) -> None:
         work = self.root / "unborn"
         work.mkdir()
@@ -330,6 +346,19 @@ class PreparationTests(unittest.TestCase):
                 before = snapshot(self.repo)
                 self.invoke(self.arguments(listed=(path,)), status=2, error="path-invalid")
                 self.assertEqual(snapshot(self.repo), before)
+
+    def test_parent_navigation_cannot_rebind_a_path_after_a_symlink(self) -> None:
+        self.write(".git/info/exclude", "/escape\n/src/jump\n")
+        outside = self.root / "outside"
+        (outside / "child").mkdir(parents=True)
+        (outside / "a.py").write_text("OUTSIDE = 1\n")
+        self.write("src/deeper/a.py", "DEEPER = 1\n")
+        (self.repo / "src/deeper/child").mkdir()
+        (self.repo / "escape").symlink_to(outside / "child", target_is_directory=True)
+        (self.repo / "src/jump").symlink_to("deeper/child", target_is_directory=True)
+        for path in ("escape/../a.py", "src/jump/../a.py"):
+            with self.subTest(path=path):
+                self.invoke(self.arguments(base=False, listed=(path,)), status=2, error="path-invalid")
 
     def test_nested_and_foreign_linked_repositories_are_refused(self) -> None:
         nested = self.repo / "nested"
