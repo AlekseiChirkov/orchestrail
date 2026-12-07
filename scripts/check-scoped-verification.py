@@ -12,6 +12,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -2775,6 +2776,357 @@ class ReviewEvidenceBoundaryTests(unittest.TestCase):
                 self.assertTrue(body["detail"])
                 self.assertNotIn(b"Traceback", result.stderr)
                 self.assertEqual(snapshot(self.repo), before)
+
+
+# Public instruction contracts: fixed lines are pinned independently of the source
+# under test; semantic clauses are checked within their owning sections.
+VERIFICATION_ANCHORS = (
+    (
+        'Availability: use the scoped-verification helper only when ORCHESTRAIL_HOME is set, the helper '
+        'is readable and its version subcommand exits 0, and only when every file of the review lies in '
+        'the git work tree of --work; the checks resolve to its local runbook and working directory, '
+        'and wrapping preserves every check’s authorization and native controls. Otherwise follow full '
+        'review and append the verification none entry with its reason.'
+    ),
+    (
+        'Order: run every defined check with run --reuse, then prepare, review and record. After '
+        'publication, write the leaf or composite verdict or upsert the task review section. The task '
+        'review record carries a null verdict. Append the verification entry last. Never run build. '
+        'When the caller owns publication, return the draft for the coordinator handoff.'
+    ),
+    (
+        'Obligations: every obligation prepare lists ends verified, carried, unverified or failed; only '
+        'verified or carried counts as met.'
+    ),
+    (
+        'Checks: with or without the helper, a defined test, lint or typecheck check that exits '
+        'non-zero is a finding of at least important severity naming that check; a defined check that '
+        'cannot start, is ended by a signal or loses its captured output is a blocker: set blocker:, '
+        'write no verdict, append the none entry with reason blocked, and stop.'
+    ),
+    (
+        'Mutation: compare working-tree inputs before and after each check, using receipt tree digests '
+        'or native path, mode and byte snapshots. Before publishing a result, confirm each required '
+        'check still matches the current inputs. After the first change, refresh stale results and '
+        'repeat affected inspection. Execute any check at most twice. A second input change in the same '
+        'review or a result that stays stale blocks the review with no verdict and no further launch.'
+    ),
+    (
+        'Record: the review publisher runs record before writing a verdict. Correct or widen a refused '
+        'draft once. On a second refusal, finish in full scope using the fallback procedure.'
+    ),
+    (
+        'Fallback: use a full review. Retain current check evidence. Execute a check through its '
+        'permitted native path after a verified preflight refusal before any check launch attempt. '
+        'Block on a known start error or a possibly started check without usable evidence. On record '
+        'conflict read the latest publication and leave it intact.'
+    ),
+    (
+        'Handoff: return the draft and state delta when the caller owns publication. The caller checks '
+        'the pinned review identity and workspace, saves the draft, and records before applying the '
+        'delta. One fresh reviewer may correct a refused draft.'
+    ),
+    (
+        'Tier: the only verification tier is standard; any other tier needs a recorded owner decision '
+        'backed by an independent comparison.'
+    ),
+    (
+        'Reviewer inputs: read all obligations, the complete change manifest, the scoped paths in full, '
+        "judged evidence paths, test files, TDD notes and any prior record. Keep the Implementer's "
+        'reasoning, report and self-assessment outside review.'
+    ),
+    (
+        'Reuse: only the helper decides reuse, for identical inputs; a refused, damaged or conflicting '
+        'receipt means the check runs again.'
+    ),
+    (
+        'Declaration: list a check in reusable: only when the receipt captures every material input. '
+        'Run checks that depend on unaccounted tools, ignored files, clocks, randomness or external '
+        'services fresh.'
+    ),
+    (
+        'Recheck: give each open prior finding exactly one outcome. In finding-led scope review all '
+        'fix-diff paths and listed obligations; carry only carry-eligible obligations.'
+    ),
+    (
+        'Expansion: use the full scope when prepare requires it or when any fix-diff path changes an '
+        'interface or a shared invariant or has unknown impact; you may widen, never narrow.'
+    ),
+    (
+        "Merged results: review a composite in full on its current combined tree; a child's verdict "
+        'never stands for it.'
+    ),
+)
+REVIEW_ROUTES = ("atomic-validation-check", "validation-contract", "validation-review",
+                 "composite-validation")
+VERIFICATION_LOAD_ROUTES = REVIEW_ROUTES + ("validation-execute-fixes", "validation")
+FALLBACK_SENTENCE = (
+    "When scoped verification falls back, follow the full review and check classification in "
+    "`contract-verification → ## Review procedure` and append the verification entry for the observed outcome."
+)
+
+
+class ReviewWorkflowContractTests(unittest.TestCase):
+    """Review source contracts preserve independent gates across every entry route."""
+
+    def source(self, path: str) -> str:
+        target = SOURCE / path
+        self.assertTrue(target.is_file(), f"Missing instruction source: {path}")
+        return target.read_text(encoding="utf-8")
+
+    def workflow(self, name: str) -> str:
+        return self.source(f"workflows/{name}.md")
+
+    def rule(self) -> str:
+        return self.source("rules/contract-verification.md")
+
+    def section(self, text: str, heading: str) -> str:
+        lines = text.splitlines()
+        self.assertEqual(lines.count(heading), 1, f"Expected one {heading}")
+        level = len(heading) - len(heading.lstrip("#"))
+        body = []
+        fence = None
+        for line in lines[lines.index(heading) + 1:]:
+            if line.startswith(("```", "~~~")):
+                fence = None if fence else line[:3]
+            elif fence is None and re.match(r"^#{1," + str(level) + r"} ", line):
+                break
+            body.append(line)
+        return "\n".join(body)
+
+    def contains(self, text: str, *clauses: str) -> None:
+        flat = " ".join(text.split())
+        for clause in clauses:
+            with self.subTest(clause=clause):
+                self.assertTrue(" ".join(clause.split()) in flat, f"Missing contract clause: {clause}")
+
+    def ordered(self, text: str, *clauses: str) -> None:
+        flat = " ".join(text.split())
+        offset = 0
+        for clause in clauses:
+            needle = " ".join(clause.split())
+            index = flat.find(needle, offset)
+            self.assertNotEqual(index, -1, f"Missing or out of order: {clause}")
+            offset = index + len(needle)
+
+    def test_rule_front_matter_anchors_and_word_budget(self) -> None:
+        text = self.rule()
+        self.assertEqual(text.split("---", 2)[1].strip().splitlines(), [
+            "description: Scoped verification — coverage, checks, reuse, records and recheck",
+            "load: on-demand",
+        ])
+        self.assertEqual([line for line in text.splitlines() if line.startswith("## ")], [
+            "## Review procedure", "## Reviewer inputs", "## Reuse", "## Recheck",
+        ])
+        for line in VERIFICATION_ANCHORS:
+            with self.subTest(anchor=line.split(":", 1)[0]):
+                self.assertEqual(text.splitlines().count(line), 1)
+        self.assertLessEqual(len(text.split()), 700)
+
+    def test_review_routes_load_the_whole_rule_once_as_mandatory(self) -> None:
+        for name in VERIFICATION_LOAD_ROUTES:
+            with self.subTest(workflow=name):
+                metadata = self.workflow(name).split("---", 2)[1]
+                mandatory = metadata.split("  mandatory:\n", 1)[1].split("  conditional:", 1)[0]
+                line = "    - path: rules/contract-verification.md"
+                self.assertEqual(metadata.splitlines().count(line), 1)
+                self.assertIn(line, mandatory.splitlines())
+                following = mandatory.split(line, 1)[1].splitlines()
+                self.assertFalse(len(following) > 1 and following[1].startswith("      sections:"))
+
+    def test_review_routes_preserve_fallback_classification_and_protocol_operations(self) -> None:
+        for name in REVIEW_ROUTES:
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, FALLBACK_SENTENCE, "run --reuse", "prepare", "record")
+                for retired in ("reported as evidence gaps; do not claim", "report unavailable checks."):
+                    self.assertNotIn(retired, " ".join(text.split()))
+
+    def test_leaf_resolves_scope_after_checks_and_before_semantic_inspection(self) -> None:
+        text = self.workflow("atomic-validation-check")
+        bootstrap = self.section(text, "## Context Bootstrap")
+        self.contains(bootstrap, "contract-verification → ## Review procedure", "--scope-key <T-XX>",
+                      "--description", "--base <base_commit>", "--listed", "target_files:",
+                      "--task-contract-hash", "--packet-digest")
+        instructions = self.section(text, "## Instructions")
+        self.ordered(instructions, "5.", "run --reuse", "prepare", "**Check completeness:**")
+        self.contains(instructions, "fix-diff", "evidence", "finding-led", "full", "--listed")
+        self.assertNotIn("4. Read changed files", instructions)
+
+    def test_leaf_publication_precedes_verdict_and_marker_follows_verdict_notes(self) -> None:
+        text = self.section(self.workflow("atomic-validation-check"), "## Instructions")
+        self.ordered(text, "publish the record", "Record the verdict", "On **NEEDS WORK**",
+                     "append the DM-8 entry as the last entry of this leaf's notes")
+        self.contains(text, "append", "contract-context", "Scope: <scope> (minimum <minimum_scope>; <reasons>)",
+                      "Verified obligations", "Unverified obligations", "Evidence", "text@1", "file")
+        self.assertNotIn("and in `notes:` list", text)
+
+    def test_leaf_starts_pending_review_atomically_after_guard(self) -> None:
+        text = self.workflow("atomic-validation-check")
+        self.ordered(text, "## Guard", "atomic-validation: in-progress",
+                     "last_action: verification check pending", "5.", "run --reuse")
+        self.contains(text, "one state update", "verification check ", "only", "blocker:", "rerun")
+
+    def test_leaf_parent_prioritizes_blocker_and_pending_marker_over_old_resume_action(self) -> None:
+        guard = self.section(self.workflow("atomic-validation"), "## Guard")
+        self.ordered(guard, "verification check ", "last_action: verification check pending",
+                     "| `last_action:`")
+        self.contains(guard, "step 1", "/atomic-validation-check")
+        self.assertIn("anything else, or absent", guard)
+
+    def test_standalone_proposals_and_closure_stop_before_using_pending_review(self) -> None:
+        for name in ("atomic-validation-propose", "atomic-validation-close"):
+            with self.subTest(workflow=name):
+                guard = self.section(self.workflow(name), "## Guard")
+                self.contains(guard, "verification check ", "last_action: verification check pending",
+                              "**stop**", "/atomic-validation-check")
+
+    def test_blocked_leaf_and_composite_keep_in_progress_and_write_no_verdict(self) -> None:
+        for name, field in (("atomic-validation-check", "atomic-validation"),
+                            ("composite-validation", "integration-validation")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, "blocker: verification check <name> could not complete — <detail>",
+                              f"{field}: in-progress", "no verdict", "none — blocked", "**stop**")
+                self.contains(text, "inputs changed on both runs", "inputs changed again during review")
+
+    def test_task_reviews_check_before_preparing_and_inspecting_selected_scope(self) -> None:
+        for name, step in (("validation-contract", "contract"), ("validation-review", "review")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, "--level task", "--scope-key task", f"--step {step}", "--listed")
+                instructions = self.section(text, "## Instructions")
+                self.ordered(instructions, "run --reuse", "prepare")
+                self.contains(instructions, "working_dir:", "finding-led", "fix-diff", "evidence",
+                              "full", "open finding", "interface", "invariant", "unknown")
+                self.contains(instructions, "DM-8", "last line", "null")
+        contract = self.workflow("validation-contract")
+        self.contains(contract, "rereview", "carried", "contract-format: exact",
+                      "complete text", "PASS: <observed evidence>")
+        self.assertNotIn("2. Read all implementation files", contract)
+        self.assertNotIn("2. Read the same task-owned file set", self.workflow("validation-review"))
+
+    def test_task_blockers_mark_downstream_evidence_stale_in_the_same_update(self) -> None:
+        for name, section in (("validation-contract", "## Contract Check"),
+                               ("validation-review", "## Code Review")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, section, "blocked: verification check <name> could not complete — <detail>",
+                              "none — blocked", "**stop**", "stale: verification review pending",
+                              "same state update", "first non-blank", "## Issue List", "Preserve")
+        self.contains(self.workflow("validation-contract"), "## Code Review")
+
+    def test_task_parent_resumes_blocked_or_stale_writers_before_using_prior_decisions(self) -> None:
+        guard = self.section(self.workflow("validation"), "## Guard")
+        self.contains(guard, "blocked: verification check ", "stale: verification review pending",
+                      "first non-blank", "/validation-contract", "/validation-review", "/validation-issues",
+                      "successful writer", "completed fixes", "refreshed findings")
+        self.ordered(guard, "blocked: verification check ", "On resume, use persisted outputs")
+        self.contains(guard, "unassigned", "append", "never discard completed fixes")
+
+    def test_review_guard_rejects_blocked_contract_before_semantic_work(self) -> None:
+        guard = self.section(self.workflow("validation-review"), "## Guard")
+        self.contains(guard, "## Contract Check", "blocked: verification check ",
+                      "first non-blank", "**stop**", "/validation-contract")
+
+    def test_issue_and_fix_guards_reject_blocked_or_stale_evidence_before_decisions(self) -> None:
+        for name in ("validation-issues", "validation-create-fixes", "validation-execute-fixes",
+                     "validation-finalize"):
+            with self.subTest(workflow=name):
+                guard = self.section(self.workflow(name), "## Guard")
+                self.contains(guard, "blocked: verification check ", "stale: verification review pending",
+                              "first non-blank", "**stop**", "## Contract Check", "## Code Review")
+                if name != "validation-issues":
+                    self.contains(guard, "## Issue List")
+        self.contains(self.workflow("validation-issues"), "no issue decisions")
+        self.contains(self.workflow("validation-execute-fixes"), "pending", "current approvals")
+
+    def test_task_check_findings_survive_recordless_review_and_issue_deduplication(self) -> None:
+        for name, heading in (("validation-contract", "### Check Findings"),
+                              ("validation-review", "### Findings")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, heading, "check", "working directory", "exit code", "output",
+                              "important", "finding id")
+        issues = self.section(self.workflow("validation-issues"), "## Instructions")
+        self.contains(issues, "### Check Findings", "### Findings", "none", "deduplic")
+        self.ordered(issues, "Priority:", "Findings: <ids>")
+
+    def test_recheck_consumers_cite_the_rule_and_runbook_reuse_defaults_empty(self) -> None:
+        for name in ("validation", "validation-execute-fixes"):
+            with self.subTest(workflow=name):
+                self.contains(self.workflow(name), "`contract-verification → ## Recheck`")
+        commands = self.section(self.source("templates/.ai/context/runbook.md"), "## Commands")
+        self.assertEqual([line for line in commands.splitlines() if line.startswith("reusable:")],
+                         ["reusable:"])
+
+    def test_native_fallback_retains_results_and_blocks_uncertain_launches(self) -> None:
+        sources = self.rule() + "\n" + "\n".join(self.workflow(name) for name in REVIEW_ROUTES)
+        self.contains(sources, "start-error", "started: false", "preflight", "before any check launch attempt",
+                      "Retain current check evidence", "possibly started", "no usable", "blocked",
+                      "latest", "leave", "intact", "native")
+
+    def test_mutation_policy_bounds_scoped_and_native_checks_and_revalidates_before_publication(self) -> None:
+        sources = self.rule() + "\n" + "\n".join(self.workflow(name) for name in REVIEW_ROUTES)
+        mutation = next(line for line in VERIFICATION_ANCHORS if line.startswith("Mutation:"))
+        self.assertIn(mutation, sources.splitlines())
+        self.contains(sources, "tracked", "non-ignored", "paths", "modes", "bytes", "task directory",
+                      "no Git", "snapshot", "unverifiable", "current", "twice")
+
+    def test_command_instances_keep_directory_identity_order_and_native_permissions(self) -> None:
+        sources = self.rule() + "\n" + "\n".join(self.workflow(name) for name in REVIEW_ROUTES)
+        self.contains(sources, "working_dir:", "invocation directory", ".ai/context/runbook.md",
+                      "../.ai/context/runbook.md", "parent directory", "undefined", "Deduplicate",
+                      "check name", "real execution directory", "exact command value", "directory path bytes",
+                      "test", "lint", "typecheck", "none — multi-repository", "exact instance")
+
+    def test_reviewer_inputs_remain_independent_and_do_not_add_loads_to_coordinators(self) -> None:
+        sentence = "The Validator's inputs follow `contract-verification → ## Reviewer inputs`."
+        for path in ("workflows/spec-run.md", "rules/contract-orchestration-roles.md"):
+            with self.subTest(source=path):
+                text = self.source(path)
+                self.assertEqual(" ".join(text.split()).count(sentence), 1)
+                metadata = text.split("---", 2)[1]
+                self.assertNotIn("path: rules/contract-verification.md", metadata)
+        self.assertIn(next(line for line in VERIFICATION_ANCHORS if line.startswith("Reviewer inputs:")),
+                      self.rule().splitlines())
+
+    def test_coordinator_handoff_pins_identity_revalidates_and_publishes_before_delta(self) -> None:
+        sources = self.rule() + "\n" + self.workflow("spec-run")
+        self.contains(sources, "schema_version", "identity", "draft", "state_delta", "scope_key", "step",
+                      "work", "task", "ai_dir", "worktree_root", "worktree_id", "base", "head",
+                      "subject_digest", "prepare_argv", "preparation_digest", "verdict", "absolute",
+                      "verification/drafts/", "pinned", "revalidat", "stale", "fresh independent reviewer")
+        self.contains(sources, "second refusal", "full review")
+        state = self.section(self.source("rules/contract-orchestration-state.md"), "## Shared-file discipline")
+        self.contains(state, "immutable record", "sequential", "reviewer", "draft", "composite",
+                      "orchestrator", "delta", "digest", "caller owns publication", "root")
+
+    def test_composite_keeps_guard_before_checks_full_scope_and_delta_ownership(self) -> None:
+        text = self.workflow("composite-validation")
+        self.ordered(text, "## Guard", "## Step 1 — Integration check",
+                     "integration-validation: in-progress", "run --reuse", "prepare")
+        self.contains(text, "--level composite", "--scope-key", "--description", "--listed",
+                      "full-integration", "DM-8", "notes", "delta", "verification check ", "only")
+        self.contains(text, "do not write the shared files", "The Validator's own leaf block exemption never covers its composite.")
+
+    def test_existing_critical_green_and_single_composite_trigger_gates_remain(self) -> None:
+        leaf = self.workflow("atomic-validation-check")
+        self.contains(leaf, "Then audit the test set itself:", "**No weakening**", "tdd: red digest",
+                      "tdd: test amended", "**`critical`** finding", "Field absent → pre-TDD task.",
+                      "**DONE**: all criteria met, no `critical` or `important` bugs.",
+                      "**If NEEDS WORK**", "Do not proceed to Step 2.")
+        self.contains(self.workflow("validation-contract"), "**Critical-failure stop gate.**",
+                      "**stop immediately**", "Wait for explicit user decision.")
+        self.contains(self.workflow("validation-review"), "Critical Failures Decision", "continue-marked",
+                      "contract-tdd-green", "test amendment")
+        callers = set()
+        for path in (SOURCE / "workflows").glob("*.md"):
+            for line in path.read_text().splitlines():
+                if re.search(r"call ./composite-validation", line) and not re.search(
+                        r"do \*\*not\*\* call|do not call|never call", line, re.I):
+                    callers.add(path.stem)
+        self.assertEqual(callers, {"atomic-validation-close"})
 
 
 if __name__ == "__main__":
