@@ -3674,5 +3674,30 @@ class WithdrawalApprovalBoundaryTests(unittest.TestCase):
         self.assertEqual((fixture.task / "state.md").read_text(), state)
 
 
+class FixApprovalSourceTests(unittest.TestCase):
+    def test_task_approved_fix_can_remain_an_active_composite_child(self) -> None:
+        fixture = WithdrawalApprovalBoundaryTests.fixture(self)
+        fixture.withdraw(mixed=True, composite=True)
+        previous_id = "T-04-fix-current"
+        active_id = "T-03a-fix-current"
+        fixture.created = [value.replace(previous_id, active_id) for value in fixture.created]
+        fixture.plan_rows = [line.replace(previous_id, active_id) for line in fixture.plan_rows]
+        fixture.classification = fixture.classification.replace(previous_id, active_id)
+        fixture.extra_blocks = fixture.extra_blocks.replace(previous_id, active_id).replace(
+            f"children: T-01, {fixture.withdrawn_id}", f"children: T-01, {active_id}"
+        )
+        (fixture.task / previous_id).rename(fixture.task / active_id)
+        for integration_decisions in (
+            "",
+            "## Integration Issues (T-03)\n### Approved\nNone\n### Deferred\nNone\n",
+        ):
+            with self.subTest(integration_section=bool(integration_decisions)):
+                fixture.integration_decisions = integration_decisions
+                state = fixture.stamp(fixture.render())
+                fixture.assert_completion(0)
+                self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01", active_id])
+                self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
