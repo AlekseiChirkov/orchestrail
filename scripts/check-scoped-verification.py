@@ -3129,5 +3129,158 @@ class ReviewWorkflowContractTests(unittest.TestCase):
         self.assertEqual(callers, {"atomic-validation-close"})
 
 
+class ReviewRefreshGateTests(unittest.TestCase):
+    """Review readiness and publication are gated by current evidence in execution order."""
+
+    source = ReviewWorkflowContractTests.source
+    workflow = ReviewWorkflowContractTests.workflow
+    section = ReviewWorkflowContractTests.section
+    contains = ReviewWorkflowContractTests.contains
+    ordered = ReviewWorkflowContractTests.ordered
+
+    def paragraph(self, text: str, *clauses: str) -> str:
+        """Require related conditions in one instruction, not scattered mentions."""
+        paragraphs = [" ".join(part.split()) for part in re.split(r"\n\s*\n", text)]
+        matches = [part for part in paragraphs
+                   if all(clause.casefold() in part.casefold() for clause in clauses)]
+        self.assertTrue(matches, f"No instruction paragraph jointly states: {clauses}")
+        return matches[0]
+
+    def approval_sources(self) -> str:
+        return "\n\n".join(self.workflow(name) for name in (
+            "validation", "validation-create-fixes", "validation-execute-fixes", "validation-finalize"))
+
+    def validator_return(self) -> str:
+        text = self.workflow("spec-run")
+        self.assertEqual(text.count("**4.3 Validator.**"), 1)
+        review = text.split("**4.3 Validator.**", 1)[1].split("**4.4 Composite rollup.**", 1)[0]
+        self.assertEqual(review.count("Require its final response"), 1)
+        return review.split("Require its final response", 1)[1]
+
+    def test_resume_execution_and_finalization_use_current_approval_readiness(self) -> None:
+        cases = (
+            ("validation", "## Guard", "or every listed fix is `reviewed`"),
+            ("validation-execute-fixes", "## Instructions", "Confirm every Created entry is `reviewed`"),
+            ("validation-finalize", "## Guard", "Otherwise every `Created:` entry must have"),
+        )
+        for name, heading, obsolete in cases:
+            with self.subTest(workflow=name):
+                body = self.section(self.workflow(name), heading)
+                self.contains(body, "current approval readiness", "current approvals")
+                self.assertNotIn(obsolete, " ".join(body.split()),
+                                 "Historical Created entries must not unconditionally gate current readiness")
+
+    def test_only_revoked_never_started_fixes_without_execution_evidence_are_inactive(self) -> None:
+        sources = self.approval_sources()
+        exclusion = self.paragraph(sources, "only", "inactive", "revoked", "never-started",
+                                   "no execution evidence")
+        self.assertRegex(exclusion.casefold(), r"\b(exclud\w*|ignor\w*)\b")
+        self.paragraph(sources, "preserve", "history", "Created:", "assignments", "progress")
+        self.paragraph(sources, "inactive", "derived", "not a persisted status")
+
+    def test_grouped_fix_execution_requires_every_assigned_issue_to_remain_approved(self) -> None:
+        self.paragraph(self.approval_sources(), "grouped", "every issue", "current approvals", "**stop**")
+        instructions = self.section(self.workflow("validation-execute-fixes"), "## Instructions")
+        self.ordered(instructions, "current approval readiness", "3. For each ready fix:")
+        self.contains(instructions, "all assigned issues", "current approvals")
+
+    def test_unapproved_started_or_uncertain_work_stops_instead_of_being_excluded(self) -> None:
+        self.paragraph(self.approval_sources(), "unapproved", "started", "uncertain", "**stop**")
+        for name, heading in (("validation-create-fixes", "## Instructions"),
+                              ("validation-execute-fixes", "## Instructions"),
+                              ("validation-finalize", "## Guard")):
+            with self.subTest(workflow=name):
+                self.contains(self.section(self.workflow(name), heading), "current approval readiness")
+
+    def test_empty_current_approvals_with_history_do_not_depend_on_zero_created_count(self) -> None:
+        instructions = self.section(self.workflow("validation-create-fixes"), "## Instructions")
+        self.assertIn("**Empty-Approved early exit.**", instructions)
+        empty_branch = instructions.split("**Empty-Approved early exit.**", 1)[1].split("1b.", 1)[0]
+        self.contains(empty_branch, "current approval readiness", "history", "current approvals")
+        self.assertNotIn("The `fixes-count: 0` field", " ".join(empty_branch.split()))
+        self.paragraph(empty_branch, "preserve", "Created:", "fixes-count")
+        self.paragraph(empty_branch, "inactive", "finalization")
+
+    def test_composite_membership_excludes_only_the_same_inactive_historical_fixes(self) -> None:
+        close = self.section(self.workflow("atomic-validation-close"), "## Instructions")
+        self.assertIn("5. **Composite integration-validation trigger", close)
+        trigger = close.split("5. **Composite integration-validation trigger", 1)[1].split("6. Report:", 1)[0]
+        guard = self.section(self.workflow("composite-validation"), "## Guard")
+        for name, body in (("atomic-validation-close step 5", trigger), ("composite-validation Guard", guard)):
+            with self.subTest(workflow=name):
+                self.contains(body, "current approval readiness", "active children", "inactive historical",
+                              "children:", "preserve")
+                self.assertNotIn("For each child: check", body)
+                self.assertNotIn("If ALL siblings have", body)
+                self.paragraph(body, "active", "ordinary", "approved", "completed")
+
+    def test_current_tree_integration_reuses_the_existing_trigger_without_reclosing_a_child(self) -> None:
+        close = self.workflow("atomic-validation-close")
+        guard = self.section(close, "## Guard")
+        self.paragraph(guard, "already reviewed", "active child", "step 5", "without re-closing")
+        self.ordered(guard, "step 5", "2. If block has `atomic-validation: complete`")
+        self.contains(guard, "skip steps 1–4", "current tree")
+        for name, heading in (("validation-execute-fixes", "## Instructions"),
+                              ("validation-finalize", "## Guard")):
+            with self.subTest(workflow=name):
+                self.paragraph(self.section(self.workflow(name), heading), "current tree",
+                               "/atomic-validation-close", "step 5", "already reviewed", "active child")
+        callers = set()
+        for path in (SOURCE / "workflows").glob("*.md"):
+            for line in path.read_text().splitlines():
+                if re.search(r"call ./composite-validation", line) and not re.search(
+                        r"do \*\*not\*\* call|do not call|never call", line, re.I):
+                    callers.add(path.stem)
+        self.assertEqual(callers, {"atomic-validation-close"})
+
+    def test_independent_green_execution_precedes_actual_preparation_and_criterion_judgment(self) -> None:
+        body = self.section(self.workflow("atomic-validation-check"), "## Instructions")
+        execution = ("- `green` → run the `test:` command over this subtask's tests through "
+                     "`contract-output → ## Capture` and confirm they still pass.")
+        preparation = "use `prepare` to select scope before semantic inspection."
+        judgment = ("- Each Acceptance Criterion from `T-XX/description.md`: met / not met / partial. "
+                    "Mark `[INCOMPLETE]` if not fully met.")
+        flat = " ".join(body.split())
+        for directive in (execution, preparation, judgment):
+            self.assertEqual(flat.count(directive), 1, f"Expected one actual instruction: {directive}")
+        self.ordered(body, execution, preparation, judgment)
+        self.contains(body, "Then audit the test set itself:", "**No weakening**", "tdd: red digest",
+                      "tdd: test amended", "**`critical`** finding")
+
+    def test_first_input_change_reprepares_and_reinspects_before_publishing_or_falling_back(self) -> None:
+        for name in REVIEW_ROUTES:
+            with self.subTest(workflow=name):
+                body = self.workflow(name)
+                refresh = self.paragraph(body, "first input change", "prepare", "again", "inspection")
+                self.assertRegex(refresh, r"(?i)(run|use|repeat|recompute)[^.!?]*`prepare`")
+                self.contains(refresh, "before publication", "fallback", "current inputs")
+                self.contains(body, "twice", "no third check")
+
+    def test_sequential_publication_is_verified_before_accepting_the_review_transaction(self) -> None:
+        returned = self.validator_return()
+        self.ordered(returned,
+                     "Verify the returned path, byte digest and matching review subject",
+                     "Accept the review transaction")
+        self.paragraph(returned, "all review deltas", "before", "publication", "helper", "manual")
+
+    def test_caller_owned_record_and_fallback_results_are_verified_before_acceptance(self) -> None:
+        returned = self.validator_return()
+        flat = " ".join(returned.split())
+        publication = "run `record` in the reviewed workspace"
+        self.assertEqual(flat.count(publication), 1)
+        self.ordered(returned, publication, "Verify the publication result", "Accept the review transaction")
+        self.ordered(returned, "Verify the full-review fallback result", "Accept the review transaction")
+        self.paragraph(returned, "full-review fallback", "actual", "verdict", "evidence")
+
+    def test_all_review_deltas_wait_for_publication_or_fallback_verification(self) -> None:
+        returned = self.validator_return()
+        self.paragraph(returned, "all review deltas", "leaf", "composite", "plan", "compression")
+        gate = self.paragraph(returned, "before", "transaction acceptance", "delta application",
+                              "publication", "fallback")
+        self.assertRegex(gate, r"(?i)verif\w+")
+        shared = self.workflow("spec-run").split("**4.6 Shared state.**", 1)[1]
+        self.paragraph(shared, "review", "publication", "fallback", "before", "apply")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
