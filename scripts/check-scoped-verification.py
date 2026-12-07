@@ -3634,5 +3634,45 @@ class ReviewCompatibilityInstructionTests(unittest.TestCase):
         self.contains(guard, "persisted", "subject_digest", "active_children", "recompute", "recordless")
 
 
+class WithdrawalApprovalBoundaryTests(unittest.TestCase):
+    def fixture(self) -> InactiveFixConsumerTests:
+        fixture = InactiveFixConsumerTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        return fixture
+
+    def test_a_successful_empty_approval_refresh_can_withdraw_a_never_started_fix(self) -> None:
+        fixture = self.fixture()
+        fixture.withdraw()
+        fixture.approved = "None"
+        fixture.deferred = "None"
+        state = fixture.stamp(fixture.render())
+        fixture.assert_completion(0)
+        self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01"])
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+    def test_an_unrelated_composite_approval_does_not_reauthorize_the_same_task_issue_number(self) -> None:
+        fixture = self.fixture()
+        fixture.withdraw(composite=True)
+        active_id = "T-03a-fix-integration"
+        fixture.created.append(active_id)
+        fixture.plan_rows.append(f"| {active_id} | Active integration repair | leaf | reviewed |")
+        fixture.classification += (
+            f"\n| #1 Separate integration repair | important | pass | pass | pass | pass | shared | {active_id} |"
+        )
+        fixture.extra_blocks = fixture.extra_blocks.replace(
+            f"  children: T-01, {fixture.withdrawn_id}", f"  children: T-01, {active_id}"
+        ) + fixture.active.replace("T-01 | active product", f"{active_id} | active integration repair")
+        fixture.integration_decisions = (
+            "## Integration Issues (T-03)\n### Approved\n1. Separate integration repair.\n### Deferred\nNone\n"
+        )
+        fixture.write(TASK / active_id / "description.md",
+                      "## Goal\nRepair a separate integration issue.\n## Acceptance Criteria\n- Preserve the interface.\n")
+        state = fixture.stamp(fixture.render())
+        fixture.assert_completion(0)
+        self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01", active_id])
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
