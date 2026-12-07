@@ -13,6 +13,7 @@ loads:
     - path: rules/contract-state-receipts.md
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-validation.md
+    - path: rules/contract-verification.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -24,6 +25,14 @@ Task directory = provided argument (trailing slash optional).
 ---
 
 ## Guard
+
+Before accepting earlier decisions or completion, read the first non-blank body line of
+`## Contract Check`, `## Code Review` and `## Issue List`. A line beginning `blocked: verification check ` or
+`stale: verification review pending` rejects that prior result. **stop**: "Verification check
+<name, or stale review> requires refresh. Rerun its existing writer: `/validation-contract`,
+`/validation-review` or `/validation-issues`, in dependency order." Preserve prior evidence;
+write no issue decisions, fix assignments, execution or finalization on this path. Clean
+sections continue through the existing guards below; presence alone does not clear a marker.
 
 1. Read `state.md` in the task directory.
 2. Check `## Phases → validation`. If `complete` → **stop**: "Validation phase is already complete. Re-running will overwrite existing artifacts. Confirm to proceed? (yes/no)" Wait for explicit confirmation.
@@ -45,7 +54,10 @@ full bootstrap when standalone. Quick tasks execute approved fixes inline in `/v
 1. Read `## Fix-Tasks → Created:` and match every listed ID to its plan row, description,
    and canonical leaf block. Include both `T-XX-fix-<slug>` and `T-XXc-fix-<slug>`;
    do not use a top-level-only glob. A missing artifact → **stop**: "Repair incomplete fix-task creation before executing."
-2. Process fixes strictly sequentially in dependency order, with the readiness and resume
+2. Execute only pending fixes still backed by current approvals after issue refresh. Preserve
+   valid prior assignments and completed fixes. A fresh unassigned approval resumes
+   `/validation-create-fixes` through its append route before execution.
+   Process fixes strictly sequentially in dependency order, with the readiness and resume
    rules from `/execution-execute`. `reviewed` skips; execution complete / plan `done` resumes at
    validation. Require `## Steps` and `## Acceptance Criteria` before running a leaf.
 3. For each ready fix:
@@ -58,6 +70,7 @@ full bootstrap when standalone. Quick tasks execute approved fixes inline in `/v
    - Re-read the Created list and plan after every cycle; composite integration may append
      approved fix siblings. Complete these before declaring the fix cycle finished.
 4. Confirm every Created entry is `reviewed` and affected composites passed integration.
+   Apply `contract-verification → ## Recheck` to each fresh review.
    Re-run `/validation-contract` and `/validation-review` for the changed surface; preserve original issue
    decisions and record resolution evidence. New findings require another decision cycle,
    not silent approval or replacement of the existing fix list.

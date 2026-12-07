@@ -27,6 +27,14 @@ Task directory = provided argument (trailing slash optional).
 
 ## Guard
 
+Before accepting earlier decisions or completion, read the first non-blank body line of
+`## Contract Check`, `## Code Review` and `## Issue List`. A line beginning `blocked: verification check ` or
+`stale: verification review pending` rejects that prior result. **stop**: "Verification check
+<name, or stale review> requires refresh. Rerun its existing writer: `/validation-contract`,
+`/validation-review` or `/validation-issues`, in dependency order." Preserve prior evidence;
+write no issue decisions, fix assignments, execution or finalization on this path. Clean
+sections continue through the existing guards below; presence alone does not clear a marker.
+
 1. Read task `state.md`; require Execution complete and completed `## Contract Check`,
    `## Code Review`, and `## Issue List` decisions. Validation already complete → ask for
    explicit confirmation before replacing completed artifacts.

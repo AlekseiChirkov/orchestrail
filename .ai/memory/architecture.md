@@ -21,7 +21,7 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 43 workflows, 74 rules, 4 principles, 17 shell and 89 Python files
+Current inventory: 43 workflows, 75 rules, 4 principles, 17 shell and 92 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
 audit runner gives 18 shell scripts. Automated consistency and smoke checks cover the layers.

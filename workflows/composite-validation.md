@@ -18,6 +18,7 @@ loads:
     - path: rules/bootstrap-atomic-validation.md
     - path: rules/contract-output.md
       sections: ["## Capture", "## Reading output", "## Evidence"]
+    - path: rules/contract-verification.md
   conditional:
     - condition_id: contract_orchestration_roles
       condition: "run.orchestrator == spec-run"
@@ -47,14 +48,30 @@ Parent task directory = one level above the composite task directory.
 
 ## Context Bootstrap
 
+Apply `contract-verification → ## Review procedure` at level `composite` using `prepare
+--level composite --scope-key <composite id> --description <absolute composite description>
+--task <absolute parent task> --work <resolved work directory>`, recorded `--base` when present,
+and `--listed` for every resolved integration-surface path. Use the same options for
+`record --draft <path>` and task/work options for `run --check <name> --reuse`.
+The combined current tree always requires `full-integration`; no child verdict replaces it.
+
+For task and composite checks, collect the resolved `working_dir:` values of subtasks
+owning the complete selected file list. For quick tasks or a permitted empty list, use the
+invocation directory. Select each distinct real directory's local `.ai/context/runbook.md`;
+otherwise select `../.ai/context/runbook.md` and execute in the parent directory. If neither
+exists, report undefined checks for that directory. Deduplicate by check name, real execution
+directory and exact command value. Order by directory path bytes, then `test`, `lint`,
+`typecheck`. A result belongs solely to its exact instance: one passing service cannot hide
+another service's non-zero result. Use the helper only when every instance shares its local
+runbook and command directory; otherwise use full native review and `none — multi-repository`,
+including several directories within one worktree. Preserve native permissions and controls.
+
+When scoped verification falls back, follow the full review and check classification in `contract-verification → ## Review procedure` and append the verification entry for the observed outcome.
+
 Load the `bootstrap-atomic-validation` rule (`## Context Bootstrap`) for the composite's `working_dir:`
 before code reads or writes. Resolve that path relative to its description directory;
 keep parent task paths absolute. Resolve each child's `target_files:` against that child's
-own `working_dir:` so multi-repo integration reads the correct files. Run relevant tests
-and lint from the corresponding service runbooks through `contract-output → ## Capture`;
-report unavailable checks. Read captured check results per
-`contract-output → ## Reading output` and handle their evidence and gaps per
-`contract-output → ## Evidence`.
+own `working_dir:` so multi-repo integration reads the correct files.
 
 **Orchestrated mode (`/spec-run`) — do not write the shared files.** Return the composite
 block, plan rows, Integration Issues, fix-sibling artifacts, and compression as deltas for
@@ -93,6 +110,33 @@ Step 0 — Prerequisites
 ## Step 1 — Integration check
 
 Update composite block in parent `state.md`: set `integration-validation: in-progress`.
+Reset only a `blocker:` beginning `verification check `; keep unrelated blockers and resolve
+their existing stop route. Under `/spec-run`, include this initialization and subsequent
+result in the composite delta; only the orchestrator persists shared state. Initialize the
+proposed review state before checks without introducing a separate dispatch checkpoint.
+
+Resolve the complete integration surface from every child's `target_files:` and own
+`working_dir:` before selecting command instances; this is ownership resolution, not inspection.
+After the Guard and composite initialization, run the defined checks from the selected service runbooks under `contract-verification → ## Review procedure`. Run eligible checks through `run --reuse`. Otherwise use `contract-output → ## Capture` when available, or run directly. Report undefined checks as evidence gaps.
+Read captured check results per `contract-output → ## Reading output` and handle their evidence and gaps per `contract-output → ## Evidence`.
+
+Before each check and before publication, apply the mutation rule in
+`contract-verification → ## Review procedure` to every required result, including the
+independent GREEN check and native runs. Refresh stale results and repeat affected inspection
+after the first input change; no check may execute more than twice. If the same check changes
+inputs on both runs, use detail `inputs changed on both runs`. If a different check or an
+intervening edit changes inputs again, name the first stale required check and use
+`inputs changed again during review`. Evidence that remains stale takes the same blocker
+path; start no third check and publish no verdict.
+
+If a required check cannot complete, set the composite
+`blocker: verification check <name> could not complete — <detail>`, leave
+`integration-validation: in-progress`, write no verdict and append `none — blocked` in its
+notes. Under `/spec-run`, return these changes as a delta. **stop**: "verification check
+<name> could not complete — <detail>. Rerun `/composite-validation` after resolving this check."
+
+After checks use `prepare` and inspect the complete current integration manifest below;
+never select finding-led integration scope.
 
 1. Read composite `description.md → ## Acceptance Criteria` (these are integration-level criteria — verified AFTER children, against the combined result of all children's work).
 2. Read parent `state.md → ## Solution Design → ### Invariants` and `### Off-limits`.
@@ -105,6 +149,14 @@ shared API/schema contracts work end-to-end, and combined changes preserve Invar
 Off-limits. Report interface mismatches, untested seams, and missing integration glue with
 reproduction, affected files, and `critical` / `important` / `optional` severity.
 
+Before writing a verdict, confirm required checks still match current inputs and publish the
+record with `record --draft <path>` and the preparation options. Correct a refused draft once;
+a second refusal selects full independent review retaining current check evidence. In sequential
+`/spec-run`, the assigned independent reviewer may publish its own immutable record and draft,
+then return the record path and digest with the composite state delta. If the caller owns
+publication, return the draft and pinned identity instead; only the coordinator publishes and
+applies the delta. Publication conflict preserves the latest publication and its marker.
+
 **Verdict:**
 - **DONE**: all integration AC met, no critical or important integration bugs.
 - **NEEDS WORK**: has `[INCOMPLETE]` criteria, critical, or important bugs.
@@ -112,6 +164,14 @@ reproduction, affected files, and `critical` / `important` / `optional` severity
 ---
 
 ## Step 2 — Verdict and close / fix
+
+After all verdict and decision notes, append the DM-8 entry as the last entry of the composite
+block's notes using the existing append convention, preserving every notes group and continuation.
+Use `verification: review <composite id> integration #<seq> full-integration sha256:<file hex>`
+with the record's byte digest, or `verification: review <composite id> integration none — <reason>`
+for `unavailable`, `disabled`, `native-required`, `multi-repository`, `helper-error` or `blocked`.
+An incomplete required check selects `blocked` ahead of helper fallback reasons. This entry and
+all composite state writes are deltas under `/spec-run`; only the orchestrator applies them.
 
 **If DONE:**
 

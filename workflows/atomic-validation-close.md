@@ -44,6 +44,11 @@ Parent task directory = one level above.
 
 ## Guard
 
+Before evaluating completion or a saved action, if the leaf's `blocker:` begins
+`verification check ` or has `last_action: verification check pending`, **stop**:
+"Verification check <name, or pending check> is incomplete. Rerun `/atomic-validation-check`
+before proposals or closure." An older successful action never overrides these markers.
+
 1. Read parent `state.md`. Locate the `## Subtask Progress` block for this T-XX.
 2. If block has `atomic-validation: complete` → **stop**: "Atomic validation already complete. Confirm to proceed? (yes/no)" Wait for explicit confirmation.
 3. Otherwise → continue.

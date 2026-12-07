@@ -17,6 +17,7 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
     - path: rules/bootstrap-validation.md
+    - path: rules/contract-verification.md
   conditional:
     - condition_id: contract_quick_execution
       condition: "task.flow == quick"
@@ -111,6 +112,15 @@ Missing state or execution not `complete` → **stop**: "Complete `/execution` f
 Validation complete → ask for explicit confirmation before replacing completed artifacts.
 Absent `flow:` means `full`.
 
+Before normal resume routing, inspect the first non-blank body line of each review section.
+`blocked: verification check ` in `## Contract Check` resumes `/validation-contract`; in
+`## Code Review` it resumes `/validation-review`. A `stale: verification review pending`
+marker makes `## Code Review` or `## Issue List` incomplete even after the blocker is replaced.
+Resume its successful writer (`/validation-review` or `/validation-issues`) in dependency order;
+only that writer replaces the marker after success. Preserve prior evidence, assignments and
+completed fixes; reuse previous decisions only when supported by refreshed findings.
+Do not skip to fixes after a refreshed contract while downstream sections remain stale.
+
 On resume, use persisted outputs, not directory existence:
 - `## Contract Check` → contract check ran; enforce its critical-failure decision before review.
 - `## Code Review` → review ran.
@@ -139,6 +149,7 @@ Run sequentially, skipping only completed steps whose evidence remains valid:
 For `flow: quick`, steps 1–3 remain mandatory against `## Contract (quick)`.
 Skip separate fix-task steps 4–5. Apply only approved findings inline, run the TDD gate
 before changed behaviour, keep frozen tests, and rerun both `/validation-contract` and `/validation-review`.
+Apply `contract-verification → ## Recheck` to the fresh contract and code reviews.
 Preserve the original issue decisions and record which approved items are resolved.
 New findings return to the decision step. If a quick gate fails, promote per `contract-quick-flow`;
 do not silently expand inline scope. The ADR trigger remains unchanged.

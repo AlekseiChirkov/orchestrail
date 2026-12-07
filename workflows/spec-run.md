@@ -557,7 +557,8 @@ repository and is never staged.
 A characterization (`pinned`) checkpoint uses the same test-first commit handoff without
 claiming RED or emitting a named RED marker; follow `contract-tdd` for its evidence.
 
-**4.3 Validator.** Before building its packet, consume the GREEN checkpoint with Step 4.6
+**4.3 Validator.** The Validator's inputs follow `contract-verification → ## Reviewer inputs`.
+Before building its packet, consume the GREEN checkpoint with Step 4.6
 and `contract-reports → ## Consuming reports`: inspect every complete delta, verify its
 evidence using the Implementer's `WORK_DIR` and parent task directory, then apply accepted
 plan, composite and knowledge deltas under the existing shared-file discipline and verify
@@ -596,6 +597,28 @@ Require its final response to contain every report form in step order (Check, th
 when closure ran), followed by every `delta` block produced by the validation batch.
 Accept the review transaction through its saved receipt before advancing to a PR or branch;
 manual-route boundaries retain the existing review and delta acceptance gates.
+
+Review publication handoff: sequential reviewers may write their own immutable record and
+private draft, including composite reviewers. Verify the returned path, byte digest and matching
+review subject before accepting their verdict or composite delta. On interruption accept only
+that verified matching record and delta, or use full independent review while preserving the
+existing record. Only the orchestrator applies composite deltas.
+
+When the caller owns publication, pin a leaf or composite assignment before dispatch. The
+handoff JSON has `schema_version: 1`, `identity`, `draft` and `state_delta`. Pin `identity`
+fields `level`, `step`, `scope_key`, real absolute paths `work`, `task`, `ai_dir`, `worktree_root`,
+`worktree_id`, full-object-name `base` when supplied, `head`, `subject_digest` and `prepare_argv`
+(the exact preparation options with paths absolute). Obtain subject values from preparation
+of the assigned workspace. The reviewer returns that identity, its reviewed draft and
+`state_delta` keys `scope_key`, `step`, `preparation_digest`, `verdict`, each matching its draft.
+Compare every returned identity field with the pinned values and revalidate using only those
+pinned paths and options. A different workspace or subject is stale: publish nothing.
+Save a matching draft under `<task>/verification/drafts/`, run `record` in the reviewed
+workspace, then apply the delta and derive the verification marker from the publication result.
+On invalid or refused draft, give reasons to one fresh independent reviewer and retry once;
+a second refusal selects full review by an independent reviewer. A publication conflict reads
+and preserves the latest winning state and record, without a competing marker. This handoff
+introduces no parallel dispatch or recovery scheduler.
 
 Keep the three-skill validation batch and its internal prompt steps approximate under
 `contract-run-log-routing → ## Workflow coverage and routing`.

@@ -38,10 +38,20 @@ any single sub-agent's own row.
 
 `/composite-validation` is the third row for the same reason, and it is the widest case:
 the Validator reaches it through `/atomic-validation-close` step 5 when the last child of a composite closes,
-and every artifact it produces is shared — the composite's own block, `plan.md`, a task-level
+and every state artifact it produces is shared — the composite's own block, `plan.md`, a task-level
 section, and, on a NEEDS WORK verdict, a whole new sibling subtask. None of that is the
 Validator's own row, so none of it is written by the Validator. It returns the deltas; the
 orchestrator applies them, creates the directory, and writes the rows.
+
+The active publisher writes immutable records. In sequential `/spec-run`, the assigned
+independent reviewer may write its own draft and immutable record, including for composite
+review; this narrow exception does not grant shared-state writes. Return the record path and
+byte digest with the state delta. Only the orchestrator verifies that publication and applies
+composite deltas. If interrupted, accept only a verified matching record and delta; otherwise
+conduct full independent review and keep the existing record.
+When the caller owns publication, the reviewer returns its draft and pinned review identity
+through `contract-verification → ## Review procedure`; the root publishes the record before
+applying the state delta and derives the notes entry from the publication result.
 
 After each sub-agent returns, the orchestrator verifies that the subtask's progress block is
 structurally intact (required fields present, status vocabulary valid). An agent that died
