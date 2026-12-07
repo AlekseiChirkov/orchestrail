@@ -1,0 +1,14 @@
+scripts/check-scoped-verification.py
+  h_55b3d43804372f 3637-3676
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d5513e96f2a34b628bad2c5fd0f06c84c468f63",
+  "prompts": {},
+  "humans": {
+    "h_55b3d43804372f": {
+      "author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
