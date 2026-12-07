@@ -1705,5 +1705,843 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
 
 
+class ReviewRecordTests(unittest.TestCase):
+    """Publish drafts and inspect independent historical specimens via the CLI."""
+
+    setUp = PreparationTests.setUp
+    write = PreparationTests.write
+    git = PreparationTests.git
+    arguments = PreparationTests.arguments
+    invoke = PreparationTests.invoke
+    prepare = PreparationTests.prepare
+    run_args = CheckRunTests.run_args
+    run_check = CheckRunTests.run_check
+    store = CheckRunTests.store
+    command = CheckRunTests.command
+    replace_receipt = CheckRunTests.replace_receipt
+
+    def receipts(self, **kwargs: object) -> list[dict]:
+        return [self.run_check(check=name, **kwargs)[1] for name in ("test", "lint")]
+
+    def finding(self, number: int = 1, *, scope: str = "T-01") -> dict:
+        return {"id": f"{scope}/F{number}", "severity": "important",
+                "title": "The return value needs correction", "obligations": ["AC-2"],
+                "locations": [{"path": "src/a.py", "line": 2}],
+                "evidence": ["The implementation returns the wrong value."],
+                "status": "open", "same_as": None, "check": None, "decision": None}
+
+    def draft(self, prep: dict, receipts: list[dict]) -> dict:
+        return {
+            "level": prep["level"], "step": prep["step"], "scope_key": prep["scope_key"],
+            "preparation_digest": prep["preparation_digest"], "tier": "standard",
+            "scope": prep["recheck"]["minimum_scope"],
+            "obligations": [{"id": item["id"], "state": "verified", "method": ["inspection"],
+                "evidence_paths": [{"path": "src/a.py" if item["id"] == "AC-2" else "tests/test_a.py",
+                    "sha256": digest((self.repo / ("src/a.py" if item["id"] == "AC-2"
+                                                  else "tests/test_a.py")).read_bytes())}],
+                "risks": [], "note": "Inspected the contract and its current implementation."}
+                for item in prep["obligations"]],
+            "checks": [{"check": item["check"], "receipt_id": item["receipt_id"]} for item in receipts],
+            "reviewed_paths": sorted(item["path"] for item in prep["subject"]["entries"]),
+            "interface_impact": [],
+            "tdd_audit": {"atomic_tests": prep["atomic_tests"],
+                          "outcome": "performed" if prep["level"] == "leaf" else "not-applicable"},
+            "findings": [], "outcomes": [], "verdict": None if prep["level"] == "task" else "DONE",
+        }
+
+    def draft_file(self, draft: dict) -> Path:
+        path = self.task / "verification/drafts/review.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(canonical(draft))
+        return path
+
+    def record_args(self, path: Path, **kwargs: object) -> list[str]:
+        return ["record", "--draft", str(path), *self.arguments(**kwargs)[1:]]
+
+    def publish(self, draft: dict, **kwargs: object) -> tuple[dict, dict]:
+        path = self.draft_file(draft)
+        before = snapshot(self.repo)
+        body, _ = self.invoke(self.record_args(path, **kwargs))
+        published = Path(body["record_path"])
+        raw = published.read_bytes()
+        record = json.loads(raw)
+        self.assertEqual(raw, canonical(record))
+        self.assertEqual(body["file_sha256"], digest(raw))
+        self.assertEqual(record["record_digest"], digest(canonical(
+            {key: value for key, value in record.items() if key != "record_digest"})[:-1]))
+        self.assertEqual(published, self.task / "verification/reviews" /
+                         draft["scope_key"] / f"{body['seq']}.json")
+        self.assertEqual(record["seq"], body["seq"])
+        self.assertEqual(published.stat().st_mode & 0o777, 0o600)
+        for directory in (published.parent, published.parent.parent):
+            if directory.relative_to(self.repo).as_posix() not in before:
+                self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        after = snapshot(self.repo)
+        self.assertEqual({key: value for key, value in after.items() if key in before}, before)
+        added = {key: value for key, value in after.items() if key not in before and value[0] != "directory"}
+        self.assertEqual(added, {published.relative_to(self.repo).as_posix(): ("file", raw)})
+        return body, record
+
+    def refuse(self, draft: dict, *reasons: str, **kwargs: object) -> dict:
+        path = self.draft_file(draft)
+        before = snapshot(self.repo)
+        body, _ = self.invoke(self.record_args(path, **kwargs), status=1, error="record-refused")
+        self.assertEqual(body["reasons"], sorted(set(body["reasons"])))
+        for reason in reasons:
+            self.assertIn(reason, body["reasons"])
+        self.assertEqual(snapshot(self.repo), before)
+        return body
+
+    def seal(self, record: dict, path: Path) -> None:
+        record.pop("record_digest", None)
+        record["record_digest"] = digest(canonical(record)[:-1])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(canonical(record))
+
+    def marker(self, path: Path, record: dict) -> str:
+        return (f"verification: review {record['scope_key']} {record['step']} "
+                f"#{record['seq']} {record['scope']} {digest(path.read_bytes())}")
+
+    def mark(self, path: Path, record: dict) -> None:
+        state = (self.task / "state.md").read_text()
+        marker = self.marker(path, record)
+        if record["level"] == "task":
+            heading = "Contract Check" if record["step"] == "contract" else "Code Review"
+            state += f"\n## {heading}\n{marker}\n"
+        else:
+            state = state.replace("  notes: tdd: red digest — AC-1 → test_f",
+                                  "  notes: tdd: red digest — AC-1 → test_f; " + marker)
+        self.write(TASK / "state.md", state)
+
+    def specimen(self, *, number: int = 1, mark: bool = True,
+                 **kwargs: object) -> tuple[Path, dict]:
+        """Construct a schema-level prior without relying on record publication."""
+        receipts = self.receipts()
+        prep = self.prepare(**kwargs)
+        draft = self.draft(prep, receipts)
+        finding = self.finding(number, scope=prep["scope_key"])
+        if not draft["obligations"]:
+            finding["obligations"] = []
+        draft["findings"] = [finding]
+        if prep["level"] != "task":
+            draft["verdict"] = "NEEDS WORK"
+        record = draft | {
+            "schema_version": 1, "kind": "review_record", "seq": number,
+            "minimum_scope": prep["recheck"]["minimum_scope"],
+            "expansion_reasons": prep["recheck"]["reasons"],
+            "subject": prep["subject"], "contract": prep["contract"], "recheck": prep["recheck"],
+            "created_at": "2026-12-07T00:00:00Z",
+            "checks": [item | {"command_status": receipt["command_status"],
+                "evidence": "usable", "action": "executed"}
+                for item, receipt in zip(draft["checks"], receipts)],
+            "obligations": [item | {"kind": obligation["kind"], "text_sha256": obligation["text_sha256"]}
+                            for item, obligation in zip(draft["obligations"], prep["obligations"])],
+        }
+        path = self.task / "verification/reviews" / prep["scope_key"] / f"{number}.json"
+        self.seal(record, path)
+        if mark:
+            self.mark(path, record)
+        return path, record
+
+    def fix(self, path: str = "src/a.py", content: str = "def f():\n    return 1\n") -> None:
+        self.write(path, content)
+        self.git("add", "--", path)
+        self.git("commit", "-m", "test: correct fixture behavior")
+
+    def answered(self, prep: dict, receipts: list[dict]) -> dict:
+        draft = self.draft(prep, receipts)
+        draft["outcomes"] = [{"finding": item, "outcome": "resolved",
+                              "evidence": ["Read the corrected implementation."], "decision": None}
+                             for item in prep["recheck"]["open_findings"]]
+        if draft["scope"] == "finding-led":
+            rereview = {item["id"] for item in prep["recheck"]["rereview"]}
+            required_paths = {item["path"] for item in prep["recheck"]["fix_diff"]}
+            required_paths.update(evidence["path"] for item in draft["obligations"]
+                                  if item["id"] in rereview for evidence in item["evidence_paths"])
+            draft["reviewed_paths"] = sorted(required_paths)
+            draft["interface_impact"] = [{"path": item["path"], "classification": "none"}
+                                         for item in prep["recheck"]["fix_diff"]]
+            for item in draft["obligations"]:
+                if item["id"] in prep["recheck"]["carry_eligible"]:
+                    item.update(state="carried", evidence_paths=[])
+        return draft
+
+    def test_source_ignore_rule_is_exact_and_does_not_hide_neighboring_task_files(self) -> None:
+        content = (SOURCE / ".gitignore").read_text()
+        self.assertIn("/.ai/tasks/*/*/verification/", content.splitlines())
+        self.write(".gitignore", content)
+        names = [str(TASK / "verification/reviews/T-01/1.json"),
+                 str(TASK / "verification/drafts/review.json")]
+        for name in names:
+            result = subprocess.run(["git", "check-ignore", "--no-index", "--", name],
+                                    cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, name))
+        for name in (str(TASK / "state.md"), str(TASK / DESCRIPTION), "src/verification/module.py"):
+            result = subprocess.run(["git", "check-ignore", "--no-index", "--", name],
+                                    cwd=self.repo, env=self.env, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    def test_independent_history_specimen_is_accepted_by_receipt_provenance(self) -> None:
+        self.specimen()
+        for check in ("test", "lint"):
+            with self.subTest(check=check):
+                body, _ = self.run_check(check=check)
+                self.assertEqual(body["action"], "reused")
+
+    def test_publish_is_canonical_immutable_and_enables_only_same_task_reuse(self) -> None:
+        receipts = self.receipts()
+        before, _ = self.run_check()
+        self.assertEqual(before["action"], "executed")
+        self.assertIn("not-referenced", before["reuse_refused"])
+        body, record = self.publish(self.draft(self.prepare(), receipts))
+        self.assertEqual(body["seq"], 1)
+        self.assertEqual((record["scope"], record["minimum_scope"], record["expansion_reasons"]),
+                         ("full-leaf", "full-leaf", ["no-prior-record"]))
+        self.assertEqual([item["action"] for item in record["checks"]], ["executed", "executed"])
+        reused, _ = self.run_check()
+        self.assertEqual((reused["action"], reused["receipt_id"]), ("reused", receipts[0]["receipt_id"]))
+        original = Path(body["record_path"]).read_bytes()
+        second, current = self.publish(self.draft(self.prepare(), receipts))
+        self.assertEqual(second["seq"], 2)
+        self.assertEqual([item["action"] for item in current["checks"]], ["reused", "reused"])
+        self.assertEqual(Path(body["record_path"]).read_bytes(), original)
+
+    def test_draft_json_requires_exact_fields_types_and_closed_values(self) -> None:
+        import copy
+
+        draft = self.draft(self.prepare(), self.receipts())
+        variants = [("extra", "unexpected", True), ("identity", "scope_key", "T-02"),
+                    ("level", "level", "task"), ("step", "step", "review"),
+                    ("verdict type", "verdict", True), ("impact type", "interface_impact", None)]
+        for label, key, value in variants:
+            with self.subTest(case=label):
+                invalid = copy.deepcopy(draft)
+                invalid[key] = value
+                self.refuse(invalid, "draft-invalid")
+        for raw in (b"{", b"[]", b'{"level":"leaf","level":"leaf"}', b'{"tier":NaN}'):
+            with self.subTest(raw=raw):
+                path = self.draft_file(draft)
+                path.write_bytes(raw)
+                self.invoke(self.record_args(path), status=1, error="record-refused")
+
+    def test_tier_audit_and_coverage_failures_are_reported_together(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        draft.update(tier="economy", reviewed_paths=[])
+        draft["tdd_audit"]["outcome"] = "not-applicable"
+        self.refuse(draft, "tier-invalid", "tdd-audit-invalid", "coverage-incomplete")
+
+    def test_full_review_requires_every_changed_and_listed_path(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        for omitted in ("src/a.py", "tests/test_a.py"):
+            with self.subTest(omitted=omitted):
+                self.refuse(draft | {"reviewed_paths": [name for name in draft["reviewed_paths"]
+                                                       if name != omitted]}, "coverage-incomplete")
+
+    def test_obligations_must_match_the_plan_once_each(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        rows = draft["obligations"]
+        for obligations in ([item for item in rows if item["id"] != "INV-1"], rows + [rows[0]],
+                            rows + [rows[0] | {"id": "AC-99"}],
+                            [rows[0] | {"state": "unknown"}, *rows[1:]]):
+            with self.subTest(ids=[item["id"] for item in obligations]):
+                self.refuse(draft | {"obligations": obligations}, "obligations-mismatch")
+
+    def test_verified_obligations_require_current_inspection_or_check_evidence(self) -> None:
+        import copy
+
+        draft = self.draft(self.prepare(), self.receipts())
+        for method, paths, note in (([], [], ""), (["inspection"], [], ""),
+                                     (["check:typecheck"], [], "")):
+            with self.subTest(method=method):
+                invalid = copy.deepcopy(draft)
+                invalid["obligations"][0].update(method=method, evidence_paths=paths, note=note)
+                self.refuse(invalid, "evidence-missing")
+        draft["obligations"][0].update(method=["check:test"], evidence_paths=[], note="")
+        self.publish(draft)
+
+    def test_inspection_can_name_the_examined_source_without_paths(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        draft["obligations"][0].update(evidence_paths=[],
+            note="Examined the leaf acceptance contract; the first item matches the implementation.")
+        self.publish(draft)
+
+    def test_missing_duplicate_extra_and_wrong_check_receipts_are_refused(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        checks = draft["checks"]
+        for rows in (checks[:1], checks + [checks[0]],
+                     checks + [checks[0] | {"check": "typecheck"}],
+                     [checks[0] | {"receipt_id": checks[1]["receipt_id"]}, checks[1]]):
+            with self.subTest(checks=rows):
+                self.refuse(draft | {"checks": rows}, "check-missing")
+
+    def test_failing_check_requires_a_named_important_finding_and_needs_work(self) -> None:
+        self.write(".ai/context/runbook.md", RUNBOOK.replace("print('lint')", "import sys; sys.exit(1)"))
+        draft = self.draft(self.prepare(), self.receipts())
+        self.refuse(draft, "check-failure-unreported", "verdict-inconsistent")
+        finding = self.finding()
+        finding.update(check="lint", obligations=[])
+        draft["findings"] = [finding]
+        self.refuse(draft, "verdict-inconsistent")
+        finding["severity"] = "optional"
+        self.refuse(draft | {"verdict": "NEEDS WORK"}, "check-failure-unreported")
+        finding["severity"] = "important"
+        draft["verdict"] = "NEEDS WORK"
+        self.publish(draft)
+
+    def test_abnormal_and_damaged_receipts_cannot_support_a_record(self) -> None:
+        self.command("kill -9 $$")
+        body, receipt = self.run_check()
+        draft = self.draft(self.prepare(), [receipt])
+        draft["verdict"] = "NEEDS WORK"
+        self.refuse(draft, "check-incomplete")
+        self.command("printf intact")
+        body, receipt = self.run_check()
+        draft = self.draft(self.prepare(), [receipt])
+        Path(body["stdout_path"]).write_bytes(b"damaged")
+        self.refuse(draft, "check-incomplete")
+
+    def test_receipts_must_match_current_environment_tree_and_before_after_inputs(self) -> None:
+        receipts = self.receipts()
+        self.env["REVIEW_INPUT_VARIANT"] = "changed"
+        self.refuse(self.draft(self.prepare(), receipts), "check-missing")
+        self.env.pop("REVIEW_INPUT_VARIANT")
+        self.fix()
+        self.refuse(self.draft(self.prepare(), receipts), "check-missing")
+        self.command("printf x >> src/b.py")
+        _, changed = self.run_check()
+        self.refuse(self.draft(self.prepare(), [changed]), "check-missing")
+
+    def test_legacy_and_not_applicable_tdd_values_are_preserved(self) -> None:
+        for value in ("n-a", "absent"):
+            with self.subTest(atomic_tests=value):
+                state = STATE.replace("atomic-tests: green", "atomic-tests: n-a", 1) if value == "n-a" else \
+                        STATE.replace("atomic-tests: green | ", "", 1)
+                self.write(TASK / "state.md", state)
+                draft = self.draft(self.prepare(), self.receipts())
+                self.assertEqual(draft["tdd_audit"], {"atomic_tests": value, "outcome": "performed"})
+                self.publish(draft)
+
+    def test_task_and_composite_audits_and_verdicts_follow_their_levels(self) -> None:
+        receipts = self.receipts()
+        for level in ("task", "composite"):
+            with self.subTest(level=level):
+                draft = self.draft(self.prepare(level=level), receipts)
+                self.refuse(draft | {"tdd_audit": {"atomic_tests": None, "outcome": "performed"}},
+                            "tdd-audit-invalid", level=level)
+                if level == "task":
+                    self.refuse(draft | {"verdict": "DONE"}, "verdict-inconsistent", level=level)
+                _, record = self.publish(draft, level=level)
+                self.assertEqual(record["scope"], "full-task" if level == "task" else "full-integration")
+
+    def test_recomputing_after_source_or_candidate_commit_change_rejects_the_draft(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        self.write("src/a.py", "def f():\n    return 3\n")
+        self.refuse(draft, "preparation-stale")
+        self.git("add", "--", "src/a.py")
+        self.git("commit", "-m", "test: advance candidate")
+        self.refuse(draft, "preparation-stale")
+
+    def test_evidence_outside_the_manifest_is_checked_at_publication(self) -> None:
+        self.write("src/a.py", "def f():\n    return 3\n")
+        options = {"base": False, "listed": ("src/a.py",)}
+        prep = self.prepare(**options)
+        draft = self.draft(prep, self.receipts())
+        self.assertFalse(prep["subject"]["clean"])
+        self.write("tests/test_a.py", "from src.a import f\nassert f() == 1\n")
+        self.assertEqual(self.prepare(**options)["preparation_digest"], prep["preparation_digest"])
+        self.refuse(draft, "preparation-stale", **options)
+
+    def test_same_head_linked_worktree_cannot_use_other_workspace_receipts(self) -> None:
+        receipts = self.receipts()
+        draft = self.draft(self.prepare(), receipts)
+        linked = self.root / "linked"
+        self.git("worktree", "add", "--detach", str(linked), "HEAD")
+        self.refuse(draft, "check-missing", work=linked)
+
+    def test_evidence_and_review_paths_cannot_escape_or_enter_another_repository(self) -> None:
+        import copy
+
+        draft = self.draft(self.prepare(), self.receipts())
+        outside = self.root / "outside.py"
+        outside.write_text("outside\n")
+        (self.repo / "cache").mkdir()
+        (self.repo / "cache/escape.py").symlink_to(outside)
+        nested = self.repo / "cache/nested"
+        nested.mkdir()
+        self.git("init", "--initial-branch=nested", cwd=nested)
+        (nested / "x.py").write_text("X = 1\n")
+        for name in ("../outside.py", "cache/escape.py", "cache/nested/x.py"):
+            with self.subTest(path=name):
+                invalid = copy.deepcopy(draft)
+                invalid["obligations"][0]["evidence_paths"] = [{"path": name, "sha256": digest(b"outside\n")}]
+                path = self.draft_file(invalid)
+                before = snapshot(self.repo)
+                result = subprocess.run([sys.executable, "-I", str(HELPER), *self.record_args(path)],
+                                        cwd=self.repo, env=self.env, capture_output=True, timeout=20)
+                body = json.loads(result.stdout)
+                self.assertIn((result.returncode, body.get("error")),
+                              {(1, "record-refused"), (2, "path-invalid")})
+                self.assertEqual(snapshot(self.repo), before)
+
+    def test_finding_led_plan_carries_only_unchanged_inspection_evidence(self) -> None:
+        path, prior = self.specimen()
+        self.fix()
+        before = snapshot(self.repo)
+        prep = self.prepare()
+        self.assertEqual(snapshot(self.repo), before)
+        recheck = prep["recheck"]
+        self.assertEqual(recheck["minimum_scope"], "finding-led")
+        self.assertEqual(recheck["reasons"], [])
+        self.assertEqual(recheck["prior"], {"path": str(path), "file_sha256": digest(path.read_bytes()),
+            "record_digest": prior["record_digest"], "seq": 1, "verdict": "NEEDS WORK"})
+        self.assertEqual(recheck["fix_diff"], [{"status": "M", "path": "src/a.py",
+                                               "sha256": digest((self.repo / "src/a.py").read_bytes())}])
+        self.assertEqual(recheck["open_findings"], ["T-01/F1"])
+        self.assertEqual(recheck["rereview"], [{"id": "AC-2", "why": "evidence-changed"}])
+        self.assertEqual(recheck["carry_eligible"], ["AC-1", "AC-3", "INV-1", "OFF-1"])
+
+    def test_finding_led_publication_copies_carried_paths_and_prior_sequence(self) -> None:
+        _, prior = self.specimen()
+        self.fix()
+        draft = self.answered(self.prepare(), self.receipts())
+        draft["obligations"][0].update(state="carried", evidence_paths=prior["obligations"][0]["evidence_paths"])
+        self.refuse(draft, "carry-invalid")
+        draft["obligations"][0]["evidence_paths"] = []
+        _, record = self.publish(draft)
+        first = record["obligations"][0]
+        self.assertEqual((first["state"], first["carried_from"], first["evidence_paths"]),
+                         ("carried", 1, prior["obligations"][0]["evidence_paths"]))
+
+    def test_full_scope_or_ineligible_carry_is_refused(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        draft["obligations"][0].update(state="carried", evidence_paths=[])
+        self.refuse(draft, "carry-invalid")
+        self.specimen()
+        self.fix()
+        draft = self.answered(self.prepare(), self.receipts())
+        draft["obligations"][1].update(state="carried", evidence_paths=[])
+        self.refuse(draft, "carry-invalid")
+
+    def test_open_prior_findings_need_exactly_one_consistent_outcome(self) -> None:
+        self.specimen()
+        self.fix()
+        draft = self.answered(self.prepare(), self.receipts())
+        outcome = {"finding": "T-01/F1", "outcome": "resolved", "evidence": ["Corrected."], "decision": None}
+        for outcomes in ([], [outcome, outcome], [outcome | {"finding": "T-01/F99"}]):
+            with self.subTest(outcomes=outcomes):
+                self.refuse(draft | {"outcomes": outcomes}, "prior-outcome-missing")
+        self.refuse(draft | {"outcomes": [outcome | {"outcome": "withdrawn", "evidence": []}]},
+                    "withdrawal-unjustified")
+        self.refuse(draft | {"outcomes": [outcome | {"outcome": "remains"}]}, "prior-outcome-missing")
+
+    def test_interface_changes_and_missing_classifications_require_full_review(self) -> None:
+        self.specimen()
+        self.fix()
+        prep = self.prepare()
+        draft = self.answered(prep, self.receipts())
+        draft["scope"] = "finding-led"
+        for impacts in ([], [{"path": "src/a.py", "classification": "unknown"}],
+                        [{"path": "src/a.py", "classification": "interface-change"}],
+                        [{"path": "src/a.py", "classification": "invariant-change"}]):
+            with self.subTest(impacts=impacts):
+                self.refuse(draft | {"interface_impact": impacts}, "scope-too-narrow")
+        widened = self.draft(prep, self.receipts())
+        widened.update(scope="full-leaf", outcomes=draft["outcomes"])
+        _, record = self.publish(widened)
+        self.assertIn("reviewer-widened", record["expansion_reasons"])
+
+    def test_finding_led_coverage_includes_fix_diff_and_required_evidence_paths(self) -> None:
+        self.specimen()
+        self.fix()
+        draft = self.answered(self.prepare(), self.receipts())
+        self.refuse(draft | {"reviewed_paths": []}, "coverage-incomplete")
+
+    def test_recheck_reason_precedence_preserves_check_and_inspection_distinctions(self) -> None:
+        path, prior = self.specimen(mark=False)
+        rows = prior["obligations"]
+        rows[0]["method"] = ["check:test"]
+        rows[2].update(state="unverified", evidence_paths=[])
+        rows[3].update(evidence_paths=[], note="Inspected the invariant source and found it satisfied.")
+        prior["findings"][0]["obligations"].append("OFF-1")
+        self.seal(prior, path)
+        self.mark(path, prior)
+        self.fix()
+        recheck = self.prepare()["recheck"]
+        self.assertEqual(recheck["minimum_scope"], "finding-led")
+        self.assertEqual(recheck["rereview"], [
+            {"id": "AC-1", "why": "check-evidence"}, {"id": "AC-2", "why": "evidence-changed"},
+            {"id": "AC-3", "why": "prior-not-met"}, {"id": "INV-1", "why": "no-evidence-paths"},
+            {"id": "OFF-1", "why": "finding-linked"}])
+        self.assertEqual(recheck["carry_eligible"], [])
+
+    def test_missing_evidence_carries_only_when_prior_also_observed_absence(self) -> None:
+        path, prior = self.specimen(mark=False)
+        prior["obligations"][0]["evidence_paths"] = [{"path": "src/absent.py", "sha256": None}]
+        self.seal(prior, path)
+        self.mark(path, prior)
+        recheck = self.prepare()["recheck"]
+        self.assertIn("AC-1", recheck["carry_eligible"])
+        self.write("src/absent.py", "PRESENT = True\n")
+        self.assertIn({"id": "AC-1", "why": "evidence-changed"}, self.prepare()["recheck"]["rereview"])
+
+    def test_contract_changes_force_full_scope_without_losing_open_findings(self) -> None:
+        self.specimen()
+        for target, original, changed in (
+            (TASK / DESCRIPTION, LEAF, LEAF.replace("AC one", "Changed acceptance")),
+            (TASK / "state.md", (self.task / "state.md").read_text(),
+             (self.task / "state.md").read_text().replace("f is pure", "f is deterministic"))):
+            with self.subTest(target=target):
+                self.write(target, changed)
+                recheck = self.prepare()["recheck"]
+                self.assertEqual(recheck["reasons"], ["contract-changed"])
+                self.assertEqual(recheck["minimum_scope"], "full-leaf")
+                self.assertEqual(recheck["open_findings"], ["T-01/F1"])
+                self.assertEqual(recheck["carry_eligible"], [])
+                self.write(target, original)
+
+    def test_task_contract_sources_and_optional_contract_hash_control_eligibility(self) -> None:
+        path, prior = self.specimen(level="task")
+        self.write(".ai/specs/01-demo.md", "# Demo\nRevised source.\n")
+        self.assertIn("contract-changed", self.prepare(level="task")["recheck"]["reasons"])
+        self.write(".ai/specs/01-demo.md", "# Demo\n")
+        args = self.arguments(level="task") + ["--task-contract-hash", digest(b"one")]
+        prep = self.invoke(args)[0]["preparation"]
+        self.assertNotIn("contract-changed", prep["recheck"]["reasons"])
+        prior["contract"]["task_contract_hash"] = digest(b"two")
+        self.seal(prior, path)
+        state = (self.task / "state.md").read_text().split("\n## Contract Check\n")[0]
+        self.write(TASK / "state.md", state)
+        self.mark(path, prior)
+        prep = self.invoke(args)[0]["preparation"]
+        self.assertIn("contract-changed", prep["recheck"]["reasons"])
+
+    def test_cross_leaf_paths_resolve_against_the_other_leaf_working_directory(self) -> None:
+        self.write("svc/x.py", "X = 1\n")
+        self.git("add", "--", "svc/x.py")
+        self.git("commit", "-m", "test: establish service fixture")
+        import os.path
+
+        relative = os.path.relpath(self.repo / "svc", self.task / "T-02-beta")
+        self.write(TASK / "T-02-beta/description.md", LEAF.replace("## Context\n", f"## Context\nworking_dir: {relative}\n"))
+        self.write(TASK / "state.md", STATE.replace("target_files: src/b.py", "target_files: x.py"))
+        self.specimen()
+        self.fix("svc/x.py", "X = 2\n")
+        recheck = self.prepare()["recheck"]
+        self.assertEqual(recheck["minimum_scope"], "full-leaf")
+        self.assertIn("cross-leaf-change", recheck["reasons"])
+
+    def test_foreign_repository_leaf_ownership_does_not_create_cross_leaf_change(self) -> None:
+        import os.path
+
+        foreign = self.root / "foreign"
+        foreign.mkdir()
+        self.git("init", "--initial-branch=foreign", cwd=foreign)
+        (foreign / "src").mkdir()
+        (foreign / "src/a.py").write_text("FOREIGN = True\n")
+        relative = os.path.relpath(foreign, self.task / "T-02-beta")
+        self.write(TASK / "T-02-beta/description.md", LEAF.replace("## Context\n", f"## Context\nworking_dir: {relative}\n"))
+        self.write(TASK / "state.md", STATE.replace("target_files: src/b.py", "target_files: src/a.py"))
+        self.specimen()
+        self.fix()
+        recheck = self.prepare()["recheck"]
+        self.assertEqual(recheck["minimum_scope"], "finding-led")
+        self.assertNotIn("cross-leaf-change", recheck["reasons"])
+
+    def test_accepted_dirty_and_unavailable_prior_subjects_force_full_scope(self) -> None:
+        import copy
+
+        path, prior = self.specimen(mark=False)
+        for reason in ("prior-accepted", "prior-subject-dirty", "prior-subject-unavailable"):
+            with self.subTest(reason=reason):
+                record = copy.deepcopy(prior)
+                if reason == "prior-accepted":
+                    record.update(verdict="DONE", findings=[])
+                elif reason == "prior-subject-dirty":
+                    record["subject"]["clean"] = False
+                else:
+                    record["subject"]["head"] = "f" * len(self.head)
+                unsigned = {key: value for key, value in record["subject"].items() if key != "subject_digest"}
+                record["subject"]["subject_digest"] = digest(canonical(unsigned))
+                self.seal(record, path)
+                self.write(TASK / "state.md", STATE)
+                self.mark(path, record)
+                recheck = self.prepare()["recheck"]
+                self.assertEqual(recheck["reasons"], [reason])
+                self.assertEqual(recheck["minimum_scope"], "full-leaf")
+
+    def test_task_review_surface_expansion_and_composite_always_widen(self) -> None:
+        self.specimen(level="task", step="review")
+        recheck = self.prepare(level="task", step="review", listed=("src/a.py", "tests/test_a.py", "src/b.py"))["recheck"]
+        self.assertEqual(recheck["minimum_scope"], "full-task")
+        self.assertEqual(recheck["reasons"], ["review-surface-expanded"])
+        self.assertEqual(recheck["open_findings"], ["task/F1"])
+        self.specimen(level="composite")
+        recheck = self.prepare(level="composite")["recheck"]
+        self.assertEqual(recheck["minimum_scope"], "full-integration")
+        self.assertEqual(recheck["reasons"], ["merged-result"])
+        self.assertEqual(recheck["open_findings"], ["T-01/F1"])
+
+    def test_task_history_selects_each_step_independently_with_shared_sequence(self) -> None:
+        self.specimen(level="task", step="contract", number=1)
+        self.specimen(level="task", step="review", number=2)
+        contract = self.prepare(level="task", step="contract")["recheck"]
+        review = self.prepare(level="task", step="review")["recheck"]
+        self.assertIsNotNone(contract["prior"])
+        self.assertIsNotNone(review["prior"])
+        self.assertEqual(contract["prior"]["seq"], 1)
+        self.assertEqual(review["prior"]["seq"], 2)
+        self.assertEqual(contract["minimum_scope"], "finding-led")
+        self.assertEqual(review["minimum_scope"], "finding-led")
+        draft = self.answered(self.prepare(level="task"), self.receipts())
+        body, _ = self.publish(draft, level="task")
+        self.assertEqual(body["seq"], 3)
+
+    def test_invalid_newer_history_retains_the_valid_prior_and_its_findings(self) -> None:
+        path, _ = self.specimen()
+        damaged = path.with_name("2.json")
+        for content in (b"{", b"{}", b'{"kind":"review_record","kind":"review_record"}'):
+            with self.subTest(content=content):
+                damaged.write_bytes(content)
+                recheck = self.prepare()["recheck"]
+                self.assertEqual(recheck["reasons"], ["prior-record-invalid"])
+                self.assertIsNotNone(recheck["prior"])
+                self.assertEqual(recheck["prior"]["seq"], 1)
+                self.assertEqual(recheck["open_findings"], ["T-01/F1"])
+
+    def test_last_marker_across_notes_groups_controls_prior_eligibility(self) -> None:
+        path, prior = self.specimen(mark=False)
+        marker = self.marker(path, prior)
+        for tail, expected in ((marker, []), (marker + "; verification: review T-01 check none — disabled", ["prior-not-latest"]),
+                               (marker[:-1] + ("0" if marker[-1] != "0" else "1"), ["prior-not-latest"]),
+                               ("unrelated note", ["prior-not-latest"])):
+            with self.subTest(tail=tail):
+                state = STATE.replace("  notes: tdd: red digest — AC-1 → test_f",
+                    "  notes: earlier; verification: review T-01 check none — helper-error\n"
+                    "  notes: later\n    continued; " + tail)
+                self.write(TASK / "state.md", state)
+                self.assertEqual(self.prepare()["recheck"]["reasons"], expected)
+
+    def test_history_snapshot_ignores_temporary_names_but_binds_every_record_byte(self) -> None:
+        path, _ = self.specimen()
+        first = self.prepare()
+        path.with_name(".tmp-123-0123456789abcdef").write_bytes(b"unfinished")
+        path.with_name("01.json").write_bytes(b"not a record name")
+        path.with_name("notes.json").write_bytes(b"not a record name")
+        self.assertEqual(first["history_digest"], self.prepare()["history_digest"])
+        path.with_name("3.json").write_bytes(b"broken")
+        second = self.prepare()
+        self.assertNotEqual(first["history_digest"], second["history_digest"])
+        path.with_name("3.json").write_bytes(b"other broken bytes")
+        self.assertNotEqual(second["history_digest"], self.prepare()["history_digest"])
+
+    def test_publication_advances_above_highest_regular_even_invalid_record(self) -> None:
+        path, _ = self.specimen()
+        path.with_name("9.json").write_bytes(b"broken")
+        draft = self.answered(self.prepare(), self.receipts())
+        body, _ = self.publish(draft)
+        self.assertEqual(body["seq"], 10)
+
+    def test_dangling_record_name_is_a_conflict_never_an_overwrite_or_skip(self) -> None:
+        path, _ = self.specimen()
+        conflict = path.with_name("2.json")
+        conflict.symlink_to(self.root / "missing")
+        draft = self.answered(self.prepare(), self.receipts())
+        draft_path = self.draft_file(draft)
+        before = snapshot(self.repo)
+        self.invoke(self.record_args(draft_path), status=3, error="record-conflict")
+        self.assertEqual(snapshot(self.repo), before)
+        self.assertFalse(path.with_name("3.json").exists())
+
+    def test_store_symlinks_are_refused_without_writing_outside_task(self) -> None:
+        receipts = self.receipts()
+        draft = self.draft(self.prepare(), receipts)
+        draft_path = self.root / "draft.json"
+        draft_path.write_bytes(canonical(draft))
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.task / "verification").symlink_to(outside, target_is_directory=True)
+        before = snapshot(self.root)
+        self.invoke(self.record_args(draft_path), status=3, error="store-unwritable")
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_fresh_history_makes_a_second_prepared_draft_stale_before_marker_write(self) -> None:
+        draft = self.draft(self.prepare(), self.receipts())
+        body, _ = self.publish(draft)
+        original = Path(body["record_path"]).read_bytes()
+        self.refuse(draft, "preparation-stale")
+        self.assertEqual(Path(body["record_path"]).read_bytes(), original)
+        self.assertFalse(Path(body["record_path"]).with_name("2.json").exists())
+
+    def test_two_prepared_writers_conflict_at_the_reserved_sequence(self) -> None:
+        import time
+
+        draft = self.draft(self.prepare(), self.receipts())
+        path = self.draft_file(draft)
+        driver = '''import os, pathlib, runpy, sys
+ready = pathlib.Path(sys.argv[1])
+original_link = os.link
+def publication_link(source, destination, *args, **kwargs):
+    if str(destination).endswith(".json") and "/reviews/" in str(destination):
+        ready.write_text("reserved")
+        if sys.stdin.buffer.read(1) != b"x":
+            raise RuntimeError("Fixture publication gate closed")
+    return original_link(source, destination, *args, **kwargs)
+os.link = publication_link
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+        processes = []
+        try:
+            for index in range(2):
+                ready = self.root / f"writer-{index}"
+                process = subprocess.Popen([sys.executable, "-I", "-B", "-c", driver,
+                    str(ready), str(HELPER), *self.record_args(path)], cwd=self.repo,
+                    env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                processes.append(process)
+                deadline = time.monotonic() + 10
+                while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                if not ready.exists() and process.poll() is not None:
+                    output, error = process.communicate()
+                    self.fail(f"Record did not reach its publication boundary: {output!r}; {error!r}")
+                self.assertTrue(ready.exists(), "Writer did not reserve a record within ten seconds")
+            first_output, first_error = processes[0].communicate(b"x", timeout=20)
+            self.assertEqual(processes[0].returncode, 0, first_output + first_error)
+            first = json.loads(first_output)
+            published = Path(first["record_path"])
+            original = published.read_bytes()
+            second_output, second_error = processes[1].communicate(b"x", timeout=20)
+            self.assertEqual(processes[1].returncode, 3, second_output + second_error)
+            self.assertEqual(json.loads(second_output)["error"], "record-conflict")
+            self.assertEqual(published.read_bytes(), original)
+            self.assertFalse(published.with_name("2.json").exists())
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=10)
+
+    def test_history_digest_and_prior_validation_use_the_same_sampled_bytes(self) -> None:
+        path, prior = self.specimen()
+        raw = path.read_bytes()
+        baseline = self.prepare()
+        marker = self.root / "sampled"
+        driver = '''import os, pathlib, runpy, sys
+target, marker = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+identity = target.stat()
+original_fdopen = os.fdopen
+class SampledStream:
+    def __init__(self, stream):
+        self.stream = stream
+    def __enter__(self):
+        self.stream.__enter__()
+        return self
+    def __exit__(self, *args):
+        return self.stream.__exit__(*args)
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+    def read(self, *args):
+        data = self.stream.read(*args)
+        if not marker.exists():
+            marker.write_text("sampled")
+            target.write_bytes(b"changed after sampling")
+        return data
+def sampled_fdopen(descriptor, *args, **kwargs):
+    info = os.fstat(descriptor)
+    stream = original_fdopen(descriptor, *args, **kwargs)
+    if (info.st_dev, info.st_ino) == (identity.st_dev, identity.st_ino):
+        return SampledStream(stream)
+    return stream
+os.fdopen = sampled_fdopen
+sys.argv = sys.argv[3:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", driver,
+            str(path), str(marker), str(HELPER), *self.arguments()], cwd=self.repo,
+            env=self.env, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(marker.exists(), "Preparation did not sample the published history")
+        preparation = json.loads(result.stdout)["preparation"]
+        self.assertEqual(preparation["history_digest"], baseline["history_digest"])
+        self.assertEqual(preparation["recheck"]["reasons"], [])
+        self.assertEqual(preparation["recheck"]["prior"], {
+            "path": str(path), "file_sha256": digest(raw), "record_digest": prior["record_digest"],
+            "seq": 1, "verdict": "NEEDS WORK"})
+
+    def test_owner_acceptance_resolves_only_allowed_decision_sections(self) -> None:
+        path, prior = self.specimen()
+        base_state = (self.task / "state.md").read_text()
+        for heading in ("## Task Analysis\n### Assumptions", "## Issue List\n### Deferred", "## Open Questions (batch)"):
+            with self.subTest(heading=heading):
+                state = base_state + "\n" + heading + "\n- owner: T-01/F1 accepted as intended\n"
+                self.write(TASK / "state.md", state)
+                line = len(state.splitlines())
+                draft = self.answered(self.prepare(), self.receipts())
+                draft["outcomes"] = [{"finding": "T-01/F1", "outcome": "owner-accepted",
+                                      "evidence": ["Owner disposition checked."], "decision": f"task:state.md:{line}"}]
+                self.publish(draft)
+                # Each variant starts from the same independent prior record.
+                for added in path.parent.glob("*.json"):
+                    if added != path:
+                        added.unlink()
+                self.seal(prior, path)
+
+    def test_owner_decision_references_reject_reviewer_sections_missing_lines_and_other_files(self) -> None:
+        self.specimen()
+        state = (self.task / "state.md").read_text() + "\n## Code Review\n- owner: T-01/F1 accepted as intended\n"
+        self.write(TASK / "state.md", state)
+        draft = self.answered(self.prepare(), self.receipts())
+        for decision in (None, f"task:state.md:{len(state.splitlines())}", "task:state.md:9999",
+                         "task:verification/drafts/review.json:1", "ai:adr/../state.md:1"):
+            with self.subTest(decision=decision):
+                draft["outcomes"] = [{"finding": "T-01/F1", "outcome": "owner-accepted",
+                                      "evidence": ["Disposition claimed."], "decision": decision}]
+                self.refuse(draft, "owner-decision-unreferenced")
+
+    def test_adr_owner_decision_must_exist_and_name_the_finding(self) -> None:
+        self.specimen()
+        self.write(".ai/adr/accepted.md", "# Accepted disposition\n- owner: T-01/F1 accepted as intended\n")
+        draft = self.answered(self.prepare(), self.receipts())
+        outcome = {"finding": "T-01/F1", "outcome": "owner-accepted", "evidence": ["Owner decision read."],
+                   "decision": "ai:adr/accepted.md:1"}
+        draft["outcomes"] = [outcome]
+        self.refuse(draft, "owner-decision-unreferenced")
+        outcome["decision"] = "ai:adr/accepted.md:2"
+        self.publish(draft)
+
+    def test_owner_decision_pending_blocks_done_but_allows_needs_work(self) -> None:
+        self.specimen()
+        draft = self.answered(self.prepare(), self.receipts())
+        finding = self.finding()
+        finding["status"] = "owner-decision"
+        draft["findings"] = [finding]
+        draft["outcomes"] = [{"finding": finding["id"], "outcome": "owner-decision",
+                              "evidence": ["The owner must decide."], "decision": None}]
+        self.refuse(draft, "verdict-inconsistent")
+        draft["verdict"] = "NEEDS WORK"
+        self.publish(draft)
+
+    def test_new_finding_numbers_and_recurrence_references_use_complete_scope_history(self) -> None:
+        path, prior = self.specimen(mark=False)
+        prior["findings"][0]["id"] = "T-01/F7"
+        self.seal(prior, path)
+        self.mark(path, prior)
+        draft = self.answered(self.prepare(), self.receipts())
+        for finding in (self.finding(1), self.finding(8) | {"same_as": "T-01/F99"},
+                        self.finding(8) | {"status": "owner-accepted", "decision": "task:state.md:1"}):
+            with self.subTest(finding=finding):
+                self.refuse(draft | {"findings": [finding], "verdict": "NEEDS WORK"}, "finding-id-invalid")
+        draft.update(findings=[self.finding(8) | {"same_as": "T-01/F7"}], verdict="NEEDS WORK")
+        self.publish(draft)
+
+    def test_deleted_fix_diff_uses_prior_head_without_a_base(self) -> None:
+        self.specimen(base=False)
+        (self.repo / "src/a.py").unlink()
+        prep = self.prepare(base=False)
+        self.assertEqual(prep["recheck"]["minimum_scope"], "finding-led")
+        self.assertEqual(prep["recheck"]["fix_diff"], [{"status": "D", "path": "src/a.py", "sha256": None}])
+        self.assertEqual(prep["recheck"]["prior"]["seq"], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
