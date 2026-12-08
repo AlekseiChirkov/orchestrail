@@ -3338,6 +3338,19 @@ class ReviewRefreshGateTests(unittest.TestCase):
             ownership = self.section(self.source("rules/contract-orchestration-state.md"),
                                      "## Shared-file discipline")
             self.paragraph(ownership, "composite", "blocker", "evidence", "only", "orchestrator")
+        with self.subTest(boundary="retain the separate leaf evidence"):
+            retained = self.paragraph(returned, "stopped", "retain", "separate leaf review evidence")
+            self.contains(retained, "existing attempt evidence", "without applying")
+        with self.subTest(boundary="route a completed child before redispatch"):
+            loop = self.section(self.workflow("spec-run"), "## Step 4 — Subtask loop")
+            self.paragraph(loop, "before routing", "`done`", "validator", "stopped composite resume")
+        with self.subTest(boundary="recover only the current leaf plan row"):
+            recovery = self.paragraph(returned, "stopped composite resume", "atomic-validation: complete",
+                                      "active child", "current combined tree", "no blocker")
+            reconciliation = self.paragraph(returned, "leaf publication or full-review fallback",
+                                            "`done` → `reviewed`", "only", "missing or stale",
+                                            "step 4.5", "without re-closing")
+            self.ordered(returned, recovery, reconciliation)
 
 
 class InactiveFixConsumerTests(unittest.TestCase):
