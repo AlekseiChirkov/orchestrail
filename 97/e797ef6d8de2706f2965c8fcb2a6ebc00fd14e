@@ -1,0 +1,25 @@
+.ai/adr/0041-scoped-verification.md
+  s_09553ac931b252::t_ab0e7ffc00649a 13-14,134
+.ai/context/runbook.md
+  s_09553ac931b252::t_b88ac01f5c2067 172-174
+.ai/memory/architecture.md
+  s_09553ac931b252::t_9890793c1ee7ce 135
+docs/USAGE.md
+  s_09553ac931b252::t_e9dd32a48299ad 1631-1634,1667-1672
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97e797ef6d8de2706f2965c8fcb2a6ebc00fd14e",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
