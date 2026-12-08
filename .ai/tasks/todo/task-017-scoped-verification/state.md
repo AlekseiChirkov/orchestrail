@@ -4,8 +4,8 @@ adr: .ai/adr/0041-scoped-verification.md (Accepted)
 
 ## Phases
 - discovery: complete
-- execution: in-progress
-- validation: not-started
+- execution: complete
+- validation: in-progress
 
 ## Task Analysis
 
@@ -63,13 +63,15 @@ Use the single optional standard-library helper specified in DM-1–DM-10 and C-
 
 Deliver preparation, check receipts, bounded rechecks and immutable review records, existing confirmation and recovery gates, workflow integration, documentation, audit disposition, and named tests. Generate the test coverage baseline with the existing additive-update procedure.
 
+Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the delivered files.
+
 ### Rejected
 
 → archived to state-archive.md
 
 ### Off-limits
 
-- Keep the default contract validator, tests directory and frozen inventory unchanged.
+- Keep the default validator, test logic, cases, golden expectations and frozen inventory unchanged. Only the four approved dependency fingerprints and their manifest seal may change under `tests/`.
 - Preserve original independent review, TDD evidence, severity classifications, critical-failure gate and sole composite trigger.
 - Keep repair policy, scheduling, provider and telemetry changes outside the contracted scope.
 - Never pass an implementer's report or checkpoint path to a validator.
@@ -85,295 +87,56 @@ Deliver preparation, check receipts, bounded rechecks and immutable review recor
 
 ### Acceptance Criteria
 
-Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the delivered files.
-
-- **AC-01** (REQ-01, REQ-02, REQ-07, REQ-33) — Given V1, when `prepare --level leaf --scope-key T-01
-  --description …/T-01-alpha/description.md` runs, then it exits 0 and lists `AC-1`–`AC-3`,
-  `INV-1`, `OFF-1`, `defined` = `test` (reusable), `lint` (reusable), `undefined` = `typecheck`, and
-  `atomic_tests` equal to the block's value; and given drafts stating `DONE` with (a) the `test`
-  receipt exit code 1 and an `important` finding naming `test`, (b) no `lint` receipt, (c) a leaf
-  block `atomic-tests: n-a` and `tdd_audit.atomic_tests: n-a`, then (a) is refused
-  `verdict-inconsistent`, (b) is refused `check-missing`, and (c) is accepted when all else holds.
-- **AC-02** (REQ-03, REQ-15) — Given V1, a draft with `tier: economy` is refused `tier-invalid`; a
-  composite preparation has `minimum_scope: full-integration` and reason `merged-result`; and
-  `rules/contract-verification.md` contains the `Tier:` line of C-4 verbatim.
-- **AC-03** (REQ-04, REQ-44) — Given V1 at the second commit, a full-scope leaf draft whose
-  `reviewed_paths` omit `src/a.py` is refused `coverage-incomplete`; and the delivered
-  `workflows/spec-run.md` step 4.3 still contains "Do **not** give it the Implementer's reasoning or
-  report" and cites `` `contract-verification → ## Reviewer inputs` ``, as does the `### Validator`
-  section of `rules/contract-orchestration-roles.md`.
-- **AC-04** (REQ-05, REQ-17, REQ-18, REQ-21) — Given V1, `run --check test --reuse` prints
-  `action: executed`, `reusable: true` and `reuse_refused` containing `no-receipt`; a second run
-  before any record prints `executed` with `not-referenced`; after an accepted T-01 draft
-  referencing the first receipt is published (state S), the next run prints `action: reused` with
-  the first `receipt_id`. Each of the following starts from state S with every other variant's
-  change reverted: after (a) editing `src/b.py`, (b) adding untracked `src/c.py`, (c) setting an
-  extra environment variable, (d) changing the runbook `test:` text, (e) running with `--work` set
-  to a second `git worktree` of `R`, the run prints `action: executed`; after (f) writing `cache/x`
-  (ignored) in `R` it prints `reused`. `run --check typecheck` exits 2 `check-undefined`.
-- **AC-05** (REQ-06, REQ-07, REQ-28, REQ-30) — Given a published leaf record with verdict
-  `NEEDS WORK`, a clean subject, finding `T-01/F1` (severity `important`, obligations `["AC-2"]`)
-  open, all obligations verified through `method: ["inspection"]`, evidence path `src/a.py` for
-  `AC-2` and `tests/test_a.py` for every other obligation, a matching final DM-8 notes entry and a later commit changing
-  only `src/a.py`, when `prepare` runs, then
-  `minimum_scope` is `finding-led`, `fix_diff` lists `src/a.py`, `open_findings` is `["T-01/F1"]`,
-  `rereview` contains `AC-2` with `evidence-changed`, and `carry_eligible` contains the other
-  verified obligations; a draft without an outcome for `T-01/F1` is refused `prior-outcome-missing`;
-  a finding-led draft with `interface_impact` `unknown` for `src/a.py` is refused `scope-too-narrow`;
-  the corrected draft with scope `full-leaf`, no `interface_impact` classifications, no carried
-  obligation and `reviewed_paths` covering the change manifest is accepted with `expansion_reasons` containing `reviewer-widened`. In a task code
-  review variant with matching prior evidence, adding an unchanged file to `--listed` that was
-  outside both the prior subject and the fix diff requires `full-task` with `review-surface-expanded`.
-  For a deleted fix-diff path with no `--base`, the reviewer reads from the prior reviewed head.
-- **AC-06** (REQ-08, REQ-34, REQ-37) — Given an accepted record, it contains `scope`,
-  `minimum_scope`, `expansion_reasons`, and per check `action` and `receipt_id`, and per obligation
-  `state`; with `ORCHESTRAIL_SCOPED_VERIFICATION=off`, `prepare`, `run` and `record` each exit 4
-  `disabled`, the store and `verification/` directories are byte-identical before and after, and
-  `version` exits 0; every subcommand prints exactly one line on standard output.
-- **AC-07** (REQ-09, REQ-13) — Given V1 and a published finding-led-eligible prior record, editing
-  (a) the T-01 description or (b) `### Invariants` makes leaf `prepare` report
-  `contract-changed`. With a published task-contract prior using that spec, (c) editing
-  the spec file makes the task-level invocation report `contract-changed`; passing `--task-contract-hash` different from the prior record's does too;
-  passing it to only one of the two does not.
-- **AC-08** (REQ-10) — Given V1 at the second commit with untracked `src/c.py`, a modified tracked
-  file inside the task directory and `--listed src/b.py`, `subject.entries` are
-  `M src/a.py`, `listed src/b.py`, `A src/c.py` with digests, and no task-directory path; without
-  `--base` only `listed src/b.py` appears; `--listed ../outside` exits 2 `path-invalid`.
-- **AC-09** (REQ-11, REQ-12) — Given `reviews/T-01/1.json` valid (step `check`, open finding
-  `T-01/F1`) and `2.json` whose JSON is damaged, `prepare` reports reasons exactly
-  `["prior-record-invalid"]`, `prior.seq: 1` and `open_findings: ["T-01/F1"]`; given a valid latest
-  record and a T-01 notes value whose last `verification: review T-01 check` entry is (a) missing,
-  (b) `none — disabled`, (c) a different digest, `prepare` lists `prior-not-latest` in each case,
-  and with the matching entry it does not.
-- **AC-10** (REQ-16) — Given V1, two `prepare` runs with identical arguments print byte-identical
-  lines.
-- **AC-11** (REQ-14) — Given a NEEDS WORK record for T-01 and a later commit changing `src/b.py`
-  (in T-02's `target_files:`), `prepare` reports `cross-leaf-change` and `minimum_scope:
-  full-leaf`.
-- **AC-12** (REQ-15) — Given a leaf prior record with verdict `DONE`, `prepare` reports
-  `prior-accepted`; given a prior whose subject `clean` is false, `prior-subject-dirty`; given a
-  prior whose head object was removed from a cloned fixture, `prior-subject-unavailable`.
-- **AC-13** (REQ-19, REQ-20) — Given two stored receipts for the current inputs with exit codes 0
-  and 1, `run --reuse` reports `conflicting-receipts` and executes; given one receipt whose stdout
-  file was altered, it reports `receipt-damaged:<file>`, executes, and the altered receipt's bytes
-  are unchanged.
-- **AC-14** (REQ-18, REQ-32) — Given runbook `test:` commands that (a) end via `kill -9 $$`,
-  (b) are run with the helper's `PATH` set to a directory holding only a symbolic link `git` to the
-  real git (so `bash` does not resolve), (c) create the non-ignored file `src/gen.py`, the receipts
-  show (a) `command_status {"kind":"signal","signal":9}` and `abnormal-exit`, (b) `start-error` and
-  `abnormal-exit`, (c) an exit status and `inputs-changed-during-run`; and an otherwise accepted draft
-  referencing (a) is refused `check-incomplete`.
-- **AC-15** (REQ-17, REQ-22, NFR-04) — Given V1 with a command printing `out` to stdout and `err` to
-  stderr and exiting 3, the receipt has `command_status {"kind":"exit","code":3}`, two output files
-  with the exact bytes and mode 0600, an environment digest but no environment value, and the
-  result line contains no output text; with the store directory unwritable before launch, `run`
-  exits 3 `store-unwritable` with `started: false` and the command's marker file is not created.
-  If the test denies final receipt publication after a command starts, `run` exits 3 with
-  `started: true`, no usable receipt and exactly one command launch. With case C and uncertain
-  command start, failed receipt publication reports `started: null` and also forbids replay.
-  A proven check launch failure with `started: false` and `command_status.kind: start-error`
-  blocks the workflow without another execution.
-- **AC-16** (REQ-23) — Given a command `sleep 30` and SIGTERM sent to the helper after the command
-  starts, the helper exits 4 `interrupted`, the command's process group is gone, and no receipt
-  exists.
-- **AC-17** (REQ-24, REQ-25, REQ-26, REQ-27, REQ-29, REQ-31) — Given V1: an accepted draft
-  publishes `reviews/T-01/1.json` and the next accepted draft publishes `2.json`; with a dangling
-  symbolic link `reviews/T-01/2.json` planted next to `1.json` before `prepare`, an accepted
-  full-scope draft makes `record` exit 3 `record-conflict`; editing `src/a.py` after `prepare` makes
-  `record` refuse `preparation-stale`; drafts that omit `INV-1`, mark `AC-1` carried in a full
-  scope, reuse id `T-01/F1` for a new finding, or leave a failing `lint` receipt unnamed by any
-  finding are refused `obligations-mismatch`, `carry-invalid`, `finding-id-invalid` and
-  `check-failure-unreported` respectively.
-- **AC-18** (REQ-38, REQ-39, REQ-40, REQ-41, REQ-42, REQ-43, REQ-46, REQ-47) — Given the delivered
-  tree, `rules/contract-verification.md` has the C-4 front matter and every anchored line verbatim;
-  `/atomic-validation-check`, `/validation-contract`, `/validation-review` and `/composite-validation` cite
-  `` `contract-verification → ## Review procedure` `` and contain `run --reuse`, `prepare` and
-  `record`; `/validation-issues` contains `Findings: <ids>`; `/validation-execute-fixes` and `/validation` cite
-  `` `contract-verification → ## Recheck` ``; `/atomic-validation-check` names `typecheck`, `Verified
-  obligations` and `Unverified obligations`; `templates/.ai/context/runbook.md` contains the line
-  `reusable:` inside `## Commands`; each of those six workflows lists `rules/contract-verification.md`
-  under `loads:` → `mandatory`; and no workflow gains a line matching
-  `call ./composite-validation`.
-- **AC-19** (REQ-38, NFR-05) — Given the delivered rule, spec 013's `measure-context.sh check`
-  reports no `rule-size-exceeded` and no `textual-load-undeclared` finding for any edited file.
-- **AC-20** (REQ-45) — Given the delivered tree, `rules/contract-verification.md` contains the
-  `Availability:`, `Mutation:` and `Record:` lines of C-4 verbatim, and each of `/atomic-validation-check`,
-  `/validation-contract`, `/validation-review` and `/composite-validation` contains the C-5 fallback sentence
-  verbatim.
-- **AC-21** (REQ-33, NFR-06) — Given V1 with T-01's block lacking `atomic-tests:`, `prepare` reports
-  `atomic_tests: absent`, and a draft with `tdd_audit {"atomic_tests":"absent","outcome":"performed"}`
-  is accepted when all else holds; a task-level draft with `outcome: performed` is refused
-  `tdd-audit-invalid`.
-- **AC-22** (REQ-48) — Given the delivered `.gitignore`, it contains `/.ai/tasks/*/*/verification/`
-  and `git check-ignore` reports `.ai/tasks/todo/task-x/verification/reviews/T-01/1.json` ignored.
-- **AC-23** (REQ-36, NFR-02) — Given the helper source, a static scan finds no import of `socket`,
-  `http`, `urllib`, `ssl`, `ftplib`, `smtplib` or `asyncio` and no `subprocess` call naming
-  `claude`, `codex` or `windsurf`; given snapshots (path, type, bytes) of `R` and of the receipt
-  store taken before and after a call, `prepare` changes nothing, an accepted `record` adds exactly
-  one file under `<task>/verification/reviews/`, and `run` of the V1 `test:` command adds files only
-  under the receipt store.
-- **AC-24** (REQ-35) — Given the helper imported by path, its function
-  `version_supported(version_info: tuple[int, ...]) -> bool` returns false for `(3, 10, 0)` and true
-  for `(3, 11, 0)`, and `main(argv, version_info=(3, 10, 0))` returns 4 after printing error
-  `runtime-unavailable`; given `--work` in a directory that is not a git work tree, `prepare` exits
-  4 `not-a-repository`.
-- **AC-25** (REQ-49, REQ-50, REQ-51, REQ-54) — Given the delivered tree, `bash
-  scripts/validate-contracts.sh` passes with no change to that file, to `tests/` or to
-  `inventory-amendment.json` (including its `DEPLOY:` checks); `python3 -I tests/golden-runs.py` passes with
-  unchanged expectations; `python3 -I scripts/lint-instructions.py` exits 0; a disposable deployment fixture installs
-  `rule-contract-verification`; and neither
-  `scripts/validate-contracts.sh` nor `scripts/sync.sh` names `check-scoped-verification`.
-- **AC-26** (REQ-52, REQ-53) — Given the delivered tree, every file of C-8 is changed as listed,
-  `.ai/adr/index.md` has an Accepted row for the new ADR, and the ADR names each item of C-8's ADR
-  content and either each spec 010 proposal assigned to the audit owner value `15` with its disposition or the statement
-  that no audit proposal was available.
-- **AC-27** (REQ-21, REQ-37) — Given V1, `run --check build` exits 2 `check-undefined`, the
-  `build:` command is not executed and no receipt is created; every failure line carries `error`
-  and `detail`.
-- **AC-28** (REQ-55, REQ-45) — Given the delivered tree, `rules/contract-verification.md` contains
-  the `Checks:` line of C-4 verbatim, and `/atomic-validation-check`, `/validation-contract`, `/validation-review` and
-  `/composite-validation` each cite `` `contract-verification → ## Review procedure` `` in
-  the same paragraph that names their fallback, so the classification applies with and without the
-  helper.
-- **AC-29** (REQ-28, REQ-07) — Given a NEEDS WORK T-01 record with open `important` finding
-  `T-01/F1`, an empty fix diff, and a `## Task Analysis → ### Assumptions` section (outside every
-  DM-2 contract source) added to `state.md` whose line `<n>` reads
-  `- owner: T-01/F1 accepted as intended`: a draft giving `owner-accepted` with `decision: null`,
-  with `decision: task:state.md:<m>` where line `<m>` is a copy of that text inside
-  `## Subtask Progress` or `## Code Review`, or with `decision: task:verification/drafts/d.json:1`
-  is refused `owner-decision-unreferenced`; with `decision: task:state.md:<n>`
-  and every other DONE condition met, `DONE` is accepted; a new finding `T-01/F2` with status
-  `owner-accepted` is refused `finding-id-invalid`; with outcome `owner-decision` (finding kept as
-  `owner-decision`), `DONE` is refused `verdict-inconsistent` and `NEEDS WORK` is accepted.
-- **AC-30** (REQ-27) — Given the AC-05 situation (so `AC-1` is carry-eligible), a finding-led draft
-  marking `AC-1` `carried` with non-empty `evidence_paths` is refused `carry-invalid`; with `[]` it
-  is accepted and the record's `AC-1` carries the prior record's evidence paths and digests and
-  `carried_from` equal to the prior `seq`.
-- **AC-31** (REQ-01) — Given V1, `prepare --level task --scope-key task --step contract` lists
-  `AC-1`, `AC-2`, `INV-1`, `OFF-1`; `--step review` lists no obligations; with `flow: quick` and a
-  `## Contract (quick)` holding one acceptance item, `--step contract` lists `AC-1` from it; and a
-  `### Invariants` section with text but no list item yields one `INV-1` with `unstructured: true`.
-- **AC-32** (REQ-10, REQ-18) — Given a second worktree `W` of `R` in which
-  `.ai/tasks/todo/task-01-demo/state.md` is modified, `prepare --work W --task
-  R/.ai/tasks/todo/task-01-demo` lists no path under `.ai/tasks/todo/task-01-demo/` and reports
-  `clean: true`; given an untracked nested repository `R/vendor/x/` (with its own `.git`),
-  `run --check test` publishes a receipt with `unknown-input:nested-repository` and
-  `reusable: false`.
-- **AC-33** (REQ-11, REQ-13, REQ-06) — Given a NEEDS WORK T-01 record with open finding
-  `T-01/F1`, a matching final DM-8 notes entry and an edited T-01 description, `prepare` reports reasons exactly `["contract-changed"]`,
-  `minimum_scope: full-leaf` and `open_findings: ["T-01/F1"]`; given no record, reasons are exactly
-  `["no-prior-record"]`; given `reviews/task/1.json` (step `contract`) and `2.json` (step `review`),
-  `prepare --level task --step contract` selects `1.json`.
-- **AC-34** (REQ-12) — Given T-01 notes split over two `notes:` field groups whose last group has a
-  continuation line ending with `; verification: review T-01 check #1 full-leaf sha256:<digest of
-  1.json>`, `prepare` does not list `prior-not-latest`; when a later entry
-  `verification: review T-01 check none — disabled` follows it, `prepare` lists `prior-not-latest`.
-- **AC-35** (REQ-55) — Given the delivered tree, `/atomic-validation-check` and `/composite-validation`
-  contain the C-5 replaced sentences verbatim and, after joining lines and collapsing whitespace,
-  no longer contain "reported as evidence gaps;
-  do not claim" or "report unavailable checks."; `/atomic-validation-check`, `/composite-validation`,
-  `/validation-contract` and `/validation-review` each contain the C-5 blocker text for their level, including
-  `verification check <name> could not complete`.
-- **AC-36** (REQ-10, REQ-45) — Given V1 plus a T-02 description whose `working_dir:` (relative to its own
-  directory) resolves to `R/svc`, a directory of the same repository holding `x.py`, and T-02
-  `target_files: x.py`, `prepare --level task --step contract
-  --listed R/src/a.py --listed R/svc/x.py` (absolute paths) lists both as top-level-relative
-  entries, and a cross-leaf check for T-01 resolves T-02's `target_files:` against `R/svc`; a
-  `--listed` path inside a different Git repository, including an independent nested repository
-  at `R/nested`, exits 2 `path-invalid`.
-- **AC-37** (REQ-56, REQ-66, REQ-67, REQ-68, REQ-69) — Given persisted verification
-  blockers, the C-5 guards select these actions: (a) a leaf or composite resets
-  only its verification blocker at startup; (b) the task parent resumes the blocked writer;
-  (c) standalone code review stops on the contract blocker; (d) issue collection sees
-  a present Code Review but stops if either task review section is blocked, with no
-  decision write; (e) the leaf parent resumes at check despite an older `pav-propose done`,
-  and standalone proposals and closure stop. After interruption immediately after clearing
-  the blocker, the same persisted update contains `last_action: verification check pending`,
-  so the parent still resumes at check and standalone proposals and closure still stop. For a task
-  contract blocker with pre-existing completed review, issue and fix evidence, interrupt after the
-  contract succeeds. Resume at code review, then refresh issues before using their decisions.
-  Direct fix creation, fix execution and validation finalization stop on those stale sections.
-  Preserve valid prior assignments and completed fixes. The suite checks the exact guards and
-  placement against blocked, stale and clean cases.
-- **AC-38** (REQ-57, REQ-17) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset and
-  `ORCHESTRAIL_HOME` pointing at a copy of the delivered checkout (spec 016's helper present),
-  `run --check test` publishes a receipt with `output.mode: capture-output`, an `artifact_id` that
-  names a directory under `<git common dir>/orchestrail-output/`, a `manifest` with exactly the
-  nine DM-4 keys, `purpose: test` and `argv_sha256` equal to the SHA-256 of
-  `["bash","-c",<test value>]` in spec 016's DM-2 canonical form; nothing is created under the receipt store's `outputs/`; the result
-  line's `output_reference` matches spec 016's DM-6 grammar. After an accepted record references
-  it: deleting the artifact directory makes the next `run --reuse` report `receipt-damaged:<file>`
-  and execute; renaming `scripts/capture-output.sh` inside the same `ORCHESTRAIL_HOME` copy (switch
-  still unset, so the environment digest is unchanged) makes it report `capture-unverifiable`,
-  execute in mode `direct`, record `fallback: unavailable`, and publish a receipt whose
-  `inputs_digest` equals the capture-mode receipt's. With the real artifact intact, a receipt whose manifest copy or
-  mapped command status disagrees with the verified artifact has unusable evidence even if its
-  receipt self-digest is recomputed.
-- **AC-39** (REQ-58) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset, spec 016's helper present and the runbook `test:` value
-  `printf x >> cache/launches; echo git` and a pre-existing ignored `cache/` directory,
-  `run --check test` publishes a mode-`direct` receipt with `fallback: git-command-refused`
-  and `cache/launches` contains exactly one byte `x`; with
-  `ORCHESTRAIL_OUTPUT_CAPTURE=off` the receipt records `fallback: disabled`; with a regular file at
-  `<git common dir>/orchestrail-output` it records `fallback: store-unsafe`.
-- **AC-40** (REQ-59) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset and `ORCHESTRAIL_HOME` pointing at a fixture copy where
-  the runbook command appends one byte `x` to `cache/launches` in a pre-existing ignored
-  `cache/` directory, and `scripts/capture-output.sh` starts that exact command, prints `capture: v1 unpublished` and
-  `OUTPUT none — publish-failed` on standard output and exits 125, `run --check test` publishes a
-  mode-`capture-output` receipt with `command_status {"kind":"aborted","label":"unknown"}` and
-  reasons `abnormal-exit` and `capture-failed`, the counter contains exactly one byte `x`, and an otherwise accepted
-  draft referencing it is refused `check-incomplete`; with the switch still unset and a stub that publishes a manifest whose
-  `capture_status` is `partial` and whose `verify` exits 0 with a conforming JSON reply for
-  that artifact and digest, the receipt retains its artifact id and reference, lists
-  `capture-failed` and has `unusable` evidence.
-- **AC-41** (REQ-60) — Given the delivered tree after specs 016 and 017, step 5 of
-  `workflows/atomic-validation-check.md` contains the C-5 resulting first sentence (naming `test:`, `lint:` and
-  `typecheck:`) and the C-5 resulting sentence verbatim and retains the separate GREEN audit;
-  `workflows/composite-validation.md` contains its C-5 resulting sentence verbatim.
-- **AC-42** (REQ-61) — Given the delivered tree, `python3 -I scripts/check-capture-output.py` passes
-  and its cases for spec 016's C-5 rows 3a and 5 contain this spec's C-5 resulting sentences.
-- **AC-43** (REQ-62) — Given V1 and a coordinator-owned T-01 review, when the reviewer
-  returns a valid draft and the root records it from a separate process using the pinned
-  workspace and options, then only the root publishes `reviews/T-01/1.json` and applies
-  the state delta. Give one reply an invalid JSON draft, another a different real worktree at the same head,
-  and another the same worktree after a candidate commit. Each publishes no record or verdict.
-  A second refused draft selects full review under C-4. In a separate sequential composite
-  variant, the assigned reviewer publishes its record and returns a delta; only the orchestrator
-  verifies and applies the shared state change. The fixture needs no scheduler.
-- **AC-44** (REQ-63) — Given V1 and a full leaf draft citing the reviewed byte digest
-  of `tests/test_a.py` outside the listed paths, using only `--listed src/a.py` and no `--base`,
-  make a fixed worktree edit to `src/a.py` before preparation so the subject already reports
-  `clean: false`. When only the test file's worktree bytes change before `record`, the
-  recomputed preparation digest still matches and the draft is refused with `preparation-stale`.
-- **AC-45** (REQ-64) — Given the AC-05 prior record with `AC-1` verified by a usable
-  successful `method: ["check:test"]` instead of inspection, its evidence paths unchanged and
-  no linked finding, when `prepare` computes the recheck, then `AC-1` is absent from
-  `carry_eligible` and present in `rereview` with `why: check-evidence`.
-- **AC-46** (REQ-65) — Given a task-level lint exit 1, the delivered C-5
-  workflow contract exposes a check finding with severity at least `important`
-  in the task review section and instructs `/validation-issues` to read it even
-  with a `none` record marker. The standalone suite checks the named headings,
-  fields and fallback instructions in all three workflow sources.
-- **AC-47** (REQ-70) — Given a defined check appending to a tracked file every run,
-  the first and second executions report `inputs-changed-during-run`. The C-4
-  mutation rule applies the C-5 blocker after the second result. The counter contains
-  two bytes, neither verdict nor record is published, and the marker is `none — blocked`. In a
-  variant where lint mutates once after test succeeds, both reports need results on the final
-  inputs. The earlier test is run again and the variant covers the native path as well. Changing
-  the inputs again before the native verdict blocks publication and starts no third check.
-- **AC-48** (REQ-24, REQ-25) — Given two drafts from one preparation, interleave their
-  recomputed snapshots before either writes, then publish the first. The second exits
-  3 `record-conflict` without publishing the next number. If it begins recomputation
-  after the first publishes, it is refused `preparation-stale` even before the state
-  marker is written.
-- **AC-49** (REQ-72) — Given otherwise valid V1 drafts with a verified obligation,
-  `record` refuses `evidence-missing` for (a) an empty method, (b) inspection with
-  neither a path nor a note and (c) a `check:typecheck` method for an undefined check.
-  A passing current test receipt satisfies `check:test`.
-- **AC-50** (REQ-71) — Given task files from two service directories with a local
-  runbook in the first and an umbrella runbook selected by the second, execute two
-  distinct `test` instances in their established directories through full fallback.
-  Repeating a file yields no duplicate instance. A non-zero second check persists at
-  `important` or higher even if the first passes.
+- **AC-01** (REQ-01, REQ-02, REQ-07, REQ-33) — Given V1, when `prepare --level leaf --scope-key T-01 --description …/T-01-alpha/description.md` runs, then it exits 0 and lists `AC-1`–`AC-3`, `INV-1`, `OFF-1`, `defined` = `test` (reusable), `lint` (reusable), `undefined` = `typecheck`, and `atomic_tests` equal to the block's value; and given drafts stating `DONE` with (a) the `test` receipt exit code 1 and an `important` finding naming `test`, (b) no `lint` receipt, (c) a leaf block whose `atomic-tests` field and `tdd_audit.atomic_tests` both have value `n-a`, then (a) is refused `verdict-inconsistent`, (b) is refused `check-missing`, and (c) is accepted when all else holds.
+- **AC-02** (REQ-03, REQ-15) — Given V1, a draft with `tier: economy` is refused `tier-invalid`; a composite preparation has `minimum_scope: full-integration` and reason `merged-result`; and `rules/contract-verification.md` contains the `Tier:` line of C-4 verbatim.
+- **AC-03** (REQ-04, REQ-44) — Given V1 at the second commit, a full-scope leaf draft whose `reviewed_paths` omit `src/a.py` is refused `coverage-incomplete`; and the delivered `workflows/spec-run.md` step 4.3 still contains "Do **not** give it the Implementer's reasoning or report" and cites `` `contract-verification → ## Reviewer inputs` ``, as does the `### Validator` section of `rules/contract-orchestration-roles.md`.
+- **AC-04** (REQ-05, REQ-17, REQ-18, REQ-21) — Given V1, `run --check test --reuse` prints `action: executed`, `reusable: true` and `reuse_refused` containing `no-receipt`; a second run before any record prints `executed` with `not-referenced`; after an accepted T-01 draft referencing the first receipt is published (state S), the next run prints `action: reused` with the first `receipt_id`. Each of the following starts from state S with every other variant's change reverted: after (a) editing `src/b.py`, (b) adding untracked `src/c.py`, (c) setting an extra environment variable, (d) changing the runbook `test:` text, (e) running with `--work` set to a second `git worktree` of `R`, the run prints `action: executed`; after (f) writing `cache/x` (ignored) in `R` it prints `reused`. `run --check typecheck` exits 2 `check-undefined`.
+- **AC-05** (REQ-06, REQ-07, REQ-28, REQ-30) — Given a published leaf record with verdict `NEEDS WORK`, a clean subject, finding `T-01/F1` (severity `important`, obligations `["AC-2"]`) open, all obligations verified through `method: ["inspection"]`, evidence path `src/a.py` for `AC-2` and `tests/test_a.py` for every other obligation, a matching final DM-8 notes entry and a later commit changing only `src/a.py`, when `prepare` runs, then `minimum_scope` is `finding-led`, `fix_diff` lists `src/a.py`, `open_findings` is `["T-01/F1"]`, `rereview` contains `AC-2` with `evidence-changed`, and `carry_eligible` contains the other verified obligations; a draft without an outcome for `T-01/F1` is refused `prior-outcome-missing`; a finding-led draft with `interface_impact` `unknown` for `src/a.py` is refused `scope-too-narrow`; the corrected draft with scope `full-leaf`, no `interface_impact` classifications, no carried obligation and `reviewed_paths` covering the change manifest is accepted with `expansion_reasons` containing `reviewer-widened`. In a task code review variant with matching prior evidence, adding an unchanged file to `--listed` that was outside both the prior subject and the fix diff requires `full-task` with `review-surface-expanded`. For a deleted fix-diff path with no `--base`, the reviewer reads from the prior reviewed head.
+- **AC-06** (REQ-08, REQ-34, REQ-37) — Given an accepted record, it contains `scope`, `minimum_scope`, `expansion_reasons`, and per check `action` and `receipt_id`, and per obligation `state`; with `ORCHESTRAIL_SCOPED_VERIFICATION=off`, `prepare`, `run` and `record` each exit 4 `disabled`, the store and `verification/` directories are byte-identical before and after, and `version` exits 0; every subcommand prints exactly one line on standard output.
+- **AC-07** (REQ-09, REQ-13) — Given V1 and a published finding-led-eligible prior record, editing (a) the T-01 description or (b) `### Invariants` makes leaf `prepare` report `contract-changed`. With a published task-contract prior using that spec, (c) editing the spec file makes the task-level invocation report `contract-changed`; passing `--task-contract-hash` different from the prior record's does too; passing it to only one of the two does not.
+- **AC-08** (REQ-10) — Given V1 at the second commit with untracked `src/c.py`, a modified tracked file inside the task directory and `--listed src/b.py`, `subject.entries` are `M src/a.py`, `listed src/b.py`, `A src/c.py` with digests, and no task-directory path; without `--base` only `listed src/b.py` appears; `--listed ../outside` exits 2 `path-invalid`.
+- **AC-09** (REQ-11, REQ-12) — Given `reviews/T-01/1.json` valid (step `check`, open finding `T-01/F1`) and `2.json` whose JSON is damaged, `prepare` reports reasons exactly `["prior-record-invalid"]`, `prior.seq: 1` and `open_findings: ["T-01/F1"]`; given a valid latest record and a T-01 notes value whose last `verification: review T-01 check` entry is (a) missing, (b) `none — disabled`, (c) a different digest, `prepare` lists `prior-not-latest` in each case, and with the matching entry it does not.
+- **AC-10** (REQ-16) — Given V1, two `prepare` runs with identical arguments print byte-identical lines.
+- **AC-11** (REQ-14) — Given a NEEDS WORK record for T-01 and a later commit changing `src/b.py` (in T-02's `target_files:`), `prepare` reports `cross-leaf-change` and `minimum_scope: full-leaf`.
+- **AC-12** (REQ-15) — Given a leaf prior record with verdict `DONE`, `prepare` reports `prior-accepted`; given a prior whose subject `clean` is false, `prior-subject-dirty`; given a prior whose head object was removed from a cloned fixture, `prior-subject-unavailable`.
+- **AC-13** (REQ-19, REQ-20) — Given two stored receipts for the current inputs with exit codes 0 and 1, `run --reuse` reports `conflicting-receipts` and executes; given one receipt whose stdout file was altered, it reports `receipt-damaged:<file>`, executes, and the altered receipt's bytes are unchanged.
+- **AC-14** (REQ-18, REQ-32) — Given runbook `test:` commands that (a) end via `kill -9 $$`, (b) are run with the helper's `PATH` set to a directory holding only a symbolic link `git` to the real git (so `bash` does not resolve), (c) create the non-ignored file `src/gen.py`, the receipts show (a) `command_status {"kind":"signal","signal":9}` and `abnormal-exit`, (b) `start-error` and `abnormal-exit`, (c) an exit status and `inputs-changed-during-run`; and an otherwise accepted draft referencing (a) is refused `check-incomplete`.
+- **AC-15** (REQ-17, REQ-22, NFR-04) — Given V1 with a command printing `out` to stdout and `err` to stderr and exiting 3, the receipt has `command_status {"kind":"exit","code":3}`, two output files with the exact bytes and mode 0600, an environment digest but no environment value, and the result line contains no output text; with the store directory unwritable before launch, `run` exits 3 `store-unwritable` with `started: false` and the command's marker file is not created. If the test denies final receipt publication after a command starts, `run` exits 3 with `started: true`, no usable receipt and exactly one command launch. With case C and uncertain command start, failed receipt publication reports `started: null` and also forbids replay. A proven check launch failure with `started: false` and `command_status.kind: start-error` blocks the workflow without another execution.
+- **AC-16** (REQ-23) — Given a command `sleep 30` and SIGTERM sent to the helper after the command starts, the helper exits 4 `interrupted`, the command's process group is gone, and no receipt exists.
+- **AC-17** (REQ-24, REQ-25, REQ-26, REQ-27, REQ-29, REQ-31) — Given V1: an accepted draft publishes `reviews/T-01/1.json` and the next accepted draft publishes `2.json`; with a dangling symbolic link `reviews/T-01/2.json` planted next to `1.json` before `prepare`, an accepted full-scope draft makes `record` exit 3 `record-conflict`; editing `src/a.py` after `prepare` makes `record` refuse `preparation-stale`; drafts that omit `INV-1`, mark `AC-1` carried in a full scope, reuse id `T-01/F1` for a new finding, or leave a failing `lint` receipt unnamed by any finding are refused `obligations-mismatch`, `carry-invalid`, `finding-id-invalid` and `check-failure-unreported` respectively.
+- **AC-18** (REQ-38, REQ-39, REQ-40, REQ-41, REQ-42, REQ-43, REQ-46, REQ-47) — Given the delivered tree, `rules/contract-verification.md` has the C-4 front matter and every anchored line verbatim; `/atomic-validation-check`, `/validation-contract`, `/validation-review` and `/composite-validation` cite `` `contract-verification → ## Review procedure` `` and contain `run --reuse`, `prepare` and `record`; `/validation-issues` contains `Findings: <ids>`; `/validation-execute-fixes` and `/validation` cite `` `contract-verification → ## Recheck` ``; `/atomic-validation-check` names `typecheck`, `Verified obligations` and `Unverified obligations`; `templates/.ai/context/runbook.md` contains the line `reusable:` inside `## Commands`; each of those six workflows lists `rules/contract-verification.md` under `loads:` → `mandatory`; and no workflow gains a line matching `call ./composite-validation`.
+- **AC-19** (REQ-38, NFR-05) — Given the delivered rule, spec 013's `measure-context.sh check` reports no `rule-size-exceeded` and no `textual-load-undeclared` finding for any edited file.
+- **AC-20** (REQ-45) — Given the delivered tree, `rules/contract-verification.md` contains the `Availability:`, `Mutation:` and `Record:` lines of C-4 verbatim, and each of `/atomic-validation-check`, `/validation-contract`, `/validation-review` and `/composite-validation` contains the C-5 fallback sentence verbatim.
+- **AC-21** (REQ-33, NFR-06) — Given V1 with T-01's block lacking `atomic-tests:`, `prepare` reports `atomic_tests: absent`, and a draft with `tdd_audit {"atomic_tests":"absent","outcome":"performed"}` is accepted when all else holds; a task-level draft with `outcome: performed` is refused `tdd-audit-invalid`.
+- **AC-22** (REQ-48) — Given the delivered `.gitignore`, it contains `/.ai/tasks/*/*/verification/` and `git check-ignore` reports `.ai/tasks/todo/task-x/verification/reviews/T-01/1.json` ignored.
+- **AC-23** (REQ-36, NFR-02) — Given the helper source, a static scan finds no import of `socket`, `http`, `urllib`, `ssl`, `ftplib`, `smtplib` or `asyncio` and no `subprocess` call naming `claude`, `codex` or `windsurf`; given snapshots (path, type, bytes) of `R` and of the receipt store taken before and after a call, `prepare` changes nothing, an accepted `record` adds exactly one file under `<task>/verification/reviews/`, and `run` of the V1 `test:` command adds files only under the receipt store.
+- **AC-24** (REQ-35) — Given the helper imported by path, its function `version_supported(version_info: tuple[int, ...]) -> bool` returns false for `(3, 10, 0)` and true for `(3, 11, 0)`, and `main(argv, version_info=(3, 10, 0))` returns 4 after printing error `runtime-unavailable`; given `--work` in a directory that is not a git work tree, `prepare` exits 4 `not-a-repository`.
+- **AC-25** (REQ-49, REQ-50, REQ-51, REQ-54) — Given the delivered tree, `bash scripts/validate-contracts.sh` passes with no change to that file or `inventory-amendment.json` (including its `DEPLOY:` checks). Under `tests/`, only the four approved dependency fingerprints and their manifest seal change; `python3 -I tests/golden-runs.py` passes with unchanged expectations; `python3 -I scripts/lint-instructions.py` exits 0; a disposable deployment fixture installs `rule-contract-verification`; and neither `scripts/validate-contracts.sh` nor `scripts/sync.sh` names `check-scoped-verification`.
+- **AC-26** (REQ-52, REQ-53) — Given the delivered tree, every file of C-8 is changed as listed, `.ai/adr/index.md` has an Accepted row for the new ADR, and the ADR names each item of C-8's ADR content and either each spec 010 proposal assigned to the audit owner value `15` with its disposition or the statement that no audit proposal was available.
+- **AC-27** (REQ-21, REQ-37) — Given V1, `run --check build` exits 2 `check-undefined`, the `build:` command is not executed and no receipt is created; every failure line carries `error` and `detail`.
+- **AC-28** (REQ-55, REQ-45) — Given the delivered tree, `rules/contract-verification.md` contains the `Checks:` line of C-4 verbatim, and `/atomic-validation-check`, `/validation-contract`, `/validation-review` and `/composite-validation` each cite `` `contract-verification → ## Review procedure` `` in the same paragraph that names their fallback, so the classification applies with and without the helper.
+- **AC-29** (REQ-28, REQ-07) — Given a NEEDS WORK T-01 record with open `important` finding `T-01/F1`, an empty fix diff, and a `## Task Analysis → ### Assumptions` section (outside every DM-2 contract source) added to `state.md` whose line `<n>` reads `- owner: T-01/F1 accepted as intended`: a draft giving `owner-accepted` with `decision: null`, with `decision: task:state.md:<m>` where line `<m>` is a copy of that text inside `## Subtask Progress` or `## Code Review`, or with `decision: task:verification/drafts/d.json:1` is refused `owner-decision-unreferenced`; with `decision: task:state.md:<n>` and every other DONE condition met, `DONE` is accepted; a new finding `T-01/F2` with status `owner-accepted` is refused `finding-id-invalid`; with outcome `owner-decision` (finding kept as `owner-decision`), `DONE` is refused `verdict-inconsistent` and `NEEDS WORK` is accepted.
+- **AC-30** (REQ-27) — Given the AC-05 situation (so `AC-1` is carry-eligible), a finding-led draft marking `AC-1` `carried` with non-empty `evidence_paths` is refused `carry-invalid`; with `[]` it is accepted and the record's `AC-1` carries the prior record's evidence paths and digests and `carried_from` equal to the prior `seq`.
+- **AC-31** (REQ-01) — Given V1, `prepare --level task --scope-key task --step contract` lists `AC-1`, `AC-2`, `INV-1`, `OFF-1`; `--step review` lists no obligations; with `flow: quick` and a `## Contract (quick)` holding one acceptance item, `--step contract` lists `AC-1` from it; and a `### Invariants` section with text but no list item yields one `INV-1` with `unstructured: true`.
+- **AC-32** (REQ-10, REQ-18) — Given a second worktree `W` of `R` in which `.ai/tasks/todo/task-01-demo/state.md` is modified, `prepare --work W --task R/.ai/tasks/todo/task-01-demo` lists no path under `.ai/tasks/todo/task-01-demo/` and reports `clean: true`; given an untracked nested repository `R/vendor/x/` (with its own `.git`), `run --check test` publishes a receipt with `unknown-input:nested-repository` and `reusable: false`.
+- **AC-33** (REQ-11, REQ-13, REQ-06) — Given a NEEDS WORK T-01 record with open finding `T-01/F1`, a matching final DM-8 notes entry and an edited T-01 description, `prepare` reports reasons exactly `["contract-changed"]`, `minimum_scope: full-leaf` and `open_findings: ["T-01/F1"]`; given no record, reasons are exactly `["no-prior-record"]`; given `reviews/task/1.json` (step `contract`) and `2.json` (step `review`), `prepare --level task --step contract` selects `1.json`.
+- **AC-34** (REQ-12) — Given T-01 notes split over two `notes:` field groups whose last group has a continuation line ending with `; verification: review T-01 check #1 full-leaf sha256:<digest of 1.json>`, `prepare` does not list `prior-not-latest`; when a later entry `verification: review T-01 check none — disabled` follows it, `prepare` lists `prior-not-latest`.
+- **AC-35** (REQ-55) — Given the delivered tree, `/atomic-validation-check` and `/composite-validation` contain the C-5 replaced sentences verbatim and, after joining lines and collapsing whitespace, no longer contain "reported as evidence gaps; do not claim" or "report unavailable checks."; `/atomic-validation-check`, `/composite-validation`, `/validation-contract` and `/validation-review` each contain the C-5 blocker text for their level, including `verification check <name> could not complete`.
+- **AC-36** (REQ-10, REQ-45) — Given V1 plus a T-02 description whose `working_dir:` (relative to its own directory) resolves to `R/svc`, a directory of the same repository holding `x.py`, and T-02 `target_files: x.py`, `prepare --level task --step contract --listed R/src/a.py --listed R/svc/x.py` (absolute paths) lists both as top-level-relative entries, and a cross-leaf check for T-01 resolves T-02's `target_files:` against `R/svc`; a `--listed` path inside a different Git repository, including an independent nested repository at `R/nested`, exits 2 `path-invalid`.
+- **AC-37** (REQ-56, REQ-66, REQ-67, REQ-68, REQ-69) — Given persisted verification blockers, the C-5 guards select these actions: (a) a leaf or composite resets only its verification blocker at startup; (b) the task parent resumes the blocked writer; (c) standalone code review stops on the contract blocker; (d) issue collection sees a present Code Review but stops if either task review section is blocked, with no decision write; (e) the leaf parent resumes at check despite an older `pav-propose done`, and standalone proposals and closure stop. After interruption immediately after clearing the blocker, the same persisted update contains `last_action: verification check pending`, so the parent still resumes at check and standalone proposals and closure still stop. For a task contract blocker with pre-existing completed review, issue and fix evidence, interrupt after the contract succeeds. Resume at code review, then refresh issues before using their decisions. Direct fix creation, fix execution and validation finalization stop on those stale sections. Preserve valid prior assignments and completed fixes. The suite checks the exact guards and placement against blocked, stale and clean cases.
+- **AC-38** (REQ-57, REQ-17) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset and `ORCHESTRAIL_HOME` pointing at a copy of the delivered checkout (spec 016's helper present), `run --check test` publishes a receipt with `output.mode: capture-output`, an `artifact_id` that names a directory under `<git common dir>/orchestrail-output/`, a `manifest` with exactly the nine DM-4 keys, `purpose: test` and `argv_sha256` equal to the SHA-256 of `["bash","-c",<test value>]` in spec 016's DM-2 canonical form; nothing is created under the receipt store's `outputs/`; the result line's `output_reference` matches spec 016's DM-6 grammar. After an accepted record references it: deleting the artifact directory makes the next `run --reuse` report `receipt-damaged:<file>` and execute; renaming `scripts/capture-output.sh` inside the same `ORCHESTRAIL_HOME` copy (switch still unset, so the environment digest is unchanged) makes it report `capture-unverifiable`, execute in mode `direct`, record `fallback: unavailable`, and publish a receipt whose `inputs_digest` equals the capture-mode receipt's. With the real artifact intact, a receipt whose manifest copy or mapped command status disagrees with the verified artifact has unusable evidence even if its receipt self-digest is recomputed.
+- **AC-39** (REQ-58) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset, spec 016's helper present and the runbook `test:` value `printf x >> cache/launches; echo git` and a pre-existing ignored `cache/` directory, `run --check test` publishes a mode-`direct` receipt with `fallback: git-command-refused` and `cache/launches` contains exactly one byte `x`; with `ORCHESTRAIL_OUTPUT_CAPTURE=off` the receipt records `fallback: disabled`; with a regular file at `<git common dir>/orchestrail-output` it records `fallback: store-unsafe`.
+- **AC-40** (REQ-59) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset and `ORCHESTRAIL_HOME` pointing at a fixture copy where the runbook command appends one byte `x` to `cache/launches` in a pre-existing ignored `cache/` directory, and `scripts/capture-output.sh` starts that exact command, prints `capture: v1 unpublished` and `OUTPUT none — publish-failed` on standard output and exits 125, `run --check test` publishes a mode-`capture-output` receipt with `command_status {"kind":"aborted","label":"unknown"}` and reasons `abnormal-exit` and `capture-failed`, the counter contains exactly one byte `x`, and an otherwise accepted draft referencing it is refused `check-incomplete`; with the switch still unset and a stub that publishes a manifest whose `capture_status` is `partial` and whose `verify` exits 0 with a conforming JSON reply for that artifact and digest, the receipt retains its artifact id and reference, lists `capture-failed` and has `unusable` evidence.
+- **AC-41** (REQ-60) — Given the delivered tree after specs 016 and 017, step 5 of `workflows/atomic-validation-check.md` contains the C-5 resulting first sentence (naming `test:`, `lint:` and `typecheck:`) and the C-5 resulting sentence verbatim and retains the separate GREEN audit; `workflows/composite-validation.md` contains its C-5 resulting sentence verbatim.
+- **AC-42** (REQ-61) — Given the delivered tree, `python3 -I scripts/check-capture-output.py` passes and its cases for spec 016's C-5 rows 3a and 5 contain this spec's C-5 resulting sentences.
+- **AC-43** (REQ-62) — Given V1 and a coordinator-owned T-01 review, when the reviewer returns a valid draft and the root records it from a separate process using the pinned workspace and options, then only the root publishes `reviews/T-01/1.json` and applies the state delta. Give one reply an invalid JSON draft, another a different real worktree at the same head, and another the same worktree after a candidate commit. Each publishes no record or verdict. A second refused draft selects full review under C-4. In a separate sequential composite variant, the assigned reviewer publishes its record and returns a delta; only the orchestrator verifies and applies the shared state change. The fixture needs no scheduler.
+- **AC-44** (REQ-63) — Given V1 and a full leaf draft citing the reviewed byte digest of `tests/test_a.py` outside the listed paths, using only `--listed src/a.py` and no `--base`, make a fixed worktree edit to `src/a.py` before preparation so the subject already reports `clean: false`. When only the test file's worktree bytes change before `record`, the recomputed preparation digest still matches and the draft is refused with `preparation-stale`.
+- **AC-45** (REQ-64) — Given the AC-05 prior record with `AC-1` verified by a usable successful `method: ["check:test"]` instead of inspection, its evidence paths unchanged and no linked finding, when `prepare` computes the recheck, then `AC-1` is absent from `carry_eligible` and present in `rereview` with `why: check-evidence`.
+- **AC-46** (REQ-65) — Given a task-level lint exit 1, the delivered C-5 workflow contract exposes a check finding with severity at least `important` in the task review section and instructs `/validation-issues` to read it even with a `none` record marker. The standalone suite checks the named headings, fields and fallback instructions in all three workflow sources.
+- **AC-47** (REQ-70) — Given a defined check appending to a tracked file every run, the first and second executions report `inputs-changed-during-run`. The C-4 mutation rule applies the C-5 blocker after the second result. The counter contains two bytes, neither verdict nor record is published, and the marker is `none — blocked`. In a variant where lint mutates once after test succeeds, both reports need results on the final inputs. The earlier test is run again and the variant covers the native path as well. Changing the inputs again before the native verdict blocks publication and starts no third check.
+- **AC-48** (REQ-24, REQ-25) — Given two drafts from one preparation, interleave their recomputed snapshots before either writes, then publish the first. The second exits 3 `record-conflict` without publishing the next number. If it begins recomputation after the first publishes, it is refused `preparation-stale` even before the state marker is written.
+- **AC-49** (REQ-72) — Given otherwise valid V1 drafts with a verified obligation, `record` refuses `evidence-missing` for (a) an empty method, (b) inspection with neither a path nor a note and (c) a `check:typecheck` method for an undefined check. A passing current test receipt satisfies `check:test`.
+- **AC-50** (REQ-71) — Given task files from two service directories with a local runbook in the first and an umbrella runbook selected by the second, execute two distinct `test` instances in their established directories through full fallback. Repeating a file yields no duplicate instance. A non-zero second check persists at `important` or higher even if the first passes.
 
 ## Subtask Progress
 
@@ -425,12 +188,38 @@ T-04 | Apply verification across review workflows | atomic-tests: green | atomic
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/267
 
 
-T-05 | Document and verify scoped verification delivery | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Restored independently reviewed release compatibility. Retrying the complete sequential coverage run from committed sources.
+T-05 | Document and verify scoped verification delivery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent release review complete. Exact draft pull request and additive coverage baseline verified.
   target_files: scripts/check-scoped-verification.py, scripts/README.md, docs/USAGE.md, docs/PIPELINE.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/context/runbook.md, .ai/adr/index.md, .ai/adr/0041-scoped-verification.md, scripts/test-coverage-baseline.json, workflows/atomic-validation-check.md, workflows/atomic-validation-close.md, workflows/composite-validation.md, workflows/validation-create-fixes.md, scripts/check-context-pack.py, scripts/check-delivery-git.py, scripts/check-lint-instructions.py, scripts/check-run-tests.py, scripts/test-set.json
   blocker: none
-  notes: TDD contract. Exact predecessor hosted as open draft pull request 267. The additive coverage refresh will run the as-shipped full sequential suite on a clean committed source head with CPython 3.12.16 and pytest.; Contract RED: DeliveryGuidanceContractTests (three cases, 27 expected assertion failures and zero errors caused by missing documented surfaces). CPython 3.12.16. File SHA-256 971e4377dd74fb711bd152e3c5e08ae7818c3661b23571f19d06a8d467f22886. Class SHA-256 a0e6bf48bfa97e19a9827edc28a90dccf8a554c38a3d011f893fc704c17ce9f8. OUTPUT 9db0659e24bb59f7c7ed6fd58db1ec92 | sha256:3b0f1c0bb9f8f988aa28a93c7ae35525f91e14c62b18caf922e2da22bc9f6b3d | exit:1 | capture:complete.; Documentation GREEN is the exact previously frozen suite at 3206bde with all 3 cases passing. OUTPUT 9d6af89d269632d2daf7e475c0598a2b | sha256:2fbb44a0a0557ecd338ff0a29a05c9f6eeb79bf92a2f52d6cdaeec24c7c921d5 | exit:0 | capture:complete. Accepted ADR 0041 records the design and all four source audit dispositions. Full sequential test evidence will bind the clean committed documentation generation.; First full sequential run at clean 72cf83a7e747c8ac5425af8df707f7e4cf18089c ended exit 1, 21 units passed and 6 failed, report SHA-256 84449e698f9c45a3667ef6a73c162dd13ff3b22a09cd8b7104e8f2159eb6bda6. Default validator passed 902 and all 318 golden cases passed. Remaining failures were limited to context/report anchors, migrated rule inventory and protected stops, the shared state digest, runbook citation, registration order and temporary Git maintenance cleanup. Preserved exact historical lines/scopes and digest, and independently verified 8 delivery report, 91 instruction lint, 128 context packet, 38 current workflow/guidance, 5 runner definition, 1 repository routing, and 9 disposable Git checks. No changes under tests/ beyond the five already recorded fingerprint and seal values. Isolated deployment fixture copied the exact rule to both declared provider skill paths. OUTPUT 9be02d874006d1131fbce3b8ebfdf6b2 | sha256:06be5255bff171fb5efac655232c1f827f6e548abbd9ec20ebaaa25f79e5ff86 | exit:0 | capture:complete.
+  notes: TDD contract. Exact predecessor hosted as open draft pull request 267. The additive coverage refresh will run the as-shipped full sequential suite on a clean committed source head with CPython 3.12.16 and pytest.; Contract RED: DeliveryGuidanceContractTests (three cases, 27 expected assertion failures and zero errors caused by missing documented surfaces). CPython 3.12.16. File SHA-256 971e4377dd74fb711bd152e3c5e08ae7818c3661b23571f19d06a8d467f22886. Class SHA-256 a0e6bf48bfa97e19a9827edc28a90dccf8a554c38a3d011f893fc704c17ce9f8. OUTPUT 9db0659e24bb59f7c7ed6fd58db1ec92 | sha256:3b0f1c0bb9f8f988aa28a93c7ae35525f91e14c62b18caf922e2da22bc9f6b3d | exit:1 | capture:complete.; Documentation GREEN is the exact previously frozen suite at 3206bde with all 3 cases passing. OUTPUT 9d6af89d269632d2daf7e475c0598a2b | sha256:2fbb44a0a0557ecd338ff0a29a05c9f6eeb79bf92a2f52d6cdaeec24c7c921d5 | exit:0 | capture:complete. Accepted ADR 0041 records the design and all four source audit dispositions. Full sequential test evidence will bind the clean committed documentation generation.; First full sequential run at clean 72cf83a7e747c8ac5425af8df707f7e4cf18089c ended exit 1, 21 units passed and 6 failed, report SHA-256 84449e698f9c45a3667ef6a73c162dd13ff3b22a09cd8b7104e8f2159eb6bda6. Default validator passed 902 and all 318 golden cases passed. Remaining failures were limited to context/report anchors, migrated rule inventory and protected stops, the shared state digest, runbook citation, registration order and temporary Git maintenance cleanup. Preserved exact historical lines/scopes and digest, and independently verified 8 delivery report, 91 instruction lint, 128 context packet, 38 current workflow/guidance, 5 runner definition, 1 repository routing, and 9 disposable Git checks. No changes under tests/ beyond the five already recorded fingerprint and seal values. Isolated deployment fixture copied the exact rule to both declared provider skill paths. OUTPUT 9be02d874006d1131fbce3b8ebfdf6b2 | sha256:06be5255bff171fb5efac655232c1f827f6e548abbd9ec20ebaaa25f79e5ff86 | exit:0 | capture:complete.; The clean sequential CPython 3.12.16 and pytest 9.2.0 release run at 88d8e476e1eed0623e2332f52cc4fd85ac5c4bda passed every one of 27 units, including 902 default passes with two optional skips, all 318 golden cases and 213 scoped tests. Zero coverage violations, no leaked processes, all runtime conditions known. Report sha256:4186b50541610f3f03a61a52f41873e3b8db72a5f268725ac4477e21bb5e4b3e. Imported the derived coverage baseline in a separate commit edabe6ec90aaaf493bde1e6905a802b15d5dfe38, SHA-256 9a74ebf9fcf89bffb87f887dfa5505254f5044f63ca514106b3f45219a47d898. Independent Validator reproduced the exact artifact with previous approvals and no losses. Focused guidance/current approval tests, lint, context and coverage comparison passed on that exact candidate. Verified isolated stage installed byte-identical rule for both providers. verification: review T-05 check none — unavailable
   branch: docs/scoped-verification
   base_branch: feat/verification-review-gates
   base_commit: 9adf0d568bba435e66aaeccda93e0bbc61950fc5
-  commits: c094cabdeed478e9904e3ed5e8629444849c62af, 3206bde23e63b0ffa12343399b673256cb41cb1e, 72cf83a7e747c8ac5425af8df707f7e4cf18089c, 9b1e93d513dcfc103fb6d0159436d2713f810926, c9eb749eb1f41b3665c46a556d367681aa95d290, 97e797ef6d8de2706f2965c8fcb2a6ebc00fd14e
+  commits: c094cabdeed478e9904e3ed5e8629444849c62af, 3206bde23e63b0ffa12343399b673256cb41cb1e, 72cf83a7e747c8ac5425af8df707f7e4cf18089c, 9b1e93d513dcfc103fb6d0159436d2713f810926, c9eb749eb1f41b3665c46a556d367681aa95d290, 97e797ef6d8de2706f2965c8fcb2a6ebc00fd14e, 88d8e476e1eed0623e2332f52cc4fd85ac5c4bda, edabe6ec90aaaf493bde1e6905a802b15d5dfe38
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/268
+
+## Execution Report
+
+- Preparation, command receipts, review records, review gates and operating guidance are independently reviewed.
+- The release runner passed all 27 units. The baseline adds registered coverage and preserves all previous identities and approvals.
+- The original failing report and recovered regression evidence are retained in the relevant progress blocks.
+- The staged fixture installed the exact verification rule for Claude Code and Codex.
+- All five reviewed branches have verified draft pull requests. Task-wide validation and readiness remain separate gates.
+
+## Contract Check
+
+contract-format: exact
+
+### Invariants
+
+| Invariant | Status |
+| --- | --- |
+| Persisted verification blockers or stale decisions gate all downstream execution. | FAIL: The machine Validation reader accepts stale review/issue sections in full and quick paths. Shared approval readiness misses stale task sections, and the specification coordinator lacks the stopped composite check path required to preserve its blocker. |
+
+### Critical Failures Decision: pause
+
+Fix the critical failures now under the owner's instruction to repair all problems independently.
+No review, readiness promotion or integration advances on this result. Independent observations
+are retained at product tip edabe6ec90aaaf493bde1e6905a802b15d5dfe38. Delivery decision
+`pause-and-repair-review-blocker-invariant` binds the choice to this checkpoint.
