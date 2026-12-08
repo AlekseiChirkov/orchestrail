@@ -3540,12 +3540,14 @@ class InactiveFixConsumerTests(unittest.TestCase):
         self.write(TASK / "state.md", state)
         return state
 
-    def bind_composite(self, state: str, children: tuple[str, ...] = ("T-01",)) -> str:
+    def bind_composite(self, state: str, children: tuple[str, ...] = ("T-01",), *,
+                       recorded_base: bool = True) -> str:
         subject = {
             "active_children": sorted(children),
             "repositories": [{
-                "base": self.base, "name": ".",
-                "paths": [{"path": "src/a.py", "status": "M", "mode": 0o644, "kind": "file",
+                "base": self.base if recorded_base else None, "name": ".",
+                "paths": [{"path": "src/a.py", "status": "M" if recorded_base else "listed",
+                           "mode": 0o644, "kind": "file",
                            "sha256": digest((self.repo / "src/a.py").read_bytes())}],
             }],
         }
@@ -3783,10 +3785,19 @@ except Refusal as error:
         state = self.withdraw(composite=True)
         current = self.bind_composite(state)
         marker = re.search(r"verification: integration T-03 [^\n]+", current)[0]
+        blocked_review = "verification: review T-03 integration none — blocked"
+        blocked_state = current.replace(
+            f"children: T-01, {self.withdrawn_id}\n  blocker: none",
+            f"children: T-01, {self.withdrawn_id}\n"
+            "  blocker: verification check test could not complete — interrupted",
+        )
         for condition, content in (
             ("missing", state),
             ("stale-subject", current.replace(marker, re.sub(r"sha256:[a-f0-9]{64}", "sha256:" + "0" * 64, marker))),
             ("stale-membership", current.replace(marker, marker + "," + self.withdrawn_id)),
+            ("current-blocker", blocked_state),
+            ("latest-review-blocked", current.replace(marker, marker + "; " + blocked_review)),
+            ("blocked-review-with-continuation", blocked_state.replace(marker, marker + "\n    " + blocked_review)),
         ):
             with self.subTest(composite_evidence=condition):
                 self.write(TASK / "state.md", content)
@@ -3796,6 +3807,47 @@ except Refusal as error:
         self.assertEqual(self.delivery()["items"], ["T-01"])
         self.assertIn(f"children: T-01, {self.withdrawn_id}", (self.task / "state.md").read_text())
         self.assertEqual((self.task / "state.md").read_text(), current)
+        superseded = current.replace(marker, f"{blocked_review}; {marker}; "
+                                     "verification: review T-03 integration none — disabled")
+        self.write(TASK / "state.md", superseded)
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        self.write(TASK / "state.md", current)
+        capture_argv = [sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"),
+                        str(self.task / "state.md"), "--composite-subject", "T-03", "--composite-surface"]
+        plan_path = self.task / "plan.md"
+        reviewed_plan = plan_path.read_text()
+        with self.subTest(composite_capture="one pending reviewed child"):
+            plan_path.write_text(reviewed_plan.replace("| Active product | leaf | reviewed |",
+                                                      "| Active product | leaf | done |"))
+            self.assert_gates_refuse()
+            try:
+                capture = subprocess.run([*capture_argv, "--pending-reviewed-child", "T-01"],
+                                         cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+                self.assertEqual(capture.returncode, 0, capture.stderr)
+                self.assertEqual(json.loads(capture.stdout)["binding"], marker)
+                for extra in ([], ["--pending-reviewed-child", self.withdrawn_id]):
+                    refused = subprocess.run([*capture_argv, *extra], cwd=self.repo, env=self.env,
+                                             text=True, capture_output=True, timeout=20)
+                    self.assertEqual(refused.returncode, 1, refused.stderr)
+            finally:
+                plan_path.write_text(reviewed_plan)
+        native = re.sub(r"^(?:  )?base_(?:branch|commit): [^\n]+\n", "", state, flags=re.M)
+        with self.subTest(composite_capture="native source without a recorded Git base"):
+            try:
+                self.bind_composite(native, recorded_base=False)
+                capture = subprocess.run(capture_argv, cwd=self.repo, env=self.env, text=True,
+                                         capture_output=True, timeout=20)
+                self.assertEqual(capture.returncode, 0, capture.stderr)
+                paths = json.loads(capture.stdout)["repositories"][0]
+                self.assertIsNone(paths["base"])
+                self.assertEqual(paths["paths"][0]["path"], "src/a.py")
+                self.assert_completion(0)
+                self.write("src/a.py", "def f():\n    return 3\n")
+                self.assert_completion(1)
+            finally:
+                self.write("src/a.py", "def f():\n    return 2\n")
+                self.write(TASK / "state.md", current)
         for changed in ("bytes", "mode", "new-path"):
             with self.subTest(composite_input=changed):
                 if changed == "bytes":
@@ -3868,6 +3920,18 @@ except Refusal as error:
         self.stamp(self.render())
         with self.subTest(approval="revoked from reviewed assignment"):
             self.assert_gates_refuse()
+
+        self.created.remove(self.withdrawn_id)
+        self.plan_rows = [row for row in self.plan_rows if self.withdrawn_id not in row]
+        self.fix_block = ""
+        self.classification = ""
+        self.deferred = "None"
+        for approved in ("1. Retained repair.", "None"):
+            with self.subTest(unclassified_created_fix=approved):
+                self.approved = approved
+                description.unlink(missing_ok=True)
+                self.render()
+                self.assert_gates_refuse()
 
     def test_fresh_last_notes_entry_supersedes_old_context_without_changing_lifecycle(self) -> None:
         state = self.withdraw()
@@ -4217,6 +4281,26 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
                     fixture.delivery(status=1)
                 fixture.classification = fixture.classification.replace(
                     f"#1 Cache routing {separator} command behavior", f"#1 Cache routing {separator} service behavior")
+                fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", "T-05-fix-duplicate"))
+                fixture.assert_completion(0)
+                fixture.delivery(validate=True)
+                fixture.classification = original_classification
+
+        for classified, approved in (
+            ("Handle the `CACHE_KEY` entry", "Handle the `cache_key` entry"),
+            ("Resolve the cache entry!", "Resolve the cache entry?"),
+            ("Finish the cache entry.", "Finish the cache entry"),
+        ):
+            with self.subTest(classified_title=classified):
+                original_classification = fixture.classification
+                fixture.approved = f"1. {approved}\n   Reason: Approved by the owner."
+                fixture.classification = fixture.classification.replace("#1 Task repair", f"#1 {classified}")
+                fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", "T-05-fix-duplicate"))
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+                fixture.approved = f"1. {classified}\n   Reason: Approved by the owner."
                 fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", "T-05-fix-duplicate"))
                 fixture.assert_completion(0)
                 fixture.delivery(validate=True)
