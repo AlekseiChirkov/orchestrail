@@ -1,0 +1,23 @@
+.ai/tasks/todo/task-017-scoped-verification/state.md
+  s_09553ac931b252::t_f4950b33a20f2e 29,203-214,231
+.ai/tasks/todo/task-017-scoped-verification/T-06-fix-review-blockers/description.md
+  s_09553ac931b252::t_7ec2befa91ca53 1-36
+.ai/tasks/todo/task-017-scoped-verification/plan.md
+  s_09553ac931b252::t_02d86ba1c4cadb 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1efbf1880350ebda091503c931a218d9bc948c6a",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
