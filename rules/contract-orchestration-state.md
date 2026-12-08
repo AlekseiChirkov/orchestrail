@@ -53,12 +53,8 @@ When the caller owns publication, the reviewer returns its draft and pinned revi
 through `contract-verification → ## Review procedure`; the root publishes the record before
 applying the state delta and derives the notes entry from the publication result.
 
-For a stopped composite under `/spec-run` step 4.3, only the orchestrator applies the
-blocker update after independently verifying the assignment and current evidence that
-the required check could not complete. Its shared write sets `integration-validation: in-progress`
-and the verified `blocker:` and appends the final `none — blocked` verification note to
-that composite's existing notes. Preserve all other fields and history. No verdict,
-successful review delta, completion transaction or receipt is accepted on this path.
+For a stopped composite, only the orchestrator applies the verified blocker delta.
+See `/spec-run` step 4.3 for current evidence and the three permitted shared changes.
 
 After each sub-agent returns, the orchestrator verifies that the subtask's progress block is
 structurally intact (required fields present, status vocabulary valid). An agent that died
