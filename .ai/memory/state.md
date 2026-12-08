@@ -33,6 +33,7 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Claude capability declaration](../adr/0042-claude-capability-declaration.md) | completed: 2026-12-08 | note: five Claude records declared `yes` for Claude Code 2.1.339 from live probes; Git-rails fixture Git runs without automatic maintenance (spec 031 REQ-11 delivered early); prerequisite for delivering spec 031 with `/deliver-spec --base main`.
 - [Scoped verification](../tasks/completed/task-017-scoped-verification/state.md) | completed validation | note: verified receipts, immutable review evidence, bounded repair rechecks, approval gates and interrupted integration recovery passed the 27-unit release suite. The reviewed implementation is in PRs #264–#270.
 - [Autonomous specification delivery](../tasks/completed/task-030-autonomous-spec-delivery/state.md) | completed | note: the direct invocation, ordered integration, bounded recovery and finalization handoffs were independently verified in isolated repositories. Six implementation pull requests are integrated in main through `972fdfd908b07d635e87f08848a18d90ba8e56c3`.
 - [Scoped capability evidence](../adr/0039-scoped-capability-evidence.md) | completed | note: the declarations record freshly demonstrated isolated dispatch, follow-up retention, and disposable Git writes for the verified runtime; task artifact validation accepts quick execution with inline evidence and preserves full-tier checks.
