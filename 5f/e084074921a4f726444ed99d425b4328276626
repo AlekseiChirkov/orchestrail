@@ -1,0 +1,27 @@
+.ai/adr/index.md
+  s_9a826a95b19707::t_b2eccea65fc824 54
+docs/README.md
+  s_9a826a95b19707::t_331314e702ed52 29
+harness/claude/capabilities.md
+  s_9a826a95b19707::t_82b05f096ae52c 112-115,117,120-123,125,128-131,133,145-148,150,153-156,158
+.ai/adr/0042-claude-capability-declaration.md
+  s_9a826a95b19707::t_b8776b4dead036 1-37
+docs/analysis/2026-12-08-claude-capability-probe.md
+  s_9a826a95b19707::t_368312aa68a96e 1-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fe084074921a4f726444ed99d425b4328276626",
+  "prompts": {},
+  "sessions": {
+    "s_9a826a95b19707": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a4fe826-8a5f-4e3f-b636-600c3cd0a288",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
