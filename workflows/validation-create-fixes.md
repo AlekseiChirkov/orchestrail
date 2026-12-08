@@ -82,6 +82,8 @@ Quick tasks apply approved fixes inline in `/validation`; do not create atomic f
      fixes-count: 0
      Created: none
      ```
+   Use the following stop only in that verified no-history case:
+   - If the marker is `complete` and `fixes-count: 0` is present → **stop**: "No fix-tasks were created (all issues deferred). `/validation-execute-fixes` has nothing to do. Proceed to `/validation-finalize`."
    - If all remaining historical fixes are proven inactive and no required work remains,
      return to finalization's current-tree integration Guard; the preserved non-zero count
      does not block it. Otherwise return the current approval readiness result to the caller.
@@ -148,8 +150,9 @@ Quick tasks apply approved fixes inline in `/validation`; do not create atomic f
 
 5. Update `state.md`:
    Upsert a canonical block for each new fix under `## Subtask Progress`, preserving existing progress. Initialize new blocks with
-   `atomic-tests: not-started`, both atomic phases `not-started`, `last_action: not-started`,
-   `blocker: none`, and required `target_files:` / `notes:` even when empty.
+   `atomic-tests: not-started`, both atomic phases `not-started`, `blocker: none`,
+   and required `target_files:` / `notes:` even when empty. Initialize `last_action: not-started`
+   in the same write.
    a. Upsert `## Fix-Tasks` (create if absent), unioning prior/new Created IDs once and counting the complete list:
    ```
    ## Fix-Tasks

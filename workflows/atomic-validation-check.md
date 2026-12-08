@@ -82,6 +82,7 @@ Resolve the description and parent task paths before changing directories. Resol
 if absent, use the invocation directory. Set `WORK_DIR` to that absolute directory
 and `AI_DIR = WORK_DIR/.ai`. The umbrella is `WORK_DIR/../.ai`.
 Keep task-artifact paths absolute; run code reads, writes, and commands in `WORK_DIR`.
+For an umbrella runbook, use the umbrella root (`bootstrap-atomic-execution → ## Context Bootstrap`).
 
 ---
 

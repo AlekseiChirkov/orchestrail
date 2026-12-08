@@ -106,17 +106,17 @@ recordless evidence, recompute the full saved snapshot of paths, modes and bytes
 snapshot cannot establish current integration. Treat missing or mismatched evidence as stale.
 
 3. Check `integration-validation` field in the composite block:
-   - If `integration-validation: complete` and its verified evidence matches the current
-     combined tree and derived active children → **stop**: "Integration validation already
-     complete. Re-running will overwrite. Confirm? (yes/no)" Wait for explicit confirmation.
-     Missing or stale current-tree evidence instead resumes step 1 without erasing the old record.
+   For a complete result with missing or stale current-tree evidence, preserve the old
+   record and select step 1 after the remaining Guard checks. The confirmation below
+   applies to a complete result whose evidence matches the combined tree and active children.
+   - If `integration-validation: complete` → **stop**: "Integration validation already complete. Re-running will overwrite. Confirm? (yes/no)" Wait for explicit confirmation.
    - If `integration-validation: in-progress` or `failed` → rerun the integration check against current evidence; reuse recorded decisions and existing fix siblings rather than recreating them.
    - If `integration-validation: not-started` or absent → start from step 1.
 
-4. Verify the derived active children are individually reviewed:
+4. Verify the derived active children are individually reviewed. In this step, a child
+   means a member of the derived active set.
    - For each active child: check `atomic-validation: complete` in its leaf block.
-   - If any active child is NOT `complete` → **stop**: "Integration validation cannot run:
-     active child T-XXb is not yet reviewed (atomic-validation: <current status>). Complete active children first."
+   - If any child is NOT `complete` → **stop**: "Integration validation cannot run: child T-XXb is not yet reviewed (atomic-validation: <current status>). Complete all children first."
 
 ---
 
@@ -256,7 +256,8 @@ new state field or lifecycle status.
      preserve matching lists as the source of membership.
    - Add T-04d to `plan.md → ## Subtasks` table with `Type: leaf` and `Status: not-started`.
    - If `## Fix-Tasks` already exists, append each new sibling once to `Created:` and update `fixes-count:`; preserve existing entries/classification.
-   - Add a canonical leaf block with `atomic-tests: not-started`, `last_action: not-started`, empty `target_files:` / `notes:`, and `blocker: none` in `state.md → ## Subtask Progress`.
+   - Add a canonical leaf block with `atomic-tests: not-started`, empty `target_files:` / `notes:`, and `blocker: none` in `state.md → ## Subtask Progress`.
+     Initialize `last_action: not-started` in the same write.
    - **Revert the composite's `integration-validation` field to `not-started`** in the composite block (the composite is not reviewed until the fix closes and integration validation re-runs).
    - Update `plan.md` composite row `Status` back to `in-progress`.
 

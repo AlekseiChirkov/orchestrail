@@ -131,8 +131,10 @@ Before updating plan.md in step 2, load `contract-state-progress → ## Status T
    d. If NOT all active children are complete → do not trigger yet; report "Waiting for siblings: T-04c (not yet reviewed)."
 
 
-6. For an integration-only resume, report the integration result without claiming a new
-   leaf closure; include every returned composite delta. Otherwise report: "Task T-XX closed. Status: reviewed. Parent `plan.md` and `## Subtask Progress` updated (or returned as deltas)."
+   For an integration-only resume, use the reporting instructions in step 6 and omit its
+   leaf-closure status line. Report the integration result and include every returned composite delta.
+
+6. Report: "Task T-XX closed. Status: reviewed. Parent `plan.md` and `## Subtask Progress` updated (or returned as deltas)."
    Render `contract-reports → ## Completion report` and apply
    `contract-reports → ## Consuming reports` to every returned plan, compression and
    composite delta, including results of triggered composite validation.
