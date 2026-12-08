@@ -7,7 +7,7 @@ completed_at: 2026-12-08
 # 017. Scoped verification: review evidence, reuse for unchanged inputs and finding-led recheck
 
 > **Delivery boundary, 2026-12-02.** The former parallel-children design is preserved at Git
-> revision `42325d2`. The current [parallel execution program](027-parallel-execution-program.md)
+> revision `42325d2`. The current [parallel execution program](../027-parallel-execution-program.md)
 > owns scheduling and integration. Scoped verification can ship on the sequential workflows.
 > REQ-62 defines the handoff for a coordinator-owned review.
 
@@ -33,7 +33,7 @@ completed_at: 2026-12-08
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** Atomic contract checks, an independent Validator, frozen test evidence, and task-level review gates exist.
 - **Outstanding scope and limits:** Effective-input test receipts, qualified verification tiers, cross-session evidence reuse, and the formal finding-led incremental review protocol remain undelivered. Existing reviewer passes do not certify the future tiers.
-- **Sources:** [`workflows/pav-check.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pav-check.md), [`workflows/pv-contract.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-contract.md), [`workflows/pv-review.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-review.md), [`workflows/spec-run.md`](../../workflows/spec-run.md).
+- **Sources:** [`workflows/pav-check.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pav-check.md), [`workflows/pv-contract.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-contract.md), [`workflows/pv-review.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-review.md), [`workflows/spec-run.md`](../../../workflows/spec-run.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ### Change log of the original (preserved verbatim)
@@ -52,7 +52,7 @@ separate audit report mentioned by the source documents is absent from the snaps
 used as evidence of implementation. Receipts of reproducible checks, qualified cheaper modes
 and rechecking only the affected area are not yet declared implemented. This specification
 changes evidence preparation and the scope of review. Automatic repair and exemption from the
-stop are defined exclusively by [019](019-local-repair-and-escalation.md).
+stop are defined exclusively by [019](../019-local-repair-and-escalation.md).
 
 **2. Goal and boundaries.** Repeat only those checks whose inputs or scope have justifiably
 changed, while keeping an independent assessment of all criteria and of the behaviour of the
@@ -270,10 +270,10 @@ They write free-text findings and give no receipt or stable handoff for recheck
 (`workflows/atomic-validation-check.md:90-96`, `workflows/atomic-validation-check.md:152-162`,
 `workflows/validation-execute-fixes.md:58-63`).
 
-**Planned interfaces.** [Context tiering](completed/013-context-tiering.md) supplies the Check report
-and load discipline. [Task context](completed/014-task-context-and-reuse.md) supplies the Validator packet.
-[Orchestrator overhead](completed/015-orchestrator-overhead.md) supplies shared data conventions.
-[Bounded output](completed/016-bounded-tool-output.md) supplies capture and artifact verification.
+**Planned interfaces.** [Context tiering](013-context-tiering.md) supplies the Check report
+and load discipline. [Task context](014-task-context-and-reuse.md) supplies the Validator packet.
+[Orchestrator overhead](015-orchestrator-overhead.md) supplies shared data conventions.
+[Bounded output](016-bounded-tool-output.md) supplies capture and artifact verification.
 C-6 states the integration boundaries.
 
 ## Goal
@@ -1735,7 +1735,7 @@ no cost or time cap introduced).
 
 ## Assumptions
 
-- A-01 | File names | Resolved: target the shipped canonical names | Source: [spec 011](completed/011-model-only-harnesses-and-rule-naming.md), ADR-0029, and the migration map linked in Notes | Reversible: yes
+- A-01 | File names | Resolved: target the shipped canonical names | Source: [spec 011](011-model-only-harnesses-and-rule-naming.md), ADR-0029, and the migration map linked in Notes | Reversible: yes
 - A-02 | Where the new tooling lives | Resolved: helper and suite under `scripts/`, outside the validator inventory and `tests/`; the helper is run with `python3 -I` without a Bash launcher, so the entry file as a whole uses only syntax older Python 3 interpreters parse and loads 3.11-only code after the check, for REQ-35's version check to decide (spec 020 A-26: entry module plus path-loaded engine) | Source: ADR-0019 Decision 3 (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`); spec 014 C-9 | Reversible: yes
 - A-03 | Whose receipts may be reused | Resolved: only receipts made by review workflows through the helper; Implementers never run it | Source: G3; `rules/contract-orchestration-roles.md:73-87` | Reversible: yes
 - A-04 | Which checks are reusable | Resolved: none unless the project lists them in `reusable:` | Source: original §6 ("unknown → run again"); best practice, smallest reversible choice | Reversible: yes
@@ -1851,9 +1851,9 @@ Auto-mode resolutions are recorded under Assumptions. Owner decisions of 2026-11
 
 ### Delivery prerequisites and canonical paths
 
-The [roadmap](README.md#dependency-order) lists 012, 014, 015 and 016 as prerequisites.
+The [roadmap](../README.md#dependency-order) lists 012, 014, 015 and 016 as prerequisites.
 014 brings 013 transitively. Spec 011 has shipped. The
-[canonical migration map](../../docs/audits/2026-11-25-rule-migration-map.md) resolves the
+[canonical migration map](../../../docs/audits/2026-11-25-rule-migration-map.md) resolves the
 older names in historical prose. The current delivery is independent of 024 and 027.
 
 ### Implementation hints (nonbinding)

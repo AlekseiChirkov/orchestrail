@@ -1,4 +1,4 @@
-spec_path: .ai/specs/017-scoped-verification.md
+spec_path: .ai/specs/completed/017-scoped-verification.md
 flow: full
 adr: .ai/adr/0041-scoped-verification.md (Accepted)
 
@@ -7,6 +7,7 @@ adr: .ai/adr/0041-scoped-verification.md (Accepted)
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 
 → archived to state-archive.md
