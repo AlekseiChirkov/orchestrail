@@ -231,37 +231,38 @@ unstable inputs may be run again — saving is not more important than sufficien
 
 ## Context & Problem
 
-Shipped behavior verified at Git revision `a91f627`:
+Shipped behavior verified at Git revision `e35d135e5eecf838bc829a554aaba14aad090c70`.
 
 1. Leaf review resolves changed files, runs the runbook's applicable test and lint and judges
    each criterion. Its separate TDD audit re-runs the leaf's GREEN command and checks frozen
-   evidence (`workflows/atomic-validation-check.md:40-71`). A failed review requires a fresh
-   check after repair (`workflows/atomic-validation.md:77-85`). The leaf writes a free-text
-   failure summary (`workflows/atomic-validation-check.md:103-111`).
+   evidence (`workflows/atomic-validation-check.md:84-140`). A failed review requires a fresh
+   check after repair (`workflows/atomic-validation.md:103-110`). The leaf writes a free-text
+   failure summary (`workflows/atomic-validation-check.md:152-162`).
 2. Task validation starts on the stack tip. Contract check and code review run in sequence and
-   run again after fix-tasks or quick inline repairs (`workflows/spec-run.md:427-437`,
-   `workflows/validation.md:87-107`, `workflows/validation-execute-fixes.md:49-51`).
-   Issue collection reads both task review sections (`workflows/validation-issues.md:25-37`).
+   run again after fix-tasks or quick inline repairs (`workflows/spec-run.md:651-661`,
+   `workflows/validation.md:128-143`, `workflows/validation-execute-fixes.md:58-63`).
+   Issue collection reads both task review sections (`workflows/validation-issues.md:31-54`).
 3. An independent Validator receives the description, test files and diff, and the orchestrator
-   stops at NEEDS WORK (`workflows/spec-run.md:378-394`, `rules/contract-orchestration.md:82-93`).
+   stops at NEEDS WORK (`workflows/spec-run.md:378-381`, `workflows/spec-run.md:581-595`,
+   `workflows/spec-run.md:603-605`, `rules/contract-orchestration-roles.md:73-87`).
    Composite validation checks the union of child files and returns shared-state changes as
-   deltas under orchestration (`workflows/composite-validation.md:20-29`,
-   `workflows/composite-validation.md:55-70`).
+   deltas under orchestration (`workflows/composite-validation.md:48-69`,
+   `workflows/composite-validation.md:93-110`).
 4. Runbook resolution runs service commands from the service working directory and umbrella
-   commands from the umbrella root (`rules/bootstrap-atomic-execution.md:16-24`). The template
+   commands from the umbrella root (`rules/bootstrap-atomic-execution.md:22-28`). The template
    lists test, lint, typecheck and build. Here build deploys instructions
    (`templates/.ai/context/runbook.md:10-15`, `.ai/context/runbook.md:7-11`).
 5. Deployment discovers top-level Markdown rule sources and installs them under the `rule-`
-   prefix (`scripts/deploy-skills.py:24`, `scripts/deploy-skills.py:520-544`). Frozen checks
+   prefix (`scripts/deploy-skills.py:24-26`, `scripts/deploy-skills.py:520-544`). Frozen checks
    require one composite invoker and enforce shared-file discipline
-   (`scripts/validate-contracts.sh:1598-1610`, `scripts/validate-contracts.sh:1941-1955`).
+   (`scripts/validate-contracts.sh:2058-2073`, `scripts/validate-contracts.sh:2149-2162`).
    The TDD contract covers legacy blocks, pinned evidence and blockers
-   (`rules/contract-tdd.md:34-53`, `rules/contract-tdd.md:209-212`).
+   (`rules/contract-tdd.md:20-34`, `rules/contract-tdd-lifecycle.md:20-37`).
 
 The cited leaf and task instructions run checks and re-establish coverage on each review.
 They write free-text findings and give no receipt or stable handoff for recheck
-(`workflows/atomic-validation-check.md:49-55`, `workflows/atomic-validation-check.md:103-111`,
-`workflows/validation-execute-fixes.md:49-51`).
+(`workflows/atomic-validation-check.md:90-96`, `workflows/atomic-validation-check.md:152-162`,
+`workflows/validation-execute-fixes.md:58-63`).
 
 **Planned interfaces.** [Context tiering](completed/013-context-tiering.md) supplies the Check report
 and load discipline. [Task context](completed/014-task-context-and-reuse.md) supplies the Validator packet.
@@ -357,9 +358,9 @@ helper is unavailable, reviewers perform the full review and apply the same requ
 | Tier | Verification configuration class; only `standard` exists | Original REQ-03 |
 | Helper | `scripts/scoped-verification.py` | This spec |
 | Receipt store | `<git common dir>/orchestrail-verification/` (DM-1) | This spec |
-| `WORK_DIR`, `AI_DIR`, task directory | As resolved by the calling workflow | `workflows/atomic-validation-check.md:30-34`; `rules/bootstrap-atomic-validation.md:16-20` |
+| `WORK_DIR`, `AI_DIR`, task directory | As resolved by the calling workflow | `workflows/atomic-validation-check.md:65-70`; `rules/bootstrap-atomic-validation.md:22-27` |
 | Canonical JSON, self-digest | As spec 015 defines them | `.ai/specs/completed/015-orchestrator-overhead.md`, Data Model preamble |
-| Verdict, severity | `DONE`/`NEEDS WORK`; `critical`/`important`/`optional` — unchanged | `workflows/atomic-validation-check.md:103-104` |
+| Verdict, severity | `DONE`/`NEEDS WORK`; `critical`/`important`/`optional` — unchanged | `workflows/atomic-validation-check.md:152-154` |
 
 Rejected synonyms: "cache" or "cache hit" for reuse (no provider cache is involved); "tier" for a
 scope; "incremental review" for finding-led recheck; "fixed" for the outcome `resolved`;
@@ -446,7 +447,12 @@ workflow or rule bind that file.
   other than `test`, `lint` or `typecheck`, THEN THE helper SHALL exit 2 with error
   `check-undefined` and execute nothing.
 - **REQ-22 Unwritable store.** IF the receipt store cannot be created or written, THEN `run` SHALL
-  exit 3 with error `store-unwritable` before executing the command.
+  exit 3 with error `store-unwritable` and `started: false` when detected before launch. If final receipt publication fails after an
+  execution attempt, `run` SHALL return `store-unwritable`, no usable receipt and no retry. Set
+  `started: true` when the command started, `false` when launch failure is proven and `null` when
+  start is uncertain. Include any observed `command_status`. An output failure may still publish
+  an unusable receipt under DM-4; a known start failure or missing usable outcome after a possible
+  start blocks under REQ-55.
 - **REQ-23 Interruption.** IF the helper receives SIGINT or SIGTERM during `run`, THEN THE helper
   SHALL forward the signal to the process group of the child it started (the command in mode
   `direct`, spec 016's helper in mode `capture-output`, which forwards it on by its own REQ-15),
@@ -503,7 +509,7 @@ workflow or rule bind that file.
   nothing.
 - **REQ-35 Runtime and repository.** IF the Python runtime is older than 3.11, or `--work` is not
   inside a git work tree, THEN THE helper SHALL exit 4 with error `runtime-unavailable` or
-  `not-a-repository` and write nothing.
+  `not-a-repository`, with the DM-10 response on stdout and no filesystem writes.
 - **REQ-36 Isolation.** WHILE any subcommand runs, THE helper SHALL write only inside the receipt
   store (`run`) and `<task>/verification/reviews/` (`record`), start no model, and open no network
   connection itself; the only other processes it starts are read-only git subcommands, the check
@@ -520,8 +526,10 @@ workflow or rule bind that file.
   before judging criteria, prepare with `--level leaf`, publish the record before writing the
   verdict, and append the DM-8 entry to its own leaf block after the verdict writes (C-5).
 - **REQ-40 Task review.** THE workflows `/validation-contract` and `/validation-review` SHALL cite the same section
-  and SHALL, when the helper is available, do the same at level `task` with steps `contract` and
-  `review`, writing the DM-8 entry as the last line of `## Contract Check` or `## Code Review`.
+  and SHALL, when the helper is available, run required checks, prepare at level `task`, review and
+  publish in that order with step `contract` or `review` and a null draft verdict. Upsert
+  `## Contract Check` or `## Code Review` after publication and put the DM-8 entry last.
+  Apply the existing critical-failure gate after the contract section is persisted.
 - **REQ-41 Issue mapping.** WHEN review records exist for the task, THE workflow `/validation-issues` SHALL
   add to each issue item one line `Findings: <ids>` listing the finding ids it merges.
 - **REQ-42 Fix-cycle rechecks.** THE workflows `/validation-execute-fixes` (step 4) and `/validation`
@@ -701,9 +709,13 @@ Leaf only: `atomic_tests` = the leaf block's `atomic-tests:` value or `absent`.
 
 `--listed` paths are absolute or relative to `--work`; the workflow passes each task-owned file
 resolved against its own subtask's `working_dir:` (several `working_dir:` values inside one work
-tree are therefore supported). Each must resolve inside the top-level directory of `--work`'s work
-tree, else exit 2 `path-invalid`; it is recorded relative to that top-level. A symbolic link is digested as the bytes of its target string. DM-4 governs its eligibility for reuse. For a `D` entry, "read in full" (REQ-04) means reading its base content
-(`git show <base>:<path>`).
+tree are therefore supported). Each path must remain inside the top-level directory of `--work`'s work tree, both lexically
+and after resolving symbolic links. The nearest existing parent directories of the lexical and resolved paths must belong to the same
+Git work tree. A nested or linked foreign repository, an escaping link, or an escaping path returns
+exit 2 `path-invalid`. Use the lexical top-level-relative name. A final symbolic link is digested
+as the bytes of its target string, including a broken link whose target stays inside the tree.
+An absent file has a null digest. DM-4 governs reuse eligibility. For a `D` manifest entry, read
+its base content (`git show <base>:<path>`). For a `D` fix-diff entry, read its prior-head content.
 
 ### DM-4 Check receipt (`check_receipt`)
 
@@ -743,7 +755,11 @@ digest is stored.
 `command_status.kind` is `exit`, `manifest.argv_sha256` equals the SHA-256 of the canonical JSON
 of `command.argv` (spec 016's DM-2 definition), `manifest.cwd` equals the real path of `--work`,
 and `bash <capture helper> verify --reference "<reference>" --work <WORK_DIR>` exits 0 when the
-evidence is evaluated (at reuse and at `record`); otherwise `unusable`.
+ evidence is evaluated (at reuse and at `record`). Require a successful verify JSON response
+ whose artifact id and manifest digest match the receipt and the reference. Read the exact
+ manifest bytes from that artifact, hash them, and require the same manifest digest. Compare
+ all duplicated manifest fields to those bytes and derive the receipt's command status from
+ the same manifest under DM-4a. A mismatch or unreadable evidence is `unusable`.
 
 ### DM-4a Capture delegation (spec 016)
 
@@ -809,7 +825,7 @@ above it. No record name, or no valid record of the step → `prior: null` and, 
 **Eligibility** for `finding-led` (level `leaf` or `task` only). When `prior-record-invalid` was set
 or no prior was selected, `reasons` holds only that reason or `no-prior-record`. Otherwise every
 failing
-condition among (2)–(7) is listed, sorted: (2) REQ-12 marker matches — else
+condition among (2)–(8) is listed, sorted: (2) REQ-12 marker matches — else
 `prior-not-latest`; (3) for a leaf, prior verdict `NEEDS WORK` — else `prior-accepted`; (4) prior
 `subject.clean` is true — else `prior-subject-dirty`; (5) prior `subject.head` exists
 (`git cat-file -e <head>^{commit}`) — else `prior-subject-unavailable`; (6) contracts equal per
@@ -817,8 +833,10 @@ REQ-13 — else `contract-changed`; (7) for a leaf, no cross-leaf path per REQ-1
 `cross-leaf-change`. For (7), each other leaf's `target_files:` entries are resolved against that
 leaf's own `working_dir:` (the first `working_dir:` line in `## Context` of the single
 `<task>/<id>-*/description.md`, relative to that description's directory; `--work` when absent)
-and count only when they resolve inside `--work`'s work tree. When all hold, `minimum_scope` is `finding-led`; otherwise `full-leaf` (leaf)
-or `full-task` (task). Level `composite` always yields `full-integration` with reason
+and count only when they resolve to the same Git work tree under DM-3. (8) Every current
+subject path already occurred in the prior subject or occurs in the fix diff. If a newly included
+path is outside the fix diff, add `review-surface-expanded`. When all conditions hold,
+`minimum_scope` is `finding-led`; otherwise use `full-leaf` (leaf) or `full-task` (task). Level `composite` always yields `full-integration` with reason
 `merged-result`. Scope order: `finding-led` < `full-leaf` = `full-task` = `full-integration`; a
 full scope must match the level (`full-leaf` for leaf, `full-task` for task,
 `full-integration` for composite).
@@ -987,7 +1005,8 @@ One line of canonical JSON without trailing spaces: `{"ok": true|false, "subcomm
 (the spec 016 OUTPUT line in mode `capture-output`, else `null`). `record` adds `record_path`, `file_sha256`, `seq`, or on refusal
 `reasons`. Failure lines carry `error` (code) and `detail`. A `run` failure also carries `started`
 (boolean or `null`). Only `false` proves that the check did not start. When spawning
-cannot be ruled out, use `null`. Missing, malformed or interrupted responses do not
+cannot be ruled out, use `null`. On receipt publication failure, include `command_status` when
+it was observed. Missing, malformed or interrupted responses do not
 establish pre-launch refusal.
 
 ## Contracts & Interfaces
@@ -1047,12 +1066,12 @@ Front matter: `description: Scoped verification — coverage, checks, reuse, rec
 
 ```text
 Availability: use the scoped-verification helper only when ORCHESTRAIL_HOME is set, the helper is readable and its version subcommand exits 0, and only when every file of the review lies in the git work tree of --work; the checks resolve to its local runbook and working directory, and wrapping preserves every check’s authorization and native controls. Otherwise follow full review and append the verification none entry with its reason.
-Order: run every defined check with run --reuse, then prepare, then review, then record, then write the verdict to state, and append the verification entry last; never run build. When the caller owns publication, return the draft for the coordinator handoff.
+Order: run every defined check with run --reuse, then prepare, review and record. After publication, write the leaf or composite verdict or upsert the task review section. The task review record carries a null verdict. Append the verification entry last. Never run build. When the caller owns publication, return the draft for the coordinator handoff.
 Obligations: every obligation prepare lists ends verified, carried, unverified or failed; only verified or carried counts as met.
 Checks: with or without the helper, a defined test, lint or typecheck check that exits non-zero is a finding of at least important severity naming that check; a defined check that cannot start, is ended by a signal or loses its captured output is a blocker: set blocker:, write no verdict, append the none entry with reason blocked, and stop.
-Mutation: after inputs-changed-during-run execute that check once more. A second mutation blocks the review with no verdict and no further launch.
+Mutation: compare working-tree inputs before and after each check, using receipt tree digests or native path, mode and byte snapshots. Before publishing a result, confirm each required check still matches the current inputs. After the first change, refresh stale results and repeat affected inspection. Execute any check at most twice. A second input change in the same review or a result that stays stale blocks the review with no verdict and no further launch.
 Record: the review publisher runs record before writing a verdict. Correct or widen a refused draft once. On a second refusal, finish in full scope using the fallback procedure.
-Fallback: use a full review. Retain current check evidence. Execute a check through its permitted native path when it has not started. Block on a possibly started check without usable evidence. On record conflict read the latest publication and leave it intact.
+Fallback: use a full review. Retain current check evidence. Execute a check through its permitted native path after a verified preflight refusal before any check launch attempt. Block on a known start error or a possibly started check without usable evidence. On record conflict read the latest publication and leave it intact.
 Handoff: return the draft and state delta when the caller owns publication. The caller checks the pinned review identity and workspace, saves the draft, and records before applying the delta. One fresh reviewer may correct a refused draft.
 Tier: the only verification tier is standard; any other tier needs a recorded owner decision backed by an independent comparison.
 ```
@@ -1078,12 +1097,16 @@ Expansion: use the full scope when prepare requires it or when any fix-diff path
 Merged results: review a composite in full on its current combined tree; a child's verdict never stands for it.
 ```
 
-**Fallback procedure.** After a failure that proves a check never started, execute that check
-once using the resolved runbook and spec 016 capture when available, otherwise directly.
+**Fallback procedure.** Execute a check natively only after an unavailable helper or a verified
+preflight refusal before any check launch attempt. Use the resolved runbook and spec 016 capture
+when available, otherwise execute directly. A known `start-error` blocks even with `started: false`.
 When a current check result was already obtained, keep its observed classification and
-perform full review. After an effective input change, run a fresh check. When the check may
-have started and no usable outcome survives, block and append `none — blocked` without
-another execution. An incomplete-check refusal follows this blocker path. On a publication
+perform full review. Use the same mutation rule when running checks natively. Compare the
+tracked and non-ignored input paths, modes and bytes in the resolved command worktrees outside the
+task directory. With no Git worktree, snapshot those same inputs in the resolved review and command
+directories using the native tools. An unverifiable snapshot cannot establish a current result.
+If a check may have started and no usable outcome survives, block and append `none — blocked`
+without another execution. An incomplete-check refusal follows this blocker path. On a publication
 conflict, read the latest state and record and leave the winning publication intact. Resume from the latest persisted state without accepting a competing draft or writing a competing marker.
 
 **Coordinator handoff (REQ-62).** The caller pins a leaf or composite review before
@@ -1103,29 +1126,33 @@ marker from the publication result. Other fields follow the caller's delta contr
 When the workspace is stale publish nothing. For an invalid or refused draft, give
 the refusal reasons to one fresh independent reviewer, then retry once. A second
 refusal selects full review by an independent reviewer. Existing composite deltas
-still go to the root. Spec 027 owns future dispatch and recovery.
+still go to the root. In sequential `/spec-run`, the independently assigned reviewer may write
+its own immutable record and draft only; it returns the record path and digest with the state
+delta. The orchestrator verifies both before accepting the verdict. If interrupted before applying
+the delta, accept only a verified matching record and delta, or conduct full review and keep the
+existing record. Spec 027 owns future parallel dispatch and recovery.
 
 ### C-5 Workflow and rule edits
 
 | File | Edit |
 |---|---|
-| `workflows/atomic-validation-check.md` | One paragraph after `## Context Bootstrap` citing `` `contract-verification → ## Review procedure` `` with the leaf `prepare` arguments (`--scope-key <T-XX>`, `--description`, `--base <base_commit>` when recorded, `--listed` for each `target_files:` entry, `--task-contract-hash`/`--packet-digest` when a spec 014 packet was used); step 4 resolves ownership and `--listed` without requiring a full pre-read in finding-led scope. After the checks, use `prepare` to select scope and inspect all manifest paths in full review, or all fix-diff paths and required evidence in finding-led review. Preserve the standalone GREEN and frozen-set audit. Step 5 runs the defined `test`, `lint` and `typecheck` checks "through `run --reuse` when the helper is available" and applies the C-4 `Checks:` line in both cases; before the verdict paragraph, "publish the record"; after the verdict writes, "append the DM-8 entry as the last entry of this leaf's notes", and the NEEDS WORK notes of `workflows/atomic-validation-check.md:109` are appended with spec 014's append rule rather than replacing `notes:`; the Check report fills `Scope: <scope> (minimum <minimum_scope>; <reasons>)`, `Verified obligations` (ids `verified` or `carried`), `Unverified obligations` (ids `unverified` or `failed`) and an `Evidence` line for the record file in spec 013's DM-7 form with scope `file` and format `text@1` |
-| `workflows/validation-contract.md`, `workflows/validation-review.md` | Add `contract-verification → ## Review procedure` at level `task` with steps `contract` and `review`. Preserve the ownership and directory resolution of their file-selection steps (`workflows/validation-contract.md:36-41`, `workflows/validation-review.md:42-46`). Use that complete file list for `--listed`, the command-directory selection and the change manifest. Select scope through `prepare` after required checks and before semantic inspection. In full and fallback review, read the complete selected surface, perform the existing semantic checks and judge all contract items. In finding-led review, freshly inspect every fix-diff path in full, the current evidence paths for every required re-review and all additional context needed to judge them. The contract step judges every obligation in `rereview`, carries only eligible inspection evidence and keeps the current exact-text result rows with carried evidence references. The code review step applies its usual risk, interface and regression checks to the fix diff and affected context and answers every open finding. Both steps answer every open finding and widen under C-4 for a shared interface or invariant change or unknown impact. Keep all TDD audit and critical-failure gates. The DM-8 entry is the last line of the upserted section. |
+| `workflows/atomic-validation-check.md` | One paragraph after `## Context Bootstrap` citing `` `contract-verification → ## Review procedure` `` with the leaf `prepare` arguments (`--scope-key <T-XX>`, `--description`, `--base <base_commit>` when recorded, `--listed` for each `target_files:` entry, `--task-contract-hash`/`--packet-digest` when a spec 014 packet was used); step 4 resolves ownership and `--listed` without requiring a full pre-read in finding-led scope. After the checks, use `prepare` to select scope and inspect all manifest paths in full review, or all fix-diff paths and required evidence in finding-led review. Preserve the standalone GREEN and frozen-set audit. Step 5 runs the defined `test`, `lint` and `typecheck` checks "through `run --reuse` when the helper is available" and applies the C-4 `Checks:` line in both cases; before the verdict paragraph, "publish the record"; after the verdict writes, "append the DM-8 entry as the last entry of this leaf's notes", and the NEEDS WORK notes of `workflows/atomic-validation-check.md:158` are appended with spec 014's append rule rather than replacing `notes:`; the Check report fills `Scope: <scope> (minimum <minimum_scope>; <reasons>)`, `Verified obligations` (ids `verified` or `carried`), `Unverified obligations` (ids `unverified` or `failed`) and an `Evidence` line for the record file in spec 013's DM-7 form with scope `file` and format `text@1` |
+| `workflows/validation-contract.md`, `workflows/validation-review.md` | Add `contract-verification → ## Review procedure` at level `task` with steps `contract` and `review`. Preserve the ownership and directory resolution of their file-selection steps (`workflows/validation-contract.md:72-84`, `workflows/validation-review.md:73-87`). Use that complete file list for `--listed`, the command-directory selection and the change manifest. Select scope through `prepare` after required checks and before semantic inspection. In full and fallback review, read the complete selected surface, perform the existing semantic checks and judge all contract items. In finding-led review, freshly inspect every fix-diff path in full, the current evidence paths for every required re-review and all additional context needed to judge them. The contract step judges every obligation in `rereview`, carries only eligible inspection evidence and keeps the current exact-text result rows with carried evidence references. The code review step applies its usual risk, interface and regression checks to the fix diff and affected context and answers every open finding. Both steps answer every open finding and widen under C-4 for a shared interface or invariant change or unknown impact. Keep all TDD audit and critical-failure gates. The DM-8 entry is the last line of the upserted section. |
 | `/atomic-validation-check`, `/validation-contract`, `/validation-review`, `/composite-validation` | Each contains: "When scoped verification falls back, follow the full review and check classification in `contract-verification → ## Review procedure` and append the verification entry for the observed outcome." |
-| `workflows/atomic-validation-check.md:49-52` (replaced) | Replace spec 016 C-5 row 3a. Result: "Run the applicable `test:`, `lint:` and `typecheck:` checks from the resolved runbook using its established working directory." Then: "Run eligible checks through the scoped-verification helper's `run --reuse`. Otherwise run through `contract-output → ## Capture` when available, or run directly. Read and cite complete output under `contract-output → ## Reading output` and `contract-output → ## Evidence`, or cite the receipt's direct streams. Report undefined checks as evidence gaps and classify defined checks under `contract-verification → ## Review procedure`." Retain the separate GREEN audit (016 C-5 row 3b). |
-| `workflows/composite-validation.md:20-24` (replaced) | Replace spec 016 C-5 row 5 after its path-resolution text. Launch the checks after the existing Guard and composite initialization. Result: "After the Guard and composite initialization, run the defined checks from the selected service runbooks under `contract-verification → ## Review procedure`. Run eligible checks through `run --reuse`. Otherwise use `contract-output → ## Capture` when available, or run directly. Report undefined checks as evidence gaps." |
-| Blocker writes (REQ-55) | `/atomic-validation-check`: set the leaf block's `blocker: verification check <name> could not complete — <detail>`, leave `atomic-validation:` unchanged (`in-progress`), write no verdict, append `none — blocked`, and **stop** with that message. `/composite-validation`: the same `blocker:` text in the composite block, `integration-validation:` left `in-progress` (deltas under `/spec-run`), then **stop**. `/validation-contract`, `/validation-review`: upsert the step's section (`## Contract Check` or `## Code Review`) holding only the line `blocked: verification check <name> could not complete — <detail>` followed by the `none — blocked` entry, then **stop**; `/validation` propagates the stop (`workflows/validation.md:105-107`) |
-| Blocker gates (REQ-56, REQ-66–REQ-70) | `/atomic-validation-check` enters `in-progress` after its existing Guard, including a confirmed rerun. `/composite-validation` keeps its initialization. Both reset only a `blocker:` beginning `verification check `. When the leaf starts any check rerun, persist `atomic-validation: in-progress`, `last_action: verification check pending` and the blocker reset in one state update before launching checks. The pending marker selects step 1 after interruption under the existing default resume route. Only a fresh result replaces it. A second input-changing execution writes `verification check <name> could not complete — inputs changed on both runs` through the existing blocker writes. `/validation` resumes the writer of either review section beginning `blocked: verification check `. `/validation-review` stops if `## Contract Check` begins with that marker. `/validation-issues` stops if either review section begins with it and writes no issue decisions. In these sections, the first non-blank body line determines the marker. `/atomic-validation` resumes at check while the leaf blocker begins with the verification prefix, before evaluating `last_action:`. `/atomic-validation-propose` and `/atomic-validation-close` stop on either the blocker prefix or `last_action: verification check pending`. Stops identify the blocking check and existing review step to rerun. |
+| `workflows/atomic-validation-check.md:90-96` (replaced) | Replace spec 016 C-5 row 3a. Result: "Run the applicable `test:`, `lint:` and `typecheck:` checks from the resolved runbook using its established working directory." Then: "Run eligible checks through the scoped-verification helper's `run --reuse`. Otherwise run through `contract-output → ## Capture` when available, or run directly. Read and cite complete output under `contract-output → ## Reading output` and `contract-output → ## Evidence`, or cite the receipt's direct streams. Report undefined checks as evidence gaps and classify defined checks under `contract-verification → ## Review procedure`." Retain the existing shared output-reading sentence at `workflows/atomic-validation-check.md:95-96` after the first capture citation, and keep the separate GREEN audit (016 C-5 row 3b). |
+| `workflows/composite-validation.md:50-57` (replaced) | Replace spec 016 C-5 row 5 after its path-resolution text. Keep path resolution in Context Bootstrap. Move both check execution and the existing shared output-reading and evidence sentence under Step 1, after the Guard and composite initialization. The capture citation precedes the reading and evidence sentence. Update the named capture-output suite's composite placement and shared-sentence order assertions. Result: "After the Guard and composite initialization, run the defined checks from the selected service runbooks under `contract-verification → ## Review procedure`. Run eligible checks through `run --reuse`. Otherwise use `contract-output → ## Capture` when available, or run directly. Report undefined checks as evidence gaps." |
+| Blocker writes (REQ-55) | `/atomic-validation-check`: set the leaf block's `blocker: verification check <name> could not complete — <detail>`, leave `atomic-validation:` unchanged (`in-progress`), write no verdict, append `none — blocked`, and **stop** with that message. `/composite-validation`: the same `blocker:` text in the composite block, `integration-validation:` left `in-progress` (deltas under `/spec-run`), then **stop**. `/validation-contract`, `/validation-review`: upsert the step's section (`## Contract Check` or `## Code Review`) holding only the line `blocked: verification check <name> could not complete — <detail>` followed by the `none — blocked` entry, then **stop**; `/validation` propagates the stop (`workflows/validation.md:146-148`) |
+| Blocker gates (REQ-56, REQ-66–REQ-70) | `/atomic-validation-check` enters `in-progress` after its existing Guard, including a confirmed rerun. `/composite-validation` keeps its initialization. Both reset only a `blocker:` beginning `verification check `. When the leaf starts any check rerun, persist `atomic-validation: in-progress`, `last_action: verification check pending` and the blocker reset in one state update before launching checks. The pending marker selects step 1 after interruption under the existing default resume route. Only a fresh result replaces it. If the same check changes inputs on both runs, write `verification check <name> could not complete — inputs changed on both runs`. If a different check or an intervening edit produces the second input change, identify the first stale required check with `verification check <name> could not complete — inputs changed again during review`. Apply the same blocker writes for evidence that stays stale. `/validation` resumes the writer of either review section beginning `blocked: verification check `. In the same state update as a task blocker, insert `stale: verification review pending` as the first non-blank body line of existing stale downstream sections: `## Code Review` when the contract blocks, and `## Issue List` when either review blocks. Preserve the section contents as prior evidence. On resume treat a stale section as incomplete even after the blocker is replaced. Only its successful writer replaces the marker. Reuse completed fixes and previous decisions only when supported by the refreshed findings. `/validation-review` stops if `## Contract Check` begins with the verification blocker marker. `/validation-issues` stops if either review section begins with a blocker or the stale marker and writes no issue decisions. `/validation-create-fixes`, `/validation-execute-fixes` and `/validation-finalize` reject active verification blockers or stale markers before accepting earlier decisions. After issue refresh, execute only pending fixes still backed by current approvals. A fresh unassigned approval resumes fix creation through its existing append route. In these sections, the first non-blank body line determines the marker. `/atomic-validation` resumes at check while the leaf blocker begins with the verification prefix, before evaluating `last_action:`. `/atomic-validation-propose` and `/atomic-validation-close` stop on either the blocker prefix or `last_action: verification check pending`. Stops identify the blocking check and existing review step to rerun. |
 | Task-level check findings (REQ-65) | `/validation-contract` adds `### Check Findings` inside `## Contract Check` after the contract tables. `/validation-review` adds check failures to its existing `### Findings`. Each entry names the check, command working directory, exit code and output evidence or reference, and assigns at least `important` severity. Include the finding id when a record is published. Both workflows retain their existing guard or stop behavior. |
 | `workflows/validation-issues.md` | Collect task-level check findings from both sections even when a record marker says `none`. Use the existing issue deduplication. Append `Findings: <ids>` after `Priority:` for any item with record ids. |
 | `workflows/validation-execute-fixes.md` step 4, `workflows/validation.md` quick paragraph | One sentence citing `` `contract-verification → ## Recheck` `` |
 | `workflows/composite-validation.md` | One paragraph citing the review procedure at level `composite` (`--scope-key` composite id, `--description` composite description, `--listed` the integration surface it already computes); the DM-8 entry goes into the composite block notes, as a delta under `/spec-run` |
-| `workflows/spec-run.md` step 4.3; `rules/contract-orchestration.md` `### Validator` | Each gains exactly the sentence "The Validator's inputs follow `contract-verification → ## Reviewer inputs`." (no load or read verb, so spec 013's textual-load detector, `.ai/specs/completed/013-context-tiering.md`, Contracts & Interfaces → Textual load command detection, raises nothing and no `loads:` entry is added to these two files) |
-| `rules/contract-orchestration.md` `## Shared-file discipline` | The active publisher writes immutable records. When the caller owns publication, the reviewer returns a draft through `contract-verification → ## Review procedure` and the root publishes the record and applies the state delta. |
+| `workflows/spec-run.md` step 4.3; `rules/contract-orchestration-roles.md` `### Validator` | Each gains exactly the sentence "The Validator's inputs follow `contract-verification → ## Reviewer inputs`." (no load or read verb, so spec 013's textual-load detector, `.ai/specs/completed/013-context-tiering.md`, Contracts & Interfaces → Textual load command detection, raises nothing and no `loads:` entry is added to these two files) |
+| `rules/contract-orchestration-state.md` `## Shared-file discipline` | The active publisher writes immutable records. In sequential `/spec-run`, the assigned independent reviewer may write its own draft and immutable record, including for composite review; only the orchestrator applies composite deltas and verifies the returned publication. When the caller owns publication, the reviewer returns a draft through `contract-verification → ## Review procedure` and the root publishes the record and applies the state delta. |
 | `loads:` declarations (spec 013) | In spec 013's DM-1 grammar: one entry `- path: rules/contract-verification.md` (no `sections`) appended to the `mandatory` list of each of `/atomic-validation-check`, `/validation-contract`, `/validation-review`, `/composite-validation`, `/validation-execute-fixes` and `/validation`; the rule's front matter is `load: on-demand`; the whole file, front matter included, stays within 013 REQ-01's 700 words (this spec's NFR-05). The `contract-output` entries that the replaced sentences' citations need are added by spec 016's delivery (016 REQ-54), not here |
 
 Preserve the frozen shared-file and composite-invoker checks
-(`scripts/validate-contracts.sh:1598-1610`, `scripts/validate-contracts.sh:1941-1955`).
+(`scripts/validate-contracts.sh:2058-2073`, `scripts/validate-contracts.sh:2149-2162`).
 Keep the trigger in `/atomic-validation-close`, the independent GREEN audit and
 the orchestrator's ownership of composite state deltas.
 
@@ -1138,7 +1165,7 @@ the orchestrator's ownership of composite state deltas.
 | 024 | Its REQ-03 post-merge checks execute on the actual merged tree. Its REQ-12 composite review uses `full-integration` and may reuse only a receipt matching the exact root worktree and inputs. It publishes under DM-1. |
 | 027 | The program owns parallel dispatch, workspace ownership, materialization and recovery. A coordinator-owned review uses the C-4 handoff. The handoff can ship and be tested independently of a scheduler. Bind each receipt to its actual worktree and inputs. A review verdict applies to the reviewed tree. |
 | 014 | Consumed: the validator packet as the reviewer's context; `task_contract_hash` and `packet_digest` passed to `prepare` and recorded. Exposed: sufficiency — the reviewer additionally reads the diff content, untracked files, the runbook, evidence paths, tdd notes and the prior record (C-4 `## Reviewer inputs`). Receipts are not bound to packet digests: a check result depends on repository content, not on rendered context |
-| 015 | Consumed: the note-entry parsing rule, canonical JSON and `worktree_id` definitions. Not consumed: the `green` messages and `red`/`pinned` receipts 015 C-10 offers — passing any Implementer report, checkpoint message, proposal, receipt or journal path to a Validator would contradict 015 REQ-30, and the reviewer re-derives the same facts (test paths and digests, commits) from git and its own leaf block, which is the more independent source. Validator inputs therefore stay those of `workflows/spec-run.md:378-394` plus C-4 `## Reviewer inputs`; 015 needs no amendment |
+| 015 | Consumed: the note-entry parsing rule, canonical JSON and `worktree_id` definitions. Not consumed: the `green` messages and `red`/`pinned` receipts 015 C-10 offers — passing any Implementer report, checkpoint message, proposal, receipt or journal path to a Validator would contradict 015 REQ-30, and the reviewer re-derives the same facts (test paths and digests, commits) from git and its own leaf block, which is the more independent source. Validator inputs therefore stay those of `workflows/spec-run.md:378-381`, `workflows/spec-run.md:581-595` plus C-4 `## Reviewer inputs`; 015 needs no amendment |
 | 016 | Consumed: the capture helper `run` and `verify`, the DM-2 manifest keys `capture_status`, `command_status`, `purpose`, `argv_sha256`, `cwd`, `worktree`, `head`, `started_at`, `ended_at`, the DM-6 OUTPUT reference, the C-1 `run`/`verify` command lines, the C-2 refusal form, the DM-1 `manifest.json` location and the DM-4.1 first and last preview lines (DM-4a); 016's C-7 row 017 offers the manifest keys and `verify`, and the rest is cited from those sections. 017 owns the inputs digest, reuse and records; 016 owns capture, previews, retrieval and integrity. 017's C-5 replaced sentences supersede 016's C-5 rows 3a and 5 (REQ-60); 016's row 3b (the `green` TDD check) is unaffected. Settles 016 Q-05 and this spec's former Q-04 |
 | 018 | Offered, not consumed: `tier` (only `standard`), per-obligation `risks`, `scope` and `expansion_reasons`; spec 018's policy version 1 reads none of them (018 C-6 row 017), and nothing here depends on 16 using them |
 | 019 | Exposed, under these names: the leaf record `reviews/<leaf>/<seq>.json` (DM-1, DM-7) with `schema_version`, `kind`, `level`, `step`, `scope_key`, `seq`, `record_digest`, `verdict`, `contract.contract_digest`, `subject.head`, `scope`, `minimum_scope`, `findings[]` (`id`, `severity`, `title`, `evidence`, `status`, `obligations`, `locations`, `check`, `same_as`, `decision`), `obligations[]` (`id`, `kind`, `state`, `risks`), `outcomes[]` (`finding`, `outcome`), `checks[]` (`check`, `receipt_id`) and, in each referenced DM-4 receipt, the `output` object — `output.stdout`/`output.stderr` `{sha256, bytes}` in mode `direct`, `output.reference`, `output.artifact_id` and `output.manifest_sha256` in mode `capture-output` (no stream digests exist in that mode), the DM-8 entries (including `none — blocked`), the REQ-56 `verification check ` blocker prefix, the DM-7a decision sections and the C-3 parsing rules. Spec 019 overrides its Validator's draft classes from these fields and requires a published record before any repair. While 019's bounded loop defers the NEEDS WORK stop, every recheck is an ordinary leaf review under this spec by a fresh Validator: its prior is the record the attempt answered, finding-led eligibility and outcomes follow DM-5 and R-05, and 019 owns that stop. Not owned here: classification for repair, repair contracts, attempts, episodes, progress judgement, escalation and every change to the NEEDS WORK stop |
@@ -1153,7 +1180,8 @@ program. It creates fixtures under a temporary directory with isolated `HOME`, `
 and `GIT_CONFIG_NOSYSTEM=1`, runs the helper as a subprocess (and imports it by path for AC-24 and to control the AC-48 publication interleaving), reads this repository's rules and workflows read-only for text cases,
 never touches the real home or this repository's `.git`, and exits 0 only when every case passes.
 
-**Fixture V1.** `git init R`; the first commit contains every file below, `.ai/` included
+**Fixture V1.** Run `git init R` and set fixture-local Git author and committer identity for
+all commits. The first commit contains every file below, `.ai/` included
 (tracked, as in this repository):
 
 - `src/a.py` (`def f():\n    return 1\n`), `src/b.py` (`B = 1\n`), `tests/test_a.py`
@@ -1213,7 +1241,7 @@ satisfies R-01–R-13. Variants named in an AC derive from V1.
 
 New: `scripts/scoped-verification.py`, `scripts/check-scoped-verification.py`,
 `rules/contract-verification.md`, `.ai/adr/<NNNN>-*.md`.
-Changed: the files of C-5, `scripts/check-capture-output.py` (REQ-61), `templates/.ai/context/runbook.md`, `.gitignore`,
+Changed: the files of C-5, `scripts/check-capture-output.py` (REQ-61), `scripts/test-set.json` (register the new standalone suite at its first tracked commit), `templates/.ai/context/runbook.md`, `.gitignore`,
 `scripts/README.md`, `docs/USAGE.md`, `docs/PIPELINE.md`, `.ai/principles/domain.md` (terms: Review record, Check receipt,
 Coverage plan, Obligation, Finding-led recheck, Fix diff, Scope), `.ai/memory/architecture.md`
 (scripts table, inventory counts), `.ai/context/runbook.md` (suite command, disable switch, store
@@ -1232,7 +1260,7 @@ records outside shared files; the ignore rule; the disable switch; the spec 010 
 | NFR-04 Privacy | The environment is recorded as one digest, without writing individual values. Capture requires permission to retain the original streams. Receipts and outputs use mode 0600 under the git directory, never committed; records ignored by REQ-48 in this repository and under the untracked `.ai/` of consumer projects | AC-15, AC-22 |
 | NFR-05 Rule size | `rules/contract-verification.md` ≤ 700 words (spec 013 REQ-01) | AC-19 |
 | NFR-06 Compatibility (G4) | Tasks without records, legacy leaf blocks and disabled helpers follow today's full review plus REQ-55 | AC-20, AC-21, AC-28 |
-| NFR-07 Performance | No time target (spec 012 measures review cost with and without the helper; no saving is claimed). Work bound: each `run` reads every non-ignored file outside the excluded prefix twice (before and after the command); `prepare` reads the contract sources, the manifest and evidence paths without a full-tree scan; `record` repeats `prepare` and computes one tree digest per defined check; each snapshot reads at most one content copy per included path; metadata sorting is allowed | Review of the implementation against this bound |
+| NFR-07 Performance | No time target (spec 012 measures review cost with and without the helper; no saving is claimed). Work bound: each `run` scans the DM-4 input paths at most once before a command and once after execution, omitting the post-execution scan on reuse. The paths include tracked files even when ignored, and untracked files only when non-ignored, excluding the task directory; `prepare` reads the contract sources, the manifest and evidence paths without a full-tree scan; `record` repeats `prepare` and computes one tree digest per defined check; each snapshot reads at most one content copy per included path; metadata sorting is allowed | Review of the implementation against this bound |
 
 ## Edge Cases & Failure Modes
 
@@ -1259,7 +1287,7 @@ records outside shared files; the ignore rule; the disable switch; the spec 010 
 | Two concurrent runs | Two receipts, distinct names; no partial file visible | REQ-17 |
 | Submodule, unreadable or non-UTF-8 path, unmerged index | `unknown-input:*`; not reusable | REQ-18 |
 | Helper interrupted | No receipt; exit 4 `interrupted`; temporary files ignored; the workflow blocks if a command may have started | REQ-23 |
-| Store unwritable | Exit 3 before execution; full review | REQ-22, REQ-45 |
+| Store unwritable | Exit 3. Before launch, fall back on `started: false` unless a start failure is already observed. After an attempt that may have started, block if receipt publication fails and the result is unusable. Output failure alone may produce an unusable receipt. | REQ-22, REQ-45 |
 | First review of a scope | `minimum_scope` full, reason `no-prior-record` | REQ-11 |
 | Prior record JSON damaged or of another step | `prior-record-invalid` / not selected; full | REQ-11 |
 | Notes entry missing, `none`, or digest mismatch | `prior-not-latest`; full | REQ-12 |
@@ -1267,6 +1295,7 @@ records outside shared files; the ignore rule; the disable switch; the spec 010 
 | Prior subject dirty or its head garbage-collected | `prior-subject-dirty` / `prior-subject-unavailable`; full | DM-5 |
 | Description amended, Solution Design edited, spec changed | `contract-changed`; full | REQ-13 |
 | Successor packet with a new `task_contract_hash` | `contract-changed`; full | REQ-13 |
+| Newly included unchanged path was outside the prior subject and the fix diff | `review-surface-expanded`; full scope | REQ-06 |
 | Repair touches another leaf's file | `cross-leaf-change`; `full-leaf` | REQ-14 |
 | Reviewer finds an interface or invariant change, or unknown impact | Must record a full scope; finding-led refused | REQ-30 |
 | Empty fix diff after NEEDS WORK | Finding-led allowed; every open finding still needs an outcome | REQ-28 |
@@ -1314,7 +1343,7 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   `reviewed_paths` omit `src/a.py` is refused `coverage-incomplete`; and the delivered
   `workflows/spec-run.md` step 4.3 still contains "Do **not** give it the Implementer's reasoning or
   report" and cites `` `contract-verification → ## Reviewer inputs` ``, as does the `### Validator`
-  section of `rules/contract-orchestration.md`.
+  section of `rules/contract-orchestration-roles.md`.
 - **AC-04** (REQ-05, REQ-17, REQ-18, REQ-21) — Given V1, `run --check test --reuse` prints
   `action: executed`, `reusable: true` and `reuse_refused` containing `no-receipt`; a second run
   before any record prints `executed` with `not-referenced`; after an accepted T-01 draft
@@ -1326,15 +1355,18 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   (ignored) in `R` it prints `reused`. `run --check typecheck` exits 2 `check-undefined`.
 - **AC-05** (REQ-06, REQ-07, REQ-28, REQ-30) — Given a published leaf record with verdict
   `NEEDS WORK`, a clean subject, finding `T-01/F1` (severity `important`, obligations `["AC-2"]`)
-  open, `AC-2` verified with evidence path `src/a.py`, every other obligation verified with
-  evidence path `tests/test_a.py`, and a later commit changing only `src/a.py`, when `prepare`
-  runs, then
+  open, all obligations verified through `method: ["inspection"]`, evidence path `src/a.py` for
+  `AC-2` and `tests/test_a.py` for every other obligation, a matching final DM-8 notes entry and a later commit changing
+  only `src/a.py`, when `prepare` runs, then
   `minimum_scope` is `finding-led`, `fix_diff` lists `src/a.py`, `open_findings` is `["T-01/F1"]`,
   `rereview` contains `AC-2` with `evidence-changed`, and `carry_eligible` contains the other
   verified obligations; a draft without an outcome for `T-01/F1` is refused `prior-outcome-missing`;
   a finding-led draft with `interface_impact` `unknown` for `src/a.py` is refused `scope-too-narrow`;
-  the same draft with scope `full-leaf`, no carried obligation and `reviewed_paths` covering the
-  change manifest is accepted with `expansion_reasons` containing `reviewer-widened`.
+  the corrected draft with scope `full-leaf`, no `interface_impact` classifications, no carried
+  obligation and `reviewed_paths` covering the change manifest is accepted with `expansion_reasons` containing `reviewer-widened`. In a task code
+  review variant with matching prior evidence, adding an unchanged file to `--listed` that was
+  outside both the prior subject and the fix diff requires `full-task` with `review-surface-expanded`.
+  For a deleted fix-diff path with no `--base`, the reviewer reads from the prior reviewed head.
 - **AC-06** (REQ-08, REQ-34, REQ-37) — Given an accepted record, it contains `scope`,
   `minimum_scope`, `expansion_reasons`, and per check `action` and `receipt_id`, and per obligation
   `state`; with `ORCHESTRAIL_SCOPED_VERIFICATION=off`, `prepare`, `run` and `record` each exit 4
@@ -1376,8 +1408,13 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
 - **AC-15** (REQ-17, REQ-22, NFR-04) — Given V1 with a command printing `out` to stdout and `err` to
   stderr and exiting 3, the receipt has `command_status {"kind":"exit","code":3}`, two output files
   with the exact bytes and mode 0600, an environment digest but no environment value, and the
-  result line contains no output text; with the store directory read-only, `run` exits 3
-  `store-unwritable` and the command's marker file is not created.
+  result line contains no output text; with the store directory unwritable before launch, `run`
+  exits 3 `store-unwritable` with `started: false` and the command's marker file is not created.
+  If the test denies final receipt publication after a command starts, `run` exits 3 with
+  `started: true`, no usable receipt and exactly one command launch. With case C and uncertain
+  command start, failed receipt publication reports `started: null` and also forbids replay.
+  A proven check launch failure with `started: false` and `command_status.kind: start-error`
+  blocks the workflow without another execution.
 - **AC-16** (REQ-23) — Given a command `sleep 30` and SIGTERM sent to the helper after the command
   starts, the helper exits 4 `interrupted`, the command's process group is gone, and no receipt
   exists.
@@ -1465,7 +1502,7 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   `run --check test` publishes a receipt with `unknown-input:nested-repository` and
   `reusable: false`.
 - **AC-33** (REQ-11, REQ-13, REQ-06) — Given a NEEDS WORK T-01 record with open finding
-  `T-01/F1` and an edited T-01 description, `prepare` reports reasons exactly `["contract-changed"]`,
+  `T-01/F1`, a matching final DM-8 notes entry and an edited T-01 description, `prepare` reports reasons exactly `["contract-changed"]`,
   `minimum_scope: full-leaf` and `open_findings: ["T-01/F1"]`; given no record, reasons are exactly
   `["no-prior-record"]`; given `reviews/task/1.json` (step `contract`) and `2.json` (step `review`),
   `prepare --level task --step contract` selects `1.json`.
@@ -1484,7 +1521,8 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   `target_files: x.py`, `prepare --level task --step contract
   --listed R/src/a.py --listed R/svc/x.py` (absolute paths) lists both as top-level-relative
   entries, and a cross-leaf check for T-01 resolves T-02's `target_files:` against `R/svc`; a
-  `--listed` path inside a different git repository exits 2 `path-invalid`.
+  `--listed` path inside a different Git repository, including an independent nested repository
+  at `R/nested`, exits 2 `path-invalid`.
 - **AC-37** (REQ-56, REQ-66, REQ-67, REQ-68, REQ-69) — Given persisted verification
   blockers, the C-5 guards select these actions: (a) a leaf or composite resets
   only its verification blocker at startup; (b) the task parent resumes the blocked writer;
@@ -1493,8 +1531,12 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   decision write; (e) the leaf parent resumes at check despite an older `pav-propose done`,
   and standalone proposals and closure stop. After interruption immediately after clearing
   the blocker, the same persisted update contains `last_action: verification check pending`,
-  so the parent still resumes at check and standalone proposals and closure still stop. The suite checks the exact guards and placement
-  against blocked and clean cases.
+  so the parent still resumes at check and standalone proposals and closure still stop. For a task
+  contract blocker with pre-existing completed review, issue and fix evidence, interrupt after the
+  contract succeeds. Resume at code review, then refresh issues before using their decisions.
+  Direct fix creation, fix execution and validation finalization stop on those stale sections.
+  Preserve valid prior assignments and completed fixes. The suite checks the exact guards and
+  placement against blocked, stale and clean cases.
 - **AC-38** (REQ-57, REQ-17) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset and
   `ORCHESTRAIL_HOME` pointing at a copy of the delivered checkout (spec 016's helper present),
   `run --check test` publishes a receipt with `output.mode: capture-output`, an `artifact_id` that
@@ -1506,22 +1548,25 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   and execute; renaming `scripts/capture-output.sh` inside the same `ORCHESTRAIL_HOME` copy (switch
   still unset, so the environment digest is unchanged) makes it report `capture-unverifiable`,
   execute in mode `direct`, record `fallback: unavailable`, and publish a receipt whose
-  `inputs_digest` equals the capture-mode receipt's.
+  `inputs_digest` equals the capture-mode receipt's. With the real artifact intact, a receipt whose manifest copy or
+  mapped command status disagrees with the verified artifact has unusable evidence even if its
+  receipt self-digest is recomputed.
 - **AC-39** (REQ-58) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset, spec 016's helper present and the runbook `test:` value
   `printf x >> cache/launches; echo git` and a pre-existing ignored `cache/` directory,
   `run --check test` publishes a mode-`direct` receipt with `fallback: git-command-refused`
   and `cache/launches` contains exactly one byte `x`; with
   `ORCHESTRAIL_OUTPUT_CAPTURE=off` the receipt records `fallback: disabled`; with a regular file at
   `<git common dir>/orchestrail-output` it records `fallback: store-unsafe`.
-- **AC-40** (REQ-59) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset and `ORCHESTRAIL_HOME` pointing at a fixture copy whose
-  the runbook command appends one byte `x` to an ignored `cache/launches` file, and
-  `scripts/capture-output.sh` starts that exact command, prints `capture: v1 unpublished` and
+- **AC-40** (REQ-59) — Given V1 with `ORCHESTRAIL_OUTPUT_CAPTURE` unset and `ORCHESTRAIL_HOME` pointing at a fixture copy where
+  the runbook command appends one byte `x` to `cache/launches` in a pre-existing ignored
+  `cache/` directory, and `scripts/capture-output.sh` starts that exact command, prints `capture: v1 unpublished` and
   `OUTPUT none — publish-failed` on standard output and exits 125, `run --check test` publishes a
   mode-`capture-output` receipt with `command_status {"kind":"aborted","label":"unknown"}` and
   reasons `abnormal-exit` and `capture-failed`, the counter contains exactly one byte `x`, and an otherwise accepted
   draft referencing it is refused `check-incomplete`; with the switch still unset and a stub that publishes a manifest whose
-  `capture_status` is `partial` and whose `verify` exits 0, the receipt lists `capture-failed` and
-  evidence `unusable`.
+  `capture_status` is `partial` and whose `verify` exits 0 with a conforming JSON reply for
+  that artifact and digest, the receipt retains its artifact id and reference, lists
+  `capture-failed` and has `unusable` evidence.
 - **AC-41** (REQ-60) — Given the delivered tree after specs 016 and 017, step 5 of
   `workflows/atomic-validation-check.md` contains the C-5 resulting first sentence (naming `test:`, `lint:` and
   `typecheck:`) and the C-5 resulting sentence verbatim and retains the separate GREEN audit;
@@ -1533,15 +1578,18 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   workspace and options, then only the root publishes `reviews/T-01/1.json` and applies
   the state delta. Give one reply an invalid JSON draft, another a different real worktree at the same head,
   and another the same worktree after a candidate commit. Each publishes no record or verdict.
-  A second refused draft selects full review under C-4. The fixture needs no scheduler.
+  A second refused draft selects full review under C-4. In a separate sequential composite
+  variant, the assigned reviewer publishes its record and returns a delta; only the orchestrator
+  verifies and applies the shared state change. The fixture needs no scheduler.
 - **AC-44** (REQ-63) — Given V1 and a full leaf draft citing the reviewed byte digest
-  of `tests/test_a.py` outside the listed paths, when its worktree bytes change before
-  `record` under a preparation without `--base`, then the draft is refused with
-  `preparation-stale` even if the preparation digest matches.
-- **AC-45** (REQ-64) — Given AC-05 with an additional prior obligation verified
-  with `method: ["check:test"]`, matching evidence paths and no linked finding, when
-  `prepare` computes the recheck, then the obligation is absent from `carry_eligible`
-  and present in `rereview` with `why: check-evidence`.
+  of `tests/test_a.py` outside the listed paths, using only `--listed src/a.py` and no `--base`,
+  make a fixed worktree edit to `src/a.py` before preparation so the subject already reports
+  `clean: false`. When only the test file's worktree bytes change before `record`, the
+  recomputed preparation digest still matches and the draft is refused with `preparation-stale`.
+- **AC-45** (REQ-64) — Given the AC-05 prior record with `AC-1` verified by a usable
+  successful `method: ["check:test"]` instead of inspection, its evidence paths unchanged and
+  no linked finding, when `prepare` computes the recheck, then `AC-1` is absent from
+  `carry_eligible` and present in `rereview` with `why: check-evidence`.
 - **AC-46** (REQ-65) — Given a task-level lint exit 1, the delivered C-5
   workflow contract exposes a check finding with severity at least `important`
   in the task review section and instructs `/validation-issues` to read it even
@@ -1550,7 +1598,10 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
 - **AC-47** (REQ-70) — Given a defined check appending to a tracked file every run,
   the first and second executions report `inputs-changed-during-run`. The C-4
   mutation rule applies the C-5 blocker after the second result. The counter contains
-  two bytes, neither verdict nor record is published, and the marker is `none — blocked`.
+  two bytes, neither verdict nor record is published, and the marker is `none — blocked`. In a
+  variant where lint mutates once after test succeeds, both reports need results on the final
+  inputs. The earlier test is run again and the variant covers the native path as well. Changing
+  the inputs again before the native verdict blocks publication and starts no third check.
 - **AC-48** (REQ-24, REQ-25) — Given two drafts from one preparation, interleave their
   recomputed snapshots before either writes, then publish the first. The second exits
   3 `record-conflict` without publishing the next number. If it begins recomputation
@@ -1662,21 +1713,21 @@ no cost or time cap introduced).
 | Running checks through the helper hides the runbook text from the git-rails hook | A git command in a runbook line is not seen | Low | Same class as residual X1 (scripts run by Bash are unseen); runbook edits are part of reviewed diffs |
 | Edits to always-on orchestration rule exceed spec 013 limits | Delivery fails 013's check | Low | One sentence each; detail lives in the on-demand rule |
 | Spec 016's helper is absent in one environment and present in another | Receipts of two modes | Low | Same inputs digest in both modes only when the environment, including `ORCHESTRAIL_HOME` and `ORCHESTRAIL_OUTPUT_CAPTURE`, is identical; otherwise the check runs again (correct, no saving); `fallback` records why a run was direct |
-| A reviewing agent writes an allowlisted DM-7a decision line itself (decision sections are also written by `/discovery-analyze` and, under `/spec-run`, by automatic deferral) | A finding accepted without the owner | Low | The allowlist excludes every section a reviewer is told to write; `rules/contract-orchestration.md:150-155` reserves intent decisions for the human; spec 012 measures missed defects |
+| A reviewing agent writes an allowlisted DM-7a decision line itself (decision sections are also written by `/discovery-analyze` and, under `/spec-run`, by automatic deferral) | A finding accepted without the owner | Low | The allowlist excludes every section a reviewer is told to write; `rules/protocol-orchestration-escalation.md:18-24` reserves intent decisions for the human; spec 012 measures missed defects |
 
 ## Assumptions
 
 - A-01 | File names | Resolved: target the shipped canonical names | Source: [spec 011](completed/011-model-only-harnesses-and-rule-naming.md), ADR-0029, and the migration map linked in Notes | Reversible: yes
 - A-02 | Where the new tooling lives | Resolved: helper and suite under `scripts/`, outside the validator inventory and `tests/`; the helper is run with `python3 -I` without a Bash launcher, so the entry file as a whole uses only syntax older Python 3 interpreters parse and loads 3.11-only code after the check, for REQ-35's version check to decide (spec 020 A-26: entry module plus path-loaded engine) | Source: ADR-0019 Decision 3 (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`); spec 014 C-9 | Reversible: yes
-- A-03 | Whose receipts may be reused | Resolved: only receipts made by review workflows through the helper; Implementers never run it | Source: G3; `rules/contract-orchestration.md:82-93` | Reversible: yes
+- A-03 | Whose receipts may be reused | Resolved: only receipts made by review workflows through the helper; Implementers never run it | Source: G3; `rules/contract-orchestration-roles.md:73-87` | Reversible: yes
 - A-04 | Which checks are reusable | Resolved: none unless the project lists them in `reusable:` | Source: original §6 ("unknown → run again"); best practice, smallest reversible choice | Reversible: yes
 - A-05 | Effective inputs | Resolved: whole non-ignored repository tree outside the task directory, argv and resolved `argv[0]`, cwd, worktree root, full environment minus four volatile names, platform | Source: original §6; spec 024 REQ-03 and REQ-12; spec 027 REQ-06 and REQ-12; best practice | Reversible: yes
 - A-06 | `build:` | Resolved: never run by reviews | Source: `.ai/context/runbook.md:11` (build deploys) | Reversible: yes
 - A-07 | Tiers | Resolved: only `standard`; cheaper tiers need an owner decision after comparison | Source: original REQ-03, §11 item 6; `.ai/specs/README.md` → "Review record and remaining decisions" | Reversible: yes
 - A-08 | Where finding-led applies | Resolved: leaf after NEEDS WORK and task-level re-runs; composite always full (`full-integration`, REQ-15), run in the root worktree | Source: original §8 last paragraph; spec 024 REQ-12 and A-28 | Reversible: yes
-- A-09 | Required-check failures | Resolved: non-zero exit → finding ≥ important → NEEDS WORK; cannot complete → blocker; applied with and without the helper (REQ-55) so the disabled arm stays comparable; approved by the owner on 2026-11-14 (D-01) | Source: original REQ-02; D-01; `rules/contract-tdd.md:209-212` blocker pattern; G2 comparability | Reversible: yes
+- A-09 | Required-check failures | Resolved: non-zero exit → finding ≥ important → NEEDS WORK; cannot complete → blocker; applied with and without the helper (REQ-55) so the disabled arm stays comparable; approved by the owner on 2026-11-14 (D-01) | Source: original REQ-02; D-01; `rules/contract-tdd-lifecycle.md:20-37` blocker pattern; G2 comparability | Reversible: yes
 - A-10 | Storage | Resolved: receipts in the git common directory; records in `<task>/verification/`, ignored here | Source: spec 014 DM-10; spec 015 REQ-37 | Reversible: yes
-- A-11 | Obligation ids | Resolved: ordinal per kind, whole-section fallback | Source: `workflows/atomic-execution-tests.md:228` (`AC-1 →` digest convention); spec 015 note that descriptions carry no AC ids | Reversible: yes
+- A-11 | Obligation ids | Resolved: ordinal per kind, whole-section fallback | Source: `workflows/atomic-execution-tests.md:244-260` (`AC-1 →` digest convention); spec 015 note that descriptions carry no AC ids | Reversible: yes
 - A-12 | Relation to spec 014 digests | Resolved: own `contract_digest` always; 014's `task_contract_hash` compared only when both present; receipts independent of packet digests | Source: spec 014 C-8 rows 015 and 017, A-10; coordinator note | Reversible: yes
 - A-13 | Reviewer inputs beyond the validator packet | Resolved: diff content, untracked files, runbook, evidence paths, tdd notes, prior record | Source: 014 C-8 ("017 decides sufficiency"); original §7 | Reversible: yes
 - A-14 | Spec 015 facts | Resolved: not consumed; reviewer re-derives them | Source: `.ai/specs/completed/015-orchestrator-overhead.md` REQ-30 and C-10 row for spec 017 (both say 15 declines the `green` messages and `red`/`pinned` receipts because REQ-30 forbids passing any Implementer report, checkpoint message, receipt or journal path to a Validator) | Reversible: yes
@@ -1691,31 +1742,31 @@ no cost or time cap introduced).
 - A-23 | Path base | Resolved: repository top-level relative | Source: best practice (git output form) | Reversible: yes
 - A-24 | Risk classification | Resolved: optional reviewer-set field, decides nothing here; read by spec 019's overrides, offered to (not used by) spec 018 | Source: original §5 `risk_reason`; spec 019 DM-7 overrides; spec 018 C-6 row 017 | Reversible: yes
 - A-25 | Check report | Resolved: fields filled from the record | Source: `.ai/specs/completed/013-context-tiering.md`, DM-8 Report forms (`## Check report`) | Reversible: yes
-- A-26 | Cross-leaf detection | Resolved: other leaves' `target_files:` resolved against their own `working_dir:` and counted when inside `--work`'s work tree | Source: `workflows/validation-contract.md:36-39` (per-subtask `working_dir:`); best practice | Reversible: yes
+- A-26 | Cross-leaf detection | Resolved: other leaves' `target_files:` resolved against their own `working_dir:` and counted when inside `--work`'s work tree | Source: `workflows/validation-contract.md:72-80` (per-subtask `working_dir:`); best practice | Reversible: yes
 - A-27 | Rule name and load | Resolved: `rules/contract-verification.md`, `load: on-demand` | Source: spec 011 kind prefixes (`.ai/specs/completed/011-model-only-harnesses-and-rule-naming.md`, Notes → Files and sections created after this spec); specs 014 and 015 precedent | Reversible: yes
-- A-28 | Check ordering | Resolved: required checks before semantic review, record before verdict writes, DM-8 entry last | Source: original REQ-02 (deterministic before semantic); `workflows/atomic-validation-check.md:103-111` | Reversible: yes
+- A-28 | Check ordering | Resolved: required checks before semantic review, record before verdict writes, DM-8 entry last | Source: original REQ-02 (deterministic before semantic); `workflows/atomic-validation-check.md:152-162` | Reversible: yes
 - A-29 | Pre-existing failing checks | Resolved: no baseline exemption; the owner accepts (`owner-accepted`) or defers through existing routes | Source: conservative reading of G3; former Q-03; owner approval of 2026-11-14 (D-01) | Reversible: yes
-- A-30 | Owner decisions on findings | Resolved: outcome/status `owner-accepted` with a decision reference, not blocking `DONE` | Source: `rules/contract-orchestration.md:150-155` (class B is the human's); original §8 step 3 | Reversible: yes
+- A-30 | Owner decisions on findings | Resolved: outcome/status `owner-accepted` with a decision reference, not blocking `DONE` | Source: `rules/protocol-orchestration-escalation.md:18-24` (class B is the human's); original §8 step 3 | Reversible: yes
 - A-31 | Receipt provenance | Resolved: reuse only receipts already referenced by a published review record of the same task | Source: G3; A-03 enforcement | Reversible: yes
-- A-32 | Multi-repository reviews | Resolved: helper not used; `none — multi-repository` | Source: `workflows/composite-validation.md:18-22` (per-child `working_dir:`); best practice | Reversible: yes
+- A-32 | Multi-repository reviews | Resolved: helper not used; `none — multi-repository` | Source: `workflows/composite-validation.md:48-57` (per-child `working_dir:`); best practice | Reversible: yes
 - A-33 | Retry bound | Resolved: one re-run after mutation, one re-record after refusal, then full review without the helper | Source: P5 (every stop declared); best practice | Reversible: yes
 - A-34 | Task directory exclusion across worktrees | Resolved: excluded prefix relative to the task directory's own work tree | Source: DM-1 excluded-prefix rule; spec 024 REQ-12 and A-28 (the composite review runs in the root worktree) | Reversible: yes
 - A-35 | Time limit of a delegated check | Resolved: `run` passes no `--timeout-seconds`; the outer call's limit applies and a killed call leaves no receipt, which the reviewer treats as lost output and does not rerun in that review (DM-4a); no limit source and no number | Source: spec 016 C-7 row 017 and follow-up for 15; A-20; ADR-0020 | Reversible: yes
 - A-36 | Who runs record in parallel mode | Superseded by A-37. The original resolution in Git `42325d2` assigned publication to the root. D-02 remains the owner decision. | Source: D-02 | Reversible: yes
 - A-37 | Publication after consolidation | Resolved: parallel workers return their drafts for root publication through C-4. The parallel program owns dispatch and recovery. | Source: D-02; P4; spec 027 Requirements and Contracts & Interfaces | Reversible: yes
-- A-38 | Runbook compatibility | Resolved: umbrella commands and commands spanning worktrees follow full review with their existing working directories | Source: `rules/bootstrap-atomic-execution.md:16-24`; G4 | Reversible: yes
+- A-38 | Runbook compatibility | Resolved: umbrella commands and commands spanning worktrees follow full review with their existing working directories | Source: `rules/bootstrap-atomic-execution.md:22-28`; G4 | Reversible: yes
 - A-39 | Unknown command completion | Resolved: block when an execution may have started and no usable outcome survives. Retain current evidence on full-review fallback and execute directly after confirmed refusal before start. | Source: REQ-55, DM-4a, D-01 and G4 | Reversible: yes
 - A-40 | Effective input boundaries | Resolved: escaping symlinks and checks with material dependencies outside the manifest are ineligible for reuse | Source: original §6; DM-4; G3 | Reversible: yes
 - A-41 | Capture authorization | Resolved: use native full review when wrapping a check hides permissions or controls | Source: spec 016 C-4 S1–S2; G3 and G5 | Reversible: yes
 - A-42 | Carryable evidence | Resolved: carry inspection obligations with unchanged evidence and validate evidence digests before publication | Source: original §§5 and 8; G3 | Reversible: yes
-- A-43 | Task-level issue input | Resolved: persist failures in the sections the existing issue step reads | Source: `workflows/validation-issues.md:25-37`; REQ-55 and D-01 | Reversible: yes
+- A-43 | Task-level issue input | Resolved: persist failures in the sections the existing issue step reads | Source: `workflows/validation-issues.md:31-54`; REQ-55 and D-01 | Reversible: yes
 - A-44 | Publication races | Resolved: use one history snapshot for both draft validation and sequence selection | Source: P4 and DM-1 | Reversible: yes
-- A-45 | Blocker precedence | Resolved: verification blockers override earlier completion markers and gate issue collection | Source: REQ-55, `workflows/atomic-validation.md:52-64`, `workflows/validation-issues.md:14-19` | Reversible: yes
-- A-46 | Check instances | Resolved: resolve and deduplicate per real command directory | Source: `rules/bootstrap-atomic-execution.md:16-24`; extension to multi-service review | Reversible: yes
+- A-45 | Blocker precedence | Resolved: verification blockers override earlier completion markers and gate issue collection | Source: REQ-55, `workflows/atomic-validation.md:74-100`, `workflows/validation-issues.md:28-44` | Reversible: yes
+- A-46 | Check instances | Resolved: resolve and deduplicate per real command directory | Source: `rules/bootstrap-atomic-execution.md:22-28`; extension to multi-service review | Reversible: yes
 - A-47 | Second mutation | Resolved: a second input-changing run blocks after one retry | Source: D-01, P5, DM-7 R-11 | Reversible: yes
 - A-48 | Handoff identity | Resolved: pin and verify workspace, reviewed subject and options before publication | Source: D-02, P4, spec 027 REQ-12 | Reversible: yes
 - A-49 | Evidence methods | Resolved: require specific inspection evidence or a current successful check receipt | Source: original §§5 and 7, G3 | Reversible: yes
-- A-50 | Interrupted leaf rerun | Resolved: replace the stale resume marker in the same state update that clears a verification blocker | Source: `workflows/atomic-validation.md:52-64`; P2 | Reversible: yes
+- A-50 | Interrupted leaf rerun | Resolved: replace the stale resume marker in the same state update that clears a verification blocker | Source: `workflows/atomic-validation.md:74-100`; P2 | Reversible: yes
 - A-51 | Finding-led task review | Resolved: preserve complete file ownership and scope only the fresh semantic work. Full and fallback retain the complete review. | Source: REQ-04 and REQ-06; DM-5; existing task workflow instructions cited in C-5 | Reversible: yes
 
 ## Decisions
@@ -1751,6 +1802,20 @@ Auto-mode resolutions are recorded under Assumptions. Owner decisions of 2026-11
 - Q: Which runbook and completion rules apply on fallback?
   → A: Use the resolved runbook and working directory, retain current check evidence,
   and block when execution completion is unknown (A-38, A-39).
+
+
+### Session 2026-12-07 (auto mode)
+
+- Q: Are the delivery prerequisites available on the integration baseline?
+  A: The roadmap marks the offline evaluation, context preparation, checkpoint
+  evidence and captured output prerequisites as delivered. The integration baseline
+  is main at e35d135e5eecf838bc829a554aaba14aad090c70.
+- Q: How does a review resume after checks or command inputs change?
+  A: Refresh stale dependent review decisions and check evidence before using them.
+  Keep completed fix evidence and apply the existing limits on retries.
+- Q: Who writes records for sequential composite review?
+  A: Its assigned independent reviewer writes the immutable record. The orchestrator
+  verifies the record and owns the shared-state change.
 
 
 ## Open Questions
@@ -1809,6 +1874,10 @@ older names in historical prose. The current delivery is independent of 024 and 
 - 2026-11-14 — owner decisions recorded: D-01 (the REQ-55 classification of failing checks is approved; A-09, A-29, Risks, Scope text and Q-03 now say so) and D-02 (the root orchestrator runs `record` in parallel mode: REQ-62, AC-43, A-36, an Edge Cases row, C-6 row 23 no longer open). Counts updated; verdict unchanged.
 - 2026-11-14 — aligned with spec 23 record handling: REQ-62 names the cases by citing 23 REQ-55 (child `/pav-check` agent at N > 1, the Validator of a serialized composite's child at N > 1, the composite validation agent of 23 REQ-12) and cites 23 C-6 rows 11 and 12 and 23 REQ-56 instead of one row; the C-4 `Record:` line, Actors & Roles, C-6 row 23, the Edge Cases row and A-36 state the exception; no id added or renumbered, verdict unchanged.
 
+- 2026-12-07 — reconciled the current workflow anchors, check evidence, review ownership,
+  resume guards and fixtures after independent review. The existing requirement and acceptance
+  identifiers remain unchanged.
+
 - 2026-12-02 — updated current citations and canonical names, reconciled coordinator
   publication with spec 027, and clarified receipt inputs, runbook resolution, fallback and
   evidence freshness.
@@ -1832,15 +1901,15 @@ older names in historical prose. The current delivery is independent of 024 and 
 | 3 | Each requirement has a stable ID and one EARS behavior | PASS — REQ-01–REQ-72 define observable responses. The original IDs remain intact. |
 | 4 | Every requirement and acceptance criterion maps both ways | PASS — all 72 requirements and 50 acceptance criteria have reciprocal links. |
 | 5 | Acceptance criteria are binary, observable and testable first | PASS — V1, its variants and workflow text checks define concrete assertions and expected outcomes. |
-| 6 | Non-functional targets are measurable, standardized or justified | PASS — NFR-01–NFR-07 define checks for determinism, isolation, portability, privacy, rule size, compatibility and scan bounds. The required rule text is 516 words against the 700-word limit. |
+| 6 | Non-functional targets are measurable, standardized or justified | PASS — NFR-01–NFR-07 define checks for determinism, isolation, portability, privacy, rule size, compatibility and scan bounds. The required rule text is 593 words against the 700-word limit. |
 | 7 | Data model and contracts are specified | PASS — DM-1–DM-10, DM-4a, DM-7a and C-1–C-8 define the receipt, record, handoff and fallback contracts. |
 | 8 | Error, empty, boundary and concurrency cases are covered | PASS — executable and workflow cases include incomplete checks, repeat mutation, interruption, stale evidence, publication races and missing history. |
 | 9 | Each ambiguity is resolved or recorded | PASS — A-01–A-51, D-01–D-02 and Q-01–Q-04 record the resolutions, deferred topics and historical decisions. |
 | 10 | No blocker question remains | PASS — Q-01 and Q-02 concern future reuse and retention. The current implementation choices are specified. |
-| 11 | Existing-code claims cite verified path and line references | PASS — current workflow, rule, deployment and validator sources were checked at `a91f627`. Source retains its pinned historical evidence. |
+| 11 | Existing-code claims cite verified path and line references | PASS — current workflow, rule, deployment and validator sources were checked against `e35d135`. Source retains its pinned historical evidence. |
 | 12 | Terminology follows project definitions | PASS — the terminology table distinguishes tier, review level, scope, receipt and record. |
 | 13 | Scope fits one to eight implementation subtasks | PASS — six plausible delivery slices cover preparation, check execution and reuse, record publication and recheck, workflow gates, coordinator handoff, and suite and documentation. |
-| 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none. |
+| 14 | Devil's Advocate review passed | PASS — Review: 4 rounds, score 100/100, critic: sub-agent, open: none. |
 
 Verdict — **READY FOR DEVELOPMENT**. Delivery follows the prerequisites in Notes.
 Review before implementation. Automated readiness does not constitute owner sign-off.

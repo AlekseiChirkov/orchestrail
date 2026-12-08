@@ -282,6 +282,9 @@ scripts/log-step.sh ──▶ logs/runs/*.jsonl ──▶ read-only lint ──�
 
 ## Workflow context and reuse
 
+Planned — scoped verification adds one optional helper for review preparation,
+check receipts and immutable review records at the existing review entry points.
+
 Workflow entry points expose explicit Guards and invocation forms. Context reuse uses
 content-hash verification of verbatim sources, with independently verified `stable`,
 `contract` and `view` parts. Mutable project state from `memory/state.md` belongs in
