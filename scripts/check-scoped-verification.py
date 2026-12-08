@@ -2450,25 +2450,36 @@ raise SystemExit(engine.dispatch(sys.argv[3:]))
 
         draft = self.draft(self.prepare(), self.receipts())
         path = self.draft_file(draft)
-        driver = '''import os, pathlib, runpy, sys
+        driver = '''import os, pathlib, sys
 ready = pathlib.Path(sys.argv[1])
+stage = sys.argv[2]
+sys.path.insert(0, sys.argv[3])
+import scoped_verification_engine as engine
 original_link = os.link
+original_evidence = engine.receipt_evidence
+def reserved():
+    ready.write_text("reserved")
+    if sys.stdin.buffer.read(1) != b"x":
+        raise RuntimeError("Fixture publication gate closed")
 def publication_link(source, destination, *args, **kwargs):
-    if str(destination).endswith(".json") and "/reviews/" in str(destination):
-        ready.write_text("reserved")
-        if sys.stdin.buffer.read(1) != b"x":
-            raise RuntimeError("Fixture publication gate closed")
+    if stage == "publish" and str(destination).endswith(".json") and "/reviews/" in str(destination):
+        reserved()
     return original_link(source, destination, *args, **kwargs)
+def receipt_evidence(repo, receipt, *args, **kwargs):
+    result = original_evidence(repo, receipt, *args, **kwargs)
+    if stage == "after-receipts" and receipt["check"] == "lint":
+        reserved()
+    return result
 os.link = publication_link
-sys.argv = sys.argv[2:]
-runpy.run_path(sys.argv[0], run_name="__main__")
+engine.receipt_evidence = receipt_evidence
+raise SystemExit(engine.dispatch(sys.argv[4:]))
 '''
         processes = []
         try:
-            for index in range(2):
+            for index, stage in enumerate(("publish", "after-receipts")):
                 ready = self.root / f"writer-{index}"
                 process = subprocess.Popen([sys.executable, "-I", "-B", "-c", driver,
-                    str(ready), str(HELPER), *self.record_args(path)], cwd=self.repo,
+                    str(ready), stage, str(HELPER.parent), *self.record_args(path)], cwd=self.repo,
                     env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 processes.append(process)
                 deadline = time.monotonic() + 10
@@ -3802,6 +3813,37 @@ except Refusal as error:
         self.assert_completion(0)
         self.assertEqual(self.delivery()["items"], ["T-01"])
 
+        linked = self.root / "combined worktree"
+        self.git("worktree", "add", "-b", "combined", str(linked), self.head)
+        current = ("spec_path: .ai/specs/01-demo.md\n" + current).replace(
+            f"  children: T-01, {self.withdrawn_id}\n",
+            f"  children: T-01, {self.withdrawn_id}\n  branch: combined\n  commits: {self.head}\n"
+        )
+        self.write(TASK / "state.md", current)
+        capture = subprocess.run([sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"),
+                                  str(self.task / "state.md"), "--composite-subject", "T-03", "--composite-surface"],
+                                 cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(capture.returncode, 0, capture.stderr)
+        self.assertEqual(json.loads(capture.stdout)["binding"], marker)
+        self.assertEqual(json.loads(capture.stdout)["repositories"][0]["paths"][0]["path"], "src/a.py")
+        self.assert_completion(0)
+        (linked / "src/a.py").write_text("def f():\n    return 3\n")
+        self.assert_gates_refuse()
+        (linked / "src/a.py").write_text("def f():\n    return 2\n")
+        (linked / ".ai/specs/01-demo.md").write_text("# Demo\n\nRecord delivery status.\n")
+        self.git("add", "--", ".ai/specs/01-demo.md", cwd=linked)
+        self.git("commit", "-m", "test: record delivery status in the specification", cwd=linked)
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        self.git("worktree", "remove", str(linked))
+        self.git("branch", "-f", "integration", "combined")
+        self.git("branch", "--set-upstream-to", "integration", "combined")
+        self.git("branch", "-d", "combined")
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        self.git("branch", "combined", self.base)
+        self.assert_gates_refuse()
+
     def test_new_active_mapping_can_replace_a_withdrawn_mixed_group_without_erasing_it(self) -> None:
         state = self.withdraw(mixed=True)
         self.assert_completion(0)
@@ -3902,9 +3944,8 @@ class WithdrawalApprovalBoundaryTests(unittest.TestCase):
         fixture.integration_decisions = (
             "## Integration Issues (T-03)\n### Approved\n1. Separate integration repair.\n### Deferred\nNone\n"
         )
-        fixture.write(TASK / active_id / "description.md",
-                      "## Goal\nRepair a separate integration issue.\n## Acceptance Criteria\n- Preserve the interface.\n")
-        state = fixture.stamp(fixture.render())
+        fixture.write(TASK / active_id / "description.md", FIX_DESCRIPTION)
+        state = fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", active_id))
         fixture.assert_completion(0)
         self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01", active_id])
         self.assertEqual((fixture.task / "state.md").read_text(), state)
