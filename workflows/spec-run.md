@@ -369,6 +369,9 @@ GREEN with execution complete resumes at finalization/implementation commit, and
 resumes at Validator. Recreate a lost worker from current artifacts; never rewrite RED to
 recover conversation memory. Apply returned shared-file deltas after each checkpoint,
 before another worker or composite check depends on them.
+Before routing a `done` leaf to the Validator on the manual route, use step 4.3's
+stopped composite resume when that leaf already closed in a verified stopped attempt.
+
 On the manual route, re-read the plan and recompute the pending dependency order after each delta:
 approved integration siblings are runnable
 work, not entries to leave behind in the originally printed stack. Update remaining stack
@@ -657,8 +660,25 @@ On resume, skip the write if both fields and the final note already match.
 
 The composite blocker path accepts no review verdict, success delta, completion transaction
 or receipt, on either helper or manual handling. Reject a blocker delta containing unrelated
-changes and leave all other deltas from that return unapplied. Stop before a branch, pull
-request or later workflow step and report the blocked check and its existing resume command.
+changes and leave all other deltas from that return unapplied. For a stopped attempt, retain
+the separate leaf review evidence and its complete report and plan delta with the existing
+attempt evidence, without applying them. Stop before a branch, pull request or later
+workflow step and report the blocked check and its existing resume command.
+
+**Stopped composite resume (manual route).** Before dispatch, reconcile a leaf whose plan
+row is still `done` and whose `atomic-validation: complete` belongs to this verified stopped
+attempt. Confirm that the same leaf is an active child. Require `integration-validation: complete`
+with no blocker and independently verify the composite's refreshed integration result against
+the current combined tree and active membership using the composite Guard. If integration
+still needs evidence, stop with the existing `/composite-validation <composite-description>`
+rerun command for that composite.
+
+Verify the retained leaf publication or full-review fallback separately against the exact
+assigned leaf and its current review inputs. If evidence is missing or stale, stop for
+verified leaf evidence. Apply only the verified leaf plan transition `done` → `reviewed` as
+the orchestrator, skipping it if it already matches. Leave all other deltas unapplied.
+Resume at step 4.5 with the same branch when publication is authorized, or the next existing
+checkpoint otherwise, without re-closing the leaf or triggering integration again.
 
 Accept the review transaction through its saved receipt only after the applicable publication
 or fallback verification above, before advancing to a PR or branch. Apply all review deltas
