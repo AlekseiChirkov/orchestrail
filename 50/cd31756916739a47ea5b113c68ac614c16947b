@@ -1,0 +1,23 @@
+scripts/finalization_evidence.py
+  s_09553ac931b252::t_01fa24b568d369 314-332,679-683,686,781
+tests/fixtures/validator-runtime/source_guard.py
+  s_09553ac931b252::t_5a38ed5bdffbfb 967
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_09553ac931b252::t_eea67e9769390b 4652
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "50cd31756916739a47ea5b113c68ac614c16947b",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
