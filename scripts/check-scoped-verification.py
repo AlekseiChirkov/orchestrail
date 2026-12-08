@@ -3351,6 +3351,21 @@ class ReviewRefreshGateTests(unittest.TestCase):
                                             "`done` → `reviewed`", "only", "missing or stale",
                                             "step 4.5", "without re-closing")
             self.ordered(returned, recovery, reconciliation)
+        with self.subTest(boundary="prioritize interrupted publication"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            pending = self.paragraph(preflight, "stopped composite resume", "reviewed", "draft")
+            self.ordered(preflight, pending, "Unreviewed leaves:")
+            self.paragraph(returned, "stopped composite resume", "`reviewed`", "authorized draft")
+        with self.subTest(boundary="reconcile an existing draft before creation"):
+            publish = self.workflow("spec-run").split("**4.5 Pull request**", 1)[1].split("**4.6", 1)[0]
+            self.paragraph(publish, "stopped composite resume", "before creation", "authoritative",
+                           "same repository", "head", "base", "canonical URL", "open draft")
+        with self.subTest(boundary="resume a verified integration repair"):
+            self.paragraph(returned, "needs work", "verified composite result", "approved",
+                           "fix sibling", "existing", "deferred")
+        with self.subTest(boundary="manual checkpoint replay"):
+            manual = self.source("rules/contract-checkpoint-manual.md")
+            self.paragraph(manual, "stopped composite", "step 4.3", "unreceipted", "do not replay")
 
 
 class InactiveFixConsumerTests(unittest.TestCase):
