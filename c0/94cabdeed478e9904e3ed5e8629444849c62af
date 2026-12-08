@@ -1,0 +1,19 @@
+scripts/check-scoped-verification.py
+  s_09553ac931b252::t_3f948d57de638c 4017-4101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c094cabdeed478e9904e3ed5e8629444849c62af",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
