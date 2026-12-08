@@ -2068,15 +2068,15 @@ class ReviewRecordTests(unittest.TestCase):
         driver = """import pathlib, sys
 sys.path.insert(0, sys.argv[1])
 import scoped_verification_engine as engine
-boundary = sys.argv[2]
+boundary, target, replacement = sys.argv[2:5]
 verify = engine.receipt_evidence
 def verify_then_edit(repo, receipt, *args, **kwargs):
     result = verify(repo, receipt, *args, **kwargs)
     if receipt['check'] == boundary:
-        pathlib.Path('src/b.py').write_text('B = 2\\n')
+        pathlib.Path(target).write_text(replacement)
     return result
 engine.receipt_evidence = verify_then_edit
-raise SystemExit(engine.dispatch(sys.argv[3:]))
+raise SystemExit(engine.dispatch(sys.argv[5:]))
 """
         for boundary, receipts, reason in (
             ("test", [tree_a[0], lint_b], "check-missing"),
@@ -2086,11 +2086,35 @@ raise SystemExit(engine.dispatch(sys.argv[3:]))
                 self.write("src/b.py", "B = 1\n")
                 path = self.draft_file(self.draft(self.prepare(), receipts))
                 result = subprocess.run([sys.executable, "-I", "-B", "-c", driver,
-                                         str(HELPER.parent), boundary, *self.record_args(path)],
+                                         str(HELPER.parent), boundary, "src/b.py", "B = 2\n", *self.record_args(path)],
                                         cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
                 self.assertEqual((self.repo / "src/b.py").read_text(), "B = 2\n")
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn(reason, json.loads(result.stdout)["reasons"])
+                self.assertFalse((self.task / "verification/reviews/T-01/1.json").exists())
+
+        self.write("src/b.py", "B = 1\n")
+        runbook = self.repo / ".ai/context/runbook.md"
+        runbook.unlink()
+        runbook.symlink_to("../../cache/check-runbook.md")
+        self.write("cache/check-runbook.md", RUNBOOK)
+        for target, original, replacement in (
+            ("cache/check-runbook.md", RUNBOOK, re.sub(r"^test:.*$", "test: false", RUNBOOK, flags=re.M)),
+            ("cache/bin/bash", '#!/bin/sh\nexec /bin/bash "$@"\n', "#!/bin/sh\nexit 1\n"),
+        ):
+            with self.subTest(ignored_check_input=target):
+                self.write(target, original)
+                if target.endswith("/bash"):
+                    (self.repo / target).chmod(0o755)
+                    self.env["PATH"] = str(self.repo / "cache/bin") + os.pathsep + self.env["PATH"]
+                path = self.draft_file(self.draft(self.prepare(), self.receipts()))
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", driver,
+                                         str(HELPER.parent), "lint", target, replacement, *self.record_args(path)],
+                                        cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
+                self.assertEqual((self.repo / target).read_text(), replacement)
+                self.write(target, original)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("preparation-stale", json.loads(result.stdout)["reasons"])
                 self.assertFalse((self.task / "verification/reviews/T-01/1.json").exists())
 
     def test_legacy_and_not_applicable_tdd_values_are_preserved(self) -> None:
@@ -3958,6 +3982,11 @@ except Refusal as error:
                 self.assertIn(json.loads(capture.stdout)["binding"], manual)
                 self.assert_completion(0)
                 self.assertEqual(self.delivery(status=1)["check"], "repository-set-missing")
+                with self.subTest(composite_capture="canonical read after local validation completes"):
+                    self.write(TASK / "state.md", manual.replace("- validation: in-progress", "- validation: complete"))
+                    completed = subprocess.run([*argv[:4], "--canonical"], cwd=self.repo, env=self.env,
+                                               text=True, capture_output=True, timeout=20)
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
                 with self.subTest(composite_capture="native symbolic link"):
                     self.assert_symlink_dependency_binding(argv, manual_unbound)
                 self.write(TASK / "state.md", manual)
@@ -4030,6 +4059,84 @@ except Refusal as error:
         self.assert_gates_refuse()
         with self.subTest(composite_capture="Git no-base symbolic link"):
             self.assert_symlink_dependency_binding(capture_argv, native)
+        based_links = self.root / "based links checkout"
+        self.git("worktree", "add", "-b", "based-links", str(based_links), self.head)
+        self.mark_based_composite_links(capture_argv, state, based_links)
+
+    def mark_based_composite_links(self, argv: list[str], state: str, checkout: Path) -> None:
+        def capture() -> subprocess.CompletedProcess:
+            return subprocess.run(argv, cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+
+        def bind(marker: str, source: str) -> str:
+            current = re.sub(r"(  notes: integration validation passed[^\n]*)",
+                             lambda match: match[1] + "; " + marker, source, count=1)
+            self.write(TASK / "state.md", current)
+            return current
+
+        based = ("spec_path: .ai/specs/01-demo.md\n" + state).replace(
+            f"  children: T-01, {self.withdrawn_id}\n",
+            f"  children: T-01, {self.withdrawn_id}\n  branch: based-links\n"
+        )
+        (checkout / ".gitignore").write_text("/ignored/\n")
+        selected = checkout / "src/a.py"
+        selected.unlink()
+        selected.symlink_to("../ignored/dependency.txt")
+        ignored = checkout / "ignored/dependency.txt"
+        ignored.parent.mkdir()
+        ignored.write_text("reviewed source\n")
+        self.git("add", "--", ".gitignore", "src/a.py", cwd=checkout)
+        self.git("commit", "-m", "test: record a selected symbolic link", cwd=checkout)
+        with self.subTest(composite_capture="recorded Git base and ignored effective dependency"):
+            check = [sys.executable, "-I", "-c",
+                     "from pathlib import Path; raise SystemExit(Path('src/a.py').read_text() != 'reviewed source\\n')"]
+            observed = subprocess.run(check, cwd=checkout, env=self.env, capture_output=True, timeout=20)
+            self.assertEqual(observed.returncode, 0, observed.stderr)
+            self.write(TASK / "state.md", based)
+            snapshot_result = capture()
+            self.assertIn(snapshot_result.returncode, (0, 1), snapshot_result.stderr)
+            if snapshot_result.returncode == 0:
+                bind(json.loads(snapshot_result.stdout)["binding"], based)
+                self.assert_completion(0)
+                ignored.write_text("changed source\n")
+                stale = subprocess.run(check, cwd=checkout, env=self.env, capture_output=True, timeout=20)
+                self.assertEqual(stale.returncode, 1, stale.stderr)
+                self.assert_gates_refuse()
+            else:
+                self.assertIn("composite-incomplete", snapshot_result.stderr)
+        ignored.unlink()
+        selected.unlink()
+        selected.symlink_to("intermediate.py")
+        intermediate = checkout / "src/intermediate.py"
+        intermediate.symlink_to("b.py")
+        self.git("add", "--", "src/a.py", "src/intermediate.py", cwd=checkout)
+        self.git("commit", "-m", "test: bind tracked transitive link targets", cwd=checkout)
+        tip = self.git("rev-parse", "HEAD", cwd=checkout).strip()
+        based = based.replace("  branch: based-links\n", f"  branch: based-links\n  commits: {tip}\n")
+        self.write(TASK / "state.md", based)
+        linked = capture()
+        self.assertEqual(linked.returncode, 0, linked.stderr)
+        binding = json.loads(linked.stdout)["binding"]
+        current = bind(binding, based)
+        self.assert_completion(0)
+        dependency = checkout / "src/b.py"
+        with self.subTest(composite_capture="recorded Git base and tracked effective dependency"):
+            dependency.write_text("B = 2\n")
+            self.assert_gates_refuse()
+            dependency.write_text("B = 1\n")
+            self.assert_completion(0)
+        (checkout / ".ai/specs/01-demo.md").write_text("# Demo\n\nDelivery status.\n")
+        self.git("add", "--", ".ai/specs/01-demo.md", cwd=checkout)
+        self.git("commit", "-m", "test: record link review delivery status", cwd=checkout)
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        self.git("worktree", "remove", str(checkout))
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        self.git("branch", "-f", "integration", "based-links")
+        self.git("branch", "--set-upstream-to", "integration", "based-links")
+        self.git("branch", "-d", "based-links")
+        self.assert_completion(0)
+        self.assertEqual((self.task / "state.md").read_text(), current)
 
     def test_new_active_mapping_can_replace_a_withdrawn_mixed_group_without_erasing_it(self) -> None:
         state = self.withdraw(mixed=True)
@@ -4425,6 +4532,7 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
             ("Handle the `CACHE_KEY` entry", "Handle the `cache_key` entry"),
             ("Resolve the cache entry!", "Resolve the cache entry?"),
             ("Finish the cache entry.", "Finish the cache entry"),
+            ("Complete the cache entry", "Complete the cache entry."),
         ):
             with self.subTest(classified_title=classified):
                 original_classification = fixture.classification
@@ -4440,6 +4548,14 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
                 fixture.assert_completion(0)
                 fixture.delivery(validate=True)
                 fixture.classification = original_classification
+        fixture.approved = "1. Complete the cache entry."
+        fixture.classification = fixture.classification.replace("#1 Task repair", "#1 Complete the cache entry")
+        fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", "T-05-fix-duplicate"))
+        with self.subTest(current_title="legacy-looking row without a reason"):
+            with self.subTest(reader="completion"):
+                fixture.assert_completion(1)
+            with self.subTest(reader="delivery"):
+                fixture.delivery(status=1)
 
 
 class ArchivedApprovalCompatibilityTests(unittest.TestCase):
