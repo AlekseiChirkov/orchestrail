@@ -223,13 +223,17 @@ An absent journal uses existing reconciliation. Route changes follow
    For the verified stopped-composite checkpoint only, reconstruct the exact
    expected bytes and modes from the pinned baseline, allowed leaf progress,
    three blocker changes, and any separately verified composite refresh and
-   child plan transition. Compare the entire tracked diff and approved sibling
+   child plan transition. Include a recorded draft URL only after authoritative
+   verification against the exact authorized publication head and repository.
+   Compare the entire tracked diff and approved sibling
    artifacts to that reconstruction at the recorded branch and source tip. Keep
    only those proven effects for step 4.3. After completing that checkpoint on
    the same branch, verify the full staged diff using literal paths and record an
    ordinary metadata commit when the task files are tracked. Reapply the
    clean-tree check before publishing or advancing. If the commit already
    exists, verify its recorded parent and exact metadata delta and skip the write.
+   Reconcile post-publication URL bookkeeping against the already hosted head,
+   preserving the original pre-publication commit as the publication identity.
 
 4. Resolve pending `## Open Questions (batch)` before resuming any execution. Preserve
    answered assumptions, and reconsider unstarted design/decomposition if answers change
@@ -238,8 +242,9 @@ An absent journal uses existing reconciliation. Route changes follow
    - Discovery incomplete: Step 1.
    - Discovery complete, model/stack setup missing: Steps 2–3.
 
-   - Verified stopped composite with a pending child plan update or a reviewed child
-     awaiting an authorized draft: use the stopped composite resume in step 4.3 first.
+   - Verified unfinished stopped composite: use the stopped composite resume in
+     step 4.3 first, including a reviewed child with any remaining local
+     bookkeeping or an authorized draft still pending.
 
    - Unreviewed leaves: Step 4 at the first one, at its existing atomic/git checkpoint.
      In multi-repository mode that is `repo-set.py route`'s `next` leaf, the earliest
@@ -400,7 +405,8 @@ recover conversation memory. Apply returned shared-file deltas after each checkp
 before another worker or composite check depends on them.
 Before routing a `done` leaf to the Validator on the manual route, use step 4.3's
 stopped composite resume when that leaf already closed in a verified stopped attempt.
-Use the same resume path for its reviewed child with pending authorized draft publication.
+Use the same resume path for its reviewed child with remaining local bookkeeping
+or authorized draft publication.
 
 On the manual route, re-read the plan and recompute the pending dependency order after each delta:
 approved integration siblings are runnable
@@ -715,7 +721,9 @@ workflow step and report the blocked check and its existing resume command.
 
 **Stopped composite resume (manual route).** Before dispatch, reconcile the existing branch
 of a leaf whose `atomic-validation: complete` belongs to this verified stopped attempt.
-Accept a plan row still `done`, or already `reviewed` with an authorized draft still pending.
+Accept a plan row still `done`, or already `reviewed` if the checkpoint has remaining local
+effects, such as the metadata commit, the recorded URL of an authorized draft or the
+final recovery evidence. Apply the same local recovery when publication is disabled.
 Confirm that the same leaf is an active child. A refreshed DONE requires
 `integration-validation: complete` with no blocker. Independently verify the updated
 integration result against the current combined tree and active membership as in the
@@ -765,7 +773,9 @@ In multi-repository mode that is the current branch of the composite's one repos
 For a stopped composite resume, look up the authoritative result for the recorded
 branch before any push and before creation. Recover a unique open draft only when
 its head SHA and remote ref, base and canonical URL all match the same repository
-and recorded branch identity. Record that URL without pushing. Proceed to normal
+and recorded branch identity. If URL bookkeeping already exists, verify the
+original publication head rather than the later metadata-only commit. Record the
+verified URL without pushing. Proceed to normal
 publication only after an authoritative absence of a draft for that branch and a
 fresh head check. Stop on a conflicting or uncertain result before hosted effects.
 

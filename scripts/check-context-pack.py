@@ -2369,7 +2369,7 @@ class ContextWorkflowContractTests(unittest.TestCase):
              "For a single-repository, non-dry run"),
             ("Recognize a verified stopped composite attempt", "Checkpoint route:"),
             ("\n   For the verified stopped-composite checkpoint only,", "4. Resolve pending"),
-            ("\n   - Verified stopped composite with a pending child plan update",
+            ("\n   - Verified unfinished stopped composite:",
              "   - Unreviewed leaves:"),
         )
         for start, end in additions:
