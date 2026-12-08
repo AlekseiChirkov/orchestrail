@@ -407,7 +407,7 @@ def change_manifest(repo: Repository, task: Path, base: str | None,
     return subject
 
 
-def selected_snapshot(repo: Repository, task: Path, base: str, listed: set[str],
+def selected_snapshot(repo: Repository, task: Path, base: str | None, listed: set[str],
                       revision: str | None = None, *, metadata: frozenset[str] = frozenset(),
                       relocated_task: str | None = None) -> list[dict[str, JSON]]:
     """Bind selected paths, Git file modes and bytes without binding metadata-only heads."""

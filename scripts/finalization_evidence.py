@@ -273,8 +273,9 @@ def withdrawal_allocation(state: str, body: str) -> tuple[str, str | None, str |
     return repository, branch, base
 
 
-def classified_issue_title(value: str) -> str:
-    return norm(value.strip('`* ').replace(r'\|', '|'))
+def classified_issue_title(value: str, *, legacy: bool) -> str:
+    title = value.strip().replace(r'\|', '|')
+    return norm(title.strip('`* ')) if legacy else title
 
 
 def require_fix_description(task: Path, identifier: str) -> None:
@@ -301,7 +302,17 @@ def inactive_fixes(state: str, task: Path, items: list[dict], *, require_reviewe
     candidates = [item for item in items if item['id'] in created
                   and 'verification: withdrawn' in item['body']]
     classification = section(fixes, '### Fix Classification')
+    current = current_verification_state(state)
+    issue_headings = ['## Issue List', *(line for line in visible_lines(state)
+                                        if re.fullmatch(r'## Integration Issues \([^\n]+\)', line))]
     if not candidates and not classification:
+        if require_reviewed and current:
+            empty = {'', 'none', '(none)', '—', '-'}
+            has_fixes = any(norm(identifier) not in empty for identifier in created)
+            approved = any(norm(section(section(state, heading), '### Approved')) not in empty
+                           for heading in issue_headings)
+            require(not (has_fixes or approved), 'approved-fix-unresolved',
+                    'Current approvals and created fixes require their classification')
         return set()
     statuses = plan_statuses(task)
     require(field(fixes, 'fixes-created') == 'complete'
@@ -311,11 +322,8 @@ def inactive_fixes(state: str, task: Path, items: list[dict], *, require_reviewe
     for heading in ('## Contract Check', '## Code Review'):
         require(not re.search(r'^(?:blocked:|stale:)', section(state, heading), re.M),
                 'withdrawal-unresolved', 'A blocked or stale review cannot authorize withdrawal')
-    authority = {'## Issue List': section(state, '## Issue List'),
-                 '## Fix-Tasks → ### Fix Classification': classification}
-    for line in visible_lines(state):
-        if re.fullmatch(r'## Integration Issues \([^\n]+\)', line):
-            authority[line] = section(state, line)
+    authority = {heading: section(state, heading) for heading in issue_headings}
+    authority['## Fix-Tasks → ### Fix Classification'] = classification
     require(authority['## Issue List'] and classification, 'withdrawal-unresolved',
             'Withdrawal requires current issue decisions and historical classification')
     expected = 'sha256:' + digest((json.dumps(authority, ensure_ascii=False, sort_keys=True,
@@ -339,14 +347,17 @@ def inactive_fixes(state: str, task: Path, items: list[dict], *, require_reviewe
                     (numbers or norm(value) in {'none', '(none)', '—', '-'}),
                     'withdrawal-unresolved', 'Ambiguous withdrawal decisions')
             for number, title, reason in re.findall(
-                    r'^[ \t]*(\d+)\.[ \t]+([^\n]+)(\n[ \t]+Reason:[^\n]*)?', value, re.M):
-                identity = classified_issue_title(title)
+                    r'^[ \t]*(\d+)\.[ \t]+([^\n]+)(\n[ \t]+(?:Decision|Reason):[^\n]*)?', value, re.M):
+                identity = classified_issue_title(title, legacy=not current)
                 require(identity, 'withdrawal-unresolved', 'Issue decision has an empty title')
                 titles[number] = identity
                 if label == 'Approved' and not reason:
                     suffix = LEGACY_APPROVAL_REASON.search(title)
                     if suffix:
-                        legacy_titles[heading, number] = classified_issue_title(title[:suffix.start()])
+                        legacy_titles[heading, number] = classified_issue_title(
+                            title[:suffix.start()], legacy=not current)
+                    elif identity.endswith('.') and not identity.endswith('..'):
+                        legacy_titles[heading, number] = identity[:-1]
             require(set(numbers) <= set(titles) and all(titles[number] for number in numbers),
                     'withdrawal-unresolved', 'Issue decisions lack stable classified identities')
             groups.append(set(numbers))
@@ -356,7 +367,9 @@ def inactive_fixes(state: str, task: Path, items: list[dict], *, require_reviewe
     assignments: dict[str, set[str]] = {}
     classified_titles: dict[str, dict[str, str]] = {}
     rows = [line for line in classification.splitlines() if line.lstrip().startswith('|')]
-    cells = lambda line: [cell.strip().strip('`') for cell in re.split(r'(?<!\\)\|', line.strip().strip('|'))]
+    def cells(line: str) -> list[str]:
+        parts = [cell.strip() for cell in re.split(r'(?<!\\)\|', line.strip().strip('|'))]
+        return [cell[1:-1] if cell.startswith('`') and cell.endswith('`') else cell for cell in parts]
     require(len(rows) >= 3, 'withdrawal-unresolved', 'Missing historical classification rows')
     headings = cells(rows[0])
     require('Issue' in headings and 'Branch' in headings, 'withdrawal-unresolved', 'Missing classification identity')
@@ -367,7 +380,7 @@ def inactive_fixes(state: str, task: Path, items: list[dict], *, require_reviewe
         identifier = values[headings.index('Branch')]
         require(issue and FIX_ID.fullmatch(identifier), 'withdrawal-unresolved', 'Unresolved classification identity')
         number = issue.group(1)
-        title = classified_issue_title(values[headings.index('Issue')][issue.end():])
+        title = classified_issue_title(values[headings.index('Issue')][issue.end():], legacy=not current)
         prior = classified_titles.setdefault(identifier, {}).get(number)
         require(title and (prior is None or prior == title), 'withdrawal-unresolved',
                 'Historical classification has ambiguous issue identity')
@@ -496,7 +509,7 @@ def composite_leaves(item: dict, indexed: dict[str, dict], inactive: set[str],
             for leaf in composite_leaves(indexed[child], indexed, inactive, parents | {identifier})]
 
 
-def composite_checkout(repo: Path, branch: str | None, item: dict, integration: str,
+def composite_checkout(repo: Path, branch: str | None, item: dict, integration: str | None,
                        journal: dict | None) -> tuple[Path, str | None]:
     require(git(repo, 'rev-parse', '--show-toplevel') == str(repo),
             'repository-set-invalid', f'Composite repository is unavailable at {repo}')
@@ -507,7 +520,7 @@ def composite_checkout(repo: Path, branch: str | None, item: dict, integration: 
     if tip is None:
         revisions = delivery_commits(field(item['body'], 'commits'), branch)
         tip = revisions[-1]
-        target = commit(repo, 'refs/heads/' + valid_branch(repo, integration))
+        target = commit(repo, 'refs/heads/' + valid_branch(repo, integration)) if integration else None
         prior = [candidate for repository in (journal or {}).get('repositories', [])
                  if repository['path'] == str(repo) and repository['integration']['branch'] == integration
                  for candidate in repository['candidates']
@@ -565,16 +578,22 @@ def composite_child_paths(task: Path, leaf: dict, repo: Path, checkout: Path) ->
 
 
 def composite_subject(root: Path, task: Path, state: str, item: dict,
-                      indexed: dict[str, dict], inactive: set[str], journal: dict | None = None
+                      indexed: dict[str, dict], inactive: set[str], journal: dict | None = None, *,
+                      pending_reviewed_child: str | None = None
                       ) -> tuple[str, dict]:
     from scoped_verification_engine import Repository, VerificationError, canonical, selected_snapshot
 
     active = composite_members(item, indexed, inactive)
     leaves = composite_leaves(item, indexed, inactive)
     statuses = plan_statuses(task)
-    require(all(reviewed_leaf(child) and statuses.get(child['id']) == 'reviewed' for child in leaves),
+    if pending_reviewed_child is not None:
+        require(pending_reviewed_child in active and not indexed[pending_reviewed_child]['composite']
+                and statuses.get(pending_reviewed_child) == 'done', 'composite-incomplete',
+                'Pending review must identify the assigned active leaf whose plan row is still done')
+    require(all(reviewed_leaf(child) and statuses.get(child['id']) ==
+                ('done' if child['id'] == pending_reviewed_child else 'reviewed') for child in leaves),
             'composite-incomplete', 'Every active composite child needs its current independent review')
-    specs = repository_specs(root, state, leaves)
+    specs = repository_specs(root, state, leaves, require_base=False)
     assigned: dict[str, list[dict]] = {}
     for leaf in leaves:
         repository = field(leaf['body'], 'repo') or ('.' if len(specs) == 1 and specs[0]['name'] == '.' else None)
@@ -592,11 +611,15 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
             continue
         checkout, revision = composite_checkout(repo, branch, item, entry['base_branch'], journal)
         members = assigned[name]
-        bases = {combined_base} if combined_base else {field(child['body'], 'base_commit') for child in members}
-        require(all(base and SHA.fullmatch(base) and commit(repo, base) == base for base in bases),
-                'composite-incomplete', 'Composite source requires recorded full base commits')
+        recorded = {combined_base} if combined_base is not None else {
+            field(child['body'], 'base_commit') for child in members}
+        bases = recorded - {None}
+        require(all(SHA.fullmatch(base) and commit(repo, base) == base for base in bases),
+                'composite-incomplete', 'Recorded composite base must be a full commit')
         oldest = [base for base in sorted(bases) if all(ancestor(repo, base, other) for other in bases)]
-        require(len(oldest) == 1, 'composite-incomplete', 'Composite base commits have no common recorded ancestor')
+        require(not bases or len(oldest) == 1, 'composite-incomplete',
+                'Composite base commits have no common recorded ancestor')
+        base = oldest[0] if oldest else None
         selected = set().union(*(composite_child_paths(task, child, repo, checkout) for child in members))
         spec = field(state, 'spec_path', top=True)
         metadata = set()
@@ -608,18 +631,18 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
         relocated_task = task.parent.parent / sibling / task.name
         relocated = relocated_task.relative_to(repo).as_posix() if relocated_task.is_relative_to(repo) else None
         try:
-            paths = selected_snapshot(Repository(checkout), task, oldest[0], selected, revision,
+            paths = selected_snapshot(Repository(checkout), task, base, selected, revision,
                                       metadata=frozenset(metadata), relocated_task=relocated)
         except (OSError, ValueError, RuntimeError, VerificationError) as error:
             raise Refusal('composite-incomplete', f'Composite selected inputs are unavailable: {error}') from error
-        repositories.append({'base': oldest[0], 'name': name, 'paths': paths})
+        repositories.append({'base': base, 'name': name, 'paths': paths})
     snapshot = {'active_children': active, 'repositories': repositories}
     subject = 'sha256:' + digest(canonical(snapshot))
     binding = f'verification: integration {item["id"]} subject_digest={subject} active_children={",".join(active)}'
     return binding, snapshot
 
 
-def current_composite_review(state: str, *, canonical: bool = False) -> bool:
+def current_verification_state(state: str, *, canonical: bool = False) -> bool:
     check = section(state, '## Contract Check').split('### ', 1)[0]
     return (canonical or field(check, 'contract-format') == 'exact'
             or any(re.search(r'\bverification: (?:review|withdrawn|integration) ', line)
@@ -635,9 +658,15 @@ def check_composite_bindings(root: Path, task: Path, state: str,
         fields = {part.strip() for part in item['header'].split('|')[2:]}
         require({'integration-validation: complete', 'rollup: done'} <= fields,
                 'composite-incomplete', f'Composite {item["id"]} integration has not passed')
+        require(field(item['body'], 'blocker') == 'none', 'composite-incomplete',
+                f'Composite {item["id"]} has an unresolved integration blocker')
         notes = re.findall(r'^  notes:([^\n]*)((?:\n {4}[^\n]*)*)', item['body'], re.M)
-        bindings = [entry.strip() for header, body in notes for entry in re.split(r'[;\n]', header + body)
-                    if entry.strip().startswith('verification: integration ')]
+        entries = [entry.strip() for header, body in notes for entry in re.split(r'[;\n]', header + body)]
+        review_prefix = f'verification: review {item["id"]} integration '
+        latest_review = next((entry for entry in reversed(entries) if entry.startswith(review_prefix)), None)
+        require(latest_review != review_prefix + 'none — blocked', 'composite-incomplete',
+                f'Composite {item["id"]} latest integration review is blocked')
+        bindings = [entry for entry in entries if entry.startswith('verification: integration ')]
         require(bindings, 'composite-incomplete', f'Composite {item["id"]} lacks current integration evidence')
         binding, _ = composite_subject(root, task, state, item, indexed, inactive, journal)
         require(bindings[-1] == binding,
@@ -713,7 +742,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
                         for line in visible_lines(state))
         )
         inactive = set() if historical_archive else inactive_fixes(state, task, items)
-        if not historical_archive and any(item['composite'] for item in items) and current_composite_review(
+        if not historical_archive and any(item['composite'] for item in items) and current_verification_state(
                 state, canonical=canonical):
             check_composite_bindings(composite_root(task), task, state, items, inactive, journal)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
@@ -1204,7 +1233,7 @@ def recorded_repositories(state: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def repository_specs(root: Path, state: str, items: list[dict]) -> list[dict]:
+def repository_specs(root: Path, state: str, items: list[dict], *, require_base: bool = True) -> list[dict]:
     pairs = recorded_repositories(state)
     if pairs:
         return [{'name': name, 'path': str(safe_path(root / name, root)), 'base_branch': base} for name, base in pairs]
@@ -1215,8 +1244,9 @@ def repository_specs(root: Path, state: str, items: list[dict]) -> list[dict]:
     base = field(state, 'base_branch', top=True)
     if base is None:
         targets = bases - branches - {None}
-        require(len(targets) == 1, 'integration-target-ambiguous', 'Record the intended integration branch explicitly')
-        base = targets.pop()
+        require((not require_base and not targets) or len(targets) == 1,
+                'integration-target-ambiguous', 'Record the intended integration branch explicitly')
+        base = next(iter(targets), None)
     return [{'name': '.', 'path': str(root), 'base_branch': base}]
 
 
@@ -1375,7 +1405,7 @@ def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str
                    journal: dict | None = None) -> tuple[list[dict], dict]:
     items = blocks(state)
     inactive = inactive_fixes(state, task, items) if flow == 'full' else set()
-    if flow == 'full' and any(item['composite'] for item in items) and current_composite_review(state):
+    if flow == 'full' and any(item['composite'] for item in items) and current_verification_state(state):
         check_composite_bindings(root, task, state, items, inactive, journal)
     if flow == 'quick':
         delivery = section(state, '## Delivery')
@@ -1732,23 +1762,29 @@ if __name__ == '__main__':
     parser.add_argument('--canonical', action='store_true')
     parser.add_argument('--composite-subject')
     parser.add_argument('--composite-surface', action='store_true')
+    parser.add_argument('--pending-reviewed-child')
     args = parser.parse_args()
     try:
         state_path = safe_path(args.state)
         task, state = state_path.parent, text(state_path)
         if args.composite_subject:
+            require(not (args.before_completion or args.canonical), 'composite-incomplete',
+                    'Composite subject capture is separate from Validation completion')
             items = blocks(state)
             indexed = {item['id']: item for item in items}
             item = indexed.get(args.composite_subject)
             require(item and item['composite'], 'composite-incomplete', 'Composite is required')
             inactive = inactive_fixes(state, task, items, require_reviewed=False)
-            binding, snapshot = composite_subject(composite_root(task), task, state, item, indexed, inactive)
+            binding, snapshot = composite_subject(composite_root(task), task, state, item, indexed, inactive,
+                                                  pending_reviewed_child=args.pending_reviewed_child)
             if args.composite_surface:
                 print(json.dumps({'binding': binding, **snapshot}, ensure_ascii=False, sort_keys=True))
             else:
                 print(binding)
         else:
             require(not args.composite_surface, 'composite-incomplete', '--composite-surface requires --composite-subject')
+            require(args.pending_reviewed_child is None, 'composite-incomplete',
+                    '--pending-reviewed-child requires --composite-subject')
             validation(state, task, canonical=args.canonical or args.before_completion,
                        before_completion=args.before_completion, archive_audit=not args.before_completion)
     except Refusal as error:
