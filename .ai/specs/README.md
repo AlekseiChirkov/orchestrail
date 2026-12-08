@@ -135,7 +135,7 @@ script names in historical context identify their earlier locations.
 | Done | [014 — context](completed/014-task-context-and-reuse.md) | 006, 013, 012 | Integrated at `ec03eeed41613888c3905b0caa877bf8b28bf1ec` through PRs #207–#211. Stable packs, role packets and direct-source fallback are verified. |
 | Done | [015 — orchestrator](completed/015-orchestrator-overhead.md) | 007, 012, 014 | Integrated at `5ed94179ede9413e4424401cfcc53ae4313664dc` through PRs #212, #214, #217, #220, #222, #223. Verified checkpoint inspection, immutable receipts and recovery. |
 | Done | [016 — tool output](completed/016-bounded-tool-output.md) | 007, 012, 014 | Integrated at `1483dd9a9a1bfbc0ecdd1f1869dd388d3bb20472` through PRs #213, #215, #216, #218, #219, #221, #224. Verified bounded previews, byte-exact local artifacts and complete retrieval. The deferred optional findings were resolved on 2026-12-03 and the specification archived. |
-| 11 | [017 — verification](017-scoped-verification.md) | 012, 014, 015, 016 | New workstream 5 |
+| Done | [017 — verification](017-scoped-verification.md) | 012, 014, 015, 016 | Verified receipts, independent review records, bounded repair rechecks and approval gates in PRs #264–#270 |
 | 12 | [018 — effort](018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | New workstream 7 |
 | 13 | [019 — repair/escalation](019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | New workstream 8 |
 | 14 | [020 — decomposition](020-cost-aware-decomposition.md) | 005, 006, 012, 014, 015, 017 | New workstream 9 |
