@@ -238,6 +238,15 @@ class PreparationTests(unittest.TestCase):
                          "rereview": [], "carry_eligible": []})
         self.assertEqual(snapshot(self.repo), before)
 
+        source = self.repo / "src/b.py"
+        contents = source.read_bytes()
+        source.unlink()
+        source.write_bytes(contents)
+        index = self.repo / ".git/index"
+        index_digest = digest(index.read_bytes())
+        self.assertEqual(output, self.invoke(self.arguments())[1])
+        self.assertEqual(digest(index.read_bytes()), index_digest, "Read-only preparation refreshed Git's index")
+
     def test_contract_hashes_change_only_with_owned_source_bytes(self) -> None:
         original = self.prepare()["contract"]["contract_digest"]
         self.write(TASK / "state.md", STATE.replace("execution finalized", "new progress"))
