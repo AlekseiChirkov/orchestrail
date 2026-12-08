@@ -441,7 +441,7 @@ def inactive_fixes(state: str, task: Path, items: list[dict]) -> set[str]:
 
 
 def validation_details(state: str, task: Path, *, canonical: bool,
-                       before_completion: bool) -> dict:
+                       before_completion: bool, archive_audit: bool) -> dict:
     phases = section(state, '## Phases')
     for phase in ('execution', 'validation'):
         expected = 'in-progress' if before_completion and phase == 'validation' else 'complete'
@@ -495,7 +495,15 @@ def validation_details(state: str, task: Path, *, canonical: bool,
         indexed = {item['id']: item for item in items}
         if norm(approved) not in empty:
             require(created_ids, 'approved-fix-unresolved', 'Approved issues have no reviewed repair')
-        inactive = inactive_fixes(state, task, items)
+        # Historical archives preserve their original completed-fix evidence. Active
+        # validation and delivery always require exact current approval assignments.
+        historical_archive = (
+            archive_audit and task.parent.parts[-3:] == ('.ai', 'tasks', 'completed')
+            and re.findall(r'^- finalization: (\S+)[ \t]*$', phases, re.M) == ['complete']
+            and not any(re.search(r'\bverification: (?:review|withdrawn) ', line)
+                        for line in visible_lines(state))
+        )
+        inactive = set() if historical_archive else inactive_fixes(state, task, items)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')
@@ -532,9 +540,10 @@ def validation_details(state: str, task: Path, *, canonical: bool,
 
 
 def validation(state: str, task: Path, *, canonical: bool = False,
-               before_completion: bool = False) -> dict:
+               before_completion: bool = False, archive_audit: bool = False) -> dict:
     try:
-        return validation_details(state, task, canonical=canonical, before_completion=before_completion)
+        return validation_details(state, task, canonical=canonical, before_completion=before_completion,
+                                  archive_audit=archive_audit)
     except Refusal as error:
         raise Refusal(error.check, f'{task / "state.md"}: {error.reason}') from error
 
@@ -1509,6 +1518,6 @@ if __name__ == '__main__':
     args = parser.parse_args()
     try:
         validation(text(args.state), args.state.parent, canonical=args.canonical or args.before_completion,
-                   before_completion=args.before_completion)
+                   before_completion=args.before_completion, archive_audit=not args.before_completion)
     except Refusal as error:
         parser.exit(1, f'{error.check}: {error.reason}\n')
