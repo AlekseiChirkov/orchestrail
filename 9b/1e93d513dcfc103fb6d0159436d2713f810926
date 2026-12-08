@@ -1,0 +1,25 @@
+scripts/check-context-pack.py
+  s_09553ac931b252::t_51f0571a098a48 2370-2377
+scripts/check-delivery-git.py
+  s_09553ac931b252::t_4f15e88a7b22d5 20-21
+scripts/check-lint-instructions.py
+  s_09553ac931b252::t_fa19b273aefb89 1186,1746-1747,1905-1916,1919
+scripts/check-run-tests.py
+  s_09553ac931b252::t_3f033ca67438f5 163,172,709-711,714,716
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9b1e93d513dcfc103fb6d0159436d2713f810926",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
