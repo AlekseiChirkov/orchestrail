@@ -207,7 +207,8 @@ all composite state writes are deltas under `/spec-run`; only the orchestrator a
 Persist the exact integrated `subject_digest` and sorted `active_children` IDs as additive
 integration evidence in the existing composite `notes:` (or its shared-file delta). Bind the
 immutable record path and digest to that subject or use the verified recordless snapshot
-above. The next Guard recomputes the current subject and membership, and unverifiable
+of the reviewed tree's paths, modes and bytes. The next Guard recomputes the current
+subject and membership, and unverifiable
 evidence blocks DONE. Preserve historical membership and earlier evidence. Write this
 evidence before the final DM-8 entry; introduce no new state field or lifecycle status.
 
