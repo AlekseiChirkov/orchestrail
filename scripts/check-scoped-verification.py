@@ -3931,7 +3931,7 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
 class ArchivedApprovalCompatibilityTests(unittest.TestCase):
     """Historical review summaries may abbreviate completed repair assignments."""
 
-    def test_archived_review_accepts_the_preserved_pre_verification_issue_wording(self) -> None:
+    def historical_approval(self) -> tuple[InactiveFixConsumerTests, str]:
         fixture = WithdrawalApprovalBoundaryTests.fixture(self)
         identifier = "T-04-fix-current"
         fixture.approved = "1. Preserve the approved case identity — approved and resolved."
@@ -3944,8 +3944,11 @@ class ArchivedApprovalCompatibilityTests(unittest.TestCase):
             f"| #1 Verify the recorded fingerprint | important | pass | pass | pass | pass | shared | {identifier} |"
         )
         fixture.write(TASK / identifier / "description.md", "## Goal\nVerify the recorded fingerprint.\n")
+        return fixture, fixture.render()
+
+    def test_archived_review_accepts_the_preserved_pre_verification_issue_wording(self) -> None:
+        fixture, pending = self.historical_approval()
         pending_task = fixture.task
-        pending = fixture.render()
         fixture.assert_completion(1)
         fixture.delivery(status=1)
 
@@ -3958,13 +3961,30 @@ class ArchivedApprovalCompatibilityTests(unittest.TestCase):
         finalized = completed.replace("- validation: complete", "- validation: complete\n- finalization: complete")
         modern = finalized.replace("## Issue List\n", "verification: review task review none — unavailable\n"
                                    "## Issue List\n")
-        for evidence, status in ((completed, 1), (finalized, 0), (modern, 1)):
-            with self.subTest(expected_status=status):
+        ambiguous = finalized.replace("- finalization: complete\n",
+                                      "- finalization: complete\n- finalization: in progress\n")
+        for condition, evidence, status in (("unfinished", completed, 1), ("historical", finalized, 0),
+                                             ("modern", modern, 1), ("ambiguous", ambiguous, 1)):
+            with self.subTest(archive=condition):
                 state_path.write_text(evidence, encoding="utf-8")
                 result = subprocess.run(argv, cwd=fixture.repo, env=fixture.env, text=True,
                                         capture_output=True, timeout=20)
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(state_path.read_text(encoding="utf-8"), evidence)
+
+    def test_archive_audit_accepts_a_relative_path_from_its_archive_directory(self) -> None:
+        fixture, pending = self.historical_approval()
+        archived = fixture.task.parent.parent / "completed" / fixture.task.name
+        archived.parent.mkdir()
+        fixture.task.rename(archived)
+        finalized = pending.replace("- validation: in-progress", "- validation: complete\n- finalization: complete")
+        state_path = archived / "state.md"
+        state_path.write_text(finalized, encoding="utf-8")
+        result = subprocess.run([sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"),
+                                 str(state_path.relative_to(archived.parent)), "--canonical"],
+                                cwd=archived.parent, env=fixture.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(state_path.read_text(encoding="utf-8"), finalized)
 
 
 class LinkedWithdrawalCheckoutTests(unittest.TestCase):
