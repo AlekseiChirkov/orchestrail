@@ -833,6 +833,22 @@ class GitReadIsolation(RailsFixture):
                 self.assertNotIn(network, arguments, call)
 
 
+class FixtureGitMaintenance(RailsFixture):
+    """Fixture Git never starts background maintenance that writes between snapshots."""
+
+    def fixture_config(self, key: str) -> str:
+        return subprocess.run([REAL_GIT, 'config', '--get', key], cwd=self.project, env=self.git_environ,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_fixture_git_disables_automatic_maintenance(self) -> None:
+        self.assertEqual(self.fixture_config('maintenance.auto'), 'false')
+        self.assertEqual(self.fixture_config('gc.auto'), '0')
+
+    def test_hook_environment_receives_no_fixture_git_settings(self) -> None:
+        self.assertFalse([key for key in self.environ if key.startswith('GIT_CONFIG_') and key != 'GIT_CONFIG_NOSYSTEM'])
+        self.assertFalse((self.home / '.gitconfig').exists())
+
+
 class OptionParsing(RailsFixture):
     """The git parse-options helper that rule evaluation builds on."""
 
@@ -1694,7 +1710,7 @@ for state_case in STATE_CHANGE_CASES:
 
 
 CLASSES = (CoreSurface, DecisionCombination, OptionParsing, EventValidation, DecisionTable,
-           ResolutionTable, InvocationDetails, GitReadIsolation, SlowGitRead, FailClosedTable,
+           ResolutionTable, InvocationDetails, GitReadIsolation, FixtureGitMaintenance, SlowGitRead, FailClosedTable,
            DecidedTable, StagingTable, CommitTable, MessagePatterns, CommitDecisionOutput, SlowRuleRead,
            StateChangeTable)
 
