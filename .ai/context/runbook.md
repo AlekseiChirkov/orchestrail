@@ -101,6 +101,10 @@ Notes:
   test runner runs it beside other units, where it takes about five minutes under full load.
   Run the full validator and deployment separately.
 
+- Run `python3 -I scripts/check-scoped-verification.py` after changes to review preparation,
+  check reuse, review records or their workflow consumers. It uses disposable repositories
+  and runs on Python 3.11 or newer. The complete test runner also includes it.
+
 - Run `python3 -I scripts/check-controller-step.py` for checkpoint command, Git interruption
   and workflow acceptance. Its fixtures run offline in temporary repositories. The
   standalone suite stays outside the default validator and sync preflight. For real
@@ -160,6 +164,20 @@ manage retention: resolve the Git common directory with
 `<git-common-dir>/orchestrail-output/` (or single artifact directories inside it) while no
 task runs. Output references to removed artifacts then fail `verify` with
 `artifact-missing`; they are evidence gaps, never a pass.
+
+### Manage scoped verification
+
+Set `ORCHESTRAIL_SCOPED_VERIFICATION=off` to use full review and run required checks through
+the permitted capture or native path. A check with a known failed result remains a finding.
+A check with unavailable completion evidence blocks the review until the proper writer
+refreshes the evidence.
+
+Resolve the Git common directory with `git rev-parse --path-format=absolute --git-common-dir`.
+Receipts and direct output are stored in `<git-common-dir>/orchestrail-verification/`, shared
+by linked worktrees. Review records and drafts are stored in `<task>/verification/` and ignored
+by Git. Remove either directory manually while no review is running, after retaining evidence
+needed for an audit. A missing receipt or output prevents reuse, and a missing review record
+forces full review. For delegated output, manage its separate store as described above.
 
 ### Run all tests
 

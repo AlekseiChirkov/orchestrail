@@ -50,3 +50,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0038 | Autonomous delivery authority | Accepted | 2026-12-03 | [0038-task-030-autonomous-delivery-authority.md](0038-task-030-autonomous-delivery-authority.md) |
 | 0039 | Require a runtime match for scoped capability evidence | Accepted | 2026-12-04 | [0039-scoped-capability-evidence.md](0039-scoped-capability-evidence.md) |
 | 0040 | All tests in one runner within a 900-second ceiling, with a committed coverage invariant | Accepted | 2026-12-04 | [0040-task-029-test-suite-optimization.md](0040-task-029-test-suite-optimization.md) |
+| 0041 | Content-bound checks and independent scoped review | Accepted | 2026-12-08 | [0041-scoped-verification.md](0041-scoped-verification.md) |

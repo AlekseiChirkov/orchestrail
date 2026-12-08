@@ -98,6 +98,13 @@ appears in a rule.
 | **Output artifact** | The immutable directory `<git-common-dir>/orchestrail-output/<artifact id>/` of one captured run: both exact streams, the manifest, the preview and the read log. Only read records are ever appended; the helper never deletes it. |
 | **Preview** | The bounded text a captured run prints and stores as `preview.txt`: outcome, capture status, size diagnostics, failing records first and stream excerpts within the limit (8192 bytes by default). It never replaces the stored bytes. |
 | **Output reference** | The final preview line `OUTPUT <artifact id> \| sha256:<manifest digest> \| <outcome> \| capture:<status>`, cited as evidence and checked with `verify`. A reference that `verify` rejects is unavailable evidence, never a pass. |
+| **Review record** | A write-once publication of an independent review's contract, subject, check evidence, findings, obligation outcomes and scope. |
+| **Check receipt** | An immutable account of a defined check's effective inputs, result and output provenance. Reuse requires a matching input digest, usable output and a reference from a published review. |
+| **Coverage plan** | The ordered set of review obligations and their contract sources returned by review preparation. |
+| **Obligation** | An individually tracked acceptance criterion, invariant or scope constraint. Verified or carried outcomes meet an obligation. |
+| **Finding-led recheck** | An independent recheck of the fix diff, open findings and selected obligations, with a full review when the evidence or impact requires it. |
+| **Fix diff** | The exact added, modified and removed paths between the subject previously reviewed and its current state. |
+| **Scope** | The set of paths and obligations the reviewer inspects. A reviewer can widen the minimum reported by preparation. |
 | **Umbrella** | The root `.ai/` of a multi-repo project; loaded before the service's own `.ai/`. |
 | **Sync** | `scripts/sync.sh` — validate then deploy this repository to all harness locations. |
 
