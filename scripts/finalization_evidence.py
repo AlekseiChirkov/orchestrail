@@ -311,6 +311,25 @@ def inactive_fixes(state: str, task: Path, items: list[dict], *, require_reviewe
             has_fixes = any(norm(identifier) not in empty for identifier in created)
             approved = any(norm(section(section(state, heading), '### Approved')) not in empty
                            for heading in issue_headings)
+            if has_fixes and not approved and issue_headings == ['## Issue List']:
+                issues = section(state, '## Issue List')
+                # Exact contract coverage also existed in deliveries with plain, reviewed fix IDs.
+                legacy_inventory = (
+                    all(norm(section(issues, f'### {label}')) in empty - {''}
+                        for label in ('Approved', 'Deferred'))
+                    and not has_review_markers(state)
+                    and not any(line.lstrip().startswith(('blocked: verification check ',
+                                                           'stale: verification review pending'))
+                                for line in visible_lines(state))
+                    and field(fixes, 'fixes-created') == 'complete'
+                    and field(fixes, 'fixes-count') == str(len(created))
+                    and all(re.fullmatch(r'T-\d+[a-z]?', identifier) for identifier in created)
+                )
+                if legacy_inventory:
+                    mapped = reviewed_fix_plan_ids(created, indexed, plan_statuses(task))
+                    if all(mapped.get(identifier) == identifier and reviewed_leaf(indexed[identifier])
+                           for identifier in created):
+                        return set()
             require(not (has_fixes or approved), 'approved-fix-unresolved',
                     'Current approvals and created fixes require their classification')
         return set()
@@ -657,11 +676,14 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
     return binding, snapshot
 
 
+def has_review_markers(state: str) -> bool:
+    return any(re.search(r'\bverification: (?:review|withdrawn|integration) ', line)
+               for line in visible_lines(state))
+
+
 def current_verification_state(state: str, *, canonical: bool = False) -> bool:
     check = section(state, '## Contract Check').split('### ', 1)[0]
-    return (canonical or field(check, 'contract-format') == 'exact'
-            or any(re.search(r'\bverification: (?:review|withdrawn|integration) ', line)
-                   for line in visible_lines(state)))
+    return canonical or field(check, 'contract-format') == 'exact' or has_review_markers(state)
 
 
 def check_composite_bindings(root: Path, task: Path, state: str,
@@ -756,8 +778,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
         historical_archive = (
             archive_audit and task.parent.parts[-3:] == ('.ai', 'tasks', 'completed')
             and finalization_markers == ['- finalization: complete']
-            and not any(re.search(r'\bverification: (?:review|withdrawn|integration) ', line)
-                        for line in visible_lines(state))
+            and not has_review_markers(state)
         )
         inactive = set() if historical_archive else inactive_fixes(state, task, items)
         if not historical_archive and any(item['composite'] for item in items) and current_verification_state(
