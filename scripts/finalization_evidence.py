@@ -497,9 +497,10 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             require(created_ids, 'approved-fix-unresolved', 'Approved issues have no reviewed repair')
         # Historical archives preserve their original completed-fix evidence. Active
         # validation and delivery always require exact current approval assignments.
+        finalization_markers = [line.rstrip() for line in phases.splitlines() if line.startswith('- finalization:')]
         historical_archive = (
             archive_audit and task.parent.parts[-3:] == ('.ai', 'tasks', 'completed')
-            and re.findall(r'^- finalization: (\S+)[ \t]*$', phases, re.M) == ['complete']
+            and finalization_markers == ['- finalization: complete']
             and not any(re.search(r'\bverification: (?:review|withdrawn) ', line)
                         for line in visible_lines(state))
         )
@@ -1517,7 +1518,8 @@ if __name__ == '__main__':
     parser.add_argument('--canonical', action='store_true')
     args = parser.parse_args()
     try:
-        validation(text(args.state), args.state.parent, canonical=args.canonical or args.before_completion,
+        state_path = safe_path(args.state)
+        validation(text(state_path), state_path.parent, canonical=args.canonical or args.before_completion,
                    before_completion=args.before_completion, archive_audit=not args.before_completion)
     except Refusal as error:
         parser.exit(1, f'{error.check}: {error.reason}\n')
