@@ -255,7 +255,8 @@ class Repository:
         config_environment = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
         self.env = {name: value for name, value in os.environ.items()
                     if not name.startswith("GIT_") or name in config_environment}
-        self.env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+        self.env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0",
+                        GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
         top = self.git("rev-parse", "--show-toplevel", required=False)
         if top is None:
             raise VerificationError("not-a-repository", f"Not a Git work tree: {work}", 4)
@@ -351,15 +352,14 @@ def file_digest(path: Path, *, absent_directory: bool = False) -> str | None:
         raise VerificationError("path-invalid", f"Cannot read evidence path: {path}") from exc
 
 
-def change_manifest(repo: Repository, task: Path, base: str | None,
-                    listed: list[str]) -> dict[str, JSON]:
-    """Merge changes and listed files, retaining top-level lexical names."""
+def changed_manifest_paths(repo: Repository, task: Path, base: str | None,
+                           revision: str | None = None) -> dict[str, str]:
     prefix = repo.excluded_prefix(task)
     paths: dict[str, str] = {}
-    base_sha = repo.revision(base, required=True) if base is not None else None
-    if base_sha:
+    if base:
+        revisions = [base] + ([revision] if revision is not None else [])
         diff = repo.git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-                        "--name-status", "-z", base_sha, "--", cwd=repo.root)
+                        "--name-status", "-z", *revisions, "--", cwd=repo.root)
         fields = diff.rstrip(b"\0").split(b"\0") if diff else []
         for index in range(0, len(fields), 2):
             status = fields[index].decode("ascii")
@@ -368,12 +368,22 @@ def change_manifest(repo: Repository, task: Path, base: str | None,
                 if status not in {"A", "M", "D", "T"}:
                     raise VerificationError("state-unreadable", f"Unresolved Git change: {name}")
                 paths[name] = status
-        untracked = repo.git("ls-files", "--others", "--exclude-standard", "-z", cwd=repo.root)
-        for raw in untracked.split(b"\0"):
-            if raw:
-                name = os.fsdecode(raw)
-                if not excluded(name, prefix):
-                    paths[name] = "A"
+        if revision is None:
+            untracked = repo.git("ls-files", "--others", "--exclude-standard", "-z", cwd=repo.root)
+            for raw in untracked.split(b"\0"):
+                if raw:
+                    name = os.fsdecode(raw)
+                    if not excluded(name, prefix):
+                        paths[name] = "A"
+    return paths
+
+
+def change_manifest(repo: Repository, task: Path, base: str | None,
+                    listed: list[str]) -> dict[str, JSON]:
+    """Merge changes and listed files, retaining top-level lexical names."""
+    prefix = repo.excluded_prefix(task)
+    base_sha = repo.revision(base, required=True) if base is not None else None
+    paths = changed_manifest_paths(repo, task, base_sha)
     for value in listed:
         # A formerly tracked file may now be a directory. Its deletion status
         # takes precedence; ordinary listed directories are still invalid below.
@@ -395,6 +405,61 @@ def change_manifest(repo: Repository, task: Path, base: str | None,
                               "clean": clean, "entries": entries}
     subject["subject_digest"] = sha256(canonical(subject))
     return subject
+
+
+def selected_snapshot(repo: Repository, task: Path, base: str, listed: set[str],
+                      revision: str | None = None, *, metadata: frozenset[str] = frozenset(),
+                      relocated_task: str | None = None) -> list[dict[str, JSON]]:
+    """Bind selected paths, Git file modes and bytes without binding metadata-only heads."""
+    paths = changed_manifest_paths(repo, task, base, revision)
+    prefix = repo.excluded_prefix(task)
+    for name in listed:
+        if not excluded(name, prefix):
+            paths.setdefault(name, "listed")
+    rows = []
+    for name, status in sorted(paths.items()):
+        if excluded(name, relocated_task):
+            continue
+        if not relative_evidence_path(name):
+            raise VerificationError("path-invalid", "Invalid selected integration path")
+        mode, kind, content = None, None, None
+        if revision is None:
+            _, path = repo.path(name, base=repo.root, allow_directory=status == "D")
+            before = observed_path(path)
+            if before:
+                file_mode = before[2]
+                if stat.S_ISLNK(file_mode):
+                    mode, kind = 0o777, "symlink"
+                    content = sha256(os.fsencode(os.readlink(path)))
+                elif stat.S_ISREG(file_mode):
+                    mode, kind = (0o755 if file_mode & 0o111 else 0o644), "file"
+                    content = sha256(regular_bytes(path))
+                elif status != "D" or not stat.S_ISDIR(file_mode):
+                    raise VerificationError("path-invalid", "Invalid selected integration file")
+                if before != observed_path(path):
+                    raise VerificationError("state-unreadable", "Selected integration file changed while reading")
+        else:
+            entry = repo.git("ls-tree", "-z", revision, "--", ":(literal)" + name, cwd=repo.root)
+            if entry:
+                object_info, entry_path = entry.rstrip(b"\0").split(b"\t", 1)
+                git_mode, object_type, object_id = object_info.split()
+                if entry_path != name.encode("utf-8") or object_type not in {b"blob", b"tree"}:
+                    raise VerificationError("path-invalid", "Invalid selected integration object")
+                if object_type == b"blob":
+                    git_modes = {b"100644": (0o644, "file"), b"100755": (0o755, "file"),
+                                 b"120000": (0o777, "symlink")}
+                    if git_mode not in git_modes:
+                        raise VerificationError("path-invalid", "Invalid selected integration mode")
+                    mode, kind = git_modes[git_mode]
+                    content = sha256(repo.git("cat-file", "blob", object_id.decode("ascii"), cwd=repo.root))
+                elif status != "D":
+                    raise VerificationError("path-invalid", "Selected integration path is a directory")
+        if content is None and status != "D":
+            raise VerificationError("path-invalid", "Selected integration file is missing")
+        if name in metadata and name not in listed and (mode == 0o644 or (mode is None and status == "D")):
+            continue
+        rows.append({"path": name, "status": status, "mode": mode, "kind": kind, "sha256": content})
+    return rows
 
 
 @dataclass(frozen=True)
@@ -716,9 +781,11 @@ def recheck_plan(inputs: Inputs, prep: dict, history: ReviewHistory) -> tuple[di
     return plan, prior
 
 
-def preparation_context(args: argparse.Namespace) -> tuple[dict, Inputs, ReviewHistory, dict | None]:
+def preparation_context(args: argparse.Namespace, *, history: ReviewHistory | None = None
+                        ) -> tuple[dict, Inputs, ReviewHistory, dict | None]:
     inputs = resolve_inputs(args)
-    history = review_history(inputs.task, args.scope_key)
+    if history is None:
+        history = review_history(inputs.task, args.scope_key)
     contract, obligations, warnings = coverage(inputs, args)
     preparation: dict[str, JSON] = {
         "schema_version": 1, "kind": "review_preparation", "level": args.level,
@@ -943,20 +1010,53 @@ def preflight_store(repo: Repository, inputs_digest: str) -> None:
         probe.unlink()
 
 
-def effective_tree(repo: Repository, task: Path) -> tuple[str, set[str]]:
-    """Hash the whole effective checkout, including untracked and unknown inputs."""
+def effective_listing(repo: Repository, task: Path) -> dict[bytes, list[tuple[bytes, bytes]]]:
     paths = set(repo.git("ls-files", "-z", "--cached", "--others", "--exclude-standard",
                          cwd=repo.root).split(b"\0")) - {b""}
-    index = {}
+    index: dict[bytes, list[tuple[bytes, bytes]]] = {}
     for entry in repo.git("ls-files", "--stage", "-z", cwd=repo.root).split(b"\0"):
         if entry:
             metadata, path = entry.split(b"\t", 1)
             mode, _, stage = metadata.split()
             index.setdefault(path, []).append((mode, stage))
     prefix = repo.excluded_prefix(task)
-    included = {raw for raw in paths if not excluded(os.fsdecode(raw), prefix)}
+    return {raw: index.get(raw, []) for raw in sorted(paths) if not excluded(os.fsdecode(raw), prefix)}
+
+
+def observed_path(path: Path) -> tuple[int, ...] | None:
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+@dataclass
+class TreeObservation:
+    listing: dict[bytes, list[tuple[bytes, bytes]]]
+    paths: dict[bytes, tuple[int, ...] | None]
+
+    def current(self, repo: Repository, task: Path) -> bool:
+        try:
+            return len(self.listing) == len(self.paths) and self.listing == effective_listing(repo, task) and all(
+                observed_path(repo.root / os.fsdecode(raw)) == observed for raw, observed in self.paths.items())
+        except (OSError, ValueError):
+            return False
+
+
+def effective_tree(repo: Repository, task: Path, *, observation: TreeObservation | None = None
+                   ) -> tuple[str, set[str]]:
+    """Hash the whole effective checkout, including untracked and unknown inputs."""
+    included = effective_listing(repo, task)
+    if observation is not None:
+        observation.listing = included
     rows, reasons = [], set()
-    for raw in sorted(included):
+    for raw, stages in included.items():
+        if observation is not None:
+            try:
+                observation.paths[raw] = observed_path(repo.root / os.fsdecode(raw))
+            except OSError:
+                reasons.add("unknown-input:unreadable")
         try:
             name = raw.decode("utf-8")
         except UnicodeError:
@@ -965,7 +1065,6 @@ def effective_tree(repo: Repository, task: Path) -> tuple[str, set[str]]:
             continue
         path = repo.root / name
         unknown = None
-        stages = index.get(raw, [])
         if any(mode == b"160000" for mode, _ in stages):
             unknown = "submodule"
         elif any(stage != b"0" for _, stage in stages):
@@ -1015,8 +1114,10 @@ def shell_candidate(work: Path) -> str | None:
 
 
 def check_inputs(repo: Repository, task: Path, check: str, value: str,
-                 candidate: str | None) -> tuple[dict, dict, set[str]]:
-    tree, reasons = effective_tree(repo, task)
+                 candidate: str | None, *, sampled_tree: tuple[str, set[str]] | None = None
+                 ) -> tuple[dict, dict, set[str]]:
+    tree, reasons = sampled_tree if sampled_tree is not None else effective_tree(repo, task)
+    reasons = reasons.copy()
     executable = str(Path(candidate).resolve()) if candidate else None
     executable_digest = None
     if executable:
@@ -1924,7 +2025,7 @@ def required_draft_reasons(inputs: Inputs, prep: dict, draft: dict) -> set[str]:
 
 
 def record_checks(inputs: Inputs, prep: dict, draft: dict,
-                  history: ReviewHistory, reasons: set[str]) -> list[dict]:
+                  history: ReviewHistory, reasons: set[str], observation: TreeObservation) -> list[dict]:
     """Verify current receipts without running a check or creating a receipt store."""
     names = [item["check"] for item in draft["checks"]]
     defined = [item["check"] for item in prep["checks"]["defined"]]
@@ -1936,6 +2037,7 @@ def record_checks(inputs: Inputs, prep: dict, draft: dict,
     declarations = first_field(section.body, "reusable") if section else None
     reusable = {name.strip() for name in (declarations or "").split(",")}
     checks = []
+    sampled_tree = None
     for check in draft["checks"]:
         name = check["check"]
         if name not in defined:
@@ -1944,7 +2046,10 @@ def record_checks(inputs: Inputs, prep: dict, draft: dict,
         if value is None or not value or value.startswith(("<", "(")):
             reasons.add("check-missing")
             continue
-        _, current, _ = check_inputs(inputs.repo, inputs.task, name, value, shell_candidate(inputs.repo.work))
+        if sampled_tree is None:
+            sampled_tree = effective_tree(inputs.repo, inputs.task, observation=observation)
+        _, current, _ = check_inputs(inputs.repo, inputs.task, name, value, shell_candidate(inputs.repo.work),
+                                     sampled_tree=sampled_tree)
         relative = ("orchestrail-verification/receipts/" + current["inputs_digest"][7:] + "/"
                     + check["receipt_id"][7:] + ".json")
         path = inputs.repo.common / relative
@@ -2167,7 +2272,8 @@ def publish_record(args: argparse.Namespace) -> dict:
         reasons.add("preparation-stale")
     record_scope(inputs, prep, draft, reasons)
     record_findings(prep, draft, history, prior, reasons)
-    checks = record_checks(inputs, prep, draft, history, reasons)
+    observation = TreeObservation({}, {})
+    checks = record_checks(inputs, prep, draft, history, reasons, observation)
     obligations = record_obligations(inputs, prep, draft, prior, checks, reasons)
     all_met = (all(item["state"] in {"verified", "carried"} for item in obligations)
                and not any(item["severity"] in {"critical", "important"}
@@ -2190,6 +2296,10 @@ def publish_record(args: argparse.Namespace) -> dict:
                       "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     record["record_digest"] = sha256(canonical(record)[:-1])
     payload = canonical(record)
+    current_prep, _, _, _ = preparation_context(args, history=history)
+    if (current_prep["preparation_digest"] != prep["preparation_digest"]
+            or (checks and not observation.current(inputs.repo, inputs.task))):
+        raise RecordRefused({"preparation-stale"})
     try:
         path = publish_bytes(inputs.task, f"verification/reviews/{args.scope_key}/{history.next_sequence}.json",
                              payload, exclusive=True)

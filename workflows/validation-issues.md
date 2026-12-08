@@ -79,11 +79,17 @@ by refreshed findings. Replace the stale marker only after successful issue refr
 ## Issue List
 
 ### Approved
-<list of approved issue numbers with descriptions>
+<number>. <complete issue title as classified>
+    Reason: <approval or resolution evidence>
 
 ### Deferred
-<list of deferred issue numbers with reasons>
+<number>. <complete issue title as classified>
+    Reason: <deferral or withdrawal evidence>
 ```
+
+Keep the entire title on the numbered line, including any dashes within it. Put
+decision explanations and resolution evidence on separate indented `Reason:`
+lines. Reuse the same title in the corresponding fix classification row.
 
 6. Report: "Step 3 (Issue List) complete. N approved for fix, M deferred."
 Return to the caller; this is a progress marker.
