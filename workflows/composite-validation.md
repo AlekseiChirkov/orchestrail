@@ -145,6 +145,9 @@ Capture the machine binding before the checks. Add `--composite-surface` to the 
 above to read the binding and selected paths as JSON. The selection includes the resolved
 child targets and changes since the verified recorded combined base in each owning worktree.
 With no recorded base, capture the exact listed child targets from the owning worktree.
+For a manual project outside Git with no repository routing, capture those targets from
+the local project directory. Keep an absent listed path in the snapshot with null mode,
+kind and digest so its reappearance invalidates that review.
 It omits the task subtree and an unlisted task specification used for bookkeeping.
 Use this same surface for the recorded or recordless review. Before accepting the verdict,
 rerun the helper and require identical output for the reviewed sources.

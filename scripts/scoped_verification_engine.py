@@ -407,6 +407,48 @@ def change_manifest(repo: Repository, task: Path, base: str | None,
     return subject
 
 
+def selected_worktree_file(path: Path, status: str) -> tuple[int | None, str | None, str | None]:
+    before = observed_path(path)
+    mode, kind, content = None, None, None
+    if before:
+        file_mode = before[2]
+        if stat.S_ISLNK(file_mode):
+            mode, kind = 0o777, "symlink"
+            content = sha256(os.fsencode(os.readlink(path)))
+        elif stat.S_ISREG(file_mode):
+            mode, kind = (0o755 if file_mode & 0o111 else 0o644), "file"
+            content = sha256(regular_bytes(path))
+        elif status != "D" or not stat.S_ISDIR(file_mode):
+            raise VerificationError("path-invalid", "Invalid selected integration file")
+    if before != observed_path(path):
+        raise VerificationError("state-unreadable", "Selected integration file changed while reading")
+    return mode, kind, content
+
+
+def native_filesystem(directory: Path) -> bool:
+    """Find Git ownership markers without requiring a Git executable."""
+    return not any(observed_path(parent / ".git") is not None
+                   or all(observed_path(parent / name) is not None for name in ("HEAD", "objects", "refs"))
+                   for parent in (directory, *directory.parents))
+
+
+def native_selected_snapshot(root: Path, task: Path, listed: set[str], *,
+                             relocated_task: str | None = None) -> list[dict[str, JSON]]:
+    task_prefix = task.relative_to(root).as_posix()
+    rows = []
+    for name in sorted(listed):
+        if excluded(name, task_prefix) or excluded(name, relocated_task):
+            continue
+        if not relative_evidence_path(name):
+            raise VerificationError("path-invalid", "Invalid selected integration path")
+        path, physical = checked_path(name, root, root)
+        if not native_filesystem(path.parent) or not native_filesystem(physical.parent):
+            raise VerificationError("path-invalid", "Selected integration file belongs to a nested Git repository")
+        mode, kind, content = selected_worktree_file(path, "listed")
+        rows.append({"path": name, "status": "listed", "mode": mode, "kind": kind, "sha256": content})
+    return rows
+
+
 def selected_snapshot(repo: Repository, task: Path, base: str | None, listed: set[str],
                       revision: str | None = None, *, metadata: frozenset[str] = frozenset(),
                       relocated_task: str | None = None) -> list[dict[str, JSON]]:
@@ -425,19 +467,7 @@ def selected_snapshot(repo: Repository, task: Path, base: str | None, listed: se
         mode, kind, content = None, None, None
         if revision is None:
             _, path = repo.path(name, base=repo.root, allow_directory=status == "D")
-            before = observed_path(path)
-            if before:
-                file_mode = before[2]
-                if stat.S_ISLNK(file_mode):
-                    mode, kind = 0o777, "symlink"
-                    content = sha256(os.fsencode(os.readlink(path)))
-                elif stat.S_ISREG(file_mode):
-                    mode, kind = (0o755 if file_mode & 0o111 else 0o644), "file"
-                    content = sha256(regular_bytes(path))
-                elif status != "D" or not stat.S_ISDIR(file_mode):
-                    raise VerificationError("path-invalid", "Invalid selected integration file")
-                if before != observed_path(path):
-                    raise VerificationError("state-unreadable", "Selected integration file changed while reading")
+            mode, kind, content = selected_worktree_file(path, status)
         else:
             entry = repo.git("ls-tree", "-z", revision, "--", ":(literal)" + name, cwd=repo.root)
             if entry:
@@ -454,7 +484,7 @@ def selected_snapshot(repo: Repository, task: Path, base: str | None, listed: se
                     content = sha256(repo.git("cat-file", "blob", object_id.decode("ascii"), cwd=repo.root))
                 elif status != "D":
                     raise VerificationError("path-invalid", "Selected integration path is a directory")
-        if content is None and status != "D":
+        if content is None and status not in {"D", "listed"}:
             raise VerificationError("path-invalid", "Selected integration file is missing")
         if name in metadata and name not in listed and (mode == 0o644 or (mode is None and status == "D")):
             continue

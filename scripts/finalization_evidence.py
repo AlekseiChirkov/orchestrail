@@ -577,11 +577,24 @@ def composite_child_paths(task: Path, leaf: dict, repo: Path, checkout: Path) ->
     return paths
 
 
+def native_composite_root(root: Path, state: str, items: list[dict]) -> bool:
+    if (recorded_repositories(state) or field(state, 'base_branch', top=True) is not None
+            or any(field(item['body'], key) is not None for item in items
+                   for key in ('repo', 'branch', 'base_branch', 'base_commit', 'commits', 'pr'))):
+        return False
+    from scoped_verification_engine import native_filesystem
+
+    try:
+        return native_filesystem(root)
+    except OSError as error:
+        raise Refusal('composite-incomplete', 'Cannot establish native filesystem ownership') from error
+
+
 def composite_subject(root: Path, task: Path, state: str, item: dict,
                       indexed: dict[str, dict], inactive: set[str], journal: dict | None = None, *,
-                      pending_reviewed_child: str | None = None
+                      pending_reviewed_child: str | None = None, native: bool = False
                       ) -> tuple[str, dict]:
-    from scoped_verification_engine import Repository, VerificationError, canonical, selected_snapshot
+    from scoped_verification_engine import Repository, VerificationError, canonical, native_selected_snapshot, selected_snapshot
 
     active = composite_members(item, indexed, inactive)
     leaves = composite_leaves(item, indexed, inactive)
@@ -593,7 +606,8 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
     require(all(reviewed_leaf(child) and statuses.get(child['id']) ==
                 ('done' if child['id'] == pending_reviewed_child else 'reviewed') for child in leaves),
             'composite-incomplete', 'Every active composite child needs its current independent review')
-    specs = repository_specs(root, state, leaves, require_base=False)
+    specs = ([{'name': '.', 'path': str(root), 'base_branch': None}] if native
+             else repository_specs(root, state, leaves, require_base=False))
     assigned: dict[str, list[dict]] = {}
     for leaf in leaves:
         repository = field(leaf['body'], 'repo') or ('.' if len(specs) == 1 and specs[0]['name'] == '.' else None)
@@ -609,7 +623,8 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
         name, repo = entry['name'], Path(entry['path'])
         if name not in assigned:
             continue
-        checkout, revision = composite_checkout(repo, branch, item, entry['base_branch'], journal)
+        checkout, revision = (repo, None) if native else composite_checkout(
+            repo, branch, item, entry['base_branch'], journal)
         members = assigned[name]
         recorded = {combined_base} if combined_base is not None else {
             field(child['body'], 'base_commit') for child in members}
@@ -631,8 +646,11 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
         relocated_task = task.parent.parent / sibling / task.name
         relocated = relocated_task.relative_to(repo).as_posix() if relocated_task.is_relative_to(repo) else None
         try:
-            paths = selected_snapshot(Repository(checkout), task, base, selected, revision,
-                                      metadata=frozenset(metadata), relocated_task=relocated)
+            if native:
+                paths = native_selected_snapshot(checkout, task, selected, relocated_task=relocated)
+            else:
+                paths = selected_snapshot(Repository(checkout), task, base, selected, revision,
+                                          metadata=frozenset(metadata), relocated_task=relocated)
         except (OSError, ValueError, RuntimeError, VerificationError) as error:
             raise Refusal('composite-incomplete', f'Composite selected inputs are unavailable: {error}') from error
         repositories.append({'base': base, 'name': name, 'paths': paths})
@@ -650,7 +668,8 @@ def current_verification_state(state: str, *, canonical: bool = False) -> bool:
 
 
 def check_composite_bindings(root: Path, task: Path, state: str,
-                             items: list[dict], inactive: set[str], journal: dict | None = None) -> None:
+                             items: list[dict], inactive: set[str], journal: dict | None = None, *,
+                             native: bool = False) -> None:
     indexed = {item['id']: item for item in items}
     for item in items:
         if not item['composite']:
@@ -668,7 +687,7 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                 f'Composite {item["id"]} latest integration review is blocked')
         bindings = [entry for entry in entries if entry.startswith('verification: integration ')]
         require(bindings, 'composite-incomplete', f'Composite {item["id"]} lacks current integration evidence')
-        binding, _ = composite_subject(root, task, state, item, indexed, inactive, journal)
+        binding, _ = composite_subject(root, task, state, item, indexed, inactive, journal, native=native)
         require(bindings[-1] == binding,
                 'composite-incomplete', f'Composite {item["id"]} integration evidence is stale')
 
@@ -720,6 +739,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
     require(not section(state, '## Open Questions (batch)') or norm(section(state, '## Open Questions (batch)')) in {'none', '(none)'},
             'issue-decision-incomplete', 'Open decisions remain')
     empty = {'none', '(none)', '—', '-'}
+    native = False
     if flow == 'full':
         fixes = section(state, '## Fix-Tasks')
         require(field(fixes, 'fixes-created') == 'complete', 'validation-evidence-missing', 'Fix creation is incomplete')
@@ -744,7 +764,9 @@ def validation_details(state: str, task: Path, *, canonical: bool,
         inactive = set() if historical_archive else inactive_fixes(state, task, items)
         if not historical_archive and any(item['composite'] for item in items) and current_verification_state(
                 state, canonical=canonical):
-            check_composite_bindings(composite_root(task), task, state, items, inactive, journal)
+            root = composite_root(task)
+            native = before_completion and native_composite_root(root, state, items)
+            check_composite_bindings(root, task, state, items, inactive, journal, native=native)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')
@@ -774,7 +796,8 @@ def validation_details(state: str, task: Path, *, canonical: bool,
     legacy = bool(re.search(r'Final verification:\s*PASS\b', report))
     final_verification = section(state, '## Final Verification')
     require(legacy or final_verification, 'validation-evidence-missing', 'Final verification after the last change is not recorded')
-    verification = recorded_verification(final_verification, required=canonical or contract_format == 'exact')
+    verification = recorded_verification(final_verification, required=canonical or contract_format == 'exact',
+                                         native=native)
     return {'flow': flow, 'source': 'recorded task contract/review/TDD evidence; no tests rerun',
             'fresh_tests': False, 'requires_final_receipt': bool(verification) or not legacy,
             'recorded_verification': verification}
@@ -799,7 +822,7 @@ def successful_commands(commands: object) -> bool:
     )
 
 
-def recorded_verification(section_text: str, *, required: bool) -> dict | None:
+def recorded_verification(section_text: str, *, required: bool, native: bool = False) -> dict | None:
     record = field(section_text, 'verification-record')
     if record is None and not required:
         return None
@@ -811,8 +834,11 @@ def recorded_verification(section_text: str, *, required: bool) -> dict | None:
         raise Refusal(check, f'Invalid verification-record JSON: {error}') from error
     require(isinstance(row, dict), check, 'verification-record must be a JSON object')
     tips = row.get('source_tips')
-    require(isinstance(tips, dict) and tips and all(isinstance(sha, str) and SHA.fullmatch(sha) for sha in tips.values()),
-            check, 'verification-record.source_tips must map repository names to full SHAs')
+    if native:
+        require(tips == {}, check, 'Native verification-record.source_tips must be empty')
+    else:
+        require(isinstance(tips, dict) and tips and all(isinstance(sha, str) and SHA.fullmatch(sha) for sha in tips.values()),
+                check, 'verification-record.source_tips must map repository names to full SHAs')
     require(dated(row.get('observed_at')), check, 'verification-record.observed_at requires a timestamp with time zone')
     for name in ('provenance', 'coverage'):
         require(isinstance(row.get(name), str) and row[name].strip(), check, f'verification-record.{name} is missing')
@@ -1775,8 +1801,10 @@ if __name__ == '__main__':
             item = indexed.get(args.composite_subject)
             require(item and item['composite'], 'composite-incomplete', 'Composite is required')
             inactive = inactive_fixes(state, task, items, require_reviewed=False)
-            binding, snapshot = composite_subject(composite_root(task), task, state, item, indexed, inactive,
-                                                  pending_reviewed_child=args.pending_reviewed_child)
+            root = composite_root(task)
+            binding, snapshot = composite_subject(root, task, state, item, indexed, inactive,
+                                                  pending_reviewed_child=args.pending_reviewed_child,
+                                                  native=native_composite_root(root, state, items))
             if args.composite_surface:
                 print(json.dumps({'binding': binding, **snapshot}, ensure_ascii=False, sort_keys=True))
             else:
