@@ -104,6 +104,17 @@ Recompute the combined subject and derived membership and compare them with the 
 `subject_digest` and `active_children` evidence in notes. Resolve the immutable record or, for
 recordless evidence, recompute the full saved snapshot of paths, modes and bytes; an unverifiable
 snapshot cannot establish current integration. Treat missing or mismatched evidence as stale.
+Resolve `SOURCE_ROOT` from `ORCHESTRAIL_HOME` or independently verified Orchestrail
+source provenance, as in `/finalization → ## Context Bootstrap`. A verified Orchestrail
+source checkout can supply the reader when the environment setting is absent.
+Obtain the current machine binding from that source with
+`python3 -B "$SOURCE_ROOT/scripts/finalization_evidence.py" "<task-directory>/state.md" --composite-subject <composite-id>`.
+Compare its complete output to the last `verification: integration` entry in the composite notes.
+When the assigned final child invokes this review from atomic close and its progress block
+shows `atomic-validation: complete` while the coordinator still owns its `done` plan row,
+add `--pending-reviewed-child <assigned-leaf-id>` for pre-verdict capture only. Pass the
+actual triggering child from the invocation context. The other active children require
+reviewed plan rows. Completion and delivery require all reviewed plan rows to be persisted.
 
 3. Check `integration-validation` field in the composite block:
    For a complete result with missing or stale current-tree evidence, preserve the old
@@ -130,6 +141,21 @@ proposed review state before checks without introducing a separate dispatch chec
 
 Resolve the complete integration surface from every active child's `target_files:` and own
 `working_dir:` before selecting command instances; this is ownership resolution, not inspection.
+Capture the machine binding before the checks. Add `--composite-surface` to the command
+above to read the binding and selected paths as JSON. The selection includes the resolved
+child targets and changes since the verified recorded combined base in each owning worktree.
+With no recorded base, capture the exact listed child targets from the owning worktree.
+For a manual project outside Git with no repository routing, capture those targets from
+the local project directory. Keep an absent listed path in the snapshot with null mode,
+kind and digest so its reappearance invalidates that review.
+It omits the task subtree and an unlisted task specification used for bookkeeping.
+Use this same surface for the recorded or recordless review. Before accepting the verdict,
+rerun the helper and require identical output for the reviewed sources.
+If the scoped verification helper is unavailable, continue with native checks and retain
+their actual results and a fresh snapshot of the same paths, Git modes and bytes. If the
+binding reader is also unavailable, retain that evidence and report the exact missing
+source, runtime or input only when publishing a result requires an independently
+reproducible binding.
 After the Guard and composite initialization, run the defined checks from the selected service runbooks under `contract-verification → ## Review procedure`. Run eligible checks through `run --reuse`. Otherwise use `contract-output → ## Capture` when available, or run directly. Report undefined checks as evidence gaps.
 Read captured check results per `contract-output → ## Reading output` and handle their evidence and gaps per `contract-output → ## Evidence`.
 
@@ -211,6 +237,10 @@ of the reviewed tree's paths, modes and bytes. The next Guard recomputes the cur
 subject and membership, and unverifiable
 evidence blocks DONE. Preserve historical membership and earlier evidence. Write this
 evidence before the final DM-8 entry; introduce no new state field or lifecycle status.
+Append the exact output of `--composite-subject` as the machine binding for either review route.
+It has the form
+`verification: integration <composite-id> subject_digest=sha256:<hex> active_children=<sorted-comma-separated-ids>`.
+Completion and delivery both recompute it against the recorded owning worktree or combined branch.
 
 1. Update composite block in parent `state.md`:
    - Set `integration-validation: complete`.
@@ -251,11 +281,15 @@ evidence before the final DM-8 entry; introduce no new state field or lifecycle 
       ## Integration Issues (T-XX)
 
       ### Approved
-      <numbered items approved for a fix sibling, or "None">
+      <number>. <complete approved title, or write "None" for no approvals>
+          Reason: <approval or resolution evidence>
 
       ### Deferred
-      <numbered items deferred, with reason, or "None">
+      <number>. <complete deferred title, or write "None" for no deferrals>
+          Reason: <deferral or withdrawal evidence>
       ```
+      Preserve each complete numbered title in classification. Write explanations and
+      resolution evidence on the separate indented `Reason:` line.
       Deferring every failure is a valid outcome: record it, leave
       `integration-validation: failed`, create no sibling, and report that the composite stays
       unreviewed pending a decision.

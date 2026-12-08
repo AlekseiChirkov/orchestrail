@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: task-017-scoped-verification
+completed_at: 2026-12-08
+---
+
 # 017. Scoped verification: review evidence, reuse for unchanged inputs and finding-led recheck
 
 > **Delivery boundary, 2026-12-02.** The former parallel-children design is preserved at Git
@@ -27,7 +33,7 @@
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** Atomic contract checks, an independent Validator, frozen test evidence, and task-level review gates exist.
 - **Outstanding scope and limits:** Effective-input test receipts, qualified verification tiers, cross-session evidence reuse, and the formal finding-led incremental review protocol remain undelivered. Existing reviewer passes do not certify the future tiers.
-- **Sources:** [`workflows/pav-check.md`](../../workflows/pav-check.md), [`workflows/pv-contract.md`](../../workflows/pv-contract.md), [`workflows/pv-review.md`](../../workflows/pv-review.md), [`workflows/spec-run.md`](../../workflows/spec-run.md).
+- **Sources:** [`workflows/pav-check.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pav-check.md), [`workflows/pv-contract.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-contract.md), [`workflows/pv-review.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-review.md), [`workflows/spec-run.md`](../../workflows/spec-run.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ### Change log of the original (preserved verbatim)
@@ -318,7 +324,8 @@ helper is unavailable, reviewers perform the full review and apply the same requ
   failing or incomplete runbook check is classified), applied with and without the helper; the
   owner approved it on 2026-11-14 (D-01). The
   state tool of spec 009 is not used.
-- Changing `scripts/validate-contracts.sh` or any file under `tests/`.
+- Changing `scripts/validate-contracts.sh` or files under `tests/` beyond the exact
+  dependency fingerprints and manifest seal approved in REQ-49.
 
 ## Actors & Roles
 
@@ -603,8 +610,10 @@ workflow or rule bind that file.
 
 - **REQ-49 Frozen checks.** THE delivered change SHALL pass the unchanged
   `scripts/validate-contracts.sh`, spec 013's `measure-context.sh check` and spec 011's
-  `scripts/lint-instructions.py`, with no change to `scripts/validate-contracts.sh`, to any file
-  under `tests/`, or to `tests/fixtures/validator-runtime/inventory-amendment.json`.
+  `scripts/lint-instructions.py`, with no change to `scripts/validate-contracts.sh` or
+  `tests/fixtures/validator-runtime/inventory-amendment.json`. Keep all files under `tests/`
+  unchanged except for the approved three workflow and one finalization-reader dependency
+  SHA-256 values in `source_guard_exceptions.json` and its manifest seal in `source_guard.py`.
 - **REQ-50 Golden regression.** THE delivered change SHALL pass spec 012's offline suite
   (`python3 -I tests/golden-runs.py`) with no change to its expected results.
 - **REQ-51 Rule deployment.** THE rule SHALL be installed as `rule-contract-verification`
@@ -1239,7 +1248,8 @@ satisfies R-01–R-13. Variants named in an AC derive from V1.
 
 ### C-8 Files created or changed
 
-New: `scripts/scoped-verification.py`, `scripts/check-scoped-verification.py`,
+New: `scripts/scoped-verification.py`, the adjacent private engine
+`scripts/scoped_verification_engine.py`, `scripts/check-scoped-verification.py`,
 `rules/contract-verification.md`, `.ai/adr/<NNNN>-*.md`.
 Changed: the files of C-5, `scripts/check-capture-output.py` (REQ-61), `scripts/test-set.json` (register the new standalone suite at its first tracked commit), `templates/.ai/context/runbook.md`, `.gitignore`,
 `scripts/README.md`, `docs/USAGE.md`, `docs/PIPELINE.md`, `.ai/principles/domain.md` (terms: Review record, Check receipt,
@@ -1249,6 +1259,12 @@ removal), `.ai/adr/index.md`. The ADR records: content-bound receipts with proje
 review-side receipts only; whole-tree inputs including the worktree root; finding-led recheck
 rules and expansion triggers; composite always full; the single `standard` tier; write-once
 records outside shared files; the ignore rule; the disable switch; the spec 010 proposal dispositions.
+
+Delivery compatibility also updates the existing approval classification and finalization
+evidence readers, the manual checkpoint recovery rule, the standalone context and
+instruction contract suites, test runner definition checks, the disposable delivery Git fixture,
+and the additive coverage baseline.
+The two frozen source-guard files change only as approved in REQ-49.
 
 ## Non-Functional Requirements
 
@@ -1460,8 +1476,10 @@ Fixture cases run in `scripts/check-scoped-verification.py`; text cases read the
   `runtime-unavailable`; given `--work` in a directory that is not a git work tree, `prepare` exits
   4 `not-a-repository`.
 - **AC-25** (REQ-49, REQ-50, REQ-51, REQ-54) — Given the delivered tree, `bash
-  scripts/validate-contracts.sh` passes with no change to that file, to `tests/` or to
-  `inventory-amendment.json` (including its `DEPLOY:` checks); `python3 -I tests/golden-runs.py` passes with
+  scripts/validate-contracts.sh` passes with no change to that file or
+  `inventory-amendment.json` (including its `DEPLOY:` checks). The four approved dependency
+  fingerprints and their manifest seal are the only changed values under `tests/`;
+  `python3 -I tests/golden-runs.py` passes with
   unchanged expectations; `python3 -I scripts/lint-instructions.py` exits 0; a disposable deployment fixture installs
   `rule-contract-verification`; and neither
   `scripts/validate-contracts.sh` nor `scripts/sync.sh` names `check-scoped-verification`.
@@ -1884,6 +1902,12 @@ older names in historical prose. The current delivery is independent of 024 and 
   Preserved prior requirement and acceptance identifiers. The preceding readiness review
   is filed with the original draft at `a91f627`.
 
+- 2026-12-08 — delivery reconciliation. REQ-49 and AC-25 record the owner-approved exact source
+  guard fingerprint and seal exception. The validator, test logic and golden expectations
+  retain their original coverage. C-8 records the verified private engine and the bounded
+  approval, archive and release-check compatibility changes. See the task's description
+  amendments and final verification for the recorded source and results.
+
 ### Rejected alternatives
 
 - Reusing Implementer-produced check results for the verdict — rejected: weakens G3.
@@ -1897,7 +1921,7 @@ older names in historical prose. The current delivery is independent of 024 and 
 | # | Check | Result |
 |---|---|---|
 | 1 | Goal is one domain-language paragraph | PASS — defines review coverage, receipt reuse, repair recheck and fallback. |
-| 2 | Out of Scope names concrete exclusions | PASS — identifies repair policy, additional tiers, peer-owned tooling, cross-worktree reuse, build, timeout and validator-inventory exclusions. |
+| 2 | Out of Scope names concrete exclusions | PASS — records the approved source fingerprint exception and preserves the repair policy, tier, cross-worktree reuse, build, timeout and inventory exclusions. |
 | 3 | Each requirement has a stable ID and one EARS behavior | PASS — REQ-01–REQ-72 define observable responses. The original IDs remain intact. |
 | 4 | Every requirement and acceptance criterion maps both ways | PASS — all 72 requirements and 50 acceptance criteria have reciprocal links. |
 | 5 | Acceptance criteria are binary, observable and testable first | PASS — V1, its variants and workflow text checks define concrete assertions and expected outcomes. |

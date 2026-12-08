@@ -88,7 +88,10 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    and `commands` (array of actual `argv`, integer `exit_code`, `stdout` and `stderr`).
    Verify committed sources after all product/fix commits and preserve earlier failed
    attempts separately. Record the SHA actually tested even when a later documentation
-   commit publishes this receipt. Post-merge Finalization still needs its own dated
+   commit publishes this receipt. For local manual composite validation outside Git with
+   no repository routing or recorded Git base, use an empty `source_tips` object.
+   Keep the actual native command results and the current composite snapshot evidence.
+   Post-merge Finalization still needs its own dated
    verification attestation bound to the persisted state hash and exact integration tips.
 
 2.5. **Mark spec as complete — prepare metadata only.** Read `spec_path:` and determine
