@@ -3928,6 +3928,45 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
         self.assertEqual((fixture.task / "state.md").read_text(), state)
 
 
+class ArchivedApprovalCompatibilityTests(unittest.TestCase):
+    """Historical review summaries may abbreviate completed repair assignments."""
+
+    def test_archived_review_accepts_the_preserved_pre_verification_issue_wording(self) -> None:
+        fixture = WithdrawalApprovalBoundaryTests.fixture(self)
+        identifier = "T-04-fix-current"
+        fixture.approved = "1. Preserve the approved case identity — approved and resolved."
+        fixture.created = [identifier]
+        fixture.plan_rows.append(f"| {identifier} | Verify the recorded fingerprint | leaf | reviewed |")
+        fixture.extra_blocks = fixture.active.replace("T-01 | active product", f"{identifier} | repair")
+        fixture.classification = (
+            "| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            f"| #1 Verify the recorded fingerprint | important | pass | pass | pass | pass | shared | {identifier} |"
+        )
+        fixture.write(TASK / identifier / "description.md", "## Goal\nVerify the recorded fingerprint.\n")
+        pending_task = fixture.task
+        pending = fixture.render()
+        fixture.assert_completion(1)
+        fixture.delivery(status=1)
+
+        archived = pending_task.parent.parent / "completed" / pending_task.name
+        archived.parent.mkdir()
+        pending_task.rename(archived)
+        state_path = archived / "state.md"
+        argv = [sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"), str(state_path), "--canonical"]
+        completed = pending.replace("- validation: in-progress", "- validation: complete")
+        finalized = completed.replace("- validation: complete", "- validation: complete\n- finalization: complete")
+        modern = finalized.replace("## Issue List\n", "verification: review task review none — unavailable\n"
+                                   "## Issue List\n")
+        for evidence, status in ((completed, 1), (finalized, 0), (modern, 1)):
+            with self.subTest(expected_status=status):
+                state_path.write_text(evidence, encoding="utf-8")
+                result = subprocess.run(argv, cwd=fixture.repo, env=fixture.env, text=True,
+                                        capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(state_path.read_text(encoding="utf-8"), evidence)
+
+
 class LinkedWithdrawalCheckoutTests(unittest.TestCase):
     def test_a_base_ref_does_not_hide_source_edits_in_its_linked_checkout(self) -> None:
         fixture = AllocationOnlyWithdrawalTests.fixture(self)
