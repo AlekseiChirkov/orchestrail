@@ -21,6 +21,7 @@ loads:
     - path: rules/contract-tdd-tests.md
     - path: rules/contract-tdd-green.md
     - path: rules/contract-tdd-lifecycle.md
+    - path: rules/contract-verification.md
   conditional:
     - condition_id: completed_characterization
       condition: "leaf.atomic-tests == green"
@@ -64,6 +65,14 @@ Parent task directory = one level above.
 
 ## Context Bootstrap
 
+Apply `contract-verification → ## Review procedure` at level `leaf`: use `prepare --level leaf
+--scope-key <T-XX> --description <absolute description> --task <absolute parent task> --work <WORK_DIR>`,
+`--base <base_commit>` when recorded, `--listed` for every resolved `target_files:` entry,
+and `--task-contract-hash` / `--packet-digest` when a context packet was used. Use the same
+options for `record --draft <path>`; `run --check <name> --reuse` uses the same task and work
+paths. Resolve paths before invocation; use only the local runbook when eligible.
+
+
 Load the `bootstrap-atomic-validation` rule (`## Context Bootstrap`) before reading implementation files or
 writing project files; run the full bootstrap when invoked standalone. The rule owns
 the load order, umbrella precedence, conditional sources, and reporting.
@@ -78,33 +87,70 @@ Keep task-artifact paths absolute; run code reads, writes, and commands in `WORK
 
 ## Instructions
 
+After the Guard, including a confirmed rerun, enter `atomic-validation: in-progress`.
+Before launching any check rerun, persist `atomic-validation: in-progress`,
+`last_action: verification check pending` and the reset of only a `blocker:` beginning
+`verification check ` in one state update. Preserve unrelated blockers and resolve them
+through their existing stop route. Only a fresh result replaces the pending marker.
+
+
 1. Read `T-XX/description.md` — extract `## Goal`, `## Acceptance Criteria`.
 2. Read parent `state.md` — extract `## Solution Design → Decision`, `### Off-limits`, `### Invariants`.
 3. Read parent `state.md → ## Subtask Progress` block for this T-XX — extract `last_action`, `notes` for context on what was implemented.
-4. Read changed files from parent `state.md → ## Subtask Progress → T-XX → target_files:`.
+4. Resolve ownership and the cumulative `target_files:` from parent `state.md → ## Subtask Progress → T-XX`.
+   Form `--listed` from those paths; do not pre-read the complete surface before scope selection.
    If missing/empty, recover only from a recorded task-specific baseline or reviewed
    commit set, including staged/unstaged changes belonging to this subtask. Never assume
    the latest commit belongs to it. Persist the recovered cumulative list with its source.
    Without reliable ownership evidence → **stop**: "Identify this subtask's changed files before validation."
 
-5. Run the applicable `test:` and `lint:` commands from the resolved runbook in `WORK_DIR`
-   (from the umbrella root for an umbrella runbook; `bootstrap-atomic-execution → ## Context Bootstrap`).
-   Missing commands, unavailable dependencies, or incomplete runs are reported as evidence
-   gaps; do not claim a passing verification that did not run. Run them through
-   `contract-output → ## Capture`, read results per `contract-output → ## Reading output`,
-   and cite them per `contract-output → ## Evidence`. Read captured check results per
-   `contract-output → ## Reading output` and handle their evidence and gaps per
-   `contract-output → ## Evidence`.
+5. Run the applicable `test:`, `lint:` and `typecheck:` checks from the resolved runbook using its established working directory.
+   Run eligible checks through the scoped-verification helper's `run --reuse`. Otherwise run through `contract-output → ## Capture` when available, or run directly. Read and cite complete output under `contract-output → ## Reading output` and `contract-output → ## Evidence`, or cite the receipt's direct streams. Report undefined checks as evidence gaps and classify defined checks under `contract-verification → ## Review procedure`.
+   Read captured check results per `contract-output → ## Reading output` and handle their evidence and gaps per `contract-output → ## Evidence`.
+
+When scoped verification falls back, follow the full review and check classification in `contract-verification → ## Review procedure` and append the verification entry for the observed outcome.
+
+Before each check and before publication, apply the mutation rule in
+`contract-verification → ## Review procedure` to every required result, including the
+independent GREEN check where required and native runs. After the first input change, refresh
+all stale required checks against current inputs, including any required independent GREEN
+execution, then run `prepare` again when available and repeat affected inspection before
+publication or accepting a fallback result. Without the helper, rederive the full inspection
+surface from current inputs for native fallback. No check may execute more than twice. If the same check changes
+inputs on both runs, use detail `inputs changed on both runs`. If a different check or an
+intervening edit changes inputs again, name the first stale required check and use
+`inputs changed again during review`. Evidence that remains stale takes the same blocker
+path; start no third check and publish no verdict.
+
+If a required check cannot complete, set the leaf's
+`blocker: verification check <name> could not complete — <detail>`, keep
+`atomic-validation: in-progress`, write no verdict, append `none — blocked` using the entry
+below, and **stop**: "verification check <name> could not complete — <detail>. Rerun
+`/atomic-validation-check` after resolving this check."
+
+After runbook checks, complete the independent GREEN execution below before invoking
+`prepare` or judging semantic criteria. The frozen-set audit remains a separate obligation.
 
 **Check completeness:**
-- Each Acceptance Criterion from `T-XX/description.md`: met / not met / partial. Mark `[INCOMPLETE]` if not fully met.
-
-**TDD check** (load the `contract-tdd` rule for the contract being enforced):
 
 Read `atomic-tests:` from the leaf block.
 
 - `green` → run the `test:` command over this subtask's tests through
   `contract-output → ## Capture` and confirm they still pass.
+
+Apply the same check completion and mutation gates to that independent execution. A blocker
+stops before preparation or criterion judgment; do not reuse a semantic result from older inputs.
+After required checks, use `prepare` to select scope before semantic inspection. In full
+review read every manifest path. In finding-led review inspect every fix-diff path in full,
+required evidence paths and additional context; carry only eligible obligations and answer
+every open finding. Widen for an interface, shared invariant or unknown impact. Full fallback
+performs the complete existing inspection. Never weaken the separate TDD audit below.
+
+- Each Acceptance Criterion from `T-XX/description.md`: met / not met / partial. Mark `[INCOMPLETE]` if not fully met.
+
+**TDD check** (load the `contract-tdd` rule for the contract being enforced):
+
+For `green`, retain the observed independent execution above and perform the separate audit.
   Then audit the test set itself:
   1. **AC coverage** — every Acceptance Criterion maps to at least one test. An uncovered
      criterion is an `important` finding, even when the criterion is met by inspection.
@@ -148,6 +194,14 @@ Read `atomic-tests:` from the leaf block.
 
 For each bug: file, description, reproducible scenario, severity (`critical` / `important` / `optional`).
 
+Before writing the verdict, revalidate current check inputs and publish the record through
+`record --draft <path>` with the preparation options. Save the reviewed draft under
+`<task>/verification/drafts/`. Correct or widen a refusal once, then use full independent
+review on a second refusal, retaining current check evidence. When the caller owns
+publication, return the draft, pinned identity and state delta; wait for publication before
+accepting a verdict. In sequential orchestration the assigned reviewer publishes its own
+immutable record and returns its path and digest with the delta.
+
 **Verdict:**
 - **DONE**: all criteria met, no `critical` or `important` bugs.
 - **NEEDS WORK**: has `[INCOMPLETE]`, `critical`, or `important` bugs.
@@ -155,7 +209,23 @@ For each bug: file, description, reproducible scenario, severity (`critical` / `
 Record the verdict in the parent `state.md → ## Subtask Progress` block for this T-XX:
 
 - On **DONE**: do NOT mark `atomic-validation: complete` yet (that happens in `/atomic-validation-close`). Update `last_action: pav-check DONE` and preserve `notes`.
-- On **NEEDS WORK**: set `atomic-validation: failed`, and in `notes:` list the specific Acceptance Criteria that were not met, plus `critical` / `important` bug summary. Do NOT create fix-tasks automatically — surface findings to the user first.
+- On **NEEDS WORK**: set `atomic-validation: failed` and `last_action: verification check NEEDS WORK`, and append to `notes:` the specific Acceptance Criteria that were not met, plus `critical` / `important` bug summary. Do NOT create fix-tasks automatically — surface findings to the user first.
+
+For either verdict, append the DM-8 entry as the last entry of this leaf's notes after all
+verdict notes. Preserve every existing notes field group and continuation; append the entry
+to the last line of the last group, preceded by `; ` only when that line has a value, under
+`contract-context → ## Receipts and expansion`.
+Use scope key T-XX and step `check`.
+
+The DM-8 entry is `verification: review <scope key> <step> #<seq> <scope> sha256:<file hex>`
+after publication, using the SHA-256 of the record's bytes, or
+`verification: review <scope key> <step> none — <reason>` without publication.
+Reasons: `unavailable` for unset home, unreadable helper, failed version, unavailable runtime
+or no repository; `disabled` for the off switch; `native-required` for authorization or native
+controls; `multi-repository` for different worktrees, command directories or an umbrella
+runbook; `helper-error` for other helper failures or exhausted record attempts; `blocked`
+for an incomplete required check, ahead of any fallback reason. A record conflict preserves
+the winning record and marker; reread latest state before resuming.
 
 For either verdict, render the report below before returning or stopping.
 
@@ -164,4 +234,9 @@ For either verdict, render the report below before returning or stopping.
 Report: "Step 1 (Final Check) complete. Verdict: DONE / NEEDS WORK."
 Render `contract-reports → ## Check report` and apply
 `contract-reports → ## Consuming reports`.
+Fill `Scope: <scope> (minimum <minimum_scope>; <reasons>)` from the preparation and record;
+`Verified obligations` lists ids with state `verified` or `carried`; `Unverified obligations`
+lists `unverified` or `failed`. The `Evidence` line cites the record as
+`EVIDENCE task:verification/reviews/<scope key>/<seq>.json | file | sha256:<file hex> | format:text@1`.
+Without a record, report observed full scope and the fallback reason with direct evidence.
 A passing result is a progress marker; return to the caller.

@@ -75,6 +75,10 @@ Read parent `state.md`. Locate the `## Subtask Progress` block for this T-XX.
 - Parent `state.md → ## Solution Design` — `### Invariants`, `### Off-limits`.
 
 Checks:
+- Before completion and saved-action routing, a `blocker:` beginning `verification check `
+  or `last_action: verification check pending` resumes at step 1 — `/atomic-validation-check`.
+  This takes precedence over every older `last_action:` value; an interrupted pending update
+  still requires a fresh check. Do not run proposals or closure until it succeeds.
 - If `T-XX/description.md` is missing or has no `## Acceptance Criteria` → **stop**: "description.md is incomplete. Run `/discovery-decompose` + `/discovery-finalize`."
 - If the `## Subtask Progress` block for this T-XX is missing → **stop**: "No execution record for T-XX. Run `/atomic-execution` first."
 - If `atomic-execution` is not `complete` → **stop**: "Atomic execution not complete. Run `/atomic-execution` first."

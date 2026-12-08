@@ -72,8 +72,10 @@ Apply the same canonical rule to GREEN and validation returns and to Arbiter wor
 
 ### Validator
 
+The Validator's inputs follow `contract-verification → ## Reviewer inputs`.
+
 Loads context from a supplied packet per `contract-context → ## Packet consumption`,
-otherwise itself per the standalone-invocation rule.
+otherwise per the standalone-invocation rule.
 
 A **separate agent** with no memory of how the implementation was produced. Runs
 `/atomic-validation-check` → `/atomic-validation-propose --batch` → `/atomic-validation-close`.

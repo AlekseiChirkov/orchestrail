@@ -12,6 +12,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -2775,6 +2776,1242 @@ class ReviewEvidenceBoundaryTests(unittest.TestCase):
                 self.assertTrue(body["detail"])
                 self.assertNotIn(b"Traceback", result.stderr)
                 self.assertEqual(snapshot(self.repo), before)
+
+
+# Public instruction contracts: fixed lines are pinned independently of the source
+# under test; semantic clauses are checked within their owning sections.
+VERIFICATION_ANCHORS = (
+    (
+        'Availability: use the scoped-verification helper only when ORCHESTRAIL_HOME is set, the helper '
+        'is readable and its version subcommand exits 0, and only when every file of the review lies in '
+        'the git work tree of --work; the checks resolve to its local runbook and working directory, '
+        'and wrapping preserves every check’s authorization and native controls. Otherwise follow full '
+        'review and append the verification none entry with its reason.'
+    ),
+    (
+        'Order: run every defined check with run --reuse, then prepare, review and record. After '
+        'publication, write the leaf or composite verdict or upsert the task review section. The task '
+        'review record carries a null verdict. Append the verification entry last. Never run build. '
+        'When the caller owns publication, return the draft for the coordinator handoff.'
+    ),
+    (
+        'Obligations: every obligation prepare lists ends verified, carried, unverified or failed; only '
+        'verified or carried counts as met.'
+    ),
+    (
+        'Checks: with or without the helper, a defined test, lint or typecheck check that exits '
+        'non-zero is a finding of at least important severity naming that check; a defined check that '
+        'cannot start, is ended by a signal or loses its captured output is a blocker: set blocker:, '
+        'write no verdict, append the none entry with reason blocked, and stop.'
+    ),
+    (
+        'Mutation: compare working-tree inputs before and after each check, using receipt tree digests '
+        'or native path, mode and byte snapshots. Before publishing a result, confirm each required '
+        'check still matches the current inputs. After the first change, refresh stale results and '
+        'repeat affected inspection. Execute any check at most twice. A second input change in the same '
+        'review or a result that stays stale blocks the review with no verdict and no further launch.'
+    ),
+    (
+        'Record: the review publisher runs record before writing a verdict. Correct or widen a refused '
+        'draft once. On a second refusal, finish in full scope using the fallback procedure.'
+    ),
+    (
+        'Fallback: use a full review. Retain current check evidence. Execute a check through its '
+        'permitted native path after a verified preflight refusal before any check launch attempt. '
+        'Block on a known start error or a possibly started check without usable evidence. On record '
+        'conflict read the latest publication and leave it intact.'
+    ),
+    (
+        'Handoff: return the draft and state delta when the caller owns publication. The caller checks '
+        'the pinned review identity and workspace, saves the draft, and records before applying the '
+        'delta. One fresh reviewer may correct a refused draft.'
+    ),
+    (
+        'Tier: the only verification tier is standard; any other tier needs a recorded owner decision '
+        'backed by an independent comparison.'
+    ),
+    (
+        'Reviewer inputs: read all obligations, the complete change manifest, the scoped paths in full, '
+        "judged evidence paths, test files, TDD notes and any prior record. Keep the Implementer's "
+        'reasoning, report and self-assessment outside review.'
+    ),
+    (
+        'Reuse: only the helper decides reuse, for identical inputs; a refused, damaged or conflicting '
+        'receipt means the check runs again.'
+    ),
+    (
+        'Declaration: list a check in reusable: only when the receipt captures every material input. '
+        'Run checks that depend on unaccounted tools, ignored files, clocks, randomness or external '
+        'services fresh.'
+    ),
+    (
+        'Recheck: give each open prior finding exactly one outcome. In finding-led scope review all '
+        'fix-diff paths and listed obligations; carry only carry-eligible obligations.'
+    ),
+    (
+        'Expansion: use the full scope when prepare requires it or when any fix-diff path changes an '
+        'interface or a shared invariant or has unknown impact; you may widen, never narrow.'
+    ),
+    (
+        "Merged results: review a composite in full on its current combined tree; a child's verdict "
+        'never stands for it.'
+    ),
+)
+REVIEW_ROUTES = ("atomic-validation-check", "validation-contract", "validation-review",
+                 "composite-validation")
+VERIFICATION_LOAD_ROUTES = REVIEW_ROUTES + ("validation-execute-fixes", "validation")
+FALLBACK_SENTENCE = (
+    "When scoped verification falls back, follow the full review and check classification in "
+    "`contract-verification → ## Review procedure` and append the verification entry for the observed outcome."
+)
+
+
+class ReviewWorkflowContractTests(unittest.TestCase):
+    """Review source contracts preserve independent gates across every entry route."""
+
+    def source(self, path: str) -> str:
+        target = SOURCE / path
+        self.assertTrue(target.is_file(), f"Missing instruction source: {path}")
+        return target.read_text(encoding="utf-8")
+
+    def workflow(self, name: str) -> str:
+        return self.source(f"workflows/{name}.md")
+
+    def rule(self) -> str:
+        return self.source("rules/contract-verification.md")
+
+    def section(self, text: str, heading: str) -> str:
+        lines = text.splitlines()
+        self.assertEqual(lines.count(heading), 1, f"Expected one {heading}")
+        level = len(heading) - len(heading.lstrip("#"))
+        body = []
+        fence = None
+        for line in lines[lines.index(heading) + 1:]:
+            if line.startswith(("```", "~~~")):
+                fence = None if fence else line[:3]
+            elif fence is None and re.match(r"^#{1," + str(level) + r"} ", line):
+                break
+            body.append(line)
+        return "\n".join(body)
+
+    def contains(self, text: str, *clauses: str) -> None:
+        flat = " ".join(text.split())
+        for clause in clauses:
+            with self.subTest(clause=clause):
+                self.assertTrue(" ".join(clause.split()) in flat, f"Missing contract clause: {clause}")
+
+    def ordered(self, text: str, *clauses: str) -> None:
+        flat = " ".join(text.split())
+        offset = 0
+        for clause in clauses:
+            needle = " ".join(clause.split())
+            index = flat.find(needle, offset)
+            self.assertNotEqual(index, -1, f"Missing or out of order: {clause}")
+            offset = index + len(needle)
+
+    def test_rule_front_matter_anchors_and_word_budget(self) -> None:
+        text = self.rule()
+        self.assertEqual(text.split("---", 2)[1].strip().splitlines(), [
+            "description: Scoped verification — coverage, checks, reuse, records and recheck",
+            "load: on-demand",
+        ])
+        self.assertEqual([line for line in text.splitlines() if line.startswith("## ")], [
+            "## Review procedure", "## Reviewer inputs", "## Reuse", "## Recheck",
+        ])
+        for line in VERIFICATION_ANCHORS:
+            with self.subTest(anchor=line.split(":", 1)[0]):
+                self.assertEqual(text.splitlines().count(line), 1)
+        self.assertLessEqual(len(text.split()), 700)
+
+    def test_review_routes_load_the_whole_rule_once_as_mandatory(self) -> None:
+        for name in VERIFICATION_LOAD_ROUTES:
+            with self.subTest(workflow=name):
+                metadata = self.workflow(name).split("---", 2)[1]
+                mandatory = metadata.split("  mandatory:\n", 1)[1].split("  conditional:", 1)[0]
+                line = "    - path: rules/contract-verification.md"
+                self.assertEqual(metadata.splitlines().count(line), 1)
+                self.assertIn(line, mandatory.splitlines())
+                following = mandatory.split(line, 1)[1].splitlines()
+                self.assertFalse(len(following) > 1 and following[1].startswith("      sections:"))
+
+    def test_review_routes_preserve_fallback_classification_and_protocol_operations(self) -> None:
+        for name in REVIEW_ROUTES:
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, FALLBACK_SENTENCE, "run --reuse", "prepare", "record")
+                for retired in ("reported as evidence gaps; do not claim", "report unavailable checks."):
+                    self.assertNotIn(retired, " ".join(text.split()))
+
+    def test_leaf_resolves_scope_after_checks_and_before_semantic_inspection(self) -> None:
+        text = self.workflow("atomic-validation-check")
+        bootstrap = self.section(text, "## Context Bootstrap")
+        self.contains(bootstrap, "contract-verification → ## Review procedure", "--scope-key <T-XX>",
+                      "--description", "--base <base_commit>", "--listed", "target_files:",
+                      "--task-contract-hash", "--packet-digest")
+        instructions = self.section(text, "## Instructions")
+        self.ordered(instructions, "5.", "run --reuse", "prepare", "**Check completeness:**")
+        self.contains(instructions, "fix-diff", "evidence", "finding-led", "full", "--listed")
+        self.assertNotIn("4. Read changed files", instructions)
+
+    def test_leaf_publication_precedes_verdict_and_marker_follows_verdict_notes(self) -> None:
+        text = self.section(self.workflow("atomic-validation-check"), "## Instructions")
+        self.ordered(text, "publish the record", "Record the verdict", "On **NEEDS WORK**",
+                     "append the DM-8 entry as the last entry of this leaf's notes")
+        self.contains(text, "append", "contract-context", "Scope: <scope> (minimum <minimum_scope>; <reasons>)",
+                      "Verified obligations", "Unverified obligations", "Evidence", "text@1", "file")
+        self.assertNotIn("and in `notes:` list", text)
+
+    def test_leaf_starts_pending_review_atomically_after_guard(self) -> None:
+        text = self.workflow("atomic-validation-check")
+        self.ordered(text, "## Guard", "atomic-validation: in-progress",
+                     "last_action: verification check pending", "5.", "run --reuse")
+        self.contains(text, "one state update", "verification check ", "only", "blocker:", "rerun")
+
+    def test_leaf_parent_prioritizes_blocker_and_pending_marker_over_old_resume_action(self) -> None:
+        guard = self.section(self.workflow("atomic-validation"), "## Guard")
+        self.ordered(guard, "verification check ", "last_action: verification check pending",
+                     "| `last_action:`")
+        self.contains(guard, "step 1", "/atomic-validation-check")
+        self.assertIn("anything else, or absent", guard)
+
+    def test_standalone_proposals_and_closure_stop_before_using_pending_review(self) -> None:
+        for name in ("atomic-validation-propose", "atomic-validation-close"):
+            with self.subTest(workflow=name):
+                guard = self.section(self.workflow(name), "## Guard")
+                self.contains(guard, "verification check ", "last_action: verification check pending",
+                              "**stop**", "/atomic-validation-check")
+
+    def test_blocked_leaf_and_composite_keep_in_progress_and_write_no_verdict(self) -> None:
+        for name, field in (("atomic-validation-check", "atomic-validation"),
+                            ("composite-validation", "integration-validation")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, "blocker: verification check <name> could not complete — <detail>",
+                              f"{field}: in-progress", "no verdict", "none — blocked", "**stop**")
+                self.contains(text, "inputs changed on both runs", "inputs changed again during review")
+
+    def test_task_reviews_check_before_preparing_and_inspecting_selected_scope(self) -> None:
+        for name, step in (("validation-contract", "contract"), ("validation-review", "review")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, "--level task", "--scope-key task", f"--step {step}", "--listed")
+                instructions = self.section(text, "## Instructions")
+                self.ordered(instructions, "run --reuse", "prepare")
+                self.contains(instructions, "working_dir:", "finding-led", "fix-diff", "evidence",
+                              "full", "open finding", "interface", "invariant", "unknown")
+                self.contains(instructions, "DM-8", "last line", "null")
+        contract = self.workflow("validation-contract")
+        self.contains(contract, "rereview", "carried", "contract-format: exact",
+                      "complete text", "PASS: <observed evidence>")
+        self.assertNotIn("2. Read all implementation files", contract)
+        self.assertNotIn("2. Read the same task-owned file set", self.workflow("validation-review"))
+
+    def test_task_blockers_mark_downstream_evidence_stale_in_the_same_update(self) -> None:
+        for name, section in (("validation-contract", "## Contract Check"),
+                               ("validation-review", "## Code Review")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, section, "blocked: verification check <name> could not complete — <detail>",
+                              "none — blocked", "**stop**", "stale: verification review pending",
+                              "same state update", "first non-blank", "## Issue List", "Preserve")
+        self.contains(self.workflow("validation-contract"), "## Code Review")
+
+    def test_task_parent_resumes_blocked_or_stale_writers_before_using_prior_decisions(self) -> None:
+        guard = self.section(self.workflow("validation"), "## Guard")
+        self.contains(guard, "blocked: verification check ", "stale: verification review pending",
+                      "first non-blank", "/validation-contract", "/validation-review", "/validation-issues",
+                      "successful writer", "completed fixes", "refreshed findings")
+        self.ordered(guard, "blocked: verification check ", "On resume, use persisted outputs")
+        self.contains(guard, "unassigned", "append", "never discard completed fixes")
+
+    def test_review_guard_rejects_blocked_contract_before_semantic_work(self) -> None:
+        guard = self.section(self.workflow("validation-review"), "## Guard")
+        self.contains(guard, "## Contract Check", "blocked: verification check ",
+                      "first non-blank", "**stop**", "/validation-contract")
+
+    def test_issue_and_fix_guards_reject_blocked_or_stale_evidence_before_decisions(self) -> None:
+        for name in ("validation-issues", "validation-create-fixes", "validation-execute-fixes",
+                     "validation-finalize"):
+            with self.subTest(workflow=name):
+                guard = self.section(self.workflow(name), "## Guard")
+                self.contains(guard, "blocked: verification check ", "stale: verification review pending",
+                              "first non-blank", "**stop**", "## Contract Check", "## Code Review")
+                if name != "validation-issues":
+                    self.contains(guard, "## Issue List")
+        self.contains(self.workflow("validation-issues"), "no issue decisions")
+        self.contains(self.workflow("validation-execute-fixes"), "pending", "current approvals")
+
+    def test_task_check_findings_survive_recordless_review_and_issue_deduplication(self) -> None:
+        for name, heading in (("validation-contract", "### Check Findings"),
+                              ("validation-review", "### Findings")):
+            with self.subTest(workflow=name):
+                text = self.workflow(name)
+                self.contains(text, heading, "check", "working directory", "exit code", "output",
+                              "important", "finding id")
+        issues = self.section(self.workflow("validation-issues"), "## Instructions")
+        self.contains(issues, "### Check Findings", "### Findings", "none", "deduplic")
+        self.ordered(issues, "Priority:", "Findings: <ids>")
+
+    def test_recheck_consumers_cite_the_rule_and_runbook_reuse_defaults_empty(self) -> None:
+        for name in ("validation", "validation-execute-fixes"):
+            with self.subTest(workflow=name):
+                self.contains(self.workflow(name), "`contract-verification → ## Recheck`")
+        commands = self.section(self.source("templates/.ai/context/runbook.md"), "## Commands")
+        self.assertEqual([line for line in commands.splitlines() if line.startswith("reusable:")],
+                         ["reusable:"])
+
+    def test_native_fallback_retains_results_and_blocks_uncertain_launches(self) -> None:
+        sources = self.rule() + "\n" + "\n".join(self.workflow(name) for name in REVIEW_ROUTES)
+        self.contains(sources, "start-error", "started: false", "preflight", "before any check launch attempt",
+                      "Retain current check evidence", "possibly started", "no usable", "blocked",
+                      "latest", "leave", "intact", "native")
+
+    def test_mutation_policy_bounds_scoped_and_native_checks_and_revalidates_before_publication(self) -> None:
+        sources = self.rule() + "\n" + "\n".join(self.workflow(name) for name in REVIEW_ROUTES)
+        mutation = next(line for line in VERIFICATION_ANCHORS if line.startswith("Mutation:"))
+        self.assertIn(mutation, sources.splitlines())
+        self.contains(sources, "tracked", "non-ignored", "paths", "modes", "bytes", "task directory",
+                      "no Git", "snapshot", "unverifiable", "current", "twice")
+
+    def test_command_instances_keep_directory_identity_order_and_native_permissions(self) -> None:
+        sources = self.rule() + "\n" + "\n".join(self.workflow(name) for name in REVIEW_ROUTES)
+        self.contains(sources, "working_dir:", "invocation directory", ".ai/context/runbook.md",
+                      "../.ai/context/runbook.md", "parent directory", "undefined", "Deduplicate",
+                      "check name", "real execution directory", "exact command value", "directory path bytes",
+                      "test", "lint", "typecheck", "none — multi-repository", "exact instance")
+
+    def test_reviewer_inputs_remain_independent_and_do_not_add_loads_to_coordinators(self) -> None:
+        sentence = "The Validator's inputs follow `contract-verification → ## Reviewer inputs`."
+        for path in ("workflows/spec-run.md", "rules/contract-orchestration-roles.md"):
+            with self.subTest(source=path):
+                text = self.source(path)
+                self.assertEqual(" ".join(text.split()).count(sentence), 1)
+                metadata = text.split("---", 2)[1]
+                self.assertNotIn("path: rules/contract-verification.md", metadata)
+        self.assertIn(next(line for line in VERIFICATION_ANCHORS if line.startswith("Reviewer inputs:")),
+                      self.rule().splitlines())
+
+    def test_coordinator_handoff_pins_identity_revalidates_and_publishes_before_delta(self) -> None:
+        sources = self.rule() + "\n" + self.workflow("spec-run")
+        self.contains(sources, "schema_version", "identity", "draft", "state_delta", "scope_key", "step",
+                      "work", "task", "ai_dir", "worktree_root", "worktree_id", "base", "head",
+                      "subject_digest", "prepare_argv", "preparation_digest", "verdict", "absolute",
+                      "verification/drafts/", "pinned", "revalidat", "stale", "fresh independent reviewer")
+        self.contains(sources, "second refusal", "full review")
+        state = self.section(self.source("rules/contract-orchestration-state.md"), "## Shared-file discipline")
+        self.contains(state, "immutable record", "sequential", "reviewer", "draft", "composite",
+                      "orchestrator", "delta", "digest", "caller owns publication", "root")
+
+    def test_composite_keeps_guard_before_checks_full_scope_and_delta_ownership(self) -> None:
+        text = self.workflow("composite-validation")
+        self.ordered(text, "## Guard", "## Step 1 — Integration check",
+                     "integration-validation: in-progress", "run --reuse", "prepare")
+        self.contains(text, "--level composite", "--scope-key", "--description", "--listed",
+                      "full-integration", "DM-8", "notes", "delta", "verification check ", "only")
+        self.contains(text, "do not write the shared files", "The Validator's own leaf block exemption never covers its composite.")
+
+    def test_existing_critical_green_and_single_composite_trigger_gates_remain(self) -> None:
+        leaf = self.workflow("atomic-validation-check")
+        self.contains(leaf, "Then audit the test set itself:", "**No weakening**", "tdd: red digest",
+                      "tdd: test amended", "**`critical`** finding", "Field absent → pre-TDD task.",
+                      "**DONE**: all criteria met, no `critical` or `important` bugs.",
+                      "**If NEEDS WORK**", "Do not proceed to Step 2.")
+        self.contains(self.workflow("validation-contract"), "**Critical-failure stop gate.**",
+                      "**stop immediately**", "Wait for explicit user decision.")
+        self.contains(self.workflow("validation-review"), "Critical Failures Decision", "continue-marked",
+                      "contract-tdd-green", "test amendment")
+        callers = set()
+        for path in (SOURCE / "workflows").glob("*.md"):
+            for line in path.read_text().splitlines():
+                if re.search(r"call ./composite-validation", line) and not re.search(
+                        r"do \*\*not\*\* call|do not call|never call", line, re.I):
+                    callers.add(path.stem)
+        self.assertEqual(callers, {"atomic-validation-close"})
+
+
+class ReviewRefreshGateTests(unittest.TestCase):
+    """Review readiness and publication are gated by current evidence in execution order."""
+
+    source = ReviewWorkflowContractTests.source
+    workflow = ReviewWorkflowContractTests.workflow
+    section = ReviewWorkflowContractTests.section
+    contains = ReviewWorkflowContractTests.contains
+    ordered = ReviewWorkflowContractTests.ordered
+
+    def paragraph(self, text: str, *clauses: str) -> str:
+        """Require related conditions in one instruction, not scattered mentions."""
+        paragraphs = [" ".join(part.split()) for part in re.split(r"\n\s*\n", text)]
+        matches = [part for part in paragraphs
+                   if all(clause.casefold() in part.casefold() for clause in clauses)]
+        self.assertTrue(matches, f"No instruction paragraph jointly states: {clauses}")
+        return matches[0]
+
+    def approval_sources(self) -> str:
+        return "\n\n".join(self.workflow(name) for name in (
+            "validation", "validation-create-fixes", "validation-execute-fixes", "validation-finalize"))
+
+    def validator_return(self) -> str:
+        text = self.workflow("spec-run")
+        self.assertEqual(text.count("**4.3 Validator.**"), 1)
+        review = text.split("**4.3 Validator.**", 1)[1].split("**4.4 Composite rollup.**", 1)[0]
+        self.assertEqual(review.count("Require its final response"), 1)
+        return review.split("Require its final response", 1)[1]
+
+    def test_resume_execution_and_finalization_use_current_approval_readiness(self) -> None:
+        cases = (
+            ("validation", "## Guard", "or every listed fix is `reviewed`"),
+            ("validation-execute-fixes", "## Instructions", "Confirm every Created entry is `reviewed`"),
+            ("validation-finalize", "## Guard", "Otherwise every `Created:` entry must have"),
+        )
+        for name, heading, obsolete in cases:
+            with self.subTest(workflow=name):
+                body = self.section(self.workflow(name), heading)
+                self.contains(body, "current approval readiness", "current approvals")
+                self.assertNotIn(obsolete, " ".join(body.split()),
+                                 "Historical Created entries must not unconditionally gate current readiness")
+
+    def test_only_revoked_never_started_fixes_without_execution_evidence_are_inactive(self) -> None:
+        sources = self.approval_sources()
+        exclusion = self.paragraph(sources, "only", "inactive", "revoked", "never-started",
+                                   "no execution evidence")
+        self.assertRegex(exclusion.casefold(), r"\b(exclud\w*|ignor\w*)\b")
+        self.paragraph(sources, "preserve", "history", "Created:", "assignments", "progress")
+        self.paragraph(sources, "inactive", "derived", "not a persisted status")
+
+    def test_grouped_fix_execution_requires_every_assigned_issue_to_remain_approved(self) -> None:
+        self.paragraph(self.approval_sources(), "grouped", "every issue", "current approvals", "**stop**")
+        instructions = self.section(self.workflow("validation-execute-fixes"), "## Instructions")
+        self.ordered(instructions, "current approval readiness", "3. For each ready fix:")
+        self.contains(instructions, "all assigned issues", "current approvals")
+
+    def test_unapproved_started_or_uncertain_work_stops_instead_of_being_excluded(self) -> None:
+        self.paragraph(self.approval_sources(), "unapproved", "started", "uncertain", "**stop**")
+        for name, heading in (("validation-create-fixes", "## Instructions"),
+                              ("validation-execute-fixes", "## Instructions"),
+                              ("validation-finalize", "## Guard")):
+            with self.subTest(workflow=name):
+                self.contains(self.section(self.workflow(name), heading), "current approval readiness")
+
+    def test_empty_current_approvals_with_history_do_not_depend_on_zero_created_count(self) -> None:
+        instructions = self.section(self.workflow("validation-create-fixes"), "## Instructions")
+        self.assertIn("**Empty-Approved early exit.**", instructions)
+        empty_branch = instructions.split("**Empty-Approved early exit.**", 1)[1].split("1b.", 1)[0]
+        self.contains(empty_branch, "current approval readiness", "history", "current approvals")
+        self.assertNotIn("The `fixes-count: 0` field", " ".join(empty_branch.split()))
+        self.paragraph(empty_branch, "preserve", "Created:", "fixes-count")
+        self.paragraph(empty_branch, "inactive", "finalization")
+
+    def test_composite_membership_excludes_only_the_same_inactive_historical_fixes(self) -> None:
+        close = self.section(self.workflow("atomic-validation-close"), "## Instructions")
+        self.assertIn("5. **Composite integration-validation trigger", close)
+        trigger = close.split("5. **Composite integration-validation trigger", 1)[1].split("6. Report:", 1)[0]
+        guard = self.section(self.workflow("composite-validation"), "## Guard")
+        for name, body in (("atomic-validation-close step 5", trigger), ("composite-validation Guard", guard)):
+            with self.subTest(workflow=name):
+                self.contains(body, "current approval readiness", "active children", "inactive historical",
+                              "children:", "preserve")
+                self.assertNotIn("For each child: check", body)
+                self.assertNotIn("If ALL siblings have", body)
+                self.paragraph(body, "active", "ordinary", "approved", "completed")
+
+    def test_current_tree_integration_reuses_the_existing_trigger_without_reclosing_a_child(self) -> None:
+        close = self.workflow("atomic-validation-close")
+        guard = self.section(close, "## Guard")
+        self.paragraph(guard, "already reviewed", "active child", "step 5", "without re-closing")
+        self.ordered(guard, "step 5", "2. If block has `atomic-validation: complete`")
+        self.contains(guard, "skip steps 1–4", "current tree")
+        for name, heading in (("validation-execute-fixes", "## Instructions"),
+                              ("validation-finalize", "## Guard")):
+            with self.subTest(workflow=name):
+                self.paragraph(self.section(self.workflow(name), heading), "current tree",
+                               "/atomic-validation-close", "step 5", "already reviewed", "active child")
+        callers = set()
+        for path in (SOURCE / "workflows").glob("*.md"):
+            for line in path.read_text().splitlines():
+                if re.search(r"call ./composite-validation", line) and not re.search(
+                        r"do \*\*not\*\* call|do not call|never call", line, re.I):
+                    callers.add(path.stem)
+        self.assertEqual(callers, {"atomic-validation-close"})
+
+    def test_independent_green_execution_precedes_actual_preparation_and_criterion_judgment(self) -> None:
+        body = self.section(self.workflow("atomic-validation-check"), "## Instructions")
+        execution = ("- `green` → run the `test:` command over this subtask's tests through "
+                     "`contract-output → ## Capture` and confirm they still pass.")
+        preparation = "use `prepare` to select scope before semantic inspection."
+        judgment = ("- Each Acceptance Criterion from `T-XX/description.md`: met / not met / partial. "
+                    "Mark `[INCOMPLETE]` if not fully met.")
+        flat = " ".join(body.split())
+        for directive in (execution, preparation, judgment):
+            self.assertEqual(flat.count(directive), 1, f"Expected one actual instruction: {directive}")
+        self.ordered(body, execution, preparation, judgment)
+        self.contains(body, "Then audit the test set itself:", "**No weakening**", "tdd: red digest",
+                      "tdd: test amended", "**`critical`** finding")
+
+    def test_first_input_change_reprepares_and_reinspects_before_publishing_or_falling_back(self) -> None:
+        for name in REVIEW_ROUTES:
+            with self.subTest(workflow=name):
+                body = self.workflow(name)
+                refresh = self.paragraph(body, "first input change", "prepare", "again", "inspection")
+                self.assertRegex(refresh, r"(?i)(run|use|repeat|recompute)[^.!?]*`prepare`")
+                self.contains(refresh, "before publication", "fallback", "current inputs")
+                self.contains(body, "twice", "no third check")
+
+    def test_sequential_publication_is_verified_before_accepting_the_review_transaction(self) -> None:
+        returned = self.validator_return()
+        self.ordered(returned,
+                     "Verify the returned path, byte digest and matching review subject",
+                     "Accept the review transaction")
+        self.paragraph(returned, "all review deltas", "before", "publication", "helper", "manual")
+
+    def test_caller_owned_record_and_fallback_results_are_verified_before_acceptance(self) -> None:
+        returned = self.validator_return()
+        flat = " ".join(returned.split())
+        publication = "run `record` in the reviewed workspace"
+        self.assertEqual(flat.count(publication), 1)
+        self.ordered(returned, publication, "Verify the publication result", "Accept the review transaction")
+        self.ordered(returned, "Verify the full-review fallback result", "Accept the review transaction")
+        self.paragraph(returned, "full-review fallback", "actual", "verdict", "evidence")
+
+    def test_all_review_deltas_wait_for_publication_or_fallback_verification(self) -> None:
+        returned = self.validator_return()
+        self.paragraph(returned, "all review deltas", "leaf", "composite", "plan", "compression")
+        gate = self.paragraph(returned, "before", "transaction acceptance", "delta application",
+                              "publication", "fallback")
+        self.assertRegex(gate, r"(?i)verif\w+")
+        shared = self.workflow("spec-run").split("**4.6 Shared state.**", 1)[1]
+        self.paragraph(shared, "review", "publication", "fallback", "before", "apply")
+
+
+class InactiveFixConsumerTests(unittest.TestCase):
+    """Exercise real completion and delivery readers with retained withdrawn fixes."""
+
+    write = PreparationTests.write
+    git = PreparationTests.git
+    section = ReviewWorkflowContractTests.section
+    withdrawn_id = "T-02-fix-withdrawn"
+
+    def setUp(self) -> None:
+        PreparationTests.setUp(self)
+        self.env["FINALIZATION_TEST_ROOT"] = str(self.root)
+        self.git("branch", "integration", self.base)
+        self.active = (
+            "T-01 | active product | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n"
+            "  last_action: independently reviewed\n  target_files: src/a.py\n  blocker: none\n"
+            "  notes: tdd: red digest — AC-1 checked independently\n"
+            f"  branch: fixture\n  base_branch: integration\n  base_commit: {self.base}\n  commits: {self.head}\n"
+        )
+        self.approved = "None"
+        self.deferred = "None"
+        self.classification = ""
+        self.integration_decisions = ""
+        self.fix_block = ""
+        self.extra_blocks = ""
+        self.created = []
+        self.plan_rows = ["| T-01 | Active product | leaf | reviewed |"]
+        self.render()
+        self.assert_completion(0)
+        baseline = self.delivery()
+        self.assertEqual(baseline["items"], ["T-01"])
+        self.assertEqual(baseline["groups"][0]["original_commits"], [self.head])
+
+    def render(self) -> str:
+        verification = {
+            "source_tips": {".": self.head}, "observed_at": "2026-12-07T12:00:00+00:00",
+            "provenance": "independent disposable fixture", "coverage": "current product behavior",
+            "commands": [{"argv": ["true"], "exit_code": 0, "stdout": "", "stderr": ""}],
+        }
+        state = (
+            "flow: full\nbase_branch: integration\n## Phases\n- execution: complete\n- validation: in-progress\n"
+            "## Solution Design\n### Invariants\n- Preserve behavior.\n### Acceptance Criteria\n"
+            "- Deliver product.\n### Off-limits\n- Preserve unrelated work.\n## Subtask Progress\n"
+            + self.active + self.fix_block + self.extra_blocks
+            + "## Contract Check\ncontract-format: exact\n### Invariants\n| Invariant | Status |\n|---|---|\n"
+            "| Preserve behavior. | PASS: independent inspection. |\n### Acceptance Criteria\n"
+            "| Criterion | Status |\n|---|---|\n| Deliver product. | PASS: current behavior verified. |\n"
+            "### Off-limits\n| Constraint | Status |\n|---|---|\n"
+            "| Preserve unrelated work. | PASS: unrelated files retained. |\n"
+            "## Code Review\n### Findings\nNone\n### Summary\nIndependent review found no remaining defects.\n"
+            f"## Issue List\n### Approved\n{self.approved}\n### Deferred\n{self.deferred}\n"
+            "## Fix-Tasks\nfixes-created: complete\n"
+            f"fixes-count: {len(self.created)}\nCreated: {', '.join(self.created) or 'none'}\n"
+            + ("### Fix Classification\n" + self.classification + "\n" if self.classification else "")
+            + self.integration_decisions
+            + "## Final Verification\nverification-record: " + json.dumps(verification, sort_keys=True) + "\n"
+        )
+        self.write(TASK / "state.md", state)
+        self.write(TASK / "plan.md", "## Subtasks\n| ID | Name | Type | Status |\n|---|---|---|---|\n"
+                   + "\n".join(self.plan_rows) + "\n")
+        return state
+
+    def approval_digest(self, state: str) -> str:
+        """Bind exact trimmed section bodies, keyed by heading, in canonical JSON."""
+        fixes = self.section(state, "## Fix-Tasks")
+        selected = {
+            "## Issue List": self.section(state, "## Issue List").strip(),
+            "## Fix-Tasks → ### Fix Classification": (
+                self.section(fixes, "### Fix Classification").strip()
+                if "### Fix Classification" in fixes.splitlines() else ""),
+        }
+        for heading in sorted(re.findall(r"^## Integration Issues \([^\n]+\)$", state, re.M)):
+            selected[heading] = self.section(state, heading).strip()
+        return digest(canonical(selected))
+
+    def stamp(self, state: str) -> str:
+        marker = f"verification: withdrawn {self.withdrawn_id} {self.approval_digest(state)}"
+        lines = state.splitlines()
+        start = next(index for index, line in enumerate(lines) if line.startswith(self.withdrawn_id + " |"))
+        end = next((index for index in range(start + 1, len(lines))
+                    if lines[index] and not lines[index].startswith("  ")), len(lines))
+        notes = [index for index in range(start + 1, end) if lines[index].startswith("  notes:")]
+        self.assertTrue(notes)
+        index = notes[-1]
+        while index + 1 < end and lines[index + 1].startswith("    "):
+            index += 1
+        separator = "; " if lines[index].strip() != "notes:" else " "
+        lines[index] += separator + marker
+        state = "\n".join(lines) + "\n"
+        self.write(TASK / "state.md", state)
+        return state
+
+    def withdraw(self, *, mixed: bool = False, composite: bool = False) -> str:
+        self.created = [self.withdrawn_id]
+        self.deferred = "1. Retired repair — current authoritative approval withdrawn."
+        self.classification = (
+            "| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |\n"
+            "|---|---|---|---|---|---|---|---|\n"
+            f"| #1 Retired repair | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |"
+        )
+        self.fix_block = (
+            f"{self.withdrawn_id} | retained historical fix | atomic-tests: not-started | "
+            "atomic-execution: not-started | atomic-validation: not-started\n"
+            "  last_action: not-started\n  target_files:\n  blocker: none\n  notes:\n"
+        )
+        self.plan_rows.append(f"| {self.withdrawn_id} | Retained repair | leaf | not-started |")
+        self.write(TASK / self.withdrawn_id / "description.md",
+                   "## Goal\nRepair the previously assigned scope.\n## Context\nHistorical assignment.\n"
+                   "## Acceptance Criteria\n- Resolve the assigned repair.\n")
+        if mixed:
+            self.approved = "1. Retained repair — approve only the separately assigned active scope."
+            self.deferred = "2. Removed behavior — approval of the original mixed group withdrawn."
+            self.classification += (
+                f"\n| #2 Removed behavior | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |\n"
+                "| #1 Retained repair | important | pass | pass | pass | pass | shared | T-04-fix-current |"
+            )
+            self.created.append("T-04-fix-current")
+            self.extra_blocks += self.active.replace("T-01 | active product", "T-04-fix-current | current repair")
+            self.plan_rows.append("| T-04-fix-current | Current repair | leaf | reviewed |")
+            self.write(TASK / "T-04-fix-current/description.md",
+                       "## Goal\nRepair the still-approved scope only.\n## Acceptance Criteria\n- Resolve issue 1.\n")
+        if composite:
+            self.extra_blocks += (
+                "[composite] T-03 | combined product | integration-validation: complete | rollup: done\n"
+                f"  children: T-01, {self.withdrawn_id}\n  blocker: none\n"
+                "  notes: integration validation passed — current combined fixture tree checked\n"
+            )
+            self.plan_rows.append("| T-03 | Combined product | composite | reviewed |")
+            self.integration_decisions = (
+                "## Integration Issues (T-03)\n### Approved\nNone\n### Deferred\n"
+                "1. Retired repair — authoritative integration approval withdrawn.\n"
+            )
+        return self.stamp(self.render())
+
+    def assert_completion(self, status: int) -> subprocess.CompletedProcess:
+        before = snapshot(self.repo)
+        result = subprocess.run([sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"),
+                                 str(self.task / "state.md"), "--before-completion"],
+                                cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        self.assertEqual(snapshot(self.repo), before, "The completion reader changed its input repository")
+        self.assertEqual(result.returncode, status, result.stderr)
+        if status:
+            self.assertRegex(result.stderr, r"^[a-z][a-z-]+: ")
+        return result
+
+    def delivery(self, *, status: int = 0, validate: bool = False) -> dict:
+        program = r"""
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from finalization_evidence import validation, delivery_scope, grouped_items
+from finalization_support import Refusal
+root, task = Path(sys.argv[2]), Path(sys.argv[3])
+state = (task / 'state.md').read_text()
+try:
+    if sys.argv[4] == 'validate':
+        validation(state, task, canonical=True, before_completion=True)
+    specs, assigned = delivery_scope(root, task, state, {}, 'full')
+    groups = [group for spec in specs for group in grouped_items(Path(spec['path']), assigned[spec['name']])]
+    print(json.dumps({'items': [item['id'] for members in assigned.values() for item in members],
+                      'repositories': [spec['name'] for spec in specs], 'groups': groups}, sort_keys=True))
+except Refusal as error:
+    print(json.dumps({'check': error.check, 'reason': error.reason}, sort_keys=True))
+    sys.exit(1)
+"""
+        before = snapshot(self.repo)
+        result = subprocess.run([sys.executable, "-I", "-c", program, str(SOURCE / "scripts"),
+                                 str(self.repo), str(self.task), "validate" if validate else "scope"],
+                                cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        self.assertEqual(snapshot(self.repo), before, "The delivery reader changed its input repository")
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+        return json.loads(result.stdout)
+
+    def test_baseline_actual_completion_and_delivery_readers_accept_active_history(self) -> None:
+        self.assert_completion(0)
+        self.assertEqual(self.delivery(validate=True)["items"], ["T-01"])
+
+    def test_before_completion_accepts_a_bound_withdrawal_without_rewriting_history(self) -> None:
+        state = self.withdraw()
+        self.assertIn("atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started", state)
+        self.assert_completion(0)
+        self.assertEqual((self.task / "state.md").read_text(), state)
+        self.assertIn(f"| {self.withdrawn_id} | Retained repair | leaf | not-started |",
+                      (self.task / "plan.md").read_text())
+
+    def test_delivery_scope_excludes_valid_withdrawal_before_branch_and_commit_grouping(self) -> None:
+        self.withdraw()
+        result = self.delivery()
+        self.assertEqual(result["items"], ["T-01"])
+        self.assertEqual(result["repositories"], ["."])
+        self.assertEqual([member["leaf"] for group in result["groups"] for member in group["members"]], ["T-01"])
+        self.assertEqual(result["groups"][0]["original_commits"], [self.head])
+
+    def test_approval_classification_and_integration_changes_invalidate_the_note(self) -> None:
+        state = self.withdraw(composite=True)
+        variants = {
+            "task approvals": state.replace("### Approved\nNone", "### Approved\n1. Retired repair — approved again.", 1),
+            "classification": state.replace("#1 Retired repair", "#1 Different repair", 1),
+            "integration decision": state.replace("authoritative integration approval withdrawn", "integration approval unresolved"),
+        }
+        for name, changed in variants.items():
+            with self.subTest(change=name):
+                self.write(TASK / "state.md", changed)
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_fresh_hash_does_not_override_an_approved_or_partly_approved_old_assignment(self) -> None:
+        state = self.withdraw()
+        for approved in ("1. Retired repair — still approved.", "1. Retired repair — approved with narrower scope."):
+            with self.subTest(approved=approved):
+                changed = state.replace("### Approved\nNone", "### Approved\n" + approved, 1)
+                self.stamp(changed)
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_missing_mismatched_or_later_stale_withdrawal_notes_fail_closed(self) -> None:
+        state = self.withdraw()
+        marker = f"verification: withdrawn {self.withdrawn_id} {self.approval_digest(state)}"
+        variants = {
+            "absent": state.replace(marker, ""),
+            "wrong digest": state.replace(marker, marker.rsplit(" ", 1)[0] + " sha256:" + "0" * 64),
+            "wrong identity": state.replace(marker, marker.replace(self.withdrawn_id, "T-09-fix-other")),
+            "latest stale": state.replace(marker, marker + "; " + marker.rsplit(" ", 1)[0] + " sha256:" + "0" * 64),
+            "malformed": state.replace(marker, marker + " extra"),
+            "duplicate authority": state + "\n## Issue List\n### Approved\nNone\n### Deferred\nNone\n",
+        }
+        for name, changed in variants.items():
+            with self.subTest(note=name):
+                self.write(TASK / "state.md", changed)
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_bound_notes_cannot_hide_started_or_forged_execution_evidence(self) -> None:
+        state = self.withdraw()
+        block = state.split(self.withdrawn_id + " |", 1)[1].split("## Contract Check", 1)[0]
+        variants = {
+            "execution started": block.replace("atomic-execution: not-started", "atomic-execution: in-progress"),
+            "tests performed": block.replace("atomic-tests: not-started", "atomic-tests: green"),
+            "review started": block.replace("atomic-validation: not-started", "atomic-validation: in-progress"),
+            "missing lifecycle": block.replace(" | atomic-execution: not-started", ""),
+            "changed files": block.replace("  target_files:\n", "  target_files: src/a.py\n"),
+            "commits": block + f"  commits: {self.head}\n",
+            "pull request": block + "  pr: https://github.com/example/project/pull/1\n",
+            "TDD note": block.replace("  notes:", "  notes: tdd: red digest — execution happened;", 1),
+            "GREEN output": block.replace("  notes:", "  notes: tdd: green output — retained execution;", 1),
+            "execution action": block.replace("last_action: not-started", "last_action: implementation completed"),
+        }
+        for name, changed in variants.items():
+            with self.subTest(evidence=name):
+                self.write(TASK / "state.md", state.replace(block, changed, 1))
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_inactive_plan_status_must_remain_canonically_not_started(self) -> None:
+        self.withdraw()
+        original = (self.task / "plan.md").read_text()
+        row = f"| {self.withdrawn_id} | Retained repair | leaf | not-started |"
+        for status in ("in-progress", "done", "reviewed", "deferred"):
+            with self.subTest(plan_status=status):
+                self.write(TASK / "plan.md", original.replace(row, row.replace("not-started", status)))
+                self.assert_completion(1)
+                self.delivery(status=1)
+
+    def test_refreshed_integration_approval_cannot_be_hidden_by_a_fresh_note(self) -> None:
+        state = self.withdraw(composite=True)
+        old = "## Integration Issues (T-03)\n### Approved\nNone"
+        self.assertIn(old, state)
+        changed = state.replace(old, "## Integration Issues (T-03)\n### Approved\n1. Retired repair — approved again.")
+        self.stamp(changed)
+        self.assert_completion(1)
+        self.delivery(status=1)
+
+    def test_a_withdrawal_note_never_excludes_an_ordinary_leaf(self) -> None:
+        state = (self.task / "state.md").read_text()
+        marker = f"verification: withdrawn T-01 {self.approval_digest(state)}"
+        self.write(TASK / "state.md", state.replace("  notes:", "  notes: " + marker + ";", 1))
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        changed = (self.task / "state.md").read_text().replace("atomic-tests: green", "atomic-tests: not-started")
+        self.write(TASK / "state.md", changed)
+        self.assert_completion(1)
+        self.delivery(status=1, validate=True)
+
+    def test_active_tdd_and_repository_assignment_gates_survive_exclusion(self) -> None:
+        state = self.withdraw()
+        self.write(TASK / "state.md", state.replace("atomic-tests: green", "atomic-tests: not-started", 1))
+        self.assert_completion(1)
+        self.delivery(status=1, validate=True)
+        self.write(TASK / "state.md", state.replace("  branch: fixture", "  repo: unknown\n  branch: fixture", 1))
+        self.delivery(status=1)
+
+    def test_composite_child_history_is_retained_while_only_active_members_are_delivered(self) -> None:
+        state = self.withdraw(composite=True)
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+        self.assertIn(f"children: T-01, {self.withdrawn_id}", (self.task / "state.md").read_text())
+        self.assertEqual((self.task / "state.md").read_text(), state)
+
+    def test_new_active_mapping_can_replace_a_withdrawn_mixed_group_without_erasing_it(self) -> None:
+        state = self.withdraw(mixed=True)
+        self.assert_completion(0)
+        result = self.delivery()
+        self.assertEqual(result["items"], ["T-01", "T-04-fix-current"])
+        self.assertIn(f"Created: {self.withdrawn_id}, T-04-fix-current", state)
+        self.assertIn(f"| #1 Retired repair | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |", state)
+        self.assertIn("| #1 Retained repair | important | pass | pass | pass | pass | shared | T-04-fix-current |", state)
+        self.assertEqual((self.task / "state.md").read_text(), state)
+
+    def test_fresh_last_notes_entry_supersedes_old_context_without_changing_lifecycle(self) -> None:
+        state = self.withdraw()
+        changed = state.replace("current authoritative approval withdrawn", "current authoritative approval withdrawn with updated reason")
+        self.stamp(changed)
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
+
+
+class ReviewCompatibilityInstructionTests(unittest.TestCase):
+    """The producers expose evidence their existing completion consumers can verify."""
+
+    source = ReviewWorkflowContractTests.source
+    workflow = ReviewWorkflowContractTests.workflow
+    section = ReviewWorkflowContractTests.section
+    contains = ReviewWorkflowContractTests.contains
+    ordered = ReviewWorkflowContractTests.ordered
+    paragraph = ReviewRefreshGateTests.paragraph
+
+    def test_withdrawal_producer_binds_notes_to_current_authoritative_decisions(self) -> None:
+        text = self.workflow("validation-execute-fixes")
+        self.contains(text, "verification: withdrawn <fix-id> sha256:<approval-context>", "canonical JSON",
+                      "## Issue List", "### Fix Classification", "## Integration Issues", "not-started")
+        self.paragraph(text, "notes", "after", "classification", "SHA-256")
+        self.paragraph(text, "no", "commits", "PR", "TDD", "target_files:")
+
+    def test_classifier_appends_current_unassigned_work_without_reusing_mixed_history(self) -> None:
+        text = self.workflow("validation-classify-fixes")
+        guard = self.section(text, "## Guard")
+        self.contains(guard, "current approval readiness", "currently authorized assignment")
+        self.assertNotIn("classify only newly approved issues", " ".join(guard.split()))
+        self.paragraph(text, "historical mapping", "new mapping", "distinct", "still-approved")
+        self.paragraph(text, "append", "preserve", "mixed", "description")
+
+    def test_composite_done_persists_subject_and_active_children_before_final_review_entry(self) -> None:
+        text = self.workflow("composite-validation")
+        close = self.section(text, "## Step 2 — Verdict and close / fix")
+        done = close.split("**If DONE:**", 1)[1].split("**If NEEDS WORK:**", 1)[0]
+        self.contains(done, "subject_digest", "active_children", "recordless", "snapshot", "paths", "modes", "bytes")
+        self.ordered(done, "Persist", "subject_digest", "active_children", "DM-8")
+        guard = self.section(text, "## Guard")
+        self.contains(guard, "persisted", "subject_digest", "active_children", "recompute", "recordless")
+
+
+class WithdrawalApprovalBoundaryTests(unittest.TestCase):
+    def fixture(self) -> InactiveFixConsumerTests:
+        fixture = InactiveFixConsumerTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        return fixture
+
+    def test_a_successful_empty_approval_refresh_can_withdraw_a_never_started_fix(self) -> None:
+        fixture = self.fixture()
+        fixture.withdraw()
+        fixture.approved = "None"
+        fixture.deferred = "None"
+        state = fixture.stamp(fixture.render())
+        fixture.assert_completion(0)
+        self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01"])
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+    def test_an_unrelated_composite_approval_does_not_reauthorize_the_same_task_issue_number(self) -> None:
+        fixture = self.fixture()
+        fixture.withdraw(composite=True)
+        active_id = "T-03a-fix-integration"
+        fixture.created.append(active_id)
+        fixture.plan_rows.append(f"| {active_id} | Active integration repair | leaf | reviewed |")
+        fixture.classification += (
+            f"\n| #1 Separate integration repair | important | pass | pass | pass | pass | shared | {active_id} |"
+        )
+        fixture.extra_blocks = fixture.extra_blocks.replace(
+            f"  children: T-01, {fixture.withdrawn_id}", f"  children: T-01, {active_id}"
+        ) + fixture.active.replace("T-01 | active product", f"{active_id} | active integration repair")
+        fixture.integration_decisions = (
+            "## Integration Issues (T-03)\n### Approved\n1. Separate integration repair.\n### Deferred\nNone\n"
+        )
+        fixture.write(TASK / active_id / "description.md",
+                      "## Goal\nRepair a separate integration issue.\n## Acceptance Criteria\n- Preserve the interface.\n")
+        state = fixture.stamp(fixture.render())
+        fixture.assert_completion(0)
+        self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01", active_id])
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+
+class FixApprovalSourceTests(unittest.TestCase):
+    def test_task_approved_fix_can_remain_an_active_composite_child(self) -> None:
+        fixture = WithdrawalApprovalBoundaryTests.fixture(self)
+        fixture.withdraw(mixed=True, composite=True)
+        previous_id = "T-04-fix-current"
+        active_id = "T-03a-fix-current"
+        fixture.created = [value.replace(previous_id, active_id) for value in fixture.created]
+        fixture.plan_rows = [line.replace(previous_id, active_id) for line in fixture.plan_rows]
+        fixture.classification = fixture.classification.replace(previous_id, active_id)
+        fixture.extra_blocks = fixture.extra_blocks.replace(previous_id, active_id).replace(
+            f"children: T-01, {fixture.withdrawn_id}", f"children: T-01, {active_id}"
+        )
+        (fixture.task / previous_id).rename(fixture.task / active_id)
+        for integration_decisions in (
+            "",
+            "## Integration Issues (T-03)\n### Approved\nNone\n### Deferred\nNone\n",
+        ):
+            with self.subTest(integration_section=bool(integration_decisions)):
+                fixture.integration_decisions = integration_decisions
+                state = fixture.stamp(fixture.render())
+                fixture.assert_completion(0)
+                self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01", active_id])
+                self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+
+class AllocationOnlyWithdrawalTests(unittest.TestCase):
+    """Separate recorded allocation from executed work and delivery ownership."""
+
+    fixture = WithdrawalApprovalBoundaryTests.fixture
+
+    def allocation(self, fixture: InactiveFixConsumerTests, extra: str = "") -> str:
+        fixture.withdraw()
+        fixture.git("branch", "withdrawn-allocation", fixture.base)
+        fixture.fix_block += (
+            "  repo: .\n  branch: withdrawn-allocation\n  base_branch: integration\n"
+            f"  base_commit: {fixture.base}\n" + extra
+        )
+        return fixture.stamp(fixture.render())
+
+    def assert_excluded(self, fixture: InactiveFixConsumerTests) -> None:
+        result = fixture.delivery()
+        self.assertEqual(result["items"], ["T-01"])
+        self.assertEqual([group["branch"] for group in result["groups"]], ["fixture"])
+        self.assertEqual([member["leaf"] for group in result["groups"] for member in group["members"]],
+                         ["T-01"])
+
+    def test_repository_routing_alone_is_not_execution_evidence(self) -> None:
+        fixture = self.fixture()
+        fixture.withdraw()
+        fixture.fix_block += "  repo: .\n"
+        state = fixture.stamp(fixture.render())
+        with self.subTest(reader="completion"):
+            fixture.assert_completion(0)
+        with self.subTest(reader="delivery"):
+            self.assert_excluded(fixture)
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+    def test_local_allocation_at_base_is_preserved_outside_delivery_and_cleanup_groups(self) -> None:
+        for label, fields in (("absent", ""), ("empty", "  commits:\n  pr:\n"),
+                              ("local-only", "  commits:\n  pr: none\n")):
+            with self.subTest(fields=label):
+                fixture = self.fixture()
+                state = self.allocation(fixture, fields)
+                self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(), fixture.base)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(0)
+                with self.subTest(reader="delivery"):
+                    self.assert_excluded(fixture)
+                self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(), fixture.base)
+                self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+    def test_before_completion_with_allocation_executes_no_git_or_network_operations(self) -> None:
+        fixture = self.fixture()
+        self.allocation(fixture, "  commits:\n  pr: none\n")
+        program = r"""
+import runpy, sys
+from pathlib import Path
+script, state = sys.argv[1:]
+sys.path.insert(0, str(Path(script).parent))
+def deny_external(event, arguments):
+    if event.startswith('socket.') or event in {'subprocess.Popen', 'os.system', 'os.posix_spawn'}:
+        raise RuntimeError('metadata-only completion attempted external operation: ' + event)
+sys.addaudithook(deny_external)
+sys.argv = [script, state, '--before-completion']
+runpy.run_path(script, run_name='__main__')
+"""
+        before = snapshot(fixture.repo)
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", program,
+                                 str(SOURCE / "scripts/finalization_evidence.py"), str(fixture.task / "state.md")],
+                                cwd=fixture.repo, env=fixture.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(snapshot(fixture.repo), before)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("metadata-only completion attempted external operation", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout + result.stderr, "")
+
+    def test_named_repository_routing_is_validated_before_excluding_allocation(self) -> None:
+        fixture = self.fixture()
+        self.allocation(fixture, "  commits:\n  pr: none\n")
+        fixture.active += "  repo: service\n"
+        fixture.fix_block = fixture.fix_block.replace("  repo: .\n", "  repo: service\n")
+        state = fixture.render().replace("## Phases\n", "## Repositories\n- repo: service | base_branch: integration\n## Phases\n")
+        fixture.stamp(state)
+        umbrella = fixture.root / "umbrella"
+        umbrella.mkdir()
+        service = umbrella / "service"
+        fixture.repo.rename(service)
+        fixture.repo, fixture.task = service, service / TASK
+        with self.subTest(reader="completion"):
+            fixture.assert_completion(0)
+        # The delivery reader's work root is the umbrella; its task still belongs to service.
+        fixture.repo = umbrella
+        try:
+            with self.subTest(reader="delivery"):
+                result = fixture.delivery()
+                self.assertEqual(result["repositories"], ["service"])
+                self.assertEqual(result["items"], ["T-01"])
+                self.assertEqual([group["branch"] for group in result["groups"]], ["fixture"])
+        finally:
+            fixture.repo = service
+        self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(), fixture.base)
+
+    def test_delivery_refuses_an_allocated_branch_that_moved_or_disappeared(self) -> None:
+        for condition in ("diverged", "missing"):
+            with self.subTest(branch=condition):
+                fixture = self.fixture()
+                self.allocation(fixture)
+                if condition == "diverged":
+                    fixture.git("branch", "-f", "withdrawn-allocation", fixture.head)
+                else:
+                    fixture.git("branch", "-D", "withdrawn-allocation")
+                fixture.delivery(status=1)
+
+    def test_incomplete_or_invalid_allocation_and_routing_are_not_silently_excluded(self) -> None:
+        fixture = self.fixture()
+        state = self.allocation(fixture)
+        variants = {
+            "missing base": state.replace(f"  base_commit: {fixture.base}\n## Contract Check", "## Contract Check"),
+            "missing base branch": state.replace("  branch: withdrawn-allocation\n  base_branch: integration\n",
+                                                  "  branch: withdrawn-allocation\n"),
+            "short base": state.replace(f"  base_commit: {fixture.base}\n## Contract Check",
+                                        f"  base_commit: {fixture.base[:12]}\n## Contract Check"),
+            "invalid branch": state.replace("  branch: withdrawn-allocation\n", "  branch: ../outside\n"),
+            "invalid base branch": state.replace("  branch: withdrawn-allocation\n  base_branch: integration\n",
+                                                   "  branch: withdrawn-allocation\n  base_branch: ../outside\n"),
+            "unknown repo": state.replace("  repo: .\n", "  repo: unknown\n"),
+            "empty repo": state.replace("  repo: .\n", "  repo:\n"),
+            "escaping repo": state.replace("  repo: .\n", "  repo: ../outside\n"),
+            "duplicate repo": state.replace("  repo: .\n", "  repo: .\n  repo: .\n"),
+        }
+        for label, changed in variants.items():
+            with self.subTest(metadata=label):
+                self.assertNotEqual(changed, state, "The negative fixture must change its allocation metadata")
+                fixture.write(TASK / "state.md", changed)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+    def test_allocation_does_not_hide_recorded_or_actual_execution_artifacts(self) -> None:
+        fixture = self.fixture()
+        state = self.allocation(fixture)
+        fixture.write("src/withdrawn.py", "value = 'executed'\n")
+        variants = {
+            "commit": state.replace("  branch: withdrawn-allocation\n",
+                                    f"  branch: withdrawn-allocation\n  commits: {fixture.head}\n"),
+            "PR": state.replace("  branch: withdrawn-allocation\n",
+                                "  branch: withdrawn-allocation\n  pr: https://github.com/example/project/pull/1\n"),
+            "source": state.replace("  target_files:\n", "  target_files: src/withdrawn.py\n"),
+            "test result": state.replace("  branch: withdrawn-allocation\n",
+                                         "  branch: withdrawn-allocation\n  test_result: PASS\n"),
+        }
+        for label, changed in variants.items():
+            with self.subTest(evidence=label):
+                fixture.write(TASK / "state.md", changed)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+
+class UniqueCurrentFixAssignmentTests(unittest.TestCase):
+    """A current issue has one reviewed assignment within its own authority scope."""
+
+    fixture = WithdrawalApprovalBoundaryTests.fixture
+
+    def assignments(self, fixture: InactiveFixConsumerTests, *, composite: bool, history: bool) -> None:
+        if history:
+            fixture.withdraw()
+        fixture.approved = "None" if composite else "1. Current repair."
+        title = "Current repair"
+        rows = []
+        for identifier in ("T-04-fix-current", "T-05-fix-duplicate"):
+            fixture.created.append(identifier)
+            fixture.plan_rows.append(f"| {identifier} | Current repair | leaf | reviewed |")
+            fixture.extra_blocks += fixture.active.replace("T-01 | active product", f"{identifier} | current repair")
+            rows.append(f"| #1 {title} | important | pass | pass | pass | pass | shared | {identifier} |")
+            fixture.write(TASK / identifier / "description.md", "## Goal\nRepair the current issue.\n")
+        if not fixture.classification:
+            fixture.classification = ("| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |\n"
+                                      "|---|---|---|---|---|---|---|---|")
+        fixture.classification += "\n" + "\n".join(rows)
+        if composite:
+            fixture.extra_blocks += (
+                "[composite] T-03 | integration product | integration-validation: complete | rollup: done\n"
+                "  children: T-01, T-04-fix-current, T-05-fix-duplicate\n"
+                "  blocker: none\n  notes: integration validation passed\n"
+            )
+            fixture.plan_rows.append("| T-03 | Integration product | composite | reviewed |")
+            fixture.integration_decisions = ("## Integration Issues (T-03)\n### Approved\n1. Current repair.\n"
+                                             "### Deferred\nNone\n")
+        elif history:
+            fixture.deferred = "None"
+        state = fixture.render()
+        if history:
+            fixture.stamp(state)
+
+    def test_duplicate_reviewed_task_assignments_refuse_with_or_without_withdrawal_history(self) -> None:
+        for history in (False, True):
+            with self.subTest(history=history):
+                fixture = self.fixture()
+                self.assignments(fixture, composite=False, history=history)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+    def test_duplicate_reviewed_composite_assignments_refuse_with_or_without_withdrawal_history(self) -> None:
+        for history in (False, True):
+            with self.subTest(history=history):
+                fixture = self.fixture()
+                self.assignments(fixture, composite=True, history=history)
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+
+    def test_same_ordinal_in_distinct_task_and_composite_issues_remains_valid(self) -> None:
+        fixture = self.fixture()
+        self.assignments(fixture, composite=True, history=True)
+        fixture.approved = "1. Task repair."
+        fixture.deferred = "None"
+        fixture.classification = fixture.classification.replace(
+            "#1 Current repair | important | pass | pass | pass | pass | shared | T-04-fix-current",
+            "#1 Task repair | important | pass | pass | pass | pass | shared | T-04-fix-current")
+        fixture.extra_blocks = fixture.extra_blocks.replace(
+            "children: T-01, T-04-fix-current, T-05-fix-duplicate", "children: T-01, T-05-fix-duplicate")
+        state = fixture.stamp(fixture.render())
+        fixture.assert_completion(0)
+        self.assertEqual(fixture.delivery(validate=True)["items"],
+                         ["T-01", "T-04-fix-current", "T-05-fix-duplicate"])
+        self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+
+class ArchivedApprovalCompatibilityTests(unittest.TestCase):
+    """Historical review summaries may abbreviate completed repair assignments."""
+
+    def historical_approval(self) -> tuple[InactiveFixConsumerTests, str]:
+        fixture = WithdrawalApprovalBoundaryTests.fixture(self)
+        identifier = "T-04-fix-current"
+        fixture.approved = "1. Preserve the approved case identity — approved and resolved."
+        fixture.created = [identifier]
+        fixture.plan_rows.append(f"| {identifier} | Verify the recorded fingerprint | leaf | reviewed |")
+        fixture.extra_blocks = fixture.active.replace("T-01 | active product", f"{identifier} | repair")
+        fixture.classification = (
+            "| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            f"| #1 Verify the recorded fingerprint | important | pass | pass | pass | pass | shared | {identifier} |"
+        )
+        fixture.write(TASK / identifier / "description.md", "## Goal\nVerify the recorded fingerprint.\n")
+        return fixture, fixture.render()
+
+    def test_archived_review_accepts_the_preserved_pre_verification_issue_wording(self) -> None:
+        fixture, pending = self.historical_approval()
+        pending_task = fixture.task
+        fixture.assert_completion(1)
+        fixture.delivery(status=1)
+
+        archived = pending_task.parent.parent / "completed" / pending_task.name
+        archived.parent.mkdir()
+        pending_task.rename(archived)
+        state_path = archived / "state.md"
+        argv = [sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"), str(state_path), "--canonical"]
+        completed = pending.replace("- validation: in-progress", "- validation: complete")
+        finalized = completed.replace("- validation: complete", "- validation: complete\n- finalization: complete")
+        modern = finalized.replace("## Issue List\n", "verification: review task review none — unavailable\n"
+                                   "## Issue List\n")
+        ambiguous = finalized.replace("- finalization: complete\n",
+                                      "- finalization: complete\n- finalization: in progress\n")
+        for condition, evidence, status in (("unfinished", completed, 1), ("historical", finalized, 0),
+                                             ("modern", modern, 1), ("ambiguous", ambiguous, 1)):
+            with self.subTest(archive=condition):
+                state_path.write_text(evidence, encoding="utf-8")
+                result = subprocess.run(argv, cwd=fixture.repo, env=fixture.env, text=True,
+                                        capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(state_path.read_text(encoding="utf-8"), evidence)
+
+    def test_archive_audit_accepts_a_relative_path_from_its_archive_directory(self) -> None:
+        fixture, pending = self.historical_approval()
+        archived = fixture.task.parent.parent / "completed" / fixture.task.name
+        archived.parent.mkdir()
+        fixture.task.rename(archived)
+        finalized = pending.replace("- validation: in-progress", "- validation: complete\n- finalization: complete")
+        state_path = archived / "state.md"
+        state_path.write_text(finalized, encoding="utf-8")
+        result = subprocess.run([sys.executable, "-B", str(SOURCE / "scripts/finalization_evidence.py"),
+                                 str(state_path.relative_to(archived.parent)), "--canonical"],
+                                cwd=archived.parent, env=fixture.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(state_path.read_text(encoding="utf-8"), finalized)
+
+
+class LinkedWithdrawalCheckoutTests(unittest.TestCase):
+    def test_a_base_ref_does_not_hide_source_edits_in_its_linked_checkout(self) -> None:
+        fixture = AllocationOnlyWithdrawalTests.fixture(self)
+        state = AllocationOnlyWithdrawalTests.allocation(self, fixture)
+        worktree = fixture.root / "withdrawn-checkout"
+        fixture.git("worktree", "add", str(worktree), "withdrawn-allocation")
+        self.assertEqual(fixture.delivery()["items"], ["T-01"])
+        for relative in ("src/a.py", "src/unfinished.py"):
+            with self.subTest(path=relative):
+                modified = worktree / relative
+                original = modified.read_bytes() if modified.exists() else None
+                edited = (original or b"") + b"\n# Uncommitted repair in the allocated checkout.\n"
+                modified.write_bytes(edited)
+                try:
+                    fixture.assert_completion(0)
+                    fixture.delivery(status=1)
+                    self.assertEqual(modified.read_bytes(), edited)
+                    self.assertEqual((fixture.task / "state.md").read_text(), state)
+                    self.assertEqual(fixture.git("rev-parse", "refs/heads/withdrawn-allocation").strip(),
+                                     fixture.base)
+                finally:
+                    if original is None:
+                        modified.unlink()
+                    else:
+                        modified.write_bytes(original)
 
 
 if __name__ == "__main__":
