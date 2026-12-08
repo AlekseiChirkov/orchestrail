@@ -8,6 +8,7 @@
 
 # Local generated artifacts (validation evidence, rendered diagrams)
 /output/
+/.ai/tasks/*/*/verification/
 
 # Python bytecode
 __pycache__/
