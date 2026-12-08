@@ -3366,6 +3366,21 @@ class ReviewRefreshGateTests(unittest.TestCase):
         with self.subTest(boundary="manual checkpoint replay"):
             manual = self.source("rules/contract-checkpoint-manual.md")
             self.paragraph(manual, "stopped composite", "step 4.3", "unreceipted", "do not replay")
+        with self.subTest(boundary="recover only owned tracked bookkeeping"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            eligibility = self.paragraph(preflight, "manual stopped composite", "defer only", "tracked",
+                                         "staged", "unrelated")
+            reconciliation = self.paragraph(preflight, "exact expected bytes", "ordinary metadata commit",
+                                            "recorded branch", "literal paths", "clean-tree check")
+            self.ordered(preflight, eligibility, reconciliation, "5. Resume the earliest unfinished checkpoint:")
+        with self.subTest(boundary="retain recoverable evidence without a journal"):
+            self.paragraph(returned, "without an existing attempt store", "private", "0700",
+                           "native", "leaf", "byte digest", "without a checkpoint receipt")
+        with self.subTest(boundary="bind recordless integration repair before membership changes"):
+            verdict = self.section(self.workflow("composite-validation"), "## Step 2 — Verdict and close / fix")
+            evidence = self.paragraph(verdict, "recordless", "done", "needs work", "snapshot",
+                                      "current check", "active_children", "before changing membership")
+            self.ordered(verdict, evidence, "**If DONE:**")
 
 
 class InactiveFixConsumerTests(unittest.TestCase):
