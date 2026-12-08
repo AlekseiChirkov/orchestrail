@@ -3381,6 +3381,16 @@ class ReviewRefreshGateTests(unittest.TestCase):
             evidence = self.paragraph(verdict, "recordless", "done", "needs work", "snapshot",
                                       "current check", "active_children", "before changing membership")
             self.ordered(verdict, evidence, "**If DONE:**")
+        with self.subTest(boundary="recognize the stopped route before generic helper recovery"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            stopped = self.paragraph(preflight, "verified stopped composite", "before ordinary helper",
+                                     "manual stopped", "without a receipt")
+            self.ordered(preflight, stopped, "Checkpoint resume:")
+        with self.subTest(boundary="look up the hosted branch before any push"):
+            publish = self.workflow("spec-run").split("**4.5 Pull request**", 1)[1].split("**4.6", 1)[0]
+            recovery = self.paragraph(publish, "stopped composite resume", "before any push",
+                                      "authoritative", "without pushing")
+            self.ordered(publish, recovery, "Push the branch")
 
 
 class InactiveFixConsumerTests(unittest.TestCase):
