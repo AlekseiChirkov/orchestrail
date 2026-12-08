@@ -1,0 +1,27 @@
+scripts/test-set.json
+  s_09553ac931b252::t_93fe0714577730 654-678
+workflows/atomic-validation-check.md
+  s_09553ac931b252::t_ac17b2670719b8 85
+workflows/atomic-validation-close.md
+  s_09553ac931b252::t_6c85a769ebfb83 134-137
+workflows/composite-validation.md
+  s_09553ac931b252::t_2ba1de8be1f85b 109-112,116-117,119,259-260
+workflows/validation-create-fixes.md
+  s_09553ac931b252::t_6fc27a2903fccd 85-86,153-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c9eb749eb1f41b3665c46a556d367681aa95d290",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
