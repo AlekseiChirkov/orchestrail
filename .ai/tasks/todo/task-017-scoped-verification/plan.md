@@ -9,7 +9,7 @@
 | T-03 | Publish review records and plan rechecks | Read independent history, select required coverage, validate and publish one immutable record | T-02 | leaf | reviewed |  | gpt-6-astra |
 | T-04 | Apply verification across review workflows | State the canonical review procedure, wire callers and coordinator handoff, prove freshness and stale-state gates | T-03 | leaf | reviewed |  | gpt-6-astra |
 | T-05 | Document and verify scoped verification delivery | Describe operation and deployment, record design and audit decisions, verify the complete release contract | T-04 | leaf | reviewed |  | gpt-6-astra |
-| T-06-fix-review-blockers | Enforce current review evidence at every acceptance boundary | Reject stale approvals, preserve stopped composite state and verify receipt reuse at publication | T-05 | leaf | done |  |  |
+| T-06-fix-review-blockers | Enforce current review evidence at every acceptance boundary | Reject stale approvals, preserve stopped composite state and verify receipt reuse at publication | T-05 | leaf | reviewed |  |  |
 
 ## Execution Strategy
 
