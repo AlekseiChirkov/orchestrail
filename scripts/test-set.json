@@ -12,31 +12,6 @@
   },
   "units": [
     {
-      "id": "scoped-verification",
-      "kind": "unittest",
-      "source": "scripts/check-scoped-verification.py",
-      "argv": [
-        "{python}",
-        "-I",
-        "scripts/check-scoped-verification.py"
-      ],
-      "requires": [],
-      "success_exit_codes": [
-        0
-      ],
-      "slots": 1,
-      "exclusive": false,
-      "resources": [],
-      "memory_mib": 96,
-      "expected_seconds": 5,
-      "timeout_seconds": 600,
-      "shards": 1,
-      "isolation": {
-        "home": "inherit"
-      },
-      "provisional": true
-    },
-    {
       "id": "contract-validator",
       "kind": "validator",
       "source": "scripts/validate-contracts.sh",
@@ -676,6 +651,31 @@
         "home": "inherit"
       },
       "provisional": false
+    },
+    {
+      "id": "scoped-verification",
+      "kind": "unittest",
+      "source": "scripts/check-scoped-verification.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-scoped-verification.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 5,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
     }
   ],
   "excluded": [

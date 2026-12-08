@@ -2367,7 +2367,14 @@ class ContextWorkflowContractTests(unittest.TestCase):
                               "badf07693d97c0e7287527308480ad2c10536492eaaacd207ee2fe84df943539")
         self.assert_preserved(text, "## Step 5 —", None,
                               "e7c4125f6762881fbfc5319c70c6bfb23bbae3bb135f494c65dccc6d7124249c")
-        self.assert_preserved(text, "**4.6 Shared state.", "\n---\n",
+        review_gate = (
+            "For a review return, verify its actual publication or qualified full-review\n"
+            "fallback under step 4.3 before accepting a transaction or applying any review delta. This applies\n"
+            "to helper and manual routes and every leaf, composite, plan, proposal, compression and knowledge\n"
+            "change; do not apply a review delta early through generic checkpoint handling.\n\n"
+        )
+        self.assertIn("**4.6 Shared state.** " + review_gate, text)
+        self.assert_preserved(text.replace(review_gate, "", 1), "**4.6 Shared state.", "\n---\n",
                               "75b1431c3eba98c713d569c93729b88e823c64d77066df652eaa879b7ce83fb0")
 
     def test_implementer_packet_and_notes_precede_spawn_without_changing_red_checkpoint(self) -> None:

@@ -17,6 +17,8 @@ class MergeEvidenceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.git("init", "-q", "-b", "dev")
+        # Keep detached Git maintenance from racing the temporary directory cleanup.
+        self.git("config", "maintenance.auto", "false")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
         self.start = self.commit("root.txt", "Start")

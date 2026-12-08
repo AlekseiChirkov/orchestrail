@@ -92,6 +92,22 @@ execute approved fixes → finalize, record qualifying decisions and reconcile t
 Quick tasks retain contract/review/approval but use inline repairs. Failed invariants or
 Off-limits always stop. A deferred item remains visible; it is never reported as delivered.
 
+### Scoped verification
+
+Leaf, task and composite reviewers follow `contract-verification`. They run every defined
+check, prepare the coverage plan, inspect the required surface and publish a review record
+before recording a verdict. Content-bound receipts may reuse checks explicitly opted in by
+the project; they preserve the original outcome, including failures. The independent review
+and the separate leaf GREEN audit remain required. Only the `standard` tier is implemented.
+
+A finding-led recheck answers every open finding and freshly inspects the fix diff and
+required obligations. Changes to an interface or shared invariant, unknown impact, or a
+helper-required expansion restore full review; composites always receive full review of
+the combined tree. Missing history or an unavailable or disabled helper also means full
+review. Failed checks remain findings, and unusable execution evidence blocks publication.
+See the [operating guide](USAGE.md#scoped-verification) for opt-in, commands, provenance,
+output handling, and the distinction between safe preflight fallback and a blocked check.
+
 ## Finalization — after owner integration
 
 `/finalization <task-directory|spec-path> [--dry-run]`

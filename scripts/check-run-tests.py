@@ -160,7 +160,7 @@ STARTING_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], dict[str
 )
 
 # Units added after the initial set, in report order after it: id, kind, argv and requires.
-# Each new tracked suite becomes a unit with measured values in the change that adds it.
+# A new tracked suite is registered with its starting values before measurement.
 ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delivery-state", "unittest", ("{python}", "scripts/check-delivery-state.py"), ()),
     ("delivery-git", "unittest", ("{python}", "scripts/check-delivery-git.py"), ()),
@@ -169,6 +169,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delivery-workflows", "unittest", ("{python}", "scripts/check-delivery-workflows.py"), ()),
     ("delivery-handoffs", "unittest", ("{python}", "scripts/check-delivery-handoffs.py"), ()),
     ("validate-task-contract", "check", ("bash", "scripts/check-validate-task.sh"), ()),
+    ("scoped-verification", "unittest", ("{python}", "-I", "scripts/check-scoped-verification.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -705,11 +706,14 @@ class DeliveredDefinitionTest(unittest.TestCase):
     def test_provisional_units_hold_the_starting_values(self) -> None:
         definition = read_real_definition(self)
 
-        for unit, (unit_id, _kind, _argv, _requires, overrides) in zip(definition["units"], STARTING_UNITS):
+        starting_overrides = {unit_id: overrides for unit_id, _, _, _, overrides in STARTING_UNITS}
+        starting_overrides["scoped-verification"] = {"memory_mib": 96, "expected_seconds": 5}
+        for unit in definition["units"]:
             if not unit.get("provisional", False):
                 continue
+            unit_id = unit["id"]
             with self.subTest(unit_id):
-                expected = starting_values(overrides)
+                expected = starting_values(starting_overrides[unit_id])
                 actual = {
                     "slots": unit.get("slots", 1),
                     "shards": unit.get("shards", 1),
