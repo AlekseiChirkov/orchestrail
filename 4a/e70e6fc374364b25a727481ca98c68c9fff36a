@@ -1,0 +1,45 @@
+tests/fixtures/validator-runtime/source_guard.py
+  s_09553ac931b252::t_823b899dad35da 967
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_09553ac931b252::t_d76a330baf9cf4 3634,3656,4652,4935
+rules/contract-orchestration-state.md
+  s_6d1f1ad3428c7d::t_6276f028e77cc9 56-62
+scripts/check-context-pack.py
+  s_09553ac931b252::t_f4e2d045e71856 2374-2375
+scripts/check-lint-instructions.py
+  s_09553ac931b252::t_b688457d7005e7 1911-1912
+scripts/finalization_evidence.py
+  s_6d1f1ad3428c7d::t_e80705f898706f 469-472
+scripts/scoped_verification_engine.py
+  s_6d1f1ad3428c7d::t_6355e2874e2daf 935,1634,1636-1638,1663-1668,1729-1730,1936-1937,1979-1989
+workflows/composite-validation.md
+  s_6d1f1ad3428c7d::t_df98f892a4fc24 150-155
+workflows/spec-run.md
+  s_6d1f1ad3428c7d::t_83fc39cfb19175 602-603,640-662,704
+workflows/validation-execute-fixes.md
+  s_6d1f1ad3428c7d::t_3640880f37a851 57-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ae70e6fc374364b25a727481ca98c68c9fff36a",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_6d1f1ad3428c7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253a3-0af5-7cf2-b937-0c741db21f04",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
