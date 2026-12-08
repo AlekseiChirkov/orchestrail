@@ -1,0 +1,23 @@
+.ai/tasks/todo/task-017-scoped-verification/T-07-fix-review-authority/description.md
+  s_09553ac931b252::t_1ca7a49da0eb2e 1-38
+.ai/tasks/todo/task-017-scoped-verification/plan.md
+  s_09553ac931b252::t_62d694e8e09ff6 13
+.ai/tasks/todo/task-017-scoped-verification/state.md
+  s_09553ac931b252::t_c784164778777e 235-246,253,255,266,272-401
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9da282d31986242cbf0bae2810a66638ede9e524",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
