@@ -3566,6 +3566,70 @@ class InactiveFixConsumerTests(unittest.TestCase):
         with self.subTest(reader="delivery"):
             self.delivery(status=1)
 
+    def assert_symlink_dependency_binding(self, capture_argv: list[str], state: str) -> None:
+        link, target = (self.repo / "src" / name for name in ("a.py", "b.py"))
+        original_link = link.read_bytes()
+        original_target = target.read_bytes() if target.is_file() else None
+        check_argv = [sys.executable, "-I", "-c",
+                      "from pathlib import Path; raise SystemExit(Path('src/a.py').read_text() != 'B = 1\\n')"]
+        try:
+            link.unlink()
+            link.symlink_to("b.py")
+            target.write_text("B = 1\n")
+            check = subprocess.run(check_argv, cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+            self.write(TASK / "state.md", state)
+            capture = subprocess.run(capture_argv, cwd=self.repo, env=self.env, text=True,
+                                     capture_output=True, timeout=20)
+            self.assertEqual(capture.returncode, 0, capture.stderr)
+            surface = json.loads(capture.stdout)
+            bound = re.sub(r"(  notes: integration validation passed[^\n]*)",
+                           lambda match: match[1] + "; " + surface["binding"], state, count=1)
+            receipt = {"argv": check_argv, "exit_code": check.returncode, "stdout": check.stdout, "stderr": check.stderr}
+            bound = re.sub(r"^verification-record: (.+)$",
+                           lambda match: "verification-record: " + json.dumps(
+                               json.loads(match[1]) | {"commands": [receipt]}, sort_keys=True), bound, flags=re.M)
+            self.write(TASK / "state.md", bound)
+            self.assert_completion(0)
+            with self.subTest(link_evidence="link and referent"):
+                self.assertEqual(surface["repositories"][0]["paths"], [
+                    {"path": "src/a.py", "status": "listed", "mode": 0o777, "kind": "symlink",
+                     "sha256": digest(b"b.py")},
+                    {"path": "src/b.py", "status": "listed", "mode": 0o644, "kind": "file",
+                     "sha256": digest(b"B = 1\n")},
+                ])
+            with self.subTest(link_evidence="changed referent bytes"):
+                target.write_text("B = 2\n")
+                failing = subprocess.run(check_argv, cwd=self.repo, env=self.env, text=True,
+                                         capture_output=True, timeout=20)
+                self.assertEqual(failing.returncode, 1, failing.stdout + failing.stderr)
+                self.assert_completion(1)
+            target.write_text("B = 1\n")
+            with self.subTest(link_evidence="changed referent executable mode"):
+                target.chmod(0o755)
+                self.assert_completion(1)
+            target.chmod(0o644)
+            with self.subTest(link_evidence="removed referent"):
+                target.unlink()
+                self.assert_completion(1)
+            replacement = self.repo / "src/replacement.py"
+            replacement.write_text("B = 1\n")
+            try:
+                with self.subTest(link_evidence="replacement with equal file bytes"):
+                    target.symlink_to("replacement.py")
+                    self.assert_completion(1)
+            finally:
+                target.unlink(missing_ok=True)
+                replacement.unlink()
+        finally:
+            link.unlink(missing_ok=True)
+            link.write_bytes(original_link)
+            if original_target is None:
+                target.unlink(missing_ok=True)
+            else:
+                target.write_bytes(original_target)
+            self.write(TASK / "state.md", state)
+
     def withdraw(self, *, mixed: bool = False, composite: bool = False) -> str:
         self.created = [self.withdrawn_id]
         self.deferred = "1. Retired repair — current authoritative approval withdrawn."
@@ -3875,9 +3939,9 @@ except Refusal as error:
             try:
                 self.write("src/a.py", "def f():\n    return 2\n")
                 self.write(TASK / "plan.md", reviewed_plan)
-                manual = re.sub(r"^  (?:branch|commits): [^\n]+\n", "", native, flags=re.M)
-                manual = manual.replace(f'"source_tips": {{".": "{self.head}"}}', '"source_tips": {}')
-                manual = self.bind_composite(manual, recorded_base=False)
+                manual_unbound = re.sub(r"^  (?:branch|commits): [^\n]+\n", "", native, flags=re.M)
+                manual_unbound = manual_unbound.replace(f'"source_tips": {{".": "{self.head}"}}', '"source_tips": {}')
+                manual = self.bind_composite(manual_unbound, recorded_base=False)
                 argv = [*capture_argv[:3], str(self.task / "state.md"), *capture_argv[4:]]
                 capture = subprocess.run(argv, cwd=self.repo, env=self.env, text=True,
                                          capture_output=True, timeout=20)
@@ -3885,6 +3949,9 @@ except Refusal as error:
                 self.assertIn(json.loads(capture.stdout)["binding"], manual)
                 self.assert_completion(0)
                 self.assertEqual(self.delivery(status=1)["check"], "repository-set-missing")
+                with self.subTest(composite_capture="native symbolic link"):
+                    self.assert_symlink_dependency_binding(argv, manual_unbound)
+                self.write(TASK / "state.md", manual)
                 self.write("src/a.py", "def f():\n    return 3\n")
                 self.assert_completion(1)
                 self.write("src/a.py", "def f():\n    return 2\n")
@@ -3952,6 +4019,8 @@ except Refusal as error:
         self.assertEqual(self.delivery()["items"], ["T-01"])
         self.git("branch", "combined", self.base)
         self.assert_gates_refuse()
+        with self.subTest(composite_capture="Git no-base symbolic link"):
+            self.assert_symlink_dependency_binding(capture_argv, native)
 
     def test_new_active_mapping_can_replace_a_withdrawn_mixed_group_without_erasing_it(self) -> None:
         state = self.withdraw(mixed=True)
