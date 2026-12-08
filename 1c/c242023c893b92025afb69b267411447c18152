@@ -1,0 +1,27 @@
+.ai/memory/progress.md
+  s_09553ac931b252::t_812ebfd54426e8 10-11
+.ai/memory/state.md
+  s_09553ac931b252::t_4a9a215762a813 36
+.ai/specs/017-scoped-verification.md
+  s_09553ac931b252::t_a035dc5dc7c672 1-6,36,327-328,613-616,1251-1252,1263-1268,1479-1482,1905-1910,1924
+.ai/specs/README.md
+  s_09553ac931b252::t_652326db94d529 138
+.ai/tasks/todo/task-017-scoped-verification/state.md
+  s_09553ac931b252::t_065cc854e55d11 8,248,259,281-282,291,293-295,323,325,337,342,347,371,381,410-432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1cc242023c893b92025afb69b267411447c18152",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
