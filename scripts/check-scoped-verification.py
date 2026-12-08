@@ -56,6 +56,11 @@ T-02 | beta | atomic-tests: green | atomic-execution: complete | atomic-validati
   notes:
 """
 LEAF = "## Goal\nReview alpha.\n## Context\n\n## Acceptance Criteria\n- AC one\n- AC two\n- AC three\n"
+FIX_DESCRIPTION = (
+    "## Goal\nRepair the assigned issue.\n## Context\nUse the approved issue.\n"
+    "## Scope\nPreserve unrelated behavior.\n## Steps\n- Correct the finding.\n"
+    "## Acceptance Criteria\n- Resolve the assigned issue.\n## Test Plan\n- Verify the repaired behavior.\n"
+)
 RUNBOOK = """## Commands
 test:      python3 -c "import sys; sys.exit(0)"
 lint:      python3 -c "print('lint')"
@@ -2045,6 +2050,40 @@ class ReviewRecordTests(unittest.TestCase):
         _, changed = self.run_check()
         self.refuse(self.draft(self.prepare(), [changed]), "check-missing")
 
+        self.write("src/b.py", "B = 1\n")
+        self.write(".ai/context/runbook.md", RUNBOOK)
+        tree_a = self.receipts()
+        self.write("src/b.py", "B = 2\n")
+        _, lint_b = self.run_check(check="lint")
+        self.write("src/b.py", "B = 1\n")
+        driver = """import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import scoped_verification_engine as engine
+boundary = sys.argv[2]
+verify = engine.receipt_evidence
+def verify_then_edit(repo, receipt, *args, **kwargs):
+    result = verify(repo, receipt, *args, **kwargs)
+    if receipt['check'] == boundary:
+        pathlib.Path('src/b.py').write_text('B = 2\\n')
+    return result
+engine.receipt_evidence = verify_then_edit
+raise SystemExit(engine.dispatch(sys.argv[3:]))
+"""
+        for boundary, receipts, reason in (
+            ("test", [tree_a[0], lint_b], "check-missing"),
+            ("lint", tree_a, "preparation-stale"),
+        ):
+            with self.subTest(edit_after_receipt=boundary):
+                self.write("src/b.py", "B = 1\n")
+                path = self.draft_file(self.draft(self.prepare(), receipts))
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", driver,
+                                         str(HELPER.parent), boundary, *self.record_args(path)],
+                                        cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
+                self.assertEqual((self.repo / "src/b.py").read_text(), "B = 2\n")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(reason, json.loads(result.stdout)["reasons"])
+                self.assertFalse((self.task / "verification/reviews/T-01/1.json").exists())
+
     def test_legacy_and_not_applicable_tdd_values_are_preserved(self) -> None:
         for value in ("n-a", "absent"):
             with self.subTest(atomic_tests=value):
@@ -3490,6 +3529,28 @@ class InactiveFixConsumerTests(unittest.TestCase):
         self.write(TASK / "state.md", state)
         return state
 
+    def bind_composite(self, state: str, children: tuple[str, ...] = ("T-01",)) -> str:
+        subject = {
+            "active_children": sorted(children),
+            "repositories": [{
+                "base": self.base, "name": ".",
+                "paths": [{"path": "src/a.py", "status": "M", "mode": 0o644, "kind": "file",
+                           "sha256": digest((self.repo / "src/a.py").read_bytes())}],
+            }],
+        }
+        marker = f"verification: integration T-03 subject_digest={digest(canonical(subject))} " \
+                 f"active_children={','.join(sorted(children))}"
+        state = re.sub(r"(  notes: integration validation passed[^\n]*)",
+                       lambda match: match[1] + "; " + marker, state, count=1)
+        self.write(TASK / "state.md", state)
+        return state
+
+    def assert_gates_refuse(self) -> None:
+        with self.subTest(reader="completion"):
+            self.assert_completion(1)
+        with self.subTest(reader="delivery"):
+            self.delivery(status=1)
+
     def withdraw(self, *, mixed: bool = False, composite: bool = False) -> str:
         self.created = [self.withdrawn_id]
         self.deferred = "1. Retired repair — current authoritative approval withdrawn."
@@ -3517,8 +3578,7 @@ class InactiveFixConsumerTests(unittest.TestCase):
             self.created.append("T-04-fix-current")
             self.extra_blocks += self.active.replace("T-01 | active product", "T-04-fix-current | current repair")
             self.plan_rows.append("| T-04-fix-current | Current repair | leaf | reviewed |")
-            self.write(TASK / "T-04-fix-current/description.md",
-                       "## Goal\nRepair the still-approved scope only.\n## Acceptance Criteria\n- Resolve issue 1.\n")
+            self.write(TASK / "T-04-fix-current/description.md", FIX_DESCRIPTION)
         if composite:
             self.extra_blocks += (
                 "[composite] T-03 | combined product | integration-validation: complete | rollup: done\n"
@@ -3710,10 +3770,37 @@ except Refusal as error:
 
     def test_composite_child_history_is_retained_while_only_active_members_are_delivered(self) -> None:
         state = self.withdraw(composite=True)
+        current = self.bind_composite(state)
+        marker = re.search(r"verification: integration T-03 [^\n]+", current)[0]
+        for condition, content in (
+            ("missing", state),
+            ("stale-subject", current.replace(marker, re.sub(r"sha256:[a-f0-9]{64}", "sha256:" + "0" * 64, marker))),
+            ("stale-membership", current.replace(marker, marker + "," + self.withdrawn_id)),
+        ):
+            with self.subTest(composite_evidence=condition):
+                self.write(TASK / "state.md", content)
+                self.assert_gates_refuse()
+        self.write(TASK / "state.md", current)
         self.assert_completion(0)
         self.assertEqual(self.delivery()["items"], ["T-01"])
         self.assertIn(f"children: T-01, {self.withdrawn_id}", (self.task / "state.md").read_text())
-        self.assertEqual((self.task / "state.md").read_text(), state)
+        self.assertEqual((self.task / "state.md").read_text(), current)
+        for changed in ("bytes", "mode", "new-path"):
+            with self.subTest(composite_input=changed):
+                if changed == "bytes":
+                    self.write("src/a.py", "def f():\n    return 3\n")
+                elif changed == "mode":
+                    (self.repo / "src/a.py").chmod(0o755)
+                else:
+                    self.write("src/extra.py", "EXTRA = 1\n")
+                self.assert_gates_refuse()
+                self.write("src/a.py", "def f():\n    return 2\n")
+                (self.repo / "src/a.py").chmod(0o644)
+                (self.repo / "src/extra.py").unlink(missing_ok=True)
+        self.git("add", "--", str(TASK / "state.md"))
+        self.git("commit", "-m", "test: record integration metadata")
+        self.assert_completion(0)
+        self.assertEqual(self.delivery()["items"], ["T-01"])
 
     def test_new_active_mapping_can_replace_a_withdrawn_mixed_group_without_erasing_it(self) -> None:
         state = self.withdraw(mixed=True)
@@ -3724,6 +3811,21 @@ except Refusal as error:
         self.assertIn(f"| #1 Retired repair | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |", state)
         self.assertIn("| #1 Retained repair | important | pass | pass | pass | pass | shared | T-04-fix-current |", state)
         self.assertEqual((self.task / "state.md").read_text(), state)
+
+        description = self.task / "T-04-fix-current/description.md"
+        for condition, content in (("absent", None), ("incomplete", "## Goal\nRepair the approved issue.\n")):
+            with self.subTest(description=condition):
+                if content is None:
+                    description.unlink()
+                else:
+                    description.write_text(content)
+                self.assert_gates_refuse()
+        description.write_text(FIX_DESCRIPTION)
+        self.approved = "None"
+        self.deferred = "1. Retained repair\n   Reason: Current approval revoked.\n2. Removed behavior."
+        self.stamp(self.render())
+        with self.subTest(approval="revoked from reviewed assignment"):
+            self.assert_gates_refuse()
 
     def test_fresh_last_notes_entry_supersedes_old_context_without_changing_lifecycle(self) -> None:
         state = self.withdraw()
@@ -3827,7 +3929,7 @@ class FixApprovalSourceTests(unittest.TestCase):
         ):
             with self.subTest(integration_section=bool(integration_decisions)):
                 fixture.integration_decisions = integration_decisions
-                state = fixture.stamp(fixture.render())
+                state = fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", active_id))
                 fixture.assert_completion(0)
                 self.assertEqual(fixture.delivery(validate=True)["items"], ["T-01", active_id])
                 self.assertEqual((fixture.task / "state.md").read_text(), state)
@@ -4005,7 +4107,7 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
             fixture.plan_rows.append(f"| {identifier} | Current repair | leaf | reviewed |")
             fixture.extra_blocks += fixture.active.replace("T-01 | active product", f"{identifier} | current repair")
             rows.append(f"| #1 {title} | important | pass | pass | pass | pass | shared | {identifier} |")
-            fixture.write(TASK / identifier / "description.md", "## Goal\nRepair the current issue.\n")
+            fixture.write(TASK / identifier / "description.md", FIX_DESCRIPTION)
         if not fixture.classification:
             fixture.classification = ("| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |\n"
                                       "|---|---|---|---|---|---|---|---|")
@@ -4055,11 +4157,29 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
             "#1 Task repair | important | pass | pass | pass | pass | shared | T-04-fix-current")
         fixture.extra_blocks = fixture.extra_blocks.replace(
             "children: T-01, T-04-fix-current, T-05-fix-duplicate", "children: T-01, T-05-fix-duplicate")
-        state = fixture.stamp(fixture.render())
+        state = fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", "T-05-fix-duplicate"))
         fixture.assert_completion(0)
         self.assertEqual(fixture.delivery(validate=True)["items"],
                          ["T-01", "T-04-fix-current", "T-05-fix-duplicate"])
         self.assertEqual((fixture.task / "state.md").read_text(), state)
+
+        for separator in ("-", "–", "—"):
+            with self.subTest(title_separator=separator):
+                original_classification = fixture.classification
+                fixture.approved = f"1. Cache routing {separator} service behavior\n   Reason: Approved by the owner."
+                fixture.classification = fixture.classification.replace(
+                    "#1 Task repair", f"#1 Cache routing {separator} command behavior")
+                fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", "T-05-fix-duplicate"))
+                with self.subTest(reader="completion"):
+                    fixture.assert_completion(1)
+                with self.subTest(reader="delivery"):
+                    fixture.delivery(status=1)
+                fixture.classification = fixture.classification.replace(
+                    f"#1 Cache routing {separator} command behavior", f"#1 Cache routing {separator} service behavior")
+                fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", "T-05-fix-duplicate"))
+                fixture.assert_completion(0)
+                fixture.delivery(validate=True)
+                fixture.classification = original_classification
 
 
 class ArchivedApprovalCompatibilityTests(unittest.TestCase):
