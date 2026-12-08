@@ -1,0 +1,21 @@
+.ai/tasks/todo/task-017-scoped-verification/plan.md
+  s_09553ac931b252::t_42b16c54daf2ab 11
+.ai/tasks/todo/task-017-scoped-verification/state.md
+  s_09553ac931b252::t_d67f0976f34782 3,425-426,429-433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72cf83a7e747c8ac5425af8df707f7e4cf18089c",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
