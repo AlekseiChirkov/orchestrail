@@ -599,6 +599,8 @@ Before transaction acceptance or delta application, verify the publication or qu
 full-review fallback for all review deltas: leaf, composite, plan, proposals, compression
 and other shared changes. This gate applies before any accepting helper transaction and
 before manual application; a completion report alone never authorizes these writes.
+Route a stopped composite delta through the separate path below before evaluating
+publication or fallback.
 
 Review publication handoff: sequential reviewers may write their own immutable record and
 private draft, including composite reviewers. Verify the returned path, byte digest and matching
@@ -634,6 +636,29 @@ A draft, refusal, missing record or `none` marker alone is not fallback evidence
 check or `none — blocked` stops acceptance; retain no successful closure delta. A qualified
 recordless full-review fallback may use `unavailable`, `disabled`, `native-required`,
 `multi-repository` or `helper-error` only when the actual evidence supports that reason.
+
+For a stopped composite with an incomplete required check, independently verify the current
+assignment and the evidence of non-completion before accepting any transaction. Confirm the
+assigned composite, the Validator's child in its current `children:` list, the current
+review inputs and the exact check command and working directory from the applicable runbook.
+Check the actual native launch and result evidence or verify and inspect the stored capture.
+When completion evidence is missing, independently confirm the launch or refusal and the
+missing or unusable outcome for that exact attempt. A report, marker or missing review
+record alone proves no blocker. If the evidence cannot be verified, make no shared update
+and stop for evidence. Do not run the check again on this path.
+
+For a verified blocker, the orchestrator applies only the following changes in one shared
+state update to the assigned composite block. Set `integration-validation: in-progress`, set
+`blocker: verification check <name> could not complete — <detail>` using the verified
+check and cause, and append `verification: review <composite id> integration none — blocked`
+as the final `notes:` entry. Match any returned operations with those three effects and the
+current block before writing. Preserve prior notes, continuation lines and all other state.
+On resume, skip the write if both fields and the final note already match.
+
+The composite blocker path accepts no review verdict, success delta, completion transaction
+or receipt, on either helper or manual handling. Reject a blocker delta containing unrelated
+changes and leave all other deltas from that return unapplied. Stop before a branch, pull
+request or later workflow step and report the blocked check and its existing resume command.
 
 Accept the review transaction through its saved receipt only after the applicable publication
 or fallback verification above, before advancing to a PR or branch. Apply all review deltas
@@ -676,6 +701,7 @@ A subtask that is `blocked` or whose validation `failed` gets no PR.
 fallback under step 4.3 before accepting a transaction or applying any review delta. This applies
 to helper and manual routes and every leaf, composite, plan, proposal, compression and knowledge
 change; do not apply a review delta early through generic checkpoint handling.
+Apply a verified composite blocker only through the stopped path in step 4.3.
 
 Before applying changes from any report with a `Boundary:` field,
 apply `contract-reports → ## Consuming reports`: inspect every complete `delta` block,

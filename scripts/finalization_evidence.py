@@ -466,6 +466,10 @@ def validation_details(state: str, task: Path, *, canonical: bool,
     review = section(state, '## Code Review')
     issues = section(state, '## Issue List')
     require(check and review and issues, 'validation-evidence-missing', 'Contract Check, Code Review and Issue List are required')
+    for heading, body in (('Contract Check', check), ('Code Review', review), ('Issue List', issues)):
+        first_line = body.partition('\n')[0]
+        require(not first_line.startswith(('blocked: verification check ', 'stale: verification review pending')),
+                'validation-evidence-missing', f'## {heading} requires refreshed verification evidence')
     contract_format = field(check.split('### ', 1)[0], 'contract-format')
     require(contract_format in {None, 'exact'} and (not canonical or contract_format == 'exact'),
             'validation-evidence-missing', '## Contract Check requires contract-format: exact')

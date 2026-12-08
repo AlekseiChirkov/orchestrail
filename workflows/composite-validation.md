@@ -147,8 +147,12 @@ path; start no third check and publish no verdict.
 
 If a required check cannot complete, set the composite
 `blocker: verification check <name> could not complete — <detail>`, leave
-`integration-validation: in-progress`, write no verdict and append `none — blocked` in its
-notes. Under `/spec-run`, return these changes as a delta. **stop**: "verification check
+`integration-validation: in-progress`, write no verdict and append
+`verification: review <composite id> integration none — blocked` as the final entry in its
+notes. Under `/spec-run`, return only these three changes in a separate delta for step 4.3's
+stopped composite path with the assigned composite and exact required check instance,
+current input evidence and the evidence of non-completion. Include any native launch or
+outcome evidence or exact capture reference available for that attempt. **stop**: "verification check
 <name> could not complete — <detail>. Rerun `/composite-validation` after resolving this check."
 
 After checks use `prepare` and inspect the complete current integration manifest below;

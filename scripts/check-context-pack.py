@@ -2371,7 +2371,8 @@ class ContextWorkflowContractTests(unittest.TestCase):
             "For a review return, verify its actual publication or qualified full-review\n"
             "fallback under step 4.3 before accepting a transaction or applying any review delta. This applies\n"
             "to helper and manual routes and every leaf, composite, plan, proposal, compression and knowledge\n"
-            "change; do not apply a review delta early through generic checkpoint handling.\n\n"
+            "change; do not apply a review delta early through generic checkpoint handling.\n"
+            "Apply a verified composite blocker only through the stopped path in step 4.3.\n\n"
         )
         self.assertIn("**4.6 Shared state.** " + review_gate, text)
         self.assert_preserved(text.replace(review_gate, "", 1), "**4.6 Shared state.", "\n---\n",
