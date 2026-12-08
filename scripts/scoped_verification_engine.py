@@ -26,7 +26,7 @@ import signal
 import stat
 import subprocess
 import sys
-from typing import TypeAlias
+from typing import Callable, TypeAlias
 
 
 JSON: TypeAlias = None | bool | int | str | list["JSON"] | dict[str, "JSON"]
@@ -266,7 +266,7 @@ class Repository:
         self.owners: dict[Path, Path | None] = {}
 
     def git(self, *args: str, cwd: Path | None = None,
-            required: bool = True) -> bytes | None:
+            required: bool = True, codes: tuple[int, ...] = (0,)) -> bytes | None:
         command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
                    "-c", "status.renames=false", *args]
         try:
@@ -276,7 +276,7 @@ class Repository:
             if not required:
                 return None
             raise VerificationError("not-a-repository", "Git read is unavailable", 4) from exc
-        if result.returncode:
+        if result.returncode not in codes:
             if not required:
                 return None
             raise VerificationError("state-unreadable", "Git could not read the requested repository state")
@@ -358,16 +358,26 @@ def changed_manifest_paths(repo: Repository, task: Path, base: str | None,
     paths: dict[str, str] = {}
     if base:
         revisions = [base] + ([revision] if revision is not None else [])
-        diff = repo.git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-                        "--name-status", "-z", *revisions, "--", cwd=repo.root)
-        fields = diff.rstrip(b"\0").split(b"\0") if diff else []
-        for index in range(0, len(fields), 2):
-            status = fields[index].decode("ascii")
-            name = os.fsdecode(fields[index + 1])
+        # Raw entries identify change types. Numstat omits stat-only file modifications.
+        diff = repo.git("-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                        "--exit-code", "--raw", "--numstat", "-z", *revisions, "--", cwd=repo.root, codes=(0, 1))
+        fields = iter(diff.rstrip(b"\0").split(b"\0") if diff else [])
+        raw_changes = []
+        compared = set()
+        for entry in fields:
+            if entry.startswith(b":"):
+                old_mode, new_mode, _, _, status = entry[1:].split()
+                raw_changes.append((status.decode("ascii"), next(fields), old_mode != new_mode))
+            else:
+                _, _, name = entry.split(b"\t", 2)
+                compared.add(name)
+        for status, raw_name, mode_changed in raw_changes:
+            name = os.fsdecode(raw_name)
             if not excluded(name, prefix):
                 if status not in {"A", "M", "D", "T"}:
                     raise VerificationError("state-unreadable", f"Unresolved Git change: {name}")
-                paths[name] = status
+                if status != "M" or mode_changed or raw_name in compared:
+                    paths[name] = status
         if revision is None:
             untracked = repo.git("ls-files", "--others", "--exclude-standard", "-z", cwd=repo.root)
             for raw in untracked.split(b"\0"):
@@ -432,29 +442,62 @@ def native_filesystem(directory: Path) -> bool:
                    for parent in (directory, *directory.parents))
 
 
-def native_selected_snapshot(root: Path, task: Path, listed: set[str], *,
-                             relocated_task: str | None = None) -> list[dict[str, JSON]]:
-    task_prefix = task.relative_to(root).as_posix()
-    rows = []
-    for name in sorted(listed):
-        if excluded(name, task_prefix) or excluded(name, relocated_task):
-            continue
+def selected_link_snapshot(root: Path, listed: set[str], path_for: Callable[[str], Path], *,
+                           task_prefix: str | None, relocated_task: str | None) -> list[dict[str, JSON]]:
+    pending = sorted(name for name in listed
+                     if not excluded(name, task_prefix) and not excluded(name, relocated_task))
+    scheduled = set(pending)
+    rows = {}
+    observations = {}
+    for name in pending:
         if not relative_evidence_path(name):
             raise VerificationError("path-invalid", "Invalid selected integration path")
+        try:
+            name.encode("utf-8")
+        except UnicodeError as error:
+            raise VerificationError("path-invalid", "Selected integration path is not UTF-8") from error
+        path = path_for(name)
+        observations[path] = observed_path(path)
+        mode, kind, content = selected_worktree_file(path, "listed")
+        rows[name] = {"path": name, "status": "listed", "mode": mode, "kind": kind, "sha256": content}
+        if kind == "symlink":
+            link_text = os.readlink(path)
+            if sha256(os.fsencode(link_text)) != content:
+                raise VerificationError("state-unreadable", "Selected integration link changed while reading")
+            target, physical = checked_path(resolve(path.parent) / link_text, root, root)
+            for dependency in (target, physical):
+                relative = dependency.relative_to(root).as_posix()
+                if excluded(relative, task_prefix) or excluded(relative, relocated_task):
+                    raise VerificationError("path-invalid", "Selected integration link enters excluded task metadata")
+                if relative not in scheduled:
+                    scheduled.add(relative)
+                    pending.append(relative)
+    if any(observed_path(path) != observed for path, observed in observations.items()):
+        raise VerificationError("state-unreadable", "Selected integration paths changed while reading")
+    return [rows[name] for name in sorted(rows)]
+
+
+def native_selected_snapshot(root: Path, task: Path, listed: set[str], *,
+                             relocated_task: str | None = None) -> list[dict[str, JSON]]:
+    def path_for(name: str) -> Path:
         path, physical = checked_path(name, root, root)
         if not native_filesystem(path.parent) or not native_filesystem(physical.parent):
             raise VerificationError("path-invalid", "Selected integration file belongs to a nested Git repository")
-        mode, kind, content = selected_worktree_file(path, "listed")
-        rows.append({"path": name, "status": "listed", "mode": mode, "kind": kind, "sha256": content})
-    return rows
+        return path
+
+    return selected_link_snapshot(root, listed, path_for, task_prefix=task.relative_to(root).as_posix(),
+                                  relocated_task=relocated_task)
 
 
 def selected_snapshot(repo: Repository, task: Path, base: str | None, listed: set[str],
                       revision: str | None = None, *, metadata: frozenset[str] = frozenset(),
                       relocated_task: str | None = None) -> list[dict[str, JSON]]:
     """Bind selected paths, Git file modes and bytes without binding metadata-only heads."""
-    paths = changed_manifest_paths(repo, task, base, revision)
     prefix = repo.excluded_prefix(task)
+    if base is None and revision is None:
+        return selected_link_snapshot(repo.root, listed, lambda name: repo.path(name, base=repo.root)[1],
+                                      task_prefix=prefix, relocated_task=relocated_task)
+    paths = changed_manifest_paths(repo, task, base, revision)
     for name in listed:
         if not excluded(name, prefix):
             paths.setdefault(name, "listed")
@@ -481,6 +524,8 @@ def selected_snapshot(repo: Repository, task: Path, base: str | None, listed: se
                     if git_mode not in git_modes:
                         raise VerificationError("path-invalid", "Invalid selected integration mode")
                     mode, kind = git_modes[git_mode]
+                    if base is None and kind == "symlink":
+                        raise VerificationError("path-invalid", "A no-base integration link requires its owning worktree")
                     content = sha256(repo.git("cat-file", "blob", object_id.decode("ascii"), cwd=repo.root))
                 elif status != "D":
                     raise VerificationError("path-invalid", "Selected integration path is a directory")
