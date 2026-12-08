@@ -1,0 +1,33 @@
+docs/PIPELINE.md
+  s_09553ac931b252::t_120ce95aac7fb6 95-110
+docs/USAGE.md
+  s_09553ac931b252::t_0d150bcfba3a20 1571-1692
+scripts/README.md
+  s_09553ac931b252::t_e073b6da55a807 38-39
+.ai/adr/0041-scoped-verification.md
+  s_09553ac931b252::t_7b042225b78522 1-137
+.ai/adr/index.md
+  s_09553ac931b252::t_22e961065d0551 53
+.ai/context/runbook.md
+  s_09553ac931b252::t_85091801397fb3 104-107,168-181
+.ai/memory/architecture.md
+  s_09553ac931b252::t_3c1a269e1353b0 130-132,288-294
+.ai/principles/domain.md
+  s_09553ac931b252::t_be2e86864921ea 101-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3206bde23e63b0ffa12343399b673256cb41cb1e",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
