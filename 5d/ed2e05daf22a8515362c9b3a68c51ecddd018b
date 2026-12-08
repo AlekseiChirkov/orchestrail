@@ -1,0 +1,21 @@
+rules/contract-git-branches.md
+  s_09553ac931b252::t_1401bc197886a9 24-25
+rules/contract-orchestration-state.md
+  s_09553ac931b252::t_903ba11d6f092c 56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ded2e05daf22a8515362c9b3a68c51ecddd018b",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
