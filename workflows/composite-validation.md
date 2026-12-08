@@ -185,6 +185,15 @@ applies the delta. Publication conflict preserves the latest publication and its
 
 ## Step 2 — Verdict and close / fix
 
+For a completed recordless DONE or NEEDS WORK, retain the actual current check
+results and a resolvable snapshot of the reviewed combined paths, modes, bytes,
+digest, repositories and selected surface. Persist the `subject_digest`, sorted
+`active_children`, snapshot and check evidence references in the existing composite
+notes before changing membership or assignments. Revalidate the reviewed subject
+and snapshot before publishing the verdict. A later stopped-composite resume
+verifies this evidence against the pre-repair membership and the exact approved
+fix assignment. The incomplete-check path writes no verdict evidence.
+
 After all verdict and decision notes, append the DM-8 entry as the last entry of the composite
 block's notes using the existing append convention, preserving every notes group and continuation.
 Use `verification: review <composite id> integration #<seq> full-integration sha256:<file hex>`
@@ -197,12 +206,10 @@ all composite state writes are deltas under `/spec-run`; only the orchestrator a
 
 Persist the exact integrated `subject_digest` and sorted `active_children` IDs as additive
 integration evidence in the existing composite `notes:` (or its shared-file delta). Bind the
-immutable record path and digest to that subject. For recordless review, retain a resolvable,
-complete snapshot of the reviewed combined tree's paths, modes and bytes, its digest, repository
-identities and selected surface; the next Guard must recompute it. Revalidate this subject and
-membership immediately before publication; unverifiable evidence blocks DONE. Preserve historical
-membership and earlier evidence. Write this evidence before the final DM-8 entry; introduce no
-new state field or lifecycle status.
+immutable record path and digest to that subject or use the verified recordless snapshot
+above. The next Guard recomputes the current subject and membership, and unverifiable
+evidence blocks DONE. Preserve historical membership and earlier evidence. Write this
+evidence before the final DM-8 entry; introduce no new state field or lifecycle status.
 
 1. Update composite block in parent `state.md`:
    - Set `integration-validation: complete`.

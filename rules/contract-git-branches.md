@@ -21,7 +21,10 @@ proceed on a partial pass.
 2. The working tree is clean — no staged, unstaged, or conflicted **tracked** changes.
    Untracked files are permitted. A verified delivery child applies its reviewed-draft admission
    or exact interrupted-write evidence under `contract-delivery → ## Child handoffs` before
-   deciding this check. Every unrelated change still blocks preflight.
+   deciding this check. A verified stopped composite may defer this clean decision only
+   for the exact owned bookkeeping reconciled in `/spec-run` Step 0. The worktree must
+   pass the normal check before publication or the next branch. Every unrelated change
+   still blocks preflight.
 3. **Respect repository-owned `.ai/` tracking policy.** Inspect `git ls-files .ai` and
    repository instructions. Tracked knowledge and state are accepted; their presence is
    not a preflight failure. Keep untracked consumer state excluded from commits unless
