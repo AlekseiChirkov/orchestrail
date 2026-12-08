@@ -1,5 +1,6 @@
 spec_path: .ai/specs/017-scoped-verification.md
 flow: full
+adr: .ai/adr/0041-scoped-verification.md (Accepted)
 
 ## Phases
 - discovery: complete
@@ -421,8 +422,12 @@ T-04 | Apply verification across review workflows | atomic-tests: green | atomic
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/267
 
 
-T-05 | Document and verify scoped verification delivery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Discovery initialized the leaf
+T-05 | Document and verify scoped verification delivery | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Operating guidance and Accepted ADR implemented. Frozen focused tests GREEN. Full source validation pending.
   target_files: scripts/check-scoped-verification.py, scripts/README.md, docs/USAGE.md, docs/PIPELINE.md, .ai/principles/domain.md, .ai/memory/architecture.md, .ai/context/runbook.md, .ai/adr/index.md, .ai/adr/0041-scoped-verification.md, scripts/test-coverage-baseline.json
   blocker: none
-  notes:
+  notes: TDD contract. Exact predecessor hosted as open draft pull request 267. The additive coverage refresh will run the as-shipped full sequential suite on a clean committed source head with CPython 3.12.16 and pytest.; Contract RED: DeliveryGuidanceContractTests (three cases, 27 expected assertion failures and zero errors caused by missing documented surfaces). CPython 3.12.16. File SHA-256 971e4377dd74fb711bd152e3c5e08ae7818c3661b23571f19d06a8d467f22886. Class SHA-256 a0e6bf48bfa97e19a9827edc28a90dccf8a554c38a3d011f893fc704c17ce9f8. OUTPUT 9db0659e24bb59f7c7ed6fd58db1ec92 | sha256:3b0f1c0bb9f8f988aa28a93c7ae35525f91e14c62b18caf922e2da22bc9f6b3d | exit:1 | capture:complete.; Documentation GREEN is the exact previously frozen suite at 3206bde with all 3 cases passing. OUTPUT 9d6af89d269632d2daf7e475c0598a2b | sha256:2fbb44a0a0557ecd338ff0a29a05c9f6eeb79bf92a2f52d6cdaeec24c7c921d5 | exit:0 | capture:complete. Accepted ADR 0041 records the design and all four source audit dispositions. Full sequential test evidence will bind the clean committed documentation generation.
+  branch: docs/scoped-verification
+  base_branch: feat/verification-review-gates
+  base_commit: 9adf0d568bba435e66aaeccda93e0bbc61950fc5
+  commits: c094cabdeed478e9904e3ed5e8629444849c62af, 3206bde23e63b0ffa12343399b673256cb41cb1e
