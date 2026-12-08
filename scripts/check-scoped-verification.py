@@ -3681,7 +3681,7 @@ class InactiveFixConsumerTests(unittest.TestCase):
                    "## Goal\nRepair the previously assigned scope.\n## Context\nHistorical assignment.\n"
                    "## Acceptance Criteria\n- Resolve the assigned repair.\n")
         if mixed:
-            self.approved = "1. Retained repair — approve only the separately assigned active scope."
+            self.approved = "1. Retained repair\n   Reason: Approve only the separately assigned active scope."
             self.deferred = "2. Removed behavior — approval of the original mixed group withdrawn."
             self.classification += (
                 f"\n| #2 Removed behavior | important | pass | pass | pass | pass | shared | {self.withdrawn_id} |\n"
@@ -4248,7 +4248,7 @@ class WithdrawalApprovalBoundaryTests(unittest.TestCase):
             f"  children: T-01, {fixture.withdrawn_id}", f"  children: T-01, {active_id}"
         ) + fixture.active.replace("T-01 | active product", f"{active_id} | active integration repair")
         fixture.integration_decisions = (
-            "## Integration Issues (T-03)\n### Approved\n1. Separate integration repair.\n### Deferred\nNone\n"
+            "## Integration Issues (T-03)\n### Approved\n1. Separate integration repair\n### Deferred\nNone\n"
         )
         fixture.write(TASK / active_id / "description.md", FIX_DESCRIPTION)
         state = fixture.bind_composite(fixture.stamp(fixture.render()), ("T-01", active_id))
@@ -4446,7 +4446,7 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
     def assignments(self, fixture: InactiveFixConsumerTests, *, composite: bool, history: bool) -> None:
         if history:
             fixture.withdraw()
-        fixture.approved = "None" if composite else "1. Current repair."
+        fixture.approved = "None" if composite else "1. Current repair"
         title = "Current repair"
         rows = []
         for identifier in ("T-04-fix-current", "T-05-fix-duplicate"):
@@ -4466,7 +4466,7 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
                 "  blocker: none\n  notes: integration validation passed\n"
             )
             fixture.plan_rows.append("| T-03 | Integration product | composite | reviewed |")
-            fixture.integration_decisions = ("## Integration Issues (T-03)\n### Approved\n1. Current repair.\n"
+            fixture.integration_decisions = ("## Integration Issues (T-03)\n### Approved\n1. Current repair\n"
                                              "### Deferred\nNone\n")
         elif history:
             fixture.deferred = "None"
@@ -4497,7 +4497,7 @@ class UniqueCurrentFixAssignmentTests(unittest.TestCase):
     def test_same_ordinal_in_distinct_task_and_composite_issues_remains_valid(self) -> None:
         fixture = self.fixture()
         self.assignments(fixture, composite=True, history=True)
-        fixture.approved = "1. Task repair."
+        fixture.approved = "1. Task repair"
         fixture.deferred = "None"
         fixture.classification = fixture.classification.replace(
             "#1 Current repair | important | pass | pass | pass | pass | shared | T-04-fix-current",
