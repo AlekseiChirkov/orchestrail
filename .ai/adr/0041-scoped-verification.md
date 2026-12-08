@@ -10,8 +10,8 @@ Accepted
 
 ## Related Task
 
-- Task: [Scoped verification](../tasks/todo/task-017-scoped-verification/state.md)
-- Specification: [Scoped verification](../specs/017-scoped-verification.md)
+- Task: Scoped verification in the [current task index](../memory/state.md).
+- Specification: Scoped verification in the [specification index](../specs/README.md).
 - Related files: `scripts/scoped-verification.py`, `scripts/scoped_verification_engine.py`, `rules/contract-verification.md`, `templates/.ai/context/runbook.md` and `workflows/validation.md`.
 
 ## Summary
@@ -131,7 +131,7 @@ also passed. These are source and offline fixture results.
 
 ## References
 
-- [Design specification](../specs/017-scoped-verification.md)
+- [Review contract](../../rules/contract-verification.md)
 - [Source audit](../../docs/audits/2026-11-17-rules-workflows-audit.md)
 - [Bounded tool output](0036-task-016-bounded-tool-output.md)
 - [Operator guide](../../docs/USAGE.md#scoped-verification)

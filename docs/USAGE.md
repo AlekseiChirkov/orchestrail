@@ -1628,9 +1628,10 @@ the record, then applies the delta. The helper does not write shared task state.
 The input fingerprint binds the check name, exact `bash -c` command vector, resolved Bash
 path and executable hash, command directory relative to the worktree, and these facts:
 
-- The whole worktree input digest: tracked paths, including tracked ignored files, and
-  non-ignored untracked paths outside the task directory; path type, executable bit and
-  content hash, with deletions and safe symbolic-link targets accounted for.
+- The whole worktree input digest covers tracked paths, including tracked ignored files, and
+  non-ignored untracked paths. The task directory is excluded from both sets when it belongs
+  to the same repository. The digest accounts for path type, executable bit, content hash,
+  deletions and safe symbolic-link targets.
 - The resolved worktree root identity, so equal trees in different worktrees do not reuse.
 - A digest of the process environment excluding only `PWD`, `OLDPWD`, `SHLVL` and `_`;
   individual environment values are not written to the receipt.
@@ -1663,10 +1664,12 @@ streams, not just the JSON summary. A successful helper exit means it returned a
 inspect `command_status`, `evidence`, and `action` (`executed` or `reused`) to judge the check.
 
 A defined check with nonzero exit remains a finding. A start error, signal termination or
-lost usable output blocks review with no verdict. Fall back to native execution only after
-a verified refusal before any launch attempt; never replay a possibly started check without
-usable outcome evidence. A known start error blocks even when `started` is false. Retain
-current check evidence during full-review fallback. If inputs change, refresh stale results
+lost usable output blocks review with no verdict. When the helper is unavailable, disabled
+or ineligible, execute through the existing permitted route, using capture when permitted.
+After attempting the helper, fall back to that route only on a verified refusal before any
+launch attempt. A known start error blocks even when `started` is false. Preserve the evidence
+and avoid replaying a possibly started check whose outcome is unavailable. Retain current
+check evidence during full-review fallback. If inputs change, refresh stale results
 and repeat affected inspection; launch each check at most twice in one review. A second
 input change or still-stale result blocks publication. Correct or widen a refused draft
 once; on a second refusal finish in full scope through the fallback procedure. On a record

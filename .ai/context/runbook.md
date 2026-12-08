@@ -169,8 +169,9 @@ task runs. Output references to removed artifacts then fail `verify` with
 
 Set `ORCHESTRAIL_SCOPED_VERIFICATION=off` to use full review and run required checks through
 the permitted capture or native path. A check with a known failed result remains a finding.
-A check with unavailable completion evidence blocks the review until the proper writer
-refreshes the evidence.
+A check that cannot start, is killed or lacks usable completion evidence blocks the review.
+Record the blocker and the `none — blocked` verification entry without a verdict. Preserve
+the evidence and avoid replaying a possibly started check whose outcome is unavailable.
 
 Resolve the Git common directory with `git rev-parse --path-format=absolute --git-common-dir`.
 Receipts and direct output are stored in `<git-common-dir>/orchestrail-verification/`, shared
