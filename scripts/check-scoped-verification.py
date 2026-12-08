@@ -4014,5 +4014,90 @@ class LinkedWithdrawalCheckoutTests(unittest.TestCase):
                         modified.write_bytes(original)
 
 
+class DeliveryGuidanceContractTests(unittest.TestCase):
+    """Operators can configure, inspect and retire the delivered review evidence."""
+
+    source = ReviewWorkflowContractTests.source
+
+    def mentions(self, text: str, patterns: tuple[str, ...]) -> None:
+        flat = " ".join(text.casefold().split())
+        for pattern in patterns:
+            with self.subTest(topic=pattern):
+                self.assertIsNotNone(re.search(pattern, flat), f"Missing guidance: {pattern}")
+
+    def test_operating_references_cover_provenance_reuse_and_recovery(self) -> None:
+        requirements = {
+            "docs/USAGE.md": (
+                r"scoped-verification\.py", r"contract-verification",
+                r"reusable:", r"receipt", r"finding-led", r"full.review",
+                r"orchestrail-verification/", r"verification/reviews/",
+                r"worktree", r"(?:content|input).*(?:digest|hash|bound)",
+            ),
+            "docs/PIPELINE.md": (
+                r"contract-verification", r"(?:receipt|review record)",
+                r"finding-led", r"full.review", r"\]\([^)]*usage\.md(?:#[^)]*)?\)",
+            ),
+            "scripts/README.md": (
+                r"scoped-verification\.py", r"check-scoped-verification\.py",
+                r"receipt", r"reus", r"\]\([^)]*usage\.md(?:#[^)]*)?\)",
+            ),
+        }
+        for path, patterns in requirements.items():
+            with self.subTest(path=path):
+                self.mentions(self.source(path), patterns)
+        self.mentions(self.source(".ai/context/runbook.md"), (
+            r"python3 -i scripts/check-scoped-verification\.py",
+            r"orchestrail_scoped_verification=off", r"full.review",
+            r"orchestrail-verification/", r"verification/",
+            r"(?:remov|delet|clean)", r"(?:no|not|stop|inactive).*review",
+        ))
+
+    def test_vocabulary_and_inventory_describe_the_delivered_components(self) -> None:
+        vocabulary = self.source(".ai/principles/domain.md")
+        for term in ("Review record", "Check receipt", "Coverage plan", "Obligation",
+                     "Finding-led recheck", "Fix diff", "Scope"):
+            with self.subTest(term=term):
+                self.assertIsNotNone(re.search(r"(?mi)^\|\s*\*\*" + re.escape(term)
+                                               + r"\*\*\s*\|\s*\S.+\|", vocabulary), term)
+        architecture = self.source(".ai/memory/architecture.md")
+        for name in ("scoped-verification.py", "check-scoped-verification.py"):
+            with self.subTest(script=name):
+                self.assertIn("scripts/" + name, architecture)
+        counts = re.search(r"Current inventory: (\d+) workflows, (\d+) rules, (\d+) principles, "
+                           r"(\d+) shell and (\d+) Python files", architecture)
+        self.assertIsNotNone(counts, "Architecture must report its source inventory")
+        actual = [len(list((SOURCE / directory).glob(pattern))) for directory, pattern in (
+            ("workflows", "*.md"), ("rules", "*.md"), ("principles", "*.md"),
+            ("scripts", "*.sh"), ("scripts", "*.py"))]
+        self.assertEqual([int(value) for value in counts.groups()], actual)
+
+    def test_accepted_decision_records_design_and_each_assigned_audit_disposition(self) -> None:
+        index = self.source(".ai/adr/index.md")
+        rows = [line for line in index.splitlines()
+                if "scoped-verification" in line and "Accepted" in line]
+        self.assertEqual(len(rows), 1, "Index must identify one Accepted scoped verification decision")
+        links = re.findall(r"\]\(([^)]+\.md)\)", rows[0])
+        self.assertEqual(len(links), 1)
+        decision = self.source(".ai/adr/" + links[0])
+        self.mentions(decision, (
+            r"accepted", r"content.bound", r"opt.in", r"review.side",
+            r"whole.tree", r"worktree root", r"finding-led", r"expan",
+            r"composite.*full", r"standard", r"write.once", r"shared",
+            r"/\.ai/tasks/\*/\*/verification/", r"orchestrail_scoped_verification",
+        ))
+        assessment = SOURCE / "docs/audits/2026-11-17-rules-workflows-audit.assessment.json"
+        if not assessment.exists():
+            self.mentions(decision, (r"no audit proposal was available",))
+            return
+        findings = json.loads(assessment.read_text(encoding="utf-8"))["findings"]
+        for finding in findings:
+            if finding["owner"] != "15":
+                continue
+            with self.subTest(proposal=finding["id"]):
+                entries = [line for line in decision.splitlines() if finding["id"] in line]
+                self.assertEqual(len(entries), 1, "Each assigned proposal needs one disposition")
+                self.assertRegex(entries[0].casefold(), r"(?:implemented|declined).+\w")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
