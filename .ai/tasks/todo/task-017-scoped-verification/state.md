@@ -26,6 +26,7 @@ adr: .ai/adr/0041-scoped-verification.md (Accepted)
 - 2026-12-08 — The first clean release run found protected workflow compatibility and runner registration defects that block the required complete coverage baseline. The delivery decisions `preserve-protected-review-boundaries` and `preserve-test-runner-registration-and-isolation` record the bounded recovery.
 - Original: The delivery guidance leaf changes the documented surfaces and produces full release verification.
 - Amended: That leaf also preserves the original report, shared runbook, live stop/status anchors and registered test order, explicitly tests the additive verification guards and provisional suite, and isolates detached Git maintenance only in the failing disposable fixture. The existing test identities, assertions, histories and frozen acquisition scope remain binding.
+- 2026-12-08 — The critical repair also updates the exact additive guard expectations in `scripts/check-context-pack.py` and `scripts/check-lint-instructions.py`. The original shared-section hash and every earlier protected line, test identity and scenario remain binding.
 
 ## Open Questions (batch)
 
@@ -199,6 +200,18 @@ T-05 | Document and verify scoped verification delivery | atomic-tests: green | 
   commits: c094cabdeed478e9904e3ed5e8629444849c62af, 3206bde23e63b0ffa12343399b673256cb41cb1e, 72cf83a7e747c8ac5425af8df707f7e4cf18089c, 9b1e93d513dcfc103fb6d0159436d2713f810926, c9eb749eb1f41b3665c46a556d367681aa95d290, 97e797ef6d8de2706f2965c8fcb2a6ebc00fd14e, 88d8e476e1eed0623e2332f52cc4fd85ac5c4bda, edabe6ec90aaaf493bde1e6905a802b15d5dfe38
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/268
 
+
+T-06-fix-review-blockers | Enforce current review evidence at every acceptance boundary | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Four focused methods frozen after reproducing the critical defects.
+  target_files: scripts/finalization_evidence.py, scripts/scoped_verification_engine.py, scripts/check-scoped-verification.py, scripts/check-context-pack.py, scripts/check-lint-instructions.py, workflows/spec-run.md, workflows/composite-validation.md, workflows/validation-execute-fixes.md, rules/contract-orchestration-state.md, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+  blocker: none
+  notes: Corrective leaf triggered by the paused critical contract gate. Preserve all earlier branches, test identities, base points and authoritative draft evidence.; TDD RED in CPython 3.12.16: four existing focused test identities with added independent subcases retained, 18 intended assertions failed and zero errors. Frozen test SHA-256 3a5eab88df1bd260243a9bc2477d22c7a8ef36cf64d484ec8acc35379f981311. Capture verified in /tmp/orchestrail-review-blocker-red.X3poAd4j: OUTPUT 0ea6c520152fb93b2d97336ef605836f | sha256:6102b45101aaab5f8168781a57c81d6993ebf4e90a1f199bfbf0405818597c21 | exit:1 | capture:complete. Covers all task section/flow marker variants, the shared approval guard, the stopped composite handoff and previously referenced non-opted-in/conflicting receipts.
+  branch: fix/review-blocker-enforcement
+  base_branch: docs/scoped-verification
+  base_commit: 9a5fa576ec21508e1f09982c2861d4c26f6bed8d
+  commits: 89cbd97ef61994feb9844103c8f00305d376c7f4
+
+
 ## Execution Report
 
 - Preparation, command receipts, review records, review gates and operating guidance are independently reviewed.
@@ -215,6 +228,7 @@ contract-format: exact
 
 | Invariant | Status |
 | --- | --- |
+| Reuse needs exact effective inputs, explicit opt-in and intact evidence from a published independent review. | FAIL: Recording a review can classify a previously referenced receipt as reused even when the current runbook has no declaration and that receipt was recorded as nonreusable. |
 | Persisted verification blockers or stale decisions gate all downstream execution. | FAIL: The machine Validation reader accepts stale review/issue sections in full and quick paths. Shared approval readiness misses stale task sections, and the specification coordinator lacks the stopped composite check path required to preserve its blocker. |
 
 ### Critical Failures Decision: pause
