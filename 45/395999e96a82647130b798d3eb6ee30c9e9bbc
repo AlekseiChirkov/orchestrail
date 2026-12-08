@@ -1,0 +1,35 @@
+tests/fixtures/validator-runtime/source_guard.py
+  s_09553ac931b252::t_03e28fdae1e0f4 967
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_09553ac931b252::t_d778b3db34c405 4652
+scripts/finalization_evidence.py
+  s_b36bb6715ad6cb::t_b1327209555a88 276-278,305-307,309-315,325-326,350-351,357-360,370-372,383,512,523,581-582,589-594,596,614-618,620-622,634,638,645,661-662,664-669,745,1236,1247-1249,1408,1765,1771-1772,1778-1779,1786-1787
+scripts/scoped_verification_engine.py
+  s_b36bb6715ad6cb::t_8758d23af7594d 410
+workflows/composite-validation.md
+  s_b36bb6715ad6cb::t_cb79467f637e0a 113-117,146-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45395999e96a82647130b798d3eb6ee30c9e9bbc",
+  "prompts": {},
+  "sessions": {
+    "s_09553ac931b252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2506d-dbfd-7933-9f3b-794611af4b9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    },
+    "s_b36bb6715ad6cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253f9-063e-7e02-bd48-249f7c07d154",
+        "model": "unknown"
+      },
+      "human_author": "AlekseiChirkov <tektonikboy98@gmail.com>"
+    }
+  }
+}
