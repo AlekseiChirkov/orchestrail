@@ -54,6 +54,14 @@ full bootstrap when standalone. Quick tasks execute approved fixes inline in `/v
 
 ### Current approval readiness
 
+For every caller, read the first non-blank body line of `## Contract Check`,
+`## Code Review` and `## Issue List` in the current task state before reading the
+approval decisions. If any line begins `blocked: verification check ` or
+`stale: verification review pending`, **stop** and require the existing writers
+`/validation-contract`, `/validation-review` or `/validation-issues` to refresh
+the affected sections in dependency order. Preserve the existing decisions and
+assignments while the refresh is pending.
+
 Compute current approval readiness from the refreshed task and integration issue decisions
 and their resolution evidence, every historical `Created:` assignment and composite fix
 assignment, its complete description, plan row and progress block. Ordinary children with no

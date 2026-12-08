@@ -162,6 +162,12 @@ permitted GitHub route under `contract-git-branches` before evaluating item 1.
 Retain the clean-index requirement and refuse unrelated changes. Reconcile
 only the exact owned checkpoint when resuming.
 
+On a non-dry-run manual stopped composite resume, defer only the tracked clean
+check while resolving the existing task and assigned branch without writes. This
+is the manual exception to the immediate clean decision below. A verified
+recovery artifact is required. Reject staged or conflicted entries and all
+unrelated changes. Stop on every other failed preflight check before mutation.
+
 For a single-repository, non-dry run with the controller switch unset, empty or `on`,
 collect all item 1 preflight results but defer only the tracked-clean decision until
 route selection after item 2. Every other failed preflight still stops immediately.
@@ -181,6 +187,13 @@ proceed through its reconciliation action; report and stop on all other tracked 
 2. Run `discovery` Step 0 in full for resolution only, adopting its working directory, task path,
    multi-phase selection and collision guards. Resolution itself writes nothing; let
    Discovery initialize a fresh task once.
+
+Recognize a verified stopped composite attempt before ordinary helper recovery.
+Inspect its bound private evidence read-only even when the checkpoint helper is
+available. Use the manual stopped path for that boundary without a receipt and
+leave the existing helper journal intact. After recovery, skip generic actions for
+that exact stopped attempt only when the retained evidence and current stable
+checkpoint prove resolution. Keep all other helper actions and preflight decisions.
 
 Checkpoint route: in a single-repository run, after Step 0 item 2, probe `$ORCHESTRAIL_HOME/scripts/controller-step.py version` once; use `contract-checkpoints → ## Helper route` only on exit 0 and only while `ORCHESTRAIL_CONTROLLER_STEP` is unset, empty or `on`; otherwise, in multi-repository mode and after any later exit 3, use `contract-checkpoint-manual → ## Manual route`.
 Checkpoint resume: on the helper route, run `controller-step.py reconcile` before item 3's clean-tree decision, name its next actions in any stop, and otherwise follow them before any other mutation.
@@ -206,12 +219,33 @@ An absent journal uses existing reconciliation. Route changes follow
    accepted checkpoint reconciliation. Other uncommitted tracked work, including
    tracked task bookkeeping, stops before mutation: report exact paths and the pending
    checkpoint. Never stash or commit it merely to clear this gate.
+
+   For the verified stopped-composite checkpoint only, reconstruct the exact
+   expected bytes and modes from the pinned baseline, allowed leaf progress,
+   three blocker changes, and any separately verified composite refresh and
+   child plan transition. Include a recorded draft URL only after authoritative
+   verification against the exact authorized publication head and repository.
+   Compare the entire tracked diff and approved sibling
+   artifacts to that reconstruction at the recorded branch and source tip. Keep
+   only those proven effects for step 4.3. After completing that checkpoint on
+   the same branch, verify the full staged diff using literal paths and record an
+   ordinary metadata commit when the task files are tracked. Reapply the
+   clean-tree check before publishing or advancing. If the commit already
+   exists, verify its recorded parent and exact metadata delta and skip the write.
+   Reconcile post-publication URL bookkeeping against the already hosted head,
+   preserving the original pre-publication commit as the publication identity.
+
 4. Resolve pending `## Open Questions (batch)` before resuming any execution. Preserve
    answered assumptions, and reconsider unstarted design/decomposition if answers change
    them. Conflicts with already built work stop for a recorded decision.
 5. Resume the earliest unfinished checkpoint:
    - Discovery incomplete: Step 1.
    - Discovery complete, model/stack setup missing: Steps 2–3.
+
+   - Verified unfinished stopped composite: use the stopped composite resume in
+     step 4.3 first, including a reviewed child with any remaining local
+     bookkeeping or an authorized draft still pending.
+
    - Unreviewed leaves: Step 4 at the first one, at its existing atomic/git checkpoint.
      In multi-repository mode that is `repo-set.py route`'s `next` leaf, the earliest
      unfinished leaf of the shared order, in whichever repository it belongs to.
@@ -369,6 +403,11 @@ GREEN with execution complete resumes at finalization/implementation commit, and
 resumes at Validator. Recreate a lost worker from current artifacts; never rewrite RED to
 recover conversation memory. Apply returned shared-file deltas after each checkpoint,
 before another worker or composite check depends on them.
+Before routing a `done` leaf to the Validator on the manual route, use step 4.3's
+stopped composite resume when that leaf already closed in a verified stopped attempt.
+Use the same resume path for its reviewed child with remaining local bookkeeping
+or authorized draft publication.
+
 On the manual route, re-read the plan and recompute the pending dependency order after each delta:
 approved integration siblings are runnable
 work, not entries to leave behind in the originally printed stack. Update remaining stack
@@ -571,6 +610,11 @@ the Validator packet. The transaction applies accepted deltas once, including ma
 this evidence gate verifies them without reapplying them. Preserve receipt and journal
 isolation when selecting the Validator's inputs.
 
+Before validating a child that can trigger integration, pin the task, repository,
+branch, base, product head and assignment, plus the exact task file bytes and modes.
+Retain these inputs before dispatch to attribute later stopped-checkpoint changes
+to their actual writers.
+
 Use the same resolved leaf `WORK_DIR` and recorded `base_commit`, without `--ai-dir`.
 When the launcher is available, run:
 
@@ -599,6 +643,8 @@ Before transaction acceptance or delta application, verify the publication or qu
 full-review fallback for all review deltas: leaf, composite, plan, proposals, compression
 and other shared changes. This gate applies before any accepting helper transaction and
 before manual application; a completion report alone never authorizes these writes.
+Route a stopped composite delta through the separate path below before evaluating
+publication or fallback.
 
 Review publication handoff: sequential reviewers may write their own immutable record and
 private draft, including composite reviewers. Verify the returned path, byte digest and matching
@@ -635,6 +681,75 @@ check or `none — blocked` stops acceptance; retain no successful closure delta
 recordless full-review fallback may use `unavailable`, `disabled`, `native-required`,
 `multi-repository` or `helper-error` only when the actual evidence supports that reason.
 
+For a stopped composite with an incomplete required check, independently verify the current
+assignment and the evidence of non-completion before accepting any transaction. Confirm the
+assigned composite, the Validator's child in its current `children:` list, the current
+review inputs and the exact check command and working directory from the applicable runbook.
+Check the actual native launch and result evidence or verify and inspect the stored capture.
+When completion evidence is missing, independently confirm the launch or refusal and the
+missing or unusable outcome for that exact attempt. A report, marker or missing review
+record alone proves no blocker. If the evidence cannot be verified, make no shared update
+and stop for evidence. Do not run the check again on this path.
+
+For a stopped attempt, bind its verified assignment, leaf report and plan delta,
+native command evidence and immutable record or full fallback inspection, plus
+the baseline and exact expected postimages. When running without an existing attempt
+store, retain all of these in a private directory with mode 0700 beneath
+`<git-dir>/orchestrail-review-recovery/`. Use a new directory per attempt and
+mode 0600 for its files. For existing helper attempts use that same recovery
+directory to bind the retained reports and evidence, without writing a journal
+entry. Save and independently verify each byte digest, original repository and
+assigned subject before the blocked state write. Report the evidence path and
+digests without a checkpoint receipt. On resume resolve the unique matching
+unfinished attempt and verify its artifacts and bindings. Keep different attempts
+separate and stop for missing, competing or mismatched evidence.
+
+For a verified blocker, the orchestrator applies only the following changes in one shared
+state update to the assigned composite block. Set `integration-validation: in-progress`, set
+`blocker: verification check <name> could not complete — <detail>` using the verified
+check and cause, and append `verification: review <composite id> integration none — blocked`
+as the final `notes:` entry. Match any returned operations with those three effects and the
+current block before writing. Preserve prior notes, continuation lines and all other state.
+On resume, skip the write if both fields and the final note already match.
+
+The composite blocker path accepts no review verdict, success delta, completion transaction
+or receipt, on either helper or manual handling. Reject a blocker delta containing unrelated
+changes and leave all other deltas from that return unapplied. For a stopped attempt, retain
+the separate leaf review evidence and its complete report and plan delta with the existing
+attempt evidence, without applying them. Stop before a branch, pull request or later
+workflow step and report the blocked check and its existing resume command.
+
+**Stopped composite resume (manual route).** Before dispatch, reconcile the existing branch
+of a leaf whose `atomic-validation: complete` belongs to this verified stopped attempt.
+Accept a plan row still `done`, or already `reviewed` if the checkpoint has remaining local
+effects, such as the metadata commit, the recorded URL of an authorized draft or the
+final recovery evidence. Apply the same local recovery when publication is disabled.
+Confirm that the same leaf is an active child. A refreshed DONE requires
+`integration-validation: complete` with no blocker. Independently verify the updated
+integration result against the current combined tree and active membership as in the
+composite Guard. If a check remains blocked or the refreshed result cannot be verified,
+stop with the existing `/composite-validation <composite-description>` rerun command.
+
+A verified composite result of NEEDS WORK also completes the check when the evidence
+confirms the normal outcome and current reviewed inputs for that attempt, with no remaining
+check blocker. Verify the approved decision, actual membership and assignment of any
+runnable fix sibling before continuing through the existing repair loop. Preserve the
+resulting integration status and the original deferred-issue stop when no repair is approved.
+
+Verify the retained leaf publication or full-review fallback separately against the exact
+assigned leaf and its current review inputs. If evidence is missing or stale, stop for
+verified leaf evidence. Apply only the verified leaf plan transition `done` → `reviewed` as
+the orchestrator, skipping it if it already matches. Leave all other deltas unapplied.
+When recovering after the metadata commit, verify the saved leaf evidence against its
+original reviewed subject and the verified metadata-only commit recorded in Step 0.
+Resume at step 4.5 with the same branch when publication is authorized, or the next existing
+checkpoint otherwise, without re-closing the leaf or triggering integration again.
+
+Retain the exact reconciled plan and branch checkpoint, with the verified draft URL
+when authorized, alongside the stopped attempt. Do this before advancing, using
+the already applied effects if interrupted. Use this local evidence on later runs
+to identify the resolved stop without accepting a receipt for it.
+
 Accept the review transaction through its saved receipt only after the applicable publication
 or fallback verification above, before advancing to a PR or branch. Apply all review deltas
 through that transaction once; the manual route has the same verification gate before writes.
@@ -653,8 +768,18 @@ this subtask can be built on a failing base.
 branch — the tip already contains every child. Do not create a branch for the composite.
 In multi-repository mode that is the current branch of the composite's one repository.
 
-**4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`). Push the
-branch, then open a **draft** PR with base = the previous subtask's branch (for T-01, base =
+**4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`).
+
+For a stopped composite resume, look up the authoritative result for the recorded
+branch before any push and before creation. Recover a unique open draft only when
+its head SHA and remote ref, base and canonical URL all match the same repository
+and recorded branch identity. If URL bookkeeping already exists, verify the
+original publication head rather than the later metadata-only commit. Record the
+verified URL without pushing. Proceed to normal
+publication only after an authoritative absence of a draft for that branch and a
+fresh head check. Stop on a conflicting or uncertain result before hosted effects.
+
+Push the branch, then open a **draft** PR with base = the previous subtask's branch (for T-01, base =
 the verified base). Build the body per `contract-git-publication → ## Pull requests`, including
 the stack position and the dependency warning. Record the canonical URL returned by
 `gh pr view --json url` as `pr: https://github.com/OWNER/REPO/pull/N`. For a fix sharing
@@ -676,6 +801,7 @@ A subtask that is `blocked` or whose validation `failed` gets no PR.
 fallback under step 4.3 before accepting a transaction or applying any review delta. This applies
 to helper and manual routes and every leaf, composite, plan, proposal, compression and knowledge
 change; do not apply a review delta early through generic checkpoint handling.
+Apply a verified composite blocker only through the stopped path in step 4.3.
 
 Before applying changes from any report with a `Boundary:` field,
 apply `contract-reports → ## Consuming reports`: inspect every complete `delta` block,

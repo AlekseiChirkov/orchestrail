@@ -21,6 +21,11 @@ A retry checks current bytes and never repeats an already satisfied effect.
 
 Unreceipted reports: on the manual route, for every reports/<event_id>.md of an active attempt without receipts/<event_id>.json whose canonical completion predicate does not hold, apply its delta blocks as that boundary's received deltas before any later step of that leaf; never apply them once the predicate holds.
 
+For an unreceipted stopped composite return, follow `/spec-run` step 4.3 before ordinary
+delta recovery. Retain the separate leaf evidence and do not replay the stopped report's
+deltas through this rule. Only the stopped path and its verified resume may use that
+evidence to update the assigned state.
+
 The canonical completion predicate uses the leaf block, `commits:` and plan row.
 Read each recorded object with `git cat-file commit <sha>`. Its subject is a test commit
 when it matches `^test(\([^)]*\))?!?: `, including `test: cover parser` and scoped or breaking

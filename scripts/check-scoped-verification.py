@@ -1907,6 +1907,39 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertEqual([item["action"] for item in current["checks"]], ["reused", "reused"])
         self.assertEqual(Path(body["record_path"]).read_bytes(), original)
 
+        self.command("true", reusable="")
+        run, nonreusable = self.run_check()
+        self.assertEqual(run["action"], "executed")
+        self.assertFalse(nonreusable["reusable"])
+        self.assertIn("not-declared", run["reuse_refused"])
+        _, record = self.publish(self.draft(self.prepare(), [nonreusable]))
+        self.assertEqual([item["action"] for item in record["checks"]], ["executed"])
+        with self.subTest(previous_receipt="no reuse declaration"):
+            self.refuse(self.draft(self.prepare(), [nonreusable]), "check-missing")
+        fresh_run, fresh = self.run_check()
+        self.assertEqual(fresh_run["action"], "executed")
+        self.assertNotEqual(fresh["receipt_id"], nonreusable["receipt_id"])
+        _, record = self.publish(self.draft(self.prepare(), [fresh]))
+        self.assertEqual([item["action"] for item in record["checks"]], ["executed"])
+
+        self.command("test ! -f cache/fail")
+        _, passing = self.run_check()
+        _, record = self.publish(self.draft(self.prepare(), [passing]))
+        self.assertEqual([item["action"] for item in record["checks"]], ["executed"])
+        self.write("cache/fail", "fail\n")
+        _, failing = self.run_check(reuse=False)
+        self.assertEqual(failing["command_status"], {"kind": "exit", "code": 1})
+        self.assertEqual(failing["inputs"]["inputs_digest"], passing["inputs"]["inputs_digest"])
+        (self.repo / "cache/fail").unlink()
+        fresh_run, fresh = self.run_check()
+        self.assertEqual(fresh_run["action"], "executed")
+        self.assertIn("conflicting-receipts", fresh_run["reuse_refused"])
+        self.assertNotEqual(fresh["receipt_id"], passing["receipt_id"])
+        with self.subTest(previous_receipt="conflicting candidate"):
+            self.refuse(self.draft(self.prepare(), [passing]), "check-missing")
+        _, record = self.publish(self.draft(self.prepare(), [fresh]))
+        self.assertEqual([item["action"] for item in record["checks"]], ["executed"])
+
     def test_draft_json_requires_exact_fields_types_and_closed_values(self) -> None:
         import copy
 
@@ -3170,6 +3203,12 @@ class ReviewRefreshGateTests(unittest.TestCase):
                 self.assertNotIn(obsolete, " ".join(body.split()),
                                  "Historical Created entries must not unconditionally gate current readiness")
 
+        readiness = self.section(self.workflow("validation-execute-fixes"), "### Current approval readiness")
+        guard = self.paragraph(readiness, "first non-blank", "## Contract Check", "## Code Review",
+                               "## Issue List", "blocked: verification check ",
+                               "stale: verification review pending", "**stop**")
+        self.ordered(readiness, guard, "Compute current approval readiness from")
+
     def test_only_revoked_never_started_fixes_without_execution_evidence_are_inactive(self) -> None:
         sources = self.approval_sources()
         exclusion = self.paragraph(sources, "only", "inactive", "revoked", "never-started",
@@ -3280,6 +3319,84 @@ class ReviewRefreshGateTests(unittest.TestCase):
         self.assertRegex(gate, r"(?i)verif\w+")
         shared = self.workflow("spec-run").split("**4.6 Shared state.**", 1)[1]
         self.paragraph(shared, "review", "publication", "fallback", "before", "apply")
+
+        with self.subTest(boundary="coordinator"):
+            blocker = self.paragraph(returned, "composite", "incomplete", "independently verify",
+                                     "current", "evidence")
+            self.ordered(returned, blocker, "Accept the review transaction")
+            allowed = self.paragraph(returned, "only", "integration-validation: in-progress",
+                                     "blocker: verification check ", "notes", "none — blocked")
+            self.contains(allowed, "append", "final")
+            stopped = self.paragraph(returned, "blocker", "transaction", "verdict", "success delta")
+            self.assertRegex(stopped, r"(?i)\b(no|never|without|do not)\b")
+        with self.subTest(boundary="composite return"):
+            self.paragraph(self.workflow("composite-validation"), "cannot complete",
+                           "integration-validation: in-progress", "blocker: verification check ",
+                           "none — blocked", "delta", "evidence")
+        with self.subTest(boundary="shared state"):
+            self.paragraph(shared, "composite", "blocker", "step 4.3")
+            ownership = self.section(self.source("rules/contract-orchestration-state.md"),
+                                     "## Shared-file discipline")
+            self.paragraph(ownership, "composite", "blocker", "evidence", "only", "orchestrator")
+        with self.subTest(boundary="retain the separate leaf evidence"):
+            retained = self.paragraph(returned, "stopped", "retain", "separate leaf review evidence")
+            self.contains(retained, "existing attempt evidence", "without applying")
+        with self.subTest(boundary="route a completed child before redispatch"):
+            loop = self.section(self.workflow("spec-run"), "## Step 4 — Subtask loop")
+            self.paragraph(loop, "before routing", "`done`", "validator", "stopped composite resume")
+        with self.subTest(boundary="recover only the current leaf plan row"):
+            recovery = self.paragraph(returned, "stopped composite resume", "atomic-validation: complete",
+                                      "active child", "current combined tree", "no blocker")
+            reconciliation = self.paragraph(returned, "leaf publication or full-review fallback",
+                                            "`done` → `reviewed`", "only", "missing or stale",
+                                            "step 4.5", "without re-closing")
+            self.ordered(returned, recovery, reconciliation)
+        with self.subTest(boundary="prioritize interrupted publication"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            pending = self.paragraph(preflight, "stopped composite resume", "reviewed", "draft")
+            self.ordered(preflight, pending, "Unreviewed leaves:")
+            self.paragraph(returned, "stopped composite resume", "`reviewed`", "authorized draft")
+        with self.subTest(boundary="reconcile an existing draft before creation"):
+            publish = self.workflow("spec-run").split("**4.5 Pull request**", 1)[1].split("**4.6", 1)[0]
+            self.paragraph(publish, "stopped composite resume", "before creation", "authoritative",
+                           "same repository", "head", "base", "canonical URL", "open draft")
+        with self.subTest(boundary="resume a verified integration repair"):
+            self.paragraph(returned, "needs work", "verified composite result", "approved",
+                           "fix sibling", "existing", "deferred")
+        with self.subTest(boundary="manual checkpoint replay"):
+            manual = self.source("rules/contract-checkpoint-manual.md")
+            self.paragraph(manual, "stopped composite", "step 4.3", "unreceipted", "do not replay")
+        with self.subTest(boundary="recover only owned tracked bookkeeping"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            eligibility = self.paragraph(preflight, "manual stopped composite", "defer only", "tracked",
+                                         "staged", "unrelated")
+            reconciliation = self.paragraph(preflight, "exact expected bytes", "ordinary metadata commit",
+                                            "recorded branch", "literal paths", "clean-tree check")
+            self.ordered(preflight, eligibility, reconciliation, "5. Resume the earliest unfinished checkpoint:")
+        with self.subTest(boundary="retain recoverable evidence without a journal"):
+            self.paragraph(returned, "without an existing attempt store", "private", "0700",
+                           "native", "leaf", "byte digest", "without a checkpoint receipt")
+        with self.subTest(boundary="bind recordless integration repair before membership changes"):
+            verdict = self.section(self.workflow("composite-validation"), "## Step 2 — Verdict and close / fix")
+            evidence = self.paragraph(verdict, "recordless", "done", "needs work", "snapshot",
+                                      "current check", "active_children", "before changing membership")
+            self.ordered(verdict, evidence, "**If DONE:**")
+        with self.subTest(boundary="recognize the stopped route before generic helper recovery"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            stopped = self.paragraph(preflight, "verified stopped composite", "before ordinary helper",
+                                     "manual stopped", "without a receipt")
+            self.ordered(preflight, stopped, "Checkpoint resume:")
+        with self.subTest(boundary="look up the hosted branch before any push"):
+            publish = self.workflow("spec-run").split("**4.5 Pull request**", 1)[1].split("**4.6", 1)[0]
+            recovery = self.paragraph(publish, "stopped composite resume", "before any push",
+                                      "authoritative", "without pushing")
+            self.ordered(publish, recovery, "Push the branch")
+        with self.subTest(boundary="resume interrupted local bookkeeping without a draft"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            self.paragraph(preflight, "stopped composite resume", "unfinished",
+                           "reviewed", "remaining local", "draft")
+            self.paragraph(returned, "stopped composite resume", "`reviewed`", "remaining local",
+                           "metadata commit", "recorded url", "recovery evidence", "authorized draft")
 
 
 class InactiveFixConsumerTests(unittest.TestCase):
@@ -3460,6 +3577,23 @@ except Refusal as error:
     def test_baseline_actual_completion_and_delivery_readers_accept_active_history(self) -> None:
         self.assert_completion(0)
         self.assertEqual(self.delivery(validate=True)["items"], ["T-01"])
+
+        full = (self.task / "state.md").read_text()
+        quick = (full.replace("flow: full\n", "flow: quick\n", 1)
+                 .replace("## Solution Design\n", "## Contract (quick)\n", 1)
+                 .replace("## Subtask Progress\n",
+                          "## TDD (quick)\nlevel: integration\ntests: product checks\n"
+                          "red-observed: yes\ngreen-observed: yes\n\n## Subtask Progress\n", 1))
+        for flow, state in (("full", full), ("quick", quick)):
+            self.write(TASK / "state.md", state)
+            self.assert_completion(0)
+            for heading in ("## Contract Check", "## Code Review", "## Issue List"):
+                for marker in ("blocked: verification check test could not complete — interrupted",
+                               "stale: verification review pending"):
+                    with self.subTest(flow=flow, section=heading, marker=marker):
+                        blocked = state.replace(heading + "\n", f"{heading}\n\n  \n{marker}\n", 1)
+                        self.write(TASK / "state.md", blocked)
+                        self.assert_completion(1)
 
     def test_before_completion_accepts_a_bound_withdrawal_without_rewriting_history(self) -> None:
         state = self.withdraw()

@@ -53,6 +53,9 @@ When the caller owns publication, the reviewer returns its draft and pinned revi
 through `contract-verification → ## Review procedure`; the root publishes the record before
 applying the state delta and derives the notes entry from the publication result.
 
+For a stopped composite, only the orchestrator applies the verified blocker delta.
+See `/spec-run` step 4.3 for current evidence and the three permitted shared changes.
+
 After each sub-agent returns, the orchestrator verifies that the subtask's progress block is
 structurally intact (required fields present, status vocabulary valid). An agent that died
 mid-write leaves a truncated block; repair it or re-run the step before continuing.

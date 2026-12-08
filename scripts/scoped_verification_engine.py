@@ -932,8 +932,7 @@ def publish_bytes(root: Path, relative: str, data: bytes, *, exclusive: bool = F
     return target
 
 
-def preflight_store(repo: Repository, inputs_digest: str) -> Path:
-    store = store_directory(repo.common, "orchestrail-verification", create=True)
+def preflight_store(repo: Repository, inputs_digest: str) -> None:
     for relative in ("", "outputs", "receipts", "receipts/" + inputs_digest[7:]):
         directory = store_directory(repo.common, "orchestrail-verification" + ("/" + relative if relative else ""), create=True)
         if not directory.stat().st_mode & 0o222:
@@ -942,7 +941,6 @@ def preflight_store(repo: Repository, inputs_digest: str) -> Path:
         descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         os.close(descriptor)
         probe.unlink()
-    return store
 
 
 def effective_tree(repo: Repository, task: Path) -> tuple[str, set[str]]:
@@ -1633,9 +1631,11 @@ def referenced_receipts(task: Path, sampled: ReviewHistory | None = None) -> dic
     return found
 
 
-def reuse_receipt(repo: Repository, task: Path, store: Path, inputs: dict,
+def reuse_receipt(repo: Repository, task: Path, inputs: dict,
                   declared: bool, requested: bool,
-                  attempt: ExecutionState | None = None) -> tuple[dict | None, Path | None, list[str]]:
+                  attempt: ExecutionState | None = None, *, references: dict[str, list[dict]] | None = None,
+                  receipt_id: str | None = None) -> tuple[dict | None, Path | None, list[str]]:
+    """Verify the whole bucket, then choose an eligible reference or verify the requested one."""
     refused = set()
     if not requested:
         return None, None, ["disabled-by-flag"]
@@ -1660,10 +1660,12 @@ def reuse_receipt(repo: Repository, task: Path, store: Path, inputs: dict,
             refused.add("receipt-damaged:" + path.name)
     if len({canonical(receipt["command_status"]) for receipt, _ in usable}) > 1:
         refused.add("conflicting-receipts")
-    references = referenced_receipts(task)
-    referenced = [(receipt, path) for receipt, path in usable if any(
-        check["check"] == receipt["check"] and check["command_status"] == receipt["command_status"]
-        for check in references.get(receipt["receipt_id"], []))]
+    if references is None:
+        references = referenced_receipts(task)
+    referenced = [(receipt, path) for receipt, path in usable
+                  if (receipt_id is None or receipt["receipt_id"] == receipt_id) and any(
+                      check["check"] == receipt["check"] and check["command_status"] == receipt["command_status"]
+                      for check in references.get(receipt["receipt_id"], []))]
     if usable and not referenced:
         refused.add("not-referenced")
     if referenced and not refused:
@@ -1724,8 +1726,8 @@ def execute_run(args: argparse.Namespace, attempt: ExecutionState) -> dict:
     attempt.executable = shell_candidate(repo.work)
     command, inputs, reasons = check_inputs(repo, task, args.check, value, attempt.executable)
     try:
-        store = preflight_store(repo, inputs["inputs_digest"])
-        receipt, path, refused = reuse_receipt(repo, task, store, inputs, declared, args.reuse, attempt)
+        preflight_store(repo, inputs["inputs_digest"])
+        receipt, path, refused = reuse_receipt(repo, task, inputs, declared, args.reuse, attempt)
         if receipt is not None:
             return run_result(repo, receipt, path, "reused", [], "usable")
         status, output, started = execute_check(repo, args.check, command, attempt)
@@ -1931,6 +1933,8 @@ def record_checks(inputs: Inputs, prep: dict, draft: dict,
     references = referenced_receipts(inputs.task, history)
     data = read_source(inputs.ai / "context/runbook.md", optional=True)
     section = Markdown(data).section(((2, "Commands"),)) if data else None
+    declarations = first_field(section.body, "reusable") if section else None
+    reusable = {name.strip() for name in (declarations or "").split(",")}
     checks = []
     for check in draft["checks"]:
         name = check["check"]
@@ -1972,8 +1976,17 @@ def record_checks(inputs: Inputs, prep: dict, draft: dict,
             reasons.add("check-failure-unreported")
         if not same_tree:
             continue
-        action = "reused" if any(item["check"] == name and item["command_status"] == receipt["command_status"]
-                                  for item in references.get(check["receipt_id"], [])) else "executed"
+        action = "executed"
+        if check["receipt_id"] in references:
+            try:
+                reused, _, _ = reuse_receipt(inputs.repo, inputs.task, current, name in reusable, True,
+                                             references=references, receipt_id=check["receipt_id"])
+            except OSError:
+                reused = None
+            if reused != receipt:
+                reasons.add("check-missing")
+                continue
+            action = "reused"
         checks.append(check | {"command_status": receipt["command_status"], "evidence": evidence, "action": action})
     return checks
 
