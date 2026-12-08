@@ -3542,13 +3542,15 @@ class InactiveFixConsumerTests(unittest.TestCase):
 
     def bind_composite(self, state: str, children: tuple[str, ...] = ("T-01",), *,
                        recorded_base: bool = True) -> str:
+        source = self.repo / "src/a.py"
+        content = digest(source.read_bytes()) if source.is_file() else None
         subject = {
             "active_children": sorted(children),
             "repositories": [{
                 "base": self.base if recorded_base else None, "name": ".",
                 "paths": [{"path": "src/a.py", "status": "M" if recorded_base else "listed",
-                           "mode": 0o644, "kind": "file",
-                           "sha256": digest((self.repo / "src/a.py").read_bytes())}],
+                           "mode": 0o644 if content else None, "kind": "file" if content else None,
+                           "sha256": content}],
             }],
         }
         marker = f"verification: integration T-03 subject_digest={digest(canonical(subject))} " \
@@ -3848,6 +3850,61 @@ except Refusal as error:
             finally:
                 self.write("src/a.py", "def f():\n    return 2\n")
                 self.write(TASK / "state.md", current)
+        with self.subTest(composite_capture="deleted listed target without a recorded Git base"):
+            try:
+                (self.repo / "src/a.py").unlink()
+                deleted = self.bind_composite(native, recorded_base=False)
+                capture = subprocess.run(capture_argv, cwd=self.repo, env=self.env, text=True,
+                                         capture_output=True, timeout=20)
+                self.assertEqual(capture.returncode, 0, capture.stderr)
+                surface = json.loads(capture.stdout)
+                self.assertIn(surface["binding"], deleted)
+                self.assertEqual(surface["repositories"][0]["paths"], [
+                    {"path": "src/a.py", "status": "listed", "mode": None, "kind": None, "sha256": None},
+                ])
+                self.assert_completion(0)
+                self.write("src/a.py", "def f():\n    return 2\n")
+                self.assert_completion(1)
+            finally:
+                self.write("src/a.py", "def f():\n    return 2\n")
+                self.write(TASK / "state.md", current)
+        with self.subTest(composite_capture="manual project outside Git"):
+            git_repo, git_task = self.repo, self.task
+            self.repo = self.root / "manual"
+            self.task = self.repo / TASK
+            try:
+                self.write("src/a.py", "def f():\n    return 2\n")
+                self.write(TASK / "plan.md", reviewed_plan)
+                manual = re.sub(r"^  (?:branch|commits): [^\n]+\n", "", native, flags=re.M)
+                manual = manual.replace(f'"source_tips": {{".": "{self.head}"}}', '"source_tips": {}')
+                manual = self.bind_composite(manual, recorded_base=False)
+                argv = [*capture_argv[:3], str(self.task / "state.md"), *capture_argv[4:]]
+                capture = subprocess.run(argv, cwd=self.repo, env=self.env, text=True,
+                                         capture_output=True, timeout=20)
+                self.assertEqual(capture.returncode, 0, capture.stderr)
+                self.assertIn(json.loads(capture.stdout)["binding"], manual)
+                self.assert_completion(0)
+                self.assertEqual(self.delivery(status=1)["check"], "repository-set-missing")
+                self.write("src/a.py", "def f():\n    return 3\n")
+                self.assert_completion(1)
+                self.write("src/a.py", "def f():\n    return 2\n")
+                self.git("init", "src")
+                nested = subprocess.run(argv, cwd=self.repo, env=self.env, text=True,
+                                        capture_output=True, timeout=20)
+                self.assertEqual(nested.returncode, 1, nested.stdout + nested.stderr)
+                self.assertIn("nested Git", nested.stderr)
+                self.assert_completion(1)
+                (self.repo / "src/.git").rename(self.root / "nested-git")
+                (self.repo / "src/a.py").unlink()
+                outside = self.root / "outside.py"
+                outside.write_text("def f():\n    return 2\n")
+                (self.repo / "src/a.py").symlink_to(outside)
+                escape = subprocess.run(argv, cwd=self.repo, env=self.env, text=True,
+                                        capture_output=True, timeout=20)
+                self.assertEqual(escape.returncode, 1, escape.stdout + escape.stderr)
+                self.assert_completion(1)
+            finally:
+                self.repo, self.task = git_repo, git_task
         for changed in ("bytes", "mode", "new-path"):
             with self.subTest(composite_input=changed):
                 if changed == "bytes":
