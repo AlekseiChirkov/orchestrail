@@ -140,7 +140,11 @@ class RailsFixture(unittest.TestCase):
                             'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'Fixture',
                             'GIT_AUTHOR_EMAIL': 'fixture@example.invalid',
                             'GIT_COMMITTER_NAME': 'Fixture',
-                            'GIT_COMMITTER_EMAIL': 'fixture@example.invalid'}
+                            'GIT_COMMITTER_EMAIL': 'fixture@example.invalid',
+                            # Detached maintenance would write under .git between snapshots.
+                            'GIT_CONFIG_COUNT': '2',
+                            'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false',
+                            'GIT_CONFIG_KEY_1': 'gc.auto', 'GIT_CONFIG_VALUE_1': '0'}
         self.make_repository(self.project, {'a.txt': 'a\n', 'b.txt': 'b\n', 'sub/a.txt': 'sub\n',
                                             'sub/deeper/b.txt': 'deep\n', '.ai/state.md': 'state\n'})
         self.make_repository(self.outside, {'a.txt': 'outside\n'})
@@ -831,6 +835,22 @@ class GitReadIsolation(RailsFixture):
             arguments = call.split('args=', 1)[1].split()
             for network in ('fetch', 'ls-remote', 'push', 'pull', 'clone', 'remote'):
                 self.assertNotIn(network, arguments, call)
+
+
+class FixtureGitMaintenance(RailsFixture):
+    """Fixture Git never starts background maintenance that writes between snapshots."""
+
+    def fixture_config(self, key: str) -> str:
+        return subprocess.run([REAL_GIT, 'config', '--get', key], cwd=self.project, env=self.git_environ,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_fixture_git_disables_automatic_maintenance(self) -> None:
+        self.assertEqual(self.fixture_config('maintenance.auto'), 'false')
+        self.assertEqual(self.fixture_config('gc.auto'), '0')
+
+    def test_hook_environment_receives_no_fixture_git_settings(self) -> None:
+        self.assertFalse([key for key in self.environ if key.startswith('GIT_CONFIG_') and key != 'GIT_CONFIG_NOSYSTEM'])
+        self.assertFalse((self.home / '.gitconfig').exists())
 
 
 class OptionParsing(RailsFixture):
@@ -1694,7 +1714,7 @@ for state_case in STATE_CHANGE_CASES:
 
 
 CLASSES = (CoreSurface, DecisionCombination, OptionParsing, EventValidation, DecisionTable,
-           ResolutionTable, InvocationDetails, GitReadIsolation, SlowGitRead, FailClosedTable,
+           ResolutionTable, InvocationDetails, GitReadIsolation, FixtureGitMaintenance, SlowGitRead, FailClosedTable,
            DecidedTable, StagingTable, CommitTable, MessagePatterns, CommitDecisionOutput, SlowRuleRead,
            StateChangeTable)
 

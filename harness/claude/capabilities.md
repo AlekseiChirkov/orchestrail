@@ -109,19 +109,28 @@ remain unchanged. Finalization dry-run never emits telemetry.
 always-on-path: $HOME/.claude/CLAUDE.md
 
 name: sub-agents
-state: unknown
+state: yes
+runtime: Claude Code 2.1.339
+verified: 2026-12-08
+evidence: docs/analysis/2026-12-08-claude-capability-probe.md
 
-Limitations: Spawning a separate worker context lacks versioned verification.
+Limitations: Agent tool; dispatch checks apply.
 
 name: concurrent-sub-agents
-state: unknown
+state: yes
+runtime: Claude Code 2.1.339
+verified: 2026-12-08
+evidence: docs/analysis/2026-12-08-claude-capability-probe.md
 
-Limitations: Multiple simultaneous workers lack versioned verification.
+Limitations: Orchestrator owns shared writes.
 
 name: agent-messaging
-state: unknown
+state: yes
+runtime: Claude Code 2.1.339
+verified: 2026-12-08
+evidence: docs/analysis/2026-12-08-claude-capability-probe.md
 
-Limitations: Sending a follow-up to a worker that retains context lacks versioned verification.
+Limitations: SendMessage to session workers.
 
 name: hooks
 state: yes
@@ -133,14 +142,20 @@ evidence: tests/hook-install.sh
 Limitations: Verify installation and checkpoint coverage separately for the current session.
 
 name: worktrees
-state: unknown
+state: yes
+runtime: Claude Code 2.1.339
+verified: 2026-12-08
+evidence: docs/analysis/2026-12-08-claude-capability-probe.md
 
-Limitations: Isolated Git worktrees for workers lack versioned verification.
+Limitations: Agent isolation worktree only.
 
 name: git
-state: unknown
+state: yes
+runtime: Claude Code 2.1.339
+verified: 2026-12-08
+evidence: docs/analysis/2026-12-08-claude-capability-probe.md
 
-Limitations: Session Git tool access lacks versioned verification.
+Limitations: Local Git; check GitHub separately.
 
 name: delivery-host
 state: unknown
