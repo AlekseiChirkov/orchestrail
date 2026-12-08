@@ -140,7 +140,11 @@ class RailsFixture(unittest.TestCase):
                             'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'Fixture',
                             'GIT_AUTHOR_EMAIL': 'fixture@example.invalid',
                             'GIT_COMMITTER_NAME': 'Fixture',
-                            'GIT_COMMITTER_EMAIL': 'fixture@example.invalid'}
+                            'GIT_COMMITTER_EMAIL': 'fixture@example.invalid',
+                            # Detached maintenance would write under .git between snapshots.
+                            'GIT_CONFIG_COUNT': '2',
+                            'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false',
+                            'GIT_CONFIG_KEY_1': 'gc.auto', 'GIT_CONFIG_VALUE_1': '0'}
         self.make_repository(self.project, {'a.txt': 'a\n', 'b.txt': 'b\n', 'sub/a.txt': 'sub\n',
                                             'sub/deeper/b.txt': 'deep\n', '.ai/state.md': 'state\n'})
         self.make_repository(self.outside, {'a.txt': 'outside\n'})
