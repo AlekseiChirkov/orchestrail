@@ -351,13 +351,10 @@ def inactive_fixes(state: str, task: Path, items: list[dict], *, require_reviewe
                 identity = classified_issue_title(title, legacy=not current)
                 require(identity, 'withdrawal-unresolved', 'Issue decision has an empty title')
                 titles[number] = identity
-                if label == 'Approved' and not reason:
+                if label == 'Approved' and not current and not reason:
                     suffix = LEGACY_APPROVAL_REASON.search(title)
                     if suffix:
-                        legacy_titles[heading, number] = classified_issue_title(
-                            title[:suffix.start()], legacy=not current)
-                    elif identity.endswith('.') and not identity.endswith('..'):
-                        legacy_titles[heading, number] = identity[:-1]
+                        legacy_titles[heading, number] = classified_issue_title(title[:suffix.start()], legacy=True)
             require(set(numbers) <= set(titles) and all(titles[number] for number in numbers),
                     'withdrawal-unresolved', 'Issue decisions lack stable classified identities')
             groups.append(set(numbers))
@@ -693,7 +690,8 @@ def check_composite_bindings(root: Path, task: Path, state: str,
 
 
 def validation_details(state: str, task: Path, *, canonical: bool,
-                       before_completion: bool, archive_audit: bool, journal: dict | None = None) -> dict:
+                       before_completion: bool, archive_audit: bool, journal: dict | None = None,
+                       local_native: bool = False) -> dict:
     phases = section(state, '## Phases')
     for phase in ('execution', 'validation'):
         expected = 'in-progress' if before_completion and phase == 'validation' else 'complete'
@@ -765,7 +763,8 @@ def validation_details(state: str, task: Path, *, canonical: bool,
         if not historical_archive and any(item['composite'] for item in items) and current_verification_state(
                 state, canonical=canonical):
             root = composite_root(task)
-            native = before_completion and native_composite_root(root, state, items)
+            native = ((before_completion or local_native) and task.parent.parts[-3:] == ('.ai', 'tasks', 'todo')
+                      and native_composite_root(root, state, items))
             check_composite_bindings(root, task, state, items, inactive, journal, native=native)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
@@ -804,10 +803,11 @@ def validation_details(state: str, task: Path, *, canonical: bool,
 
 
 def validation(state: str, task: Path, *, canonical: bool = False,
-               before_completion: bool = False, archive_audit: bool = False, journal: dict | None = None) -> dict:
+               before_completion: bool = False, archive_audit: bool = False, journal: dict | None = None,
+               local_native: bool = False) -> dict:
     try:
         return validation_details(state, task, canonical=canonical, before_completion=before_completion,
-                                  archive_audit=archive_audit, journal=journal)
+                                  archive_audit=archive_audit, journal=journal, local_native=local_native)
     except Refusal as error:
         raise Refusal(error.check, f'{task / "state.md"}: {error.reason}') from error
 
@@ -1814,6 +1814,7 @@ if __name__ == '__main__':
             require(args.pending_reviewed_child is None, 'composite-incomplete',
                     '--pending-reviewed-child requires --composite-subject')
             validation(state, task, canonical=args.canonical or args.before_completion,
-                       before_completion=args.before_completion, archive_audit=not args.before_completion)
+                       before_completion=args.before_completion, archive_audit=not args.before_completion,
+                       local_native=args.canonical)
     except Refusal as error:
         parser.exit(1, f'{error.check}: {error.reason}\n')
