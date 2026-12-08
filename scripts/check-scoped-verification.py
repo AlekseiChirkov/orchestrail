@@ -3391,6 +3391,12 @@ class ReviewRefreshGateTests(unittest.TestCase):
             recovery = self.paragraph(publish, "stopped composite resume", "before any push",
                                       "authoritative", "without pushing")
             self.ordered(publish, recovery, "Push the branch")
+        with self.subTest(boundary="resume interrupted local bookkeeping without a draft"):
+            preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
+            self.paragraph(preflight, "stopped composite resume", "unfinished",
+                           "reviewed", "remaining local", "draft")
+            self.paragraph(returned, "stopped composite resume", "`reviewed`", "remaining local",
+                           "metadata commit", "recorded url", "recovery evidence", "authorized draft")
 
 
 class InactiveFixConsumerTests(unittest.TestCase):
