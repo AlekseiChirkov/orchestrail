@@ -212,6 +212,10 @@ An absent journal uses existing reconciliation. Route changes follow
 5. Resume the earliest unfinished checkpoint:
    - Discovery incomplete: Step 1.
    - Discovery complete, model/stack setup missing: Steps 2–3.
+
+   - Verified stopped composite with a pending child plan update or a reviewed child
+     awaiting an authorized draft: use the stopped composite resume in step 4.3 first.
+
    - Unreviewed leaves: Step 4 at the first one, at its existing atomic/git checkpoint.
      In multi-repository mode that is `repo-set.py route`'s `next` leaf, the earliest
      unfinished leaf of the shared order, in whichever repository it belongs to.
@@ -371,6 +375,7 @@ recover conversation memory. Apply returned shared-file deltas after each checkp
 before another worker or composite check depends on them.
 Before routing a `done` leaf to the Validator on the manual route, use step 4.3's
 stopped composite resume when that leaf already closed in a verified stopped attempt.
+Use the same resume path for its reviewed child with pending authorized draft publication.
 
 On the manual route, re-read the plan and recompute the pending dependency order after each delta:
 approved integration siblings are runnable
@@ -665,13 +670,20 @@ the separate leaf review evidence and its complete report and plan delta with th
 attempt evidence, without applying them. Stop before a branch, pull request or later
 workflow step and report the blocked check and its existing resume command.
 
-**Stopped composite resume (manual route).** Before dispatch, reconcile a leaf whose plan
-row is still `done` and whose `atomic-validation: complete` belongs to this verified stopped
-attempt. Confirm that the same leaf is an active child. Require `integration-validation: complete`
-with no blocker and independently verify the composite's refreshed integration result against
-the current combined tree and active membership using the composite Guard. If integration
-still needs evidence, stop with the existing `/composite-validation <composite-description>`
-rerun command for that composite.
+**Stopped composite resume (manual route).** Before dispatch, reconcile the existing branch
+of a leaf whose `atomic-validation: complete` belongs to this verified stopped attempt.
+Accept a plan row still `done`, or already `reviewed` with an authorized draft still pending.
+Confirm that the same leaf is an active child. A refreshed DONE requires
+`integration-validation: complete` with no blocker. Independently verify the updated
+integration result against the current combined tree and active membership as in the
+composite Guard. If a check remains blocked or the refreshed result cannot be verified,
+stop with the existing `/composite-validation <composite-description>` rerun command.
+
+A verified composite result of NEEDS WORK also completes the check when the evidence
+confirms the normal outcome and current reviewed inputs for that attempt, with no remaining
+check blocker. Verify the approved decision, actual membership and assignment of any
+runnable fix sibling before continuing through the existing repair loop. Preserve the
+resulting integration status and the original deferred-issue stop when no repair is approved.
 
 Verify the retained leaf publication or full-review fallback separately against the exact
 assigned leaf and its current review inputs. If evidence is missing or stale, stop for
@@ -708,6 +720,12 @@ status in the report without adding it to the URL field.
 For the verified delivery child, record the exact stage intent first. Use the existing push and draft creation commands
 through the permitted route without requesting another workflow approval. Verify the
 authoritative head and canonical URL before recording publication.
+For a stopped composite resume with authorized publication, before creation look up the
+authoritative result for the recorded branch. Recover a unique open draft only when its
+head SHA and remote ref, base and canonical URL all match the same repository and recorded
+branch identity. Record that URL and continue. Create only after an authoritative absence
+of a matching publication and a fresh head check. Stop for a conflicting or uncertain
+result and leave other branches untouched.
 In multi-repository mode push and open the PR from the leaf's repository. Its base is
 `next.base_branch` from Step 4.1 — the stack parent in the same repository or that
 repository's base branch — never a branch of another repository. State the stack position

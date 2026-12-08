@@ -2363,7 +2363,12 @@ class ContextWorkflowContractTests(unittest.TestCase):
         self.assertRegex(prelude, r"(?i)(?:do not|never) read.{0,40}packet (?:content|body)")
         self.assertRegex(prelude, r"(?i)(?:only|pass).{0,50}packet path")
         self.assertIn("`contract-context → ## Receipts and expansion`", prelude)
-        self.assert_preserved(text, "## Step 0 —", "## Step 1 —",
+        stopped_resume = (
+            "\n   - Verified stopped composite with a pending child plan update or a reviewed child\n"
+            "     awaiting an authorized draft: use the stopped composite resume in step 4.3 first.\n\n"
+        )
+        self.assertIn(stopped_resume, text)
+        self.assert_preserved(text.replace(stopped_resume, "", 1), "## Step 0 —", "## Step 1 —",
                               "badf07693d97c0e7287527308480ad2c10536492eaaacd207ee2fe84df943539")
         self.assert_preserved(text, "## Step 5 —", None,
                               "e7c4125f6762881fbfc5319c70c6bfb23bbae3bb135f494c65dccc6d7124249c")
