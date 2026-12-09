@@ -164,8 +164,8 @@ T-04 | Validator fixtures without GNU tools | atomic-tests: green | atomic-execu
   commits: 02d101ff04dc2c400e15b3786f55fe0682943ffe, 95837feb27c46070879da2533b8af2f1a8bfe9e7, bb6aa7a9a369250fcb1637c3efffa1bedebd83f9, 2253f36240a6f950e830b9e45a5f7c43b172dcb7, 65231b28e7babd1704d28c5b1fcc6a94f115757d
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/276
 
-T-05 | Acceptance cleanup without /proc | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — /proc-free acceptance cleanup: ps table and ps -E marker tokens, recorded <group>:<start identity> per worker for the per-worker stop and both sweeps, one REQ-10 warning without a table; full validator Failed: 0
+T-05 | Acceptance cleanup without /proc | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close DONE — AC-10, AC-11, AC-18 and full validator Failed: 0 verified independently (macOS workaround and stock-tool PATH, Linux container); no critical or important finding; proposals recorded in batch
   target_files: scripts/validate-contracts.sh, tests/acceptance-cleanup.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -185,10 +185,18 @@ T-05 | Acceptance cleanup without /proc | atomic-tests: green | atomic-execution
          decision: an interrupted worker without a record yet keeps its running pid as a bare group in the interrupt sweep (no leader check, as before); the per-worker stop uses the recorded entry, else the bare pid as before
          finalize: plan T-05 → done and compression returned as deltas to the orchestrator; architecture: no change (the cleanup argument form is internal to the validator scheduler; .ai/memory/architecture.md already lists the /proc-free cleanup in the macOS host summary)
          context-packet: implementer successor none — no-packet
+         context-packet: validator none — unavailable
+         validation: independent — tests/acceptance-cleanup.py five scenarios exit 0 under workaround PATH and stock-tool PATH; source guard pass and oracle 26/26 under both; python:3.12-slim container five scenarios exit 0 (procps rejects ps -E: unsupported SysV option); bash -n clean; portability scan exit 0; shellcheck unavailable (gap); test file sha256 50c47aaa equals the frozen value; full.log Passed 921, Failed 0 accepted
+         validation: mutations — identity check removed, exact token weakened to prefix, ancestor protection removed, per-worker stop removed, interrupt sweep without recorded groups: each caught by its scenario
+         validation: probes — macOS zombie keeps its lstart (leader identity still matches while unreaped); ps lstart follows the locale (ru_RU.UTF-8 differs, ISO8859-5 emits non-UTF-8 bytes), consistent between recorder and helper under one environment
+         validation: repin — the dropped record (os.listdir("/proc") in acceptance_stop_owned) no longer exists in the source; genuinely stale
+         validation: gap — scripts/check-run-tests.py scheduler classes cannot run at this stack tip: validator fixture checkouts lack scripts/physical-tmpdir.sh (every fixture exits 2, macOS and Linux), and on macOS fixture_processes reads /proc directly; outside this leaf (introduced with the physical temporary directory helper), raised for task-level Validation
+         proposals: Do Now — run ps under LC_ALL=C in the cleanup helper and the group recorder (batch, recorded for /execution-finalize review). Do Later — repair check-run-tests.py validator fixtures and rerun the scheduler classes on Linux; shellcheck when available; Linux rerun of the five checks under AC-15. Optional — do not cache marker results when ps -E fails; observable test for the helper's own ps children; recorder read of /proc stat beyond the first line
+         verification: review T-05 check none — unavailable
   branch: fix/portable-acceptance-cleanup
   base_branch: fix/portable-validator-fixtures
   base_commit: 65231b28e7babd1704d28c5b1fcc6a94f115757d
-  commits: b6e9082b5cf1dcdbbe6534183546ccb260cc2428, 0a827ea809108a01eba4daf64915347cf8601271
+  commits: b6e9082b5cf1dcdbbe6534183546ccb260cc2428, 0a827ea809108a01eba4daf64915347cf8601271, 89f52cccc4d81f8953434c18d5557ee6cf6dd0b3
   pr: none
 
 T-06 | Duration clock without /proc/uptime | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -358,3 +366,15 @@ None
 ### Optional
 - scripts/run-with-timeout.py: make the signal handler avoid Popen.wait() (e.g. set a flag or use os.killpg plus os.waitpid directly) so a HUP/INT/TERM arriving while the main thread holds Popen's waitpid lock cannot deadlock; block the forwarded signals around Popen (signal.pthread_sigmask) so a signal before install_forwarding cannot orphan the group.
 - tests/validator-fixture-portability.py BARE_TIMEOUT: also match `timeout` followed by a quoted or variable bound, `--`, or an option with a separate argument (`-s KILL`), and report `stat --format`; neither form is present today.
+
+## Improvement Proposals (T-05)
+### Do Now
+- scripts/validate-contracts.sh acceptance_stop_owned and acceptance_record_group: run every `ps` call with `LC_ALL=C` (both the table/marker listing in the helper and the `ps -o lstart=` recorder). `lstart` follows LC_TIME (ru_RU.UTF-8 prints a localized date; ISO8859-5 prints non-UTF-8 bytes). In a non-UTF-8 locale the helper's `.decode()` raises, the row is dropped, a recorded leader then reads as absent (group owned despite a different identity) and the ancestor chain can break. Test first: a recorded-groups case under a non-UTF-8 locale where a live leader with another identity must not be signalled. Recorded in batch mode for /execution-finalize review; not applied.
+### Do Later
+- scripts/check-run-tests.py: validator fixture checkouts must copy scripts/physical-tmpdir.sh (every scheduler/job-count fixture exits 2 today, on macOS and Linux), and fixture_processes must not require /proc; then rerun the scheduler classes on Linux for AC-15 (regression introduced with the physical temporary directory helper; affects run-tests.sh coverage).
+- Run shellcheck -S warning on the changed validator regions once shellcheck is available.
+- Rerun the five acceptance cleanup checks in the Linux container during the task-level AC-15 regression.
+### Optional
+- environment_marks: when `ps -E` fails, return "unknown" and do not cache False in `marks` for the rest of the call; consider one stderr note when marker reading is unavailable (procps without /proc).
+- Add an observable check that the helper never signals its own `ps` children (the current frozen set cannot see that protection; the mutation only shows as a 7 s timeout).
+- acceptance_record_group reads only the first line of /proc/<pid>/stat; a comm with a newline would give a wrong identity. Read the whole file, as the Python helper does.
