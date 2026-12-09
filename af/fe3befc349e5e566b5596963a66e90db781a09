@@ -1,0 +1,55 @@
+.ai/adr/0043-task-031-macos-host-baseline.md
+  s_c029a06cb05480::t_1e40a33bf763d0 1-165
+.ai/adr/index.md
+  s_c642c99534cf95::t_32717723cf903e 55
+.ai/memory/architecture.md
+  s_c642c99534cf95::t_de3eace7498e14 383-392
+.ai/memory/state.md
+  s_c642c99534cf95::t_f8d4638111bf6f 22
+.ai/specs/031-macos-native-host-support.md
+  s_c642c99534cf95::t_a2cb9185e23dce 1-448
+.ai/tasks/todo/task-031-macos-native-host-support/T-01-physical-temporary-directory/description.md
+  s_c642c99534cf95::t_2dd1d92159dee7 1-70
+.ai/tasks/todo/task-031-macos-native-host-support/T-02-portable-transcript-size/description.md
+  s_c642c99534cf95::t_44e9289e42d450 1-53
+.ai/tasks/todo/task-031-macos-native-host-support/T-03-portability-guard/description.md
+  s_c642c99534cf95::t_bed46ab233d9e2 1-59
+.ai/tasks/todo/task-031-macos-native-host-support/T-04-portable-validator-fixtures/description.md
+  s_c642c99534cf95::t_29a42c12084506 1-59
+.ai/tasks/todo/task-031-macos-native-host-support/T-05-portable-acceptance-cleanup/description.md
+  s_c642c99534cf95::t_cb4e2f795a419b 1-67
+.ai/tasks/todo/task-031-macos-native-host-support/T-06-portable-duration-clock/description.md
+  s_c642c99534cf95::t_0a5a2ba062e5ec 1-43
+.ai/tasks/todo/task-031-macos-native-host-support/T-07-macos-host-documentation/description.md
+  s_c642c99534cf95::t_58ab26c8f8a009 1-47
+.ai/tasks/todo/task-031-macos-native-host-support/plan.md
+  s_c642c99534cf95::t_49a8481de36d04 1-55
+.ai/tasks/todo/task-031-macos-native-host-support/state-archive.md
+  s_c642c99534cf95::t_95dd61c8ec2c7a 1-75
+.ai/tasks/todo/task-031-macos-native-host-support/state.md
+  s_c642c99534cf95::t_c60ba5e63375a9 1-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "affe3befc349e5e566b5596963a66e90db781a09",
+  "prompts": {},
+  "sessions": {
+    "s_c029a06cb05480": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "293dad08-4222-49b6-8d3e-649afb99d4b8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
