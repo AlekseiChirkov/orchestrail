@@ -6,7 +6,7 @@
 |----|------|---------------------|------------|--------| --- | --- |
 | T-01 | Physical temporary directory at entry points | failing entry-point checks → canonicalize and refuse at entry → sync stage dir → re-pin | — | reviewed | claude-opus-5-5 |  |
 | T-02 | Portable transcript size in the hook | failing stock-tool hook case → portable size source → hook suites → re-pin | T-01 | reviewed | claude-opus-5-5 |  |
-| T-03 | Portability guard for shipped shell code | failing scanner and check cases → scanner → validator check → re-pin | T-02 | done | claude-opus-5-5 |  |
+| T-03 | Portability guard for shipped shell code | failing scanner and check cases → scanner → validator check → re-pin | T-02 | reviewed | claude-opus-5-5 |  |
 | T-04 | Validator fixtures without GNU tools | failing helper and locale cases → timeout helper → replace call sites and mode reads → re-pin | T-03 | not-started | claude-opus-5-5 |  |
 | T-05 | Acceptance cleanup without /proc | failing ps-path ownership cases → ps table and marker → recorded groups → warning → re-pin | T-04 | not-started | claude-opus-5-5 |  |
 | T-06 | Duration clock without /proc/uptime | failing timing cases → EPOCHREALTIME fallback → re-pin | T-05 | not-started | claude-opus-5-5 |  |
