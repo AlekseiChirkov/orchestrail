@@ -1,0 +1,19 @@
+tests/log-step-hook.sh
+  s_c08a92ea1d52ca::t_faafc3521d26d3 281-391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57e506edda6bf1a2a4cb965c602bb6ffc906a9fd",
+  "prompts": {},
+  "sessions": {
+    "s_c08a92ea1d52ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a05551a46e23922aa",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
