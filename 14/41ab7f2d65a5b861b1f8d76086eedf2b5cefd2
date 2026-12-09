@@ -1,0 +1,29 @@
+tests/result-timing.py
+  s_c642c99534cf95::t_b0320e312813aa 1-218
+scripts/validate-contracts.sh
+  s_9bc100337d5965::t_d3f8c1418fc44d 2988-2997
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2",
+  "prompts": {},
+  "sessions": {
+    "s_9bc100337d5965": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ad06ae26c95a4843d",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
