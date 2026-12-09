@@ -2829,6 +2829,16 @@ check "test_shell_paths_public_defaults_pass_syntax" \
 check "test_shell_paths_relocated_checkout_preserves_overrides" \
   "$(test_shell_paths_relocated_checkout_preserves_overrides && echo pass || echo 'relocation or override behavior failed')"
 
+# ── Physical temporary directory at the entry points ────────────────
+check "test_physical_tmpdir_validator_fixture_is_physical" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" validator-fixture && echo pass || echo 'a validator fixture under a linked TMPDIR ending in / must be physical without //')"
+check "test_physical_tmpdir_children_see_normalized_path" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" children-normalized && echo pass || echo 'children of run-tests.sh and sync.sh must see the physical TMPDIR without trailing or doubled slashes')"
+check "test_physical_tmpdir_unset_stage_uses_resolved_tmp" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" unset-stage && echo pass || echo 'with TMPDIR unset or empty, children and the staged XDG_CONFIG_HOME must use the resolved /tmp')"
+check "test_physical_tmpdir_unusable_directory_is_refused" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" unusable && echo pass || echo 'an unusable TMPDIR must be refused with the documented message and exit code before any result')"
+
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
   local -a helper_docs=(rules/contract-run-log.md workflows/discovery.md workflows/execution.md
