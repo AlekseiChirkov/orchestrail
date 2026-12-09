@@ -85,11 +85,12 @@ step attribution, and the validator can leave orphaned worker processes.
 
 ## Goal
 
-Make macOS 26 or later a first-class host. The validator, `scripts/run-tests.sh`,
+Make macOS 26 or later a first-class host. The validator,
 `scripts/sync.sh`, `scripts/setup-new-project.sh` and the shipped hooks pass and behave the same
 as on Linux when `PATH` holds a short list of named prerequisites (Bash 5.1+, Python 3.11+, Git,
 `jq`, `flock`) ahead of the macOS system tools, with no GNU coreutils. Fix the Git-rails
-fixture race so the suite is deterministic on current Git versions.
+fixture race so the suite is deterministic on current Git versions. `scripts/run-tests.sh` stays
+a Linux-only runner and reports that requirement on macOS (amended 2026-12-09, D-05).
 
 ## Scope
 
@@ -120,7 +121,7 @@ fixture race so the suite is deterministic on current Git versions.
 
 | Actor | Allowed actions |
 |---|---|
-| Maintainer on macOS | Runs the validator, `scripts/run-tests.sh` and `scripts/sync.sh` |
+| Maintainer on macOS | Runs the validator and `scripts/sync.sh`; `scripts/run-tests.sh` reports that it requires Linux (D-05) |
 | Consumer on macOS | Runs `scripts/setup-new-project.sh`; the harness runs the shipped hooks |
 | Harness process | Runs `hooks/*.sh` with `bash` resolved from its own `PATH` |
 | Acceptance scheduler | Starts, waits for and stops validator worker processes |
@@ -182,9 +183,10 @@ fixture race so the suite is deterministic on current Git versions.
   the system tools, that the harness process `PATH` must contain them for hooks, and that neither
   GNU coreutils nor a manual `TMPDIR` export is required.
 - **REQ-13** WHILE running on Linux, THE SYSTEM SHALL keep every existing check result unchanged.
-- **REQ-14** WHILE running under the stock macOS PATH, THE SYSTEM SHALL produce a passing coverage
-  verdict from `scripts/run-tests.sh`, with skips relaxed only by conditions already defined in
-  `scripts/test-conditions.json`.
+- **REQ-14** WHILE running under the stock macOS PATH, WHEN `scripts/run-tests.sh` starts, THE SYSTEM
+  SHALL exit 3 with `ERROR: Linux is required` before running any test, and SHALL leave
+  `scripts/test-conditions.json` unchanged. (Amended 2026-12-09 by owner decision D-05; it previously
+  required a passing coverage verdict on macOS.)
 - **REQ-15** THE SYSTEM SHALL run every shell invocation of a time-bound command in
   `scripts/validate-contracts.sh` (currently `:3376`, `:3414`, `:3461`, `:3656`) through one shared
   Python helper, `scripts/run-with-timeout.py`, that starts the child in a new session, sends
@@ -226,7 +228,7 @@ worker set with its group start identities (REQ-16) lives only in the validator 
 
 | Attribute | Target | Verification |
 |---|---|---|
-| Suite duration on macOS | Within the existing 900 s ceiling of `scripts/run-tests.sh` | Timed run on the maintainer's macOS host |
+| Suite duration on macOS | Not applicable since D-05: `scripts/run-tests.sh` is Linux-only; the validator on macOS stays within its existing run time | Timed validator run on the maintainer's macOS host |
 | Hook overhead | No additional process per hook event compared with `stat -c` | Code review of the size helper |
 | Determinism | `test_git_rails_acceptance` passes 5 consecutive runs on macOS with Git ≥ 2.47 | Repeated run log |
 
@@ -305,7 +307,8 @@ the stock macOS PATH.
 - **AC-15** (REQ-13) Given a Linux host, when the full validator runs before and after the change, then
   the set of `[PASS]` names after is a superset of the set before, and `Failed: 0` holds after.
 - **AC-16** (REQ-14) Given the stock macOS PATH, when `bash scripts/run-tests.sh` runs on macOS 26, then
-  it exits 0 and reports a passing coverage verdict, and `scripts/test-conditions.json` is unchanged.
+  it exits 3 and prints `ERROR: Linux is required` before any test, and `scripts/test-conditions.json`
+  is unchanged. (Amended 2026-12-09, D-05.)
 - **AC-17** (REQ-15) Given the timeout helper, when it runs `sleep 5` with bound 1, then it exits 124
   within 3 s and no `sleep` from that run is alive; when it runs `sh -c 'exit 7'` with bound 5, then it
   exits 7; when the bound is `0` or `x`, then it exits 2.
@@ -366,7 +369,7 @@ the stock macOS PATH.
 - A-09 | Final sweep on macOS | Resolved: track every started worker's pid and group | Source: owner answer 2026-12-08 | Reversible: yes
 - A-10 | Coverage skips on macOS | Resolved: accept skips relaxed by existing conditions | Source: owner answer 2026-12-08 | Reversible: yes
 - A-11 | Exit codes for an unusable `TMPDIR` | Resolved: follow each entry point's existing convention (2, 3, 1) | Source: `scripts/run-tests.sh:3-4`, `scripts/sync.sh:62-65`, `scripts/validate-contracts.sh` configuration errors exit 2 | Reversible: yes
-- A-12 | Guard scope | Resolved: shipped runtime shell only; test portability is enforced by the macOS runs (AC-04, AC-16) | Source: best practice; avoids false positives on classifier data in `tests/git-rails.sh` and `tests/hook-install.sh` | Reversible: yes
+- A-12 | Guard scope | Resolved: shipped runtime shell only; test portability is enforced by the macOS validator run (AC-04; AC-16 since D-05 covers only the runner's Linux requirement) | Source: best practice; avoids false positives on classifier data in `tests/git-rails.sh` and `tests/hook-install.sh` | Reversible: yes
 - A-13 | REQ-11 delivered before development | Resolved: keep REQ-11, AC-12 and AC-13 unchanged as
   binding behavior; treat REQ-11 and AC-12 as met by the existing fixture settings and tests, and
   plan no implementation subtask for them; AC-13 is verified by the macOS acceptance runs | Source:
@@ -379,6 +382,7 @@ the stock macOS PATH.
 - D-02 | Canonicalize `TMPDIR` at entry rather than per fixture or by preflight | Overrides: runbook note `.ai/context/runbook.md:14-15` | Rationale: one fix point, no manual step | Follow-up: update the runbook note
 - D-03 | Keep `deploy-skills.py`'s strict registry check | Overrides: none | Rationale: the check is correct; the fixtures were wrong | Follow-up: none
 - D-04 | Support macOS 26 or later only | Overrides: none | Rationale: the only verified host; its tools provide `%N`, `realpath`, `sha256sum`, `truncate` | Follow-up: record in the ADR
+- D-05 | Keep `scripts/run-tests.sh` Linux-only; on macOS it exits 3 with `ERROR: Linux is required` instead of crashing | Overrides: REQ-14 and AC-16 as written on 2026-12-08 (passing coverage verdict on macOS) | Rationale: the runner engine relies on `/proc`, `CLOCK_BOOTTIME` and a child subreaper by design; its suites pin a Linux `PATH`; the validator, sync and setup remain verified on macOS | Source: owner decision 2026-12-09 during validation | Follow-up: documentation states the Linux requirement
 
 Rejected alternatives: preflight-only coreutils detection (keeps an extra install and ordering
 step); per-fixture canonicalization (about 18 shell call sites plus Python tests to keep
@@ -405,6 +409,9 @@ condition-skipped tests portable (separate, larger scope).
 - Q: REQ-11 was delivered on main after this specification was written; does it stay in scope? →
   A: Yes, as binding behavior already met; development adds only the AC-13 macOS evidence (A-13,
   auto-mode, from the recorded delivery on main).
+- Q: Should `scripts/run-tests.sh` become portable to macOS, or stay Linux-only? → A: Stay
+  Linux-only; on macOS it exits 3 with `ERROR: Linux is required`, and the documentation says so
+  (owner decision during validation; D-05 amends REQ-14 and AC-16).
 
 ## Open Questions
 
@@ -438,7 +445,7 @@ None.
 | 6 | Non-functional targets measurable | PASS — 900 s ceiling, process count, 5 consecutive runs |
 | 7 | Data model and contracts specified or N/A | PASS — Data Model N/A with reason; Contracts table |
 | 8 | Error, empty, boundary, concurrency cases | PASS — Edge Cases table |
-| 9 | Every ambiguity recorded | PASS — A-01..A-13, D-01..D-04 |
+| 9 | Every ambiguity recorded | PASS — A-01..A-13, D-01..D-05 |
 | 10 | No blocker question remains | PASS — Open Questions: none |
 | 11 | Existing-code claims cited and verified | PASS — re-verified by author and critic on 2026-12-09, including the moved `tests/git-rails.sh` lines |
 | 12 | Terminology matches project definitions | PASS |
@@ -446,3 +453,9 @@ None.
 | 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none (2026-12-09 refinement; earlier session: 4 rounds, 100/100) |
 
 Verdict: READY FOR DEVELOPMENT.
+
+## Change Log
+
+| Date | Task | Delta | Class | Edit | Source |
+|---|---|---|---|---|---|
+| 2026-12-10 | task-031-macos-native-host-support | S-01 | implemented-differently | REQ-14 and AC-16 now require `scripts/run-tests.sh` to exit 3 with `ERROR: Linux is required` on macOS instead of a passing coverage verdict; Goal, Actors, Non-Functional and A-12 wording aligned; D-05 and a 2026-12-09 clarification added | Owner decision `run-tests-linux-only` (task state Assumptions; Issue List #3 amended, #4 withdrawn); verified by the platform-report test in `scripts/check-run-tests.py` and an observed exit 3 on macOS |

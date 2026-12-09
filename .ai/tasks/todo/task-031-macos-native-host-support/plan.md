@@ -19,7 +19,7 @@
 | T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | latency RED → shorter reads → five runs → re-pin | T-12-fix-inventory-counts | reviewed | claude-opus-5-5 |  |
 | T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | failing scenario → arithmetic context → re-pin | T-13-fix-git-rails-budget-margin | reviewed | claude-opus-5-5 |  |
 | T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | subreaper reproduction → zombie-aware liveness → re-pin | T-14-fix-scanner-arithmetic-shift | reviewed | claude-opus-5-5 |  |
-| T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner memory | history-bearing Linux runs → architecture memory statement | T-15-fix-expiry-zombie-liveness | not-started | claude-opus-5-5 |  |
+| T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner memory | history-bearing Linux runs → architecture memory statement | T-15-fix-expiry-zombie-liveness | reviewed | claude-opus-5-5 |  |
 
 ## Execution Strategy
 

@@ -2,16 +2,16 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
-2026-12-09
+2026-12-09 (accepted 2026-12-10)
 
 ## Related Task
 
 - Task: [task-031-macos-native-host-support](../tasks/todo/task-031-macos-native-host-support/state.md)
-- Related pull request: not yet created
+- Related pull request: stacked pull requests #273–#287 (base `main`)
 - Related files: `scripts/physical-tmpdir.sh`, `scripts/validate-contracts.sh`, `scripts/run-tests.sh`,
   `scripts/sync.sh`, `hooks/log-step-hook.sh`, `scripts/portability-scan.py`,
   `scripts/run-with-timeout.py`, `docs/USAGE.md`, `.ai/context/environment.md`
@@ -131,6 +131,31 @@ Group-id reuse within the same second as the recorded `lstart` is not distinguis
 - `scripts/validate-contracts.sh`
 - `scripts/run-with-timeout.py`
 
+### Decision 5: the test runner stays Linux-only
+
+**What was decided:**
+`scripts/run-tests.sh` remains a Linux-only runner. On macOS it exits 3 with
+`ERROR: Linux is required` before any test instead of failing with a Python error; the
+documentation states the requirement. The validator, `scripts/sync.sh` and
+`scripts/setup-new-project.sh` are the commands verified on macOS.
+
+**Why:**
+Owner decision during validation (2026-12-09), after the runner engine was found to depend on
+`/proc`, `CLOCK_BOOTTIME` and a child subreaper by design, and several of its suites pin a Linux
+`PATH`. Spec D-05 amends REQ-14 and AC-16.
+
+**Alternatives:**
+Porting the runner engine and its suites to macOS (rejected as a larger, separate scope).
+
+**Consequences:**
+Coverage verdicts come from Linux only. Validator checks that run under the runner must tolerate
+its subreaper: a killed grandchild may remain a zombie owned by the runner for a while.
+
+**Related files:**
+- `scripts/run-tests.py`
+- `docs/USAGE.md`
+- `.ai/context/environment.md`
+
 ## Questions and Answers
 
 | Question | Answer | Impact on implementation |
@@ -140,26 +165,36 @@ Group-id reuse within the same second as the recorded `lstart` is not distinguis
 | How should worker cleanup behave on macOS? | `ps`-based table with process-group ownership; marker read with `ps -E` | Decision 4 |
 | Minimum supported macOS version? | macOS 26 or later | Decision 1 |
 | What replaces GNU `timeout` in validator fixtures? | A shared Python helper | Decision 4 |
+| Should `scripts/run-tests.sh` become portable to macOS? | No; it stays Linux-only and reports that on macOS | Decision 5 |
 
 ## Rejected Options
 
 Preflight-only coreutils detection; per-fixture canonicalization; skipping cleanup on macOS;
 tolerating lock files in the Git-rails snapshot; macOS 14+ support; GNU `timeout` as a prerequisite;
-making condition-skipped tests portable.
+making condition-skipped tests portable; porting the Linux test runner to macOS.
 
 ## Implications for Future Work
 
 - Keep `flock` and `jq` as named prerequisites; Bash 5.1 remains the minimum (`wait -n -p`).
 - Tests skipped through existing `scripts/test-conditions.json` conditions stay skipped on macOS.
+- Process-liveness checks in validator tests must treat a zombie as ended (the runner is a child subreaper).
 - ADR-0037's native filesystem operations remain the publication and archival mechanism on macOS.
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on 2026-12-10 at the stack tip (product commit `e0f340f0`):
+- macOS 26.3 (Darwin 25.3), stock PATH with the five prerequisites, physical TMPDIR:
+  `bash scripts/validate-contracts.sh` → Passed 925, Failed 0, Skipped 2, exit 0;
+  `bash scripts/sync.sh --stage <empty dir>` exit 0; `bash scripts/run-tests.sh` exit 3 with
+  `ERROR: Linux is required`; `tests/git-rails.sh` passed 5 consecutive runs (2338 tests each).
+- Linux (ubuntu:24.04 container, history-bearing clones): validator main 902/0 and tip 925/0, main's
+  `[PASS]` set a subset of the tip's; `bash scripts/run-tests.sh` identical to main (26 units pass,
+  golden-runs fails on both, the same 12 coverage violations).
+Limitation: the macOS baseline is verified on one host (macOS 26.3).
 
 ## References
 
 - Task: [state](../tasks/todo/task-031-macos-native-host-support/state.md)
-- Pull request: not yet created
+- Pull request: stacked pull requests #273–#287
 - Related documents: [specification 031](../specs/031-macos-native-host-support.md),
   [ADR-0037](0037-macos-host-compatibility.md)

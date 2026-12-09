@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: in-progress
+- validation: complete
 
 ## Task Analysis
 
@@ -259,7 +259,7 @@ T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/279
 
 
-T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DONE; reviewed
   target_files: scripts/check-run-tests.py, scripts/run-tests.sh, scripts/sync.sh, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
@@ -278,7 +278,7 @@ T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomi
   commits: 91c5b097, df4bf0ff
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/280
 
-T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DONE; reviewed
   target_files: scripts/check-context-tiering.py
   blocker: none
@@ -296,7 +296,7 @@ T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the
   commits: 03509170, f13877a3
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/281
 
-T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DONE; reviewed
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
@@ -320,7 +320,7 @@ T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python |
   blocker: none
   notes: verification: withdrawn T-11-fix-fixture-interpreter-path sha256:93117d48624c6b87c1ee2354591fb5fe906cd008a727a5806cd267310eb569c9
 
-T-12-fix-inventory-counts | Delivered host documentation and inventory counts | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+T-12-fix-inventory-counts | Delivered host documentation and inventory counts | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DONE; reviewed
   target_files: .ai/memory/architecture.md, docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
@@ -338,7 +338,7 @@ T-12-fix-inventory-counts | Delivered host documentation and inventory counts | 
   commits: 7f2470f4, 5edcad7a
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/283
 
-T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DONE; reviewed
   target_files: tests/git-rails.sh, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/validator-runtime-oracle.py
   blocker: none
@@ -356,7 +356,7 @@ T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-t
   commits: 7577f71e, ae0668c5, e16f1879
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/284
 
-T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DONE; reviewed
   target_files: tests/portability-guard.py, scripts/portability-scan.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
@@ -374,7 +374,7 @@ T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-do
   commits: 8e18d032, 288e18a8, 4c7cf3c1, fff663b5
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/285
 
-T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close — DONE; reviewed
   target_files: tests/validator-fixture-portability.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
@@ -392,15 +392,22 @@ T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | ato
   commits: b1bacd82, e0f340f0, 945e90a4
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/286
 
-T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner memory | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner memory | atomic-tests: n-a | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
   target_files: .ai/memory/architecture.md
   blocker: none
   notes: fix-task for Issue List #8 and #14 (shared)
          context-packet: implementer none — unavailable
+         tdd: none — Level none for the memory text (knowledge record; readers covered by lint and inventory tests); smoke evidence for #8 — Linux ubuntu:24.04 history-bearing clones: validator main 0bc77b97 902/0 (linux-main/validator.log), tip fff663b5 925/0 (linux-hist/validator.log), main [PASS] subset of tip (0 lost, 23 added); run-tests main (rt-main) vs tip e0f340f0 (rt-tip3) identical units (26 pass, golden-runs fails on both) and identical 12 coverage lines
+         green: .ai/memory/architecture.md states the Linux-only runner and validated status; lint-instructions exit 0
+         context-packet: validator none — unavailable
+         validation: independent pass — stale paragraph removed; Linux-only statement matches scripts/run-tests.py:1613-1614, :2852-2855, :158 and the docs; inventory sentence unchanged; architecture readers in check-context-pack (15), check-capture-output (11), check-scoped-verification (3) OK; raw Linux logs re-checked (subset, Failed 0, identical runner units and coverage); e0f340f0 tree covered by the runner's contract-validator unit
+         proposals: Do Now — commit the ADR Accepted status with the knowledge records (applied in the validation completion commit). Do Later — the golden-runs failure on Linux exists on main too. Optional — evidence log paths recorded here
+         verification: review T-16-fix-linux-baseline-evidence check none — unavailable
   branch: docs/linux-baseline-record
   base_branch: fix/expiry-zombie-liveness
   base_commit: 945e90a4233bfeb1e7ba53951d06a84d54c7cfbb
+  commits: 1c6f5c9d, ed1eabc9
 
 ## Execution Report
 Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
@@ -744,7 +751,7 @@ split: automatic — /spec-run override under /deliver-spec (critical and import
     Reason: optional (recheck C): tests/validator-fixture-portability.py and tests/acceptance-cleanup.py SIGKILL surviving recorded PIDs without a start-identity check; reached only when a test already fails. Deferred by the automatic split.
 
 ## Final Verification
-verification-record: {"observed_at":"2026-12-10T05:20:00+00:00","provenance":"orchestrator-run commands plus independent reviewer rechecks (task review recheck; per-fix validators)","coverage":"full stack 0bc77b97..e0f340f0 (all product and test changes, including fixes for issues 1-3, 5-7, 13); macOS full validator under the stock PATH; Linux full validator and run-tests on history-bearing clones of main and the tip; git-rails five-run determinism at the margin-fix tip; run-tests on macOS checked for the Linux-only exit. Limits: one macOS host (26.3); Linux checks in ubuntu:24.04 containers; the later commits after e0f340f0 change only task knowledge files.","source_tips":{".":"e0f340f0ca517bf12f2061df0dba2c5dcc6e4016"},"commands":[{"argv":["bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"macOS stock PATH, physical TMPDIR: Passed: 925, Failed: 0, Skipped: 2; All required contracts valid.","stderr":""},{"argv":["bash","scripts/run-tests.sh"],"exit_code":1,"stdout":"Linux tip e0f340f0: Units: 26 passed, 1 not passed (golden-runs, also failing on main 0bc77b97 with the same result); Coverage: 12 violations, identical set to main","stderr":""},{"argv":["bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"Linux tip fff663b5 (history clone): Passed: 925, Failed: 0, Skipped: 2; main 0bc77b97: Passed: 902, Failed: 0; main [PASS] set subset of tip, 0 lost","stderr":""},{"argv":["bash","tests/git-rails.sh"],"exit_code":0,"stdout":"macOS stock PATH, 5 consecutive runs at ae0668c5: Ran 2338 tests, OK (skipped=1) each","stderr":""},{"argv":["bash","scripts/run-tests.sh"],"exit_code":3,"stdout":"","stderr":"macOS stock PATH: ERROR: Linux is required"}]}
+verification-record: {"observed_at":"2026-12-09T22:40:00+00:00","provenance":"orchestrator-run commands with independent reviewer re-checks of the raw logs (task review recheck; per-fix validators; Linux baseline reviewer)","coverage":"full stack 0bc77b97..e0f340f0 (all product and test changes, fixes for issues 1-3, 5-7, 13); later commits change only knowledge records. macOS 26.3 stock PATH full validator; Linux ubuntu:24.04 history-bearing clones: full validator on main and fff663b5, run-tests on main and e0f340f0 (its contract-validator unit runs the full validator on the e0f340f0 tree). run-tests exits 1 on Linux at both main and the tip because golden-runs fails identically on both (pre-existing); on macOS it exits 3 with ERROR: Linux is required as amended (D-05). Limits: one macOS host; Linux in containers.","source_tips":{".":"e0f340f0ca517bf12f2061df0dba2c5dcc6e4016"},"commands":[{"argv":["bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"macOS 26.3 stock PATH, physical TMPDIR, tree e0f340f0: Passed: 925, Failed: 0, Skipped: 2; All required contracts valid.","stderr":""},{"argv":["bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"Linux history clone fff663b5: Passed: 925, Failed: 0, Skipped: 2","stderr":""},{"argv":["bash","scripts/validate-contracts.sh"],"exit_code":0,"stdout":"Linux history clone main 0bc77b97: Passed: 902, Failed: 0, Skipped: 2","stderr":""},{"argv":["comm","-23","/private/tmp/claude-502/s/795621702916/scratchpad/pass-main.txt","/private/tmp/claude-502/s/795621702916/scratchpad/pass-tip.txt"],"exit_code":0,"stdout":"","stderr":""},{"argv":["diff","/private/tmp/claude-502/s/795621702916/scratchpad/units-main.txt","/private/tmp/claude-502/s/795621702916/scratchpad/units-tip3.txt"],"exit_code":0,"stdout":"","stderr":""},{"argv":["diff","/private/tmp/claude-502/s/795621702916/scratchpad/cov-main.txt","/private/tmp/claude-502/s/795621702916/scratchpad/cov-tip3.txt"],"exit_code":0,"stdout":"","stderr":""},{"argv":["bash","tests/git-rails.sh"],"exit_code":0,"stdout":"macOS stock PATH at ae0668c5, 5 consecutive runs: Ran 2338 tests, OK (skipped=1) each","stderr":""}]}
 earlier-attempts: Linux run-tests at fff663b5 failed the contract-validator unit twice (expiry scenario counted a zombie under the runner's subreaper) — fixed by issue #13; Linux run-tests first attempt at fff663b5 exited 3 for a missing pytest in the container (environment, rerun with pytest).
 
 ## Deferred
@@ -757,7 +764,7 @@ earlier-attempts: Linux run-tests at fff663b5 failed the contract-validator unit
 
 ## Spec Sync
 sync: complete
-synced_at: 2026-12-10T05:30:00+00:00
+synced_at: 2026-12-09T22:30:00+00:00
 deltas: 1 (implemented-differently: 1, not-implemented: 0, implemented-beyond: 0)
 spec: .ai/specs/031-macos-native-host-support.md
 authority: orchestrated /validation-finalize under /spec-run (delivery child) after the contract and review recheck found no unresolved critical finding; auto-mode applied the owner decision run-tests-linux-only (S-01, REQ-14/AC-16); every other criterion spec-was-right
