@@ -1,0 +1,27 @@
+.ai/tasks/todo/task-031-macos-native-host-support/T-08-fix-run-tests-fixtures/description.md
+  s_c642c99534cf95::t_18556b1ec3f3d8 3-4,12-21,24,28,30,36,42-43,49
+.ai/tasks/todo/task-031-macos-native-host-support/T-10-fix-portable-test-runner/description.md
+  s_c642c99534cf95::t_7e2971a924f045 2-4,8-15,18,21-23,27-31,34-37,40-42
+.ai/tasks/todo/task-031-macos-native-host-support/T-12-fix-inventory-counts/description.md
+  s_c642c99534cf95::t_5275c8dd689398 2-4,7-8,12-15,17,20-21,24,26-27,31-32,35-37
+.ai/tasks/todo/task-031-macos-native-host-support/plan.md
+  s_c642c99534cf95::t_c12450b9c890b6 14,16-18,66
+.ai/tasks/todo/task-031-macos-native-host-support/state.md
+  s_c642c99534cf95::t_8d840d88babbf6 41,262-264,267-274,278,290,292-293,300,597,600,611,637,642
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "604fee94915d78439747cfdaad0d1cdcbe14f338",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
