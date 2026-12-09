@@ -48,8 +48,8 @@ None.
 
 ## Subtask Progress
 
-T-01 | Physical temporary directory at entry points | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — shared helper prints the physical slash-normalized TMPDIR or refuses; validator, run-tests.sh and sync.sh export it at entry (exit 2/3/1), sync stage state lives under it; validator copies receive the helper; source guard, warning prefix, amendment and oracle re-pinned
+T-01 | Physical temporary directory at entry points | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-01..AC-03 verified independently (workaround and stock session PATH, raw default TMPDIR), full validator Failed: 0 at ae465236, tests frozen since dd3a426f, guard/oracle re-pinned; 0 critical/important findings
   target_files: scripts/physical-tmpdir.sh, scripts/validate-contracts.sh, scripts/run-tests.sh, scripts/sync.sh, tests/physical-tmpdir.py, tests/log-step.sh, tests/validator-runtime-warning.py, tests/validator-runtime-warning-guard.py, tests/validator-runtime-characterization.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -62,10 +62,13 @@ T-01 | Physical temporary directory at entry points | atomic-tests: green | atom
          lint: bash -n clean on scripts/hooks/tests shell files; shellcheck not installed on this host
          architecture: helper row and run-tests.sh/sync.sh rows applied by the orchestrator; plan T-01 → done applied; the in-flight section note is deferred to the documentation leaf
          context-packet: implementer successor none — no-packet
+         validation: independent — 4/4 physical-tmpdir scenarios pass under workaround PATH and under the stock session PATH with raw default TMPDIR; source guard (main + 5 suites), warning (6 suites), characterization and oracle pass; test file blob b14c7c3b unchanged dd3a426f→ae465236; bash -n clean; shellcheck unavailable (gap)
+         proposals: Do Later — shellcheck run when available; Linux rerun of the four checks under AC-15. Optional — run-tests.sh --help/--list exit 3 on unusable TMPDIR; visible note for root-skipped mode-0555 case
+         verification: review T-01 check none — unavailable
   branch: feat/physical-temporary-directory
   base_branch: main
   base_commit: 0bc77b970411737b52b98ba8520ef686f5d321d4
-  commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702
+  commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702, ae4652369a7503d182037e753d7ea47accc9284c
   pr: none
 
 T-02 | Portable transcript size in the hook | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -214,3 +217,13 @@ note: no model override is requested at spawn unless eligibility is independentl
 - T-07 | model: `claude-opus-5-5` | confidence: preliminary | floor 1, no hard category | scores C1 A1 V2 R1 Ver3 Crit1 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
   description_sha256: 597b85977e344d59adba9736007259abd1d0ea9b5cba23b1e1290b0938288d5c
   plan_row_sha256: 4c371bae8919ad6a595522675c50893560545753f72c74c8285ed830cd3ebb3b
+
+## Improvement Proposals (T-01)
+### Do Now
+None
+### Do Later
+- Run shellcheck -S warning on scripts/physical-tmpdir.sh, scripts/run-tests.sh and scripts/sync.sh once shellcheck is available (not installed on this host).
+- Rerun the four test_physical_tmpdir_* checks in the Linux container during the task-level AC-15 regression.
+### Optional
+- scripts/run-tests.sh --help/--list exit 3 when TMPDIR is unusable, before usage handling; consider resolving only for real runs or documenting the order.
+- tests/physical-tmpdir.py silently drops the mode-0555 case for root; a diagnostic line would make the narrowing visible. The [ -d ] test in the helper is redundant after cd -P.
