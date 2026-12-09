@@ -2854,6 +2854,18 @@ check "test_portability_scan_rejects_unusable_root" \
 check "PORTABILITY: no GNU-only command in shipped shell code" \
   "$(portability_output="$(python3 -I "$REPO_ROOT/scripts/portability-scan.py" --root "$REPO_ROOT" 2>&1)" && echo pass || printf '%s\n%s' 'shipped shell code uses a GNU-only command without an allow marker:' "$portability_output")"
 
+# ── Validator fixtures without GNU-only tools ───────────────────────
+check "test_bounded_run_expiry_kills_the_process_group" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" timeout-expiry && echo pass || echo 'an expired bound must exit 124 within 3 s and leave no process of the run alive')"
+check "test_bounded_run_returns_the_child_status" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" timeout-status && echo pass || echo 'a bounded run must return the child status, 128+N for a signalled child, and pass the streams through')"
+check "test_bounded_run_rejects_malformed_bounds" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" timeout-usage && echo pass || echo 'a malformed bound or a missing command must exit 2 without running anything')"
+check "test_identity_scan_reads_bytes_under_a_utf8_locale" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" identity-locale && echo pass || echo 'the identity scan must count tokens after a 0xFF byte under a UTF-8 locale with system tools')"
+check "test_validator_fixtures_avoid_gnu_only_forms" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" source-forms && echo pass || echo 'the validator and the hook timing suite must not call GNU timeout or the GNU stat format option')"
+
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
   local -a helper_docs=(rules/contract-run-log.md workflows/discovery.md workflows/execution.md
