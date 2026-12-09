@@ -1,0 +1,19 @@
+.ai/memory/architecture.md
+  s_c642c99534cf95::t_303fb4732f1f05 133,389,411-417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ed1eabc9fecddcf602c14e2b24652d552c489f0c",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
