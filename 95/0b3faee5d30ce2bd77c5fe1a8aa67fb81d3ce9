@@ -1,0 +1,19 @@
+scripts/run-tests.py
+  s_156e4300e6f984::t_ea360ee8cb52ee 2017-2027
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "950b3faee5d30ce2bd77c5fe1a8aa67fb81d3ce9",
+  "prompts": {},
+  "sessions": {
+    "s_156e4300e6f984": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a03b9916e593e92c6",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
