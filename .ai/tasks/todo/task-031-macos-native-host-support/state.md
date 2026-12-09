@@ -161,14 +161,19 @@ T-04 | Validator fixtures without GNU tools | atomic-tests: green | atomic-execu
   branch: fix/portable-validator-fixtures
   base_branch: feat/shell-portability-guard
   base_commit: 9f160e2693930c067ad220dd779e2d91c4cc89ed
-  commits: 02d101ff04dc2c400e15b3786f55fe0682943ffe, 95837feb27c46070879da2533b8af2f1a8bfe9e7, bb6aa7a9a369250fcb1637c3efffa1bedebd83f9, 2253f36240a6f950e830b9e45a5f7c43b172dcb7
-  pr: none
+  commits: 02d101ff04dc2c400e15b3786f55fe0682943ffe, 95837feb27c46070879da2533b8af2f1a8bfe9e7, bb6aa7a9a369250fcb1637c3efffa1bedebd83f9, 2253f36240a6f950e830b9e45a5f7c43b172dcb7, 65231b28e7babd1704d28c5b1fcc6a94f115757d
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/276
 
 T-05 | Acceptance cleanup without /proc | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: scripts/validate-contracts.sh
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: fix/portable-acceptance-cleanup
+  base_branch: fix/portable-validator-fixtures
+  base_commit: 65231b28e7babd1704d28c5b1fcc6a94f115757d
+  commits: none
+  pr: none
 
 T-06 | Duration clock without /proc/uptime | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
