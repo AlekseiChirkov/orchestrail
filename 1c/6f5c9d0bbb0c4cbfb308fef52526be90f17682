@@ -1,0 +1,23 @@
+.ai/tasks/todo/task-031-macos-native-host-support/T-16-fix-linux-baseline-evidence/description.md
+  s_c642c99534cf95::t_15d54f5558fa6f 1-47
+.ai/tasks/todo/task-031-macos-native-host-support/plan.md
+  s_c642c99534cf95::t_ff7649aad72d94 17,22
+.ai/tasks/todo/task-031-macos-native-host-support/state.md
+  s_c642c99534cf95::t_aaa7f9530ec1af 317-319,321,392-403,431,609-611,620,629,631-632,642,658-659,679-689,696,699,703,706,709,712,715,719,722,724,727-729,746-764,767-768,777,781,784,787
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1c6f5c9d0bbb0c4cbfb308fef52526be90f17682",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
