@@ -287,7 +287,8 @@ class HookContract(unittest.TestCase):
         command.chmod(0o755)
         return dict(self.env, PATH=str(shim) + os.pathsep + self.env['PATH'])
 
-    def assert_transcript_recorded(self, identity: Record, data: Record, skill: str) -> None:
+    def assert_transcript_recorded(self, delivery: tuple[Record, Record], skill: str) -> None:
+        identity, data = delivery
         result = self.deliver(data)
         self.assertNotIn('transcript-evidence', result.stderr)
         self.assertEqual(self.status(identity)['state'], 'accepted', result.stderr)
@@ -301,41 +302,47 @@ class HookContract(unittest.TestCase):
         self.assertEqual(self.snapshot(), before, 'refused transcript mutated event state')
         self.assertEqual(self.status(identity)['state'], 'pending')
 
+    def check_transcript_with_spaces_is_recorded(self) -> None:
+        identity, line = self.dispatch()
+        data = self.payload(identity, line)
+        spaced = self.root / ('transcript with spaces ' + uuid.uuid4().hex + '.jsonl')
+        Path(data['agent_transcript_path']).rename(spaced)
+        data['agent_transcript_path'] = str(spaced)
+        self.assert_transcript_recorded((identity, data), 'atomic-execution-tests')
+
+    def check_transcript_above_bound_is_recorded(self) -> None:
+        identity, line = self.dispatch(skill='atomic-execution-implement')
+        data = self.payload(identity, line, skills=('atomic-execution-implement',),
+                            report=self.report(identity, tests='green'))
+        path = Path(data['agent_transcript_path'])
+        tail = path.read_bytes()
+        # A partial first row beyond the 16 MiB bound is discarded, not parsed.
+        path.write_bytes(b'{"filler":"' + b'x' * (16777216 + 4096) + b'"}\n' + tail)
+        self.assertGreater(path.stat().st_size, 16777216)
+        self.assert_transcript_recorded((identity, data), 'atomic-execution-implement')
+
+    def check_empty_and_unreadable_transcripts_are_refused(self) -> None:
+        identity, line = self.dispatch()
+        data = self.payload(identity, line)
+        Path(data['agent_transcript_path']).write_bytes(b'')
+        self.assert_transcript_refused(identity, data)
+        if os.geteuid() != 0:
+            identity, line = self.dispatch()
+            data = self.payload(identity, line)
+            unreadable = Path(data['agent_transcript_path'])
+            unreadable.chmod(0)
+            self.addCleanup(unreadable.chmod, 0o600)
+            self.assert_transcript_refused(identity, data)
+
     def test_hook_transcript_evidence_independent_of_stat_flavor(self) -> None:
         inherited = dict(self.env)
         for flavor, env in [('stat rejecting -c first on PATH', self.stat_rejecting_format_option()),
                             ('inherited PATH', inherited)]:
             with self.subTest(flavor=flavor):
                 self.env = env
-                identity, line = self.dispatch()
-                data = self.payload(identity, line)
-                spaced = self.root / ('transcript with spaces ' + uuid.uuid4().hex + '.jsonl')
-                Path(data['agent_transcript_path']).rename(spaced)
-                data['agent_transcript_path'] = str(spaced)
-                self.assert_transcript_recorded(identity, data, 'atomic-execution-tests')
-
-                identity, line = self.dispatch(skill='atomic-execution-implement')
-                data = self.payload(identity, line, skills=('atomic-execution-implement',),
-                                    report=self.report(identity, tests='green'))
-                path = Path(data['agent_transcript_path'])
-                tail = path.read_bytes()
-                # A partial first row beyond the 16 MiB bound is discarded, not parsed.
-                path.write_bytes(b'{"filler":"' + b'x' * (16777216 + 4096) + b'"}\n' + tail)
-                self.assertGreater(path.stat().st_size, 16777216)
-                self.assert_transcript_recorded(identity, data, 'atomic-execution-implement')
-
-                identity, line = self.dispatch()
-                data = self.payload(identity, line)
-                Path(data['agent_transcript_path']).write_bytes(b'')
-                self.assert_transcript_refused(identity, data)
-
-                if os.geteuid() != 0:
-                    identity, line = self.dispatch()
-                    data = self.payload(identity, line)
-                    unreadable = Path(data['agent_transcript_path'])
-                    unreadable.chmod(0)
-                    self.addCleanup(unreadable.chmod, 0o600)
-                    self.assert_transcript_refused(identity, data)
+                self.check_transcript_with_spaces_is_recorded()
+                self.check_transcript_above_bound_is_recorded()
+                self.check_empty_and_unreadable_transcripts_are_refused()
         self.env = inherited
 
     def test_hook_transcript_size_uses_one_portable_process(self) -> None:
