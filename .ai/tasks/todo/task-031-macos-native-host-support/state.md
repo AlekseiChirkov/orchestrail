@@ -312,6 +312,7 @@ T-10-fix-portable-test-runner | Runner reports Linux requirement instead of cras
   base_branch: fix/reference-deployment-helper
   base_commit: 997764fa6334e1459bede3b0c6c4019fbbbd8d46
   commits: 28ac6432, a5aec7ee, 950b3fae
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/282
 
 T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: skipped | atomic-execution: skipped | atomic-validation: skipped
   last_action: withdrawn 2026-12-09 — owner decision run-tests-linux-only
@@ -324,6 +325,9 @@ T-12-fix-inventory-counts | Architecture inventory counts | atomic-tests: not-st
   target_files: .ai/memory/architecture.md, docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
   notes: fix-task for Issue List #5
+  branch: docs/linux-only-test-runner
+  base_branch: fix/runner-platform-report
+  base_commit: a705702e724493ed8969686bd581698adc489130
 
 T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
