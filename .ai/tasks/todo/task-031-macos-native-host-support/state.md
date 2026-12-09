@@ -164,15 +164,31 @@ T-04 | Validator fixtures without GNU tools | atomic-tests: green | atomic-execu
   commits: 02d101ff04dc2c400e15b3786f55fe0682943ffe, 95837feb27c46070879da2533b8af2f1a8bfe9e7, bb6aa7a9a369250fcb1637c3efffa1bedebd83f9, 2253f36240a6f950e830b9e45a5f7c43b172dcb7, 65231b28e7babd1704d28c5b1fcc6a94f115757d
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/276
 
-T-05 | Acceptance cleanup without /proc | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: scripts/validate-contracts.sh
+T-05 | Acceptance cleanup without /proc | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — /proc-free acceptance cleanup: ps table and ps -E marker tokens, recorded <group>:<start identity> per worker for the per-worker stop and both sweeps, one REQ-10 warning without a table; full validator Failed: 0
+  target_files: scripts/validate-contracts.sh, tests/acceptance-cleanup.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: integration — 5 checks, AC coverage 3/4 (the fourth criterion, full validator Failed: 0 with guard and oracle re-pinned, is verified at GREEN)
+         tdd: red digest — AC-10 → test_acceptance_cleanup_stops_worker_descendants_without_proc; AC-18 → test_acceptance_cleanup_final_sweep_stops_session_children, test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups, test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader; AC-11 → test_acceptance_cleanup_warns_once_without_a_process_table; edge (marker with spaces, exact token vs longer index, other run directory, bare group, leader exited with member remaining, own ancestors never signalled, zombie-only group without KILL escalation, failing ps) → the session-child, recorded-groups and unavailable scenarios
+         tdd: red output — tests/acceptance-cleanup.py scenarios under workaround PATH and stock-tool PATH: 5 of 5 exit 1; every failure from the helper's FileNotFoundError on the process directory (traceback in stderr): probe sees the child outlive its worker, descendants/setsid child/interrupted group members alive 10 s later, exact and sweep markers own nothing, recorded <group>:<identity> and bare groups not owned, no WARNING line and a Traceback; interrupted region exits 130. Usage error exits 2. Nested source guard fails as expected until re-pinned at GREEN
+         tdd: seam — the test forces the ps table where /proc exists by replacing the literal text /proc in the copied scheduler with a nonexistent path; the implementation must reach the process filesystem only through that literal. The marker scenario runs in the host's own mode only (procps on Linux has no ps -E); on Linux it passes before the change, RED is observed on macOS
+         tdd: identity form — direct calls pass the ps lstart whitespace-normalized (single spaces, no trailing space) and the /proc starttime as a decimal string
+         tdd: green output — full validator (workaround PATH) Passed: 921, Failed: 0, Skipped: 2, exit 0; the five acceptance cleanup checks [PASS]; no Traceback and no /proc text in the log; target files byte-identical before and after the run
+         tdd: frozen set — tests/acceptance-cleanup.py unchanged since RED (50c47aaa); the five check lines unchanged; no amendment
+         stock-PATH: five scenarios exit 0; source guard pass; oracle 26/26
+         linux: python:3.12-slim container (bash 5.2, procps without ps -E): five scenarios exit 0 in native and forced-ps modes; the check-run-tests.py scheduler classes could not run because the Docker daemon stopped starting containers (left for the task-level Linux run)
+         mutations: identity check removed → recorded-groups fails; exact-token rule weakened to prefix → session-child fails; zombie counted live → recorded-groups fails (7.06 s); protecting the helper's own ps children is not observable by the frozen set (without it a call owning its caller's group times out after 7 s and still returns)
+         hook-timing: the FileNotFoundError '/proc' traceback came from this cleanup helper's stderr; it is absent from the full run log and --hook-timing-only is clean (51 tests OK)
+         repin: inventory fingerprint → 55aa7ee2 (399 records: 179 refreshed, the removed /proc listing record of the cleanup helper dropped, 8 new reviewed records for tests/acceptance-cleanup.py); manifest digest c0f9ca8e; amendment: scheduler after-text replaced in place, five named results appended after the fixture source-form result, AMENDMENT_SHA256 fcf7d3a0, ADDED_ANCHORS_SHA256 09fb7071; oracle ADDED_NAMES and NAMED_RESULTS extended
+         lint: bash -n clean on scripts/*.sh hooks/*.sh tests/*.sh; portability scan exit 0; test functions within limits; shellcheck not installed
+         decision: an interrupted worker without a record yet keeps its running pid as a bare group in the interrupt sweep (no leader check, as before); the per-worker stop uses the recorded entry, else the bare pid as before
+         finalize: plan T-05 → done and compression returned as deltas to the orchestrator; architecture: no change (the cleanup argument form is internal to the validator scheduler; .ai/memory/architecture.md already lists the /proc-free cleanup in the macOS host summary)
+         context-packet: implementer successor none — no-packet
   branch: fix/portable-acceptance-cleanup
   base_branch: fix/portable-validator-fixtures
   base_commit: 65231b28e7babd1704d28c5b1fcc6a94f115757d
-  commits: none
+  commits: b6e9082b5cf1dcdbbe6534183546ccb260cc2428, 0a827ea809108a01eba4daf64915347cf8601271
   pr: none
 
 T-06 | Duration clock without /proc/uptime | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
