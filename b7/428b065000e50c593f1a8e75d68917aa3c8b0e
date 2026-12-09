@@ -1,0 +1,31 @@
+.ai/adr/0043-task-031-macos-host-baseline.md
+  s_c642c99534cf95::t_b0d9f05dd5358d 5,9,14,134-158,168,174,180,185-193,198
+.ai/adr/index.md
+  s_c642c99534cf95::t_7a2742c5edf5d3 55
+.ai/memory/progress.md
+  s_c642c99534cf95::t_715632ea02c77c 491-493
+.ai/memory/state.md
+  s_c642c99534cf95::t_6431284be028d1 22
+.ai/specs/031-macos-native-host-support.md
+  s_c642c99534cf95::t_3fcd0fa911f978 88,92-93,124,186-189,231,310-311,372,385,412-414,448,456-461
+.ai/tasks/todo/task-031-macos-native-host-support/plan.md
+  s_c642c99534cf95::t_f3202446cec25e 22
+.ai/tasks/todo/task-031-macos-native-host-support/state.md
+  s_c642c99534cf95::t_19820faf6b2863 8,262,281,299,323,341,359,377,395-396,401-406,410,754,767
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b7428b065000e50c593f1a8e75d68917aa3c8b0e",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
