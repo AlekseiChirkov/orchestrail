@@ -97,14 +97,19 @@ T-02 | Portable transcript size in the hook | atomic-tests: green | atomic-execu
   branch: fix/portable-transcript-size
   base_branch: feat/physical-temporary-directory
   base_commit: 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
-  commits: 8068c6a7ce80415d635088ac4daa392116466350, 57e506edda6bf1a2a4cb965c602bb6ffc906a9fd, 3423128fdbf751f784d7f99296d154bb238fa80a, cf95a7d4a0a5276a15303be8ef1ec360b7e5c316
-  pr: none
+  commits: 8068c6a7ce80415d635088ac4daa392116466350, 57e506edda6bf1a2a4cb965c602bb6ffc906a9fd, 3423128fdbf751f784d7f99296d154bb238fa80a, cf95a7d4a0a5276a15303be8ef1ec360b7e5c316, 1ba5ac132cfde025d624a83f1f856f0995efec4f
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/274
 
 T-03 | Portability guard for shipped shell code | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: scripts/portability-scan.py, scripts/validate-contracts.sh
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: feat/shell-portability-guard
+  base_branch: fix/portable-transcript-size
+  base_commit: 1ba5ac132cfde025d624a83f1f856f0995efec4f
+  commits: none
+  pr: none
 
 T-04 | Validator fixtures without GNU tools | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
