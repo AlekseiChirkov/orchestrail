@@ -275,7 +275,7 @@ T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomi
   branch: fix/run-tests-fixture-helper
   base_branch: docs/macos-host-baseline
   base_commit: 1376c712e6ca2d22522a631f5c0aff0e65e80da2
-  commits: 91c5b097, df4bf0ff
+  commits: 91c5b0973d436bb814f1dff5380d27d95aad6402, df4bf0ffdfd9ecd734d9bf80485507b06286e3a3, 604fee94915d78439747cfdaad0d1cdcbe14f338
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/280
 
 T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -293,7 +293,7 @@ T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the
   branch: fix/reference-deployment-helper
   base_branch: fix/run-tests-fixture-helper
   base_commit: 604fee94915d78439747cfdaad0d1cdcbe14f338
-  commits: 03509170, f13877a3
+  commits: 03509170d6c8ebf0c8d102b43609d861b30b1db7, f13877a3a454ce1b02b4f4a00e2f7df06022ed90, 997764fa6334e1459bede3b0c6c4019fbbbd8d46
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/281
 
 T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -311,7 +311,7 @@ T-10-fix-portable-test-runner | Runner reports Linux requirement instead of cras
   branch: fix/runner-platform-report
   base_branch: fix/reference-deployment-helper
   base_commit: 997764fa6334e1459bede3b0c6c4019fbbbd8d46
-  commits: 28ac6432, a5aec7ee, 950b3fae
+  commits: 28ac6432902f1c7337b0fc125e7031c019be6d69, a5aec7ee61bced60463b4892496e0b5b0187ae87, 950b3faee5d30ce2bd77c5fe1a8aa67fb81d3ce9, a705702e724493ed8969686bd581698adc489130
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/282
 
 T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -335,7 +335,7 @@ T-12-fix-inventory-counts | Delivered host documentation and inventory counts | 
   branch: docs/linux-only-test-runner
   base_branch: fix/runner-platform-report
   base_commit: a705702e724493ed8969686bd581698adc489130
-  commits: 7f2470f4, 5edcad7a
+  commits: 7f2470f448301cc4c4f7461bcf14afc1effc8353, 5edcad7a8950aaaf2402db4bef5001d0a27a7c6e, 54b72edddde62a535b3e81d26c8da201728e680b
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/283
 
 T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -353,7 +353,7 @@ T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-t
   branch: fix/git-rails-budget-margin
   base_branch: docs/linux-only-test-runner
   base_commit: 54b72edddde62a535b3e81d26c8da201728e680b
-  commits: 7577f71e, ae0668c5, e16f1879
+  commits: 7577f71e0226b4904d65f38999e095983ca5e496, ae0668c538d4bd6add54b4c6e2571ec293eb742e, e16f18794d25bbe68553caf2df02f15457b97be8
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/284
 
 T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -371,7 +371,7 @@ T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-do
   branch: fix/scanner-arithmetic-shift
   base_branch: fix/git-rails-budget-margin
   base_commit: e16f18794d25bbe68553caf2df02f15457b97be8
-  commits: 8e18d032, 288e18a8, 4c7cf3c1, fff663b5
+  commits: 8e18d0326ff902dafa928df49c97fe43593d855b, 288e18a81a672f7b70d9f397a9885f903ac6fc06, 4c7cf3c10dc80223a9332cd892ba2422c53b8a2f, fff663b5bb262a38b85290183988fd41b4ffbe92
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/285
 
 T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -389,7 +389,7 @@ T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | ato
   branch: fix/expiry-zombie-liveness
   base_branch: fix/scanner-arithmetic-shift
   base_commit: fff663b5bb262a38b85290183988fd41b4ffbe92
-  commits: b1bacd82, e0f340f0, 945e90a4
+  commits: b1bacd82e69e293a0b944b44af4b4301f8e3c30f, e0f340f0ca517bf12f2061df0dba2c5dcc6e4016, 945e90a4233bfeb1e7ba53951d06a84d54c7cfbb
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/286
 
 T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner memory | atomic-tests: n-a | atomic-execution: complete | atomic-validation: complete
@@ -407,7 +407,8 @@ T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner
   branch: docs/linux-baseline-record
   base_branch: fix/expiry-zombie-liveness
   base_commit: 945e90a4233bfeb1e7ba53951d06a84d54c7cfbb
-  commits: 1c6f5c9d, ed1eabc9
+  commits: 1c6f5c9d0bbb0c4cbfb308fef52526be90f17682, ed1eabc9fecddcf602c14e2b24652d552c489f0c, b7428b065000e50c593f1a8e75d68917aa3c8b0e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/287
 
 ## Execution Report
 Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
