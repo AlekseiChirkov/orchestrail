@@ -278,6 +278,117 @@ class HookContract(unittest.TestCase):
             stream.write(compact({'type':'assistant','message':{'content':'x' * 2048}}) + '\n')
         self.rejected(identity, payload)
 
+    def stat_rejecting_format_option(self) -> Environment:
+        # BSD stat, as shipped with macOS, has no GNU -c option.
+        shim = self.root / 'stat without format option'
+        shim.mkdir()
+        command = shim / 'stat'
+        command.write_text('#!/bin/sh\necho "stat: illegal option -- c" >&2\nexit 1\n')
+        command.chmod(0o755)
+        return dict(self.env, PATH=str(shim) + os.pathsep + self.env['PATH'])
+
+    def assert_transcript_recorded(self, identity: Record, data: Record, skill: str) -> None:
+        result = self.deliver(data)
+        self.assertNotIn('transcript-evidence', result.stderr)
+        self.assertEqual(self.status(identity)['state'], 'accepted', result.stderr)
+        steps = [e for e in self.events(identity['run_id']) if e['event'] == 'step']
+        self.assertEqual([step['step'] for step in steps], [skill])
+
+    def assert_transcript_refused(self, identity: Record, data: Record) -> None:
+        before = self.snapshot()
+        result = self.deliver(data)
+        self.assertIn('transcript-evidence', result.stderr)
+        self.assertEqual(self.snapshot(), before, 'refused transcript mutated event state')
+        self.assertEqual(self.status(identity)['state'], 'pending')
+
+    def test_hook_transcript_evidence_independent_of_stat_flavor(self) -> None:
+        inherited = dict(self.env)
+        for flavor, env in [('stat rejecting -c first on PATH', self.stat_rejecting_format_option()),
+                            ('inherited PATH', inherited)]:
+            with self.subTest(flavor=flavor):
+                self.env = env
+                identity, line = self.dispatch()
+                data = self.payload(identity, line)
+                spaced = self.root / ('transcript with spaces ' + uuid.uuid4().hex + '.jsonl')
+                Path(data['agent_transcript_path']).rename(spaced)
+                data['agent_transcript_path'] = str(spaced)
+                self.assert_transcript_recorded(identity, data, 'atomic-execution-tests')
+
+                identity, line = self.dispatch(skill='atomic-execution-implement')
+                data = self.payload(identity, line, skills=('atomic-execution-implement',),
+                                    report=self.report(identity, tests='green'))
+                path = Path(data['agent_transcript_path'])
+                tail = path.read_bytes()
+                # A partial first row beyond the 16 MiB bound is discarded, not parsed.
+                path.write_bytes(b'{"filler":"' + b'x' * (16777216 + 4096) + b'"}\n' + tail)
+                self.assertGreater(path.stat().st_size, 16777216)
+                self.assert_transcript_recorded(identity, data, 'atomic-execution-implement')
+
+                identity, line = self.dispatch()
+                data = self.payload(identity, line)
+                Path(data['agent_transcript_path']).write_bytes(b'')
+                self.assert_transcript_refused(identity, data)
+
+                if os.geteuid() != 0:
+                    identity, line = self.dispatch()
+                    data = self.payload(identity, line)
+                    unreadable = Path(data['agent_transcript_path'])
+                    unreadable.chmod(0)
+                    self.addCleanup(unreadable.chmod, 0o600)
+                    self.assert_transcript_refused(identity, data)
+        self.env = inherited
+
+    def test_hook_transcript_size_uses_one_portable_process(self) -> None:
+        adapter = (SOURCE / 'hooks' / 'log-step-hook.sh').read_text()
+        self.assertFalse('stat -c' in adapter, 'GNU stat -c is unavailable on macOS')
+        start = adapter.index('transcript_skill() {')
+        body = adapter[start:adapter.index('\n}', start)]
+        sizing = [row for row in body.splitlines() if row.lstrip().startswith('size=')]
+        self.assertTrue(sizing, 'transcript_skill must measure the transcript size')
+        self.assertEqual(sum(row.count('$(') for row in sizing), 1,
+                         'the transcript size must start exactly one process')
+        self.assertFalse(any('|' in row.split('||')[0] for row in sizing),
+                         'the transcript size must not add a pipeline process')
+
+    def mktemp_replacing_trailing_template_only(self) -> Environment:
+        # BSD mktemp, as shipped with macOS, replaces only the trailing run of Xs
+        # and creates the file exclusively; a template with a suffix stays literal.
+        shim = self.root / 'mktemp with trailing template only'
+        shim.mkdir()
+        command = shim / 'mktemp'
+        command.write_text('''#!/usr/bin/env python3
+import os, secrets, string, sys
+if len(sys.argv) != 2:
+    sys.exit(1)
+template = sys.argv[1]
+stem = template.rstrip('X')
+alphabet = string.ascii_letters + string.digits
+path = stem + ''.join(secrets.choice(alphabet) for _ in range(len(template) - len(stem)))
+try:
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+except OSError as error:
+    sys.stderr.write('mktemp: mkstemp failed on ' + path + ': ' + error.strerror + '\\n')
+    sys.exit(1)
+print(path)
+''')
+        command.chmod(0o755)
+        return dict(self.env, PATH=str(shim) + os.pathsep + self.env['PATH'])
+
+    def test_hook_repeated_dispatch_with_trailing_only_mktemp(self) -> None:
+        self.env = self.mktemp_replacing_trailing_template_only()
+        run = self.start()
+        checkpoints = []
+        for _ in range(3):
+            result = self.call('dispatch', '--run', run, '--agent-id', 'actor-' + uuid.uuid4().hex,
+                               '--boundary', 'subagent', '--expected-skill', 'atomic-execution-tests')
+            self.assertNotIn('state-unavailable', result.stderr)
+            self.assertTrue(result.stdout.startswith('ORCHESTRAIL_DISPATCH_V1 '), result.stderr)
+            identity = json.loads(result.stdout.strip().split(' ', 1)[1])
+            self.assertRegex(identity['checkpoint_id'], r'\Acheckpoint-[A-Za-z0-9]{12}\Z')
+            self.assertEqual(self.status(identity)['state'], 'pending')
+            checkpoints.append(identity['checkpoint_id'])
+        self.assertEqual(len(set(checkpoints)), len(checkpoints), 'checkpoint ids must be unique')
+
     def test_hook_accepted_status_blocks_fallback_and_returns_receipt(self) -> None:
         identity, line = self.dispatch()
         self.deliver(self.payload(identity, line))
