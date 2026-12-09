@@ -9,7 +9,7 @@
 | T-03 | Portability guard for shipped shell code | failing scanner and check cases → scanner → validator check → re-pin | T-02 | reviewed | claude-opus-5-5 |  |
 | T-04 | Validator fixtures without GNU tools | failing helper and locale cases → timeout helper → replace call sites and mode reads → re-pin | T-03 | reviewed | claude-opus-5-5 |  |
 | T-05 | Acceptance cleanup without /proc | failing ps-path ownership cases → ps table and marker → recorded groups → warning → re-pin | T-04 | reviewed | claude-opus-5-5 |  |
-| T-06 | Duration clock without /proc/uptime | failing timing cases → EPOCHREALTIME fallback → re-pin | T-05 | done | claude-opus-5-5 |  |
+| T-06 | Duration clock without /proc/uptime | failing timing cases → EPOCHREALTIME fallback → re-pin | T-05 | reviewed | claude-opus-5-5 |  |
 | T-07 | macOS host documentation | USAGE host text → environment host → runbook note → ledger check | T-06 | not-started | claude-opus-5-5 |  |
 
 ## Execution Strategy

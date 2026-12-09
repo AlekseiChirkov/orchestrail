@@ -199,8 +199,8 @@ T-05 | Acceptance cleanup without /proc | atomic-tests: green | atomic-execution
   commits: b6e9082b5cf1dcdbbe6534183546ccb260cc2428, 0a827ea809108a01eba4daf64915347cf8601271, 89f52cccc4d81f8953434c18d5557ee6cf6dd0b3, a8096f87fbe294fe229731a61215960eed714521
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/277
 
-T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — read_result_uptime_ms falls back to Bash's EPOCHREALTIME (decimal comma accepted, empty clock refused) where /proc/uptime is unreadable; the run-log clock_format date shim answers the helper's formats on any host; guard, amendment and oracle re-pinned; full validator Failed: 0
+T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE: AC-19, disabled timing and full validator Failed: 0 met; frozen set intact (two recorded amendments only); 0 critical, 0 important, 1 optional
   target_files: scripts/validate-contracts.sh, tests/result-timing.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -221,10 +221,18 @@ T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execut
          repin: inventory fingerprint → 8f870e52 (401 records: 187 inventory-bound refreshed; 2 run_correlated_event_smoke records re-contexted after review — only the clock_format shim lines changed; 2 new reviewed records for tests/result-timing.py bash version probe and harness run); manifest digest 7fde0ce5; amendment: 4 named results appended in place after the acceptance cleanup results, AMENDMENT_SHA256 650dfe59, ADDED_ANCHORS_SHA256 b3f9202e; oracle ADDED_NAMES and NAMED_RESULTS extended; guard suites (5), warning suites (6), characterization and oracle 26/26 pass
          lint: bash -n clean on scripts/*.sh hooks/*.sh tests/*.sh; test functions within limits and annotated; shellcheck not installed
          finalize: architecture: no change (the macOS section already lists the /proc-free timing clock; no interface change); plan T-06 → done and compression returned as deltas to the orchestrator
+         context-packet: validator none — unavailable
+         validation: independent — tests/result-timing.py result-duration, group-duration, clock-values, disabled exit 0 under workaround PATH and stock-tool PATH; tests/log-step.sh 38 [PASS] 0 [FAIL] under both; source guard pass and oracle 26/26 under both; bash -n clean; portability scan exit 0; shellcheck unavailable (gap); target files byte-identical to HEAD; full.log Passed 925, Failed 0 accepted
+         validation: frozen set — test changes since RED 1441ab7f are exactly the recorded amendments (scenario key check-duration → result-duration with reworded check-line text, required by the oracle check-line rule; clock_format shim with unchanged assertion); no test removed, skipped or weakened
+         validation: mutations — fallback removed → result-duration, group-duration, clock-values fail; fraction dropped in fallback → clock-values fails
+         validation: shim — covers every date call of scripts/log-step.sh (-u +%s%N, -u +%s, -u +%Y-%m-%dT%H:%M:%SZ); the %N trim still yields 1700000000006; a %3N regression falls through to the real date and fails
+         validation: optional — the clock source is chosen per call; /proc/uptime becoming unreadable mid-run mixes clocks; outside REQ-17's WHERE condition, opt-in output only
+         proposals: Do Now — none. Do Later — shellcheck on read_result_uptime_ms when available; Linux container rerun of the four result-timing checks during task-level AC-15. Optional — fix the clock source for the run when timing is enabled
+         verification: review T-06 check none — unavailable
   branch: fix/portable-duration-clock
   base_branch: fix/portable-acceptance-cleanup
   base_commit: a8096f87fbe294fe229731a61215960eed714521
-  commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2
+  commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2, 2417c8376d54e8133aa2abca3a2b19f6b5761deb
   pr: none
 
 T-07 | macOS host documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -400,3 +408,12 @@ None
 - environment_marks: when `ps -E` fails, return "unknown" and do not cache False in `marks` for the rest of the call; consider one stderr note when marker reading is unavailable (procps without /proc).
 - Add an observable check that the helper never signals its own `ps` children (the current frozen set cannot see that protection; the mutation only shows as a 7 s timeout).
 - acceptance_record_group reads only the first line of /proc/<pid>/stat; a comm with a newline would give a wrong identity. Read the whole file, as the Python helper does.
+
+## Improvement Proposals (T-06)
+### Do Now
+None
+### Do Later
+- Run shellcheck -S warning on read_result_uptime_ms in scripts/validate-contracts.sh once shellcheck is available.
+- Rerun the four result-timing checks (native and fallback modes) in the Linux container during the task-level AC-15 regression run.
+### Optional
+- scripts/validate-contracts.sh read_result_uptime_ms: fix the clock source (/proc/uptime or EPOCHREALTIME) for the run when timing is enabled, so a mid-run failure to read /proc/uptime omits the time_ms line instead of mixing the uptime and epoch clocks. Test first: a harness whose uptime file disappears between two results must print no wrong time_ms.
