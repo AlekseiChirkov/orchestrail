@@ -1,0 +1,29 @@
+tests/validator-fixture-portability.py
+  s_c642c99534cf95::t_6c0ff3a71e95e1 1-225
+scripts/validate-contracts.sh
+  s_cbdd8a29651a52::t_713884c3c482fe 2857-2868
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95837feb27c46070879da2533b8af2f1a8bfe9e7",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_cbdd8a29651a52": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ad85ff1bc777651c2",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
