@@ -3411,7 +3411,7 @@ test_run_log_start_rejects_invalid_argument_sets() (
     label="$1"; shift
     : > "$fixture/stdout"; : > "$fixture/stderr"
     status=0
-    timeout 2 bash "$helper/scripts/log-step.sh" run-start "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+    python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" run-start "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
     if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" raw-probe-741; then
       printf 'run-start accepted or exposed invalid %s input\n' "$label"
       failures=$((failures + 1))
@@ -3449,7 +3449,7 @@ test_run_log_step_rejects_invalid_fields_without_mutation() (
     before_active="$(sha256sum "$active" | awk '{print $1}')"
     : > "$fixture/stdout"; : > "$fixture/stderr"
     status=0
-    timeout 2 bash "$helper/scripts/log-step.sh" step --run "$run" --step atomic-execution-tests "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+    python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" step --run "$run" --step atomic-execution-tests "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
     after_log="$(sha256sum "$file" | awk '{print $1}')"
     after_active="$(sha256sum "$active" | awk '{print $1}')"
     if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" raw-probe-741; then
@@ -3496,7 +3496,7 @@ test_run_log_step_rejects_invalid_fields_without_mutation() (
   before_active="$(sha256sum "$active" | awk '{print $1}')"
   : > "$fixture/stdout"; : > "$fixture/stderr"
   status=0
-  timeout 2 bash "$helper/scripts/log-step.sh" step --run '../../outside' --step atomic-execution-tests --outcome ok > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+  python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" step --run '../../outside' --step atomic-execution-tests --outcome ok > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
   after_log="$(sha256sum "$file" | awk '{print $1}')"
   after_active="$(sha256sum "$active" | awk '{print $1}')"
   if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" '../../outside' ||
@@ -3691,7 +3691,7 @@ test_run_log_start_and_end_persist_before_reporting_success() (
     before_log="$(sha256sum "$file" | awk '{print $1}')"
     before_active="$(sha256sum "$active" | awk '{print $1}')"
     : > "$fixture/stdout"; : > "$fixture/stderr"
-    timeout 2 bash "$helper/scripts/log-step.sh" run-end "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+    python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" run-end "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
     after_log="$(sha256sum "$file" | awk '{print $1}')"
     after_active="$(sha256sum "$active" | awk '{print $1}')"
     if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" "$raw_value" ||
@@ -4813,9 +4813,11 @@ with tempfile.TemporaryDirectory(prefix='private producer ') as temporary:
         mode_log = fixture/'replacement modes'
         real_mv = shutil.which('mv')
         assert real_mv
+        mode_read = shlex.quote(sys.executable)+' -I -c '+shlex.quote(
+            'import os, sys; print(format(os.stat(sys.argv[1]).st_mode & 0o7777, "o"))')
         (commands/'mv').write_text('#!/bin/bash\n'
             'case "$2" in "$ORCHESTRAIL_LOG_ROOT"/.active/*)\n'
-            '  stat -c %a -- "$1" >> "$PRIVATE_MODE_LOG" ;;\nesac\n'
+            '  '+mode_read+' "$1" >> "$PRIVATE_MODE_LOG" ;;\nesac\n'
             'exec '+shlex.quote(real_mv)+' "$@"\n')
         (commands/'mv').chmod(0o755)
         env = dict(environment,PATH=str(commands)+':'+os.environ['PATH'],PRIVATE_MODE_LOG=str(mode_log))
@@ -5153,7 +5155,7 @@ with tempfile.TemporaryDirectory(prefix='acceptance meta ') as temporary:
     checkout = fixture / 'checkout with spaces'
     for directory in ('scripts', 'rules', 'workflows', 'tests'):
         (checkout / directory).mkdir(parents=True)
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'scripts/physical-tmpdir.sh', 'rules/contract-run-log.md', 'tests/log-step.sh'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'scripts/physical-tmpdir.sh', 'scripts/run-with-timeout.py', 'rules/contract-run-log.md', 'tests/log-step.sh'):
         shutil.copy2(root / name, checkout / name)
     for workflow in (root / 'workflows').glob('*.md'):
         shutil.copy2(workflow, checkout / 'workflows' / workflow.name)
@@ -5539,11 +5541,12 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
     fi
 
     # Bash read drops embedded NUL bytes; normalize once to retain that behavior.
-    tr -d '\000' < "$input" > "$scratch/normalized" || {
+    # The C locale makes tr and grep treat every byte as a character on every host.
+    LC_ALL=C tr -d '\000' < "$input" > "$scratch/normalized" || {
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     status=0
-    { grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
+    { LC_ALL=C grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     case "$status" in

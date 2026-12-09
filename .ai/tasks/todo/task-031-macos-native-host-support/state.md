@@ -131,15 +131,31 @@ T-03 | Portability guard for shipped shell code | atomic-tests: green | atomic-e
   commits: c873715b673a1d8e46c022239e52b919ee1e9fdc, fd81346cee4624060bc56d37482d2593fbb18217, 73e95c841b657511f6b965a17b5a221d2a3584b8, 9f160e2693930c067ad220dd779e2d91c4cc89ed
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/275
 
-T-04 | Validator fixtures without GNU tools | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: scripts/run-with-timeout.py, scripts/validate-contracts.sh, tests/hook-timing.sh
+T-04 | Validator fixtures without GNU tools | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — scripts/run-with-timeout.py bounds the four run-log fixture calls, both mode reads use Python, the identity scan reads bytes under LC_ALL=C; guard, amendment and oracle re-pinned; full validator Failed: 0
+  target_files: scripts/run-with-timeout.py, scripts/validate-contracts.sh, tests/hook-timing.sh, tests/log-step.sh, tests/validator-fixture-portability.py, tests/validator-runtime-identity.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: integration — 5 checks, AC coverage 3/4 (the fourth criterion, full validator Failed: 0 with guard and oracle re-pinned, is verified at GREEN)
+         tdd: red digest — AC-17 → test_bounded_run_expiry_kills_the_process_group, test_bounded_run_returns_the_child_status, test_bounded_run_rejects_malformed_bounds; AC-09 → test_identity_scan_reads_bytes_under_a_utf8_locale; source check (no bare timeout, no GNU stat format option in the validator and tests/hook-timing.sh) → test_validator_fixtures_avoid_gnu_only_forms; edge (fractional bound 0.5, negative and 0.0 bounds, child ignoring TERM, grandchild in the group, stdin and stream passthrough, TERM and KILL signalled children) → the three bounded-run checks
+         tdd: red output — direct scenario runs and the five registered check lines under workaround PATH and stock-tool PATH: 5 [FAIL] of 5; helper absent (python3: can't open file scripts/run-with-timeout.py, exit 2 where 124/7/0/143/137/3 expected; usage scenario reports the missing helper rather than passing on exit 2); identity scan under en_US.UTF-8 with system tools prints Identity scan failed (tr: Illegal byte sequence); source scan reports timeout at validator 3414, 3452, 3499, 3694 and stat format at validator 4818 and tests/hook-timing.sh:614. The validator has no focused-run mode; the full run happens at GREEN. Nested source guard fails as expected (stale classified references) until re-pinned at GREEN
+         tdd: linux — the identity check passes before the change on hosts whose system tr is GNU; RED is observed on macOS; a host without any UTF-8 locale skips it with a stderr note, as the existing identity suite does
+         context-packet: implementer successor none — no-packet
+         tdd: test amended — tests/validator-runtime-identity.py test_success_matches_original_loop compares against the reference loop under LC_ALL=C per REQ-07 (delivery decision identity-scan-c-locale); no assertion removed (blob 661b6523 → de2593d2: the reference loop runs once under C, the candidate in every available locale)
+         tdd: test amended — tests/validator-fixture-portability.py test_identity_scan_reads_bytes_under_a_utf8_locale — the expected output line is assembled from split parts ("agentic" + "-workflows") because the literal former name violated the repository identity ledger (full validator: test_public_identity_matches_exact_ledger_and_preserves_knowledge reported line 184); asserted value unchanged (649c884d → 40b13a81)
+         tdd: green output — full validator (workaround PATH) Passed: 916, Failed: 0, Skipped: 2 (hygiene pattern file absent), 1396 s; files byte-identical before and after the run; first full run Failed: 2 (identity ledger line above; run-log acceptance harness lacked the helper in its copied checkout) fixed before the second run
+         tdd: frozen set — 5 test identities unchanged; validator check lines unchanged since RED
+         stock-PATH: five new checks pass; tests/validator-runtime-identity.py 11/11, oracle 26/26, source guard pass, hook-timing snapshot test OK; tests/log-step.sh passes the three bounded-call checks, then stops at test_run_log_correlated_clock_fraction_preserves_leading_zeros (scripts/log-step.sh uses date -u +%s%N, which BSD date lacks; pre-existing, outside this leaf)
+         repin: inventory fingerprint → 4d7efc0b (392 records: 4 new for tests/validator-fixture-portability.py — helper run pinned to scripts/run-with-timeout.py 3aa1f2b7, locale listing, extracted identity loop, source-form text read; 4 bounded log-step records now name the helper and pin it; context refreshes for changed run-log, private-producer, hook-timing and run-log harness contexts; two copy statements gained the helper); manifest digest 3f082bcc; amendment: five named results appended after the shipped shell code check, hook-timing after-lists regenerated in place (line shift and new sha), AMENDMENT_SHA256 bd328b7e, ADDED_ANCHORS_SHA256 ccaef474
+         fixture copies: tests/log-step.sh and the run-log acceptance harness copy scripts/run-with-timeout.py beside the copied validator
+         finding: test_bounded_run_returns_the_child_status — the 0.5 s bound with true can expire on a cold first exec: fresh unsigned copies of the coreutils true took 0.27–0.38 s end to end (about 0.06 s warm), leaving about 0.15 s margin; one unexplained [FAIL] was seen once, not reproduced in about 50 runs or 200 direct runs
+         lint: bash -n clean on scripts/validate-contracts.sh, tests/hook-timing.sh; function limits met in the new helper and test file; shellcheck not installed on this host
+         architecture: scripts/run-with-timeout.py row proposed as a delta (not applied)
+         finalize: plan T-04 → done, architecture row and compression returned as deltas to the orchestrator
   branch: fix/portable-validator-fixtures
   base_branch: feat/shell-portability-guard
   base_commit: 9f160e2693930c067ad220dd779e2d91c4cc89ed
-  commits: none
+  commits: 02d101ff04dc2c400e15b3786f55fe0682943ffe, 95837feb27c46070879da2533b8af2f1a8bfe9e7
   pr: none
 
 T-05 | Acceptance cleanup without /proc | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

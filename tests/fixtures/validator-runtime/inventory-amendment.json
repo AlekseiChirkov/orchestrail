@@ -1849,6 +1849,56 @@
           "expression": "\"$(portability_output=\"$(python3 -I \"$REPO_ROOT/scripts/portability-scan.py\" --root \"$REPO_ROOT\" 2>&1)\" && echo pass || printf '%s\\n%s' 'shipped shell code uses a GNU-only command without an allow marker:' \"$portability_output\")\"",
           "name": "PORTABILITY: no GNU-only command in shipped shell code"
         }
+      },
+      {
+        "after": {
+          "expression": "\"$(portability_output=\"$(python3 -I \"$REPO_ROOT/scripts/portability-scan.py\" --root \"$REPO_ROOT\" 2>&1)\" && echo pass || printf '%s\\n%s' 'shipped shell code uses a GNU-only command without an allow marker:' \"$portability_output\")\"",
+          "name": "PORTABILITY: no GNU-only command in shipped shell code"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" timeout-expiry && echo pass || echo 'an expired bound must exit 124 within 3 s and leave no process of the run alive')\"",
+          "name": "test_bounded_run_expiry_kills_the_process_group"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" timeout-expiry && echo pass || echo 'an expired bound must exit 124 within 3 s and leave no process of the run alive')\"",
+          "name": "test_bounded_run_expiry_kills_the_process_group"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" timeout-status && echo pass || echo 'a bounded run must return the child status, 128+N for a signalled child, and pass the streams through')\"",
+          "name": "test_bounded_run_returns_the_child_status"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" timeout-status && echo pass || echo 'a bounded run must return the child status, 128+N for a signalled child, and pass the streams through')\"",
+          "name": "test_bounded_run_returns_the_child_status"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" timeout-usage && echo pass || echo 'a malformed bound or a missing command must exit 2 without running anything')\"",
+          "name": "test_bounded_run_rejects_malformed_bounds"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" timeout-usage && echo pass || echo 'a malformed bound or a missing command must exit 2 without running anything')\"",
+          "name": "test_bounded_run_rejects_malformed_bounds"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" identity-locale && echo pass || echo 'the identity scan must count tokens after a 0xFF byte under a UTF-8 locale with system tools')\"",
+          "name": "test_identity_scan_reads_bytes_under_a_utf8_locale"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" identity-locale && echo pass || echo 'the identity scan must count tokens after a 0xFF byte under a UTF-8 locale with system tools')\"",
+          "name": "test_identity_scan_reads_bytes_under_a_utf8_locale"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/validator-fixture-portability.py\" source-forms && echo pass || echo 'the validator and the hook timing suite must not call GNU timeout or the GNU stat format option')\"",
+          "name": "test_validator_fixtures_avoid_gnu_only_forms"
+        }
       }
     ]
   },
@@ -14815,7 +14865,7 @@
           "after": [
             {
               "path": "tests/hook-timing.sh",
-              "sha256": "9d594540aa324c776667e5f433b8218530e6805ee071fea9a15c13166eacb768",
+              "sha256": "df3b8e6808e121a44070f016f440d59abd4b9d6f4806afc1e0dd3c81f0a0fe21",
               "provenance": "direct lexical reference"
             }
           ],
@@ -14833,67 +14883,67 @@
           "after": [
             {
               "path": "tests/hook-timing.sh",
-              "line": 56,
+              "line": 59,
               "line_sha256": "1a9df40659aaded675c9db346d6774ba60156205732799a1026afecf8ff2ade7"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 57,
+              "line": 60,
               "line_sha256": "461b5bcf66cb7e3298220b584e170f974440b596e9f106eb6f7cda6311e2f41c"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 58,
+              "line": 61,
               "line_sha256": "b9c858d7cda03302d52f11ed3b6a4ff305806271866657bcac515a66317d65c5"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 480,
+              "line": 483,
               "line_sha256": "1d212e897058a098e895666fab2154a314e63ac44d2e6b9d04ec980fc0dd41fc"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 567,
+              "line": 570,
               "line_sha256": "ce9168be54316de92b3f84df30aec567c365138d3d1ba97532406fd0977c7912"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 576,
+              "line": 579,
               "line_sha256": "9ad948ccbcf10b9d3b9f4cdf560060fbf5769159f6973d0147d0dc36ce0895cc"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 602,
+              "line": 605,
               "line_sha256": "2e53f73a3da8ebf4da72bbf4c57ff0533e7b1e306457e786ec59b67c211db2b0"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 603,
+              "line": 606,
               "line_sha256": "ca038725883e695b8eaf631e695b535efed9e70640cc476c357b1ffadfb21949"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 613,
+              "line": 616,
               "line_sha256": "c7fb995db5d53893a141b6ce11e99d65c82f2ab7c551b094f2d545a564b1baa8"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 614,
-              "line_sha256": "934bc219ac9425203f03fc7076a2bd400cccc86a300749a00437dc53710dc23d"
+              "line": 617,
+              "line_sha256": "34bc2574dadcc1e5d4bb3d899b5f083687906fa7cbb3a8bc432dfa85c9c91c41"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 616,
+              "line": 619,
               "line_sha256": "7d92943aff783509960c9a551d9998a6d17c1adf5cd3dd30a1a3df7440d79e6e"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 744,
+              "line": 747,
               "line_sha256": "e4133e5bd0aa6d3c55178725c538d5cb61a6d67edea9ac7f82689af8b566fb68"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 750,
+              "line": 753,
               "line_sha256": "6c58bb4ca77547ef8ac6cf1aca6e21185029d3c21dcc4d72de47a1c2f8f6a930"
             }
           ],
@@ -14972,22 +15022,22 @@
           "after": [
             {
               "path": "tests/hook-timing.sh",
-              "line": 90,
+              "line": 93,
               "line_sha256": "8eceacf3bec7d54439d277cfae82fbb5fd1d8a2b29ad4f8e99536d3c5f3b3d64"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 97,
+              "line": 100,
               "line_sha256": "7b4e769d899be546920566542ea51cca1822df82be50b03644d44ddb0a02eaa2"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 104,
+              "line": 107,
               "line_sha256": "24ac0ccbca78a57abfb05cf9c21f205b37fc53290caa732cd13fb6e9d196cc38"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 257,
+              "line": 260,
               "line_sha256": "41c4aa6cf863ec0717db845fc686d92e00c69641d926ceb0652b70bc27826511"
             }
           ],
@@ -15021,102 +15071,102 @@
           "after": [
             {
               "path": "tests/hook-timing.sh",
-              "line": 49,
+              "line": 52,
               "line_sha256": "7606df2299b1ca6c654de30add51bb5e799ca79c697ca43eeaeb2957572cbdc7"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 51,
+              "line": 54,
               "line_sha256": "0193bb58a98292f81c925cfb816b8873ee047327173579ca0045524fb42e8261"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 53,
+              "line": 56,
               "line_sha256": "93f4fab15176ae25c99e1f4d3ef817cfecf26d39bb2d58206e5f868f24b66a6d"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 54,
+              "line": 57,
               "line_sha256": "a72ca31f2f0287420acba2e58239cc249797f37c01127e06be033ec061f24e1b"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 89,
+              "line": 92,
               "line_sha256": "67ce6d019a0ae99b0dfc9789febb0dc0d82fc2ed07b56f77efa7fabf7fc80fd5"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 90,
+              "line": 93,
               "line_sha256": "8eceacf3bec7d54439d277cfae82fbb5fd1d8a2b29ad4f8e99536d3c5f3b3d64"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 481,
+              "line": 484,
               "line_sha256": "e351968dd78b0589e84539dedf812a9143968dc061aaefc3b9b0b07b11165426"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 482,
+              "line": 485,
               "line_sha256": "f44eb17e7c0f80b9860eedfd24c4e1ffaae6e6a64ed220b27283019f2789d323"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 521,
+              "line": 524,
               "line_sha256": "0da0540a386c8f2f76a063edf971a892412a8210072c1eb0a4caf3a5da6369bd"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 534,
+              "line": 537,
               "line_sha256": "a7e99b9b89df46b3ffbf1df36a04083de28a87256d9ef6e1215607740715ccbb"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 542,
+              "line": 545,
               "line_sha256": "5822d0caf9ef459bb6c48f832b39a6c866e0eeaa9a5709468c2192fbda976247"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 588,
+              "line": 591,
               "line_sha256": "f09c8395f3ddb7e7d34ca73d6b1b0947d3d09fde16750a3b2d244dd47c534e00"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 593,
+              "line": 596,
               "line_sha256": "56b6285942f3981a16eae3910bbea2e90fdf310fb211cf7a54c50d8fa9179312"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 597,
+              "line": 600,
               "line_sha256": "399fe5490f2b850f1736d7213e95c26217193051f519c7587ac52a075554063c"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 603,
+              "line": 606,
               "line_sha256": "ca038725883e695b8eaf631e695b535efed9e70640cc476c357b1ffadfb21949"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 630,
+              "line": 633,
               "line_sha256": "75b326813382d60a24d59038893a2ae8759faf55eb20c5aecd62435cba739a4a"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 636,
+              "line": 639,
               "line_sha256": "881aaf4686eff9714b90f9d935fc531f1a6b23c9a26cd6fc6a31fdcc0cb11667"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 703,
+              "line": 706,
               "line_sha256": "f6ceed878925299c1a9277a5a0b08eeae004b456db147db655dcd0c8f5e17101"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 751,
+              "line": 754,
               "line_sha256": "0cdf3396bdc24450e2b8262383379ccdd8abf1517ad260b886fc7697156613df"
             },
             {
               "path": "tests/hook-timing.sh",
-              "line": 752,
+              "line": 755,
               "line_sha256": "f5005644d817d6680bb9dc10cf3e91b0543e931c52b9ba396a516aa14164c3c5"
             }
           ],
