@@ -131,8 +131,8 @@ T-03 | Portability guard for shipped shell code | atomic-tests: green | atomic-e
   commits: c873715b673a1d8e46c022239e52b919ee1e9fdc, fd81346cee4624060bc56d37482d2593fbb18217, 73e95c841b657511f6b965a17b5a221d2a3584b8, 9f160e2693930c067ad220dd779e2d91c4cc89ed
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/275
 
-T-04 | Validator fixtures without GNU tools | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — scripts/run-with-timeout.py bounds the four run-log fixture calls, both mode reads use Python, the identity scan reads bytes under LC_ALL=C; guard, amendment and oracle re-pinned; full validator Failed: 0
+T-04 | Validator fixtures without GNU tools | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-17, AC-09 and the source-form criterion verified independently under workaround and stock-tool PATH (5/5 scenarios, identity 11/11, hook-timing snapshot, guard pass, oracle 26/26); full validator Failed: 0 accepted at 2253f362 (target files unchanged since before the run); both test amendments audited as non-weakening; 0 critical/important findings
   target_files: scripts/run-with-timeout.py, scripts/validate-contracts.sh, tests/hook-timing.sh, tests/log-step.sh, tests/validator-fixture-portability.py, tests/validator-runtime-identity.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -152,10 +152,16 @@ T-04 | Validator fixtures without GNU tools | atomic-tests: green | atomic-execu
          lint: bash -n clean on scripts/validate-contracts.sh, tests/hook-timing.sh; function limits met in the new helper and test file; shellcheck not installed on this host
          architecture: scripts/run-with-timeout.py row proposed as a delta (not applied)
          finalize: plan T-04 → done, architecture row and compression returned as deltas to the orchestrator
+         context-packet: validator none — unavailable
+         validation: independent — tests/validator-fixture-portability.py timeout-expiry/timeout-status/timeout-usage/identity-locale/source-forms exit 0 under workaround PATH and stock-tool PATH; tests/validator-runtime-identity.py 11/11, hook-timing snapshot test OK, source guard pass and oracle 26/26 under both; portability scan exit 0; bash -n clean; shellcheck unavailable (gap); helper probes: 124 in 1.1 s for sleep 5 bound 1, 7, 2 for 0/x/-1/0.0/./1e1/" 1"/inf/nan/missing argv, 127 not found, 126 not executable, 143/130/129 on TERM/INT/HUP with child and grandchild gone; Python mode read equals GNU stat %a for 0, 600, 700, 755, 644, 4711, 1777 and a directory; mutations (LC_ALL=C removed from tr, grep or both; killpg → kill; signed status; bound >= 0) each caught; --run-log-contract-only copies need no helper (early return before the call sites); full2.log Passed 916, Failed 0 accepted
+         validation: amendments — identity reference under LC_ALL=C is stricter (one locale-independent reference, candidate in every locale), recorded per REQ-07; split token value unchanged; no test removed, skipped or weakened
+         validation: flake — 0.5 s true case: 0/100 idle, 0/100 under 10 busy loops, 1/20 with freshly copied unsigned coreutils true (cold exec 0.28–0.39 s)
+         proposals: Do Now — widen the fractional-bound true case margin (batch, recorded for /execution-finalize review). Do Later — shellcheck when available; Linux rerun of the five checks under AC-15. Optional — signal-handler reentrancy and pre-handler window in the helper; broader bare-timeout and stat --format source pattern
+         verification: review T-04 check none — unavailable
   branch: fix/portable-validator-fixtures
   base_branch: feat/shell-portability-guard
   base_commit: 9f160e2693930c067ad220dd779e2d91c4cc89ed
-  commits: 02d101ff04dc2c400e15b3786f55fe0682943ffe, 95837feb27c46070879da2533b8af2f1a8bfe9e7
+  commits: 02d101ff04dc2c400e15b3786f55fe0682943ffe, 95837feb27c46070879da2533b8af2f1a8bfe9e7, bb6aa7a9a369250fcb1637c3efffa1bedebd83f9, 2253f36240a6f950e830b9e45a5f7c43b172dcb7
   pr: none
 
 T-05 | Acceptance cleanup without /proc | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -321,3 +327,13 @@ None
 - Handle nested escaped backquotes (echo `echo \`nproc\``), currently not scanned.
 - The allow marker regex accepts `#portability: allow x` without the space the spec shows; tighten or document.
 - Split the 122-character name expression in `open_dollar` for readability.
+
+## Improvement Proposals (T-04)
+### Do Now
+- tests/validator-fixture-portability.py scenario_status: the "fractional bound" case runs `true` under a 0.5 s bound, and a cold first exec of an unsigned coreutils `true` takes 0.28–0.39 s (1 expiry in 20 fresh-copy runs). Keep a fractional bound but widen the margin, e.g. `2.5`, recorded as a test amendment that blames the test's timing margin (asserted status unchanged). Recorded in batch mode for /execution-finalize review; not applied.
+### Do Later
+- Run shellcheck -S warning on scripts/validate-contracts.sh and tests/hook-timing.sh changes once shellcheck is available (not installed on this host).
+- Rerun the five bounded-run, identity-locale and source-form checks in the Linux container during the task-level AC-15 regression.
+### Optional
+- scripts/run-with-timeout.py: make the signal handler avoid Popen.wait() (e.g. set a flag or use os.killpg plus os.waitpid directly) so a HUP/INT/TERM arriving while the main thread holds Popen's waitpid lock cannot deadlock; block the forwarded signals around Popen (signal.pthread_sigmask) so a signal before install_forwarding cannot orphan the group.
+- tests/validator-fixture-portability.py BARE_TIMEOUT: also match `timeout` followed by a quoted or variable bound, `--`, or an option with a separate argument (`-s KILL`), and report `stat --format`; neither form is present today.
