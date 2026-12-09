@@ -78,9 +78,11 @@ the selected path and never creates the store; an empty log override uses `<root
   system tools; the harness process PATH must contain them too, because hooks run
   with it. GNU coreutils are not required: a static portability check in the
   validator (`scripts/portability-scan.py`) rejects GNU-only forms in shipped shell
-  code. No manual `TMPDIR` export is required: the validator, `scripts/run-tests.sh`
-  and `scripts/sync.sh` export the physical path from `scripts/physical-tmpdir.sh`
-  and refuse an unusable directory. Verified host: macOS 26.3 (Darwin 25.3).
+  code. No manual `TMPDIR` export is required: the validator and `scripts/sync.sh`
+  export the physical path from `scripts/physical-tmpdir.sh` and refuse an unusable
+  directory. Verified host for the validator, `scripts/sync.sh` and
+  `scripts/setup-new-project.sh`: macOS 26.3 (Darwin 25.3). `scripts/run-tests.sh`
+  requires Linux; on other hosts it exits 3 with `ERROR: Linux is required`.
   See [initial setup](../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
   `gh` is required for authoritative finalization PR reads and authorized PR
   publication. `shellcheck` is optional.

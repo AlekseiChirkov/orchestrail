@@ -265,9 +265,10 @@ Git, `jq` and a `flock` CLI that accepts an inherited descriptor and the
 `-x -w` options on `PATH` ahead of the macOS system tools. Claude Code hooks
 use the `PATH` supplied by the harness process, so that `PATH` must contain the
 same tools. GNU coreutils are not required, and no manual `TMPDIR` export is
-needed: the validator, `scripts/run-tests.sh` and `scripts/sync.sh` resolve the
-temporary directory to its physical path themselves and refuse an unusable one.
-Check the prerequisites:
+needed: the validator and `scripts/sync.sh` resolve the temporary directory to
+its physical path themselves and refuse an unusable one. The test runner
+`scripts/run-tests.sh` requires Linux; on other hosts it exits 3 with
+`ERROR: Linux is required`. Check the prerequisites:
 
 ```bash
 bash --version
