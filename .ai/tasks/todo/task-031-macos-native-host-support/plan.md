@@ -14,11 +14,12 @@
 | T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | reproduce → copy helper in fixtures → "$BASH" helper call | T-07 | reviewed | claude-opus-5-5 |  |
 | T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | reproduce → copy helper with sync.sh | T-08-fix-run-tests-fixtures | reviewed | claude-opus-5-5 |  |
 | T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | failing missing-boot-clock case → tolerant start clock → macOS exit 3 | T-09-fix-reference-deployment-fixture | reviewed | claude-opus-5-5 |  |
-| T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | withdrawn (runner stays Linux-only) | T-10-fix-portable-test-runner | skipped | claude-opus-5-5 |  |
+| T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | withdrawn (runner stays Linux-only) | T-10-fix-portable-test-runner | not-started | claude-opus-5-5 |  |
 | T-12-fix-inventory-counts | Delivered host documentation and inventory counts | failing inventory tests → correct counts → Linux-only runner text | T-10-fix-portable-test-runner | reviewed | claude-opus-5-5 |  |
 | T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | latency RED → shorter reads → five runs → re-pin | T-12-fix-inventory-counts | reviewed | claude-opus-5-5 |  |
 | T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | failing scenario → arithmetic context → re-pin | T-13-fix-git-rails-budget-margin | reviewed | claude-opus-5-5 |  |
 | T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | subreaper reproduction → zombie-aware liveness → re-pin | T-14-fix-scanner-arithmetic-shift | reviewed | claude-opus-5-5 |  |
+| T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner memory | history-bearing Linux runs → architecture memory statement | T-15-fix-expiry-zombie-liveness | not-started | claude-opus-5-5 |  |
 
 ## Execution Strategy
 
