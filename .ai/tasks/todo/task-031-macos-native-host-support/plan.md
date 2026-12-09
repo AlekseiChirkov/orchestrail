@@ -11,6 +11,13 @@
 | T-05 | Acceptance cleanup without /proc | failing ps-path ownership cases → ps table and marker → recorded groups → warning → re-pin | T-04 | reviewed | claude-opus-5-5 |  |
 | T-06 | Duration clock without /proc/uptime | failing timing cases → EPOCHREALTIME fallback → re-pin | T-05 | reviewed | claude-opus-5-5 |  |
 | T-07 | macOS host documentation | USAGE host text → environment host → runbook note → ledger check | T-06 | reviewed | claude-opus-5-5 |  |
+| T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | reproduce → copy helper in fixtures → portable fixture process table | T-07 | not-started | claude-opus-5-5 |  |
+| T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | reproduce → copy helper with sync.sh | T-08-fix-run-tests-fixtures | not-started | claude-opus-5-5 |  |
+| T-10-fix-portable-test-runner | Portable test runner clocks and process reads | failing unavailable-source units → fallbacks → macOS run | T-09-fix-reference-deployment-fixture | not-started | claude-opus-5-5 |  |
+| T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | reproduce → prepend interpreter dir → three suites | T-10-fix-portable-test-runner | not-started | claude-opus-5-5 |  |
+| T-12-fix-inventory-counts | Architecture inventory counts | failing inventory tests → correct counts | T-11-fix-fixture-interpreter-path | not-started | claude-opus-5-5 |  |
+| T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | latency RED → shorter reads → five runs → re-pin | T-12-fix-inventory-counts | not-started | claude-opus-5-5 |  |
+| T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | failing scenario → arithmetic context → re-pin | T-13-fix-git-rails-budget-margin | not-started | claude-opus-5-5 |  |
 
 ## Execution Strategy
 
