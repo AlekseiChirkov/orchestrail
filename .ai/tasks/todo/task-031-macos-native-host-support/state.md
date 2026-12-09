@@ -68,14 +68,19 @@ T-01 | Physical temporary directory at entry points | atomic-tests: green | atom
   branch: feat/physical-temporary-directory
   base_branch: main
   base_commit: 0bc77b970411737b52b98ba8520ef686f5d321d4
-  commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702, ae4652369a7503d182037e753d7ea47accc9284c
-  pr: none
+  commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702, ae4652369a7503d182037e753d7ea47accc9284c, 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/273
 
 T-02 | Portable transcript size in the hook | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: hooks/log-step-hook.sh
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: fix/portable-transcript-size
+  base_branch: feat/physical-temporary-directory
+  base_commit: 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
+  commits: none
+  pr: none
 
 T-03 | Portability guard for shipped shell code | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
