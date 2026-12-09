@@ -380,6 +380,16 @@ No real initial catalog, model execution, new production default, paid compariso
 deployment, price ledger or full harness migration is introduced.
 
 
+## macOS native host support — planned (in flight)
+
+Planned, not yet implemented ([task 031](../tasks/todo/task-031-macos-native-host-support/plan.md),
+provisional [ADR-0043](../adr/0043-task-031-macos-host-baseline.md)): a shared helper
+`scripts/physical-tmpdir.sh` run at the start of the validator, `scripts/run-tests.sh` and
+`scripts/sync.sh`; a portable transcript size source in `hooks/log-step-hook.sh`; a static guard
+`scripts/portability-scan.py` with a validator check; `scripts/run-with-timeout.py` for time-bound
+validator fixtures; a `/proc`-free acceptance cleanup and timing clock. The current snapshot above
+still requires GNU coreutils and a physical `TMPDIR` on macOS until this lands.
+
 ## Contract validator runtime — partial delivery, owner-closed
 
 Delivered (2026-12-05): a standalone runner for all tests under a 15-minute ceiling — the

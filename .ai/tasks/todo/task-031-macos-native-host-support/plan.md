@@ -1,0 +1,55 @@
+# Plan — macOS native host support
+
+## Subtasks
+
+| ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
+|----|------|---------------------|------------|--------| --- | --- |
+| T-01 | Physical temporary directory at entry points | failing entry-point checks → canonicalize and refuse at entry → sync stage dir → re-pin | — | not-started | claude-opus-5-5 |  |
+| T-02 | Portable transcript size in the hook | failing stock-tool hook case → portable size source → hook suites → re-pin | T-01 | not-started | claude-opus-5-5 |  |
+| T-03 | Portability guard for shipped shell code | failing scanner and check cases → scanner → validator check → re-pin | T-02 | not-started | claude-opus-5-5 |  |
+| T-04 | Validator fixtures without GNU tools | failing helper and locale cases → timeout helper → replace call sites and mode reads → re-pin | T-03 | not-started | claude-opus-5-5 |  |
+| T-05 | Acceptance cleanup without /proc | failing ps-path ownership cases → ps table and marker → recorded groups → warning → re-pin | T-04 | not-started | claude-opus-5-5 |  |
+| T-06 | Duration clock without /proc/uptime | failing timing cases → EPOCHREALTIME fallback → re-pin | T-05 | not-started | claude-opus-5-5 |  |
+| T-07 | macOS host documentation | USAGE host text → environment host → runbook note → ledger check | T-06 | not-started | claude-opus-5-5 |  |
+
+## Execution Strategy
+
+Strictly sequential stack in table order under `/spec-run`; each leaf branches from the previous
+reviewed tip. Every leaf that changes `scripts/validate-contracts.sh` or any shell/Python file under
+`tests/` re-pins the source guard manifest, its digest in `source_guard.py`, and the runtime oracle
+amendment in the same leaf, following `tests/fixtures/validator-runtime/README.md`, because the
+inventory fingerprint binds all of them (shared-file constraint: these pinned files change in
+almost every leaf; the stack order serializes them). `scripts/test-coverage-baseline.json` is
+re-pinned only when `scripts/run-tests.sh` reports a coverage difference. T-02 precedes T-03
+because the guard cannot pass on the repository while the hook still uses `stat -c`. Task-level
+Validation runs the full macOS acceptance under the stock macOS PATH (AC-04, AC-05, AC-13, AC-16,
+AC-20) and the Linux regression in a local container (AC-15).
+
+## Decomposition Decisions
+
+| Subtask | Decision | Signals | Rationale |
+|---------|----------|---------|-----------|
+| T-01 | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | One entry-point canonicalization component verified through the three entry points (AC-01..AC-03) |
+| T-02 | leaf | S1=4, S2=1, S3=1, S4=false, S5=1 | Single hook function with one criterion cluster (AC-06) |
+| T-03 | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Scanner and its validator check form one guard component (AC-07, AC-08) |
+| T-04 | leaf | S1=5, S2=1, S3=1, S4=false, S5=1 | Validator fixture portability; helper, call sites, mode reads and locale all verified by fixtures running without GNU tools (AC-09, AC-17) |
+| T-05 | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Cleanup helper plus the scheduler's worker records it consumes; one ownership criteria cluster (AC-10, AC-11, AC-18) |
+| T-06 | leaf | S1=4, S2=1, S3=1, S4=false, S5=1 | One clock function and its callers (AC-19) |
+| T-07 | leaf | S1=4, S2=1, S3=1, S4=false, S5=1 | Host documentation, one reading criterion (AC-14) |
+
+Alternatives considered (Autonomous Decision Protocol, size and boundaries):
+
+| Variant | Simplicity | Reversibility | Codebase fit | Testability | Blast radius | Total |
+|---|---|---|---|---|---|---|
+| A: 7 leaves as above | 4 | 4 | 4 | 5 | 4 | 21 |
+| B: 5 leaves (merge T-02 into T-03, T-06 into T-05) | 4 | 4 | 3 | 3 | 4 | 18 |
+| C: 9 leaves (split T-04 into helper, mode reads, locale) | 3 | 4 | 4 | 4 | 3 | 18 |
+
+Winner: A — each leaf is one testable component with one criteria cluster; B mixes a shipped hook
+with test tooling and two scheduler concerns; C creates leaves under three steps.
+Anti-overengineering check: passed (no new abstraction beyond the spec's two named helpers).
+Evidence: `contract-subtask-decomposition → ## Decomposition Rules`; spec Readiness check 13
+("plausibly 6").
+
+Spec criteria verified at task level, not by a leaf: AC-04, AC-05, AC-13, AC-15, AC-16, AC-20
+(full-host runs), and AC-12 (already met on main, spec A-13).

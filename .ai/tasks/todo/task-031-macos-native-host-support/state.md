@@ -1,0 +1,207 @@
+spec_path: .ai/specs/031-macos-native-host-support.md
+contract_version: 0.9.0
+flow: full
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+
+### Goal
+→ archived to state-archive.md
+
+### Affected Parts
+→ archived to state-archive.md
+
+### Codebase Analysis
+→ archived to state-archive.md
+
+### Open Questions
+→ archived to state-archive.md
+
+### Assumptions
+- REQ-11 and AC-12 are already met on main → no leaf implements them; AC-13 is verified by the
+  macOS acceptance runs in Validation (source: spec A-13; `tests/git-rails.sh:144-147`, `:840-853`).
+- Acceptance tests for validator behavior live in `scripts/validate-contracts.sh` as `check`
+  entries or in a standalone suite under `tests/` reached from it, as existing checks do
+  (source: `.ai/principles/coding.md → ### Shell scripts`; runbook `test:`).
+- Every leaf that edits the validator or `tests/` re-pins the source guard, its manifest digest
+  and the runtime oracle in the same leaf, following the fixture README procedure
+  (source: `tests/fixtures/validator-runtime/README.md`; ADR-0018 as amended by ADR-0040; commit 307abc9e).
+- macOS-only acceptance criteria (AC-04, AC-05, AC-10, AC-13, AC-16, AC-18 macOS clauses, AC-19,
+  AC-20) are verified on the maintainer's macOS 26 host under the stock macOS PATH; Linux
+  regression (AC-15) is verified with the full validator before and after the change in a local
+  Linux container (Docker, linux/aarch64, available on this host) (source: spec Risks row 2;
+  environment.md → ## Host).
+- flow: full — gate: 1fail 2fail 3fail 4pass (about 15 files; new portability invariant;
+  changes the shipped hook, validator, runner and sync behavior). Route reason: fresh owned
+  task under verified delivery; full Discovery required (source: contract-delivery → ## Child handoffs).
+
+## Open Questions (batch)
+None.
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06, T-07
+
+## Subtask Progress
+
+T-01 | Physical temporary directory at entry points | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by decomposition
+  target_files: scripts/physical-tmpdir.sh, scripts/validate-contracts.sh, scripts/run-tests.sh, scripts/sync.sh
+  blocker: none
+  notes:
+  branch: feat/physical-temporary-directory
+  base_branch: main
+  base_commit: 0bc77b970411737b52b98ba8520ef686f5d321d4
+  commits:
+  pr: none
+
+T-02 | Portable transcript size in the hook | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by decomposition
+  target_files: hooks/log-step-hook.sh
+  blocker: none
+  notes:
+
+T-03 | Portability guard for shipped shell code | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by decomposition
+  target_files: scripts/portability-scan.py, scripts/validate-contracts.sh
+  blocker: none
+  notes:
+
+T-04 | Validator fixtures without GNU tools | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by decomposition
+  target_files: scripts/run-with-timeout.py, scripts/validate-contracts.sh, tests/hook-timing.sh
+  blocker: none
+  notes:
+
+T-05 | Acceptance cleanup without /proc | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by decomposition
+  target_files: scripts/validate-contracts.sh
+  blocker: none
+  notes:
+
+T-06 | Duration clock without /proc/uptime | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by decomposition
+  target_files: scripts/validate-contracts.sh
+  blocker: none
+  notes:
+
+T-07 | macOS host documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: created by decomposition
+  target_files: docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
+  blocker: none
+  notes:
+
+
+## Solution Design
+
+### Variants
+→ archived to state-archive.md
+
+### Decision
+V1. One canonical definition of the physical temporary directory (spec D-02, principle P6),
+invoked like the existing sibling scripts; every other component uses the interface the spec's
+Contracts table fixes, so no further variant choice is open.
+adr: triggered — macOS 26 host baseline replacing the GNU coreutils prerequisite (spec D-01), the
+portability guard for shipped shell code, and physical `TMPDIR` canonicalization at entry; provisional
+ADR written by `/adr-new --provisional`.
+adr: [ADR-0043](../../../adr/0043-task-031-macos-host-baseline.md) — Provisional
+
+### Autonomous Decision
+| Variant | Simplicity | Reversibility | Codebase fit | Testability | Blast radius | Total |
+|---|---|---|---|---|---|---|
+| V1 | 4 | 5 | 5 | 5 | 4 | 23 |
+| V2 | 4 | 4 | 3 | 4 | 4 | 19 |
+| V3 | 3 | 4 | 2 | 5 | 4 | 18 |
+
+**Winner:** V1 — single canonical helper using the repository's sibling-script pattern.
+**Anti-overengineering check:** passed (the helper solves the concrete three-entry-point problem in spec D-02).
+**Evidence:** `.ai/principles/architecture.md → P6`; `scripts/sync.sh:62` and `:66-69` invoke sibling scripts
+with `bash`/`python3`; no `source`/`.` of shell helpers exists in `scripts/*.sh` or `hooks/*.sh`.
+
+### Scope
+#### In
+- Physical `TMPDIR` at the validator, `scripts/run-tests.sh` and `scripts/sync.sh` entry, with the REQ-02 refusal; sync stage state under it.
+- Portable transcript size in `hooks/log-step-hook.sh`.
+- `scripts/portability-scan.py` and the validator check `PORTABILITY: no GNU-only command in shipped shell code`.
+- `scripts/run-with-timeout.py`, portable mode reads and the identity-scan locale in validator fixtures.
+- `/proc`-free acceptance cleanup with recorded worker groups and the REQ-10 warning.
+- `$EPOCHREALTIME` fallback for the validator's timing clock.
+- macOS host documentation and the host-baseline ADR.
+#### Out
+- Git-rails maintenance settings (already on main), `flock`/`jq` replacement, `scripts/deploy-skills.py`'s registry check,
+  tests skipped by existing conditions, new test conditions, CI or hosted macOS runners, the Linux container Dockerfile.
+
+### Rejected
+→ archived to state-archive.md
+
+### Off-limits
+- Changing `scripts/deploy-skills.py`'s canonical registry check.
+- Changing any Linux check result, run-log value or hook output (REQ-13).
+- Adding conditions or `max_extra_skips` to `scripts/test-conditions.json`.
+- Requiring GNU coreutils, GNU `timeout`, `gawk` or GNU `sed` anywhere in the shipped runtime or validator.
+- Signalling a process whose recorded group leader has a different start identity.
+- Pipeline identifiers in product code, tests, commits, branches or pull request text.
+
+### Invariants
+- Every fixture and child of the three entry points sees one physical `TMPDIR` without trailing or doubled slashes.
+- Shipped shell code in `hooks/*.sh` and `scripts/*.sh` (except the validator) contains no banned form without an allow marker.
+- The validator source guard, its manifest digest and the runtime oracle match the committed source at every branch tip.
+- The run-log schema and hook inputs, outputs and exit codes are unchanged on both hosts.
+
+### Acceptance Criteria
+- AC-01: under macOS default `TMPDIR`, a validator fixture registry line begins with `/private/var/` and contains no `//`.
+- AC-02: with `TMPDIR` unset, children of `scripts/sync.sh --stage <empty dir>` see the resolved `/tmp`, and the staged `XDG_CONFIG_HOME` begins with it.
+- AC-03: with `TMPDIR=/nonexistent` or a mode-0555 directory, each entry point prints the REQ-02 line, no `[PASS]`/`[FAIL]` line, and exits 2, 3 and 1.
+- AC-04: under the stock macOS PATH, `bash scripts/validate-contracts.sh` reports `Failed: 0` on macOS 26.
+- AC-05: under the stock macOS PATH, `bash scripts/sync.sh --stage <empty dir>` exits 0 on macOS 26.
+- AC-06: under the stock macOS PATH, the hook records the fixture's skill and stderr lacks `transcript-evidence`.
+- AC-07: the portability scanner exits 1 with one `<file>:<line>: <form>` per banned-form fixture line.
+- AC-08: the portability scanner exits 0 on the allowed fixture root and the repository, and the validator check passes.
+- AC-09: the identity scan under `LC_ALL=en_US.UTF-8` over a `0xFF` file does not print `Identity scan failed`.
+- AC-10: on macOS, a worker's sleeping child and grandchild are not alive within 10 s after the scheduler ends the worker.
+- AC-11: with no `/proc` and no `ps`, cleanup prints exactly one `WARNING: acceptance cleanup unavailable:` line and no `Traceback`.
+- AC-12: fixture Git reports `maintenance.auto=false` and `gc.auto=0` (already met on main).
+- AC-13: on macOS with Git ≥ 2.47, `test_git_rails_acceptance` passes 5 consecutive runs.
+- AC-14: `docs/USAGE.md` and `.ai/context/environment.md` state the macOS 26 baseline, the five prerequisites, the harness PATH requirement, and no GNU coreutils or manual `TMPDIR`.
+- AC-15: on Linux, the `[PASS]` set after the change is a superset of the set before, with `Failed: 0` after.
+- AC-16: under the stock macOS PATH, `bash scripts/run-tests.sh` exits 0 with a passing coverage verdict and `scripts/test-conditions.json` unchanged.
+- AC-17: `scripts/run-with-timeout.py` exits 124 within 3 s for `sleep 5` bound 1 with no `sleep` left, 7 for `sh -c 'exit 7'` bound 5, and 2 for bounds `0` or `x`.
+- AC-18: on macOS a `setsid` child is gone within 10 s after the final sweep, the interrupt sweep clears recorded groups, and a mismatched leader identity is not signalled.
+- AC-19: on macOS with `ORCHESTRAIL_TEST_TIMINGS=1`, a 1 s group records at least 900 ms and a 1 s check reports `time_ms` of at least 900.
+- AC-20: under the stock macOS PATH with isolated `HOME`/`XDG_*`, `scripts/setup-new-project.sh` exits 0 and the project's rule skill links resolve.
+
+## Model Selection
+selection: complete
+provider: anthropic (Claude Code session; workers spawned through the sub-agent tool)
+catalog: absent (`~/.config/orchestrail/model-catalog.md`); no refresh authorized
+fallback: owner configuration `~/.config/orchestrail/model-fallback.json` created 2026-12-09 on the owner's explicit instruction: default `anthropic/claude-opus-5-5`, effort `high`
+support: unknown — on 2026-12-09 the sub-agent tool exposes only the aliases sonnet, opus, haiku and fable; exact identities, context windows and tool bounds not observed
+economics: no qualified comparable-task cost evidence; `cost_comparisons` empty
+actual execution identity and effort: unobserved
+reselection: 2026-12-09 after design reconciled T-01 Scope/Steps; helper rerun gave the same preliminary fallback for T-01; digest refreshed
+note: no model override is requested at spawn unless eligibility is independently established; workers run as session-default role workers, reported visibly
+- T-01 | model: `claude-opus-5-5` | confidence: preliminary | floor 3, no hard category | scores C3 A2 V3 R3 Ver4 Crit3 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: bea8570bc9379d61003e991ba4b4caa0481b1f88867e4d0b49caea003d019bb7
+  plan_row_sha256: 3edbbcde361a2a4adcdb8b3a5e388495d73e7f770a750fab82736e82443eb200
+- T-02 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V1 R2 Ver4 Crit3 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 508e521d6476d8e5215ca6c168b6d92535fbae30f45210a6565d39660cc619c9
+  plan_row_sha256: f2aacd5887777400c770c7cbf733e6c1f826c454bd5496caaf4254855c1b8fd6
+- T-03 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C3 A2 V2 R3 Ver4 Crit2 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: bf700d57691f459a8fe7e4d60c5d2793b9ddb9dd0753f7b0cf18ac3b8b92f141
+  plan_row_sha256: e76d5a56e2c7fbee6c5752d591a018f731a621747a3f5ecb787b8905343e3dd2
+- T-04 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V2 R3 Ver4 Crit2 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 6739f35158dde4728821780b5cb67ea64444bbbbc265f657fa5ad40672e3ec89
+  plan_row_sha256: f195247f733049c6374b377b6fd6f25d734927fb4b9c87162223cf4dee9b48a6
+- T-05 | model: `claude-opus-5-5` | confidence: preliminary | floor 3, no hard category | scores C4 A2 V3 R4 Ver3 Crit3 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 08cef09603d74bfe6925825425bc253a1bc1a71e63d92c56a93b5a84671267ea
+  plan_row_sha256: eda8e8dda360dbd7e8695097900478f100815dd5e32d3fd5c54bc5b88c1905d0
+- T-06 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V1 R2 Ver4 Crit2 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: b351ed7c55ed791498403a3e895a219e82e2ede4e5551a3c60778130b4ca82a2
+  plan_row_sha256: 5c8ca0dddac381c5a52466e4b04813a661ccf11af69776f0d1785fa514d8e579
+- T-07 | model: `claude-opus-5-5` | confidence: preliminary | floor 1, no hard category | scores C1 A1 V2 R1 Ver3 Crit1 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 597b85977e344d59adba9736007259abd1d0ea9b5cba23b1e1290b0938288d5c
+  plan_row_sha256: 4c371bae8919ad6a595522675c50893560545753f72c74c8285ed830cd3ebb3b
