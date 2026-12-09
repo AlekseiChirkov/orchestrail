@@ -1,0 +1,21 @@
+.ai/tasks/todo/task-031-macos-native-host-support/plan.md
+  s_c642c99534cf95::t_26a9a1ee270484 13
+.ai/tasks/todo/task-031-macos-native-host-support/state.md
+  s_c642c99534cf95::t_477bcec12d59e9 238-239,248-253,257,436-443
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "408c7da4ca439bb740ba419289bd880ab549c99f",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
