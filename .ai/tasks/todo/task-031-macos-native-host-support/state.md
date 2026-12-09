@@ -278,14 +278,22 @@ T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomi
   commits: 91c5b097, df4bf0ff
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/280
 
-T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
   target_files: scripts/check-context-tiering.py
   blocker: none
   notes: fix-task for Issue List #2
+         context-packet: implementer none — unavailable
+         tdd: RED existing tests — Linux container ReferenceDeploymentTests FAILED (failures=4) with "physical-tmpdir.sh: No such file"; whole file 288 failures=12 (t09/red2.log)
+         green: Linux ReferenceDeploymentTests 5/5 OK; whole scripts/check-context-tiering.py 288 OK (t09/green2.log). macOS: helper error gone; the 5 tests still fail on the fixture PATH pin to system Python 3.9, out of scope (runner suites are Linux-only by owner decision run-tests-linux-only) — not recorded as green
+         context-packet: validator none — unavailable
+         validation: independent pass — both AC met on Linux; sweep found no other fixture running an entry point without the helper
+         proposals: Do Now — none (macOS log labelling recorded above). Do Later — none. Optional — none
+         verification: review T-09-fix-reference-deployment-fixture check none — unavailable
   branch: fix/reference-deployment-helper
   base_branch: fix/run-tests-fixture-helper
   base_commit: 604fee94915d78439747cfdaad0d1cdcbe14f338
+  commits: 03509170, f13877a3
 
 T-10-fix-portable-test-runner | Portable test runner clocks and process reads | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
