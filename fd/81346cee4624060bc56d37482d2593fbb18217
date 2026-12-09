@@ -1,0 +1,29 @@
+tests/portability-guard.py
+  s_c642c99534cf95::t_9390255ec3cefd 1-189
+scripts/validate-contracts.sh
+  s_98584ab40d3f19::t_9d2a6ee61e2eed 2845-2856
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd81346cee4624060bc56d37482d2593fbb18217",
+  "prompts": {},
+  "sessions": {
+    "s_98584ab40d3f19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-afc2a87108894dddf",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
