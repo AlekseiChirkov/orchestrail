@@ -1,0 +1,21 @@
+scripts/validate-contracts.sh
+  s_0b53f04bdcc14d::t_df81a64ed0e719 2869-2880
+tests/acceptance-cleanup.py
+  s_0b53f04bdcc14d::t_55a96a427630d2 1-438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a827ea809108a01eba4daf64915347cf8601271",
+  "prompts": {},
+  "sessions": {
+    "s_0b53f04bdcc14d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a0505ccc6b0f9fda3",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
