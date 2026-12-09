@@ -2866,6 +2866,18 @@ check "test_identity_scan_reads_bytes_under_a_utf8_locale" \
 check "test_validator_fixtures_avoid_gnu_only_forms" \
   "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" source-forms && echo pass || echo 'the validator and the hook timing suite must not call GNU timeout or the GNU stat format option')"
 
+# ── Acceptance cleanup without /proc ────────────────────────────────
+check "test_acceptance_cleanup_stops_worker_descendants_without_proc" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" worker-descendants && echo pass || echo 'a worker child and grandchild must end before the next group and the region, with or without /proc')"
+check "test_acceptance_cleanup_final_sweep_stops_session_children" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" session-child && echo pass || echo 'a setsid worker child must end after the final sweep and markers must match whole tokens or the run directory prefix')"
+check "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" interrupt-sweep && echo pass || echo 'an interrupt must leave no process of any recorded worker group, with or without /proc')"
+check "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" recorded-groups && echo pass || echo 'a recorded group must be owned only while its leader is absent or has the recorded start identity')"
+check "test_acceptance_cleanup_warns_once_without_a_process_table" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" unavailable && echo pass || echo 'cleanup without /proc and a working ps must print one warning line and no traceback')"
+
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
   local -a helper_docs=(rules/contract-run-log.md workflows/discovery.md workflows/execution.md
