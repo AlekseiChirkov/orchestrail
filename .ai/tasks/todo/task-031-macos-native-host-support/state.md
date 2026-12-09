@@ -4,7 +4,7 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: complete
 - validation: not-started
 
 ## Task Analysis
@@ -255,8 +255,22 @@ T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete
   base_branch: fix/portable-duration-clock
   base_commit: e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
   commits: 963c6a1b75c83358f146c06216bfde91b965d724, 023efd13e92ffa72695f56711372ff1d2b8b69ac
-  pr: none
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/279
 
+
+## Execution Report
+Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
+- T-01 | reviewed | feat/physical-temporary-directory | PR #273 | physical TMPDIR helper at the validator, run-tests.sh and sync.sh entry points
+- T-02 | reviewed | fix/portable-transcript-size | PR #274 | hook transcript size via wc -c; dispatch lock template with trailing Xs (scope amendment)
+- T-03 | reviewed | feat/shell-portability-guard | PR #275 | scripts/portability-scan.py and its validator check
+- T-04 | reviewed | fix/portable-validator-fixtures | PR #276 | scripts/run-with-timeout.py, portable mode reads, identity scan under LC_ALL=C (scope amendment)
+- T-05 | reviewed | fix/portable-acceptance-cleanup | PR #277 | ps-based acceptance cleanup with recorded group identities
+- T-06 | reviewed | fix/portable-duration-clock | PR #278 | EPOCHREALTIME timing fallback; portable run-log clock fixture (scope amendment)
+- T-07 | reviewed | docs/macos-host-baseline | PR #279 | macOS host baseline documentation
+Completed: 7. Blocked: 0. Deferred: 0. Not reached: 0.
+Known open defect for Validation: scripts/check-run-tests.py validator fixture checkouts lack scripts/physical-tmpdir.sh, and fixture_processes reads /proc directly (raised by the T-05 review; affects scripts/run-tests.sh and stock-PATH AC-04/AC-16).
+Proposals: spec-run: proposals retained for post-delivery review; no application. Do Now pending: 4 (T-03 arithmetic shift read as here-document; T-04 fractional bound margin; T-05 ps under LC_ALL=C; none for T-01, T-02, T-06, T-07). Do Later and Optional items retained in each Improvement Proposals section.
+Artifact validator: unavailable (ORCHESTRAIL_HOME unset); manual consistency checks: every plan row reviewed and matches its progress block.
 
 ## Solution Design
 
