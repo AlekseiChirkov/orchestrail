@@ -255,7 +255,7 @@ T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete
   branch: docs/macos-host-baseline
   base_branch: fix/portable-duration-clock
   base_commit: e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
-  commits: 963c6a1b75c83358f146c06216bfde91b965d724, 023efd13e92ffa72695f56711372ff1d2b8b69ac
+  commits: 963c6a1b75c83358f146c06216bfde91b965d724, 023efd13e92ffa72695f56711372ff1d2b8b69ac, 408c7da4ca439bb740ba419289bd880ab549c99f, 1376c712e6ca2d22522a631f5c0aff0e65e80da2
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/279
 
 
@@ -407,7 +407,7 @@ T-16-fix-linux-baseline-evidence | Linux baseline evidence and Linux-only runner
   branch: docs/linux-baseline-record
   base_branch: fix/expiry-zombie-liveness
   base_commit: 945e90a4233bfeb1e7ba53951d06a84d54c7cfbb
-  commits: 1c6f5c9d0bbb0c4cbfb308fef52526be90f17682, ed1eabc9fecddcf602c14e2b24652d552c489f0c, b7428b065000e50c593f1a8e75d68917aa3c8b0e
+  commits: 1c6f5c9d0bbb0c4cbfb308fef52526be90f17682, ed1eabc9fecddcf602c14e2b24652d552c489f0c, b7428b065000e50c593f1a8e75d68917aa3c8b0e, 30292fe57210df73547e0a4d42b1825a36f1507d
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/287
 
 ## Execution Report
