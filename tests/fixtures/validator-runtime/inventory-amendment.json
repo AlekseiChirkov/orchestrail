@@ -1799,6 +1799,56 @@
           "expression": "\"$(python3 \"$REPO_ROOT/tests/physical-tmpdir.py\" unusable && echo pass || echo 'an unusable TMPDIR must be refused with the documented message and exit code before any result')\"",
           "name": "test_physical_tmpdir_unusable_directory_is_refused"
         }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/physical-tmpdir.py\" unusable && echo pass || echo 'an unusable TMPDIR must be refused with the documented message and exit code before any result')\"",
+          "name": "test_physical_tmpdir_unusable_directory_is_refused"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" banned && echo pass || echo 'each banned form at command position must be reported once as <file>:<line>: <form> with exit 1')\"",
+          "name": "test_portability_scan_reports_each_banned_form"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" banned && echo pass || echo 'each banned form at command position must be reported once as <file>:<line>: <form> with exit 1')\"",
+          "name": "test_portability_scan_reports_each_banned_form"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" allowed && echo pass || echo 'quoted, commented, suffixed sed -i and allow-marked lines and files outside the scope must not be reported')\"",
+          "name": "test_portability_scan_accepts_quoted_commented_and_marked_lines"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" allowed && echo pass || echo 'quoted, commented, suffixed sed -i and allow-marked lines and files outside the scope must not be reported')\"",
+          "name": "test_portability_scan_accepts_quoted_commented_and_marked_lines"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" edges && echo pass || echo 'here documents, multi-line quotes, substitutions, wrappers and CRLF lines must be scanned at command position only')\"",
+          "name": "test_portability_scan_tracks_quotes_here_documents_and_wrappers"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" edges && echo pass || echo 'here documents, multi-line quotes, substitutions, wrappers and CRLF lines must be scanned at command position only')\"",
+          "name": "test_portability_scan_tracks_quotes_here_documents_and_wrappers"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" usage && echo pass || echo 'a missing or unreadable root must exit 2 with a message on stderr and nothing on stdout')\"",
+          "name": "test_portability_scan_rejects_unusable_root"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/portability-guard.py\" usage && echo pass || echo 'a missing or unreadable root must exit 2 with a message on stderr and nothing on stdout')\"",
+          "name": "test_portability_scan_rejects_unusable_root"
+        },
+        "value": {
+          "expression": "\"$(portability_output=\"$(python3 -I \"$REPO_ROOT/scripts/portability-scan.py\" --root \"$REPO_ROOT\" 2>&1)\" && echo pass || printf '%s\\n%s' 'shipped shell code uses a GNU-only command without an allow marker:' \"$portability_output\")\"",
+          "name": "PORTABILITY: no GNU-only command in shipped shell code"
+        }
       }
     ]
   },

@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "908a0ce634f2b63a39ac6ffee2e56b9414c586236951b98bb9fa39c6f39e99a6"
+AMENDMENT_SHA256 = "25172ba241ff522f61ccadfbb417a2447ef9d5e733740127abc5927366309608"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -58,8 +58,9 @@ APPROVED_PATHS = frozenset({
 
 
 # The approved extensions of the frozen inventory, by name: the state tool contract
-# results, its acceptance result, focused mode and resource row, and the physical
-# temporary directory results of the entry points. Each entry is inserted
+# results, its acceptance result, focused mode and resource row, the physical
+# temporary directory results of the entry points, and the portability scanner results
+# with the shipped shell code check. Each entry is inserted
 # directly after its anchor; any other addition, rename or omission is rejected.
 ADDED_NAMES = {
     "results": [
@@ -71,13 +72,18 @@ ADDED_NAMES = {
         "test_physical_tmpdir_children_see_normalized_path",
         "test_physical_tmpdir_unset_stage_uses_resolved_tmp",
         "test_physical_tmpdir_unusable_directory_is_refused",
+        "test_portability_scan_reports_each_banned_form",
+        "test_portability_scan_accepts_quoted_commented_and_marked_lines",
+        "test_portability_scan_tracks_quotes_here_documents_and_wrappers",
+        "test_portability_scan_rejects_unusable_root",
+        "PORTABILITY: no GNU-only command in shipped shell code",
     ],
     "expressions": ["test_state_tool_acceptance"],
     "focused": ["--state-tool-only"],
     "resources": ["test_state_tool_acceptance"],
 }
 ADDED_RESOURCE_PATHS = frozenset({"scripts/state-tool.py", "tests/state-tool.py"})
-ADDED_ANCHORS_SHA256 = "44218ecb62d08ac29dc07f3511af6db79ca689d2acb0fd47363c8ebab549b567"
+ADDED_ANCHORS_SHA256 = "630c629b671c9c5449fae232b7136da4eb06edf323e28c50ea43f882e51a8e0a"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-36", "REQ-55", "REQ-66",
@@ -552,8 +558,9 @@ class SecurityContracts(unittest.TestCase):
 
 
 # The approved extensions of the frozen inventory: the state tool contract results, its
-# acceptance result, focused mode and resource row, and the physical temporary directory
-# results of the entry points. Nothing else may be added.
+# acceptance result, focused mode and resource row, the physical temporary directory
+# results of the entry points, and the portability scanner results with the shipped
+# shell code check. Nothing else may be added.
 NAMED_RESULTS = [
     "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid",
     "RECEIPTS: the Protected Sections Contract protects state_receipts: lines",
@@ -563,6 +570,11 @@ NAMED_RESULTS = [
     "test_physical_tmpdir_children_see_normalized_path",
     "test_physical_tmpdir_unset_stage_uses_resolved_tmp",
     "test_physical_tmpdir_unusable_directory_is_refused",
+    "test_portability_scan_reports_each_banned_form",
+    "test_portability_scan_accepts_quoted_commented_and_marked_lines",
+    "test_portability_scan_tracks_quotes_here_documents_and_wrappers",
+    "test_portability_scan_rejects_unusable_root",
+    "PORTABILITY: no GNU-only command in shipped shell code",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"

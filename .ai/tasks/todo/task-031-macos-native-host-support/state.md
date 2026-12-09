@@ -100,15 +100,30 @@ T-02 | Portable transcript size in the hook | atomic-tests: green | atomic-execu
   commits: 8068c6a7ce80415d635088ac4daa392116466350, 57e506edda6bf1a2a4cb965c602bb6ffc906a9fd, 3423128fdbf751f784d7f99296d154bb238fa80a, cf95a7d4a0a5276a15303be8ef1ec360b7e5c316, 1ba5ac132cfde025d624a83f1f856f0995efec4f
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/274
 
-T-03 | Portability guard for shipped shell code | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: scripts/portability-scan.py, scripts/validate-contracts.sh
+T-03 | Portability guard for shipped shell code | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — scripts/portability-scan.py reports banned forms at command position in hooks/*.sh and scripts/*.sh (validator excluded) with the allow marker; validator check PORTABILITY: no GNU-only command in shipped shell code passes on the repository; guard, amendment and oracle re-pinned
+  target_files: scripts/portability-scan.py, scripts/validate-contracts.sh, tests/portability-guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/validator-runtime-oracle.py
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: unit — 5 tests, AC coverage 3/4 (the fourth criterion, full validator Failed: 0 with guard and oracle re-pinned, is verified at GREEN)
+         tdd: red digest — AC-07 → test_portability_scan_reports_each_banned_form; AC-08 → test_portability_scan_accepts_quoted_commented_and_marked_lines, PORTABILITY: no GNU-only command in shipped shell code; usage → test_portability_scan_rejects_unusable_root; edge (here documents incl. <<- and quoted delimiter, multi-line single quotes, nested $( and backquotes, env/nice/nohup/xargs/command/exec wrappers with options and assignments, !, if/then keywords, multiple forms per line, CRLF, empty file, out-of-scope files) → test_portability_scan_tracks_quotes_here_documents_and_wrappers
+         tdd: red output — targeted run (tests/portability-guard.py banned|allowed|edges|usage and the named check command): 5 of 5 fail; scanner absent (python3: can't open file scripts/portability-scan.py, exit 2 where 1 or 0 expected, no usage message); nested source guard fails as expected (stale classified references) until re-pinned at GREEN
+         tdd: form labels — reported forms are stat -c, stat --format, timeout, setsid, nproc, find -printf, sed -i, sed --in-place, date -d; forms on one line are reported in order of occurrence; files in path order
+         finding: the spec's banned-form list does not cover mktemp templates whose Xs are followed by a suffix (BSD mktemp replaces only trailing Xs); no such template exists in shipped code today; not added as a rule
+         context-packet: implementer successor none — no-packet
+         tdd: green output — full validator (workaround PATH) Passed: 911, Failed: 0, Skipped: 2 (hygiene pattern file absent), 1379 s; 5/5 frozen checks pass; frozen files unchanged since RED (tests/portability-guard.py 5f5e9bc1, scripts/validate-contracts.sh 28b98b1b)
+         tdd: frozen set — 5 test identities unchanged; no amendment
+         repin: source guard inventory fingerprint → 2a485026 (174 records, no reason changed); two new reviewed records for tests/portability-guard.py (scanner run with -I, pinned to scripts/portability-scan.py 8809f9e7; validator path written as an out-of-scope fixture file, never executed); manifest digest 0f0857f6; amendment: five named results appended after test_physical_tmpdir_unusable_directory_is_refused, original key order and ASCII escaping preserved (53-line diff), AMENDMENT_SHA256 25172ba2, ADDED_ANCHORS_SHA256 630c629b; oracle 26/26 under workaround PATH
+         observation: under the stock tool PATH the oracle's identity-scan subtest fails with tr: Illegal byte sequence (owned by the validator-fixtures leaf, AC-09); passes under the workaround PATH
+         scanner: lexer ends every in-scope repository file at top level with no pending here-document; an appended timeout line is detected in each; on the validator (out of scope) it finds nproc at 746 and timeout at 3402, 3440, 3487, 3682 (validator-fixtures leaf)
+         design: command -v/-V is a lookup, not execution, so it ends wrapper skipping; a single-quoted command word is not matched; env -S is not modelled
+         lint: bash -n clean on scripts/hooks/tests shell files; shellcheck not installed on this host
+         architecture: new scripts/portability-scan.py row proposed as a delta (not applied)
+         finalize: plan T-03 → done and architecture row returned as deltas to the orchestrator
   branch: feat/shell-portability-guard
   base_branch: fix/portable-transcript-size
   base_commit: 1ba5ac132cfde025d624a83f1f856f0995efec4f
-  commits: none
+  commits: c873715b673a1d8e46c022239e52b919ee1e9fdc, fd81346cee4624060bc56d37482d2593fbb18217
   pr: none
 
 T-04 | Validator fixtures without GNU tools | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
