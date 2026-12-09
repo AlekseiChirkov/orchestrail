@@ -353,13 +353,18 @@ T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-t
   branch: fix/git-rails-budget-margin
   base_branch: docs/linux-only-test-runner
   base_commit: 54b72edddde62a535b3e81d26c8da201728e680b
-  commits: 7577f71e, ae0668c5
+  commits: 7577f71e, ae0668c5, e16f1879
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/284
 
 T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+  last_action: branch created — RED pending
   target_files: scripts/portability-scan.py, tests/portability-guard.py, tests/fixtures/validator-runtime/*, tests/validator-runtime-oracle.py
   blocker: none
   notes: fix-task for Issue List #7
+         context-packet: implementer none — unavailable
+  branch: fix/scanner-arithmetic-shift
+  base_branch: fix/git-rails-budget-margin
+  base_commit: e16f18794d25bbe68553caf2df02f15457b97be8
 
 ## Execution Report
 Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
