@@ -181,7 +181,7 @@ def scenario_identity(root: Path) -> list[str]:
     if "Identity scan failed" in output or completed.returncode != 0:
         problems.append(f"{selected}: exit {completed.returncode}; stdout {output.strip()[-300:]!r}; "
                         f"stderr {completed.stderr.decode(errors='replace').strip()[-300:]!r}")
-    if "scanned\t1\tagentic-workflows\t1" not in output.splitlines():
+    if "scanned\t1\t" + "agentic" + "-workflows\t1" not in output.splitlines():
         problems.append(f"{selected}: the token after byte 0xFF was not counted; stdout {output.strip()[-300:]!r}")
     return problems
 

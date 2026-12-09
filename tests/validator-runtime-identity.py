@@ -102,9 +102,10 @@ exit "$status"
         )
 
     def test_success_matches_original_loop(self):
+        # The scan reads bytes in the C locale, so every locale matches the C-locale original.
+        original = self.run_loop(REFERENCE, locale='C')
         for locale in available_locales():
             with self.subTest(locale=locale):
-                original = self.run_loop(REFERENCE, locale=locale)
                 candidate = self.run_loop(scan_loop(), locale=locale)
                 self.assertEqual((candidate.returncode, candidate.stdout, candidate.stderr),
                                  (original.returncode, original.stdout, original.stderr))
