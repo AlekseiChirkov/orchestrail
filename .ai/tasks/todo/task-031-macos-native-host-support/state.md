@@ -276,12 +276,16 @@ T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomi
   base_branch: docs/macos-host-baseline
   base_commit: 1376c712e6ca2d22522a631f5c0aff0e65e80da2
   commits: 91c5b097, df4bf0ff
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/280
 
 T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
   target_files: scripts/check-context-tiering.py
   blocker: none
   notes: fix-task for Issue List #2
+  branch: fix/reference-deployment-helper
+  base_branch: fix/run-tests-fixture-helper
+  base_commit: 604fee94915d78439747cfdaad0d1cdcbe14f338
 
 T-10-fix-portable-test-runner | Portable test runner clocks and process reads | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
