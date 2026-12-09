@@ -2985,6 +2985,16 @@ check "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader" \
 check "test_acceptance_cleanup_warns_once_without_a_process_table" \
   "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" unavailable && echo pass || echo 'cleanup without /proc and a working ps must print one warning line and no traceback')"
 
+# ── Result timings without /proc/uptime ─────────────────────────────
+check "test_result_timing_check_duration_without_uptime_source" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" check-duration && echo pass || echo 'a check that sleeps 1 s must report time_ms of at least 900 with or without /proc/uptime')"
+check "test_result_timing_worker_duration_without_uptime_source" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" group-duration && echo pass || echo 'a worker group that sleeps 1 s must record a duration of at least 900 ms with or without /proc/uptime')"
+check "test_result_timing_fallback_clock_reads_comma_and_short_fractions" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" clock-values && echo pass || echo 'the fallback clock must read a decimal comma and fractions shorter than microseconds, and refuse malformed values')"
+check "test_result_timing_stays_disabled_unless_requested" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" disabled && echo pass || echo 'no time_ms line may appear unless ORCHESTRAIL_TEST_TIMINGS is 1 and a clock can be read')"
+
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
   local -a helper_docs=(rules/contract-run-log.md workflows/discovery.md workflows/execution.md
