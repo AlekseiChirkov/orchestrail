@@ -294,12 +294,16 @@ T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the
   base_branch: fix/run-tests-fixture-helper
   base_commit: 604fee94915d78439747cfdaad0d1cdcbe14f338
   commits: 03509170, f13877a3
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/281
 
 T-10-fix-portable-test-runner | Portable test runner clocks and process reads | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
   notes: fix-task for Issue List #3 (scope narrowed 2026-12-09, owner decision run-tests-linux-only)
+  branch: fix/runner-platform-report
+  base_branch: fix/reference-deployment-helper
+  base_commit: 997764fa6334e1459bede3b0c6c4019fbbbd8d46
 
 T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: skipped | atomic-execution: skipped | atomic-validation: skipped
   last_action: withdrawn 2026-12-09 — owner decision run-tests-linux-only
