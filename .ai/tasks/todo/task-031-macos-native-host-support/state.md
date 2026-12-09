@@ -128,14 +128,19 @@ T-03 | Portability guard for shipped shell code | atomic-tests: green | atomic-e
   branch: feat/shell-portability-guard
   base_branch: fix/portable-transcript-size
   base_commit: 1ba5ac132cfde025d624a83f1f856f0995efec4f
-  commits: c873715b673a1d8e46c022239e52b919ee1e9fdc, fd81346cee4624060bc56d37482d2593fbb18217, 73e95c841b657511f6b965a17b5a221d2a3584b8
-  pr: none
+  commits: c873715b673a1d8e46c022239e52b919ee1e9fdc, fd81346cee4624060bc56d37482d2593fbb18217, 73e95c841b657511f6b965a17b5a221d2a3584b8, 9f160e2693930c067ad220dd779e2d91c4cc89ed
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/275
 
 T-04 | Validator fixtures without GNU tools | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: scripts/run-with-timeout.py, scripts/validate-contracts.sh, tests/hook-timing.sh
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: fix/portable-validator-fixtures
+  base_branch: feat/shell-portability-guard
+  base_commit: 9f160e2693930c067ad220dd779e2d91c4cc89ed
+  commits: none
+  pr: none
 
 T-05 | Acceptance cleanup without /proc | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
