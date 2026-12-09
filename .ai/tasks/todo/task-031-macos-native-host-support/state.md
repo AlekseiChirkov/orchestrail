@@ -196,14 +196,19 @@ T-05 | Acceptance cleanup without /proc | atomic-tests: green | atomic-execution
   branch: fix/portable-acceptance-cleanup
   base_branch: fix/portable-validator-fixtures
   base_commit: 65231b28e7babd1704d28c5b1fcc6a94f115757d
-  commits: b6e9082b5cf1dcdbbe6534183546ccb260cc2428, 0a827ea809108a01eba4daf64915347cf8601271, 89f52cccc4d81f8953434c18d5557ee6cf6dd0b3
-  pr: none
+  commits: b6e9082b5cf1dcdbbe6534183546ccb260cc2428, 0a827ea809108a01eba4daf64915347cf8601271, 89f52cccc4d81f8953434c18d5557ee6cf6dd0b3, a8096f87fbe294fe229731a61215960eed714521
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/277
 
 T-06 | Duration clock without /proc/uptime | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: scripts/validate-contracts.sh
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: fix/portable-duration-clock
+  base_branch: fix/portable-acceptance-cleanup
+  base_commit: a8096f87fbe294fe229731a61215960eed714521
+  commits: none
+  pr: none
 
 T-07 | macOS host documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
