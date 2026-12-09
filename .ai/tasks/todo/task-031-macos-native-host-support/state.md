@@ -235,8 +235,8 @@ T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execut
   commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2, 2417c8376d54e8133aa2abca3a2b19f6b5761deb, e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/278
 
-T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — docs/USAGE.md section 4 and environment.md ## Host state the macOS 26 baseline (Bash 5.1+, Python 3.11+, Git, jq, flock ahead of system tools; harness PATH for hooks; no GNU coreutils; no manual TMPDIR); runbook workaround note replaced
+T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; AC-14 met in docs/USAGE.md and .ai/context/environment.md, runbook workaround note replaced, full validator Failed: 0 accepted; reviewed
   target_files: docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -245,10 +245,16 @@ T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete
          verify: AC-14 read — both documents name macOS 26 or later, the five prerequisites, the harness PATH requirement, and require neither GNU coreutils nor a manual TMPDIR; runbook no longer instructs either
          gap: the stock-PATH validator run (AC-04) still depends on the scripts/check-run-tests.py fixture repair owned by task Validation; the documents describe the delivered baseline, not that repair
          architecture: in-flight section rewrite returned as a delta (not applied); plan T-07 → done returned as a delta
+         context-packet: validator none — unavailable
+         validation: independent — every AC-14 fact present in docs/USAGE.md:263-276 and .ai/context/environment.md:75-84; runbook:14-16 instructs neither GNU coreutils nor a manual TMPDIR; claims match the delivered scripts and hook; host 26.3.2/Darwin 25.3.0 matches; no pipeline identifiers added to docs/USAGE.md; ledger pin docs/USAGE.md:256 intact; links resolve; t07-validator.log Passed 925 Failed 0 accepted
+         validation: tdd n-a justification names unit, integration, contract and smoke — valid
+         validation: optional — green note says the edit keeps the line count; the hunk adds one line (260,18 → 260,19), harmless since pinned line 256 is above it
+         proposals: Do Now — none. Do Later — recheck the "GNU coreutils not required" text after task-level stock-PATH AC-04. Optional — correct the green note's line-count wording
+         verification: review T-07 check none — unavailable
   branch: docs/macos-host-baseline
   base_branch: fix/portable-duration-clock
   base_commit: e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
-  commits: none
+  commits: 963c6a1b75c83358f146c06216bfde91b965d724, 023efd13e92ffa72695f56711372ff1d2b8b69ac
   pr: none
 
 
@@ -427,3 +433,11 @@ None
 - Rerun the four result-timing checks (native and fallback modes) in the Linux container during the task-level AC-15 regression run.
 ### Optional
 - scripts/validate-contracts.sh read_result_uptime_ms: fix the clock source (/proc/uptime or EPOCHREALTIME) for the run when timing is enabled, so a mid-run failure to read /proc/uptime omits the time_ms line instead of mixing the uptime and epoch clocks. Test first: a harness whose uptime file disappears between two results must print no wrong time_ms.
+
+## Improvement Proposals (T-07)
+### Do Now
+None
+### Do Later
+- After task-level AC-04 runs under the stock macOS PATH, recheck the "GNU coreutils are not required" statements in docs/USAGE.md and .ai/context/environment.md and the in-flight note in .ai/memory/architecture.md; correct them if the scripts/check-run-tests.py fixture repair changes the prerequisites.
+### Optional
+- Correct the T-07 `green:` note "the edit keeps the line count" to "adds one line below the pinned line 256" (hunk 260,18 → 260,19).
