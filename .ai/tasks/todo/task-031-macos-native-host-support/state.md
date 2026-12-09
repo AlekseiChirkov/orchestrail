@@ -38,6 +38,7 @@ flow: full
 - flow: full — gate: 1fail 2fail 3fail 4pass (about 15 files; new portability invariant;
   changes the shipped hook, validator, runner and sync behavior). Route reason: fresh owned
   task under verified delivery; full Discovery required (source: contract-delivery → ## Child handoffs).
+- AC-16 / REQ-14 (run-tests.sh passing on stock macOS) → amended: the test runner stays Linux-only and exits 3 with `ERROR: Linux is required` on other hosts; documentation states it (source: user, 2026-12-09, decision run-tests-linux-only; the runner's platform refusal is designed and asserted, and Linux-only runner tests could pass on macOS only through a new test condition, which the spec puts off-limits)
 
 ## Open Questions (batch)
 None.
@@ -258,14 +259,23 @@ T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/279
 
 
-T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
-  target_files: scripts/check-run-tests.py
+T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
+  target_files: scripts/check-run-tests.py, scripts/run-tests.sh, scripts/sync.sh, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: fix-task for Issue List #1
+         context-packet: implementer none — unavailable
+         tdd: RED existing tests — Validator*/ExitCodeTest FAILED (failures=73, errors=63) with "physical-tmpdir.sh: No such file" (t08/red.log); after helper copies, two launcher tests failed with "run-tests.sh: line 10: bash: command not found" (t08/out2/three.log)
+         amendments: ps fallback withdrawn (owner decision run-tests-linux-only); scope extended to "$BASH" helper invocation in run-tests.sh and sync.sh; validator line 12 kept on bash (frozen version-warning prefix digest)
+         green: Linux clean copy whole scripts/check-run-tests.py 259 OK (skipped=1 systemd-run); macOS full validator Passed 925 Failed 0 Skipped 2
+         context-packet: validator none — unavailable
+         validation: independent pass — all four AC met; manifest digest and 3 sync.sh dependency digests recomputed and match; all fixture copy paths carry the helper; no planning identifiers
+         proposals: Do Now — none. Do Later — switch validate-contracts.sh:12 to "$BASH" when its version-warning prefix digest is next re-pinned. Optional — reword copy_tmpdir_helper docstring
+         verification: review T-08-fix-run-tests-fixtures check none — unavailable
   branch: fix/run-tests-fixture-helper
   base_branch: docs/macos-host-baseline
   base_commit: 1376c712e6ca2d22522a631f5c0aff0e65e80da2
+  commits: 91c5b097, df4bf0ff
 
 T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
@@ -277,17 +287,17 @@ T-10-fix-portable-test-runner | Portable test runner clocks and process reads | 
   last_action: not-started
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
-  notes: fix-task for Issue List #3
+  notes: fix-task for Issue List #3 (scope narrowed 2026-12-09, owner decision run-tests-linux-only)
 
-T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: skipped | atomic-execution: skipped | atomic-validation: skipped
+  last_action: withdrawn 2026-12-09 — owner decision run-tests-linux-only
   target_files: scripts/check-context-tiering.py, scripts/check-controller-step.py, scripts/check-context-pack.py
   blocker: none
   notes: fix-task for Issue List #4
 
 T-12-fix-inventory-counts | Architecture inventory counts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
-  target_files: .ai/memory/architecture.md
+  target_files: .ai/memory/architecture.md, docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
   notes: fix-task for Issue List #5
 
@@ -584,8 +594,10 @@ split: automatic — /spec-run override under /deliver-spec (critical and import
 2. Restore the reference deployment fixture — copy the physical TMPDIR helper with sync
     Reason: critical (review 2): scripts/check-context-tiering.py:3159-3162 copies sync.sh without scripts/physical-tmpdir.sh, so sync.sh exits 1 (4/5 ReferenceDeploymentTests). Solution: copy the helper into the fixture source.
 3. Make the test runner engine portable to macOS — clocks and process reads
+    Amended 2026-12-09 (owner decision run-tests-linux-only): the runner stays Linux-only; the fix makes run-tests.sh exit 3 with ERROR: Linux is required on macOS instead of an AttributeError. REQ-14/AC-16 amended accordingly (spec sync records it).
     Reason: important (AC-16): scripts/run-tests.py:2018 time.CLOCK_BOOTTIME raises AttributeError on macOS before any test (exit 1 under stock PATH); /proc reads at :178, :1808-1957, :2104. Solution: use a portable clock fallback and a ps-based process source where /proc is absent, keeping Linux values unchanged.
 4. Stop pinning fixture PATH to the system directories only
+    Status: withdrawn 2026-12-09 — owner decision run-tests-linux-only: these suites run only under the Linux runner, where the pin resolves a supported Python; T-11 not executed.
     Reason: important (AC-16, review 3): scripts/check-context-tiering.py:406, scripts/check-controller-step.py and scripts/check-context-pack.py pin PATH=/usr/bin:/bin, which yields Python 3.9 on macOS 26, so measure-context.sh exits 3. Solution: build the fixture PATH from the resolved prerequisite interpreters ahead of the system directories.
 5. Update the architecture inventory counts for the three new scripts
     Reason: important (Off-limits REQ-13 contributor): .ai/memory/architecture.md "Current inventory" states 17 shell and 92 Python files; the tree holds 18 and 94; three inventory tests fail on any host. Solution: correct the sentence (orchestrator knowledge delta).
@@ -596,6 +608,7 @@ split: automatic — /spec-run override under /deliver-spec (critical and import
 8. Prove the Linux validator baseline on a history-bearing checkout
     Reason: important (AC-15): HEAD 924/1/2 in a history-less copy (identity ledger baseline commit unavailable, same at main). Solution: rerun main and the final tip from git clones with history; recheck after fixes 1–7.
 9. Recheck the macOS host documentation claims after the fixes
+    Assigned 2026-12-09: the Linux-only runner statement is written by T-12; the remaining claims are rechecked after the fixes.
     Reason: important (review 4): docs/USAGE.md:263-268, .ai/context/environment.md:75-83 and .ai/context/runbook.md:15-16 call the host verified while AC-13/AC-16 fail. Solution: keep the claims only once AC-04, AC-13 and AC-16 pass; otherwise narrow them.
 
 ### Deferred
@@ -621,11 +634,11 @@ Created: T-08-fix-run-tests-fixtures, T-09-fix-reference-deployment-fixture, T-1
 | #1 Restore the run-tests validator and runner fixtures — copy the physical TMPDIR helper and read processes portably | critical | pass (1 file) | pass | pass (test code) | pass | dedicated | T-08-fix-run-tests-fixtures |
 | #2 Restore the reference deployment fixture — copy the physical TMPDIR helper with sync | critical | pass (1 file) | pass | pass (test code) | pass | dedicated | T-09-fix-reference-deployment-fixture |
 | #3 Make the test runner engine portable to macOS — clocks and process reads | important | pass (2 files) | pass | fail (runner behaviour on macOS) | pass | dedicated | T-10-fix-portable-test-runner |
-| #4 Stop pinning fixture PATH to the system directories only | important | pass (3 files) | pass | pass (test code) | pass | shared | T-11-fix-fixture-interpreter-path |
+| #4 Stop pinning fixture PATH to the system directories only | important | pass (3 files) | pass | pass (test code) | pass | shared | T-11-fix-fixture-interpreter-path (withdrawn) |
 | #5 Update the architecture inventory counts for the three new scripts | important | pass (1 file) | pass | pass | pass | shared | T-12-fix-inventory-counts |
 | #6 Widen the git-rails wall-clock budget fixture margin | important | fail (test plus 4 re-pinned inventory files) | pass | pass | pass | dedicated | T-13-fix-git-rails-budget-margin |
 | #7 Close the portability scanner arithmetic-shift bypass | important | fail (scanner, test plus re-pinned inventory files) | pass | pass | pass | dedicated | T-14-fix-scanner-arithmetic-shift |
 | #8 Prove the Linux validator baseline on a history-bearing checkout | important | n-a | n-a | n-a | n-a | recheck (no code change; task-level contract recheck after fixes) | — |
-| #9 Recheck the macOS host documentation claims after the fixes | important | n-a | n-a | n-a | n-a | recheck (documentation narrowed only if the recheck fails) | — |
+| #9 Recheck the macOS host documentation claims after the fixes | important | pass (3 files) | pass | pass | pass | shared | T-12-fix-inventory-counts |
 
 Shared groups #4 and #5 are separate one-issue groups: different components and criteria sets.

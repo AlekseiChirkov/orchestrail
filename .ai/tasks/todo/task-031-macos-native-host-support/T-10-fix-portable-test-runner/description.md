@@ -1,42 +1,42 @@
 ## Goal
-`scripts/run-tests.py` runs on macOS: its clocks, process table, worker identification and host
-facts fall back to portable sources when `CLOCK_BOOTTIME` or `/proc` is absent, while Linux
-readings stay unchanged.
+On a host other than Linux, `bash scripts/run-tests.sh` stops with exit 3 and
+`ERROR: Linux is required` instead of an `AttributeError` traceback, while every Linux reading and
+result stays unchanged.
 
 ## Context
 - Dependencies: T-09 (stack parent only).
-- Constraints: Issue List #3 (important, AC-16/REQ-14). `read_clocks` at `scripts/run-tests.py:2016-2018`
-  raises AttributeError on macOS before any test; `PROC_ROOT` `:178`, `read_process` `:1825`,
-  `process_table` `:1895`, `/proc/<pid>/environ` `:1926`, `/proc/<pid>/status` `:1957`,
-  `/proc/meminfo` `:2104`, `suite_process_ids` `:2183`, `collect_host` `:2221`. Linux keeps every
-  existing value (REQ-13). Suite duration stays within the 900 s ceiling.
-- Reason: one engine component; dedicated because it changes runner behaviour on macOS.
+- Amendment 2026-12-09 (owner decision `run-tests-linux-only`): the test runner stays Linux-only.
+  REQ-14/AC-16 are replaced by this criterion. The previous scope (portable clocks, process and
+  memory readers) is withdrawn: `scripts/run-tests.py:1613-1614` refuses non-Linux hosts by design,
+  `scripts/check-run-tests.py` `test_a_platform_other_than_linux_stops_the_engine` asserts it, and
+  Linux-only runner tests could pass on macOS only through a new test condition, which is off-limits.
+- Defect: `main` calls `read_clocks()` (`scripts/run-tests.py:3150`) before the platform check, and
+  `read_clocks` (`:2016-2018`) reads `time.CLOCK_BOOTTIME`, which macOS Python lacks.
+- Reason: one engine defect; dedicated because it changes runner behaviour on macOS.
 
 Off-limits: changing Linux readings or verdict logic; editing `scripts/test-conditions.json`;
-relaxing the ceiling.
+lifting the Linux requirement.
 
 ## Scope
-- **In scope:** portable fallbacks (boot clock: `CLOCK_MONOTONIC_RAW`/`CLOCK_UPTIME_RAW` or
-  equivalent; processes: `ps`; worker marker: `ps -E` environment or a recorded PID set;
-  memory: `sysctl hw.memsize` or a documented unknown value) and their unit tests in `scripts/check-run-tests.py`.
-- **Out of scope:** fixture file lists (separate fix).
+- **In scope:** make the clock read at start tolerate a missing boot clock so the platform check
+  reports; a failing unit case in `scripts/check-run-tests.py`.
+- **Out of scope:** running the suite on macOS.
 - **Target files:** `scripts/run-tests.py`, `scripts/check-run-tests.py`.
 
 ## Steps
-1. Add failing unit cases in `scripts/check-run-tests.py` that run the clock, process-table and
-   host-fact readers with `/proc` and `CLOCK_BOOTTIME` made unavailable; observe RED.
-2. Implement the fallbacks behind the existing functions without changing Linux paths.
-3. Run `bash scripts/run-tests.sh` on macOS under the stock PATH (physical TMPDIR handled by the entry point).
-4. Run the same in a Linux container and compare results with main.
+1. Add a failing case: run the engine in process with `sys.platform` patched to `darwin` and
+   `time.CLOCK_BOOTTIME` absent; expect exit 3, `ERROR: Linux is required`, no traceback. Observe RED.
+2. Change the start-of-run clock read so a missing boot clock does not raise before the platform check.
+3. Run `bash scripts/run-tests.sh` on macOS (stock PATH) and record exit 3 with the message.
+4. Run `scripts/check-run-tests.py` on Linux (container) and confirm no change versus main.
 
 ## Acceptance Criteria
-- With `CLOCK_BOOTTIME` and `/proc` unavailable, the readers return values without raising
-  (unit cases pass).
-- On macOS under the stock PATH, `bash scripts/run-tests.sh` gets past clock and host collection
-  and runs the units (no AttributeError, no FileNotFoundError for `/proc`).
-- On Linux, unit pass counts and coverage violations are no worse than main.
+- With `CLOCK_BOOTTIME` absent and a non-Linux platform, the engine exits 3 and prints
+  `ERROR: Linux is required` with no traceback.
+- On macOS under the stock PATH, `bash scripts/run-tests.sh` exits 3 with that line.
+- On Linux, `scripts/check-run-tests.py` passes as before.
 
 ## Test Plan
-- **Level:** unit (forced-unavailable sources), smoke (full macOS run).
-- **Scenarios:** unavailable boot clock → fallback reading; no `/proc` → `ps` table; macOS run → units execute.
-- **Edge cases:** `ps` missing (empty table, no traceback); `sysctl` missing (memory reported 0 as on Linux without meminfo).
+- **Level:** unit (in-process engine with patched platform and clock), smoke (real macOS run).
+- **Scenarios:** missing boot clock on non-Linux → exit 3 message; Linux → unchanged.
+- **Edge cases:** boot clock present but platform non-Linux (existing test still passes).
