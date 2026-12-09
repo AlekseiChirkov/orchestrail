@@ -13,7 +13,7 @@
 | T-07 | macOS host documentation | USAGE host text → environment host → runbook note → ledger check | T-06 | reviewed | claude-opus-5-5 |  |
 | T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | reproduce → copy helper in fixtures → "$BASH" helper call | T-07 | reviewed | claude-opus-5-5 |  |
 | T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | reproduce → copy helper with sync.sh | T-08-fix-run-tests-fixtures | reviewed | claude-opus-5-5 |  |
-| T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | failing missing-boot-clock case → tolerant start clock → macOS exit 3 | T-09-fix-reference-deployment-fixture | not-started | claude-opus-5-5 |  |
+| T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | failing missing-boot-clock case → tolerant start clock → macOS exit 3 | T-09-fix-reference-deployment-fixture | reviewed | claude-opus-5-5 |  |
 | T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | withdrawn (runner stays Linux-only) | T-10-fix-portable-test-runner | skipped | claude-opus-5-5 |  |
 | T-12-fix-inventory-counts | Delivered host documentation and inventory counts | failing inventory tests → correct counts → Linux-only runner text | T-10-fix-portable-test-runner | not-started | claude-opus-5-5 |  |
 | T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | latency RED → shorter reads → five runs → re-pin | T-12-fix-inventory-counts | not-started | claude-opus-5-5 |  |
