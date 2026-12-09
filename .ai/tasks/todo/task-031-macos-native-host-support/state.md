@@ -232,14 +232,19 @@ T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execut
   branch: fix/portable-duration-clock
   base_branch: fix/portable-acceptance-cleanup
   base_commit: a8096f87fbe294fe229731a61215960eed714521
-  commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2, 2417c8376d54e8133aa2abca3a2b19f6b5761deb
-  pr: none
+  commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2, 2417c8376d54e8133aa2abca3a2b19f6b5761deb, e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/278
 
 T-07 | macOS host documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: docs/macos-host-baseline
+  base_branch: fix/portable-duration-clock
+  base_commit: e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
+  commits: none
+  pr: none
 
 
 ## Solution Design
