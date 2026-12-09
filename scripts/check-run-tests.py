@@ -105,7 +105,9 @@ DEFINITION_REL = "scripts/test-set.json"
 LAUNCHER_REL = "scripts/run-tests.sh"
 ENGINE_REL = "scripts/run-tests.py"
 BOOTSTRAP_REL = "scripts/run_tests_unit.py"
-RUNNER_FILES = (LAUNCHER_REL, ENGINE_REL, BOOTSTRAP_REL)
+# The entry points resolve TMPDIR through this helper before anything else runs.
+TMPDIR_HELPER_REL = "scripts/physical-tmpdir.sh"
+RUNNER_FILES = (LAUNCHER_REL, ENGINE_REL, BOOTSTRAP_REL, TMPDIR_HELPER_REL)
 BASH = shutil.which("bash") or "/bin/bash"
 GIT = shutil.which("git") or "git"
 TEST_VARIABLE_PREFIX = "ORCHESTRAIL_TEST_"
@@ -6420,6 +6422,13 @@ STUB_GROUP_LOGS = {
 SLEEPING_RESULTS = (0, 4)
 
 
+def copy_tmpdir_helper(root: Path) -> None:
+    """Copy the temporary directory helper that the validator runs before anything else."""
+    target = root / TMPDIR_HELPER_REL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(SOURCE_ROOT / TMPDIR_HELPER_REL, target)
+
+
 def assemble_validator(test: unittest.TestCase, root: Path, results: str) -> Path:
     """Write the validator prefix through its result helpers, the results and its summary block."""
     source = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8")
@@ -6431,6 +6440,7 @@ def assemble_validator(test: unittest.TestCase, root: Path, results: str) -> Pat
     path = root / VALIDATOR_REL
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(lines[:markers[0] + 1]) + results + "\n" + source[summary:], encoding="utf-8")
+    copy_tmpdir_helper(root)
     return path
 
 
@@ -6456,6 +6466,7 @@ class ValidatorFixture:
     def copy(self) -> None:
         self.script.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(SOURCE_ROOT / VALIDATOR_REL, self.script)
+        copy_tmpdir_helper(self.root)
 
     def run(self, *arguments: str, **variables: str) -> subprocess.CompletedProcess[bytes]:
         environment = scrubbed_environment(
@@ -7720,6 +7731,7 @@ def assemble_scheduler_validator(test: unittest.TestCase, root: Path, results: s
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(lines[:helpers[0] + 1]) + block + results + "\n"
                     + source[summary:], encoding="utf-8")
+    copy_tmpdir_helper(root)
     return path
 
 

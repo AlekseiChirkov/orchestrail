@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Preflight, staging and deployment share one physical temporary directory.
-TMPDIR="$(bash "$SCRIPT_DIR/physical-tmpdir.sh")" || exit 1
+TMPDIR="$("$BASH" "$SCRIPT_DIR/physical-tmpdir.sh")" || exit 1
 export TMPDIR
 ROOT="${ORCHESTRAIL_HOME:-$SCRIPT_DIR/..}"
 STAGE_ROOT=""
