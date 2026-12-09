@@ -1,0 +1,35 @@
+.ai/tasks/todo/task-031-macos-native-host-support/T-08-fix-run-tests-fixtures/description.md
+  s_c642c99534cf95::t_b9626bce3db858 1-42
+.ai/tasks/todo/task-031-macos-native-host-support/T-09-fix-reference-deployment-fixture/description.md
+  s_c642c99534cf95::t_5593c1b3c554fa 1-31
+.ai/tasks/todo/task-031-macos-native-host-support/T-10-fix-portable-test-runner/description.md
+  s_c642c99534cf95::t_d8889731f8f1db 1-42
+.ai/tasks/todo/task-031-macos-native-host-support/T-11-fix-fixture-interpreter-path/description.md
+  s_c642c99534cf95::t_6453a9ba0729d0 1-33
+.ai/tasks/todo/task-031-macos-native-host-support/T-12-fix-inventory-counts/description.md
+  s_c642c99534cf95::t_7250569543f369 1-32
+.ai/tasks/todo/task-031-macos-native-host-support/T-13-fix-git-rails-budget-margin/description.md
+  s_c642c99534cf95::t_4b04e7c8fe9d02 1-35
+.ai/tasks/todo/task-031-macos-native-host-support/T-14-fix-scanner-arithmetic-shift/description.md
+  s_c642c99534cf95::t_bb73050302ecdf 1-31
+.ai/tasks/todo/task-031-macos-native-host-support/plan.md
+  s_c642c99534cf95::t_8da39fc22d73fe 14-20
+.ai/tasks/todo/task-031-macos-native-host-support/state.md
+  s_c642c99534cf95::t_a79363cfea5bb4 8,261-305,503-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91c5b0973d436bb814f1dff5380d27d95aad6402",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
