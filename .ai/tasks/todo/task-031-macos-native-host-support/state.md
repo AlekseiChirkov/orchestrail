@@ -48,15 +48,24 @@ None.
 
 ## Subtask Progress
 
-T-01 | Physical temporary directory at entry points | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: scripts/physical-tmpdir.sh, scripts/validate-contracts.sh, scripts/run-tests.sh, scripts/sync.sh
+T-01 | Physical temporary directory at entry points | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — shared helper prints the physical slash-normalized TMPDIR or refuses; validator, run-tests.sh and sync.sh export it at entry (exit 2/3/1), sync stage state lives under it; validator copies receive the helper; source guard, warning prefix, amendment and oracle re-pinned
+  target_files: scripts/physical-tmpdir.sh, scripts/validate-contracts.sh, scripts/run-tests.sh, scripts/sync.sh, tests/physical-tmpdir.py, tests/log-step.sh, tests/validator-runtime-warning.py, tests/validator-runtime-warning-guard.py, tests/validator-runtime-characterization.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+         tdd: integration — 4 tests, AC coverage 3/3 (the fourth criterion, full validator Failed: 0 with the guard re-pinned, is verified at GREEN)
+         tdd: red digest — AC-01 → test_physical_tmpdir_validator_fixture_is_physical; AC-02 → test_physical_tmpdir_unset_stage_uses_resolved_tmp; AC-03 → test_physical_tmpdir_unusable_directory_is_refused; edge (trailing/doubled slash, spaces, symlink for run-tests.sh and sync.sh; empty TMPDIR) → test_physical_tmpdir_children_see_normalized_path, test_physical_tmpdir_unset_stage_uses_resolved_tmp
+         tdd: red output — 4 [FAIL] of 4 new checks (targeted run, 6.6 s); nested source guard fails as expected until re-pinned at GREEN
+         tdd: root — the mode-0555 run is not asserted when the effective user is root (permission bits restrict nothing; no condition added)
+         tdd: green output — full validator (workaround PATH) Passed: 906, Failed: 0, Skipped: 2 (hygiene pattern file absent), 1585 s; 4/4 frozen checks pass, also without the GNU coreutils directory on PATH; frozen test file unchanged since RED
+         repin: inventory now binds the helper; validator copies in fixtures (hygiene runner, relocated checkout, run-log contract and harness, version-warning prefix, characterization and warning suites) copy scripts/physical-tmpdir.sh; warning prefix digest and approved warning block digest updated; four results registered as named oracle additions
+         lint: bash -n clean on scripts/hooks/tests shell files; shellcheck not installed on this host
+         architecture: helper row and run-tests.sh/sync.sh rows applied by the orchestrator; plan T-01 → done applied; the in-flight section note is deferred to the documentation leaf
+         context-packet: implementer successor none — no-packet
   branch: feat/physical-temporary-directory
   base_branch: main
   base_commit: 0bc77b970411737b52b98ba8520ef686f5d321d4
-  commits:
+  commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702
   pr: none
 
 T-02 | Portable transcript size in the hook | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

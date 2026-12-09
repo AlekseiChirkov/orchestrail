@@ -8,6 +8,9 @@ set -e
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
+# Every fixture and child uses one physical temporary directory; exit 2 when unusable.
+TMPDIR="$(bash "$SCRIPT_DIR/physical-tmpdir.sh")" || exit 2
+export TMPDIR
 
 usage_warning_acceptance() {
   local file
@@ -2715,7 +2718,7 @@ test_shell_paths_relocated_checkout_preserves_overrides() (
   for selected in "$source_tree" "$alternate"; do
     mkdir -p "$selected"/{workflows,rules,principles,scripts,templates/.ai,templates/.ai-umbrella}
     cp scripts/sync.sh scripts/log-step.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh scripts/link-skills.sh "$selected/scripts/"
-    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh "$selected/scripts/"
+    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh scripts/physical-tmpdir.sh "$selected/scripts/"
     cp -R harness "$selected/harness"
     printf '%s\n' "$selected" > "$selected/templates/.ai/source-marker"
     printf '%s\n' "$selected" > "$selected/templates/.ai-umbrella/source-marker"
@@ -2960,6 +2963,7 @@ test_public_hygiene_fixture_scans_fail_closed() (
   real_git="$(command -v git)" || return 1
   # Omit this smoke group in the copied runner to prevent recursive fixture tests.
   sed '/^# ── Public hygiene smoke checks /,/^# ── End public hygiene smoke checks /d' scripts/validate-contracts.sh > "$validator"
+  cp scripts/physical-tmpdir.sh "$fixture/runner/scripts/physical-tmpdir.sh" || return 1
   mkdir -p "$repo/.ai/specs/completed" "$repo/logs" "$repo/nested" "$fixture/bin"
   "$real_git" init -q "$repo" || return 1
   printf '%s\n' 'different-marker' > "$repo/scrub-denylist.txt"
@@ -3093,7 +3097,7 @@ with tempfile.TemporaryDirectory(prefix='run-log-contract-') as temporary:
     fixture = Path(temporary)
     (fixture/'scripts').mkdir()
     (fixture/'rules').mkdir()
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'scripts/physical-tmpdir.sh', 'rules/contract-run-log.md'):
         shutil.copy2(root/name, fixture/name)
     helper = fixture/'scripts/log-step.sh'
     rule = fixture/'rules/contract-run-log.md'
@@ -4620,7 +4624,7 @@ with tempfile.TemporaryDirectory(prefix='correlated events ') as temporary:
         for key in ('hook.required','hook.identity_pattern','hook.timing_source','hook.boundary'):
             assert key in contract, ('missing additive runtime contract',key)
         checkout=fixture/'checkout'
-        for name in ('scripts/log-step.sh','scripts/validate-contracts.sh','rules/contract-run-log.md'):
+        for name in ('scripts/log-step.sh','scripts/validate-contracts.sh','scripts/physical-tmpdir.sh','rules/contract-run-log.md'):
             target=checkout/name; target.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(root/name,target)
         def gate() -> subprocess.CompletedProcess[str]:
             return subprocess.run(['bash',str(checkout/'scripts/validate-contracts.sh'),
@@ -5125,7 +5129,7 @@ with tempfile.TemporaryDirectory(prefix='acceptance meta ') as temporary:
     checkout = fixture / 'checkout with spaces'
     for directory in ('scripts', 'rules', 'workflows', 'tests'):
         (checkout / directory).mkdir(parents=True)
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'tests/log-step.sh'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'scripts/physical-tmpdir.sh', 'rules/contract-run-log.md', 'tests/log-step.sh'):
         shutil.copy2(root / name, checkout / name)
     for workflow in (root / 'workflows').glob('*.md'):
         shutil.copy2(workflow, checkout / 'workflows' / workflow.name)
@@ -5241,7 +5245,7 @@ test_contract_version_rule_history_warns_until_version_changes() (
   # Keep the real startup and warning code, stopping before ordinary checks.
   # The previous fixture copied the complete tree and ran the validator three
   # times; only warning and exit behavior is relevant to this history check.
-  expected_prefix_sha256='d4bd71fdf0dccc1995dfe98b31880060d71197a100801969b4fdd48821dd12e3'
+  expected_prefix_sha256='11a6472d5f43a30e7614b4d81e2299f9a9b4deeb9d693faf4b2f8d25fa3e4078'
   write_contract_warning_prefix() {
     python3 - "$1" "$2" "$expected_prefix_sha256" <<'PYWARNING'
 from pathlib import Path
@@ -5270,6 +5274,7 @@ PYWARNING
   mkdir -p "$fixture/scripts" "$fixture/rules" "$fixture/home" "$fixture/config" || return 1
   write_contract_warning_prefix "$root/scripts/validate-contracts.sh" "$fixture/scripts/validate-contracts.sh" || return 1
   cp "$root/rules/contract-run-log.md" "$fixture/rules/contract-run-log.md" || return 1
+  cp "$root/scripts/physical-tmpdir.sh" "$fixture/scripts/physical-tmpdir.sh" || return 1
   # Git environment variables can redirect repository and object operations.
   while IFS= read -r git_var; do
     unset "$git_var"

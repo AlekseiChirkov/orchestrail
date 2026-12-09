@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "d56a9fb7c527ed7dbbccfdb67cfcaa678a9125d03dace1a44b00f61cbbc779a5"
+AMENDMENT_SHA256 = "32b7ca8e3d92b1425318dd64433c32348c65d39df1b56ea89bb5ee7283526f45"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -57,8 +57,9 @@ APPROVED_PATHS = frozenset({
 })
 
 
-# The one approved extension of the frozen inventory, by name: the state tool contract
-# results, its acceptance result, focused mode and resource row. Each entry is inserted
+# The approved extensions of the frozen inventory, by name: the state tool contract
+# results, its acceptance result, focused mode and resource row, and the physical
+# temporary directory results of the entry points. Each entry is inserted
 # directly after its anchor; any other addition, rename or omission is rejected.
 ADDED_NAMES = {
     "results": [
@@ -66,13 +67,17 @@ ADDED_NAMES = {
         "RECEIPTS: the Protected Sections Contract protects state_receipts: lines",
         "RECEIPTS: the state tool vocabulary constants equal the anchored status lines",
         "test_state_tool_acceptance",
+        "test_physical_tmpdir_validator_fixture_is_physical",
+        "test_physical_tmpdir_children_see_normalized_path",
+        "test_physical_tmpdir_unset_stage_uses_resolved_tmp",
+        "test_physical_tmpdir_unusable_directory_is_refused",
     ],
     "expressions": ["test_state_tool_acceptance"],
     "focused": ["--state-tool-only"],
     "resources": ["test_state_tool_acceptance"],
 }
 ADDED_RESOURCE_PATHS = frozenset({"scripts/state-tool.py", "tests/state-tool.py"})
-ADDED_ANCHORS_SHA256 = "5d4655f1e170686d5dd0a57674ee59ae4202332355a478fc158b40d03c534227"
+ADDED_ANCHORS_SHA256 = "44218ecb62d08ac29dc07f3511af6db79ca689d2acb0fd47363c8ebab549b567"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-36", "REQ-55", "REQ-66",
@@ -546,13 +551,18 @@ class SecurityContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-# The one approved extension of the frozen inventory: the state tool contract results,
-# its acceptance result, focused mode and resource row. Nothing else may be added.
+# The approved extensions of the frozen inventory: the state tool contract results, its
+# acceptance result, focused mode and resource row, and the physical temporary directory
+# results of the entry points. Nothing else may be added.
 NAMED_RESULTS = [
     "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid",
     "RECEIPTS: the Protected Sections Contract protects state_receipts: lines",
     "RECEIPTS: the state tool vocabulary constants equal the anchored status lines",
     "test_state_tool_acceptance",
+    "test_physical_tmpdir_validator_fixture_is_physical",
+    "test_physical_tmpdir_children_see_normalized_path",
+    "test_physical_tmpdir_unset_stage_uses_resolved_tmp",
+    "test_physical_tmpdir_unusable_directory_is_refused",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"
