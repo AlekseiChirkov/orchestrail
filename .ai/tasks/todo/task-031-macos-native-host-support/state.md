@@ -235,11 +235,16 @@ T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execut
   commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2, 2417c8376d54e8133aa2abca3a2b19f6b5761deb, e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/278
 
-T-07 | macOS host documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — docs/USAGE.md section 4 and environment.md ## Host state the macOS 26 baseline (Bash 5.1+, Python 3.11+, Git, jq, flock ahead of system tools; harness PATH for hooks; no GNU coreutils; no manual TMPDIR); runbook workaround note replaced
   target_files: docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: none — unit: no logic changed; integration: no boundary crossed; contract: no interface produced or consumed; smoke: no validating tool asserts the prose, and the existing identity-ledger and link checks already run in the full validator (justification: T-07 description.md → ## Test Plan)
+         green: full validator Passed 925, Failed 0, Skipped 2 (exit 0; run under the physical TMPDIR and pixi coreutils PATH as instructed); identity ledger unchanged — the pinned docs/USAGE.md:256 line is above the edit and the edit keeps the line count
+         verify: AC-14 read — both documents name macOS 26 or later, the five prerequisites, the harness PATH requirement, and require neither GNU coreutils nor a manual TMPDIR; runbook no longer instructs either
+         gap: the stock-PATH validator run (AC-04) still depends on the scripts/check-run-tests.py fixture repair owned by task Validation; the documents describe the delivered baseline, not that repair
+         architecture: in-flight section rewrite returned as a delta (not applied); plan T-07 → done returned as a delta
   branch: docs/macos-host-baseline
   base_branch: fix/portable-duration-clock
   base_commit: e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e

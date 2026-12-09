@@ -260,18 +260,19 @@ bash ~/projects/orchestrail/scripts/sync.sh
 The `v0.9.0` tag is intended for use after release. Once it is published, check it out
 with `git -C ~/projects/orchestrail checkout v0.9.0`. Until then, use the default branch.
 
-On macOS, put a current Bash, Python 3.11 or later, Git, `jq`, GNU coreutils
-and a `flock` CLI that accepts an inherited descriptor and the `-x -w` options
-on `PATH`. Put Bash 5 and GNU coreutils before the system tools. Claude Code
-hooks use the `PATH` supplied by the harness process. For validation and sync,
-use the physical path to the temporary directory so fixture paths also match
-the paths returned by the helpers:
+macOS 26 or later is supported. Put Bash 5.1 or later, Python 3.11 or later,
+Git, `jq` and a `flock` CLI that accepts an inherited descriptor and the
+`-x -w` options on `PATH` ahead of the macOS system tools. Claude Code hooks
+use the `PATH` supplied by the harness process, so that `PATH` must contain the
+same tools. GNU coreutils are not required, and no manual `TMPDIR` export is
+needed: the validator, `scripts/run-tests.sh` and `scripts/sync.sh` resolve the
+temporary directory to its physical path themselves and refuse an unusable one.
+Check the prerequisites:
 
 ```bash
-export TMPDIR="$(cd -- "${TMPDIR:-/tmp}" && pwd -P)"
 bash --version
 python3 --version
-command -v git jq flock stat
+command -v git jq flock
 ```
 
 `scripts/sync.sh` runs `scripts/validate-contracts.sh` first and refuses to deploy if any check fails.
