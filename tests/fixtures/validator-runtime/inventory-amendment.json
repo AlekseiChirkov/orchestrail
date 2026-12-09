@@ -9211,7 +9211,7 @@
             {
               "path": "tests/log-step-hook.sh",
               "provenance": "direct lexical reference",
-              "sha256": "d08ccb72b6d576bcbdd4ce5fb5f24e84f67387680bab2c4a9f474dfe49967b86"
+              "sha256": "c3fd8e62a1a7bea78debfc10c96140f9c1141a11a262c23d67946bab59529b9f"
             }
           ],
           "before": [
@@ -9287,192 +9287,222 @@
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 308,
-              "line_sha256": "cea95a05d097b47d5819f63b28aaffe823f202a09a7a14b67fedb22c8ef61418",
+              "line": 284,
+              "line_sha256": "941361bbfc48094a6d3584e6170aec2e72c7bb2a6d25cbef96d34b8f764d5651",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 318,
-              "line_sha256": "ce305dbf63d50ed7d87ff3c962efe4a103784bb93e5e91936b338703d243f8c2",
+              "line": 286,
+              "line_sha256": "68b61558f8b02abb38023f69a1209a0ea713c114c958cafd80596011c07a072f",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 321,
-              "line_sha256": "37d0f28b2034daacc6428c7fe56133dc3befc85df13b0078fc90d85459ebb7bf",
+              "line": 320,
+              "line_sha256": "9d4819345a37a91721f5a7a10ce6cef59377b978d73a3fb09d2c8bb3818f91aa",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 334,
-              "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
+              "line": 327,
+              "line_sha256": "3ac392ad826cbd12229a4f9029e7d813c2a6059e25d7f911865972dc7f0a8acb",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 364,
+              "line_sha256": "941361bbfc48094a6d3584e6170aec2e72c7bb2a6d25cbef96d34b8f764d5651",
               "path": "tests/log-step-hook.sh"
             },
             {
               "line": 366,
-              "line_sha256": "6c9f5d7478a402d90599f4d749bba2d34493ffe49594103ef6856b4a2705c29c",
+              "line_sha256": "4623f9beceb69d1c425fcc8ca02c10b60496675ac18e88ca9c3b9f5b0504bdfa",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 377,
-              "line_sha256": "9e44b911b2bcd7747e45f35b61f3a413961b57340028b994da3f5f493e1a8ce7",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 386,
-              "line_sha256": "3bc8277d984f73da9fb3dd9dc354c97451e50beabfcc1e2f66e552fa2a3d3fab",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 391,
-              "line_sha256": "81adf86c1d97a1ec72e43e83142b3cd39255f28d6fd8ecd96fdcb80bd61b6387",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 393,
-              "line_sha256": "244fbe48c5b2b7355e879a364f7baedd7eabbf583d511dc770fae04e37046f0a",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 400,
-              "line_sha256": "6d073f9c95f8262386cd94c38161397a4a4909ad64d24246c36957a35528e201",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 403,
-              "line_sha256": "82fe9923b3a61d11e07b049552a66ffd26e15683b665ac3a4e05874eeea16549",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 450,
-              "line_sha256": "7483dd8e159fd8c45f5e1784c954f126fc3449c6a9bf49614d97342025a6ce75",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 483,
-              "line_sha256": "224f495dc23b7ea89a644b268a5f202e69770a71848e0b18e4d5f2dd69a10b9c",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 487,
-              "line_sha256": "6c4f945e4a0ee07b1a4345db31bcaa701dbba15bb7b1392a7c20f03ed78bdb8d",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 490,
-              "line_sha256": "258f7fa4b2bf9467adbff0a44a2f380cc84a39736c9425750e848ac0cab09064",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 512,
-              "line_sha256": "dadce4d55cc6cb7ed33729c665ef8e7b273645da4caf077714826c891c04afda",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 522,
-              "line_sha256": "64abbfcd522a7105249a302e95b58c5921669b0e97a1578dff8a6061910c9ac8",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 532,
-              "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 542,
-              "line_sha256": "ce305dbf63d50ed7d87ff3c962efe4a103784bb93e5e91936b338703d243f8c2",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 556,
-              "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
-              "path": "tests/log-step-hook.sh"
-            },
-            {
-              "line": 583,
+              "line": 426,
               "line_sha256": "cea95a05d097b47d5819f63b28aaffe823f202a09a7a14b67fedb22c8ef61418",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 586,
+              "line": 436,
+              "line_sha256": "ce305dbf63d50ed7d87ff3c962efe4a103784bb93e5e91936b338703d243f8c2",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 439,
+              "line_sha256": "37d0f28b2034daacc6428c7fe56133dc3befc85df13b0078fc90d85459ebb7bf",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 452,
               "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 597,
-              "line_sha256": "5e0e06cfca3ecd0a74b3a64d874f718cc0975e6ed25e4e9affe055fefc3f19c1",
+              "line": 484,
+              "line_sha256": "6c9f5d7478a402d90599f4d749bba2d34493ffe49594103ef6856b4a2705c29c",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 495,
+              "line_sha256": "9e44b911b2bcd7747e45f35b61f3a413961b57340028b994da3f5f493e1a8ce7",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 504,
+              "line_sha256": "3bc8277d984f73da9fb3dd9dc354c97451e50beabfcc1e2f66e552fa2a3d3fab",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 509,
+              "line_sha256": "81adf86c1d97a1ec72e43e83142b3cd39255f28d6fd8ecd96fdcb80bd61b6387",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 511,
+              "line_sha256": "244fbe48c5b2b7355e879a364f7baedd7eabbf583d511dc770fae04e37046f0a",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 518,
+              "line_sha256": "6d073f9c95f8262386cd94c38161397a4a4909ad64d24246c36957a35528e201",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 521,
+              "line_sha256": "82fe9923b3a61d11e07b049552a66ffd26e15683b665ac3a4e05874eeea16549",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 568,
+              "line_sha256": "7483dd8e159fd8c45f5e1784c954f126fc3449c6a9bf49614d97342025a6ce75",
               "path": "tests/log-step-hook.sh"
             },
             {
               "line": 601,
-              "line_sha256": "af9f175fa8ee0ba50fe5b0c5c17d9d829ac9b91636dad1e50f090b4d7c5072ed",
+              "line_sha256": "224f495dc23b7ea89a644b268a5f202e69770a71848e0b18e4d5f2dd69a10b9c",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 609,
-              "line_sha256": "5e0e06cfca3ecd0a74b3a64d874f718cc0975e6ed25e4e9affe055fefc3f19c1",
+              "line": 605,
+              "line_sha256": "6c4f945e4a0ee07b1a4345db31bcaa701dbba15bb7b1392a7c20f03ed78bdb8d",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 675,
-              "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
+              "line": 608,
+              "line_sha256": "258f7fa4b2bf9467adbff0a44a2f380cc84a39736c9425750e848ac0cab09064",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 679,
-              "line_sha256": "08b11fb1458c2b19545562c2f1ae6a0f532e9edb1469f6e60f544d0b3effbd28",
+              "line": 630,
+              "line_sha256": "dadce4d55cc6cb7ed33729c665ef8e7b273645da4caf077714826c891c04afda",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 684,
+              "line": 640,
+              "line_sha256": "64abbfcd522a7105249a302e95b58c5921669b0e97a1578dff8a6061910c9ac8",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 650,
               "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 697,
+              "line": 660,
+              "line_sha256": "ce305dbf63d50ed7d87ff3c962efe4a103784bb93e5e91936b338703d243f8c2",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 674,
+              "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 701,
+              "line_sha256": "cea95a05d097b47d5819f63b28aaffe823f202a09a7a14b67fedb22c8ef61418",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 704,
+              "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 715,
+              "line_sha256": "5e0e06cfca3ecd0a74b3a64d874f718cc0975e6ed25e4e9affe055fefc3f19c1",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 719,
+              "line_sha256": "af9f175fa8ee0ba50fe5b0c5c17d9d829ac9b91636dad1e50f090b4d7c5072ed",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 727,
+              "line_sha256": "5e0e06cfca3ecd0a74b3a64d874f718cc0975e6ed25e4e9affe055fefc3f19c1",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 793,
+              "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 797,
+              "line_sha256": "08b11fb1458c2b19545562c2f1ae6a0f532e9edb1469f6e60f544d0b3effbd28",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 802,
+              "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 815,
               "line_sha256": "0d29460caaee4c42ea5d3a6f6b8be40465bbc1afe40e4cee90b1e1ef8b1fedc3",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 707,
+              "line": 825,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 710,
+              "line": 828,
               "line_sha256": "6761e94399ea0b47ad673d8f3bcf29f23a95aa96f2abbdb75070c519a946cdc7",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 713,
+              "line": 831,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 723,
+              "line": 841,
               "line_sha256": "25d3c194f1f071666ad6de1a881dadb9c9c89fc419d782b8830f81d0052299e9",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 734,
+              "line": 852,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 737,
+              "line": 855,
               "line_sha256": "6761e94399ea0b47ad673d8f3bcf29f23a95aa96f2abbdb75070c519a946cdc7",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 740,
+              "line": 858,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 746,
+              "line": 864,
               "line_sha256": "25d3c194f1f071666ad6de1a881dadb9c9c89fc419d782b8830f81d0052299e9",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 762,
+              "line": 880,
               "line_sha256": "196a1729b74fe3696a2aada320f42361fbbd6b26dee8bbc45abf8fa41729e98d",
               "path": "tests/log-step-hook.sh"
             }
@@ -9761,7 +9791,7 @@
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 321,
+              "line": 439,
               "line_sha256": "37d0f28b2034daacc6428c7fe56133dc3befc85df13b0078fc90d85459ebb7bf",
               "path": "tests/log-step-hook.sh"
             }
@@ -9825,49 +9855,54 @@
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 366,
+              "line": 373,
+              "line_sha256": "ccaa5ca0b3e4bf3cebb9b1de9109976009b9b25fbff38a5e2415e45c9ac8dcab",
+              "path": "tests/log-step-hook.sh"
+            },
+            {
+              "line": 484,
               "line_sha256": "6c9f5d7478a402d90599f4d749bba2d34493ffe49594103ef6856b4a2705c29c",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 377,
+              "line": 495,
               "line_sha256": "9e44b911b2bcd7747e45f35b61f3a413961b57340028b994da3f5f493e1a8ce7",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 386,
+              "line": 504,
               "line_sha256": "3bc8277d984f73da9fb3dd9dc354c97451e50beabfcc1e2f66e552fa2a3d3fab",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 483,
+              "line": 601,
               "line_sha256": "224f495dc23b7ea89a644b268a5f202e69770a71848e0b18e4d5f2dd69a10b9c",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 619,
+              "line": 737,
               "line_sha256": "f046db049c4eb9e9b3d4e23c4d52b603740fb0da45f606ffdb3e7f553a1d2739",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 629,
+              "line": 747,
               "line_sha256": "1175bfdab0d1823ed1951c93a2852fd2728ea37dc683c6a6cb6f914ab4eed39f",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 638,
+              "line": 756,
               "line_sha256": "489663bfb3ef8a799cbadaa1f4cefa748157f5f533c89a95adf8cbef779a38c9",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 664,
+              "line": 782,
               "line_sha256": "9bf3eed1742dabe455abc928280606be646f937ce4aee9e68f3ee07f72754327",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "path": "tests/log-step-hook.sh",
-              "line": 770,
-              "line_sha256": "d250ddac71ba744d3d227cdb0ef857fbe40fedebeba80c32ea8ea84d0fdcb138"
+              "line": 888,
+              "line_sha256": "d250ddac71ba744d3d227cdb0ef857fbe40fedebeba80c32ea8ea84d0fdcb138",
+              "path": "tests/log-step-hook.sh"
             }
           ],
           "before": [

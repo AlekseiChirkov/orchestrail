@@ -71,15 +71,29 @@ T-01 | Physical temporary directory at entry points | atomic-tests: green | atom
   commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702, ae4652369a7503d182037e753d7ea47accc9284c, 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/273
 
-T-02 | Portable transcript size in the hook | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: hooks/log-step-hook.sh
+T-02 | Portable transcript size in the hook | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — transcript size read with wc -c (one process) and the dispatch lock reserved by a trailing-X mktemp name published with an exclusive hard link; full validator Failed: 0
+  target_files: hooks/log-step-hook.sh, tests/log-step-hook.sh, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/validator-runtime-oracle.py
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: integration — 3 tests, AC coverage 3/4 (the fourth criterion, full validator Failed: 0 with guard and oracle re-pinned, is verified at GREEN)
+         tdd: test plan amended — dispatch lock name portable to BSD mktemp (scope amendment 2026-12-09)
+         tdd: red digest — AC-06 → test_hook_transcript_evidence_independent_of_stat_flavor (stat rejecting -c first on PATH); unchanged behavior → test_hook_transcript_evidence_independent_of_stat_flavor (inherited PATH); source check (no stat -c, one process for the size) → test_hook_transcript_size_uses_one_portable_process; dispatch lock name (scope amendment) → test_hook_repeated_dispatch_with_trailing_only_mktemp; edge (file name with spaces, transcript above the 16 MiB bound, empty transcript, unreadable file) → test_hook_transcript_evidence_independent_of_stat_flavor
+         tdd: red output — workaround PATH: Ran 41, FAILED (failures=3), 62 s: stat-shim subtest fails on transcript-evidence in stderr; source check fails on stat -c present; trailing-only mktemp shim: first dispatch creates the literal checkpoint-XXXXXXXXXXXX, second fails with state-unavailable; 38 existing tests pass. Nested source guard fails as expected until re-pinned at GREEN
+         tdd: root — the unreadable-file case is not asserted when the effective user is root
+         tdd: test amended — test_hook_transcript_evidence_independent_of_stat_flavor / assert_transcript_recorded — split to meet the repository's Python function limits; assertions unchanged
+         finding: BSD mktemp replaces only trailing Xs, so the dispatch template checkpoint-XXXXXXXXXXXX.lock fails on the second dispatch per state directory under the stock macOS PATH; scope extended to this leaf by the orchestrator (amendment 2026-12-09)
+         tdd: green output — full validator (workaround PATH) Passed: 906, Failed: 0, Skipped: 2 (hygiene pattern file absent), 1511 s; tests/log-step-hook.sh 41/41 under workaround PATH and under the stock-tool PATH (system stat, mktemp, wc, ln); tests/hook-timing.sh 51/51; amended tests still fail against the previous hook for the original reasons
+         tdd: frozen set — 3 test names unchanged; file c8a11214 (RED commit) → c3fd8e62 by the recorded structure-only amendment
+         repin: source guard inventory fingerprint → 2e4c66ba (174 records, no new diagnostics), manifest digest efb7f4ff; amendment: native hook adapter resource after-lists regenerated for tests/log-step-hook.sh (6 new source writes, 1 runtime bound, all in the test's temporary root), AMENDMENT_SHA256 908a0ce6
+         lint: bash -n clean on hooks/log-step-hook.sh and tests/log-step-hook.sh; shellcheck not installed on this host
+         observation: the hook-timing fixture prints a non-failing /proc FileNotFoundError traceback on macOS (owned by the /proc-free cleanup leaf)
+         architecture: no module or interface change (hook inputs, outputs, exit codes and private state layout unchanged) — no delta
+         finalize: plan T-02 → done and state compression returned as deltas to the orchestrator
   branch: fix/portable-transcript-size
   base_branch: feat/physical-temporary-directory
   base_commit: 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
-  commits: none
+  commits: 8068c6a7ce80415d635088ac4daa392116466350, 57e506edda6bf1a2a4cb965c602bb6ffc906a9fd
   pr: none
 
 T-03 | Portability guard for shipped shell code | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
