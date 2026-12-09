@@ -374,15 +374,22 @@ T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-do
   commits: 8e18d032, 288e18a8, 4c7cf3c1, fff663b5
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/285
 
-T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: branch created — RED pending
-  target_files: tests/validator-fixture-portability.py, tests/fixtures/validator-runtime/*, tests/validator-runtime-oracle.py
+T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
+  target_files: tests/validator-fixture-portability.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes: fix-task for Issue List #13 (found by the task-level recheck)
          context-packet: implementer none — unavailable
+         tdd: test correction (the liveness check was wrong: os.kill(pid, 0) succeeds for a zombie). RED — Linux, non-reaping PR_SET_CHILD_SUBREAPER parent: timeout-expiry "grandchild in group: processes from the run still alive after expiry: [1822]" exit 1; normal parent exit 0 (t15/red-linux.txt); assertions unchanged
+         green: alive() reads ps stat and treats Z or an empty state as ended (tests/validator-fixture-portability.py:64-74); subreaper and normal parents exit 0; all five scenarios exit 0 on macOS stock PATH and Linux; a running process is still reported; source guard gains one exact classified entry for the new ps call (same reason as the acceptance-cleanup entry) plus inventory and manifest digests; oracle 26 OK; full macOS validator Passed 925 Failed 0 Skipped 2 (t15/validator.log)
+         context-packet: validator none — unavailable
+         validation: independent pass — alive() matches tests/acceptance-cleanup.py:94-104; running/zombie/reaped probe correct on macOS; no assertion changed; manifest 401→402 entries, one exact added entry, context hash recomputed, guard keys on path/statement/container/context/count; digests match; reproduction faithful to the runner's subreaper
+         proposals: Do Now — none. Do Later — none. Optional — add inventory_sha256 to the new guard entry for symmetry; a short dedicated ps timeout and a returncode check in both liveness helpers
+         verification: review T-15-fix-expiry-zombie-liveness check none — unavailable
   branch: fix/expiry-zombie-liveness
   base_branch: fix/scanner-arithmetic-shift
   base_commit: fff663b5bb262a38b85290183988fd41b4ffbe92
+  commits: b1bacd82, e0f340f0
 
 ## Execution Report
 Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
