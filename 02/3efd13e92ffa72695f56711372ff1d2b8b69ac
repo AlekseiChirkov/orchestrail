@@ -1,0 +1,35 @@
+.ai/memory/architecture.md
+  s_c642c99534cf95::t_8ec08b1c03b6d1 386-413
+.ai/tasks/todo/task-031-macos-native-host-support/plan.md
+  s_c642c99534cf95::t_6c873a89e01981 13
+.ai/context/environment.md
+  s_c60eecefd2b771::t_cb8af72a32e674 75-84
+.ai/context/runbook.md
+  s_c60eecefd2b771::t_2998a291abc7cd 14-16
+docs/USAGE.md
+  s_c60eecefd2b771::t_37e6491b6a3481 263-270,275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "023efd13e92ffa72695f56711372ff1d2b8b69ac",
+  "prompts": {},
+  "sessions": {
+    "s_c60eecefd2b771": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a5a0ae01b3a4b2a9e",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
