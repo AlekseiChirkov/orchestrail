@@ -2842,6 +2842,18 @@ check "test_physical_tmpdir_unset_stage_uses_resolved_tmp" \
 check "test_physical_tmpdir_unusable_directory_is_refused" \
   "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" unusable && echo pass || echo 'an unusable TMPDIR must be refused with the documented message and exit code before any result')"
 
+# ── Portability of shipped shell code ───────────────────────────────
+check "test_portability_scan_reports_each_banned_form" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" banned && echo pass || echo 'each banned form at command position must be reported once as <file>:<line>: <form> with exit 1')"
+check "test_portability_scan_accepts_quoted_commented_and_marked_lines" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" allowed && echo pass || echo 'quoted, commented, suffixed sed -i and allow-marked lines and files outside the scope must not be reported')"
+check "test_portability_scan_tracks_quotes_here_documents_and_wrappers" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" edges && echo pass || echo 'here documents, multi-line quotes, substitutions, wrappers and CRLF lines must be scanned at command position only')"
+check "test_portability_scan_rejects_unusable_root" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" usage && echo pass || echo 'a missing or unreadable root must exit 2 with a message on stderr and nothing on stdout')"
+check "PORTABILITY: no GNU-only command in shipped shell code" \
+  "$(portability_output="$(python3 -I "$REPO_ROOT/scripts/portability-scan.py" --root "$REPO_ROOT" 2>&1)" && echo pass || printf '%s\n%s' 'shipped shell code uses a GNU-only command without an allow marker:' "$portability_output")"
+
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
   local -a helper_docs=(rules/contract-run-log.md workflows/discovery.md workflows/execution.md
