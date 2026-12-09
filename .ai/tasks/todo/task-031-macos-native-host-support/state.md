@@ -199,15 +199,32 @@ T-05 | Acceptance cleanup without /proc | atomic-tests: green | atomic-execution
   commits: b6e9082b5cf1dcdbbe6534183546ccb260cc2428, 0a827ea809108a01eba4daf64915347cf8601271, 89f52cccc4d81f8953434c18d5557ee6cf6dd0b3, a8096f87fbe294fe229731a61215960eed714521
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/277
 
-T-06 | Duration clock without /proc/uptime | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: scripts/validate-contracts.sh
+T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — read_result_uptime_ms falls back to Bash's EPOCHREALTIME (decimal comma accepted, empty clock refused) where /proc/uptime is unreadable; the run-log clock_format date shim answers the helper's formats on any host; guard, amendment and oracle re-pinned; full validator Failed: 0
+  target_files: scripts/validate-contracts.sh, tests/result-timing.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/inventory-amendment.json
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: integration — 4 new checks (3 RED, 1 pin) plus 1 existing check (amendment), AC coverage 2/3 (the third criterion, full validator Failed: 0 with guard and oracle re-pinned, is verified at GREEN)
+         tdd: red digest — AC-19 → test_result_timing_check_duration_without_uptime_source, test_result_timing_worker_duration_without_uptime_source; disabled timing → test_result_timing_stays_disabled_unless_requested (pin); edge (decimal comma under de_DE.UTF-8 with the real clock and a fixed value, fraction shorter than 6 digits, leading zeros, malformed and empty clock) → test_result_timing_fallback_clock_reads_comma_and_short_fractions, test_result_timing_check_duration_without_uptime_source; clock read failing → test_result_timing_stays_disabled_unless_requested; amendment → test_run_log_correlated_clock_fraction_preserves_leading_zeros
+         tdd: red output — targeted run of the 4 new check lines under workaround PATH and stock-tool PATH: 3 [FAIL] (no time_ms line after the 1 s check and the 1 s worker group in fallback mode; every fixed fallback clock value reads as unavailable), 1 [PASS] pin; tests/log-step.sh under stock-tool PATH: 29 [PASS], 1 [FAIL] test_run_log_correlated_clock_fraction_preserves_leading_zeros (stamps ['', '', ''] — BSD date rejects the shim's GNU --date option), exit 1
+         tdd: test plan amended — clock_format fixture portable to BSD date (scope amendment 2026-12-09)
+         tdd: pin — test_result_timing_stays_disabled_unless_requested passes before the change (no clock is readable on macOS); it guards against enabling timings when ORCHESTRAIL_TEST_TIMINGS is not 1 once the fallback exists
+         tdd: seam — the checks force the fallback where /proc/uptime exists by replacing the literal text /proc/uptime in the copied result helpers; the implementation must reach the uptime source only through that literal
+         tdd: fixture correction — the clock_format date shim is corrected at GREEN (the test is host-dependent, not the product); its assertion stamps == [1700000000006]*3 stays unchanged
+         context-packet: implementer successor none — no-packet
+         tdd: test amended — clock_format date shim host-independent; assertion unchanged (the shim answers -u +%s%N, -u +%s and -u +%Y-%m-%dT%H:%M:%SZ with fixed values for 1700000000.006500000 and passes other arguments to the real date; stamps == [1700000000006]*3 byte-identical)
+         tdd: test amended — test_result_timing_check_duration_without_uptime_source — scenario argument check-duration renamed result-duration and its failure text reworded ("a result that follows 1 s of sleep ..."): the oracle rejects any new non-check line containing the word check; test identity, assertions and thresholds unchanged
+         tdd: green output — full validator (workaround PATH) Passed: 925, Failed: 0, Skipped: 2 (hygiene pattern file absent), exit 0, 1616 s; the 4 result timing checks and the clock fraction check [PASS]; target files byte-identical before and after the run
+         stock-PATH: 4 result-timing scenarios exit 0; tests/log-step.sh 38 [PASS], 0 [FAIL], exit 0 (also 38/0 under workaround PATH)
+         linux: python:3.12-slim container (bash 5.2, /proc/uptime present): 4 scenarios exit 0 in native and fallback modes; /proc/uptime path and output format unchanged
+         mutations: timing enabled for any value → disabled pin fails; comma normalization removed → result-duration (de_DE.UTF-8) and clock-values fail; empty-clock guard removed → clock-values and disabled fail
+         repin: inventory fingerprint → 8f870e52 (401 records: 187 inventory-bound refreshed; 2 run_correlated_event_smoke records re-contexted after review — only the clock_format shim lines changed; 2 new reviewed records for tests/result-timing.py bash version probe and harness run); manifest digest 7fde0ce5; amendment: 4 named results appended in place after the acceptance cleanup results, AMENDMENT_SHA256 650dfe59, ADDED_ANCHORS_SHA256 b3f9202e; oracle ADDED_NAMES and NAMED_RESULTS extended; guard suites (5), warning suites (6), characterization and oracle 26/26 pass
+         lint: bash -n clean on scripts/*.sh hooks/*.sh tests/*.sh; test functions within limits and annotated; shellcheck not installed
+         finalize: architecture: no change (the macOS section already lists the /proc-free timing clock; no interface change); plan T-06 → done and compression returned as deltas to the orchestrator
   branch: fix/portable-duration-clock
   base_branch: fix/portable-acceptance-cleanup
   base_commit: a8096f87fbe294fe229731a61215960eed714521
-  commits: none
+  commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2
   pr: none
 
 T-07 | macOS host documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

@@ -193,7 +193,7 @@ def scenario_disabled(root: Path) -> list[str]:
 
 
 SCENARIOS: dict[str, Callable[[Path], list[str]]] = {
-    "check-duration": scenario_check_duration,
+    "result-duration": scenario_check_duration,
     "group-duration": scenario_group_duration,
     "clock-values": scenario_clock_values,
     "disabled": scenario_disabled,

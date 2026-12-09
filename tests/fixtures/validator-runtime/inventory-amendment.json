@@ -1949,6 +1949,46 @@
           "expression": "\"$(python3 \"$REPO_ROOT/tests/acceptance-cleanup.py\" unavailable && echo pass || echo 'cleanup without /proc and a working ps must print one warning line and no traceback')\"",
           "name": "test_acceptance_cleanup_warns_once_without_a_process_table"
         }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/acceptance-cleanup.py\" unavailable && echo pass || echo 'cleanup without /proc and a working ps must print one warning line and no traceback')\"",
+          "name": "test_acceptance_cleanup_warns_once_without_a_process_table"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" result-duration && echo pass || echo 'a result that follows 1 s of sleep must report time_ms of at least 900 with or without /proc/uptime')\"",
+          "name": "test_result_timing_check_duration_without_uptime_source"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" result-duration && echo pass || echo 'a result that follows 1 s of sleep must report time_ms of at least 900 with or without /proc/uptime')\"",
+          "name": "test_result_timing_check_duration_without_uptime_source"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" group-duration && echo pass || echo 'a worker group that sleeps 1 s must record a duration of at least 900 ms with or without /proc/uptime')\"",
+          "name": "test_result_timing_worker_duration_without_uptime_source"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" group-duration && echo pass || echo 'a worker group that sleeps 1 s must record a duration of at least 900 ms with or without /proc/uptime')\"",
+          "name": "test_result_timing_worker_duration_without_uptime_source"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" clock-values && echo pass || echo 'the fallback clock must read a decimal comma and fractions shorter than microseconds, and refuse malformed values')\"",
+          "name": "test_result_timing_fallback_clock_reads_comma_and_short_fractions"
+        }
+      },
+      {
+        "after": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" clock-values && echo pass || echo 'the fallback clock must read a decimal comma and fractions shorter than microseconds, and refuse malformed values')\"",
+          "name": "test_result_timing_fallback_clock_reads_comma_and_short_fractions"
+        },
+        "value": {
+          "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" disabled && echo pass || echo 'no time_ms line may appear unless ORCHESTRAIL_TEST_TIMINGS is 1 and a clock can be read')\"",
+          "name": "test_result_timing_stays_disabled_unless_requested"
+        }
       }
     ]
   },
