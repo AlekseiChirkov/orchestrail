@@ -71,6 +71,32 @@ EDGE_LINES: list[tuple[str, list[str]]] = [
     ("echo hi # nproc", []),
 ]
 
+# Each case is scanned on its own root; `<<` only opens a here-document at command level.
+HEREDOC_CASES: dict[str, list[tuple[str, list[str]]]] = {
+    "arithmetic shift": [
+        ("(( y = x << 2 ))", []),
+        ("echo $(( x << 1 ))", []),
+        ("nproc", ["nproc"]),
+    ],
+    "here document after arithmetic": [
+        ("(( y = 1 << 2 )); cat <<EOF", []),
+        ("nproc", []),
+        ("EOF", []),
+        ("setsid b", ["setsid"]),
+    ],
+    "tab-stripped here document": [
+        ("cat <<-END", []),
+        ("\ttimeout 5 x", []),
+        ("\tEND", []),
+        ("nproc", ["nproc"]),
+    ],
+    "here string": [
+        ("cat <<<EOF", []),
+        ("timeout 5 b", ["timeout"]),
+        ("EOF", []),
+    ],
+}
+
 
 class ScanRun(NamedTuple):
     """Observed outcome of one scanner run."""
@@ -119,11 +145,21 @@ def scenario_allowed(root: Path) -> list[str]:
     return compare("allowed forms", run_scan(["--root", str(root)]), (0, []))
 
 
-def edge_expectations() -> list[str]:
+def line_expectations(relative: str, lines: list[tuple[str, list[str]]]) -> list[str]:
     expected: list[str] = []
-    for number, (_, forms) in enumerate(EDGE_LINES, start=1):
-        expected.extend(f"hooks/edge.sh:{number}: {form}" for form in forms)
+    for number, (_, forms) in enumerate(lines, start=1):
+        expected.extend(f"{relative}:{number}: {form}" for form in forms)
     return expected
+
+
+def heredoc_problems(root: Path) -> list[str]:
+    problems: list[str] = []
+    for number, (label, lines) in enumerate(HEREDOC_CASES.items(), start=1):
+        case_root = root / f"heredoc case {number}"
+        write_lines(case_root / "hooks" / "fixture.sh", [text for text, _ in lines])
+        expected = line_expectations("hooks/fixture.sh", lines)
+        problems += compare(label, run_scan(["--root", str(case_root)]), (1 if expected else 0, expected))
+    return problems
 
 
 def scenario_edges(root: Path) -> list[str]:
@@ -131,8 +167,9 @@ def scenario_edges(root: Path) -> list[str]:
     (root / "hooks" / "crlf.sh").write_bytes(b"echo ok\r\nnproc\r\n")
     (root / "hooks" / "empty.sh").write_bytes(b"")
     write_lines(root / "scripts" / "later.sh", ["setsid b"])
-    expected = ["hooks/crlf.sh:2: nproc", *edge_expectations(), "scripts/later.sh:1: setsid"]
-    return compare("edge cases", run_scan(["--root", str(root)]), (1, expected))
+    expected = ["hooks/crlf.sh:2: nproc", *line_expectations("hooks/edge.sh", EDGE_LINES),
+                "scripts/later.sh:1: setsid"]
+    return compare("edge cases", run_scan(["--root", str(root)]), (1, expected)) + heredoc_problems(root)
 
 
 def usage_problems(label: str, run: ScanRun, needle: str = "usage") -> list[str]:
