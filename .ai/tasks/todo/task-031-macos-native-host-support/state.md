@@ -312,6 +312,7 @@ T-10-fix-portable-test-runner | Runner reports Linux requirement instead of cras
   base_branch: fix/reference-deployment-helper
   base_commit: 997764fa6334e1459bede3b0c6c4019fbbbd8d46
   commits: 28ac6432, a5aec7ee, 950b3fae
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/282
 
 T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: skipped | atomic-execution: skipped | atomic-validation: skipped
   last_action: withdrawn 2026-12-09 — owner decision run-tests-linux-only
@@ -319,11 +320,22 @@ T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python |
   blocker: none
   notes: fix-task for Issue List #4
 
-T-12-fix-inventory-counts | Architecture inventory counts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+T-12-fix-inventory-counts | Delivered host documentation and inventory counts | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
   target_files: .ai/memory/architecture.md, docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
-  notes: fix-task for Issue List #5
+  notes: fix-task for Issue List #5 and #9
+         context-packet: implementer none — unavailable
+         tdd: RED existing inventory tests — three tests expected (…, 18, 94), got (…, 17, 92); host text: Level none for prose (contract inventory tests cover the counts)
+         green: three inventory tests OK; full macOS validator Passed 925 Failed 0 Skipped 2 (t12/validator.log)
+         context-packet: validator none — unavailable
+         validation: independent pass — counts recomputed (18/94 top level, 19 recursive); Linux requirement stated in docs/USAGE.md:268-271, environment.md:83-85, runbook.md:16-17; exit 3 matches run-tests.py; USAGE.md:256 untouched; no planning identifiers
+         proposals: Do Now — none. Do Later — none. Optional — a smoke check keeping the Linux requirement sentence in USAGE §4 and environment ## Host
+         verification: review T-12-fix-inventory-counts check none — unavailable
+  branch: docs/linux-only-test-runner
+  base_branch: fix/runner-platform-report
+  base_commit: a705702e724493ed8969686bd581698adc489130
+  commits: 7f2470f4, 5edcad7a
 
 T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
