@@ -215,3 +215,7 @@ do not block deterministic implementation or authorize paid work.
 Later separate candidates: RED-set enforcement hook, secrets/PII review gate, optional
 third harnesses and a documentation site. Optimization does not waive existing RED-set
 protection, test-first order or independent review.
+
+## Project task directory conventions
+
+[Project-defined task directory names](033-project-task-directory-names.md) covers Discovery, bug fixes, delivery and historical phase inspection.

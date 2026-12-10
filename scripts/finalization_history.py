@@ -15,7 +15,7 @@ from finalization_support import Refusal, digest, field, require, safe_path, sec
 INVALID = 'completed-phase-history-invalid'
 SPEC_LIMIT = 16 * 1024 * 1024
 STATE_LIMIT = 4 * 1024 * 1024
-COMPLETION = re.compile(rb'---\nstatus: done\ncompleted_task: ([a-z0-9-]+)\ncompleted_at: (\d{4}-\d{2}-\d{2})\n---\n')
+COMPLETION = re.compile(rb'---\nstatus: done\ncompleted_task: ([^/\r\n\x00]+)\ncompleted_at: (\d{4}-\d{2}-\d{2})\n---\n')
 
 
 def journal_records(root: Path) -> list[tuple[Path, dict, bytes]]:
@@ -110,17 +110,21 @@ def inspect_completed_phase(root: Path, selected: Path) -> dict:
         phases = [int(number) for number in re.findall(r'^#{2,3} Phase ([1-9][0-9]*)\b', original_text, re.M)]
         require(len(phases) > 1 and sorted(phases) == list(range(1, len(phases) + 1)),
                 INVALID, 'Original specification does not declare distinct contiguous phases')
-        original_phase = re.fullmatch(re.escape(f'task-{active.stem}-p') + r'([1-9][0-9]*)', task.name)
-        require(original_phase is not None and 1 <= int(original_phase[1]) < len(phases),
+        state = read_regular(task / 'state.md', STATE_LIMIT, root).decode('utf-8')
+        original_phase = field(state, 'active_phase', top=True)
+        require(original_phase in {str(n) for n in phases if n < len(phases)},
                 INVALID, 'The archived task is not an earlier phase of this specification')
-        phase_state(root, task, active, int(original_phase[1]), len(phases), archived=True)
+        phase_state(root, task, active, int(original_phase), len(phases), archived=True)
         integrity(root, task, snapshot, journal, indexes=False, current_knowledge=False)
 
         require(active.exists() != archived.exists(), INVALID, 'Expected exactly one canonical specification location')
         current_path = active if active.exists() else archived
         current = read_regular(current_path, SPEC_LIMIT, root)
         if current_path == archived or current != original:
-            successor = f'task-{active.stem}-p{len(phases)}'
+            completion = COMPLETION.match(current)
+            require(completion is not None, INVALID, 'Expected a recorded final-phase task')
+            successor = completion[1].decode('utf-8')
+            require(successor not in {'.', '..'}, INVALID, 'Invalid final-phase task basename')
             saved, successor_path, successor_raw = successor_snapshot(root, active, archived, current_path, current,
                                                                       successor, len(phases), records)
             header = COMPLETION.match(saved)

@@ -15,7 +15,7 @@ as a prerequisite for an individual child.
 | Operation | Argument |
 |---|---|
 | New Discovery | Spec path, e.g. `.ai/specs/01-add-oauth.md` |
-| Parent phases and children | Task directory, e.g. `.ai/tasks/todo/task-01-add-oauth/` |
+| Parent phases and children | Task directory, e.g. `.ai/tasks/todo/001-add-oauth/` |
 | Atomic execution/validation and their children | Leaf `description.md` path |
 | Composite validation | Composite `description.md` path |
 | Finalization | Exact task directory or uniquely mapped spec path; only `--dry-run` is optional |
@@ -46,7 +46,7 @@ leaves. Classifier decisions and dependencies are explicit in the plan.
   principles/                         constraints and domain language
   adr/index.md                        decision index
   context/                            runbook, integrations, environment
-  tasks/todo/task-<NN>-<slug>/         multi-phase tasks add -p<N>
+  tasks/todo/<task-name>/         project convention, default NNN-<slug> with -p<N> for phases
     state.md                          phase markers, decisions, progress blocks
     plan.md                           subtasks, dependencies, strategy
     state-archive.md                  archived verbose Discovery evidence
@@ -225,8 +225,8 @@ recommends workflow changes without applying them.
 
 ```text
 /discovery .ai/specs/01-add-oauth.md
-/execution .ai/tasks/todo/task-01-add-oauth/
-/validation .ai/tasks/todo/task-01-add-oauth/
+/execution .ai/tasks/todo/001-add-oauth/
+/validation .ai/tasks/todo/001-add-oauth/
 ```
 
 ## Quick Start

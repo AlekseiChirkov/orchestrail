@@ -106,7 +106,7 @@ artifact need only that citation, not another scoring table.
 1. Resolve `WORK_DIR` from `working_dir:` when present; otherwise use the project root
    owning the input and its `.ai/`. Resolve relative arguments from the caller's directory.
 2. For a spec, **Run `discovery` Step 0 in full**, once, for resolution only, and adopt its resolved task
-   directory. This preserves multi-phase `-p<N>` naming and the numeric-prefix collision
+   directory. This preserves project naming (default multi-phase suffix `-p<N>`) and the numeric-prefix collision
    guard. This is read-only resolution: a fresh task is initialized by Discovery,
    not by the parent.
 3. For a task directory, require and read its `state.md`. A legacy task-file argument resolves to its

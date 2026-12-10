@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "ef3c6a144b77eb0d9183a71e011b349ef20a6403282c1102ce4be309d60479e4"
+AMENDMENT_SHA256 = "4108551a78812dfbb477e9a1c7f986eec00e686bdfccc80928e506938f847e6b"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -102,7 +102,7 @@ ADDED_RESOURCE_PATHS = frozenset({"scripts/state-tool.py", "tests/state-tool.py"
 ADDED_ANCHORS_SHA256 = "b3f9202e33743811f793855c8fb2fa2bd8d0279479b432cccc8ffb459a6e05b3"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
-    "REQ-23", "REQ-36", "REQ-55", "REQ-66",
+    "REQ-23", "REQ-36", "REQ-55", "REQ-66", "REQ-TASK-NAMING",
 })
 # Acceptance group output kept for the opt-in results file. A contract change under this
 # requirement may only add the guarded keep line after a wrapper's captured assignment and

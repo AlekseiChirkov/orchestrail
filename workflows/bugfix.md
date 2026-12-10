@@ -69,8 +69,11 @@ contract, validation stops, or confirmations for overwriting completed work.
    source and description. Resume its first incomplete step from state; do not allocate a
    duplicate. If several match → **stop**: request the task to resume. A completed matching
    fix is reported; do not redo it without an explicit request.
-4. For a new report, create `.ai/tasks/todo/fix-<NN>-<slug>/` with a unique number and domain
-   slug. Record the defect source and expected behavior in `state.md`, in English.
+4. For a new report, apply the owning project's task naming convention under
+   `## Task directory naming` in `.ai/README.md`. The default is
+   `.ai/tasks/todo/NNN-<slug>/` with the next number across todo and completed
+   (including legacy numbered task and fix directories), padded to at least three
+   digits, starting at 001. Require one unused, non-traversing filename component. Record the defect source and expected behavior in `state.md`, in English.
 
 ## Run logging
 

@@ -22,7 +22,7 @@ loads:
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/finalization <task-directory|spec-path> [--dry-run]`
-Example: `/finalization .ai/tasks/todo/task-add-oauth/ --dry-run`
+Example: `/finalization .ai/tasks/todo/001-add-oauth/ --dry-run`
 
 Use `contract-phases → ## Capabilities` for the declared mechanisms and their fallback paths.
 

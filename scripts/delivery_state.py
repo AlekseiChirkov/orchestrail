@@ -14,6 +14,8 @@ import subprocess
 import tempfile
 from typing import Any, Iterable, Self
 
+from finalization_support import Refusal, field, safe_path, text
+
 
 STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
 RECORD_LIMIT = 4 * 1024 * 1024
@@ -113,6 +115,33 @@ def check_spec(path: Path) -> None:
         raise Blocked("multi-phase specs require separate delivery")
 
 
+def tasks_for_spec(root: Path, spec: Path) -> list[Path]:
+    """Find task identities by their recorded source, including archived tasks."""
+    matches = []
+    try:
+        tasks = safe_path(root / ".ai/tasks", root)
+        for state in sorted(tasks.glob("*/*/state.md")):
+            pointer = field(text(safe_path(state, root)), "spec_path", top=True)
+            if not pointer:
+                continue
+            recorded = root / pointer
+            if recorded == spec or (
+                state.parent.parent == tasks / "completed" and spec.parent == root / ".ai/specs"
+                and recorded == spec.parent / "completed" / spec.name
+            ):
+                matches.append(state.parent)
+    except (Refusal, OSError) as error:
+        raise Blocked(f"cannot verify task identity: {error}") from error
+    return matches
+
+
+def active_delivery_task(binding: Binding) -> Path:
+    matches = tasks_for_spec(binding.root, binding.root / binding.spec)
+    if len(matches) != 1 or matches[0].parent != binding.root / ".ai/tasks/todo":
+        raise Blocked("expected one active task recording the delivery spec")
+    return matches[0]
+
+
 def check_fresh_task(root: Path, path: Path) -> None:
     """Keep the initial selection consistent with Discovery's collision checks."""
     specs_root = root / ".ai/specs"
@@ -123,10 +152,14 @@ def check_fresh_task(root: Path, path: Path) -> None:
         for peer in specs_root.glob(f"{prefix[0]}*.md"):
             if peer != path and peer.is_file():
                 raise Blocked(f"spec prefix collision: {peer.name}")
-    task_name = f"task-{path.stem}"
-    for peer in (root / ".ai/tasks").glob(f"*/{task_name}"):
-        if peer.exists() or peer.is_symlink():
-            raise Blocked(f"task already exists outside this delivery: {peer.relative_to(root)}")
+    matches = tasks_for_spec(root, path)
+    if matches:
+        raise Blocked(f"task already exists outside this delivery: {matches[0].relative_to(root)}")
+    # A partially initialized legacy task may predate the source pointer.
+    for parent in (root / ".ai/tasks").glob("*"):
+        legacy = parent / f"task-{path.stem}"
+        if legacy.is_symlink() or legacy.exists() and not (legacy / "state.md").is_file():
+            raise Blocked(f"task already exists outside this delivery: {legacy.relative_to(root)}")
 
 
 def require_visible_index(root: Path) -> None:

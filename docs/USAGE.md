@@ -412,7 +412,7 @@ Sequence inside the phase (each is a callable child workflow):
    `### Assumptions` (asks clarifying questions only with `--step-by-step`), sets the `flow:`
    tier, and writes `## Task Analysis` to `state.md`.
 2. `/discovery-decompose` — splits the task into 1–8 T-XX subtasks (each with 3–15
-   steps), creates `.ai/tasks/todo/task-01-task-jwt-auth/T-XX-<slug>/description.md` using
+   steps), creates `.ai/tasks/todo/001-task-jwt-auth/T-XX-<slug>/description.md` using
    the six-section template defined in the workflow itself (mirrored by
    `templates/subtask-description.md`), and writes the `## Subtasks` table to `plan.md`.
 3. `/discovery-design` — generates 2–3 architectural variants with trade-offs and selects one
@@ -432,7 +432,7 @@ Sequence inside the phase (each is a callable child workflow):
 ### Step 2 — Execution
 
 ```
-/execution .ai/tasks/todo/task-01-task-jwt-auth/
+/execution .ai/tasks/todo/001-task-jwt-auth/
 ```
 
 For each T-XX in `plan.md` (in dependency order):
@@ -465,7 +465,7 @@ After all T-XX done: `/execution-finalize` writes `## Execution Report`, marks
 ### Step 3 — Validation
 
 ```
-/validation .ai/tasks/todo/task-01-task-jwt-auth/
+/validation .ai/tasks/todo/001-task-jwt-auth/
 ```
 
 1. `/validation-contract` — checks every `Invariant`, `Acceptance Criterion`, `Off-limits`
@@ -494,8 +494,8 @@ Once `validation: complete` — commit, push, open PR. The state files
 After the owner merges the delivered branches into their intended integration branches:
 
 ```text
-/finalization .ai/tasks/todo/task-01-task-jwt-auth/ --dry-run
-/finalization .ai/tasks/todo/task-01-task-jwt-auth/
+/finalization .ai/tasks/todo/001-task-jwt-auth/ --dry-run
+/finalization .ai/tasks/todo/001-task-jwt-auth/
 ```
 
 The single separate phase accepts a task directory or uniquely mapped spec path. Ordinary
@@ -522,7 +522,7 @@ recovery details: [repository scripts](../scripts/README.md#post-merge-finalizat
 ### Alternative — Fully autonomous pipeline
 
 ```
-/pipeline .ai/tasks/todo/task-01-task-jwt-auth/
+/pipeline .ai/tasks/todo/001-task-jwt-auth/
 ```
 
 Runs all three delivery phases without phase boundaries. It only suggests separately
@@ -551,8 +551,13 @@ Path argument syntax:
 - `/discovery`: `<path>` = path to spec file in `.ai/specs/`
 - `/deliver-spec`: `<spec-path>` = path to one existing Markdown spec in `.ai/specs/`; `--base` selects an existing `origin` branch and defaults to `dev`
 - `/finalization`: `<path>` = exact task directory or uniquely mapped spec path; only optional flag is `--dry-run`
-- All other phase and child workflow commands: `<path>` = task directory (`.ai/tasks/todo/task-<NN>-<slug>/`)
+- All other phase and child workflow commands: `<path>` = task directory (`.ai/tasks/todo/<task-name>/`)
 - Atomic execution, atomic validation, their children, and `/composite-validation`: `<path>` = `T-XX/description.md`
+
+New parent tasks use names such as `007-add-oauth` by default (phase 2: `007-add-oauth-p2`).
+Set the project's convention under `## Task directory naming` in `.ai/README.md`,
+for example "Use the issue key, with a phase suffix for phased work."
+Use the recorded directory path to resume older tasks.
 
 ### Phase orchestrators
 
@@ -1175,7 +1180,7 @@ Extended rationale + examples: `rules/contract-state-files.md`.
 no workflow calls it yet, and the canonical formats in `rules/contract-phases.md` remain
 the contract, so the manual procedure below stays valid. It needs Python 3.11 or newer and only
 the standard library. `--root` is the project root; `--task` is the task directory
-(`.ai/tasks/todo/task-<NN>-<slug>/`), resolved from the current directory, and must lie
+(`.ai/tasks/todo/<task-name>/`), resolved from the current directory, and must lie
 inside the root. The tool writes only that task's `state.md`, its lock file and its own
 temporary file; it never writes git fields, unknown fields or `children:` after creation,
 never creates the section and never deletes or repairs a block.

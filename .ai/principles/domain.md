@@ -45,7 +45,7 @@ appears in a rule.
 | **Inventory amendment** | `tests/fixtures/validator-runtime/inventory-amendment.json`, the audited changes to the frozen validator inventory. |
 | **Principle** | An engineering standard in `principles/` installed as a `principle-<name>` skill. |
 | **Spec** | The immutable task statement, `.ai/specs/<NN>-<slug>.md`; H1 title required; only `/spec-sync` may edit it after Discovery starts. |
-| **Task directory** | `.ai/tasks/todo/task-<NN>-<slug>/` holding `state.md`, `plan.md`, `state-archive.md`, and `T-XX-<slug>/description.md` per subtask. |
+| **Task directory** | `.ai/tasks/todo/<task-name>/` holding `state.md`, `plan.md`, `state-archive.md`, and `T-XX-<slug>/description.md` per subtask. |
 | **Phase** | Discovery, Execution, Validation, or separately invoked post-merge Finalization. Existing autonomous parents advance only through Validation; transitions into Finalization remain owner-initiated. |
 | **Finalization** | Evidence-backed closure of one validated development task after integration, with mandatory safe cleanup, current knowledge reconciliation and lossless archival; it does not close the whole product or imply deployment. |
 | **Atomic cycle** | The per-subtask sequence: atomic execution (`atomic-execution-tests` → `atomic-execution-implement` → `atomic-execution-finalize`) then atomic validation (`atomic-validation-check` → `atomic-validation-propose` → `atomic-validation-close`). |

@@ -16816,12 +16816,6 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'task-<spec-basename>-p<N>' workflows/discovery.md 2>/dev/null && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory \u2014 pipeline delegates to a rule that is gone')\"",
-      "before": "\"$(grep -q 'task-<spec-basename>-p<N>' workflows/phase-discovery.md 2>/dev/null && echo pass || echo 'phase-discovery.md Step 0.4b no longer derives the -p<N> task directory \u2014 phase-pipeline delegates to a rule that is gone')\"",
-      "key": "PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix",
-      "target": "result"
-    },
-    {
       "after": "\"$(grep -q 'Spec prefix collision' workflows/discovery.md 2>/dev/null && echo pass || echo 'discovery.md lost the numeric-prefix collision stop that pipeline delegates to')\"",
       "before": "\"$(grep -q 'Spec prefix collision' workflows/phase-discovery.md 2>/dev/null && echo pass || echo 'phase-discovery.md lost the numeric-prefix collision stop that phase-pipeline delegates to')\"",
       "key": "PIPE: phase-discovery Step 0.5 still guards numeric-prefix collisions",
@@ -17672,6 +17666,14 @@
       "reason": "The acceptance scheduler is inserted after the result helpers; it registers no result and changes no existing result, expression or body.",
       "requirement": "REQ-60",
       "target": "scheduler"
+    },
+    {
+      "after": "\"$(grep -Fq 'NNN-<slug>-p<N>' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/bugfix.md && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory \u2014 pipeline delegates to a rule that is gone')\"",
+      "before": "\"$(grep -q 'task-<spec-basename>-p<N>' workflows/phase-discovery.md 2>/dev/null && echo pass || echo 'phase-discovery.md Step 0.4b no longer derives the -p<N> task directory \u2014 phase-pipeline delegates to a rule that is gone')\"",
+      "key": "PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix",
+      "target": "result",
+      "requirement": "REQ-TASK-NAMING",
+      "reason": "Check the new phased default and project overrides in both task creation workflows. The existing result still verifies phase-aware Discovery naming."
     }
   ]
 }

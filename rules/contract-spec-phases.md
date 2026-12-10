@@ -13,9 +13,26 @@ Pass `--phase N` to target a specific phase. If omitted, the lowest phase number
 with no existing task directory is selected automatically.
 
 **Task directory naming**
-- Single-phase (0–1 phase markers): `task-<spec-basename>/`
-- Multi-phase: `task-<spec-basename>-p<N>/` where N is the active phase number.
-  Example: spec `client-issue-13.md`, phase 2 → `task-client-issue-13-p2/`
+
+Use the owning project's convention for new parent task directories, including
+standalone bug fixes. Projects can document it under `## Task directory naming`
+in their `.ai/README.md`. For an umbrella task, use the umbrella knowledge base.
+For example, a project may use its issue key (`OPS_47`) as the basename.
+Require one nonempty filename component other than `.` or `..`, with no
+line breaks or control characters. Check the actual destination for collisions.
+
+The default is `NNN-<slug>` (for example, `007-add-oauth`). Use the spec's
+numeric prefix when present, padded to at least three digits. Otherwise use
+the next task number after the largest numbered parent task in todo and
+completed, counting legacy `task-N-` and `fix-N-` names too. Start at 001.
+Reuse the assigned number for later phases of the same unnumbered spec.
+Use the remaining spec stem or the defect's short domain slug. For multiple
+phases append `-p<N>` by default. A custom convention must distinguish phases.
+
+Look up existing tasks by their top-level `spec_path:` and, for a phased spec,
+`active_phase:`. For bug fixes match the recorded defect source. Use the actual
+directory throughout resume, delivery and archival. A changed naming preference
+only applies to future tasks. Reject ambiguous matches and occupied destinations.
 
 Each phase gets its own task directory and runs through a full Discovery →
 Execution → Validation cycle independently. Subsequent phases are started with

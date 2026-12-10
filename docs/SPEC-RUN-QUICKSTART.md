@@ -180,8 +180,8 @@ Because branch N contains branches 1…N-1, merge them bottom-up. Any strategy i
 merge commit, rebase, or squash. After a rebase or squash merge, replay what is left:
 
 ```bash
-/restack .ai/tasks/todo/task-01-add-oauth/              # local only
-/restack .ai/tasks/todo/task-01-add-oauth/ --allow-pr   # and update the open PRs
+/restack .ai/tasks/todo/001-add-oauth/              # local only
+/restack .ai/tasks/todo/001-add-oauth/ --allow-pr   # and update the open PRs
 ```
 
 In a multi-repository project, merge each repository's stack bottom-up in the integration
@@ -232,8 +232,8 @@ justifications, test amendments, and every class-A resolution with its cited sou
 After the owner merges the delivered branches into their intended integration bases, run:
 
 ```text
-/finalization .ai/tasks/todo/task-add-oauth/ --dry-run
-/finalization .ai/tasks/todo/task-add-oauth/
+/finalization .ai/tasks/todo/001-add-oauth/ --dry-run
+/finalization .ai/tasks/todo/001-add-oauth/
 ```
 
 The separate phase verifies original commit/PR evidence for every recorded repository,

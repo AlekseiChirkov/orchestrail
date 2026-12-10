@@ -58,3 +58,9 @@ command attempts, operation checkpoints, recovery and old-path resolution while 
 the task and only an eligible whole spec. Unfinished phases retain the active spec.
 Follow repository tracking policy; untracked state remains local. Deployment is separate
 and unverified without dated revision/environment evidence. Dry-run writes nothing.
+
+## Task directory naming
+
+New parent tasks default to `NNN-<slug>`, for example `007-add-oauth`.
+Describe a project-specific convention here to override the default. Give each
+phase its own name. Existing tasks keep their recorded paths.

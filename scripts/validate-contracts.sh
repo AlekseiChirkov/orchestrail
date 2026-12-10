@@ -2310,7 +2310,7 @@ check "PIPE: phase-pipeline names the multi-phase suffix it must not drop" \
 
 # The rule it delegates to must still exist where it delegates to.
 check "PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix" \
-  "$(grep -q 'task-<spec-basename>-p<N>' workflows/discovery.md 2>/dev/null && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory — pipeline delegates to a rule that is gone')"
+  "$(grep -Fq 'NNN-<slug>-p<N>' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/bugfix.md && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory — pipeline delegates to a rule that is gone')"
 
 check "PIPE: phase-discovery Step 0.5 still guards numeric-prefix collisions" \
   "$(grep -q 'Spec prefix collision' workflows/discovery.md 2>/dev/null && echo pass || echo 'discovery.md lost the numeric-prefix collision stop that pipeline delegates to')"

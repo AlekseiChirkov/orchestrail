@@ -21,7 +21,7 @@ from delivery_git import (
     is_ancestor, paths_overlap, plan_merge, verify_merge,
 )
 from delivery_state import (
-    RECORD_LIMIT, Binding, Blocked, Lease, OID, file_digest, git, reviewed_draft, specification, upstream_tip,
+    RECORD_LIMIT, Binding, Blocked, Lease, OID, active_delivery_task, file_digest, git, reviewed_draft, specification, upstream_tip,
 )
 
 
@@ -171,7 +171,7 @@ class Checkpoints:
             raise Blocked("the recorded RED commit is unavailable in the current checkpoint")
         if not event.endswith(".red") or Path(event).name != event:
             raise Blocked("decision lacks an accepted RED checkpoint receipt")
-        task = root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
+        task = active_delivery_task(self.binding)
         receipt = task / "checkpoints/receipts" / f"{event}.json"
         helper = Path(__file__).resolve().with_name("controller-step.py")
         arguments = [sys.executable, "-I", str(helper), "reconcile", "--work", str(root), "--task", str(task)]
@@ -238,7 +238,7 @@ class Checkpoints:
     def ready_stack(
         self, task: Path, readiness: dict[str, Any], observed: Iterable[Pull],
     ) -> tuple[Entry, ...]:
-        expected = self.binding.root / ".ai/tasks/todo" / f"task-{Path(self.binding.spec).stem}"
+        expected = active_delivery_task(self.binding)
         if task != expected:
             raise Blocked("development selected a different task")
         entries = freeze_ready_stack(self.binding, task, readiness, observed)

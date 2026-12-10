@@ -6,6 +6,8 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+- [Project-defined task directory names](../specs/033-project-task-directory-names.md) | implemented and verified locally | harness deployment pending.
+
 
 
 The macOS host requirements and supported telemetry filesystems are recorded in

@@ -128,12 +128,17 @@ overwrite confirmation and returns before state changes, logging or child execut
      anywhere under `.ai/tasks/`, including completed tasks. If none remains,
      report all phases discovered; a resolution-only parent may inspect the last
      completed phase, while standalone discovery **stops** and requests an explicit phase.
-   - Derive `.ai/tasks/todo/task-<spec-basename>/` for a single phase, or
-     `.ai/tasks/todo/task-<spec-basename>-p<N>/` for a multi-phase spec.
+   - Match existing tasks in todo and completed by their top-level `spec_path:`
+     and selected `active_phase:`. Use their actual directory names. For a new
+     task apply the owning project's convention (`## Task directory naming` in
+     `.ai/README.md`) per the phase contract. Defaults are `NNN-<slug>` and
+     `NNN-<slug>-p<N>`.
 4. If the filename has a numeric prefix, check other active `.ai/specs/` files for
    that exact prefix (digits before the first `-`). A collision → **stop**: `Spec prefix collision: <paths>`;
    request renaming. Do not treat a filename without such a prefix as a collision.
-5. Locate any existing directory with the derived task basename under `.ai/tasks/`.
+5. Check the matched task locations and the proposed destination under `.ai/tasks/`.
+   Stop on an occupied basename bound to another source or phase. A legacy directory
+   without a source pointer requires explicit identification before adopting it.
    Multiple locations → **stop** and report them. A completed location may be
    adopted only for resolution-only parent inspection; otherwise **stop** and report
    its path. Never create a duplicate in `todo/`.

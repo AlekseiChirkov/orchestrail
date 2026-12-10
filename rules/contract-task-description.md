@@ -5,7 +5,7 @@ load: on-demand
 
 ## File Responsibility
 
-**Parent task directory (`.ai/tasks/todo/task-<NN>-<slug>/`):**
+**Parent task directory (`.ai/tasks/todo/<task-name>/`):**
 - `state.md` — current state, all decisions (including architectural), phase statuses,
   execution report, fix-tasks marker, `## Subtask Progress` (per-T-XX atomic execution/
   validation status). Contains `spec_path:` pointing to the current location of the original spec; its original identity remains in the finalization snapshot/journal.
