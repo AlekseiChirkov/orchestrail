@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: not-started
+- validation: in-progress
 
 ## Task Analysis
 
@@ -38,6 +38,7 @@ flow: full
 - flow: full — gate: 1fail 2fail 3fail 4pass (about 15 files; new portability invariant;
   changes the shipped hook, validator, runner and sync behavior). Route reason: fresh owned
   task under verified delivery; full Discovery required (source: contract-delivery → ## Child handoffs).
+- AC-16 / REQ-14 (run-tests.sh passing on stock macOS) → amended: the test runner stays Linux-only and exits 3 with `ERROR: Linux is required` on other hosts; documentation states it (source: user, 2026-12-09, decision run-tests-linux-only; the runner's platform refusal is designed and asserted, and Linux-only runner tests could pass on macOS only through a new test condition, which the spec puts off-limits)
 
 ## Open Questions (batch)
 None.
@@ -258,6 +259,60 @@ T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/279
 
 
+T-08-fix-run-tests-fixtures | Run-tests fixtures carry the TMPDIR helper | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
+  target_files: scripts/check-run-tests.py, scripts/run-tests.sh, scripts/sync.sh, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
+  blocker: none
+  notes: fix-task for Issue List #1
+         context-packet: implementer none — unavailable
+         tdd: RED existing tests — Validator*/ExitCodeTest FAILED (failures=73, errors=63) with "physical-tmpdir.sh: No such file" (t08/red.log); after helper copies, two launcher tests failed with "run-tests.sh: line 10: bash: command not found" (t08/out2/three.log)
+         amendments: ps fallback withdrawn (owner decision run-tests-linux-only); scope extended to "$BASH" helper invocation in run-tests.sh and sync.sh; validator line 12 kept on bash (frozen version-warning prefix digest)
+         green: Linux clean copy whole scripts/check-run-tests.py 259 OK (skipped=1 systemd-run); macOS full validator Passed 925 Failed 0 Skipped 2
+         context-packet: validator none — unavailable
+         validation: independent pass — all four AC met; manifest digest and 3 sync.sh dependency digests recomputed and match; all fixture copy paths carry the helper; no planning identifiers
+         proposals: Do Now — none. Do Later — switch validate-contracts.sh:12 to "$BASH" when its version-warning prefix digest is next re-pinned. Optional — reword copy_tmpdir_helper docstring
+         verification: review T-08-fix-run-tests-fixtures check none — unavailable
+  branch: fix/run-tests-fixture-helper
+  base_branch: docs/macos-host-baseline
+  base_commit: 1376c712e6ca2d22522a631f5c0aff0e65e80da2
+  commits: 91c5b097, df4bf0ff
+
+T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the TMPDIR helper | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: scripts/check-context-tiering.py
+  blocker: none
+  notes: fix-task for Issue List #2
+
+T-10-fix-portable-test-runner | Portable test runner clocks and process reads | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: scripts/run-tests.py, scripts/check-run-tests.py
+  blocker: none
+  notes: fix-task for Issue List #3 (scope narrowed 2026-12-09, owner decision run-tests-linux-only)
+
+T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: skipped | atomic-execution: skipped | atomic-validation: skipped
+  last_action: withdrawn 2026-12-09 — owner decision run-tests-linux-only
+  target_files: scripts/check-context-tiering.py, scripts/check-controller-step.py, scripts/check-context-pack.py
+  blocker: none
+  notes: fix-task for Issue List #4
+
+T-12-fix-inventory-counts | Architecture inventory counts | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: .ai/memory/architecture.md, docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
+  blocker: none
+  notes: fix-task for Issue List #5
+
+T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: tests/git-rails.sh, tests/fixtures/validator-runtime/*, tests/validator-runtime-oracle.py
+  blocker: none
+  notes: fix-task for Issue List #6
+
+T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: scripts/portability-scan.py, tests/portability-guard.py, tests/fixtures/validator-runtime/*, tests/validator-runtime-oracle.py
+  blocker: none
+  notes: fix-task for Issue List #7
+
 ## Execution Report
 Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
 - T-01 | reviewed | feat/physical-temporary-directory | PR #273 | physical TMPDIR helper at the validator, run-tests.sh and sync.sh entry points
@@ -455,3 +510,135 @@ None
 - After task-level AC-04 runs under the stock macOS PATH, recheck the "GNU coreutils are not required" statements in docs/USAGE.md and .ai/context/environment.md and the in-flight note in .ai/memory/architecture.md; correct them if the scripts/check-run-tests.py fixture repair changes the prerequisites.
 ### Optional
 - Correct the T-07 `green:` note "the edit keeps the line count" to "adds one line below the pinned line 256" (hunk 260,18 → 260,19).
+
+## Contract Check
+contract-format: exact
+
+### Invariants
+| Invariant | Status |
+|-----------|--------|
+| Every fixture and child of the three entry points sees one physical `TMPDIR` without trailing or doubled slashes. | PASS: tests/physical-tmpdir.py validator-fixture, children-normalized, unset-stage, unusable exit 0 under the stock macOS PATH with raw default TMPDIR; full validator and sync preflight 925/0/2. Note: scripts/check-run-tests.py fixture copies of the entry points lack the helper and cannot start at all (see AC-16, Off-limits) |
+| Shipped shell code in `hooks/*.sh` and `scripts/*.sh` (except the validator) contains no banned form without an allow marker. | PASS: python3 -I scripts/portability-scan.py --root <repo> exit 0 under stock PATH; validator check PORTABILITY passes on macOS and Linux |
+| The validator source guard, its manifest digest and the runtime oracle match the committed source at every branch tip. | PASS: stack tip test_nested_validator_source_guard and test_validator_runtime_oracle [PASS] on macOS stock PATH and Linux; earlier tips per leaf validation evidence (guard pass, oracle 26/26 for T-01..T-06; T-07 docs only) |
+| The run-log schema and hook inputs, outputs and exit codes are unchanged on both hosts. | PASS: hook diff limited to wc -c sizing and mktemp+ln lock reservation with the same checkpoint name; tests/log-step-hook.sh 41/41 with physical TMPDIR under stock PATH; hook, run-log and timing checks keep [PASS] on Linux (no main [PASS] name lost) and pass on macOS |
+
+### Acceptance Criteria
+| Criterion | Status |
+|-----------|--------|
+| AC-01: under macOS default `TMPDIR`, a validator fixture registry line begins with `/private/var/` and contains no `//`. | PASS: tests/physical-tmpdir.py validator-fixture exit 0 under stock PATH, raw default TMPDIR; validator check [PASS] |
+| AC-02: with `TMPDIR` unset, children of `scripts/sync.sh --stage <empty dir>` see the resolved `/tmp`, and the staged `XDG_CONFIG_HOME` begins with it. | PASS: tests/physical-tmpdir.py unset-stage exit 0 under stock PATH |
+| AC-03: with `TMPDIR=/nonexistent` or a mode-0555 directory, each entry point prints the REQ-02 line, no `[PASS]`/`[FAIL]` line, and exits 2, 3 and 1. | PASS: tests/physical-tmpdir.py unusable exit 0 under stock PATH |
+| AC-04: under the stock macOS PATH, `bash scripts/validate-contracts.sh` reports `Failed: 0` on macOS 26. | PASS: macOS 26.3.2, stock PATH, raw TMPDIR: Passed 925, Failed 0, Skipped 2, exit 0, 27m23s; an earlier run under concurrent host load had one 12 s hook timeout, not reproduced on a quiet host |
+| AC-05: under the stock macOS PATH, `bash scripts/sync.sh --stage <empty dir>` exits 0 on macOS 26. | PASS: exit 0, preflight 925/0/2, staged .claude and .codex outputs |
+| AC-06: under the stock macOS PATH, the hook records the fixture's skill and stderr lacks `transcript-evidence`. | PASS: test_native_hook_adapter_acceptance [PASS]; tests/log-step-hook.sh 41/41 with physical TMPDIR. Standalone runs with the raw /var/folders TMPDIR fail 2 tests identically on main (existed before the task) |
+| AC-07: the portability scanner exits 1 with one `<file>:<line>: <form>` per banned-form fixture line. | PASS: tests/portability-guard.py banned exit 0 under stock PATH |
+| AC-08: the portability scanner exits 0 on the allowed fixture root and the repository, and the validator check passes. | PASS: allowed scenario exit 0, repository scan exit 0, PORTABILITY check [PASS] on macOS and Linux |
+| AC-09: the identity scan under `LC_ALL=en_US.UTF-8` over a `0xFF` file does not print `Identity scan failed`. | PASS: tests/validator-fixture-portability.py identity-locale exit 0 under stock PATH |
+| AC-10: on macOS, a worker's sleeping child and grandchild are not alive within 10 s after the scheduler ends the worker. | PASS: tests/acceptance-cleanup.py worker-descendants exit 0 under stock PATH |
+| AC-11: with no `/proc` and no `ps`, cleanup prints exactly one `WARNING: acceptance cleanup unavailable:` line and no `Traceback`. | PASS: tests/acceptance-cleanup.py unavailable exit 0 under stock PATH |
+| AC-12: fixture Git reports `maintenance.auto=false` and `gc.auto=0` (already met on main). | PASS: test_fixture_git_disables_automatic_maintenance ok in all five tests/git-rails.sh runs (Apple Git 2.50.1) |
+| AC-13: on macOS with Git ≥ 2.47, `test_git_rails_acceptance` passes 5 consecutive runs. | FAIL: tests/git-rails.sh under stock PATH, Git 2.50.1: runs 1,2,4,5 exit 0; run 3 exit 1, test_wall_clock_budget_is_limit_exceeded 2.104 s < 4.5; timing margin from before this task: fake git sleep 1.5 s (tests/git-rails.sh:5095) vs GIT_READ_SECONDS 2.0 (hooks/git_rails.py:61), both unchanged vs main |
+| AC-14: `docs/USAGE.md` and `.ai/context/environment.md` state the macOS 26 baseline, the five prerequisites, the harness PATH requirement, and no GNU coreutils or manual `TMPDIR`. | PASS: docs/USAGE.md:263-276 and .ai/context/environment.md:75-84 state each fact; no coreutils prerequisite or TMPDIR export remains |
+| AC-15: on Linux, the `[PASS]` set after the change is a superset of the set before, with `Failed: 0` after. | FAIL: container (bash 5.2.37, Python 3.12.16, git 2.47.3): [PASS] 901 at main is a subset of 924 at HEAD (23 added, 0 lost), but Failed: 0 not observed: HEAD 924/1/2 with test_public_identity_matches_exact_ledger_and_preserves_knowledge "baseline commit is unavailable" (history-less copy; same failure at main). Broader Linux run-tests regression recorded under Off-limits |
+| AC-16: under the stock macOS PATH, `bash scripts/run-tests.sh` exits 0 with a passing coverage verdict and `scripts/test-conditions.json` unchanged. | FAIL: exits 1 before any test: scripts/run-tests.py:2018 time.CLOCK_BOOTTIME AttributeError on macOS; also scripts/check-run-tests.py:6456-6458 and RUNNER_FILES :108 omit scripts/physical-tmpdir.sh (fixtures exit 2/3) and fixture_processes :3110-3114 reads /proc (FileNotFoundError): 64 failures, 54 errors across the Validator* classes. test-conditions.json sha256 8158ded1… unchanged |
+| AC-17: `scripts/run-with-timeout.py` exits 124 within 3 s for `sleep 5` bound 1 with no `sleep` left, 7 for `sh -c 'exit 7'` bound 5, and 2 for bounds `0` or `x`. | PASS: 124 in 1.04 s with 0 sleep left, 7, 2, 2 under stock PATH; timeout-expiry/status/usage scenarios exit 0 |
+| AC-18: on macOS a `setsid` child is gone within 10 s after the final sweep, the interrupt sweep clears recorded groups, and a mismatched leader identity is not signalled. | PASS: tests/acceptance-cleanup.py session-child, interrupt-sweep, recorded-groups exit 0 under stock PATH |
+| AC-19: on macOS with `ORCHESTRAIL_TEST_TIMINGS=1`, a 1 s group records at least 900 ms and a 1 s check reports `time_ms` of at least 900. | PASS: tests/result-timing.py group-duration, result-duration, clock-values, disabled exit 0 under stock PATH |
+| AC-20: under the stock macOS PATH with isolated `HOME`/`XDG_*`, `scripts/setup-new-project.sh` exits 0 and the project's rule skill links resolve. | PASS: exit 0 on a new Git project; 124 skill links, 0 broken, 75 rule-* links with SKILL.md; HOME seeded with the staged deployment |
+
+### Off-limits
+| Constraint | Status |
+|------------|--------|
+| Changing `scripts/deploy-skills.py`'s canonical registry check. | PASS: scripts/deploy-skills.py byte-identical to main |
+| Changing any Linux check result, run-log value or hook output (REQ-13). | FAIL: Linux container, main vs HEAD: scripts/check-run-tests.py Validator* classes OK (36 tests) at main vs failures=70, errors=1 at HEAD (fixtures lack scripts/physical-tmpdir.sh); scripts/run-tests.sh units 21→18 passed, coverage violations 310→474 (164 new, 0 removed: 161 run-tests-suite plus 3 architecture inventory tests failing on stale counts 17/92 vs 18/94 in .ai/memory/architecture.md). Validator [PASS] set, run-log and hook output unchanged |
+| Adding conditions or `max_extra_skips` to `scripts/test-conditions.json`. | PASS: scripts/test-conditions.json byte-identical to main (sha256 8158ded1…) |
+| Requiring GNU coreutils, GNU `timeout`, `gawk` or GNU `sed` anywhere in the shipped runtime or validator. | PASS: stock PATH resolves no timeout/gawk/gsed; full validator, sync --stage and all focused scenarios pass on it; portability scan exit 0 |
+| Signalling a process whose recorded group leader has a different start identity. | PASS: recorded-groups scenario exit 0 under stock PATH; ownership requires the recorded identity (scripts/validate-contracts.sh acceptance_stop_owned) |
+| Pipeline identifiers in product code, tests, commits, branches or pull request text. | PASS: no T-NN, task-0NN, ADR-NNNN, REQ/AC ids or attribution in added product and test lines; branch names carry none; commit and pull request text written by the orchestrator under the same rule |
+
+### Check Findings
+- critical (Off-limits REQ-13) — scripts/check-run-tests.py on Linux and macOS: ValidatorFixture.copy (:6456-6458) and RUNNER_FILES (:108) omit scripts/physical-tmpdir.sh, so validator fixtures exit 2 and runner fixtures exit 3; Linux main OK (36) vs HEAD failures=70, errors=1; run-tests coverage +161 run-tests-suite violations.
+- important — scripts/run-tests.sh (stock macOS PATH): exit 1; scripts/run-tests.py:2018 uses time.CLOCK_BOOTTIME (Linux-only), AttributeError before any test; engine also reads /proc (:178, :1808-1957, :2104).
+- important — scripts/check-run-tests.py:3110-3114 fixture_processes lists /proc; FileNotFoundError on macOS.
+- important — .ai/memory/architecture.md "Current inventory" sentence says 17 shell and 92 Python files; tree has 18 and 94; check-capture-output.py, check-context-pack.py and check-scoped-verification.py inventory tests fail.
+- important — tests/git-rails.sh (stock macOS PATH): run 3 of 5 exit 1, test_wall_clock_budget_is_limit_exceeded 2.104 s < 4.5; timing margin from before this task (1.5 s fake read vs 2.0 s GIT_READ_SECONDS).
+- important — Linux full validator at HEAD: Failed 1 (identity ledger baseline commit unavailable in a history-less copy; same at main); `Failed: 0` unproven without a history-bearing checkout.
+- optional — tests/log-step-hook.sh run standalone with the raw macOS TMPDIR fails 2 tests; identical on main; passes with a physical TMPDIR.
+Evidence logs: session scratch directory vc/ (not durable).
+
+### Critical Failures Decision: continue-marked
+source: delegated delivery decision — the code review already ran; the critical Off-limits failure is carried into the issue list as critical and must be fixed and rechecked before validation completes.
+verification: review task contract none — unavailable
+
+## Code Review
+
+### Findings
+1. critical — scripts/check-run-tests.py:108 (`RUNNER_FILES`), :6456-6458 (`ValidatorFixture.copy`), :6423-6434 (`assemble_validator`): fixture checkouts copy scripts/run-tests.sh or scripts/validate-contracts.sh without scripts/physical-tmpdir.sh, which both entry points now run first, so every launcher fixture exits 3 and every validator fixture exits 2 on Linux and macOS (reproduced: ExitCodeTest 2 failures; ValidatorFocusedFlagTest passes vacuously). `fixture_processes`/`process_table` (:3103-3126) also read /proc unconditionally and fail on macOS. Breaks AC-16 and the Linux run-tests baseline. Severity raised from the T-05 Do Later entry.
+2. critical — scripts/check-context-tiering.py:3159-3162 (`ReferenceDeploymentFixture.setUp`): copies sync.sh and siblings into a fixture source without scripts/physical-tmpdir.sh, so sync.sh exits 1 before deployment (reproduced 4/5 ReferenceDeploymentTests). Not recorded by any leaf; Linux run-tests regression.
+3. important — scripts/check-context-tiering.py:406 (also scripts/check-controller-step.py and scripts/check-context-pack.py): fixture subprocesses pin PATH=/usr/bin:/bin; on macOS 26 /usr/bin/python3 is 3.9.6, so measure-context.sh exits 3 and ReferenceDeploymentTests fail 5/5. Pre-existing, but AC-16 requires scripts/run-tests.sh to exit 0 under the stock macOS PATH and no leaf owns these units.
+4. important — .ai/context/environment.md:75-83, .ai/context/runbook.md:15-16, docs/USAGE.md:263-268 call the host verified without GNU coreutils while scripts/run-tests.sh fails on it and AC-04/AC-16 have no recorded pass. Severity raised from the T-07 Do Later entry; recheck after the fix-tasks.
+5. important — scripts/portability-scan.py: `(( y = x << 2 ))` followed by `nproc` reports nothing (rest of file read as a here-document body). Independent reproduction of the T-03 Do Now; severity unchanged.
+6. optional — scripts/validate-contracts.sh:1003-1019 and the acceptance_run_workers end path: an unrecorded worker group (identity unreadable at record time) is stopped as a bare PGID after `wait -n` reaped the worker; a narrow PID-reuse window remains. Consider skipping the per-worker stop for unrecorded groups and relying on the environment marker.
+7. optional — scripts/run-with-timeout.py:5-8,60: the docstring says stdin passes through unchanged, but the child runs in a new session, so terminal reads get EIO/SIGTTIN; state the limitation.
+
+### Summary
+2 critical, 3 important, 2 optional. The physical-TMPDIR helper, portable hook, acceptance cleanup and timing changes are consistent with ADR-0043 and principle P6, and the signalling guard holds for recorded groups. The blocking problem is cross-leaf: two test-suite fixtures copy an entry point without scripts/physical-tmpdir.sh and break scripts/run-tests.sh on both hosts; a pre-existing /usr/bin:/bin PATH pin keeps AC-16 out of reach on macOS, so the documentation's "verified" claims are premature until the fixes land. Runbook check `test` was not executed by the reviewer (concurrent contract run supplies it).
+verification: review task review none — unavailable
+
+## Issue List
+split: automatic — /spec-run override under /deliver-spec (critical and important approved, optional deferred)
+
+### Approved
+1. Restore the run-tests validator and runner fixtures — copy the physical TMPDIR helper and read processes portably
+    Reason: critical (Off-limits REQ-13, review 1): scripts/check-run-tests.py RUNNER_FILES :108, ValidatorFixture.copy :6456-6458 and assemble_validator :6423-6434 omit scripts/physical-tmpdir.sh (Linux main OK (36) vs HEAD failures=70, errors=1; +161 run-tests-suite coverage violations); fixture_processes/process_table :3103-3126 list /proc (FileNotFoundError on macOS). Solution: copy the helper into every fixture checkout of an entry point; read the process table through a portable source.
+2. Restore the reference deployment fixture — copy the physical TMPDIR helper with sync
+    Reason: critical (review 2): scripts/check-context-tiering.py:3159-3162 copies sync.sh without scripts/physical-tmpdir.sh, so sync.sh exits 1 (4/5 ReferenceDeploymentTests). Solution: copy the helper into the fixture source.
+3. Make the test runner engine portable to macOS — clocks and process reads
+    Amended 2026-12-09 (owner decision run-tests-linux-only): the runner stays Linux-only; the fix makes run-tests.sh exit 3 with ERROR: Linux is required on macOS instead of an AttributeError. REQ-14/AC-16 amended accordingly (spec sync records it).
+    Reason: important (AC-16): scripts/run-tests.py:2018 time.CLOCK_BOOTTIME raises AttributeError on macOS before any test (exit 1 under stock PATH); /proc reads at :178, :1808-1957, :2104. Solution: use a portable clock fallback and a ps-based process source where /proc is absent, keeping Linux values unchanged.
+4. Stop pinning fixture PATH to the system directories only
+    Status: withdrawn 2026-12-09 — owner decision run-tests-linux-only: these suites run only under the Linux runner, where the pin resolves a supported Python; T-11 not executed.
+    Reason: important (AC-16, review 3): scripts/check-context-tiering.py:406, scripts/check-controller-step.py and scripts/check-context-pack.py pin PATH=/usr/bin:/bin, which yields Python 3.9 on macOS 26, so measure-context.sh exits 3. Solution: build the fixture PATH from the resolved prerequisite interpreters ahead of the system directories.
+5. Update the architecture inventory counts for the three new scripts
+    Reason: important (Off-limits REQ-13 contributor): .ai/memory/architecture.md "Current inventory" states 17 shell and 92 Python files; the tree holds 18 and 94; three inventory tests fail on any host. Solution: correct the sentence (orchestrator knowledge delta).
+6. Widen the git-rails wall-clock budget fixture margin
+    Reason: important (AC-13): tests/git-rails.sh run 3 of 5 failed test_wall_clock_budget_is_limit_exceeded (2.104 s < 4.5): the fake git sleeps 1.5 s (tests/git-rails.sh:5095-5100) against GIT_READ_SECONDS 2.0 (hooks/git_rails.py:61), so slow process start trips the per-read timeout. Solution: make the fixture deterministic against the per-read bound without changing the hook.
+7. Close the portability scanner arithmetic-shift bypass
+    Reason: important (review 5; T-03 Do Now): `(( y = x << 2 ))` makes scripts/portability-scan.py treat the rest of the file as a here-document body, hiding a later banned form. Solution: do not start a here-document inside arithmetic contexts.
+8. Prove the Linux validator baseline on a history-bearing checkout
+    Reason: important (AC-15): HEAD 924/1/2 in a history-less copy (identity ledger baseline commit unavailable, same at main). Solution: rerun main and the final tip from git clones with history; recheck after fixes 1–7.
+9. Recheck the macOS host documentation claims after the fixes
+    Assigned 2026-12-09: the Linux-only runner statement is written by T-12; the remaining claims are rechecked after the fixes.
+    Reason: important (review 4): docs/USAGE.md:263-268, .ai/context/environment.md:75-83 and .ai/context/runbook.md:15-16 call the host verified while AC-13/AC-16 fail. Solution: keep the claims only once AC-04, AC-13 and AC-16 pass; otherwise narrow them.
+
+### Deferred
+10. Avoid stopping an unrecorded acceptance worker group by bare PGID
+    Status: deferred
+    Reason: optional (review 6): narrow PID-reuse window after `wait -n`; the environment marker sweep still applies. Deferred by the automatic split.
+11. Document the run-with-timeout terminal stdin limitation
+    Status: deferred
+    Reason: optional (review 7): docstring wording only. Deferred by the automatic split.
+12. Make the standalone hook suite pass with the raw macOS TMPDIR
+    Status: deferred
+    Reason: optional (contract check): two tests fail identically on main; the three entry points normalise TMPDIR. Deferred by the automatic split.
+
+## Fix-Tasks
+fixes-created: complete
+fixes-count: 7
+Created: T-08-fix-run-tests-fixtures, T-09-fix-reference-deployment-fixture, T-10-fix-portable-test-runner, T-11-fix-fixture-interpreter-path, T-12-fix-inventory-counts, T-13-fix-git-rails-budget-margin, T-14-fix-scanner-arithmetic-shift
+
+### Fix Classification
+
+| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
+|-------|----------|--------|--------|--------|--------|----------|--------|
+| #1 Restore the run-tests validator and runner fixtures — copy the physical TMPDIR helper and read processes portably | critical | pass (1 file) | pass | pass (test code) | pass | dedicated | T-08-fix-run-tests-fixtures |
+| #2 Restore the reference deployment fixture — copy the physical TMPDIR helper with sync | critical | pass (1 file) | pass | pass (test code) | pass | dedicated | T-09-fix-reference-deployment-fixture |
+| #3 Make the test runner engine portable to macOS — clocks and process reads | important | pass (2 files) | pass | fail (runner behaviour on macOS) | pass | dedicated | T-10-fix-portable-test-runner |
+| #4 Stop pinning fixture PATH to the system directories only | important | pass (3 files) | pass | pass (test code) | pass | shared | T-11-fix-fixture-interpreter-path (withdrawn) |
+| #5 Update the architecture inventory counts for the three new scripts | important | pass (1 file) | pass | pass | pass | shared | T-12-fix-inventory-counts |
+| #6 Widen the git-rails wall-clock budget fixture margin | important | fail (test plus 4 re-pinned inventory files) | pass | pass | pass | dedicated | T-13-fix-git-rails-budget-margin |
+| #7 Close the portability scanner arithmetic-shift bypass | important | fail (scanner, test plus re-pinned inventory files) | pass | pass | pass | dedicated | T-14-fix-scanner-arithmetic-shift |
+| #8 Prove the Linux validator baseline on a history-bearing checkout | important | n-a | n-a | n-a | n-a | recheck (no code change; task-level contract recheck after fixes) | — |
+| #9 Recheck the macOS host documentation claims after the fixes | important | pass (3 files) | pass | pass | pass | shared | T-12-fix-inventory-counts |
+
+Shared groups #4 and #5 are separate one-issue groups: different components and criteria sets.

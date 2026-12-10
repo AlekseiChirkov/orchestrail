@@ -305,7 +305,7 @@
     "count": 1,
     "reason": "The relocated fixture executes the explicitly named copied helper.",
     "dependencies": {
-      "scripts/sync.sh": "496aab47ca602827faa8d887441a759d5dc2e1beb0e9d4d7b9d1556fda8dbd53",
+      "scripts/sync.sh": "9ed2983d5d3c2c0d55f73a1afd61cb33ce8b49bc5a96cc298087de6a2dfd8a98",
       "scripts/physical-tmpdir.sh": "8b73e4004cb372aa0e9b789059fa0d3115b72fcaec711c01df423882115e0a39"
     }
   },
@@ -3623,7 +3623,7 @@
       "scripts/model-catalog.py": "dfe20c5cac2eefa8f03b4dbc90dbc107abd3635104102ec0e24e7ad5109d6bd4",
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece",
-      "scripts/sync.sh": "496aab47ca602827faa8d887441a759d5dc2e1beb0e9d4d7b9d1556fda8dbd53",
+      "scripts/sync.sh": "9ed2983d5d3c2c0d55f73a1afd61cb33ce8b49bc5a96cc298087de6a2dfd8a98",
       "workflows/atomic-execution.md": "f1a4117474c12bb1450716efdb12272d3315b743c5486d8fae34b99428d51a8f",
       "workflows/discovery-select-model.md": "c6e7be37ec2e824b38203669f8f33701c3a1a130e5f6b7eb35efd1c801091645",
       "workflows/execution-execute.md": "911c650cea733c377699b8054791414cee5e23ce68d82ca80ced13b0143b8bc3",
@@ -3645,7 +3645,7 @@
       "scripts/model-catalog.py": "dfe20c5cac2eefa8f03b4dbc90dbc107abd3635104102ec0e24e7ad5109d6bd4",
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece",
-      "scripts/sync.sh": "496aab47ca602827faa8d887441a759d5dc2e1beb0e9d4d7b9d1556fda8dbd53",
+      "scripts/sync.sh": "9ed2983d5d3c2c0d55f73a1afd61cb33ce8b49bc5a96cc298087de6a2dfd8a98",
       "workflows/atomic-execution.md": "f1a4117474c12bb1450716efdb12272d3315b743c5486d8fae34b99428d51a8f",
       "workflows/discovery-select-model.md": "c6e7be37ec2e824b38203669f8f33701c3a1a130e5f6b7eb35efd1c801091645",
       "workflows/execution-execute.md": "911c650cea733c377699b8054791414cee5e23ce68d82ca80ced13b0143b8bc3",
