@@ -1,0 +1,25 @@
+.ai/memory/progress.md
+  s_c642c99534cf95::t_3a7aa0721f0bf5 499-500
+.ai/memory/state.md
+  s_c642c99534cf95::t_e11cc12568488e 9
+.ai/specs/034-codegraph-project-navigation.md
+  s_c642c99534cf95::t_52783f9d96d7a0 1-190
+.ai/specs/README.md
+  s_c642c99534cf95::t_165aeaf60d0082 224-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60a26d793344b3c5803afebeebf68c4c6bedbcda",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
