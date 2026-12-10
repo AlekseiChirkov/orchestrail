@@ -33,6 +33,7 @@ class GuardSafety(unittest.TestCase):
             for name in ('validator-runtime-warning.py', 'validator-runtime-warning-isolation.py'):
                 shutil.copy(ROOT / 'tests' / name, root / 'tests' / name)
             shutil.copy(ROOT / 'scripts/validate-contracts.sh', root / 'scripts/validate-contracts.sh')
+            shutil.copy(ROOT / 'scripts/physical-tmpdir.sh', root / 'scripts/physical-tmpdir.sh')
             env = os.environ.copy()
             env.pop('PYTHONDONTWRITEBYTECODE', None)
             result = subprocess.run([sys.executable, str(root / 'tests/validator-runtime-warning-isolation.py')],

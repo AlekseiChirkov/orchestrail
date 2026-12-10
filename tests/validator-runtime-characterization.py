@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -285,6 +286,7 @@ class RenderingCharacterization(unittest.TestCase):
             (root / "tests").mkdir()
             validator = root / "scripts/validate-contracts.sh"
             validator.write_text(SOURCE)
+            shutil.copy(ROOT / "scripts/physical-tmpdir.sh", root / "scripts/physical-tmpdir.sh")
             target = root / "tests/usage-bounded-source-reads.py"
             target.write_text("import sys\nprint(repr(sys.argv[1:]))\nsys.exit(23)\n")
             env = os.environ | {"HOME": temp, "XDG_CONFIG_HOME": temp + "/config",
@@ -305,6 +307,7 @@ class RenderingCharacterization(unittest.TestCase):
             (root / "tests").mkdir()
             validator = root / "scripts/validate-contracts.sh"
             validator.write_text(SOURCE)
+            shutil.copy(ROOT / "scripts/physical-tmpdir.sh", root / "scripts/physical-tmpdir.sh")
             (root / "tests/usage-source-normalization.py").write_text(
                 "import sys\nprint('first', repr(sys.argv[1:]))\n")
             (root / "tests/usage-normalize-cli.py").write_text(
