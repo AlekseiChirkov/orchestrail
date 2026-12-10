@@ -49,6 +49,33 @@ class DeliveryStateTests(unittest.TestCase):
         self.assertEqual(binding.origin, "example/delivery")
         self.assertEqual(binding.original_blob, self.git("rev-parse", f"HEAD:{SPEC}"))
 
+    def test_existing_project_named_task_blocks_a_new_delivery(self) -> None:
+        task = self.root / ".ai/tasks/completed/OPS_47"
+        task.mkdir(parents=True)
+        for locator in (SPEC, ".ai/specs/completed/change.md"):
+            with self.subTest(locator=locator):
+                (task / "state.md").write_text(f"spec_path: {locator}\n## Phases\n")
+                with self.assertRaisesRegex(Blocked, "task already exists"):
+                    bind(self.root, SPEC, "dev", ORIGIN, self.tip)
+
+    def test_delivery_requires_a_unique_recorded_source(self) -> None:
+        from delivery_state import active_delivery_task
+
+        binding = bind(self.root, SPEC, "dev", ORIGIN, self.tip)
+        task = self.root / ".ai/tasks/todo/001-change"
+        task.mkdir(parents=True)
+        state = task / "state.md"
+        state.write_text("spec_path: .ai/specs/other.md\n")
+        with self.assertRaisesRegex(Blocked, "one active task"):
+            active_delivery_task(binding)
+        state.write_text(f"spec_path: {SPEC}\n")
+        self.assertEqual(active_delivery_task(binding), task)
+        second = self.root / ".ai/tasks/completed/TEAM_5/state.md"
+        second.parent.mkdir(parents=True)
+        second.write_text(state.read_text())
+        with self.assertRaisesRegex(Blocked, "one active task"):
+            active_delivery_task(binding)
+
     def test_unknown_origin_or_upstream_blocks(self) -> None:
         with self.assertRaisesRegex(Blocked, "origin"):
             bind(self.root, SPEC, "dev", "https://github.com/example/other", self.tip)

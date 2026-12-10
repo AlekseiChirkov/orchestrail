@@ -215,13 +215,13 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertTrue(self.spec.exists())
         return Path(completed['resolution']['task_path']), completed
 
-    def complete_later_phase(self) -> Path:
-        successor = self.task.with_name('task-delivery-p2')
+    def complete_later_phase(self, name: str = 'task-delivery-p2') -> Path:
+        successor = self.task.with_name(name)
         successor.mkdir()
         (successor / 'state.md').write_text(
             self.state_text.replace('flow: full', 'flow: full\nactive_phase: 2\nspec_phase_count: 2'))
         (successor / 'plan.md').write_text('## Subtasks\n| ID | Name | Status |\n|---|---|---|\n| T-01 | Deliver | reviewed |\n')
-        completion = b'---\nstatus: done\ncompleted_task: task-delivery-p2\ncompleted_at: 2026-11-26\n---\n'
+        completion = f'---\nstatus: done\ncompleted_task: {name}\ncompleted_at: 2026-11-26\n---\n'.encode()
         self.spec.write_bytes(completion + self.spec.read_bytes())
         self.git(self.repo, 'add', '-f', '.ai/specs/delivery.md')
         self.git(self.repo, 'commit', '-m', 'docs: record final phase completion')
@@ -235,6 +235,14 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual(prior['revision'], result['revision'], result)
         self.assertIs(result['complete'], False, result)
         self.assertFalse(result.get('actions'), result)
+
+    def test_phase_history_uses_project_names_and_recorded_phase_identity(self) -> None:
+        renamed = self.task.with_name('BILLING_42')
+        self.task.rename(renamed)
+        self.task = renamed
+        earlier, prior = self.archive_earlier_phase()
+        self.complete_later_phase('Invoices – final')
+        self.assert_phase_history(self.phase_history(earlier), earlier, self.spec, prior)
 
     def test_phase_history_preserves_earlier_evidence_across_active_completion(self) -> None:
         earlier, prior = self.archive_earlier_phase()

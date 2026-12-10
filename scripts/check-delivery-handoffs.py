@@ -88,6 +88,8 @@ class HandoffTests(unittest.TestCase):
                 "answer": "repository", "authority": "Reviewed local task scope.",
                 "rationale": "Keep the requested product inside the repository.",
             })
+        self.task.mkdir(parents=True, exist_ok=True)
+        (self.task / "state.md").write_text(f"spec_path: {self.spec}\n")
         self.git("checkout", "-qb", "feature/example")
         self.git("add", "--", self.spec)
         if product:
@@ -292,6 +294,13 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(reason, report["blocker"])
         self.assertEqual([], report["pull_requests"])
 
+    def test_custom_task_name_survives_the_development_handoff(self) -> None:
+        self.task = self.task.with_name("OPS_47 Billing")
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            self.prepare_integrated(controller)
+            self.assertEqual(controller.stage_evidence("development")[0]["task"], str(self.task))
+
     def test_resume_between_integration_and_verified_noop(self) -> None:
         with Lease(self.binding) as lease:
             controller = Checkpoints(self.binding, lease)
@@ -442,6 +451,7 @@ class HandoffTests(unittest.TestCase):
         binding = replace(self.binding, root=root, common_dir=root / ".git", spec=spec_path,
                           starting_tip=fixture.base)
         worker.configure("red")
+        WORKER.write(fixture.state, fixture.state.read_text().replace("spec_path: example.md", f"spec_path: {spec_path}"))
         worker.selected_leaf = "T-08-fix-finalization-recovery"
         for path in (fixture.state, fixture.plan):
             WORKER.write(path, path.read_text().replace("T-01", worker.selected_leaf))
