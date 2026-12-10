@@ -10,7 +10,7 @@ Accepted
 
 ## Related Task
 
-- Task: [task-031-macos-native-host-support](../tasks/todo/task-031-macos-native-host-support/state.md)
+- Task: [task-031-macos-native-host-support](../tasks/completed/task-031-macos-native-host-support/state.md)
 - Related pull request: stacked pull requests #273–#287 (base `main`)
 - Related files: `scripts/physical-tmpdir.sh`, `scripts/validate-contracts.sh`, `scripts/run-tests.sh`,
   `scripts/sync.sh`, `hooks/log-step-hook.sh`, `scripts/portability-scan.py`,
@@ -194,7 +194,7 @@ Limitation: the macOS baseline is verified on one host (macOS 26.3).
 
 ## References
 
-- Task: [state](../tasks/todo/task-031-macos-native-host-support/state.md)
+- Task: [state](../tasks/completed/task-031-macos-native-host-support/state.md)
 - Pull request: stacked pull requests #273–#287
 - Related documents: [specification 031](../specs/031-macos-native-host-support.md),
   [ADR-0037](0037-macos-host-compatibility.md)

@@ -20,8 +20,8 @@ consolidated into that specification; specs 020 and 024 retain only their indepe
 decomposition and composite-branch scope and require a fresh readiness review. The
 existing sequential runtime remains in force until changes are delivered.
 
-The [delivery review](../../docs/audits/2026-11-06-specification-delivery-review.md)
-covers all **23 specifications** at main revision `23bded3`: seven historically
+The delivery review (`docs/audits/2026-11-06-specification-delivery-review.md`, never
+committed; its conclusions are summarized in the 2026-11-06 progress entry) covers all **23 specifications** at main revision `23bded3`: seven historically
 completed foundations (00-06), one partially delivered runtime specification whose
 task was closed by owner decision, and fifteen planned/backlog specifications.
 Each specification now distinguishes existing foundations from its outstanding scope.
@@ -47,7 +47,7 @@ not depend on spec 017 and is distinct from the pipeline parallelism of spec 027
 
 ## Owner-scheduled post-merge closure
 
-On 2026-11-17 the owner approved [task finalization](completed/025-task-finalization.md) as a separate development task, outside the earlier roadmap ordering. Implementation was independently validated locally on 2026-11-18 on the pinned multi-repository support dependency: full validator 725/0/2 and all 156 finalization acceptance tests passed; staged provider outputs were generated in isolation. The owner authorized integration on 2026-11-18: the dependency and all three implementation branches were merged in order into main at 75168ca; 194 fresh post-merge acceptance tests passed. Live synchronization and this task's own finalization remain separate follow-ups. It does not advance unrelated roadmap scope or authorize deployment. Current execution evidence lives in [task state](../tasks/todo/task-025-task-finalization/state.md).
+On 2026-11-17 the owner approved [task finalization](completed/025-task-finalization.md) as a separate development task, outside the earlier roadmap ordering. Implementation was independently validated locally on 2026-11-18 on the pinned multi-repository support dependency: full validator 725/0/2 and all 156 finalization acceptance tests passed; staged provider outputs were generated in isolation. The owner authorized integration on 2026-11-18: the dependency and all three implementation branches were merged in order into main at 75168ca; 194 fresh post-merge acceptance tests passed. Live synchronization and this task's own finalization remain separate follow-ups. It does not advance unrelated roadmap scope or authorize deployment. Current execution evidence lives in [task state](../tasks/completed/task-025-task-finalization/state.md).
 
 The [finalization readiness follow-up](completed/028-finalization-readiness.md)
 adds pre-review checks for future deliveries and recognizes existing project roadmaps.
@@ -147,6 +147,7 @@ script names in historical context identify their earlier locations.
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Direction | [027 — parallel execution program](027-parallel-execution-program.md) | Reconcile peer contracts; resolve program blockers | Owner direction and staged plan; not an implementation-ready replacement for the dependent specs |
 | Owner priority | [029 — test suite optimization](029-test-suite-optimization.md) | — (independent of 017; requires no other open spec) | Owner requirement of 2026-12-03: all tests within 15 minutes on the reference host, under both CPython 3.12.16 and the system CPython 3.14, without coverage loss; drafted by `/spec-draft --auto-mode`, refined interactively the same day with the owner's answers to Q-01–Q-07; independent review 98/100 in 3 rounds, READY FOR DEVELOPMENT |
+| Delivered; optional scope deferred | [031 — macOS native host support](031-macos-native-host-support.md) | — | Delivered on 2026-12-10 through PRs #273–#287 and archived by #288: the validator, `scripts/sync.sh` and `scripts/setup-new-project.sh` run on stock macOS with Bash 5.1+, Python 3.11+, Git, `jq` and `flock`; `scripts/run-tests.sh` stays Linux-only by owner decision (D-05, ADR-0043). Five optional review findings remain deferred, so the specification stays active |
 | Owner priority | [032 — finalization after stacked merges](032-finalization-after-stacked-merges.md) | 025 (delivered) | Owner decision of 2026-12-05: finalization must accept a stack merged one pull request at a time without rewriting recorded fields; blocks the closure of 029. Ready for development; not started |
 | Delivered | [009 — state tool](completed/009-state-tool.md) | — | Scheduled by the owner on 2026-11-13 (ADR-0021); delivered 2026-11-16 on stacked pull requests #80–#98, merged into main the same day (ADR-0022); specification archived; optional and unwired, not a prerequisite of the nine tasks |
 

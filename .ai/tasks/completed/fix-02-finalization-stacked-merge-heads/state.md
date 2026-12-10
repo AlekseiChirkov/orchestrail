@@ -1,4 +1,3 @@
-spec_path: .ai/specs/032-finalization-after-stacked-merges.md
 flow: full
 kind: bugfix
 
