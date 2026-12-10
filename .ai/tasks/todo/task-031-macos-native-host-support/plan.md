@@ -5,7 +5,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------| --- | --- |
 | T-01 | Physical temporary directory at entry points | failing entry-point checks → canonicalize and refuse at entry → sync stage dir → re-pin | — | reviewed | claude-opus-5-5 |  |
-| T-02 | Portable transcript size in the hook | failing stock-tool hook case → portable size source → hook suites → re-pin | T-01 | not-started | claude-opus-5-5 |  |
+| T-02 | Portable transcript size in the hook | failing stock-tool hook case → portable size source → hook suites → re-pin | T-01 | reviewed | claude-opus-5-5 |  |
 | T-03 | Portability guard for shipped shell code | failing scanner and check cases → scanner → validator check → re-pin | T-02 | not-started | claude-opus-5-5 |  |
 | T-04 | Validator fixtures without GNU tools | failing helper and locale cases → timeout helper → replace call sites and mode reads → re-pin | T-03 | not-started | claude-opus-5-5 |  |
 | T-05 | Acceptance cleanup without /proc | failing ps-path ownership cases → ps table and marker → recorded groups → warning → re-pin | T-04 | not-started | claude-opus-5-5 |  |
@@ -31,6 +31,7 @@ AC-20) and the Linux regression in a local container (AC-15).
 |---------|----------|---------|-----------|
 | T-01 | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | One entry-point canonicalization component verified through the three entry points (AC-01..AC-03) |
 | T-02 | leaf | S1=4, S2=1, S3=1, S4=false, S5=1 | Single hook function with one criterion cluster (AC-06) |
+| T-02 (amendment 2026-12-09) | leaf, scope extended | S1=4, S2=1, S3=1, S4=false, S5=1 | RED found a second stock-macOS hook defect: `hooks/log-step-hook.sh` dispatch names its lock with `mktemp` Xs before a `.lock` suffix, which BSD `mktemp` leaves literal, so the second dispatch fails `state-unavailable` (reproduced). Same file, test suite and defect class (REQ-04, AC-04); added to this leaf with its own failing test before the RED commit instead of a new branch. Alternatives: new leaf (extra branch for one line), defer to the guard (leaves AC-04 failing). Delivery decision `hook-checkpoint-lock-template`. |
 | T-03 | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Scanner and its validator check form one guard component (AC-07, AC-08) |
 | T-04 | leaf | S1=5, S2=1, S3=1, S4=false, S5=1 | Validator fixture portability; helper, call sites, mode reads and locale all verified by fixtures running without GNU tools (AC-09, AC-17) |
 | T-05 | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Cleanup helper plus the scheduler's worker records it consumes; one ownership criteria cluster (AC-10, AC-11, AC-18) |

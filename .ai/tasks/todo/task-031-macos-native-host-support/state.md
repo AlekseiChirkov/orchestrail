@@ -68,14 +68,37 @@ T-01 | Physical temporary directory at entry points | atomic-tests: green | atom
   branch: feat/physical-temporary-directory
   base_branch: main
   base_commit: 0bc77b970411737b52b98ba8520ef686f5d321d4
-  commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702, ae4652369a7503d182037e753d7ea47accc9284c
-  pr: none
+  commits: affe3befc349e5e566b5596963a66e90db781a09, dd3a426f421682fa6f08457e88fe8db13dd6e702, ae4652369a7503d182037e753d7ea47accc9284c, 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/273
 
-T-02 | Portable transcript size in the hook | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: hooks/log-step-hook.sh
+T-02 | Portable transcript size in the hook | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-06, unchanged GNU-PATH behaviour, no stat -c with one size process, and BSD-mktemp dispatch lock verified independently (41/41 hook tests under workaround and stock-tool PATH, hook-timing 51/51, guard and oracle pass); full validator Failed: 0 accepted at cf95a7d4 (target files byte-identical); tests frozen apart from the recorded structure-only amendment; 0 critical/important findings
+  target_files: hooks/log-step-hook.sh, tests/log-step-hook.sh, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/validator-runtime-oracle.py
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+         tdd: integration — 3 tests, AC coverage 3/4 (the fourth criterion, full validator Failed: 0 with guard and oracle re-pinned, is verified at GREEN)
+         tdd: test plan amended — dispatch lock name portable to BSD mktemp (scope amendment 2026-12-09)
+         tdd: red digest — AC-06 → test_hook_transcript_evidence_independent_of_stat_flavor (stat rejecting -c first on PATH); unchanged behavior → test_hook_transcript_evidence_independent_of_stat_flavor (inherited PATH); source check (no stat -c, one process for the size) → test_hook_transcript_size_uses_one_portable_process; dispatch lock name (scope amendment) → test_hook_repeated_dispatch_with_trailing_only_mktemp; edge (file name with spaces, transcript above the 16 MiB bound, empty transcript, unreadable file) → test_hook_transcript_evidence_independent_of_stat_flavor
+         tdd: red output — workaround PATH: Ran 41, FAILED (failures=3), 62 s: stat-shim subtest fails on transcript-evidence in stderr; source check fails on stat -c present; trailing-only mktemp shim: first dispatch creates the literal checkpoint-XXXXXXXXXXXX, second fails with state-unavailable; 38 existing tests pass. Nested source guard fails as expected until re-pinned at GREEN
+         tdd: root — the unreadable-file case is not asserted when the effective user is root
+         tdd: test amended — test_hook_transcript_evidence_independent_of_stat_flavor / assert_transcript_recorded — split to meet the repository's Python function limits; assertions unchanged
+         finding: BSD mktemp replaces only trailing Xs, so the dispatch template checkpoint-XXXXXXXXXXXX.lock fails on the second dispatch per state directory under the stock macOS PATH; scope extended to this leaf by the orchestrator (amendment 2026-12-09)
+         tdd: green output — full validator (workaround PATH) Passed: 906, Failed: 0, Skipped: 2 (hygiene pattern file absent), 1511 s; tests/log-step-hook.sh 41/41 under workaround PATH and under the stock-tool PATH (system stat, mktemp, wc, ln); tests/hook-timing.sh 51/51; amended tests still fail against the previous hook for the original reasons
+         tdd: frozen set — 3 test names unchanged; file c8a11214 (RED commit) → c3fd8e62 by the recorded structure-only amendment
+         repin: source guard inventory fingerprint → 2e4c66ba (174 records, no new diagnostics), manifest digest efb7f4ff; amendment: native hook adapter resource after-lists regenerated for tests/log-step-hook.sh (6 new source writes, 1 runtime bound, all in the test's temporary root), AMENDMENT_SHA256 908a0ce6
+         lint: bash -n clean on hooks/log-step-hook.sh and tests/log-step-hook.sh; shellcheck not installed on this host
+         observation: the hook-timing fixture prints a non-failing /proc FileNotFoundError traceback on macOS (owned by the /proc-free cleanup leaf)
+         architecture: no module or interface change (hook inputs, outputs, exit codes and private state layout unchanged) — no delta
+         finalize: plan T-02 → done and state compression returned as deltas to the orchestrator
+         context-packet: implementer successor none — no-packet
+         validation: independent — tests/log-step-hook.sh 41/41 under workaround PATH and stock-tool PATH (system stat, mktemp, wc, ln); tests/hook-timing.sh 51/51; source guard pass; oracle 26/26; bash -n clean; shellcheck unavailable (gap); RED test file c8a11214 vs HEAD c3fd8e62 differs only by moving the edge cases into helper methods (assertions, cases and expected values unchanged); BSD mktemp suffix-template defect reproduced; ln exclusivity confirmed; no other reader of checkpoint-* or the state directory
+         proposals: Do Later — shellcheck on the hook when available; Linux rerun of tests/log-step-hook.sh under AC-15. Optional — noclobber redirect instead of ln + rm for the dispatch lock; retry once when ln collides with an existing lock; document the leftover reserved file after an interrupted dispatch
+         verification: review T-02 check none — unavailable
+  branch: fix/portable-transcript-size
+  base_branch: feat/physical-temporary-directory
+  base_commit: 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
+  commits: 8068c6a7ce80415d635088ac4daa392116466350, 57e506edda6bf1a2a4cb965c602bb6ffc906a9fd, 3423128fdbf751f784d7f99296d154bb238fa80a, cf95a7d4a0a5276a15303be8ef1ec360b7e5c316
+  pr: none
 
 T-03 | Portability guard for shipped shell code | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
@@ -227,3 +250,14 @@ None
 ### Optional
 - scripts/run-tests.sh --help/--list exit 3 when TMPDIR is unusable, before usage handling; consider resolving only for real runs or documenting the order.
 - tests/physical-tmpdir.py silently drops the mode-0555 case for root; a diagnostic line would make the narrowing visible. The [ -d ] test in the helper is redundant after cd -P.
+
+## Improvement Proposals (T-02)
+### Do Now
+None
+### Do Later
+- Run shellcheck -S warning on hooks/log-step-hook.sh once shellcheck is available (not installed on this host).
+- Rerun tests/log-step-hook.sh in the Linux container during the task-level AC-15 regression.
+### Optional
+- hooks/log-step-hook.sh dispatch publishes its lock with ln and rm after mktemp (two more processes per dispatch call); a noclobber redirect (set -C) onto the reserved name plus .lock would publish the lock exclusively without starting a process.
+- When ln finds an existing checkpoint-<id>.lock (id reused after an earlier reserved file was removed), dispatch warns state-unavailable instead of retrying; one retry with a fresh reservation would remove that failure, which already fails safe and is negligibly rare.
+- An interrupt between mktemp and rm leaves an empty file with no extension in the private hook state directory; nothing scans the directory, but a comment would make the leftover explicit.
