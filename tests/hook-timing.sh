@@ -25,6 +25,9 @@ Record: TypeAlias = dict[str, object]
 Environment: TypeAlias = dict[str, str]
 SOURCE = Path(sys.argv[1])
 BASH = shutil.which('bash') or '/bin/bash'
+# Prints the permission bits of each path in octal, one per line, on every host.
+MODE_READ = shlex.quote(sys.executable) + ' -I -c ' + shlex.quote(
+    'import os, sys\nfor path in sys.argv[1:]:\n    print(format(os.stat(path).st_mode & 0o7777, "o"))')
 
 
 def compact(value: object) -> str:
@@ -611,7 +614,7 @@ class HookTiming(unittest.TestCase):
         trace = self.root / 'snapshot-path'
         real = self.helper.with_name('real-log-step.sh')
         body = 'snapshot=("$ORCHESTRAIL_LOG_ROOT"/runs/*)\n' + \
-               'stat -c "%a" "$ORCHESTRAIL_LOG_ROOT" "${snapshot[0]}" > "$TIMING_MODES"\n' + \
+               MODE_READ + ' "$ORCHESTRAIL_LOG_ROOT" "${snapshot[0]}" > "$TIMING_MODES"\n' + \
                'cmp "${snapshot[0]}" "$TIMING_ORIGINAL" || exit 1\n' + \
                'printf "%s" "$ORCHESTRAIL_LOG_ROOT" > "$TIMING_TRACE"\n' + \
                'exec ' + shlex.quote(BASH) + ' ' + shlex.quote(str(real)) + ' "$@"'

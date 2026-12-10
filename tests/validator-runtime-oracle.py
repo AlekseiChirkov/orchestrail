@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "25172ba241ff522f61ccadfbb417a2447ef9d5e733740127abc5927366309608"
+AMENDMENT_SHA256 = "bd328b7e84ba84edb8995af18383251643251b457fb38be24f426c84966afc88"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -59,8 +59,9 @@ APPROVED_PATHS = frozenset({
 
 # The approved extensions of the frozen inventory, by name: the state tool contract
 # results, its acceptance result, focused mode and resource row, the physical
-# temporary directory results of the entry points, and the portability scanner results
-# with the shipped shell code check. Each entry is inserted
+# temporary directory results of the entry points, the portability scanner results
+# with the shipped shell code check, and the bounded-run, identity-locale and fixture
+# source-form results. Each entry is inserted
 # directly after its anchor; any other addition, rename or omission is rejected.
 ADDED_NAMES = {
     "results": [
@@ -77,13 +78,18 @@ ADDED_NAMES = {
         "test_portability_scan_tracks_quotes_here_documents_and_wrappers",
         "test_portability_scan_rejects_unusable_root",
         "PORTABILITY: no GNU-only command in shipped shell code",
+        "test_bounded_run_expiry_kills_the_process_group",
+        "test_bounded_run_returns_the_child_status",
+        "test_bounded_run_rejects_malformed_bounds",
+        "test_identity_scan_reads_bytes_under_a_utf8_locale",
+        "test_validator_fixtures_avoid_gnu_only_forms",
     ],
     "expressions": ["test_state_tool_acceptance"],
     "focused": ["--state-tool-only"],
     "resources": ["test_state_tool_acceptance"],
 }
 ADDED_RESOURCE_PATHS = frozenset({"scripts/state-tool.py", "tests/state-tool.py"})
-ADDED_ANCHORS_SHA256 = "630c629b671c9c5449fae232b7136da4eb06edf323e28c50ea43f882e51a8e0a"
+ADDED_ANCHORS_SHA256 = "ccaef474e68a51502973ea72ff6bb833be5e9d1f5af8104c15839207c552be2f"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-36", "REQ-55", "REQ-66",
@@ -559,8 +565,9 @@ class SecurityContracts(unittest.TestCase):
 
 # The approved extensions of the frozen inventory: the state tool contract results, its
 # acceptance result, focused mode and resource row, the physical temporary directory
-# results of the entry points, and the portability scanner results with the shipped
-# shell code check. Nothing else may be added.
+# results of the entry points, the portability scanner results with the shipped
+# shell code check, and the bounded-run, identity-locale and fixture source-form
+# results. Nothing else may be added.
 NAMED_RESULTS = [
     "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid",
     "RECEIPTS: the Protected Sections Contract protects state_receipts: lines",
@@ -575,6 +582,11 @@ NAMED_RESULTS = [
     "test_portability_scan_tracks_quotes_here_documents_and_wrappers",
     "test_portability_scan_rejects_unusable_root",
     "PORTABILITY: no GNU-only command in shipped shell code",
+    "test_bounded_run_expiry_kills_the_process_group",
+    "test_bounded_run_returns_the_child_status",
+    "test_bounded_run_rejects_malformed_bounds",
+    "test_identity_scan_reads_bytes_under_a_utf8_locale",
+    "test_validator_fixtures_avoid_gnu_only_forms",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"
