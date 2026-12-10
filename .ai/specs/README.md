@@ -220,3 +220,7 @@ protection, test-first order or independent review.
 ## Project task directory conventions
 
 [Project-defined task directory names](033-project-task-directory-names.md) covers Discovery, bug fixes, delivery and historical phase inspection.
+
+## CodeGraph project navigation
+
+[CodeGraph project navigation](034-codegraph-project-navigation.md) specifies automatic setup and graph-assisted source navigation for Claude Code and Codex.
