@@ -1,4 +1,4 @@
-# 031. Finalization after stacked per-pull-request merges
+# 032. Finalization after stacked per-pull-request merges
 
 ## Source
 

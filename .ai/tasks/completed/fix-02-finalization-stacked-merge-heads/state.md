@@ -1,4 +1,4 @@
-spec_path: .ai/specs/031-finalization-after-stacked-merges.md
+spec_path: .ai/specs/032-finalization-after-stacked-merges.md
 flow: full
 kind: bugfix
 
@@ -33,5 +33,5 @@ verdict: full
 
 ## Closure
 status: closed — handed over to a full-tier specification (2026-12-05)
-reason: the quick gate failed on conditions 1–3; by owner decision ("option 1, full cycle; write only the spec now, close the current task, do not start implementation") the defect continues as `.ai/specs/031-finalization-after-stacked-merges.md` (READY FOR DEVELOPMENT, critic review 3 rounds, 100/100). Execution and validation of the fix belong to that specification's task; this record keeps the reproduction and diagnosis.
-follow-up: `/spec-run .ai/specs/031-finalization-after-stacked-merges.md --allow-pr`, then `/phase-finalize .ai/tasks/todo/task-029-test-suite-optimization`.
+reason: the quick gate failed on conditions 1–3; by owner decision ("option 1, full cycle; write only the spec now, close the current task, do not start implementation") the defect continues as `.ai/specs/032-finalization-after-stacked-merges.md` (READY FOR DEVELOPMENT, critic review 3 rounds, 100/100). Execution and validation of the fix belong to that specification's task; this record keeps the reproduction and diagnosis.
+follow-up: `/spec-run .ai/specs/032-finalization-after-stacked-merges.md --allow-pr`, then `/phase-finalize .ai/tasks/todo/task-029-test-suite-optimization`.
