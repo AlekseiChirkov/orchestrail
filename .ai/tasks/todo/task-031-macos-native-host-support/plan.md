@@ -16,7 +16,7 @@
 | T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | failing missing-boot-clock case → tolerant start clock → macOS exit 3 | T-09-fix-reference-deployment-fixture | reviewed | claude-opus-5-5 |  |
 | T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | withdrawn (runner stays Linux-only) | T-10-fix-portable-test-runner | skipped | claude-opus-5-5 |  |
 | T-12-fix-inventory-counts | Delivered host documentation and inventory counts | failing inventory tests → correct counts → Linux-only runner text | T-10-fix-portable-test-runner | reviewed | claude-opus-5-5 |  |
-| T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | latency RED → shorter reads → five runs → re-pin | T-12-fix-inventory-counts | not-started | claude-opus-5-5 |  |
+| T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | latency RED → shorter reads → five runs → re-pin | T-12-fix-inventory-counts | reviewed | claude-opus-5-5 |  |
 | T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | failing scenario → arithmetic context → re-pin | T-13-fix-git-rails-budget-margin | not-started | claude-opus-5-5 |  |
 
 ## Execution Strategy

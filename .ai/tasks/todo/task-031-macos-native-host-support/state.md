@@ -336,12 +336,24 @@ T-12-fix-inventory-counts | Delivered host documentation and inventory counts | 
   base_branch: fix/runner-platform-report
   base_commit: a705702e724493ed8969686bd581698adc489130
   commits: 7f2470f4, 5edcad7a
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/283
 
-T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
-  target_files: tests/git-rails.sh, tests/fixtures/validator-runtime/*, tests/validator-runtime-oracle.py
+T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
+  target_files: tests/git-rails.sh, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/validator-runtime-oracle.py
   blocker: none
   notes: fix-task for Issue List #6
+         context-packet: implementer none — unavailable
+         tdd: test correction (the test itself was wrong: its fake-read latency left no margin under the 2.0 s per-read limit). RED — scratch copy with 2.1 s reads fails `2.114 not greater than or equal to 4.5` (per-read timeout fires before the 5 s budget); assertions unchanged
+         green: fake reads 1.0 s with eight `git add` commands; 5 consecutive full tests/git-rails.sh runs on stock macOS PATH, 2338 tests OK (skipped=1), budget test ok each run; +0.5 s latency margin 10/10 pass; full macOS validator Passed 925 Failed 0 Skipped 2 (t13/validator.log); re-pins: inventory-amendment, AMENDMENT_SHA256, source_guard_exceptions, manifest digest
+         context-packet: validator none — unavailable
+         validation: independent pass — assertions unchanged (git-rails.sh:5094-5101); budget 5.0 s (git_rails.py:4139) ends the run, per-read limit 2.0 s (:61) not reached with 1.0 s reads; all re-pin digests recomputed and matching; exceptions manifest changes are digest substitutions only; single test 5/5 on stock PATH (5.41–5.44 s); oracle 26 OK; source guard pass; per-read headroom about 0.9 s (was about 0.4 s)
+         proposals: Do Now — none. Do Later — full-validator evidence for the fix head is t13/validator.log (Failed 0, same tree). Optional — record a deterministic RED sleep (about 1.9 s); comment that three of the eight reads are margin
+         verification: review T-13-fix-git-rails-budget-margin check none — unavailable
+  branch: fix/git-rails-budget-margin
+  base_branch: docs/linux-only-test-runner
+  base_commit: 54b72edddde62a535b3e81d26c8da201728e680b
+  commits: 7577f71e, ae0668c5
 
 T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started

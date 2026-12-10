@@ -5092,8 +5092,8 @@ class EntrypointFailureModes(EntrypointFixture):
         self.assertLess(run.elapsed, 4.5, 'a timed-out read must be stopped')
 
     def test_wall_clock_budget_is_limit_exceeded(self) -> None:
-        self.fake_git('case " $* " in *" rev-parse "*) sleep 1.5 ;; esac\n')
-        run = run_hook(self.payload('git add a.txt; git add b.txt; git add a.txt; git add b.txt'),
+        self.fake_git('case " $* " in *" rev-parse "*) sleep 1.0 ;; esac\n')  # well below the read limit
+        run = run_hook(self.payload('; '.join(('git add a.txt', 'git add b.txt') * 4)),  # eight reads
                        self.environ, self.world)
         self.assert_protocol(run, Expected('deny', 'limit-exceeded'))
         self.assertGreaterEqual(run.elapsed, 4.5, 'the core budget is five seconds')
