@@ -353,13 +353,25 @@ T-13-fix-git-rails-budget-margin | Git-rails wall-clock budget margin | atomic-t
   branch: fix/git-rails-budget-margin
   base_branch: docs/linux-only-test-runner
   base_commit: 54b72edddde62a535b3e81d26c8da201728e680b
-  commits: 7577f71e, ae0668c5
+  commits: 7577f71e, ae0668c5, e16f1879
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/284
 
-T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
-  target_files: scripts/portability-scan.py, tests/portability-guard.py, tests/fixtures/validator-runtime/*, tests/validator-runtime-oracle.py
+T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-documents | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
+  target_files: tests/portability-guard.py, scripts/portability-scan.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: fix-task for Issue List #7
+         context-packet: implementer none — unavailable
+         tdd: RED edges scenario — "arithmetic shift: exit 0, expected 1; stdout [], expected ['hooks/fixture.sh:3: nproc']" and "here document after arithmetic" (stdout []); tab-stripped here-document and here-string cases pass before the fix as characterization of the off-limits behaviour; test sha256 e850fcab…abe5 frozen
+         green: `((` at command position opens the existing arithmetic frame (portability-scan.py:350-352); banned/allowed/edges/usage exit 0; repository scan exit 0, finding tuples identical on all 58 shell files; re-pins: scanner dependency digest, inventory_sha256 (189), manifest digest; full macOS validator Passed 925 Failed 0 Skipped 2 (t14/validator.log)
+         context-packet: validator none — unavailable
+         validation: independent pass — control() reached only for command operators in command frames; probes for (( )), for (( )), multi-line arithmetic, if/while (( )), quotes, case, arrays, real <<EOF, <<-, <<< all correct; RED reproduced against the pre-fix scanner; exceptions diff is digest substitutions only; source guard pass; oracle 26 OK
+         proposals: Do Now — none. Do Later — `((cmd) )` nested subshells without a space are now read as arithmetic (minor false negative; not used in shipped shell code); unquoted `let y=x<<2` still opens a here-document (existing gap). Optional — docstring note that << inside (( )) and $(( )) is a shift; test comment wording "outside arithmetic"
+         verification: review T-14-fix-scanner-arithmetic-shift check none — unavailable
+  branch: fix/scanner-arithmetic-shift
+  base_branch: fix/git-rails-budget-margin
+  base_commit: e16f18794d25bbe68553caf2df02f15457b97be8
+  commits: 8e18d032, 288e18a8, 4c7cf3c1
 
 ## Execution Report
 Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).

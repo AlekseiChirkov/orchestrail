@@ -347,6 +347,9 @@ class Scanner:
             self.stack.append(Frame("array"))
             return position + 1
         self.end_command(frame)
+        if text.startswith("((", position):
+            self.stack.append(Frame("arithmetic", depth=2))
+            return position + 2
         if char == ")" and frame.kind in ("substitution", "array"):
             self.stack.pop()
             return position + 1
