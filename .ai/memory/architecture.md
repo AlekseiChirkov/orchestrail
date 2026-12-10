@@ -383,15 +383,34 @@ No real initial catalog, model execution, new production default, paid compariso
 deployment, price ledger or full harness migration is introduced.
 
 
-## macOS native host support — planned (in flight)
+## macOS native host support — delivered on the branch stack (in flight)
 
-Planned, not yet implemented ([task 031](../tasks/todo/task-031-macos-native-host-support/plan.md),
-provisional [ADR-0043](../adr/0043-task-031-macos-host-baseline.md)): a shared helper
-`scripts/physical-tmpdir.sh` run at the start of the validator, `scripts/run-tests.sh` and
-`scripts/sync.sh`; a portable transcript size source in `hooks/log-step-hook.sh`; a static guard
-`scripts/portability-scan.py` with a validator check; `scripts/run-with-timeout.py` for time-bound
-validator fixtures; a `/proc`-free acceptance cleanup and timing clock. The current snapshot above
-still requires GNU coreutils and a physical `TMPDIR` on macOS until this lands.
+Implemented on the unintegrated branch stack and still in flight until integration
+([task 031](../tasks/todo/task-031-macos-native-host-support/plan.md), provisional
+[ADR-0043](../adr/0043-task-031-macos-host-baseline.md)). Host baseline: macOS 26 or later
+(verified on macOS 26.3, Darwin 25.3) and Linux, with Bash 5.1+, Python 3.11+, Git, `jq` and
+`flock` on PATH ahead of the system tools; the harness process PATH must contain them for
+hooks. GNU coreutils and a manual physical `TMPDIR` export are no longer prerequisites.
+
+- Physical temporary directory: `scripts/physical-tmpdir.sh` (see its component row) runs at
+  the start of `scripts/validate-contracts.sh`, `scripts/run-tests.sh` and `scripts/sync.sh`.
+  Each exports the physical `TMPDIR` (no trailing or doubled slash; unset or empty means
+  `/tmp`) and refuses an unusable directory with exit 2, 3 and 1 respectively.
+- Hook: `hooks/log-step-hook.sh` sizes transcripts with `wc -c` and names dispatch locks
+  portably. Hook inputs, outputs, exit codes and the run-log schema are unchanged.
+- Portability guard: `scripts/portability-scan.py` runs as the validator check
+  `PORTABILITY: no GNU-only command in shipped shell code`. It covers `hooks/*.sh` and
+  `scripts/*.sh` (except the validator) and accepts explicit allow markers.
+- Validator fixtures: time bounds use `scripts/run-with-timeout.py` instead of GNU
+  `timeout`, mode reads are portable, and the identity scan runs under `LC_ALL=C`.
+- Acceptance cleanup finds recorded worker groups through `ps` when `/proc` is absent. It
+  never signals a leader whose start identity differs, and it prints one
+  `WARNING: acceptance cleanup unavailable:` line when neither source exists.
+- Timing: result durations fall back to `$EPOCHREALTIME` when no uptime source exists.
+
+Open until Validation: the `scripts/check-run-tests.py` validator fixtures still need repair
+before the full validator and `scripts/run-tests.sh` pass under the stock macOS PATH. Until
+then, the stock-PATH acceptance criteria are unverified on this stack.
 
 ## Contract validator runtime — partial delivery, owner-closed
 

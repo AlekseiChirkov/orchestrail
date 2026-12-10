@@ -4,7 +4,7 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: complete
 - validation: not-started
 
 ## Task Analysis
@@ -232,15 +232,45 @@ T-06 | Duration clock without /proc/uptime | atomic-tests: green | atomic-execut
   branch: fix/portable-duration-clock
   base_branch: fix/portable-acceptance-cleanup
   base_commit: a8096f87fbe294fe229731a61215960eed714521
-  commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2, 2417c8376d54e8133aa2abca3a2b19f6b5761deb
-  pr: none
+  commits: 23377fd1f08ee5c0aeb7f1885cba619f9adc8789, 1441ab7f2d65a5b861b1f8d76086eedf2b5cefd2, 2417c8376d54e8133aa2abca3a2b19f6b5761deb, e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/278
 
-T-07 | macOS host documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+T-07 | macOS host documentation | atomic-tests: n-a | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; AC-14 met in docs/USAGE.md and .ai/context/environment.md, runbook workaround note replaced, full validator Failed: 0 accepted; reviewed
   target_files: docs/USAGE.md, .ai/context/environment.md, .ai/context/runbook.md
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+         tdd: none — unit: no logic changed; integration: no boundary crossed; contract: no interface produced or consumed; smoke: no validating tool asserts the prose, and the existing identity-ledger and link checks already run in the full validator (justification: T-07 description.md → ## Test Plan)
+         green: full validator Passed 925, Failed 0, Skipped 2 (exit 0; run under the physical TMPDIR and pixi coreutils PATH as instructed); identity ledger unchanged — the pinned docs/USAGE.md:256 line is above the edit and the edit keeps the line count
+         verify: AC-14 read — both documents name macOS 26 or later, the five prerequisites, the harness PATH requirement, and require neither GNU coreutils nor a manual TMPDIR; runbook no longer instructs either
+         gap: the stock-PATH validator run (AC-04) still depends on the scripts/check-run-tests.py fixture repair owned by task Validation; the documents describe the delivered baseline, not that repair
+         architecture: in-flight section rewrite returned as a delta (not applied); plan T-07 → done returned as a delta
+         context-packet: validator none — unavailable
+         validation: independent — every AC-14 fact present in docs/USAGE.md:263-276 and .ai/context/environment.md:75-84; runbook:14-16 instructs neither GNU coreutils nor a manual TMPDIR; claims match the delivered scripts and hook; host 26.3.2/Darwin 25.3.0 matches; no pipeline identifiers added to docs/USAGE.md; ledger pin docs/USAGE.md:256 intact; links resolve; t07-validator.log Passed 925 Failed 0 accepted
+         validation: tdd n-a justification names unit, integration, contract and smoke — valid
+         validation: optional — green note says the edit keeps the line count; the hunk adds one line (260,18 → 260,19), harmless since pinned line 256 is above it
+         proposals: Do Now — none. Do Later — recheck the "GNU coreutils not required" text after task-level stock-PATH AC-04. Optional — correct the green note's line-count wording
+         verification: review T-07 check none — unavailable
+  branch: docs/macos-host-baseline
+  base_branch: fix/portable-duration-clock
+  base_commit: e4849b5b044f3bce218a00bdb93b8b5c0a8e2c9e
+  commits: 963c6a1b75c83358f146c06216bfde91b965d724, 023efd13e92ffa72695f56711372ff1d2b8b69ac
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/279
 
+
+## Execution Report
+Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
+- T-01 | reviewed | feat/physical-temporary-directory | PR #273 | physical TMPDIR helper at the validator, run-tests.sh and sync.sh entry points
+- T-02 | reviewed | fix/portable-transcript-size | PR #274 | hook transcript size via wc -c; dispatch lock template with trailing Xs (scope amendment)
+- T-03 | reviewed | feat/shell-portability-guard | PR #275 | scripts/portability-scan.py and its validator check
+- T-04 | reviewed | fix/portable-validator-fixtures | PR #276 | scripts/run-with-timeout.py, portable mode reads, identity scan under LC_ALL=C (scope amendment)
+- T-05 | reviewed | fix/portable-acceptance-cleanup | PR #277 | ps-based acceptance cleanup with recorded group identities
+- T-06 | reviewed | fix/portable-duration-clock | PR #278 | EPOCHREALTIME timing fallback; portable run-log clock fixture (scope amendment)
+- T-07 | reviewed | docs/macos-host-baseline | PR #279 | macOS host baseline documentation
+Completed: 7. Blocked: 0. Deferred: 0. Not reached: 0.
+Known open defect for Validation: scripts/check-run-tests.py validator fixture checkouts lack scripts/physical-tmpdir.sh, and fixture_processes reads /proc directly (raised by the T-05 review; affects scripts/run-tests.sh and stock-PATH AC-04/AC-16).
+Proposals: spec-run: proposals retained for post-delivery review; no application. Do Now pending: 4 (T-03 arithmetic shift read as here-document; T-04 fractional bound margin; T-05 ps under LC_ALL=C; none for T-01, T-02, T-06, T-07). Do Later and Optional items retained in each Improvement Proposals section.
+Artifact validator: unavailable (ORCHESTRAIL_HOME unset); manual consistency checks: every plan row reviewed and matches its progress block.
 
 ## Solution Design
 
@@ -417,3 +447,11 @@ None
 - Rerun the four result-timing checks (native and fallback modes) in the Linux container during the task-level AC-15 regression run.
 ### Optional
 - scripts/validate-contracts.sh read_result_uptime_ms: fix the clock source (/proc/uptime or EPOCHREALTIME) for the run when timing is enabled, so a mid-run failure to read /proc/uptime omits the time_ms line instead of mixing the uptime and epoch clocks. Test first: a harness whose uptime file disappears between two results must print no wrong time_ms.
+
+## Improvement Proposals (T-07)
+### Do Now
+None
+### Do Later
+- After task-level AC-04 runs under the stock macOS PATH, recheck the "GNU coreutils are not required" statements in docs/USAGE.md and .ai/context/environment.md and the in-flight note in .ai/memory/architecture.md; correct them if the scripts/check-run-tests.py fixture repair changes the prerequisites.
+### Optional
+- Correct the T-07 `green:` note "the edit keeps the line count" to "adds one line below the pinned line 256" (hunk 260,18 → 260,19).

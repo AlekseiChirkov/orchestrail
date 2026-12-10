@@ -11,8 +11,9 @@ typecheck: (none — no standalone checker configured; focused acceptance checks
 build:     bash scripts/sync.sh --from "$(pwd)"
 
 Notes:
-- On macOS, use the [host prerequisites](environment.md#host) before invoking
-  these commands. Set `TMPDIR` to its physical path for verification.
+- On macOS, put the [host prerequisites](environment.md#host) on PATH before invoking
+  these commands. GNU coreutils and a manual `TMPDIR` export are not needed; the entry
+  points resolve `TMPDIR` to its physical path themselves.
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
   that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
