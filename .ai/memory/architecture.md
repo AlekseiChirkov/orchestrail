@@ -130,7 +130,7 @@ their current bytes differ from the recorded digest.
 | `scripts/scoped-verification.py` | Optional Python 3.11+ entry point for `version`, `prepare`, `run` and `record`. It loads the adjacent standard-library engine after checking runtime support. |
 | `scripts/scoped_verification_engine.py` | Resolves the authoritative contract, worktree and runbook, fingerprints check inputs, verifies output provenance, prepares finding-led or full review and publishes write-once receipts and records. |
 | `scripts/check-scoped-verification.py` | Standalone acceptance suite for review preparation, reuse, review records, workflow integration and operating guidance. Uses disposable fixture repositories. |
-| `scripts/run-tests.sh` | Bash launcher of the repository test runner in the style of `scripts/measure-context.sh`: exports the physical `TMPDIR` from `scripts/physical-tmpdir.sh` (exit 3 when unusable), checks for Python 3.11+ (exit 3 with `ERROR: Python 3.11 or newer is required.`) and runs the engine with `python3 -I`. |
+| `scripts/run-tests.sh` | Bash launcher of the repository test runner in the style of `scripts/measure-context.sh`: exports the physical `TMPDIR` from `scripts/physical-tmpdir.sh` (exit 3 when unusable), checks for Python 3.11+ (exit 3 with `ERROR: Python 3.11 or newer is required.`) and runs the engine with `python3 -I`. Linux-only: the engine exits 3 with `ERROR: Linux is required` on other hosts. |
 | `scripts/physical-tmpdir.sh` | Shared entry helper run with `bash` at the start of `scripts/validate-contracts.sh`, `scripts/run-tests.sh` and `scripts/sync.sh`: prints `TMPDIR` (unset or empty means `/tmp`) with every symbolic link resolved and no trailing or doubled slash; exits 1 with `ERROR: TMPDIR is not a usable directory: <value>` when the directory is missing, unresolvable or not a writable searchable directory. Creates nothing. Callers export the result and map failure to 2, 3 and 1. Validator copies in fixtures copy it beside the validator. |
 | `scripts/portability-scan.py` | Static portability guard, run only by the validator check `PORTABILITY: no GNU-only command in shipped shell code` as `python3 -I scripts/portability-scan.py --root <dir>`: scans `<dir>/hooks/*.sh` and `<dir>/scripts/*.sh` except `scripts/validate-contracts.sh` and prints `<relative file>:<line>: <form>` for each banned form (`stat -c`, `stat --format`, `timeout`, `setsid`, `nproc`, `find -printf`, `sed -i` without an attached suffix, `sed --in-place`, `date -d`) at command position: the first word of a simple command after assignments, `!`, reserved words and the wrappers `env`, `command`, `exec`, `nice`, `nohup`, `xargs` with their options, including inside `$(…)`, backquotes and double quotes, never in single quotes, comments or here-document bodies. A trailing `# portability: allow <reason>` exempts the line. Exit 0 clean, 1 findings, 2 usage error or unreadable root. Standard library only; deliberately not named `check-*`; not deployed. Acceptance: `tests/portability-guard.py`. |
 | `scripts/run-with-timeout.py` | Validator test support run as `python3 -I scripts/run-with-timeout.py <seconds> <argv…>`: `<seconds>` is a positive decimal number; the child starts in a new session; on expiry SIGKILL goes to the child's process group, the child is reaped and the helper exits 124; exit 2 for a malformed bound or missing argv, 127 command not found, 126 not executable; otherwise the child's status (128+N when killed by signal N); HUP, INT or TERM to the helper kill the group and exit 128+N; standard streams pass through. Bounds the four run-log fixture calls in `scripts/validate-contracts.sh`; `tests/log-step.sh` and the run-log acceptance harness copy it beside the copied validator. Standard library only; not deployed by `scripts/sync.sh`. Acceptance: `tests/validator-fixture-portability.py`. |
@@ -386,7 +386,7 @@ deployment, price ledger or full harness migration is introduced.
 ## macOS native host support — delivered on the branch stack (in flight)
 
 Implemented on the unintegrated branch stack and still in flight until integration
-([task 031](../tasks/todo/task-031-macos-native-host-support/plan.md), provisional
+([task 031](../tasks/todo/task-031-macos-native-host-support/plan.md),
 [ADR-0043](../adr/0043-task-031-macos-host-baseline.md)). Host baseline: macOS 26 or later
 (verified on macOS 26.3, Darwin 25.3) and Linux, with Bash 5.1+, Python 3.11+, Git, `jq` and
 `flock` on PATH ahead of the system tools; the harness process PATH must contain them for
@@ -408,9 +408,13 @@ hooks. GNU coreutils and a manual physical `TMPDIR` export are no longer prerequ
   `WARNING: acceptance cleanup unavailable:` line when neither source exists.
 - Timing: result durations fall back to `$EPOCHREALTIME` when no uptime source exists.
 
-Open until Validation: the `scripts/check-run-tests.py` validator fixtures still need repair
-before the full validator and `scripts/run-tests.sh` pass under the stock macOS PATH. Until
-then, the stock-PATH acceptance criteria are unverified on this stack.
+- Test runner: `scripts/run-tests.sh` stays Linux-only by owner decision (the engine relies on
+  `/proc`, `CLOCK_BOOTTIME` and a child subreaper). On macOS it exits 3 with
+  `ERROR: Linux is required` before any test; its suites are not run there.
+
+Validated on the stack tip: the full validator passes under the stock macOS PATH (925 passed,
+0 failed) and on Linux, where the `[PASS]` set is a superset of main's and
+`scripts/run-tests.sh` matches main unit for unit. Outstanding: integration into `main`.
 
 ## Contract validator runtime — partial delivery, owner-closed
 
