@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "bd328b7e84ba84edb8995af18383251643251b457fb38be24f426c84966afc88"
+AMENDMENT_SHA256 = "fcf7d3a09175335cc48894771a7e71fcd4d22c8f4be7f16d78e00e0d07ec3d55"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -60,8 +60,8 @@ APPROVED_PATHS = frozenset({
 # The approved extensions of the frozen inventory, by name: the state tool contract
 # results, its acceptance result, focused mode and resource row, the physical
 # temporary directory results of the entry points, the portability scanner results
-# with the shipped shell code check, and the bounded-run, identity-locale and fixture
-# source-form results. Each entry is inserted
+# with the shipped shell code check, the bounded-run, identity-locale and fixture
+# source-form results, and the acceptance cleanup results. Each entry is inserted
 # directly after its anchor; any other addition, rename or omission is rejected.
 ADDED_NAMES = {
     "results": [
@@ -83,13 +83,18 @@ ADDED_NAMES = {
         "test_bounded_run_rejects_malformed_bounds",
         "test_identity_scan_reads_bytes_under_a_utf8_locale",
         "test_validator_fixtures_avoid_gnu_only_forms",
+        "test_acceptance_cleanup_stops_worker_descendants_without_proc",
+        "test_acceptance_cleanup_final_sweep_stops_session_children",
+        "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups",
+        "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader",
+        "test_acceptance_cleanup_warns_once_without_a_process_table",
     ],
     "expressions": ["test_state_tool_acceptance"],
     "focused": ["--state-tool-only"],
     "resources": ["test_state_tool_acceptance"],
 }
 ADDED_RESOURCE_PATHS = frozenset({"scripts/state-tool.py", "tests/state-tool.py"})
-ADDED_ANCHORS_SHA256 = "ccaef474e68a51502973ea72ff6bb833be5e9d1f5af8104c15839207c552be2f"
+ADDED_ANCHORS_SHA256 = "09fb70719d8548d4d1e5f7a3d85e6c383707e8604e34ee9d41ef3a5e02b3e325"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-36", "REQ-55", "REQ-66",
@@ -587,6 +592,11 @@ NAMED_RESULTS = [
     "test_bounded_run_rejects_malformed_bounds",
     "test_identity_scan_reads_bytes_under_a_utf8_locale",
     "test_validator_fixtures_avoid_gnu_only_forms",
+    "test_acceptance_cleanup_stops_worker_descendants_without_proc",
+    "test_acceptance_cleanup_final_sweep_stops_session_children",
+    "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups",
+    "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader",
+    "test_acceptance_cleanup_warns_once_without_a_process_table",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"

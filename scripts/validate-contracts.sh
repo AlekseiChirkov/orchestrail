@@ -724,7 +724,9 @@ check() {
 # list's order, then the others in registration order; a listed name that is not registered,
 # or is listed twice, exits 2 before any group runs, whatever the job count. A worker owns its process group, every process whose environment holds
 # its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new
-# sessions) and their descendants. When a worker ends, its remaining processes are stopped
+# sessions) and their descendants. Each worker's group is recorded with its leader's start
+# identity and owned only while that leader is absent or keeps the identity; processes are
+# read from /proc, else from `ps`. When a worker ends, its remaining processes are stopped
 # (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after
 # every owned process has ended. When waiting for the workers fails three times in a row,
 # the region stops every worker, starts no further group and reports each group without a
@@ -781,6 +783,7 @@ ACCEPTANCE_FIRST_GROUPS=()
 ACCEPTANCE_RUN_DIR=
 ACCEPTANCE_EXCLUSIVE=0
 declare -A ACCEPTANCE_RUNNING=()
+declare -A ACCEPTANCE_GROUPS=()
 
 acceptance_group() {
   ACCEPTANCE_NAMES+=("$1")
@@ -814,16 +817,25 @@ acceptance_is_parallel() {
 
 # Stop the processes owned by the workers with the given marker (a trailing slash matches
 # every worker of this run) and process groups: TERM, then KILL after 2 s, until all ended.
+# A group is `<group>`, owned without a leader check, or `<group>:<start identity>`, owned
+# only while its leader is absent or has that start identity. The process table comes from
+# /proc where it exists, else from `ps`; without either, one warning line is printed.
 acceptance_stop_owned() {
   python3 -I - "$@" <<'PYACCEPTANCESTOP' || :
 import os
 import signal
+import subprocess
 import sys
 import time
 
+PROC = "/proc"
 marker = os.fsencode("ORCHESTRAIL_ACCEPTANCE_WORKER=" + sys.argv[1])
 every_worker = marker.endswith(b"/")
-groups = {int(value) for value in sys.argv[2:] if value.isdigit()}
+groups = {}
+for value in sys.argv[2:]:
+    group, separator, identity = value.partition(":")
+    if group.isdigit():
+        groups[int(group)] = " ".join(identity.split()) if separator else None
 GRACE_SECONDS = 2.0
 marks = {}
 # A started stop completes; the validator handles INT and TERM once it returns.
@@ -831,32 +843,87 @@ signal.signal(signal.SIGINT, signal.SIG_IGN)
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
 
+class Unavailable(Exception):
+    pass
+
+
 def live(state):
     return state not in (b"Z", b"X")
 
 
-def process_table():
+def proc_table():
     table = {}
-    for entry in os.listdir("/proc"):
+    for entry in os.listdir(PROC):
         if entry.isdigit():
             try:
-                with open(f"/proc/{entry}/stat", "rb") as handle:
+                with open(f"{PROC}/{entry}/stat", "rb") as handle:
                     fields = handle.read().rpartition(b")")[2].split()
-                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19])
+                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19].decode())
             except (OSError, IndexError, ValueError):
                 pass
     return table
 
 
-def is_marked(pid, start):
-    if (pid, start) not in marks:
+def ps_lines(*options):
+    try:
+        completed = subprocess.run(["ps", *options], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Unavailable(f"ps failed: {error}") from None
+    if completed.returncode != 0:
+        detail = completed.stderr.decode(errors="replace").strip().splitlines()[:1]
+        raise Unavailable(": ".join([f"ps exited with status {completed.returncode}", *detail]))
+    return completed.stdout.splitlines()
+
+
+def ps_table():
+    table = {}
+    for line in ps_lines("-A", "-o", "pid=,ppid=,pgid=,stat=,lstart="):
+        fields = line.split()
         try:
-            with open(f"/proc/{pid}/environ", "rb") as handle:
-                items = handle.read().split(b"\0")
-        except OSError:
-            items = []
-        marks[pid, start] = any(item == marker or (every_worker and item.startswith(marker)) for item in items)
-    return marks[pid, start]
+            table[int(fields[0])] = (fields[3][:1], int(fields[1]), int(fields[2]),
+                                     b" ".join(fields[4:]).decode())
+        except (IndexError, ValueError):
+            pass
+    if not table:
+        raise Unavailable("ps listed no processes")
+    return table
+
+
+def process_table():
+    try:
+        return proc_table() if os.path.isdir(PROC) else ps_table()
+    except OSError as error:
+        raise Unavailable(str(error)) from None
+
+
+def token_marked(listing):
+    listing = b" " + listing
+    return (b" " + marker) in listing if every_worker else (b" " + marker + b" ") in listing + b" "
+
+
+def environment_marks(pids):
+    """Return the given processes whose environment holds the marker."""
+    if os.path.isdir(PROC):
+        found = set()
+        for pid in pids:
+            try:
+                with open(f"{PROC}/{pid}/environ", "rb") as handle:
+                    items = handle.read().split(b"\0")
+            except OSError:
+                items = []
+            if any(item == marker or (every_worker and item.startswith(marker)) for item in items):
+                found.add(pid)
+        return found
+    try:
+        lines = ps_lines("-E", "-ww", "-A", "-o", "pid=,command=")
+    except Unavailable:
+        return set()
+    found = set()
+    for line in lines:
+        head, _, listing = line.strip().partition(b" ")
+        if head.isdigit() and int(head) in pids and token_marked(listing):
+            found.add(int(head))
+    return found
 
 
 def owned(table):
@@ -864,8 +931,15 @@ def owned(table):
     while pid in table and pid not in protected:
         protected.add(pid)
         pid = table[pid][1]
-    found = {pid for pid, (state, _, group, start) in table.items()
-             if pid not in protected and live(state) and (group in groups or is_marked(pid, start))}
+    protected.update(child for child, entry in table.items() if entry[1] == os.getpid())
+    recorded = {group for group, identity in groups.items()
+                if identity is None or group not in table or table[group][3] == identity}
+    candidates = {pid for pid, (state, _, _, _) in table.items() if pid not in protected and live(state)}
+    unread = {pid for pid in candidates if table[pid][2] not in recorded and (pid, table[pid][3]) not in marks}
+    if unread:
+        marked = environment_marks(unread)
+        marks.update(((pid, table[pid][3]), pid in marked) for pid in unread)
+    found = {pid for pid in candidates if table[pid][2] in recorded or marks[pid, table[pid][3]]}
     children = {}
     for pid, (_, parent, _, _) in table.items():
         children.setdefault(parent, []).append(pid)
@@ -880,7 +954,12 @@ def owned(table):
 
 began, terminated = time.monotonic(), set()
 while True:
-    table = process_table()
+    try:
+        table = process_table()
+    except Unavailable as error:
+        reason = " ".join(str(error).split()) or "no process table"
+        print(f"WARNING: acceptance cleanup unavailable: {reason}", file=sys.stderr)
+        sys.exit(1)
     alive = owned(table)
     if not alive:
         break
@@ -901,11 +980,37 @@ PYACCEPTANCESTOP
 
 acceptance_interrupt() {
   trap '' INT TERM
+  local pid
+  local -a groups=("${ACCEPTANCE_GROUPS[@]}")
   if [ -n "$ACCEPTANCE_RUN_DIR" ]; then
-    acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${!ACCEPTANCE_RUNNING[@]}"
+    # A worker interrupted before its record keeps its group without a leader check.
+    for pid in "${!ACCEPTANCE_RUNNING[@]}"; do
+      [ -n "${ACCEPTANCE_GROUPS[$pid]+set}" ] || groups+=("$pid")
+    done
+    acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${groups[@]}"
     rm -rf -- "$ACCEPTANCE_RUN_DIR"
   fi
   exit "$1"
+}
+
+# Record the process group of worker $1 with its leader's start identity: the starttime in
+# /proc where /proc exists, else the `ps` lstart with single spaces. A worker whose identity
+# cannot be read is not recorded; its environment marker still owns its processes.
+acceptance_record_group() {
+  local identity= stat= IFS=' '
+  local -a fields=()
+  if [ -d /proc ]; then
+    { read -r stat < "/proc/$1/stat"; } 2>/dev/null || :
+    read -r -a fields <<< "${stat##*)}" || :
+    identity="${fields[19]-}"
+  else
+    identity="$(ps -o lstart= -p "$1" 2>/dev/null)" || identity=
+    read -r -a fields <<< "$identity" || :
+    identity="${fields[*]-}"
+  fi
+  if [ -n "$identity" ]; then
+    ACCEPTANCE_GROUPS[$1]="$1:$identity"
+  fi
 }
 
 # Start the worker of group $1 in its own process group with private output files.
@@ -928,6 +1033,7 @@ acceptance_start_worker() {
   ) > "$base.stdout" 2> "$base.stderr" < /dev/null &
   ACCEPTANCE_RUNNING[$!]="$index"
   set +m
+  acceptance_record_group "$!"
 }
 
 # Print the block of group $1 from its worker's private files.
@@ -984,6 +1090,7 @@ acceptance_run_workers() {
     [ -n "${first[$index]+set}" ] || order+=("$index")
   done
   ACCEPTANCE_RUNNING=()
+  ACCEPTANCE_GROUPS=()
   ACCEPTANCE_EXCLUSIVE=0
   ACCEPTANCE_RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/validator-acceptance.XXXXXX" 2>/dev/null)" ||
     ACCEPTANCE_RUN_DIR=
@@ -1033,12 +1140,12 @@ acceptance_run_workers() {
     for pid in "${ended[@]}"; do
       index="${ACCEPTANCE_RUNNING[$pid]}"
       unset 'ACCEPTANCE_RUNNING[$pid]'
-      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" "$pid"
+      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" "${ACCEPTANCE_GROUPS[$pid]-$pid}"
       acceptance_is_parallel "${ACCEPTANCE_NAMES[index]}" || ACCEPTANCE_EXCLUSIVE=0
       finished[$index]=1
     done
   done
-  acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/"
+  acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${ACCEPTANCE_GROUPS[@]}"
   trap - INT TERM
   rm -rf -- "$ACCEPTANCE_RUN_DIR"
   ACCEPTANCE_RUN_DIR=
@@ -2865,6 +2972,18 @@ check "test_identity_scan_reads_bytes_under_a_utf8_locale" \
   "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" identity-locale && echo pass || echo 'the identity scan must count tokens after a 0xFF byte under a UTF-8 locale with system tools')"
 check "test_validator_fixtures_avoid_gnu_only_forms" \
   "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" source-forms && echo pass || echo 'the validator and the hook timing suite must not call GNU timeout or the GNU stat format option')"
+
+# ── Acceptance cleanup without /proc ────────────────────────────────
+check "test_acceptance_cleanup_stops_worker_descendants_without_proc" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" worker-descendants && echo pass || echo 'a worker child and grandchild must end before the next group and the region, with or without /proc')"
+check "test_acceptance_cleanup_final_sweep_stops_session_children" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" session-child && echo pass || echo 'a setsid worker child must end after the final sweep and markers must match whole tokens or the run directory prefix')"
+check "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" interrupt-sweep && echo pass || echo 'an interrupt must leave no process of any recorded worker group, with or without /proc')"
+check "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" recorded-groups && echo pass || echo 'a recorded group must be owned only while its leader is absent or has the recorded start identity')"
+check "test_acceptance_cleanup_warns_once_without_a_process_table" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" unavailable && echo pass || echo 'cleanup without /proc and a working ps must print one warning line and no traceback')"
 
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
