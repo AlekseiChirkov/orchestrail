@@ -3156,8 +3156,8 @@ class ReferenceDeploymentFixture(LauncherFixture):
         shutil.rmtree(self.root)
         for directory in ("rules", "workflows", "principles", "harness", "templates"):
             shutil.copytree(SOURCE / directory, self.root / directory, symlinks=True)
-        for name in ("sync.sh", "deploy-skills.py", "report-legacy-artifacts.sh",
-                     "measure-context.sh", "measure-context.py"):
+        for name in ("sync.sh", "physical-tmpdir.sh", "deploy-skills.py",
+                     "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py"):
             self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
         for name in self.preflights:

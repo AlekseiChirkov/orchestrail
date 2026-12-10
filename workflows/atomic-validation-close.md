@@ -44,13 +44,34 @@ Parent task directory = one level above.
 
 ## Guard
 
+Before evaluating completion or a saved action, if the leaf's `blocker:` begins
+`verification check ` or has `last_action: verification check pending`, **stop**:
+"Verification check <name, or pending check> is incomplete. Rerun `/atomic-validation-check`
+before proposals or closure." An older successful action never overrides these markers.
+
 1. Read parent `state.md`. Locate the `## Subtask Progress` block for this T-XX.
+
+For an already reviewed active child whose actual composite needs fresh integration on the
+current tree, resume directly at step 5 without re-closing the child: skip steps 1–4 and the
+ordinary leaf Pre-check below. Derive current approval readiness under
+`/validation-execute-fixes → ### Current approval readiness`; require the child's completed
+execution/validation and reviewed plan row, actual membership and a missing or stale composite
+result. Before taking this bounded integration-only route, reject live leaf or composite
+verification blockers, pending verification markers and blocked/stale task review sections;
+**stop**: "Refresh the named verification writer before integration resume." Preserve all
+leaf fields, prior audits and reports; do not run leaf verification, proposals or compression
+again. Return only the integration outcome and permitted composite deltas. With no eligible
+active child or uncertain membership, **stop**: "Resolve composite membership and readiness."
+
 2. If block has `atomic-validation: complete` → **stop**: "Atomic validation already complete. Confirm to proceed? (yes/no)" Wait for explicit confirmation.
 3. Otherwise → continue.
 
 ---
 
 ## Pre-check
+
+The verified integration-only Guard route goes straight to step 5; all other calls apply
+this ordinary leaf Pre-check and closure sequence unchanged.
 
 Read parent `state.md → ## Subtask Progress` block for this T-XX.
 If `atomic-validation: failed` → **stop**: "Cannot close: verdict is NEEDS WORK."
@@ -95,16 +116,23 @@ Before updating plan.md in step 2, load `contract-state-progress → ## Status T
    → skip step 5. Do not infer membership or derive a parent from ID spelling; Type 3
    leaves and promoted letter-suffixed parents can use overlapping ID forms.
    For the matched composite:
-   a. Read all sibling children listed in `children:` of the composite block.
-   b. Check their atomic-validation status in `## Subtask Progress`.
-   c. If ALL siblings have `atomic-validation: complete`:
+   a. Derive current approval readiness under `/validation-execute-fixes → ### Current approval readiness`.
+      From the actual `children:` list derive active children, excluding only proven inactive historical
+      fixes; preserve the stored membership. Keep ordinary, approved and completed children active.
+      Unapproved started or uncertain work stops through that same readiness procedure.
+   b. Check every active child's atomic-validation status in `## Subtask Progress`.
+   c. If ALL active children have `atomic-validation: complete`:
       - Verify the composite's `description.md` exists (`T-04-<slug>/description.md`) and contains `## Acceptance Criteria`.
-      - If already `integration-validation: complete`, preserve the result; do not retrigger.
-      - If yes and validation is not already complete → call `/composite-validation <path-to-composite-description.md>`.
+      - Preserve a completed result only when its verified evidence matches the current
+        combined tree and derived active children; stale or missing evidence requires integration.
+      - If yes and current integration is needed → call `/composite-validation <path-to-composite-description.md>`.
         Under `/spec-run`, return shared updates and any new sibling creation as deltas.
       - If no → **stop**: "Composite T-04 has no description.md or missing ## Acceptance Criteria. Re-run `/discovery-decompose` to regenerate."
-   d. If NOT all siblings are complete → do not trigger yet; report "Waiting for siblings: T-04c (not yet reviewed)."
+   d. If NOT all active children are complete → do not trigger yet; report "Waiting for siblings: T-04c (not yet reviewed)."
 
+
+   For an integration-only resume, use the reporting instructions in step 6 and omit its
+   leaf-closure status line. Report the integration result and include every returned composite delta.
 
 6. Report: "Task T-XX closed. Status: reviewed. Parent `plan.md` and `## Subtask Progress` updated (or returned as deltas)."
    Render `contract-reports → ## Completion report` and apply

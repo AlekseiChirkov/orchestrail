@@ -3,6 +3,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# Preflight, staging and deployment share one physical temporary directory.
+TMPDIR="$("$BASH" "$SCRIPT_DIR/physical-tmpdir.sh")" || exit 1
+export TMPDIR
 ROOT="${ORCHESTRAIL_HOME:-$SCRIPT_DIR/..}"
 STAGE_ROOT=""
 FORCE=false
@@ -78,7 +81,7 @@ HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
 if [ -n "$STAGE_ROOT" ]; then
   # Recheck the destination after preflight, before deployment can create anything.
   python3 -I "$ENGINE" stage-target --from "$ROOT" --stage "$STAGE_ROOT" >/dev/null || exit 1
-  stage_state="$(mktemp -d /tmp/orchestrail-stage.XXXXXX)" || exit 1
+  stage_state="$(mktemp -d "$TMPDIR/orchestrail-stage.XXXXXX")" || exit 1
   trap 'rm -rf -- "$stage_state"' EXIT
   export HOME="$STAGE_ROOT" XDG_CONFIG_HOME="$stage_state/config" XDG_STATE_HOME="$stage_state/state"
 else

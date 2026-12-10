@@ -260,18 +260,20 @@ bash ~/projects/orchestrail/scripts/sync.sh
 The `v0.9.0` tag is intended for use after release. Once it is published, check it out
 with `git -C ~/projects/orchestrail checkout v0.9.0`. Until then, use the default branch.
 
-On macOS, put a current Bash, Python 3.11 or later, Git, `jq`, GNU coreutils
-and a `flock` CLI that accepts an inherited descriptor and the `-x -w` options
-on `PATH`. Put Bash 5 and GNU coreutils before the system tools. Claude Code
-hooks use the `PATH` supplied by the harness process. For validation and sync,
-use the physical path to the temporary directory so fixture paths also match
-the paths returned by the helpers:
+macOS 26 or later is supported. Put Bash 5.1 or later, Python 3.11 or later,
+Git, `jq` and a `flock` CLI that accepts an inherited descriptor and the
+`-x -w` options on `PATH` ahead of the macOS system tools. Claude Code hooks
+use the `PATH` supplied by the harness process, so that `PATH` must contain the
+same tools. GNU coreutils are not required, and no manual `TMPDIR` export is
+needed: the validator and `scripts/sync.sh` resolve the temporary directory to
+its physical path themselves and refuse an unusable one. The test runner
+`scripts/run-tests.sh` requires Linux; on other hosts it exits 3 with
+`ERROR: Linux is required`. Check the prerequisites:
 
 ```bash
-export TMPDIR="$(cd -- "${TMPDIR:-/tmp}" && pwd -P)"
 bash --version
 python3 --version
-command -v git jq flock stat
+command -v git jq flock
 ```
 
 `scripts/sync.sh` runs `scripts/validate-contracts.sh` first and refuses to deploy if any check fails.
@@ -1568,3 +1570,128 @@ checkpoint subtree.
 Run the standalone acceptance suite from the source checkout with
 `python3 -I scripts/check-controller-step.py`; run archive regression checks with
 `python3 scripts/check-phase-finalize.py`.
+
+
+## Scoped verification
+
+`scripts/scoped-verification.py` supports independent leaf, task and composite reviews under
+[`contract-verification`](../rules/contract-verification.md). It prepares coverage, runs
+checks and publishes write-once records. Only the `standard` tier is implemented. A receipt
+is evidence of a check's actual outcome; neither a receipt nor a review record turns a
+failed check into a pass. The separate leaf GREEN audit and all existing review gates remain.
+
+### Commands and project opt-in
+
+Use Python 3.11+ with Git and Bash available. Set `ORCHESTRAIL_HOME` to the source checkout.
+Use the helper only when `version` succeeds, every reviewed file belongs to the Git worktree
+of `--work`, the resolved local runbook and command directory match the review, and wrapping
+preserves the check's authorization and native controls. Otherwise use full review through
+the permitted native route.
+
+In the resolved `.ai/context/runbook.md` under `## Commands`, retain the project's real
+`test:`, `lint:` and `typecheck:` commands and add, for example, `reusable: test, lint`.
+This opts in those checks individually; omission opts in none. `build` is never eligible.
+Missing commands and values beginning with `<` or `(` are undefined evidence gaps.
+Declare a check reusable only if the recorded inputs cover everything material to it.
+Checks depending on unaccounted tool binaries, ignored files, time, randomness or external
+services must run fresh. The helper does not fingerprint every tool invoked by a command.
+
+The public command forms are:
+
+```text
+python3 -I "$ORCHESTRAIL_HOME/scripts/scoped-verification.py" version
+python3 -I "$ORCHESTRAIL_HOME/scripts/scoped-verification.py" run \
+  --task <task-directory> --work <command-directory> --check test [--reuse] [--ai-dir <knowledge-root>]
+python3 -I "$ORCHESTRAIL_HOME/scripts/scoped-verification.py" prepare \
+  --task <task-directory> --work <review-directory> --level task --scope-key task \
+  --step contract [--base <revision>] [--listed <path>] [--ai-dir <knowledge-root>]
+python3 -I "$ORCHESTRAIL_HOME/scripts/scoped-verification.py" record \
+  --task <task-directory> --work <review-directory> --level task --scope-key task \
+  --step contract --draft <draft.json> [--base <revision>] [--listed <path>] [--ai-dir <knowledge-root>]
+```
+
+Run each defined check with `--check test`, `lint` or `typecheck`; `--reuse` requests reuse,
+while omitting it executes fresh. Task reviews use `--step contract` or `review`. Leaf and
+composite reviews instead use `--level leaf|composite`, their actual `--scope-key`, and
+`--description <description-path>`, without `--step`. Repeat `--listed` for the complete
+selected file set. Preparation and publication also accept `--task-contract-hash` and
+`--packet-digest` with verified `sha256:` digests when available. Keep their review arguments
+consistent; `record` recomputes preparation and validates the structured reviewer draft.
+
+Run checks before `prepare`, then inspect the selected sources independently of the
+Implementer's reasoning, report and self-assessment. Publish with `record` before writing a
+verdict or task review section, and append the verification evidence entry last. Task records
+carry no verdict. When the coordinator owns publication, the reviewer returns a draft and
+state delta; the coordinator verifies the pinned review identity and workspace, publishes
+the record, then applies the delta. The helper does not write shared task state.
+
+### Exact inputs and evidence reuse
+
+The input fingerprint binds the check name, exact `bash -c` command vector, resolved Bash
+path and executable hash, command directory relative to the worktree, and these facts:
+
+- The whole worktree input digest covers tracked paths, including tracked ignored files, and
+  non-ignored untracked paths. The task directory is excluded from both sets when it belongs
+  to the same repository. The digest accounts for path type, executable bit, content hash,
+  deletions and safe symbolic-link targets.
+- The resolved worktree root identity, so equal trees in different worktrees do not reuse.
+- A digest of the process environment excluding only `PWD`, `OLDPWD`, `SHLVL` and `_`;
+  individual environment values are not written to the receipt.
+- Platform system, release and machine identifiers.
+
+Unknown inputs, such as unresolved symlinks, submodules or unmerged paths, prevent reuse.
+The input tree is sampled before and after execution; a changed tree prevents reuse of that
+result. `--reuse` requires the project's declaration, identical current inputs, an intact
+receipt and usable output, no conflicting receipt outcomes, and a valid published review
+record in the same task referencing that receipt and its check outcome. An Implementer's
+report or a loose receipt is insufficient. The review workflow supplies independence; the
+helper checks record structure, digests and provenance rather than proving who read code.
+A rejected reuse candidate causes fresh execution. A normal nonzero check outcome can be
+reused as failure evidence and remains a finding of at least important severity.
+
+### Scope, output and recovery
+
+`prepare` chooses a minimum scope from current obligations, changes and prior review
+evidence. For a finding-led recheck, inspect every fix-diff path in full, answer every open
+finding, and re-review each required obligation. Carry only eligible unchanged inspection
+evidence. Widen to full review for interface or shared-invariant changes, unknown impact,
+or any expansion required by preparation. Missing or invalid prior evidence, changed
+contracts and expanded review surfaces can force full review. A composite always reviews
+the current combined tree in full; child verdicts do not replace it.
+
+When permitted and available, `run` delegates to the bounded-output helper and verifies its
+capture reference. Read and cite complete output using [Bounded Tool Output](#12-bounded-tool-output).
+Without that helper, it retains direct stdout and stderr and returns their paths. Read those
+streams, not just the JSON summary. A successful helper exit means it returned a result;
+inspect `command_status`, `evidence`, and `action` (`executed` or `reused`) to judge the check.
+
+A defined check with nonzero exit remains a finding. A start error, signal termination or
+lost usable output blocks review with no verdict. When the helper is unavailable, disabled
+or ineligible, execute through the existing permitted route, using capture when permitted.
+After attempting the helper, fall back to that route only on a verified refusal before any
+launch attempt. A known start error blocks even when `started` is false. Preserve the evidence
+and avoid replaying a possibly started check whose outcome is unavailable. Retain current
+check evidence during full-review fallback. If inputs change, refresh stale results
+and repeat affected inspection; launch each check at most twice in one review. A second
+input change or still-stale result blocks publication. Correct or widen a refused draft
+once; on a second refusal finish in full scope through the fallback procedure. On a record
+conflict, read the latest persisted publication and leave it intact.
+
+### Storage, disabling and removal
+
+Receipts live under `<git-common-dir>/orchestrail-verification/receipts/`, with direct
+streams under `orchestrail-verification/outputs/`. Delegated captures remain in the separate
+`orchestrail-output/` store. Receipts and direct streams are private files with mode 0600;
+new store directories have mode 0700. Review records live under
+`<task>/verification/reviews/<scope-key>/<sequence>.json`; drafts use
+`<task>/verification/drafts/`. Published records are write-once. This source repository
+ignores `/.ai/tasks/*/*/verification/`; consumer projects retain their own tracking policy.
+
+Set `ORCHESTRAIL_SCOPED_VERIFICATION=off` to disable all operations except `version` and use
+full review. Unset it or set it to `on` to enable the helper; any other nonempty value also
+disables it. While no review is running, removing `orchestrail-verification/` or the task's
+`verification/` directory removes reuse evidence and forces fresh checks/full scope as
+needed. The helper never removes these stores itself. Keep any evidence still needed for
+review or audit, and handle delegated capture cleanup separately.
+
+Run the standalone acceptance suite with `python3 -I scripts/check-scoped-verification.py`.

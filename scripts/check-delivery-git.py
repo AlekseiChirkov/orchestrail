@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Test stack verification against real Git objects and authoritative PR fixtures."""
 
-from pathlib import Path
 from dataclasses import replace
+from errno import ENOTEMPTY
+from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -14,9 +15,11 @@ from delivery_state import Binding, Blocked
 class MergeEvidenceTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
+        self.addCleanup(self.cleanup_repository, temporary)
         self.root = Path(temporary.name)
         self.git("init", "-q", "-b", "dev")
+        # Keep detached Git maintenance from racing the temporary directory cleanup.
+        self.git("config", "maintenance.auto", "false")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
         self.start = self.commit("root.txt", "Start")
@@ -28,6 +31,15 @@ class MergeEvidenceTests(unittest.TestCase):
         self.p1 = Pull("example/repo", 1, "dev", "feature/one", self.first, "open", False)
         self.p2 = Pull("example/repo", 2, "feature/one", "feature/two", self.second, "open", False)
         self.stack = freeze(self.root, "example/repo", "dev", [(self.p1, self.start), (self.p2, self.first)])
+
+    @staticmethod
+    def cleanup_repository(temporary: TemporaryDirectory) -> None:
+        try:
+            temporary.cleanup()
+        except OSError as error:
+            if error.errno != ENOTEMPTY:
+                raise
+            temporary.cleanup()
 
     def git(self, *args: str) -> str:
         return subprocess.check_output(

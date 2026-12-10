@@ -7,6 +7,7 @@ of every session. Updated after every phase transition.
 ## Active Tasks
 
 
+
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
 
@@ -32,6 +33,9 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [macOS native host support](../tasks/completed/task-031-macos-native-host-support/state.md) | completed: 2026-12-10 | note: integrated into main at 094f96eb through PRs #273–#287 (seven leaves, eight validation fixes); macOS 26 baseline without GNU coreutils, physical TMPDIR at entry, portability guard; `scripts/run-tests.sh` stays Linux-only (D-05); [ADR-0043](../adr/0043-task-031-macos-host-baseline.md) accepted; deferred: 5 optional issues in the task record.
+- [Claude capability declaration](../adr/0042-claude-capability-declaration.md) | completed: 2026-12-08 | note: five Claude records declared `yes` for Claude Code 2.1.339 from live probes; Git-rails fixture Git runs without automatic maintenance (spec 031 REQ-11 delivered early); prerequisite for delivering spec 031 with `/deliver-spec --base main`.
+- [Scoped verification](../tasks/completed/task-017-scoped-verification/state.md) | completed validation | note: verified receipts, immutable review evidence, bounded repair rechecks, approval gates and interrupted integration recovery passed the 27-unit release suite. The reviewed implementation is in PRs #264–#270.
 - [Autonomous specification delivery](../tasks/completed/task-030-autonomous-spec-delivery/state.md) | completed | note: the direct invocation, ordered integration, bounded recovery and finalization handoffs were independently verified in isolated repositories. Six implementation pull requests are integrated in main through `972fdfd908b07d635e87f08848a18d90ba8e56c3`.
 - [Scoped capability evidence](../adr/0039-scoped-capability-evidence.md) | completed | note: the declarations record freshly demonstrated isolated dispatch, follow-up retention, and disposable Git writes for the verified runtime; task artifact validation accepts quick execution with inline evidence and preserves full-tier checks.
 - [Bounded tool output](../tasks/completed/task-016-bounded-tool-output/state.md) | completed | note: optional standard-library capture helper (run, read, verify, limits) with byte-exact artifacts under the Git common directory, bounded previews, four diagnostic parsers, git-rails wrapper recognition and the on-demand output rule cited by five workflows; integrated at `1483dd9a9a1bfbc0ecdd1f1869dd388d3bb20472` through PRs #213, #215, #216, #218, #219, #221, #224. Deferred scope resolved on 2026-12-03: the strict `--limit-bytes` grammar is fixed, the wrapper-name prefilter forwarding stays the recorded residual risk with its capability line pinned, and all 19 retained proposals are applied or were already closed; the [specification](../specs/completed/016-bounded-tool-output.md) is archived. The follow-up branch `fix/bounded-output-follow-ups` and its PR are to come.

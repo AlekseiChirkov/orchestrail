@@ -2363,11 +2363,33 @@ class ContextWorkflowContractTests(unittest.TestCase):
         self.assertRegex(prelude, r"(?i)(?:do not|never) read.{0,40}packet (?:content|body)")
         self.assertRegex(prelude, r"(?i)(?:only|pass).{0,50}packet path")
         self.assertIn("`contract-context → ## Receipts and expansion`", prelude)
-        self.assert_preserved(text, "## Step 0 —", "## Step 1 —",
+        resume = self.between(text, "## Step 0 —", "## Step 1 —")
+        additions = (
+            ("On a non-dry-run manual stopped composite resume,",
+             "For a single-repository, non-dry run"),
+            ("Recognize a verified stopped composite attempt", "Checkpoint route:"),
+            ("\n   For the verified stopped-composite checkpoint only,", "4. Resolve pending"),
+            ("\n   - Verified unfinished stopped composite:",
+             "   - Unreviewed leaves:"),
+        )
+        for start, end in additions:
+            part = self.between(resume, start, end)
+            self.assertTrue(part.strip())
+            resume = resume.replace(part, "", 1)
+        self.assert_preserved(text.replace(self.between(text, "## Step 0 —", "## Step 1 —"), resume, 1),
+                              "## Step 0 —", "## Step 1 —",
                               "badf07693d97c0e7287527308480ad2c10536492eaaacd207ee2fe84df943539")
         self.assert_preserved(text, "## Step 5 —", None,
                               "e7c4125f6762881fbfc5319c70c6bfb23bbae3bb135f494c65dccc6d7124249c")
-        self.assert_preserved(text, "**4.6 Shared state.", "\n---\n",
+        review_gate = (
+            "For a review return, verify its actual publication or qualified full-review\n"
+            "fallback under step 4.3 before accepting a transaction or applying any review delta. This applies\n"
+            "to helper and manual routes and every leaf, composite, plan, proposal, compression and knowledge\n"
+            "change; do not apply a review delta early through generic checkpoint handling.\n"
+            "Apply a verified composite blocker only through the stopped path in step 4.3.\n\n"
+        )
+        self.assertIn("**4.6 Shared state.** " + review_gate, text)
+        self.assert_preserved(text.replace(review_gate, "", 1), "**4.6 Shared state.", "\n---\n",
                               "75b1431c3eba98c713d569c93729b88e823c64d77066df652eaa879b7ce83fb0")
 
     def test_implementer_packet_and_notes_precede_spawn_without_changing_red_checkpoint(self) -> None:

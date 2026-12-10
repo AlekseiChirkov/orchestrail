@@ -21,6 +21,8 @@ def invoke(source: str, root: Path, trust_candidate: bool = True) -> subprocess.
     scripts = root / 'scripts'
     scripts.mkdir(exist_ok=True)
     (scripts / 'validate-contracts.sh').write_text(source)
+    # The fixture runs the startup prefix, which canonicalizes TMPDIR with this helper.
+    (scripts / 'physical-tmpdir.sh').write_text((ROOT / 'scripts/physical-tmpdir.sh').read_text())
     (root / 'rules').mkdir(exist_ok=True)
     (root / 'rules/contract-run-log.md').write_text('Fixture rule.\n')
     (root / 'VERSION').write_text('0.9.0\n')

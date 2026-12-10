@@ -31,11 +31,21 @@ Task directory = provided argument (trailing slash optional).
 
 ## Guard
 
+Before accepting earlier decisions or completion, read the first non-blank body line of
+`## Contract Check`, `## Code Review` and `## Issue List`. A line beginning `blocked: verification check ` or
+`stale: verification review pending` rejects that prior result. **stop**: "Verification check
+<name, or stale review> requires refresh. Rerun its existing writer: `/validation-contract`,
+`/validation-review` or `/validation-issues`, in dependency order." Preserve prior evidence;
+write no issue decisions, fix assignments, execution or finalization on this path. Clean
+sections continue through the existing guards below; presence alone does not clear a marker.
+
 1. Read `state.md` in the task directory.
 2. Check `## Phases → validation`. If `complete` → **stop**: "Validation phase is already complete. Re-running will overwrite existing artifacts. Confirm to proceed? (yes/no)" Wait for explicit confirmation.
 3. Check `## Issue List` with `### Approved` present in `state.md`. If missing → **stop**: "Step 3 (/validation-issues) must be completed first. Run /validation-issues <path>."
-4. Check existing issue-to-fix assignments and `## Fix-Tasks`. Reuse them on resume.
-   If `fixes-created: complete` exists and every approved issue is already assigned,
+4. Compute current approval readiness from current approvals under
+   `/validation-execute-fixes → ### Current approval readiness` before returning existing
+   assignments. Check existing issue-to-fix assignments and `## Fix-Tasks`; reuse valid ones.
+   If `fixes-created: complete` exists and every approved issue has a currently authorized assignment,
    report the existing fixes and return. An initial empty approval list must still write
    the zero-fix marker below.
    Newly approved issues append new assignments/work; replacing an existing assignment
@@ -51,21 +61,34 @@ Quick tasks apply approved fixes inline in `/validation`; do not create atomic f
 
 ## Instructions
 
-1. Read `state.md → ## Issue List → ### Approved`, existing classification, and Created list.
-   Operate only on new approved issues or incomplete creations; preserve prior IDs, groups,
-   directories, progress, and decisions. Reuse existing artifacts on resume.
+1. Compute current approval readiness under `/validation-execute-fixes → ### Current approval readiness`.
+   Read `state.md → ## Issue List → ### Approved`, existing classification, and Created list.
+   Operate only on approved issues lacking a currently authorized assignment or incomplete
+   creations; preserve prior IDs, groups, directories, progress, and decisions. Reuse valid
+   artifacts on resume. After a never-started mixed assignment's authorization is resolved and
+   revoked, feed only still-approved unassigned work through the existing classification and
+   append steps. Allocate new assignments without rewriting or executing the historical mixed
+   description; its old mapping does not satisfy current assignment readiness.
 
    **Empty-Approved early exit.** If `### Approved` is empty or `None` (all issues deferred or no issues found):
-   - If a prior Created list exists, preserve its IDs/count and report zero new fixes;
-     do not reset completed work to zero. Otherwise upsert in `state.md`:
+   - Evaluate current approval readiness even when current approvals are empty: preserve
+     history and stop on unapproved started or uncertain work. Do not infer that an empty
+     Approved section proves every historical assignment inactive.
+   - Preserve historical `Created:` and `fixes-count` when they exist; do not reset prior
+     work to zero. Report zero new fixes. Only without historical assignments, upsert in `state.md`:
      ```
      ## Fix-Tasks
      fixes-created: complete
      fixes-count: 0
      Created: none
      ```
-   - Report to user: "No approved issues. Skipping `/validation-execute-fixes`. Proceeding to `/validation-finalize`."
-   - Do not execute any of the steps below. The `fixes-count: 0` field in `## Fix-Tasks` in `state.md` is the contract the orchestrator uses to skip Step 5.
+   Use the following stop only in that verified no-history case:
+   - If the marker is `complete` and `fixes-count: 0` is present → **stop**: "No fix-tasks were created (all issues deferred). `/validation-execute-fixes` has nothing to do. Proceed to `/validation-finalize`."
+   - If all remaining historical fixes are proven inactive and no required work remains,
+     return to finalization's current-tree integration Guard; the preserved non-zero count
+     does not block it. Otherwise return the current approval readiness result to the caller.
+   - Report zero newly approved fixes and the remaining readiness obligations. Do not execute
+     the creation steps below or claim finalization readiness from `fixes-count` alone.
 
 1b. **Classify the approved issues.** Call `/validation-classify-fixes <task-directory>`. It writes
    `## Fix-Tasks → ### Fix Classification`, deciding for each issue whether it joins a shared
@@ -128,7 +151,8 @@ Quick tasks apply approved fixes inline in `/validation`; do not create atomic f
 5. Update `state.md`:
    Upsert a canonical block for each new fix under `## Subtask Progress`, preserving existing progress. Initialize new blocks with
    `atomic-tests: not-started`, both atomic phases `not-started`, `blocker: none`,
-   and required `target_files:` / `notes:` even when empty.
+   and required `target_files:` / `notes:` even when empty. Initialize `last_action: not-started`
+   in the same write.
    a. Upsert `## Fix-Tasks` (create if absent), unioning prior/new Created IDs once and counting the complete list:
    ```
    ## Fix-Tasks

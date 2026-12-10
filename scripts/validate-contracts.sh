@@ -8,6 +8,9 @@ set -e
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
+# Every fixture and child uses one physical temporary directory; exit 2 when unusable.
+TMPDIR="$(bash "$SCRIPT_DIR/physical-tmpdir.sh")" || exit 2
+export TMPDIR
 
 usage_warning_acceptance() {
   local file
@@ -589,7 +592,8 @@ SKIP=0
 # Opt-in result observability for test runners; focused flags exit before this point.
 # ORCHESTRAIL_TEST_TIMINGS=1 prints "  time_ms=<n>" after each result block: the time
 # since the previous result, or since the version warning for the first, read from
-# /proc/uptime. Any other value adds nothing.
+# /proc/uptime, else from Bash's EPOCHREALTIME. Any other value, or no readable clock,
+# adds nothing.
 # ORCHESTRAIL_TEST_RESULTS=<file> appends one NUL-terminated "<PASS|FAIL|SKIP><TAB>
 # <description>" record per result and keeps each acceptance group's complete output
 # in <file>.groups/<NN>.log, indexed by <file>.groups/index.tsv as "<NN><TAB><name>".
@@ -597,7 +601,12 @@ SKIP=0
 # any other output, result or the exit status.
 read_result_uptime_ms() {
   local seconds fraction
-  read -r seconds _ 2>/dev/null < /proc/uptime || return 1
+  if ! read -r seconds _ 2>/dev/null < /proc/uptime; then
+    # The locale may print the fraction after a comma.
+    seconds="${EPOCHREALTIME-}"
+    seconds="${seconds/,/.}"
+    [ -n "$seconds" ] || return 1
+  fi
   case "$seconds" in
     *.*) fraction="${seconds#*.}000"; seconds="${seconds%%.*}" ;;
     *) fraction=000 ;;
@@ -721,7 +730,9 @@ check() {
 # list's order, then the others in registration order; a listed name that is not registered,
 # or is listed twice, exits 2 before any group runs, whatever the job count. A worker owns its process group, every process whose environment holds
 # its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new
-# sessions) and their descendants. When a worker ends, its remaining processes are stopped
+# sessions) and their descendants. Each worker's group is recorded with its leader's start
+# identity and owned only while that leader is absent or keeps the identity; processes are
+# read from /proc, else from `ps`. When a worker ends, its remaining processes are stopped
 # (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after
 # every owned process has ended. When waiting for the workers fails three times in a row,
 # the region stops every worker, starts no further group and reports each group without a
@@ -778,6 +789,7 @@ ACCEPTANCE_FIRST_GROUPS=()
 ACCEPTANCE_RUN_DIR=
 ACCEPTANCE_EXCLUSIVE=0
 declare -A ACCEPTANCE_RUNNING=()
+declare -A ACCEPTANCE_GROUPS=()
 
 acceptance_group() {
   ACCEPTANCE_NAMES+=("$1")
@@ -811,16 +823,25 @@ acceptance_is_parallel() {
 
 # Stop the processes owned by the workers with the given marker (a trailing slash matches
 # every worker of this run) and process groups: TERM, then KILL after 2 s, until all ended.
+# A group is `<group>`, owned without a leader check, or `<group>:<start identity>`, owned
+# only while its leader is absent or has that start identity. The process table comes from
+# /proc where it exists, else from `ps`; without either, one warning line is printed.
 acceptance_stop_owned() {
   python3 -I - "$@" <<'PYACCEPTANCESTOP' || :
 import os
 import signal
+import subprocess
 import sys
 import time
 
+PROC = "/proc"
 marker = os.fsencode("ORCHESTRAIL_ACCEPTANCE_WORKER=" + sys.argv[1])
 every_worker = marker.endswith(b"/")
-groups = {int(value) for value in sys.argv[2:] if value.isdigit()}
+groups = {}
+for value in sys.argv[2:]:
+    group, separator, identity = value.partition(":")
+    if group.isdigit():
+        groups[int(group)] = " ".join(identity.split()) if separator else None
 GRACE_SECONDS = 2.0
 marks = {}
 # A started stop completes; the validator handles INT and TERM once it returns.
@@ -828,32 +849,87 @@ signal.signal(signal.SIGINT, signal.SIG_IGN)
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
 
+class Unavailable(Exception):
+    pass
+
+
 def live(state):
     return state not in (b"Z", b"X")
 
 
-def process_table():
+def proc_table():
     table = {}
-    for entry in os.listdir("/proc"):
+    for entry in os.listdir(PROC):
         if entry.isdigit():
             try:
-                with open(f"/proc/{entry}/stat", "rb") as handle:
+                with open(f"{PROC}/{entry}/stat", "rb") as handle:
                     fields = handle.read().rpartition(b")")[2].split()
-                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19])
+                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19].decode())
             except (OSError, IndexError, ValueError):
                 pass
     return table
 
 
-def is_marked(pid, start):
-    if (pid, start) not in marks:
+def ps_lines(*options):
+    try:
+        completed = subprocess.run(["ps", *options], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Unavailable(f"ps failed: {error}") from None
+    if completed.returncode != 0:
+        detail = completed.stderr.decode(errors="replace").strip().splitlines()[:1]
+        raise Unavailable(": ".join([f"ps exited with status {completed.returncode}", *detail]))
+    return completed.stdout.splitlines()
+
+
+def ps_table():
+    table = {}
+    for line in ps_lines("-A", "-o", "pid=,ppid=,pgid=,stat=,lstart="):
+        fields = line.split()
         try:
-            with open(f"/proc/{pid}/environ", "rb") as handle:
-                items = handle.read().split(b"\0")
-        except OSError:
-            items = []
-        marks[pid, start] = any(item == marker or (every_worker and item.startswith(marker)) for item in items)
-    return marks[pid, start]
+            table[int(fields[0])] = (fields[3][:1], int(fields[1]), int(fields[2]),
+                                     b" ".join(fields[4:]).decode())
+        except (IndexError, ValueError):
+            pass
+    if not table:
+        raise Unavailable("ps listed no processes")
+    return table
+
+
+def process_table():
+    try:
+        return proc_table() if os.path.isdir(PROC) else ps_table()
+    except OSError as error:
+        raise Unavailable(str(error)) from None
+
+
+def token_marked(listing):
+    listing = b" " + listing
+    return (b" " + marker) in listing if every_worker else (b" " + marker + b" ") in listing + b" "
+
+
+def environment_marks(pids):
+    """Return the given processes whose environment holds the marker."""
+    if os.path.isdir(PROC):
+        found = set()
+        for pid in pids:
+            try:
+                with open(f"{PROC}/{pid}/environ", "rb") as handle:
+                    items = handle.read().split(b"\0")
+            except OSError:
+                items = []
+            if any(item == marker or (every_worker and item.startswith(marker)) for item in items):
+                found.add(pid)
+        return found
+    try:
+        lines = ps_lines("-E", "-ww", "-A", "-o", "pid=,command=")
+    except Unavailable:
+        return set()
+    found = set()
+    for line in lines:
+        head, _, listing = line.strip().partition(b" ")
+        if head.isdigit() and int(head) in pids and token_marked(listing):
+            found.add(int(head))
+    return found
 
 
 def owned(table):
@@ -861,8 +937,15 @@ def owned(table):
     while pid in table and pid not in protected:
         protected.add(pid)
         pid = table[pid][1]
-    found = {pid for pid, (state, _, group, start) in table.items()
-             if pid not in protected and live(state) and (group in groups or is_marked(pid, start))}
+    protected.update(child for child, entry in table.items() if entry[1] == os.getpid())
+    recorded = {group for group, identity in groups.items()
+                if identity is None or group not in table or table[group][3] == identity}
+    candidates = {pid for pid, (state, _, _, _) in table.items() if pid not in protected and live(state)}
+    unread = {pid for pid in candidates if table[pid][2] not in recorded and (pid, table[pid][3]) not in marks}
+    if unread:
+        marked = environment_marks(unread)
+        marks.update(((pid, table[pid][3]), pid in marked) for pid in unread)
+    found = {pid for pid in candidates if table[pid][2] in recorded or marks[pid, table[pid][3]]}
     children = {}
     for pid, (_, parent, _, _) in table.items():
         children.setdefault(parent, []).append(pid)
@@ -877,7 +960,12 @@ def owned(table):
 
 began, terminated = time.monotonic(), set()
 while True:
-    table = process_table()
+    try:
+        table = process_table()
+    except Unavailable as error:
+        reason = " ".join(str(error).split()) or "no process table"
+        print(f"WARNING: acceptance cleanup unavailable: {reason}", file=sys.stderr)
+        sys.exit(1)
     alive = owned(table)
     if not alive:
         break
@@ -898,11 +986,37 @@ PYACCEPTANCESTOP
 
 acceptance_interrupt() {
   trap '' INT TERM
+  local pid
+  local -a groups=("${ACCEPTANCE_GROUPS[@]}")
   if [ -n "$ACCEPTANCE_RUN_DIR" ]; then
-    acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${!ACCEPTANCE_RUNNING[@]}"
+    # A worker interrupted before its record keeps its group without a leader check.
+    for pid in "${!ACCEPTANCE_RUNNING[@]}"; do
+      [ -n "${ACCEPTANCE_GROUPS[$pid]+set}" ] || groups+=("$pid")
+    done
+    acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${groups[@]}"
     rm -rf -- "$ACCEPTANCE_RUN_DIR"
   fi
   exit "$1"
+}
+
+# Record the process group of worker $1 with its leader's start identity: the starttime in
+# /proc where /proc exists, else the `ps` lstart with single spaces. A worker whose identity
+# cannot be read is not recorded; its environment marker still owns its processes.
+acceptance_record_group() {
+  local identity= stat= IFS=' '
+  local -a fields=()
+  if [ -d /proc ]; then
+    { read -r stat < "/proc/$1/stat"; } 2>/dev/null || :
+    read -r -a fields <<< "${stat##*)}" || :
+    identity="${fields[19]-}"
+  else
+    identity="$(ps -o lstart= -p "$1" 2>/dev/null)" || identity=
+    read -r -a fields <<< "$identity" || :
+    identity="${fields[*]-}"
+  fi
+  if [ -n "$identity" ]; then
+    ACCEPTANCE_GROUPS[$1]="$1:$identity"
+  fi
 }
 
 # Start the worker of group $1 in its own process group with private output files.
@@ -925,6 +1039,7 @@ acceptance_start_worker() {
   ) > "$base.stdout" 2> "$base.stderr" < /dev/null &
   ACCEPTANCE_RUNNING[$!]="$index"
   set +m
+  acceptance_record_group "$!"
 }
 
 # Print the block of group $1 from its worker's private files.
@@ -981,6 +1096,7 @@ acceptance_run_workers() {
     [ -n "${first[$index]+set}" ] || order+=("$index")
   done
   ACCEPTANCE_RUNNING=()
+  ACCEPTANCE_GROUPS=()
   ACCEPTANCE_EXCLUSIVE=0
   ACCEPTANCE_RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/validator-acceptance.XXXXXX" 2>/dev/null)" ||
     ACCEPTANCE_RUN_DIR=
@@ -1030,12 +1146,12 @@ acceptance_run_workers() {
     for pid in "${ended[@]}"; do
       index="${ACCEPTANCE_RUNNING[$pid]}"
       unset 'ACCEPTANCE_RUNNING[$pid]'
-      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" "$pid"
+      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" "${ACCEPTANCE_GROUPS[$pid]-$pid}"
       acceptance_is_parallel "${ACCEPTANCE_NAMES[index]}" || ACCEPTANCE_EXCLUSIVE=0
       finished[$index]=1
     done
   done
-  acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/"
+  acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/" "${ACCEPTANCE_GROUPS[@]}"
   trap - INT TERM
   rm -rf -- "$ACCEPTANCE_RUN_DIR"
   ACCEPTANCE_RUN_DIR=
@@ -2715,7 +2831,7 @@ test_shell_paths_relocated_checkout_preserves_overrides() (
   for selected in "$source_tree" "$alternate"; do
     mkdir -p "$selected"/{workflows,rules,principles,scripts,templates/.ai,templates/.ai-umbrella}
     cp scripts/sync.sh scripts/log-step.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh scripts/link-skills.sh "$selected/scripts/"
-    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh "$selected/scripts/"
+    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh scripts/physical-tmpdir.sh "$selected/scripts/"
     cp -R harness "$selected/harness"
     printf '%s\n' "$selected" > "$selected/templates/.ai/source-marker"
     printf '%s\n' "$selected" > "$selected/templates/.ai-umbrella/source-marker"
@@ -2828,6 +2944,62 @@ check "test_shell_paths_public_defaults_pass_syntax" \
   "$(test_shell_paths_public_defaults_pass_syntax && echo pass || echo 'shell sources contain private paths or invalid Bash')"
 check "test_shell_paths_relocated_checkout_preserves_overrides" \
   "$(test_shell_paths_relocated_checkout_preserves_overrides && echo pass || echo 'relocation or override behavior failed')"
+
+# ── Physical temporary directory at the entry points ────────────────
+check "test_physical_tmpdir_validator_fixture_is_physical" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" validator-fixture && echo pass || echo 'a validator fixture under a linked TMPDIR ending in / must be physical without //')"
+check "test_physical_tmpdir_children_see_normalized_path" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" children-normalized && echo pass || echo 'children of run-tests.sh and sync.sh must see the physical TMPDIR without trailing or doubled slashes')"
+check "test_physical_tmpdir_unset_stage_uses_resolved_tmp" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" unset-stage && echo pass || echo 'with TMPDIR unset or empty, children and the staged XDG_CONFIG_HOME must use the resolved /tmp')"
+check "test_physical_tmpdir_unusable_directory_is_refused" \
+  "$(python3 "$REPO_ROOT/tests/physical-tmpdir.py" unusable && echo pass || echo 'an unusable TMPDIR must be refused with the documented message and exit code before any result')"
+
+# ── Portability of shipped shell code ───────────────────────────────
+check "test_portability_scan_reports_each_banned_form" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" banned && echo pass || echo 'each banned form at command position must be reported once as <file>:<line>: <form> with exit 1')"
+check "test_portability_scan_accepts_quoted_commented_and_marked_lines" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" allowed && echo pass || echo 'quoted, commented, suffixed sed -i and allow-marked lines and files outside the scope must not be reported')"
+check "test_portability_scan_tracks_quotes_here_documents_and_wrappers" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" edges && echo pass || echo 'here documents, multi-line quotes, substitutions, wrappers and CRLF lines must be scanned at command position only')"
+check "test_portability_scan_rejects_unusable_root" \
+  "$(python3 "$REPO_ROOT/tests/portability-guard.py" usage && echo pass || echo 'a missing or unreadable root must exit 2 with a message on stderr and nothing on stdout')"
+check "PORTABILITY: no GNU-only command in shipped shell code" \
+  "$(portability_output="$(python3 -I "$REPO_ROOT/scripts/portability-scan.py" --root "$REPO_ROOT" 2>&1)" && echo pass || printf '%s\n%s' 'shipped shell code uses a GNU-only command without an allow marker:' "$portability_output")"
+
+# ── Validator fixtures without GNU-only tools ───────────────────────
+check "test_bounded_run_expiry_kills_the_process_group" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" timeout-expiry && echo pass || echo 'an expired bound must exit 124 within 3 s and leave no process of the run alive')"
+check "test_bounded_run_returns_the_child_status" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" timeout-status && echo pass || echo 'a bounded run must return the child status, 128+N for a signalled child, and pass the streams through')"
+check "test_bounded_run_rejects_malformed_bounds" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" timeout-usage && echo pass || echo 'a malformed bound or a missing command must exit 2 without running anything')"
+check "test_identity_scan_reads_bytes_under_a_utf8_locale" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" identity-locale && echo pass || echo 'the identity scan must count tokens after a 0xFF byte under a UTF-8 locale with system tools')"
+check "test_validator_fixtures_avoid_gnu_only_forms" \
+  "$(python3 "$REPO_ROOT/tests/validator-fixture-portability.py" source-forms && echo pass || echo 'the validator and the hook timing suite must not call GNU timeout or the GNU stat format option')"
+
+# ── Acceptance cleanup without /proc ────────────────────────────────
+check "test_acceptance_cleanup_stops_worker_descendants_without_proc" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" worker-descendants && echo pass || echo 'a worker child and grandchild must end before the next group and the region, with or without /proc')"
+check "test_acceptance_cleanup_final_sweep_stops_session_children" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" session-child && echo pass || echo 'a setsid worker child must end after the final sweep and markers must match whole tokens or the run directory prefix')"
+check "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" interrupt-sweep && echo pass || echo 'an interrupt must leave no process of any recorded worker group, with or without /proc')"
+check "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" recorded-groups && echo pass || echo 'a recorded group must be owned only while its leader is absent or has the recorded start identity')"
+check "test_acceptance_cleanup_warns_once_without_a_process_table" \
+  "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" unavailable && echo pass || echo 'cleanup without /proc and a working ps must print one warning line and no traceback')"
+
+# ── Result timings without /proc/uptime ─────────────────────────────
+check "test_result_timing_check_duration_without_uptime_source" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" result-duration && echo pass || echo 'a result that follows 1 s of sleep must report time_ms of at least 900 with or without /proc/uptime')"
+check "test_result_timing_worker_duration_without_uptime_source" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" group-duration && echo pass || echo 'a worker group that sleeps 1 s must record a duration of at least 900 ms with or without /proc/uptime')"
+check "test_result_timing_fallback_clock_reads_comma_and_short_fractions" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" clock-values && echo pass || echo 'the fallback clock must read a decimal comma and fractions shorter than microseconds, and refuse malformed values')"
+check "test_result_timing_stays_disabled_unless_requested" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" disabled && echo pass || echo 'no time_ms line may appear unless ORCHESTRAIL_TEST_TIMINGS is 1 and a clock can be read')"
 
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
@@ -2950,6 +3122,7 @@ test_public_hygiene_fixture_scans_fail_closed() (
   real_git="$(command -v git)" || return 1
   # Omit this smoke group in the copied runner to prevent recursive fixture tests.
   sed '/^# ── Public hygiene smoke checks /,/^# ── End public hygiene smoke checks /d' scripts/validate-contracts.sh > "$validator"
+  cp scripts/physical-tmpdir.sh "$fixture/runner/scripts/physical-tmpdir.sh" || return 1
   mkdir -p "$repo/.ai/specs/completed" "$repo/logs" "$repo/nested" "$fixture/bin"
   "$real_git" init -q "$repo" || return 1
   printf '%s\n' 'different-marker' > "$repo/scrub-denylist.txt"
@@ -3083,7 +3256,7 @@ with tempfile.TemporaryDirectory(prefix='run-log-contract-') as temporary:
     fixture = Path(temporary)
     (fixture/'scripts').mkdir()
     (fixture/'rules').mkdir()
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'scripts/physical-tmpdir.sh', 'rules/contract-run-log.md'):
         shutil.copy2(root/name, fixture/name)
     helper = fixture/'scripts/log-step.sh'
     rule = fixture/'rules/contract-run-log.md'
@@ -3373,7 +3546,7 @@ test_run_log_start_rejects_invalid_argument_sets() (
     label="$1"; shift
     : > "$fixture/stdout"; : > "$fixture/stderr"
     status=0
-    timeout 2 bash "$helper/scripts/log-step.sh" run-start "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+    python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" run-start "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
     if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" raw-probe-741; then
       printf 'run-start accepted or exposed invalid %s input\n' "$label"
       failures=$((failures + 1))
@@ -3411,7 +3584,7 @@ test_run_log_step_rejects_invalid_fields_without_mutation() (
     before_active="$(sha256sum "$active" | awk '{print $1}')"
     : > "$fixture/stdout"; : > "$fixture/stderr"
     status=0
-    timeout 2 bash "$helper/scripts/log-step.sh" step --run "$run" --step atomic-execution-tests "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+    python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" step --run "$run" --step atomic-execution-tests "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
     after_log="$(sha256sum "$file" | awk '{print $1}')"
     after_active="$(sha256sum "$active" | awk '{print $1}')"
     if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" raw-probe-741; then
@@ -3458,7 +3631,7 @@ test_run_log_step_rejects_invalid_fields_without_mutation() (
   before_active="$(sha256sum "$active" | awk '{print $1}')"
   : > "$fixture/stdout"; : > "$fixture/stderr"
   status=0
-  timeout 2 bash "$helper/scripts/log-step.sh" step --run '../../outside' --step atomic-execution-tests --outcome ok > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+  python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" step --run '../../outside' --step atomic-execution-tests --outcome ok > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
   after_log="$(sha256sum "$file" | awk '{print $1}')"
   after_active="$(sha256sum "$active" | awk '{print $1}')"
   if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" '../../outside' ||
@@ -3653,7 +3826,7 @@ test_run_log_start_and_end_persist_before_reporting_success() (
     before_log="$(sha256sum "$file" | awk '{print $1}')"
     before_active="$(sha256sum "$active" | awk '{print $1}')"
     : > "$fixture/stdout"; : > "$fixture/stderr"
-    timeout 2 bash "$helper/scripts/log-step.sh" run-end "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
+    python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" run-end "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
     after_log="$(sha256sum "$file" | awk '{print $1}')"
     after_active="$(sha256sum "$active" | awk '{print $1}')"
     if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" "$raw_value" ||
@@ -4508,10 +4681,14 @@ with tempfile.TemporaryDirectory(prefix='correlated events ') as temporary:
     elif scenario == 'clock_format':
         # Exercise executable Unix clock stamps at a fraction with leading zeros.
         # Some coreutils versions format %3N as 650 for 006500000 nanoseconds.
+        # The shim answers the helper's formats for 1700000000.006500000 on any host.
         shim=fixture/'clock commands'; shim.mkdir()
         real_date=shutil.which('date'); assert real_date
-        (shim/'date').write_text('#!/bin/bash\nexec '+shlex.quote(real_date)+
-                                ' --date @1700000000.006500000 "$@"\n')
+        (shim/'date').write_text('#!/bin/bash\ncase "$*" in\n'
+                                "  '-u +%s%N') echo 1700000000006500000 ;;\n"
+                                "  '-u +%s') echo 1700000000 ;;\n"
+                                "  '-u +%Y-%m-%dT%H:%M:%SZ') echo 2023-11-14T22:13:20Z ;;\n"
+                                '  *) exec '+shlex.quote(real_date)+' "$@" ;;\nesac\n')
         (shim/'date').chmod(0o755)
         environment=dict(environment,PATH=str(shim)+':'+os.environ['PATH'])
         pinned=start()
@@ -4610,7 +4787,7 @@ with tempfile.TemporaryDirectory(prefix='correlated events ') as temporary:
         for key in ('hook.required','hook.identity_pattern','hook.timing_source','hook.boundary'):
             assert key in contract, ('missing additive runtime contract',key)
         checkout=fixture/'checkout'
-        for name in ('scripts/log-step.sh','scripts/validate-contracts.sh','rules/contract-run-log.md'):
+        for name in ('scripts/log-step.sh','scripts/validate-contracts.sh','scripts/physical-tmpdir.sh','rules/contract-run-log.md'):
             target=checkout/name; target.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(root/name,target)
         def gate() -> subprocess.CompletedProcess[str]:
             return subprocess.run(['bash',str(checkout/'scripts/validate-contracts.sh'),
@@ -4775,9 +4952,11 @@ with tempfile.TemporaryDirectory(prefix='private producer ') as temporary:
         mode_log = fixture/'replacement modes'
         real_mv = shutil.which('mv')
         assert real_mv
+        mode_read = shlex.quote(sys.executable)+' -I -c '+shlex.quote(
+            'import os, sys; print(format(os.stat(sys.argv[1]).st_mode & 0o7777, "o"))')
         (commands/'mv').write_text('#!/bin/bash\n'
             'case "$2" in "$ORCHESTRAIL_LOG_ROOT"/.active/*)\n'
-            '  stat -c %a -- "$1" >> "$PRIVATE_MODE_LOG" ;;\nesac\n'
+            '  '+mode_read+' "$1" >> "$PRIVATE_MODE_LOG" ;;\nesac\n'
             'exec '+shlex.quote(real_mv)+' "$@"\n')
         (commands/'mv').chmod(0o755)
         env = dict(environment,PATH=str(commands)+':'+os.environ['PATH'],PRIVATE_MODE_LOG=str(mode_log))
@@ -5115,7 +5294,7 @@ with tempfile.TemporaryDirectory(prefix='acceptance meta ') as temporary:
     checkout = fixture / 'checkout with spaces'
     for directory in ('scripts', 'rules', 'workflows', 'tests'):
         (checkout / directory).mkdir(parents=True)
-    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'rules/contract-run-log.md', 'tests/log-step.sh'):
+    for name in ('scripts/log-step.sh', 'scripts/validate-contracts.sh', 'scripts/physical-tmpdir.sh', 'scripts/run-with-timeout.py', 'rules/contract-run-log.md', 'tests/log-step.sh'):
         shutil.copy2(root / name, checkout / name)
     for workflow in (root / 'workflows').glob('*.md'):
         shutil.copy2(workflow, checkout / 'workflows' / workflow.name)
@@ -5231,7 +5410,7 @@ test_contract_version_rule_history_warns_until_version_changes() (
   # Keep the real startup and warning code, stopping before ordinary checks.
   # The previous fixture copied the complete tree and ran the validator three
   # times; only warning and exit behavior is relevant to this history check.
-  expected_prefix_sha256='d4bd71fdf0dccc1995dfe98b31880060d71197a100801969b4fdd48821dd12e3'
+  expected_prefix_sha256='11a6472d5f43a30e7614b4d81e2299f9a9b4deeb9d693faf4b2f8d25fa3e4078'
   write_contract_warning_prefix() {
     python3 - "$1" "$2" "$expected_prefix_sha256" <<'PYWARNING'
 from pathlib import Path
@@ -5260,6 +5439,7 @@ PYWARNING
   mkdir -p "$fixture/scripts" "$fixture/rules" "$fixture/home" "$fixture/config" || return 1
   write_contract_warning_prefix "$root/scripts/validate-contracts.sh" "$fixture/scripts/validate-contracts.sh" || return 1
   cp "$root/rules/contract-run-log.md" "$fixture/rules/contract-run-log.md" || return 1
+  cp "$root/scripts/physical-tmpdir.sh" "$fixture/scripts/physical-tmpdir.sh" || return 1
   # Git environment variables can redirect repository and object operations.
   while IFS= read -r git_var; do
     unset "$git_var"
@@ -5500,11 +5680,12 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
     fi
 
     # Bash read drops embedded NUL bytes; normalize once to retain that behavior.
-    tr -d '\000' < "$input" > "$scratch/normalized" || {
+    # The C locale makes tr and grep treat every byte as a character on every host.
+    LC_ALL=C tr -d '\000' < "$input" > "$scratch/normalized" || {
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     status=0
-    { grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
+    { LC_ALL=C grep -aEion -- "$identity_pattern" "$scratch/normalized" || status=$?; } > "$scratch/matches" || {
       printf 'Identity scan failed on %s\n' "$file"; return 1;
     }
     case "$status" in

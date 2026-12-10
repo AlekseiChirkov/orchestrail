@@ -27,15 +27,29 @@ Task directory = provided argument (trailing slash optional).
 
 ## Guard
 
+Before accepting earlier decisions or completion, read the first non-blank body line of
+`## Contract Check`, `## Code Review` and `## Issue List`. A line beginning `blocked: verification check ` or
+`stale: verification review pending` rejects that prior result. **stop**: "Verification check
+<name, or stale review> requires refresh. Rerun its existing writer: `/validation-contract`,
+`/validation-review` or `/validation-issues`, in dependency order." Preserve prior evidence;
+write no issue decisions, fix assignments, execution or finalization on this path. Clean
+sections continue through the existing guards below; presence alone does not clear a marker.
+
 1. Read task `state.md`; require Execution complete and completed `## Contract Check`,
    `## Code Review`, and `## Issue List` decisions. Validation already complete → ask for
    explicit confirmation before replacing completed artifacts.
 2. **Exception — `flow: quick`.** This tier skips `## Fix-Tasks`: verify approved inline fixes and review evidence.
    On `full`, require `## Fix-Tasks` with `fixes-created: complete`.
-   `fixes-count: 0` skips the fix-status check. Otherwise every `Created:` entry must have
-   `atomic-validation: complete` and plan status `reviewed`; read progress from
-   `## Subtask Progress`, never from `## Fix-Tasks`.
-3. Every affected composite must have passed integration. Approved unresolved fixes,
+   Compute current approval readiness from current approvals under
+   `/validation-execute-fixes → ### Current approval readiness`. Every required fix must have
+   `atomic-validation: complete` and plan status `reviewed`; proven inactive historical fixes
+   alone are excluded. Preserve history and stop on unapproved started or uncertain work.
+   Read progress from `## Subtask Progress`, never from a historical `fixes-count`.
+3. Require successful integration evidence and `integration-validation: complete` for each
+   affected composite on the current tree and derived active children. If fresh integration is needed, resume `/atomic-validation-close` at
+   step 5 with an already reviewed active child, through its bounded integration-only Guard;
+   no completed leaf is re-closed and no live verification blocker is bypassed. Re-read the
+   resulting evidence before finalization. Approved unresolved fixes,
    failed Acceptance Criteria, unresolved critical contract gates, or missing final
    verification → **stop**: "Finish validation and approved repairs before finalization."
    A deferral is recorded incomplete scope, never evidence that a failed criterion passed.
@@ -74,7 +88,10 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    and `commands` (array of actual `argv`, integer `exit_code`, `stdout` and `stderr`).
    Verify committed sources after all product/fix commits and preserve earlier failed
    attempts separately. Record the SHA actually tested even when a later documentation
-   commit publishes this receipt. Post-merge Finalization still needs its own dated
+   commit publishes this receipt. For local manual composite validation outside Git with
+   no repository routing or recorded Git base, use an empty `source_tips` object.
+   Keep the actual native command results and the current composite snapshot evidence.
+   Post-merge Finalization still needs its own dated
    verification attestation bound to the persisted state hash and exact integration tips.
 
 2.5. **Mark spec as complete — prepare metadata only.** Read `spec_path:` and determine

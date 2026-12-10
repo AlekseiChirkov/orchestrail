@@ -4080,11 +4080,13 @@ class WorkflowOutputGuidanceTests(unittest.TestCase):
         instructions = section_text(workflow_source("atomic-validation-check"), "## Instructions")
         self.assert_in_order(
             instructions,
-            "5. Run the applicable `test:` and `lint:` commands from the resolved runbook in `WORK_DIR` (from the "
-            "umbrella root for an umbrella runbook; `bootstrap-atomic-execution → ## Context Bootstrap`).",
-            "do not claim a passing verification that did not run.",
-            "Run them through `contract-output → ## Capture`, read results per `contract-output → ## Reading "
-            "output`, and cite them per `contract-output → ## Evidence`.",
+            "5. Run the applicable `test:`, `lint:` and `typecheck:` checks from the resolved runbook using its "
+            "established working directory.",
+            "Run eligible checks through the scoped-verification helper's `run --reuse`. Otherwise run through "
+            "`contract-output → ## Capture` when available, or run directly. Read and cite complete output under "
+            "`contract-output → ## Reading output` and `contract-output → ## Evidence`, or cite the receipt's "
+            "direct streams. Report undefined checks as evidence gaps and classify defined checks under "
+            "`contract-verification → ## Review procedure`.",
             SHARED_OUTPUT_SENTENCE,
             "**Check completeness:**",
             "- `green` → run the `test:` command over this subtask's tests through `contract-output → ## Capture` "
@@ -4143,14 +4145,26 @@ class WorkflowOutputGuidanceTests(unittest.TestCase):
                              "verdict: quick | full", "this workflow **stops** and hands over.")
 
     def test_composite_bootstrap_captures_service_checks(self) -> None:
+        text = workflow_source("composite-validation")
+        bootstrap = section_text(text, "## Context Bootstrap")
         self.assert_in_order(
-            section_text(workflow_source("composite-validation"), "## Context Bootstrap"),
+            bootstrap,
             "Resolve each child's `target_files:` against that child's own `working_dir:` so multi-repo "
             "integration reads the correct files.",
-            "Run relevant tests and lint from the corresponding service runbooks through "
-            "`contract-output → ## Capture`; report unavailable checks.",
-            SHARED_OUTPUT_SENTENCE,
             "**Orchestrated mode (`/spec-run`) — do not write the shared files.**",
+        )
+        self.assertNotIn(CAPTURE_CITATION, bootstrap)
+        self.assertNotIn(normalized(SHARED_OUTPUT_SENTENCE), normalized(bootstrap))
+        self.assert_in_order(
+            text,
+            "## Guard",
+            "## Step 1 — Integration check",
+            "Update composite block in parent `state.md`: set `integration-validation: in-progress`.",
+            "After the Guard and composite initialization, run the defined checks from the selected service "
+            "runbooks under `contract-verification → ## Review procedure`. Run eligible checks through "
+            "`run --reuse`. Otherwise use `contract-output → ## Capture` when available, or run directly. "
+            "Report undefined checks as evidence gaps.",
+            SHARED_OUTPUT_SENTENCE,
         )
 
     def test_each_workflow_states_the_shared_reading_sentence_once_after_its_first_capture(self) -> None:

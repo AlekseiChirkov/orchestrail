@@ -185,15 +185,19 @@ validate_dispatch_identity() {
 
 dispatch() {
   local run="${OPT[--run]-}" actor="${OPT[--agent-id]-}" boundary="${OPT[--boundary]-}"
-  local session="${CLAUDE_CODE_SESSION_ID:-}" checkpoint started marker
+  local session="${CLAUDE_CODE_SESSION_ID:-}" checkpoint reserved linked started marker
   PROJECT="$(project_for "$PWD")" || return 0
   validate_dispatch_identity "$run" "$actor" "$session" || return
   started="$(clock_ms)" || { warn clock-unavailable; return; }
   [ ! -L "$HOOK_STATE" ] && mkdir -p -- "$HOOK_STATE" && chmod 700 "$HOOK_STATE" || { warn state-unavailable; return; }
-  # mktemp creates a unique private lock before publishing the corresponding record.
-  checkpoint="$(mktemp "$HOOK_STATE/checkpoint-XXXXXXXXXXXX.lock" 2>/dev/null)" || { warn state-unavailable; return; }
-  checkpoint="${checkpoint##*/}"
-  checkpoint="${checkpoint%.lock}"
+  # mktemp reserves a unique private name; its Xs stay trailing because BSD mktemp
+  # replaces no others. An exclusive hard link publishes the lock before the record.
+  reserved="$(mktemp "$HOOK_STATE/checkpoint-XXXXXXXXXXXX" 2>/dev/null)" || { warn state-unavailable; return; }
+  ln -- "$reserved" "$reserved.lock" 2>/dev/null
+  linked=$?
+  rm -f -- "$reserved" 2>/dev/null
+  [ "$linked" -eq 0 ] || { warn state-unavailable; return; }
+  checkpoint="${reserved##*/}"
   RECORD_PATH="$HOOK_STATE/$checkpoint.json"
   marker="$(jq -cnS --arg run "$run" --arg session "$session" --arg actor "$actor" --arg checkpoint "$checkpoint" \
     '{schema_version:1,run_id:$run,session_id:$session,agent_id:$actor,checkpoint_id:$checkpoint}')" || { warn state-unavailable; return; }
@@ -301,7 +305,8 @@ parse_report() {
 transcript_skill() {
   local path="$1" dispatch="$2" size evidence
   [ -f "$path" ] && [ -r "$path" ] || return 1
-  size="$(stat -c %s -- "$path" 2>/dev/null)" || return 1
+  size="$(wc -c < "$path" 2>/dev/null)" || return 1
+  size="${size//[[:space:]]/}"
   [[ "$size" =~ ^[0-9]+$ ]] || return 1
   evidence="$(bounded_transcript_tail "$path" "$size" | native_skill_evidence "$dispatch")" || return 1
   SKILL="$(jq -r .step <<< "$evidence")" || return 1

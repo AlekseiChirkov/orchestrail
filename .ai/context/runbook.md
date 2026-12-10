@@ -11,8 +11,10 @@ typecheck: (none — no standalone checker configured; focused acceptance checks
 build:     bash scripts/sync.sh --from "$(pwd)"
 
 Notes:
-- On macOS, use the [host prerequisites](environment.md#host) before invoking
-  these commands. Set `TMPDIR` to its physical path for verification.
+- On macOS, put the [host prerequisites](environment.md#host) on PATH before invoking
+  these commands. GNU coreutils and a manual `TMPDIR` export are not needed; the entry
+  points resolve `TMPDIR` to its physical path themselves. `bash scripts/run-tests.sh`
+  requires Linux; elsewhere it exits 3 with `ERROR: Linux is required`.
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
   that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
@@ -101,6 +103,10 @@ Notes:
   test runner runs it beside other units, where it takes about five minutes under full load.
   Run the full validator and deployment separately.
 
+- Run `python3 -I scripts/check-scoped-verification.py` after changes to review preparation,
+  check reuse, review records or their workflow consumers. It uses disposable repositories
+  and runs on Python 3.11 or newer. The complete test runner also includes it.
+
 - Run `python3 -I scripts/check-controller-step.py` for checkpoint command, Git interruption
   and workflow acceptance. Its fixtures run offline in temporary repositories. The
   standalone suite stays outside the default validator and sync preflight. For real
@@ -160,6 +166,21 @@ manage retention: resolve the Git common directory with
 `<git-common-dir>/orchestrail-output/` (or single artifact directories inside it) while no
 task runs. Output references to removed artifacts then fail `verify` with
 `artifact-missing`; they are evidence gaps, never a pass.
+
+### Manage scoped verification
+
+Set `ORCHESTRAIL_SCOPED_VERIFICATION=off` to use full review and run required checks through
+the permitted capture or native path. A check with a known failed result remains a finding.
+A check that cannot start, is killed or lacks usable completion evidence blocks the review.
+Record the blocker and the `none — blocked` verification entry without a verdict. Preserve
+the evidence and avoid replaying a possibly started check whose outcome is unavailable.
+
+Resolve the Git common directory with `git rev-parse --path-format=absolute --git-common-dir`.
+Receipts and direct output are stored in `<git-common-dir>/orchestrail-verification/`, shared
+by linked worktrees. Review records and drafts are stored in `<task>/verification/` and ignored
+by Git. Remove either directory manually while no review is running, after retaining evidence
+needed for an audit. A missing receipt or output prevents reuse, and a missing review record
+forces full review. For delegated output, manage its separate store as described above.
 
 ### Run all tests
 

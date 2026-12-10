@@ -2014,8 +2014,17 @@ class ChildSubreaper:
 # Clocks, host facts and the ceiling verdict.
 
 def read_clocks() -> tuple[float, float]:
-    """Return the CLOCK_MONOTONIC and CLOCK_BOOTTIME readings, in seconds."""
-    return time.clock_gettime(time.CLOCK_MONOTONIC), time.clock_gettime(time.CLOCK_BOOTTIME)
+    """Return the CLOCK_MONOTONIC and CLOCK_BOOTTIME readings, in seconds.
+
+    A host without CLOCK_BOOTTIME is not Linux and fails the platform check before any
+    interval is computed; its boot reading repeats the monotonic one so that the engine
+    reaches that check instead of raising.
+    """
+    monotonic = time.clock_gettime(time.CLOCK_MONOTONIC)
+    boot_clock = getattr(time, "CLOCK_BOOTTIME", None)
+    if boot_clock is None:
+        return monotonic, monotonic
+    return monotonic, time.clock_gettime(boot_clock)
 
 
 def requested_jobs(arguments: argparse.Namespace,

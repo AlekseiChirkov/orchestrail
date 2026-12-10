@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "403de46c543bf550c4567180886a026da079d5d3086fcd3586ba64c7077360f1"
+AMENDMENT_SHA256 = "ef3c6a144b77eb0d9183a71e011b349ef20a6403282c1102ce4be309d60479e4"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -57,22 +57,49 @@ APPROVED_PATHS = frozenset({
 })
 
 
-# The one approved extension of the frozen inventory, by name: the state tool contract
-# results, its acceptance result, focused mode and resource row. Each entry is inserted
-# directly after its anchor; any other addition, rename or omission is rejected.
+# The approved extensions of the frozen inventory, by name: the state tool contract
+# results, its acceptance result, focused mode and resource row, the physical
+# temporary directory results of the entry points, the portability scanner results
+# with the shipped shell code check, the bounded-run, identity-locale and fixture
+# source-form results, the acceptance cleanup results and the result timing results.
+# Each entry is inserted directly after its anchor; any other addition, rename or
+# omission is rejected.
 ADDED_NAMES = {
     "results": [
         "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid",
         "RECEIPTS: the Protected Sections Contract protects state_receipts: lines",
         "RECEIPTS: the state tool vocabulary constants equal the anchored status lines",
         "test_state_tool_acceptance",
+        "test_physical_tmpdir_validator_fixture_is_physical",
+        "test_physical_tmpdir_children_see_normalized_path",
+        "test_physical_tmpdir_unset_stage_uses_resolved_tmp",
+        "test_physical_tmpdir_unusable_directory_is_refused",
+        "test_portability_scan_reports_each_banned_form",
+        "test_portability_scan_accepts_quoted_commented_and_marked_lines",
+        "test_portability_scan_tracks_quotes_here_documents_and_wrappers",
+        "test_portability_scan_rejects_unusable_root",
+        "PORTABILITY: no GNU-only command in shipped shell code",
+        "test_bounded_run_expiry_kills_the_process_group",
+        "test_bounded_run_returns_the_child_status",
+        "test_bounded_run_rejects_malformed_bounds",
+        "test_identity_scan_reads_bytes_under_a_utf8_locale",
+        "test_validator_fixtures_avoid_gnu_only_forms",
+        "test_acceptance_cleanup_stops_worker_descendants_without_proc",
+        "test_acceptance_cleanup_final_sweep_stops_session_children",
+        "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups",
+        "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader",
+        "test_acceptance_cleanup_warns_once_without_a_process_table",
+        "test_result_timing_check_duration_without_uptime_source",
+        "test_result_timing_worker_duration_without_uptime_source",
+        "test_result_timing_fallback_clock_reads_comma_and_short_fractions",
+        "test_result_timing_stays_disabled_unless_requested",
     ],
     "expressions": ["test_state_tool_acceptance"],
     "focused": ["--state-tool-only"],
     "resources": ["test_state_tool_acceptance"],
 }
 ADDED_RESOURCE_PATHS = frozenset({"scripts/state-tool.py", "tests/state-tool.py"})
-ADDED_ANCHORS_SHA256 = "5d4655f1e170686d5dd0a57674ee59ae4202332355a478fc158b40d03c534227"
+ADDED_ANCHORS_SHA256 = "b3f9202e33743811f793855c8fb2fa2bd8d0279479b432cccc8ffb459a6e05b3"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-36", "REQ-55", "REQ-66",
@@ -546,13 +573,40 @@ class SecurityContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-# The one approved extension of the frozen inventory: the state tool contract results,
-# its acceptance result, focused mode and resource row. Nothing else may be added.
+# The approved extensions of the frozen inventory: the state tool contract results, its
+# acceptance result, focused mode and resource row, the physical temporary directory
+# results of the entry points, the portability scanner results with the shipped
+# shell code check, the bounded-run, identity-locale and fixture source-form results,
+# the acceptance cleanup results and the result timing results. Nothing else may be
+# added.
 NAMED_RESULTS = [
     "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid",
     "RECEIPTS: the Protected Sections Contract protects state_receipts: lines",
     "RECEIPTS: the state tool vocabulary constants equal the anchored status lines",
     "test_state_tool_acceptance",
+    "test_physical_tmpdir_validator_fixture_is_physical",
+    "test_physical_tmpdir_children_see_normalized_path",
+    "test_physical_tmpdir_unset_stage_uses_resolved_tmp",
+    "test_physical_tmpdir_unusable_directory_is_refused",
+    "test_portability_scan_reports_each_banned_form",
+    "test_portability_scan_accepts_quoted_commented_and_marked_lines",
+    "test_portability_scan_tracks_quotes_here_documents_and_wrappers",
+    "test_portability_scan_rejects_unusable_root",
+    "PORTABILITY: no GNU-only command in shipped shell code",
+    "test_bounded_run_expiry_kills_the_process_group",
+    "test_bounded_run_returns_the_child_status",
+    "test_bounded_run_rejects_malformed_bounds",
+    "test_identity_scan_reads_bytes_under_a_utf8_locale",
+    "test_validator_fixtures_avoid_gnu_only_forms",
+    "test_acceptance_cleanup_stops_worker_descendants_without_proc",
+    "test_acceptance_cleanup_final_sweep_stops_session_children",
+    "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups",
+    "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader",
+    "test_acceptance_cleanup_warns_once_without_a_process_table",
+    "test_result_timing_check_duration_without_uptime_source",
+    "test_result_timing_worker_duration_without_uptime_source",
+    "test_result_timing_fallback_clock_reads_comma_and_short_fractions",
+    "test_result_timing_stays_disabled_unless_requested",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"

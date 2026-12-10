@@ -1183,7 +1183,7 @@ class InstructionMetadataTests(unittest.TestCase):
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
-                "contract-quick-flow", "contract-context", "contract-output",
+                "contract-quick-flow", "contract-context", "contract-output", "contract-verification",
                 "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
                 "contract-delta-operations", "contract-delta-policy",
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
@@ -1743,7 +1743,8 @@ class RuleSourceMigration(unittest.TestCase):
                          {target for values in mapped_rules.values() for target in values}
                          | {"contract-loads", "contract-reports", "contract-context", "contract-output",
                             "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
-                            "contract-delta-operations", "contract-delta-policy", "contract-delivery"})
+                            "contract-delta-operations", "contract-delta-policy", "contract-delivery",
+                            "contract-verification"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
@@ -1901,9 +1902,22 @@ class RuleSourceMigration(unittest.TestCase):
                 'verified scope, **stop** and retain the pending question and checkpoint.\n'
                 'or a mismatched receipt **stop** before any development branch.\n'
             )
+            verification_stops = (
+                "If it begins `blocked: verification check `, **stop**: \"Contract verification check <name>\n",
+                "Write no successful review and **stop**: \"verification check <name> could not complete —\n" * 2,
+                "`stale: verification review pending` rejects that prior result. **stop**: \"Verification check\n" * 4,
+                "started or uncertain → **stop**: \"Resolve the unapproved fix's actual scope and evidence before\n",
+                "before running any of it; a partially approved group → **stop**: \"Resolve all assigned issues\n",
+                "outcome evidence or exact capture reference available for that attempt. **stop**: \"verification check\n",
+                "`stale: verification review pending`, **stop** and require the existing writers\n",
+                "`verification check ` or has `last_action: verification check pending`, **stop**:\n" * 2,
+                "**stop**: \"Refresh the named verification writer before integration resume.\" Preserve all\n",
+                "active child or uncertain membership, **stop**: \"Resolve composite membership and readiness.\"\n",
+                "below, and **stop**: \"verification check <name> could not complete — <detail>. Rerun\n",
+            )
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
-                                              context_pack_failure, checkpoint_stops, delivery_stops]),
+                                              context_pack_failure, checkpoint_stops, delivery_stops, *verification_stops]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:

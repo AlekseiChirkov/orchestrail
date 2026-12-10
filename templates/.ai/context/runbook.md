@@ -14,6 +14,8 @@ lint:      <command to run linter>              e.g. ruff check src/
 typecheck: <command for type checking>          e.g. mypy src/ (optional)
 build:     <command to build>                   e.g. docker build -t app . (optional)
 
+reusable:
+
 ## Structure
 
 ## Procedures

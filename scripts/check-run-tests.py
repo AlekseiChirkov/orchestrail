@@ -94,7 +94,7 @@ import tempfile
 import termios
 import time
 from types import ModuleType
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Iterator
 import unittest
 from unittest import mock
 import uuid
@@ -105,7 +105,9 @@ DEFINITION_REL = "scripts/test-set.json"
 LAUNCHER_REL = "scripts/run-tests.sh"
 ENGINE_REL = "scripts/run-tests.py"
 BOOTSTRAP_REL = "scripts/run_tests_unit.py"
-RUNNER_FILES = (LAUNCHER_REL, ENGINE_REL, BOOTSTRAP_REL)
+# The entry points resolve TMPDIR through this helper before anything else runs.
+TMPDIR_HELPER_REL = "scripts/physical-tmpdir.sh"
+RUNNER_FILES = (LAUNCHER_REL, ENGINE_REL, BOOTSTRAP_REL, TMPDIR_HELPER_REL)
 BASH = shutil.which("bash") or "/bin/bash"
 GIT = shutil.which("git") or "git"
 TEST_VARIABLE_PREFIX = "ORCHESTRAIL_TEST_"
@@ -160,7 +162,7 @@ STARTING_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], dict[str
 )
 
 # Units added after the initial set, in report order after it: id, kind, argv and requires.
-# Each new tracked suite becomes a unit with measured values in the change that adds it.
+# A new tracked suite is registered with its starting values before measurement.
 ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delivery-state", "unittest", ("{python}", "scripts/check-delivery-state.py"), ()),
     ("delivery-git", "unittest", ("{python}", "scripts/check-delivery-git.py"), ()),
@@ -169,6 +171,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delivery-workflows", "unittest", ("{python}", "scripts/check-delivery-workflows.py"), ()),
     ("delivery-handoffs", "unittest", ("{python}", "scripts/check-delivery-handoffs.py"), ()),
     ("validate-task-contract", "check", ("bash", "scripts/check-validate-task.sh"), ()),
+    ("scoped-verification", "unittest", ("{python}", "-I", "scripts/check-scoped-verification.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -705,11 +708,14 @@ class DeliveredDefinitionTest(unittest.TestCase):
     def test_provisional_units_hold_the_starting_values(self) -> None:
         definition = read_real_definition(self)
 
-        for unit, (unit_id, _kind, _argv, _requires, overrides) in zip(definition["units"], STARTING_UNITS):
+        starting_overrides = {unit_id: overrides for unit_id, _, _, _, overrides in STARTING_UNITS}
+        starting_overrides["scoped-verification"] = {"memory_mib": 96, "expected_seconds": 5}
+        for unit in definition["units"]:
             if not unit.get("provisional", False):
                 continue
+            unit_id = unit["id"]
             with self.subTest(unit_id):
-                expected = starting_values(overrides)
+                expected = starting_values(starting_overrides[unit_id])
                 actual = {
                     "slots": unit.get("slots", 1),
                     "shards": unit.get("shards", 1),
@@ -2067,6 +2073,20 @@ def interpreter_stub(directory: Path, name: str, prelude: str) -> Path:
     return stub
 
 
+@contextlib.contextmanager
+def without_attribute(target: Any, name: str) -> Iterator[None]:
+    """Remove `name` from `target` for the duration of the block, then restore it if it existed."""
+    missing = object()
+    original = getattr(target, name, missing)
+    if original is not missing:
+        delattr(target, name)
+    try:
+        yield
+    finally:
+        if original is not missing:
+            setattr(target, name, original)
+
+
 class RunFixture:
     """A committed temporary checkout whose definition lists the units a test adds."""
 
@@ -2522,6 +2542,17 @@ class PreconditionTest(PytestEnvironmentTestCase):
         result = fixture.run_in_process(patches=(mock.patch.object(sys, "platform", "darwin"),))
         self.assertEqual(result.returncode, 3, result.describe())
         self.assertIn("ERROR: Linux is required", result.stderr.splitlines(), result.describe())
+        self.assert_nothing_ran(fixture, "present")
+
+    def test_a_host_without_a_boot_clock_still_reports_the_platform(self) -> None:
+        fixture = self.fixture_with_counters("present")
+        result = fixture.run_in_process(patches=(
+            mock.patch.object(sys, "platform", "darwin"),
+            without_attribute(time, "CLOCK_BOOTTIME"),
+        ))
+        self.assertEqual(result.returncode, 3, result.describe())
+        self.assertIn("ERROR: Linux is required", result.stderr.splitlines(), result.describe())
+        self.assertNotIn("Traceback", result.stderr, result.describe())
         self.assert_nothing_ran(fixture, "present")
 
 
@@ -6416,6 +6447,13 @@ STUB_GROUP_LOGS = {
 SLEEPING_RESULTS = (0, 4)
 
 
+def copy_tmpdir_helper(root: Path) -> None:
+    """Copy the temporary directory helper that the validator runs before anything else."""
+    target = root / TMPDIR_HELPER_REL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(SOURCE_ROOT / TMPDIR_HELPER_REL, target)
+
+
 def assemble_validator(test: unittest.TestCase, root: Path, results: str) -> Path:
     """Write the validator prefix through its result helpers, the results and its summary block."""
     source = (SOURCE_ROOT / VALIDATOR_REL).read_text(encoding="utf-8")
@@ -6427,6 +6465,7 @@ def assemble_validator(test: unittest.TestCase, root: Path, results: str) -> Pat
     path = root / VALIDATOR_REL
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(lines[:markers[0] + 1]) + results + "\n" + source[summary:], encoding="utf-8")
+    copy_tmpdir_helper(root)
     return path
 
 
@@ -6452,6 +6491,7 @@ class ValidatorFixture:
     def copy(self) -> None:
         self.script.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(SOURCE_ROOT / VALIDATOR_REL, self.script)
+        copy_tmpdir_helper(self.root)
 
     def run(self, *arguments: str, **variables: str) -> subprocess.CompletedProcess[bytes]:
         environment = scrubbed_environment(
@@ -7716,6 +7756,7 @@ def assemble_scheduler_validator(test: unittest.TestCase, root: Path, results: s
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(lines[:helpers[0] + 1]) + block + results + "\n"
                     + source[summary:], encoding="utf-8")
+    copy_tmpdir_helper(root)
     return path
 
 

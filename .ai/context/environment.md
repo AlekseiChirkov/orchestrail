@@ -72,10 +72,18 @@ source directory fails before project initialization. `scripts/log-step.sh path`
 the selected path and never creates the store; an empty log override uses `<root>/logs`.
 
 ## Host
-- Linux and macOS use a current Bash, Python 3.11+, `jq`, Git and `flock`.
-  Use Bash 5.1 or newer (the contract validator's acceptance scheduler uses
-  `wait -n -p`) and GNU coreutils ahead of the macOS system tools, with the same
-  PATH available to the harness process for its hooks. See [initial setup](../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
+- Linux and macOS 26 or later use Bash 5.1+, Python 3.11+, Git, `jq` and `flock`.
+  Bash 5.1 or newer is required because the contract validator's acceptance
+  scheduler uses `wait -n -p`. On macOS put these five tools on PATH ahead of the
+  system tools; the harness process PATH must contain them too, because hooks run
+  with it. GNU coreutils are not required: a static portability check in the
+  validator (`scripts/portability-scan.py`) rejects GNU-only forms in shipped shell
+  code. No manual `TMPDIR` export is required: the validator and `scripts/sync.sh`
+  export the physical path from `scripts/physical-tmpdir.sh` and refuse an unusable
+  directory. Verified host for the validator, `scripts/sync.sh` and
+  `scripts/setup-new-project.sh`: macOS 26.3 (Darwin 25.3). `scripts/run-tests.sh`
+  requires Linux; on other hosts it exits 3 with `ERROR: Linux is required`.
+  See [initial setup](../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
   `gh` is required for authoritative finalization PR reads and authorized PR
   publication. `shellcheck` is optional.
 - Finalization requires atomic no-overwrite rename on the shared source and

@@ -35,9 +35,10 @@ Task directory = provided argument (trailing slash optional).
 1. Read `state.md`. If `## Issue List → ### Approved` is missing → **stop**: "Run `/validation-issues`
    first."
 2. If `### Approved` is empty or `None` → report "No approved issues to classify." and return.
-3. Reuse existing classification rows/IDs on resume; classify only newly approved issues.
-   Append new groups rather than changing completed ones. Ask for explicit confirmation
-   before replacing assigned IDs/groups. Load the `bootstrap-validation` rule (`## Context Bootstrap`)
+3. Apply current approval readiness from `/validation-execute-fixes → ### Current approval readiness`.
+   Reuse only a currently authorized assignment; classify every current approval without one,
+   including still-approved issues from a revoked mixed assignment. Preserve historical rows.
+   Ask for explicit confirmation before replacing assigned IDs/groups. Load the `bootstrap-validation` rule (`## Context Bootstrap`)
    before project writes on standalone invocation.
 
 ---
@@ -51,6 +52,12 @@ Record each pass/fail with evidence; unknown scope must be resolved before group
 
 All four pass → `shared`; any fail or severity `critical` → `dedicated`.
 This reuses the gate per issue; it does not change the task's `flow:` tier.
+
+For a revoked never-started mixed group, preserve its historical mapping and immutable description;
+append a new mapping with a distinct non-colliding fix ID for only the still-approved issues.
+The historical mapping remains evidence, not the current assignment. Do not execute the original
+mixed description or reuse its ID. Return the new mapping through the existing append creation
+route; record withdrawal notes only after the resulting classification is final.
 
 ### Naming — one vocabulary, shared with every downstream reader
 
