@@ -94,7 +94,7 @@ import tempfile
 import termios
 import time
 from types import ModuleType
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Iterator
 import unittest
 from unittest import mock
 import uuid
@@ -2073,6 +2073,20 @@ def interpreter_stub(directory: Path, name: str, prelude: str) -> Path:
     return stub
 
 
+@contextlib.contextmanager
+def without_attribute(target: Any, name: str) -> Iterator[None]:
+    """Remove `name` from `target` for the duration of the block, then restore it if it existed."""
+    missing = object()
+    original = getattr(target, name, missing)
+    if original is not missing:
+        delattr(target, name)
+    try:
+        yield
+    finally:
+        if original is not missing:
+            setattr(target, name, original)
+
+
 class RunFixture:
     """A committed temporary checkout whose definition lists the units a test adds."""
 
@@ -2528,6 +2542,17 @@ class PreconditionTest(PytestEnvironmentTestCase):
         result = fixture.run_in_process(patches=(mock.patch.object(sys, "platform", "darwin"),))
         self.assertEqual(result.returncode, 3, result.describe())
         self.assertIn("ERROR: Linux is required", result.stderr.splitlines(), result.describe())
+        self.assert_nothing_ran(fixture, "present")
+
+    def test_a_host_without_a_boot_clock_still_reports_the_platform(self) -> None:
+        fixture = self.fixture_with_counters("present")
+        result = fixture.run_in_process(patches=(
+            mock.patch.object(sys, "platform", "darwin"),
+            without_attribute(time, "CLOCK_BOOTTIME"),
+        ))
+        self.assertEqual(result.returncode, 3, result.describe())
+        self.assertIn("ERROR: Linux is required", result.stderr.splitlines(), result.describe())
+        self.assertNotIn("Traceback", result.stderr, result.describe())
         self.assert_nothing_ran(fixture, "present")
 
 

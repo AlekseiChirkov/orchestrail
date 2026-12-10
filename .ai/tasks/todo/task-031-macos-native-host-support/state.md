@@ -294,12 +294,24 @@ T-09-fix-reference-deployment-fixture | Reference deployment fixture carries the
   base_branch: fix/run-tests-fixture-helper
   base_commit: 604fee94915d78439747cfdaad0d1cdcbe14f338
   commits: 03509170, f13877a3
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/281
 
-T-10-fix-portable-test-runner | Portable test runner clocks and process reads | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+T-10-fix-portable-test-runner | Runner reports Linux requirement instead of crashing | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
   target_files: scripts/run-tests.py, scripts/check-run-tests.py
   blocker: none
   notes: fix-task for Issue List #3 (scope narrowed 2026-12-09, owner decision run-tests-linux-only)
+         context-packet: implementer none — unavailable
+         tdd: RED PreconditionTest.test_a_host_without_a_boot_clock_still_reports_the_platform — AttributeError time.CLOCK_BOOTTIME from read_clocks via main; test file frozen at sha256 f2c2c278…e045
+         green: macOS stock PATH bash scripts/run-tests.sh exit 3, stderr exactly "ERROR: Linux is required"; Linux container whole scripts/check-run-tests.py Ran 260 OK (skipped=1). On macOS PreconditionTest bodies pass; the Linux-only /proc teardown reports its expected error
+         context-packet: validator none — unavailable
+         validation: independent pass — test removes the attribute from the shared time module and restores it; fallback never reaches an interval (platform check returns before the end-of-run clock read); Linux clock calls unchanged
+         proposals: Do Now — none. Do Later — none. Optional — rename run_in_process patches parameter to contexts
+         verification: review T-10-fix-portable-test-runner check none — unavailable
+  branch: fix/runner-platform-report
+  base_branch: fix/reference-deployment-helper
+  base_commit: 997764fa6334e1459bede3b0c6c4019fbbbd8d46
+  commits: 28ac6432, a5aec7ee, 950b3fae
 
 T-11-fix-fixture-interpreter-path | Fixture PATH finds the prerequisite Python | atomic-tests: skipped | atomic-execution: skipped | atomic-validation: skipped
   last_action: withdrawn 2026-12-09 — owner decision run-tests-linux-only
