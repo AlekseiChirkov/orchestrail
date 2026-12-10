@@ -97,14 +97,39 @@ T-02 | Portable transcript size in the hook | atomic-tests: green | atomic-execu
   branch: fix/portable-transcript-size
   base_branch: feat/physical-temporary-directory
   base_commit: 0d79cfa90d5ec23ae1be6c7e7cc1387aece2072e
-  commits: 8068c6a7ce80415d635088ac4daa392116466350, 57e506edda6bf1a2a4cb965c602bb6ffc906a9fd, 3423128fdbf751f784d7f99296d154bb238fa80a, cf95a7d4a0a5276a15303be8ef1ec360b7e5c316
-  pr: none
+  commits: 8068c6a7ce80415d635088ac4daa392116466350, 57e506edda6bf1a2a4cb965c602bb6ffc906a9fd, 3423128fdbf751f784d7f99296d154bb238fa80a, cf95a7d4a0a5276a15303be8ef1ec360b7e5c316, 1ba5ac132cfde025d624a83f1f856f0995efec4f
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/274
 
-T-03 | Portability guard for shipped shell code | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: scripts/portability-scan.py, scripts/validate-contracts.sh
+T-03 | Portability guard for shipped shell code | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DONE: AC-07, AC-08 (fixture roots and repository exit 0, named check passes) and usage exit 2 verified independently; full validator Failed: 0 accepted at 73e95c84 (target files byte-identical); tests frozen since fd81346c; guard, append-only amendment and oracle re-pin verified; 0 critical/important findings
+  target_files: scripts/portability-scan.py, scripts/validate-contracts.sh, tests/portability-guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/validator-runtime-oracle.py
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+         tdd: unit — 5 tests, AC coverage 3/4 (the fourth criterion, full validator Failed: 0 with guard and oracle re-pinned, is verified at GREEN)
+         tdd: red digest — AC-07 → test_portability_scan_reports_each_banned_form; AC-08 → test_portability_scan_accepts_quoted_commented_and_marked_lines, PORTABILITY: no GNU-only command in shipped shell code; usage → test_portability_scan_rejects_unusable_root; edge (here documents incl. <<- and quoted delimiter, multi-line single quotes, nested $( and backquotes, env/nice/nohup/xargs/command/exec wrappers with options and assignments, !, if/then keywords, multiple forms per line, CRLF, empty file, out-of-scope files) → test_portability_scan_tracks_quotes_here_documents_and_wrappers
+         tdd: red output — targeted run (tests/portability-guard.py banned|allowed|edges|usage and the named check command): 5 of 5 fail; scanner absent (python3: can't open file scripts/portability-scan.py, exit 2 where 1 or 0 expected, no usage message); nested source guard fails as expected (stale classified references) until re-pinned at GREEN
+         tdd: form labels — reported forms are stat -c, stat --format, timeout, setsid, nproc, find -printf, sed -i, sed --in-place, date -d; forms on one line are reported in order of occurrence; files in path order
+         finding: the spec's banned-form list does not cover mktemp templates whose Xs are followed by a suffix (BSD mktemp replaces only trailing Xs); no such template exists in shipped code today; not added as a rule
+         context-packet: implementer successor none — no-packet
+         tdd: green output — full validator (workaround PATH) Passed: 911, Failed: 0, Skipped: 2 (hygiene pattern file absent), 1379 s; 5/5 frozen checks pass; frozen files unchanged since RED (tests/portability-guard.py 5f5e9bc1, scripts/validate-contracts.sh 28b98b1b)
+         tdd: frozen set — 5 test identities unchanged; no amendment
+         repin: source guard inventory fingerprint → 2a485026 (174 records, no reason changed); two new reviewed records for tests/portability-guard.py (scanner run with -I, pinned to scripts/portability-scan.py 8809f9e7; validator path written as an out-of-scope fixture file, never executed); manifest digest 0f0857f6; amendment: five named results appended after test_physical_tmpdir_unusable_directory_is_refused, original key order and ASCII escaping preserved (53-line diff), AMENDMENT_SHA256 25172ba2, ADDED_ANCHORS_SHA256 630c629b; oracle 26/26 under workaround PATH
+         observation: under the stock tool PATH the oracle's identity-scan subtest fails with tr: Illegal byte sequence (owned by the validator-fixtures leaf, AC-09); passes under the workaround PATH
+         scanner: lexer ends every in-scope repository file at top level with no pending here-document; an appended timeout line is detected in each; on the validator (out of scope) it finds nproc at 746 and timeout at 3402, 3440, 3487, 3682 (validator-fixtures leaf)
+         design: command -v/-V is a lookup, not execution, so it ends wrapper skipping; a single-quoted command word is not matched; env -S is not modelled
+         lint: bash -n clean on scripts/hooks/tests shell files; shellcheck not installed on this host
+         architecture: new scripts/portability-scan.py row proposed as a delta (not applied)
+         finalize: plan T-03 → done and architecture row returned as deltas to the orchestrator
+         context-packet: validator none — unavailable
+         validation: independent — portability-guard.py banned/allowed/edges/usage 4/4 pass and repository scan exit 0 (workaround PATH); missing root, no arguments, unreadable root and unreadable in-scope file exit 2 with stderr only; source guard pass; oracle 26/26; tests/portability-guard.py blob d89732ba and scripts/validate-contracts.sh blob 00e75cad identical in RED fd81346c and HEAD 73e95c84; inventory-amendment.json diff append-only (+50/-0); full validator log Passed: 911, Failed: 0 accepted (7 target files byte-identical to HEAD, last modified 09:32:55, before the 09:35 run start); bash -n clean; shellcheck unavailable (gap)
+         validation: adversarial — optional findings: (( x << 2 )) read as a here-document hides the rest of the file; partly quoted delimiter <<E"OF" hides the rest of the file; case pattern ) inside $( ) and nested escaped backquotes missed; stat -Lc not reported; date --date and /usr/bin/timeout outside the spec list; function definition timeout() reported; none present in in-scope files today
+         proposals: Do Now — arithmetic (( )) shift not read as a here-document (batch, recorded for /execution-finalize review). Do Later — shellcheck when available; Linux rerun of the five portability checks under AC-15; spec decision on clustered stat options, date --date and path-qualified commands; exact partial-quote delimiter and case-in-substitution lexing. Optional — skip function definitions named like banned forms; nested escaped backquotes; require the space in the allow marker; split the 122-character line in open_dollar
+         verification: review T-03 check none — unavailable
+  branch: feat/shell-portability-guard
+  base_branch: fix/portable-transcript-size
+  base_commit: 1ba5ac132cfde025d624a83f1f856f0995efec4f
+  commits: c873715b673a1d8e46c022239e52b919ee1e9fdc, fd81346cee4624060bc56d37482d2593fbb18217, 73e95c841b657511f6b965a17b5a221d2a3584b8
+  pr: none
 
 T-04 | Validator fixtures without GNU tools | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
@@ -261,3 +286,17 @@ None
 - hooks/log-step-hook.sh dispatch publishes its lock with ln and rm after mktemp (two more processes per dispatch call); a noclobber redirect (set -C) onto the reserved name plus .lock would publish the lock exclusively without starting a process.
 - When ln finds an existing checkpoint-<id>.lock (id reused after an earlier reserved file was removed), dispatch warns state-unavailable instead of retrying; one retry with a fresh reservation would remove that failure, which already fails safe and is negligibly rare.
 - An interrupt between mktemp and rm leaves an empty file with no extension in the private hook state directory; nothing scans the directory, but a comment would make the leftover explicit.
+
+## Improvement Proposals (T-03)
+### Do Now
+- scripts/portability-scan.py: inside a bare arithmetic command `(( … ))`, do not read `<<` as a here-document operator. Today `(( y = x << 2 ))` sets a pending here-document with delimiter `2`, so the rest of the file is never scanned (silent guard bypass; reproduced with a following `nproc` line). Add a failing edge line first (`(( y = x << 2 ))` followed by `nproc` → `nproc` reported), then track `((` at command position as an arithmetic frame. Recorded in batch mode for /execution-finalize review; not applied.
+### Do Later
+- Run shellcheck -S warning on any shell file touched by the portability work once shellcheck is available (not installed on this host).
+- Rerun the five portability checks in the Linux container during the task-level AC-15 regression.
+- Spec decision on extending the banned-form list: clustered stat options (`stat -Lc`), `date --date`, and path-qualified commands (`/usr/bin/timeout`), which the exact list in the spec does not cover today.
+- Lex partly quoted here-document delimiters (`<<E"OF"` → delimiter `EOF`) and `case` patterns inside `$( … )` (the pattern's `)` currently closes the substitution), both of which can hide later commands.
+### Optional
+- Do not report a function definition whose name is a banned word (`timeout() { …; }` is reported as `timeout`); its call sites are still reported.
+- Handle nested escaped backquotes (echo `echo \`nproc\``), currently not scanned.
+- The allow marker regex accepts `#portability: allow x` without the space the spec shows; tighten or document.
+- Split the 122-character name expression in `open_dollar` for readability.
