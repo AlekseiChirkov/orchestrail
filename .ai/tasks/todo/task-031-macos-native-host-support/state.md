@@ -371,7 +371,25 @@ T-14-fix-scanner-arithmetic-shift | Scanner ignores arithmetic shifts as here-do
   branch: fix/scanner-arithmetic-shift
   base_branch: fix/git-rails-budget-margin
   base_commit: e16f18794d25bbe68553caf2df02f15457b97be8
-  commits: 8e18d032, 288e18a8, 4c7cf3c1
+  commits: 8e18d032, 288e18a8, 4c7cf3c1, fff663b5
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/285
+
+T-15-fix-expiry-zombie-liveness | Expiry scenario treats a zombie as ended | atomic-tests: complete | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close — DONE; reviewed
+  target_files: tests/validator-fixture-portability.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+  blocker: none
+  notes: fix-task for Issue List #13 (found by the task-level recheck)
+         context-packet: implementer none — unavailable
+         tdd: test correction (the liveness check was wrong: os.kill(pid, 0) succeeds for a zombie). RED — Linux, non-reaping PR_SET_CHILD_SUBREAPER parent: timeout-expiry "grandchild in group: processes from the run still alive after expiry: [1822]" exit 1; normal parent exit 0 (t15/red-linux.txt); assertions unchanged
+         green: alive() reads ps stat and treats Z or an empty state as ended (tests/validator-fixture-portability.py:64-74); subreaper and normal parents exit 0; all five scenarios exit 0 on macOS stock PATH and Linux; a running process is still reported; source guard gains one exact classified entry for the new ps call (same reason as the acceptance-cleanup entry) plus inventory and manifest digests; oracle 26 OK; full macOS validator Passed 925 Failed 0 Skipped 2 (t15/validator.log)
+         context-packet: validator none — unavailable
+         validation: independent pass — alive() matches tests/acceptance-cleanup.py:94-104; running/zombie/reaped probe correct on macOS; no assertion changed; manifest 401→402 entries, one exact added entry, context hash recomputed, guard keys on path/statement/container/context/count; digests match; reproduction faithful to the runner's subreaper
+         proposals: Do Now — none. Do Later — none. Optional — add inventory_sha256 to the new guard entry for symmetry; a short dedicated ps timeout and a returncode check in both liveness helpers
+         verification: review T-15-fix-expiry-zombie-liveness check none — unavailable
+  branch: fix/expiry-zombie-liveness
+  base_branch: fix/scanner-arithmetic-shift
+  base_commit: fff663b5bb262a38b85290183988fd41b4ffbe92
+  commits: b1bacd82, e0f340f0
 
 ## Execution Report
 Executed by /spec-run as a stack of seven reviewed leaves, one branch and draft pull request each (base main @ 0bc77b97).
@@ -670,6 +688,10 @@ split: automatic — /spec-run override under /deliver-spec (critical and import
 9. Recheck the macOS host documentation claims after the fixes
     Assigned 2026-12-09: the Linux-only runner statement is written by T-12; the remaining claims are rechecked after the fixes.
     Reason: important (review 4): docs/USAGE.md:263-268, .ai/context/environment.md:75-83 and .ai/context/runbook.md:15-16 call the host verified while AC-13/AC-16 fail. Solution: keep the claims only once AC-04, AC-13 and AC-16 pass; otherwise narrow them.
+13. Treat a zombie as ended in the bounded-run expiry scenario
+    Reason: critical (Off-limits REQ-13; task review recheck, Linux runner comparison 2026-12-10): Linux history-bearing clone, scripts/run-tests.sh unit contract-validator fails twice at the tip (test_bounded_run_expiry_kills_the_process_group: grandchild in group: processes from the run still alive after expiry) and passes on main; scripts/run-tests.py:2005 makes the runner a child subreaper, so the killed grandchild stays a zombie and tests/validator-fixture-portability.py:64-71 alive() counts it. Solution: exclude zombies as tests/acceptance-cleanup.py:94-104 does.
+14. Replace the stale macOS run-tests claim in the architecture memory
+    Reason: important (task review recheck finding A): .ai/memory/architecture.md "macOS native host support" section says the fixtures still need repair before scripts/run-tests.sh passes under the stock macOS PATH, contradicting the Linux-only runner decision and the repaired fixtures. Solution: knowledge update in /validation-finalize (orchestrator-owned file).
 
 ### Deferred
 10. Avoid stopping an unrecorded acceptance worker group by bare PGID
@@ -681,11 +703,17 @@ split: automatic — /spec-run override under /deliver-spec (critical and import
 12. Make the standalone hook suite pass with the raw macOS TMPDIR
     Status: deferred
     Reason: optional (contract check): two tests fail identically on main; the three entry points normalise TMPDIR. Deferred by the automatic split.
+15. Read shifts in array subscripts and $[ ] as arithmetic in the portability scan
+    Status: deferred
+    Reason: optional (scanner review F1 and recheck B): `a[x<<2]=1`, `y=$[ x << 2 ]` still open a here-document and `((cmd) )` is now read as arithmetic; none appear in shipped shell code. Unquoted `let y=x<<2` existed before. Deferred by the automatic split.
+16. Check identity before the test cleanup SIGKILL
+    Status: deferred
+    Reason: optional (recheck C): tests/validator-fixture-portability.py and tests/acceptance-cleanup.py SIGKILL surviving recorded PIDs without a start-identity check; reached only when a test already fails. Deferred by the automatic split.
 
 ## Fix-Tasks
 fixes-created: complete
-fixes-count: 7
-Created: T-08-fix-run-tests-fixtures, T-09-fix-reference-deployment-fixture, T-10-fix-portable-test-runner, T-11-fix-fixture-interpreter-path, T-12-fix-inventory-counts, T-13-fix-git-rails-budget-margin, T-14-fix-scanner-arithmetic-shift
+fixes-count: 8
+Created: T-08-fix-run-tests-fixtures, T-09-fix-reference-deployment-fixture, T-10-fix-portable-test-runner, T-11-fix-fixture-interpreter-path, T-12-fix-inventory-counts, T-13-fix-git-rails-budget-margin, T-14-fix-scanner-arithmetic-shift, T-15-fix-expiry-zombie-liveness
 
 ### Fix Classification
 
@@ -700,5 +728,7 @@ Created: T-08-fix-run-tests-fixtures, T-09-fix-reference-deployment-fixture, T-1
 | #7 Close the portability scanner arithmetic-shift bypass | important | fail (scanner, test plus re-pinned inventory files) | pass | pass | pass | dedicated | T-14-fix-scanner-arithmetic-shift |
 | #8 Prove the Linux validator baseline on a history-bearing checkout | important | n-a | n-a | n-a | n-a | recheck (no code change; task-level contract recheck after fixes) | — |
 | #9 Recheck the macOS host documentation claims after the fixes | important | pass (3 files) | pass | pass | pass | shared | T-12-fix-inventory-counts |
+| #13 Treat a zombie as ended in the bounded-run expiry scenario | critical | fail (test plus re-pinned inventory files) | pass | pass | pass | dedicated | T-15-fix-expiry-zombie-liveness |
+| #14 Replace the stale macOS run-tests claim in the architecture memory | important | pass (1 file) | pass | pass | pass | inline knowledge update | /validation-finalize |
 
 Shared groups #4 and #5 are separate one-issue groups: different components and criteria sets.

@@ -62,13 +62,16 @@ def expect_status(label: str, run: BoundedRun, status: int) -> list[str]:
 
 
 def alive(pid: int) -> bool:
+    """Whether a process exists and is not a zombie awaiting a reaper."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    return True
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                           timeout=OUTER_LIMIT_SECONDS).stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 def survivors(pid_file: Path) -> list[int]:
