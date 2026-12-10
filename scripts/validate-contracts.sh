@@ -592,7 +592,8 @@ SKIP=0
 # Opt-in result observability for test runners; focused flags exit before this point.
 # ORCHESTRAIL_TEST_TIMINGS=1 prints "  time_ms=<n>" after each result block: the time
 # since the previous result, or since the version warning for the first, read from
-# /proc/uptime. Any other value adds nothing.
+# /proc/uptime, else from Bash's EPOCHREALTIME. Any other value, or no readable clock,
+# adds nothing.
 # ORCHESTRAIL_TEST_RESULTS=<file> appends one NUL-terminated "<PASS|FAIL|SKIP><TAB>
 # <description>" record per result and keeps each acceptance group's complete output
 # in <file>.groups/<NN>.log, indexed by <file>.groups/index.tsv as "<NN><TAB><name>".
@@ -600,7 +601,12 @@ SKIP=0
 # any other output, result or the exit status.
 read_result_uptime_ms() {
   local seconds fraction
-  read -r seconds _ 2>/dev/null < /proc/uptime || return 1
+  if ! read -r seconds _ 2>/dev/null < /proc/uptime; then
+    # The locale may print the fraction after a comma.
+    seconds="${EPOCHREALTIME-}"
+    seconds="${seconds/,/.}"
+    [ -n "$seconds" ] || return 1
+  fi
   case "$seconds" in
     *.*) fraction="${seconds#*.}000"; seconds="${seconds%%.*}" ;;
     *) fraction=000 ;;
@@ -2985,6 +2991,16 @@ check "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader" \
 check "test_acceptance_cleanup_warns_once_without_a_process_table" \
   "$(python3 "$REPO_ROOT/tests/acceptance-cleanup.py" unavailable && echo pass || echo 'cleanup without /proc and a working ps must print one warning line and no traceback')"
 
+# ── Result timings without /proc/uptime ─────────────────────────────
+check "test_result_timing_check_duration_without_uptime_source" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" result-duration && echo pass || echo 'a result that follows 1 s of sleep must report time_ms of at least 900 with or without /proc/uptime')"
+check "test_result_timing_worker_duration_without_uptime_source" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" group-duration && echo pass || echo 'a worker group that sleeps 1 s must record a duration of at least 900 ms with or without /proc/uptime')"
+check "test_result_timing_fallback_clock_reads_comma_and_short_fractions" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" clock-values && echo pass || echo 'the fallback clock must read a decimal comma and fractions shorter than microseconds, and refuse malformed values')"
+check "test_result_timing_stays_disabled_unless_requested" \
+  "$(python3 "$REPO_ROOT/tests/result-timing.py" disabled && echo pass || echo 'no time_ms line may appear unless ORCHESTRAIL_TEST_TIMINGS is 1 and a clock can be read')"
+
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
   local -a helper_docs=(rules/contract-run-log.md workflows/discovery.md workflows/execution.md
@@ -4665,10 +4681,14 @@ with tempfile.TemporaryDirectory(prefix='correlated events ') as temporary:
     elif scenario == 'clock_format':
         # Exercise executable Unix clock stamps at a fraction with leading zeros.
         # Some coreutils versions format %3N as 650 for 006500000 nanoseconds.
+        # The shim answers the helper's formats for 1700000000.006500000 on any host.
         shim=fixture/'clock commands'; shim.mkdir()
         real_date=shutil.which('date'); assert real_date
-        (shim/'date').write_text('#!/bin/bash\nexec '+shlex.quote(real_date)+
-                                ' --date @1700000000.006500000 "$@"\n')
+        (shim/'date').write_text('#!/bin/bash\ncase "$*" in\n'
+                                "  '-u +%s%N') echo 1700000000006500000 ;;\n"
+                                "  '-u +%s') echo 1700000000 ;;\n"
+                                "  '-u +%Y-%m-%dT%H:%M:%SZ') echo 2023-11-14T22:13:20Z ;;\n"
+                                '  *) exec '+shlex.quote(real_date)+' "$@" ;;\nesac\n')
         (shim/'date').chmod(0o755)
         environment=dict(environment,PATH=str(shim)+':'+os.environ['PATH'])
         pinned=start()

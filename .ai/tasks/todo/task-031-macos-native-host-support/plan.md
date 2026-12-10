@@ -9,7 +9,7 @@
 | T-03 | Portability guard for shipped shell code | failing scanner and check cases → scanner → validator check → re-pin | T-02 | reviewed | claude-opus-5-5 |  |
 | T-04 | Validator fixtures without GNU tools | failing helper and locale cases → timeout helper → replace call sites and mode reads → re-pin | T-03 | reviewed | claude-opus-5-5 |  |
 | T-05 | Acceptance cleanup without /proc | failing ps-path ownership cases → ps table and marker → recorded groups → warning → re-pin | T-04 | reviewed | claude-opus-5-5 |  |
-| T-06 | Duration clock without /proc/uptime | failing timing cases → EPOCHREALTIME fallback → re-pin | T-05 | not-started | claude-opus-5-5 |  |
+| T-06 | Duration clock without /proc/uptime | failing timing cases → EPOCHREALTIME fallback → re-pin | T-05 | reviewed | claude-opus-5-5 |  |
 | T-07 | macOS host documentation | USAGE host text → environment host → runbook note → ledger check | T-06 | not-started | claude-opus-5-5 |  |
 
 ## Execution Strategy
@@ -37,6 +37,7 @@ AC-20) and the Linux regression in a local container (AC-15).
 | T-04 (amendment 2026-12-09) | leaf, Off-limits narrowed | unchanged | REQ-07 puts both `tr` and `grep -a` of the identity scan under `LC_ALL=C`; that makes the scan count tokens next to invalid bytes in UTF-8 locales, which `tests/validator-runtime-identity.py test_success_matches_original_loop` (equality with the reference loop in each locale) contradicted. Spec text wins over the Discovery-derived "no change to what an existing fixture asserts" line for this one fixture: it now compares the scan in every locale against the reference loop run under `LC_ALL=C` (locale-independent, stricter). Alternatives: `tr` only (REQ-07 unmet); stop for the owner (no intent gap — the spec is explicit). Delivery decision `identity-scan-c-locale`. |
 | T-05 | leaf | S1=7, S2=1, S3=1, S4=false, S5=1 | Cleanup helper plus the scheduler's worker records it consumes; one ownership criteria cluster (AC-10, AC-11, AC-18) |
 | T-06 | leaf | S1=4, S2=1, S3=1, S4=false, S5=1 | One clock function and its callers (AC-19) |
+| T-06 (amendment 2026-12-09) | leaf, scope extended | unchanged | The run-log `clock_format` fixture in `scripts/validate-contracts.sh` shims `date` with GNU `--date @<epoch>`, which BSD `date` rejects, so `test_run_log_correlated_clock_fraction_preserves_leading_zeros` fails under the stock macOS PATH (AC-04). Product code is unaffected: macOS 26 `date` prints `%s%N` (verified). Same clock domain and file; added to this unstarted leaf with its own failing case. Alternatives: new leaf (extra branch for one fixture), task Validation fix-task (leaves the stack failing AC-04 until then). Delivery decision `clock-fixture-gnu-date`. |
 | T-07 | leaf | S1=4, S2=1, S3=1, S4=false, S5=1 | Host documentation, one reading criterion (AC-14) |
 
 Alternatives considered (Autonomous Decision Protocol, size and boundaries):
