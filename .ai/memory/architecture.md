@@ -383,10 +383,10 @@ No real initial catalog, model execution, new production default, paid compariso
 deployment, price ledger or full harness migration is introduced.
 
 
-## macOS native host support — delivered on the branch stack (in flight)
+## macOS native host support — delivered
 
-Implemented on the unintegrated branch stack and still in flight until integration
-([task 031](../tasks/todo/task-031-macos-native-host-support/plan.md),
+Integrated into `main` at `094f96eb` through pull requests #273–#287
+([task 031](../tasks/completed/task-031-macos-native-host-support/plan.md),
 [ADR-0043](../adr/0043-task-031-macos-host-baseline.md)). Host baseline: macOS 26 or later
 (verified on macOS 26.3, Darwin 25.3) and Linux, with Bash 5.1+, Python 3.11+, Git, `jq` and
 `flock` on PATH ahead of the system tools; the harness process PATH must contain them for
@@ -412,9 +412,12 @@ hooks. GNU coreutils and a manual physical `TMPDIR` export are no longer prerequ
   `/proc`, `CLOCK_BOOTTIME` and a child subreaper). On macOS it exits 3 with
   `ERROR: Linux is required` before any test; its suites are not run there.
 
-Validated on the stack tip: the full validator passes under the stock macOS PATH (925 passed,
-0 failed) and on Linux, where the `[PASS]` set is a superset of main's and
-`scripts/run-tests.sh` matches main unit for unit. Outstanding: integration into `main`.
+Verified on the integrated tree: the full validator passes under the stock macOS PATH (925
+passed, 0 failed); on Linux the `[PASS]` set is a superset of the previous main's and
+`scripts/run-tests.sh` matches it unit for unit. Known timing sensitivity: under concurrent
+validator load on macOS, `test_native_hook_adapter_acceptance` can exceed its 12 s per-call
+bound (seen once during validation and once during finalization, each under concurrent
+load; standalone runs pass).
 
 ## Contract validator runtime — partial delivery, owner-closed
 
