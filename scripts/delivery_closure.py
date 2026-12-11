@@ -47,6 +47,25 @@ def committed_digest(root: Path, identity: FileIdentity) -> str:
     return hashlib.sha256(git_bytes(root, "cat-file", "blob", identity[1])).hexdigest()
 
 
+def _knowledge_baseline(root: Path, journal: dict[str, Any]) -> dict[str, FileIdentity | None]:
+    """Recover publishable file identities from Finalization's clean checkout."""
+    inventory = journal.get("knowledge_files", [])
+    if not inventory:
+        return {}
+    index = journal.get("knowledge_indexes", {}).get(str(root), {})
+    repositories = [repo for repo in journal["repositories"] if repo.get("path") == str(root)]
+    head = index.get("head")
+    if (not isinstance(head, str) or len(repositories) != 1
+            or head != repositories[0].get("integration", {}).get("tip")):
+        raise Blocked("Finalization has no verified knowledge baseline for this project")
+    tree = commit_tree(root, head)
+    entries = sorted((path, *identity) for path, identity in tree.items())
+    if index.get("entries_sha256") != hashlib.sha256(repr(entries).encode()).hexdigest():
+        raise Blocked("Finalization's knowledge baseline does not match its verified checkout")
+    paths = (relative(root, row["path"], knowledge=True) for row in inventory)
+    return {path: tree.get(path) for path in paths}
+
+
 def accepted_finish(root: Path, result: dict[str, Any]) -> dict[str, Any]:
     """Bind the trusted helper's finish output to its exact persisted evidence."""
     if result.get("command") != "finish" or result.get("status") != "complete" or result.get("complete") is not True:
@@ -80,6 +99,7 @@ def accepted_finish(root: Path, result: dict[str, Any]) -> dict[str, Any]:
         **result, "archive_intent": document.get("archive_intent", {}),
         "spec_original": document["spec_original"],
         "final_state_sha256": file_digest(state),
+        "knowledge_baseline": _knowledge_baseline(root, document),
     }
 
 
@@ -154,13 +174,18 @@ def closure_delta(root: Path, base: str, finish: dict[str, Any]) -> tuple[Change
                 raise Blocked(f"conflicting closure evidence: {path}")
             before = original
         semantic_then_mechanical[path] = before, after
+    baseline = finish.get("knowledge_baseline", {})
     for path, (before, after) in semantic_then_mechanical.items():
         identity = tree.get(path)
+        if path in baseline:
+            expected = baseline[path]
+            if identity != (tuple(expected) if expected is not None else None):
+                raise Blocked(f"knowledge baseline differs from the verified checkout: {path}")
         if identity is None or path in proposed:
             continue
         current = root / path
-        if (not current.is_file() or committed_digest(root, identity) != before
-                or file_digest(current) != after):
+        original_matches = path in baseline or committed_digest(root, identity) == before
+        if not current.is_file() or not original_matches or file_digest(current) != after:
             raise Blocked(f"knowledge delta differs from accepted evidence: {path}")
         blob = git(root, "hash-object", "--no-filters", "--", path)
         if blob != identity[1]:
