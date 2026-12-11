@@ -6,7 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Retire the legacy pipeline skill](../specs/035-retire-pipeline-skill.md) | status: planned | note: specification ready for development.
 - [CodeGraph project navigation](../specs/034-codegraph-project-navigation.md) | status: planned | note: specification recorded for owner review.
 - [Project-defined task directory names](../specs/033-project-task-directory-names.md) | implemented and verified locally | harness deployment pending.
 
@@ -37,6 +36,7 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+- [Retire the legacy pipeline skill](../specs/035-retire-pipeline-skill.md) | validation complete: 2026-12-11 | note: verified retirement, historical compatibility, and isolated exports for Claude and Codex. Integration and closure follow the reviewed pull request stack.
 - [macOS native host support](../tasks/completed/task-031-macos-native-host-support/state.md) | completed: 2026-12-10 | note: integrated into main at 094f96eb through PRs #273–#287 (seven leaves, eight validation fixes); macOS 26 baseline without GNU coreutils, physical TMPDIR at entry, portability guard; `scripts/run-tests.sh` stays Linux-only (D-05); [ADR-0043](../adr/0043-task-031-macos-host-baseline.md) accepted; deferred: 5 optional issues in the task record.
 - [Claude capability declaration](../adr/0042-claude-capability-declaration.md) | completed: 2026-12-08 | note: five Claude records declared `yes` for Claude Code 2.1.339 from live probes; Git-rails fixture Git runs without automatic maintenance (spec 031 REQ-11 delivered early); prerequisite for delivering spec 031 with `/deliver-spec --base main`.
 - [Scoped verification](../tasks/completed/task-017-scoped-verification/state.md) | completed validation | note: verified receipts, immutable review evidence, bounded repair rechecks, approval gates and interrupted integration recovery passed the 27-unit release suite. The reviewed implementation is in PRs #264–#270.
