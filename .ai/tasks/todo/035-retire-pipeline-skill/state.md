@@ -155,14 +155,19 @@ T-06-fix-historical-golden-attempts | Protect historical golden experiment write
   branch: fix/protect-historical-golden-attempts
   base_branch: fix/protect-retired-skill-path-spelling
   base_commit: af35bd73dff64371b0447324797de870a90fa5e8
-  commits: 30768277ab5390736afa910cb8dfd1e24604099a, 8dedea31fdc5f80cb8f214b9db8fdc5018fe6b53
-  pr: none
+  commits: 30768277ab5390736afa910cb8dfd1e24604099a, 8dedea31fdc5f80cb8f214b9db8fdc5018fe6b53, 4ed148b2151ae3a09665afe1e3d31c69eda41d96
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/305
 
-T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
-  target_files:
+T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently verified retained active and historical assertions
+  target_files: scripts/check-context-tiering.py, scripts/check-lint-instructions.py, docs/audits/workflow-retirement-source.txt, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
-  notes: none
+  notes: tdd: integration, reproduced the incomplete disposable source and the retired-path historical lookups before correction. All original test method identities and approved result removals are preserved. The affected Linux suites passed 290/290 and 97/97, and independent review verified the exact historical bytes and guard pin scope. Whole-stack validation checks remain in progress.
+  branch: fix/align-retirement-verification-fixtures
+  base_branch: fix/protect-historical-golden-attempts
+  base_commit: 4ed148b2151ae3a09665afe1e3d31c69eda41d96
+  commits: 982601d9e6c967df4dffb06c85fbf3493feb5cc6, 7a4b9168a157c6c15d11c48a8437ee7ef957060a
+  pr: none
 
 ## Execution Report
 
