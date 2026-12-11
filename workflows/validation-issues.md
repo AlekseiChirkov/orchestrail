@@ -70,7 +70,7 @@ by refreshed findings. Replace the stale marker only after successful issue refr
 
 3. Present the full list to the user.
 4. **Wait for user's response**: which tasks to fix now, which to defer.
-   Under `/pipeline` or `/spec-run`, use their declared override: approve critical /
+   Under `/spec-run`, use its declared override: approve critical /
    important, defer optional, and record that the split was automatic. An empty issue list
    needs no decision: write `None` to both subsections and continue.
 5. Upsert in `state.md`, preserving prior resolved decisions:

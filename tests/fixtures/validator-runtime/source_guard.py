@@ -15,12 +15,13 @@ import symtable
 import sys
 from pathlib import Path
 
-FOCUSED_FLAGS = frozenset(["--usage-warning-only","--usage-report-only","--usage-resolution-only","--usage-publication-only","--usage-source-normalization-only","--usage-bounded-source-reads-only","--usage-contract-export-only","--usage-current-snapshot-only","--usage-projection-only","--usage-receipt-only","--usage-analysis-corpus-only","--usage-warning-policy-only","--usage-pricing-scenario-only","--usage-price-snapshot-only","--usage-diagnostic-registry-only","--usage-diagnostic-only","--usage-segment-only","--usage-attribution-only","--usage-inventory-only","--usage-selection-only","--usage-source-profiles-only","--usage-entity-only","--usage-envelope-only","--usage-schema-only","--usage-canonical-only","--model-workflow-only","--model-plan-only","--model-selection-only","--model-catalog-only","--hook-shell-quality-only","--hook-timing-only","--hook-workflow-only","--hook-install-only","--hook-adapter-only","--git-rails-only","--state-tool-only","--hygiene-only","--run-log-contract-only"])
+FOCUSED_FLAGS = frozenset(["--usage-warning-only","--usage-report-only","--usage-resolution-only","--usage-publication-only","--usage-source-normalization-only","--usage-bounded-source-reads-only","--usage-contract-export-only","--usage-current-snapshot-only","--usage-projection-only","--usage-receipt-only","--usage-analysis-corpus-only","--usage-warning-policy-only","--usage-pricing-scenario-only","--usage-price-snapshot-only","--usage-diagnostic-registry-only","--usage-diagnostic-only","--usage-segment-only","--usage-attribution-only","--usage-inventory-only","--usage-selection-only","--usage-source-profiles-only","--usage-entity-only","--usage-envelope-only","--usage-schema-only","--usage-canonical-only","--model-workflow-only","--model-plan-only","--model-selection-only","--model-catalog-only","--hook-shell-quality-only","--hook-timing-only","--hook-workflow-only","--hook-install-only","--hook-adapter-only","--git-rails-only","--state-tool-only","--hygiene-only","--run-log-contract-only","--retired-workflow-only"])
 WARNING_SHA256S = frozenset({
     "0bf8751ca6fcb394d1cba88be5088b78434d97680a4e45fb1b40e421588741fb",
     "abcbf85660647f62a046024fffa6e1198af88fd00d8f97c5bea06cd15b3ccaa5",
     "2faed19d8612766766b718c864e420c4e0e06665cbdd249f08e6f539a8942e20",
     "da5a0c3e57f4c6d73a5a00c2813434bed462944a468a2cee4155a91cf512cabe",
+    "ad98a2d74f140acd1066f96b4c81fd068457fe01148274905d05e0f4dd654160",
 })
 WARNING_NAME = "test_contract_version_rule_history_warns_until_version_changes"
 VALIDATOR = "validate-contracts.sh"
@@ -965,7 +966,7 @@ def main(argv=None):
     manifest = Path(__file__).with_name("source_guard_exceptions.json")
     try:
         data = manifest.read_bytes()
-        if hashlib.sha256(data).hexdigest() != "bb7307239d3a49a505503b936ea431d349587f2d26fa0664bd9f16530dbfdaa6":
+        if hashlib.sha256(data).hexdigest() != "c152b92fd75775425da76b307d57d9e255f2e3701376efbc90ba5d788b3784a4":
             raise ValueError("classified reference manifest digest differs")
         exceptions = json.loads(data)
         if not isinstance(exceptions, list):

@@ -103,8 +103,7 @@ not a claim that nonexistent tests passed; retain the exemption and evidence.
    Select the caller mode before prompting. Under `/spec-run`, keep every proposal pending,
    record `spec-run: proposals retained for post-delivery review; no application`, surface
    their counts/items in the final report, and continue without prompting or applying.
-   Under `/pipeline`, use its option-2 override below. Otherwise present one
-   consolidated choice and wait for user choice:
+   Otherwise present one consolidated choice and wait for user choice:
    1. Create pending subtasks, one per improvement group, with complete descriptions,
       Test Plans, plan rows, and progress blocks. Keep Execution `in-progress`; return to
       `/execution-execute` to execute them before finalization.
@@ -113,9 +112,6 @@ not a claim that nonexistent tests passed; retain the exemption and evidence.
       verification, then invalidate and repeat atomic validation for affected leaves.
    3. Discard only Do Now proposals; preserve Do Later / Optional items.
 
-   Under `/pipeline`, choose **option 2** without prompting and record
-   `pipeline: Do Now applied automatically (pipeline override)` in each affected
-   proposal section. This override applies here; `/atomic-validation-propose --batch` still applies nothing.
    Mark each handled proposal applied/declined so resuming never applies it twice.
    No proposals → continue. Approved work that stops leaves Execution `in-progress`.
 

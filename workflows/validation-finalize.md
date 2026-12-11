@@ -227,7 +227,7 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
 ### Complete validation
 
 4. **Reconcile the spec.** Run `/spec-sync <task-directory>` (add `--auto-mode` under
-   `/pipeline` or `/spec-run`). Supply the verified finalization context: all validation
+   `/spec-run`). Supply the verified finalization context: all validation
    prerequisites above have passed, and final completion status has not yet been written.
    Legacy task without `spec_path:` → skip. Failed criterion → **stop** and repair it in a
    fix-task; never weaken the spec. Unavailable/erroring reconciliation → record it outstanding,

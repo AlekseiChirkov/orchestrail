@@ -8,7 +8,7 @@ load: always
 Each orchestrator writes machine-readable evidence for every pipeline step to improve workflows.
 The log is telemetry about **the process**, never a copy of the work product.
 
-Consumed by `/retro`. Produced by `/spec-run`, `/pipeline`, `/discovery`,
+Consumed by `/retro`. Produced by `/spec-run`, `/discovery`,
 `/execution`, `/validation`, `/finalization`. Finalization dry-run emits no telemetry; ordinary invocation retains inherited run ownership and nonblocking logging.
 
 ## The one rule that outranks the rest

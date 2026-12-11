@@ -9,7 +9,7 @@ load: always
 
 ### Phase transitions
 
-**Never auto-advance between phases.** After completing a phase (`/discovery`, `/execution`, `/validation`, `/finalization`), STOP completely and display the next command. Conventional phase transitions require a user invocation, except `/pipeline` and `/spec-run` within their authorized phases. Delivery adds the scoped parent handoffs below.
+**Never auto-advance between phases.** After completing a phase (`/discovery`, `/execution`, `/validation`, `/finalization`), STOP completely and display the next command. Standalone phase transitions require a user invocation. `/spec-run` advances within its authorized development phases. Delivery adds the scoped parent handoffs below.
 
 ### Resume
 
@@ -29,7 +29,6 @@ Before Git-project mutations, start verified `scripts/delivery-session.py --stan
 
 | Workflow | Autonomous when | Interactive when |
 |---|---|---|
-| `/pipeline` | always | never |
 | `/discovery` (+ `/discovery-analyze`, `/discovery-decompose`, `/discovery-design`, `/discovery-finalize`) | default | `--step-by-step` passed |
 | `/atomic-validation-propose` | `--batch` passed | default |
 | `/compress-state` | `--auto` passed | default |
@@ -37,28 +36,16 @@ Before Git-project mutations, start verified `scripts/delivery-session.py --stan
 | `/spec-run` (+ `/restack`) | always, except the Discovery batch gate | never — the batch gate is its only planned stop |
 | `/deliver-spec` | direct owner invocation authorizes the scoped run | external prerequisite or decision outside the verified scope stops |
 
-`/pipeline` additionally overrides these named steps, and only these — the full table with
-rationale is `/pipeline → ## Pipeline Overrides`, and its `### Declared stops` subsection
-lists every step it deliberately does **not** override:
-
-| Step | Pipeline behaviour |
-|---|---|
-| `/validation-issues` step 4 — approve/defer prompt | approve `critical` + `important`, defer `optional` |
-| `/execution-finalize` step 5 — batched `Do Now` prompt | choose option 2 (apply now, before validation) and record that the choice was automatic |
-| `/execution-execute`, `/validation-execute-fixes` — "wait for user's choice" on an ambiguity | resolve via the Autonomous Decision Protocol; a *blocker* still stops |
-| `/composite-validation` step 2 — approve/defer prompt on integration failures | approve `critical` + `important`, defer `optional`, and record that the split was automatic |
-
-`/spec-run` additionally defers the `/execution-finalize` batched proposal decision without
+`/spec-run` defers the `/execution-finalize` batched proposal decision without
 prompting: retain pending proposals and report them at delivery; apply none.
 
 ### Batch proposals
 
 **`--batch` — proposal behavior.** `--batch` is `/atomic-validation-propose`'s flag, passed down
-unchanged by `/atomic-validation`, `/execution-execute`, `/validation-execute-fixes`, `/spec-run`, and
-`/pipeline`. It means: **record every proposal, prompt for nothing, apply nothing.** No
+unchanged by `/atomic-validation`, `/execution-execute`, `/validation-execute-fixes`, and
+`/spec-run`. It means: **record every proposal, prompt for nothing, apply nothing.** No
 caller may redefine it — in particular, no autonomous mode may read it as
-apply-without-asking. A workflow that wants the `Do Now` items applied applies them at a step of
-its own and declares that step as an override (`/pipeline` → `/execution-finalize` step 5).
+apply-without-asking.
 `/atomic-execution-tests --batch` is output-only: suppress duplicate digest display while recording
 the same evidence. It never adds or removes a review gate, skips RED or applies proposals.
 

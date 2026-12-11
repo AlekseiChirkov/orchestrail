@@ -41,6 +41,7 @@ class AmendmentContract(unittest.TestCase):
         current = AMENDMENT_ORACLE.load_pinned_amendment(ROOT / AMENDMENT)
         replacements = AMENDMENT_ORACLE.validate_replacements(current, ROOT)
         source = (ROOT / VALIDATOR).read_bytes().decode("utf-8")
+        source = AMENDMENT_ORACLE.restore_workflow_retirement(source, current)
         self.validator = AMENDMENT_ORACLE.reconstruct_source(source, replacements)
 
         workspace = tempfile.TemporaryDirectory(prefix="inventory-amendment-")
@@ -52,7 +53,7 @@ class AmendmentContract(unittest.TestCase):
             ("scripts", {"validate-contracts.sh"}),
             ("tests", {"fixtures", ORACLE.name}),
             ("tests/fixtures", {"validator-runtime"}),
-            (FIXTURES, {AMENDMENT.name}),
+            (FIXTURES, {AMENDMENT.name, AMENDMENT_ORACLE.RETIREMENT_AMENDMENT_NAME}),
         ):
             for child in (ROOT / directory).iterdir():
                 if child.name not in skip:
@@ -60,6 +61,11 @@ class AmendmentContract(unittest.TestCase):
         self.original_oracle = (ROOT / ORACLE).read_text(encoding="utf-8")
         self.legacy = {k: copy.deepcopy(current[k])
                        for k in ("paths", "removed_results", "resources", "added")}
+        for reviewed in current["workflow_retirement"]["resource_digests"]:
+            row = next(row for row in self.legacy["resources"] if row["name"] == reviewed["name"])
+            change = next(change for change in row["changes"]
+                          if change["field"] == "source_references" and change["path"] == reviewed["path"])
+            change["after"][0]["sha256"] = reviewed["after"]
         self.legacy["schema"] = 1
         payload = json.dumps({"schema_version": 1, "rows": MAP_ROWS}).encode()
         (self.root / "docs/name-map.json").write_bytes(payload)

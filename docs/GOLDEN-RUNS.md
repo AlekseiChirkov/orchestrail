@@ -76,13 +76,15 @@ for the 3.14 one.
 
 The shipped [case catalog](../tests/golden/cases/) contains synthetic Python projects,
 open tests, separate hidden assertions and reference histories. The CLI workflow names
-in the table select the case's recorded entry and flow.
+in the table select the case's recorded entry and flow. Historical `flat/pipeline` and
+`quick/pipeline` references support offline inspection and authorized recorded-only
+import. Live execution rejects those entries.
 
 | Case | CLI workflow | What the case checks |
 |---|---|---|
-| `flat` | `pipeline`, `spec-run` | Word statistics, dependency order and criteria coverage for a flat sequence of work |
+| `flat` | `spec-run`, `pipeline` (offline) | Word statistics, dependency order and criteria coverage for a flat sequence of work |
 | `composite` | `spec-run` | Amount parsing and formatting, their shared interface and the integrated result |
-| `quick` | `pipeline` | Slug construction and the constraints of the short workflow |
+| `quick` | `pipeline` (offline) | Slug construction and the constraints of the short workflow |
 | `bugfix` | `bugfix` | A page-boundary defect, its reproducing test and the neighboring behavior |
 
 Build a synthetic reference, then check its workspace using the run-log directory

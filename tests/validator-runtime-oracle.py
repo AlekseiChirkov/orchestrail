@@ -25,6 +25,8 @@ FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e
 
 
 AMENDMENT_SHA256 = "c3a96f35189e381cf79ab75d9eb6eddf39cc19f623577a63f4f46bd943fcee82"
+RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
+RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -183,7 +185,7 @@ def json_object(pairs: list) -> dict:
 
 def amendment_schema(amendment: dict) -> int:
     schema = amendment.get("schema") if isinstance(amendment, dict) else None
-    if type(schema) is not int or set(amendment) != AMENDMENT_FIELDS.get(schema):
+    if type(schema) is not int or set(amendment) - {"workflow_retirement"} != AMENDMENT_FIELDS.get(schema):
         raise ValueError("Invalid amendment fields")
     return schema
 
@@ -511,14 +513,55 @@ def apply_amendment(frozen: dict, amendment: dict) -> dict:
             items[:] = sorted([item for item in items if item["path"] != path] + copy.deepcopy(after),
                               key=lambda item: (item["path"], item.get("line", 0)))
     add_named_entries(amended, amendment["added"])
+    if retirement := amendment.get("workflow_retirement"):
+        project_retirement_inventory(amended, retirement)
+        for change in retirement["resource_digests"]:
+            row = next(row for row in amended["resources"] if row["name"] == change["name"])
+            reference = next(ref for ref in row["source_references"] if ref["path"] == change["path"])
+            if reference["sha256"] != change["before"]:
+                raise ValueError("Retirement resource does not match the historical digest")
+            reference["sha256"] = change["after"]
     return amended
+
+
+def restore_workflow_retirement(source: str, amendment: dict) -> str:
+    """Restore reviewed fragments for comparison against the original inventory."""
+    retirement = amendment.get("workflow_retirement")
+    if retirement is None:
+        return source
+    for fragment in retirement["source_fragments"]:
+        if source.count(fragment["after"]) != 1:
+            raise ValueError("Retirement source fragment is missing or repeated")
+        source = source.replace(fragment["after"], fragment["before"], 1)
+    return source
+
+
+def project_retirement_inventory(inventory: dict, retirement: dict) -> None:
+    """Project the verified historical comparison into the active source inventory."""
+    results = inventory["results"]
+    direct = set(retirement["direct_results"])
+    if (not direct or sum(row["name"] in direct for row in results) != len(direct)
+            or not direct <= {identity.removesuffix("#1") for identity in retirement["removed_checks"]}):
+        raise ValueError("Retirement result identities do not match the historical inventory")
+    results[:] = [row for row in results if row["name"] not in direct]
+    result = retirement["added_result"]
+    anchor = next(index for index, row in enumerate(results) if row["name"] == result["after"])
+    results.insert(anchor + 1, copy.deepcopy(result["value"]))
+    inventory["focused"].insert(0, copy.deepcopy(retirement["focused"]))
 
 
 def load_pinned_amendment(path: Path) -> dict:
     data = path.with_name("inventory-amendment.json").read_bytes()
     if hashlib.sha256(data).hexdigest() != AMENDMENT_SHA256:
         raise ValueError("Inventory amendment digest differs")
-    return json.loads(data, object_pairs_hook=json_object)
+    amendment = json.loads(data, object_pairs_hook=json_object)
+    retirement_path = path.with_name(RETIREMENT_AMENDMENT_NAME)
+    if retirement_path.exists():
+        retirement_data = retirement_path.read_bytes()
+        if hashlib.sha256(retirement_data).hexdigest() != RETIREMENT_AMENDMENT_SHA256:
+            raise ValueError("Workflow retirement amendment digest differs")
+        amendment["workflow_retirement"] = json.loads(retirement_data, object_pairs_hook=json_object)
+    return amendment
 
 
 def load_frozen_inventory(path: Path) -> dict:
@@ -534,7 +577,8 @@ def amended_source_inventory(source: Path, amendment: dict, include_resources=Tr
     if not replacements:
         return ORACLE.inventory(source, include_resources=include_resources)
 
-    reconstructed = reconstruct_source(source.read_bytes().decode("utf-8"), replacements)
+    historical = restore_workflow_retirement(source.read_bytes().decode("utf-8"), amendment)
+    reconstructed = reconstruct_source(historical, replacements)
     with tempfile.TemporaryDirectory(prefix="oracle-reconstructed-") as temp:
         root = Path(temp)
         scripts = root / "scripts"
@@ -545,7 +589,10 @@ def amended_source_inventory(source: Path, amendment: dict, include_resources=Tr
         (root / "tests").symlink_to(ROOT / "tests", target_is_directory=True)
         candidate = scripts / "validate-contracts.sh"
         candidate.write_bytes(reconstructed.encode("utf-8"))
-        return ORACLE.inventory(candidate, include_resources=include_resources)
+        inventory = ORACLE.inventory(candidate, include_resources=include_resources)
+        if retirement := amendment.get("workflow_retirement"):
+            project_retirement_inventory(inventory, retirement)
+        return inventory
 
 
 class SecurityContracts(unittest.TestCase):
@@ -787,7 +834,7 @@ class OracleContract(unittest.TestCase):
     def test_amendment_pins_unrelated_fields_order_and_resource_changes(self) -> None:
         path = ROOT / "tests/fixtures/validator-runtime/source-inventory.json.gz"
         raw = ORACLE.load_inventory(path)
-        amendment = json.loads(path.with_name("inventory-amendment.json").read_bytes())
+        amendment = load_pinned_amendment(path)
         amended = apply_amendment(raw, amendment)
         self.assertTrue(ORACLE.matches(amended, self.inventory))
         unrelated = copy.deepcopy(self.inventory)
@@ -823,7 +870,7 @@ class OracleContract(unittest.TestCase):
     def test_inventory_extension_accepts_only_the_named_additions(self) -> None:
         path = ROOT / "tests/fixtures/validator-runtime/source-inventory.json.gz"
         raw = ORACLE.load_inventory(path)
-        amendment = json.loads(path.with_name("inventory-amendment.json").read_bytes())
+        amendment = load_pinned_amendment(path)
         added = amendment.get("added", {})
         self.assertEqual([item["value"]["name"] for item in added.get("results", [])], NAMED_RESULTS)
         self.assertEqual([item["value"]["name"] for item in added.get("expressions", [])],
@@ -1028,11 +1075,27 @@ class OracleContract(unittest.TestCase):
         inventory = self.inventory
         self.assertIsInstance(inventory, dict)
         self.assertEqual(len(inventory["expressions"]), 38)
-        self.assertEqual(len(inventory["focused"]), 38)
+        self.assertEqual(len(inventory["focused"]), 39)
         self.assertGreater(len(inventory["results"]), 38)
         self.assertEqual(len(inventory["resources"]), 38)
         self.assertTrue(all(row["classification"] in {"independent", "exclusive", "conflict"}
                             and row["evidence"] for row in inventory["resources"]))
+
+    def test_retirement_inventory_matches_the_owner_approved_coverage_entries(self) -> None:
+        retirement = self.amendment["workflow_retirement"]
+        ledger = json.loads((ROOT / "scripts/test-coverage-baseline.json").read_bytes())
+        reference = retirement["approval_reference"]
+        approvals = [row for row in ledger["approved_changes"] if row["approval_reference"] == reference]
+        self.assertEqual(len(approvals), 16)
+        self.assertEqual([row["identity"] for row in approvals], retirement["removed_checks"])
+        for row in approvals:
+            with self.subTest(identity=row["identity"]):
+                self.assertEqual((row["unit"], row["kind"], row["approved_by"], row["evidence"]),
+                                 ("contract-validator", "removed", "owner", reference))
+        self.assertTrue((ROOT / reference).is_file())
+        self.assertTrue(set(retirement["direct_results"]).isdisjoint(
+            row["name"] for row in self.inventory["results"]))
+        self.assertIn(retirement["added_result"]["value"], self.inventory["results"])
 
     def test_matching_inventory_is_accepted(self) -> None:
         inventory = {"results": ["first", "second"],

@@ -32,7 +32,7 @@ each child re-enters the cycle at `/atomic-execution-tests`. Tests are never dis
 blocker like any other: set `blocker:`, stop, report. Do not downgrade the gate to `none`
 to get unblocked — that converts an external problem into a permanent hole in coverage.
 
-**Autonomous modes.** `/pipeline` and autonomous Discovery do not suspend this rule.
+**Autonomous modes.** Apply this rule during autonomous development.
 The test-level gate is decided by `contract-tdd-tests → ## Test-level gate`, not by the Autonomous Decision
 Protocol, and `none` still requires its justification line. An autonomous run may not
 choose `none` to save time.

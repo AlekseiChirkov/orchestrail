@@ -99,6 +99,14 @@ REPOSITORY_PATH = re.compile(r"(?:rules|workflows|harness|templates)/[A-Za-z0-9_
 CHECK_DESCRIPTION = re.compile(r'(^[ \t]*check[ \t]+|(?<=[;&|])[ \t]*check[ \t]+)"(?:[^"\\]|\\.)*"')
 MIGRATION_RECORD = "docs/audits/*-rule-migration-map.md"
 FROZEN_FIXTURES = "tests/fixtures/validator-runtime/"
+RETIRED_WORKFLOWS = frozenset(
+    Path(__file__).with_name("retired-workflows.txt").read_text(encoding="utf-8").splitlines()
+)
+RETIRED_NAMES = "|".join(re.escape(name) for name in sorted(RETIRED_WORKFLOWS))
+RETIRED_REFERENCE = re.compile(
+    rf"(?<![A-Za-z0-9_./-])(?:/(?:{RETIRED_NAMES})(?![A-Za-z0-9_-])"
+    rf"|(?:workflows/)?(?:{RETIRED_NAMES})\.md(?![A-Za-z0-9_/-]|\.[A-Za-z0-9]))"
+)
 # The generated coverage baseline stores validator check descriptions as runtime identities.
 REFERENCE_EXCLUSIONS = frozenset({
     "scripts/check-lint-instructions.py", "scripts/check-deploy-skills.py", "scripts/test-coverage-baseline.json",
@@ -638,6 +646,9 @@ def check_active_references(lint: InstructionLint, rows: list[NameRow], retained
                 if (any(unquote_record_cell(cell).lstrip(" `*_").casefold().startswith("rules file") for cell in cells)
                         and is_table_divider(divider, len(cells), optional_outer_pipes=True)):
                     lint.report("resolution-rule-missing", path, number, "Obsolete rule reference column.")
+            if path.suffix == ".md" and relative.split("/", 1)[0] not in {"tests", "scripts"}:
+                if retired := RETIRED_REFERENCE.search(contract_line):
+                    lint.report("retired-workflow-reference", path, number, f"Retired command reference: {retired[0]}.")
             if (relative, original_line) not in retained:
                 stale = sorted({old for old, pattern, allowed in names if pattern.search(allowed.sub(" ", line))})
                 if stale:
@@ -844,6 +855,11 @@ def check_bootstrap(
 
 
 def check_installed_names(lint: InstructionLint) -> None:
+    for name in sorted(RETIRED_WORKFLOWS):
+        path = lint.root / "workflows" / f"{name}.md"
+        if path.exists() or path.is_symlink():
+            lint.report("retired-workflow-source", path, 0, f"Retired workflow source: {name}.")
+
     rules = {path.stem: path for path in installed_source_paths(lint.root, ("rules",))}
     for path in installed_source_paths(lint.root, ("workflows",)):
         if rule := rules.get(path.stem):
@@ -1108,7 +1124,12 @@ def main() -> int:
 
     lint = InstructionLint(args.root)
     record = read_migration_record(lint)
-    rows = read_name_map(lint)
+    name_map = read_name_map(lint)
+    # The frozen oracle still reads historical rename rows from the unchanged map.
+    rows = None if name_map is None else [
+        row for row in name_map
+        if row.kind != "workflow" or not {row.old, *row.new} <= RETIRED_WORKFLOWS
+    ]
     commands = {name for row in rows or [] if row.kind == "workflow" for name in row.new}
     check_source_metadata(lint, bootstrap_size_exceptions(record))
     check_installed_names(lint)

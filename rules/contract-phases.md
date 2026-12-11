@@ -81,11 +81,11 @@ mechanism, use the listed fallback or stop before side effects. Report mechanism
 
 | Behaviour | Workflow | Requires | Without it |
 | --- | --- | --- | --- |
-| Orchestrated run with Implementer, Validator and Arbiter workers | `spec-run` | `sub-agents`, `agent-messaging`, `git` | Stop before Step 0 and use `/pipeline <task-directory>`. |
-| Parallel children | `spec-run` | `worktrees`, `concurrent-sub-agents` | Run sequentially and record the reason while parallel support is unavailable. |
+| Orchestrated run with Implementer, Validator and Arbiter workers | `spec-run` | `sub-agents`, `agent-messaging`, `git` | Stop before Step 0. Restore capability or use an eligible standalone phase. |
+| Parallel children | `spec-run` | `worktrees`, `concurrent-sub-agents` | Run sequentially and record why parallel support is unavailable. |
 | Devil's Advocate critic | `spec-draft` | `sub-agents`, `agent-messaging` | Review inline and record `critic: inline`. |
 | Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | Run inline when no explicit switch is required. Stop when the switch is required. |
-| Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `pipeline`, `spec-run`, `retro` | `hooks` | Log from the prompt with `note: approximate`. |
+| Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `spec-run`, `retro` | `hooks` | Log from the prompt with `note: approximate`. |
 | Autonomous specification delivery | `deliver-spec` | `sub-agents`, `agent-messaging`, `git` | Report unavailable required tools before editing the spec or creating delivery state. |
 
 ## Flow tiers
