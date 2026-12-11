@@ -1,0 +1,19 @@
+scripts/check-finalization-safety.py
+  s_d6d4d129923967::t_512820080dde94 10,431-443
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8fa18eac6b10e4f8291a34bdd7cf5a403e29791",
+  "prompts": {},
+  "sessions": {
+    "s_d6d4d129923967": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-abd09abd711367b34",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
