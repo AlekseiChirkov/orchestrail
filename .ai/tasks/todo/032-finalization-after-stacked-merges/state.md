@@ -125,8 +125,8 @@ T-03 | Hook verification of stack-merge leases | atomic-tests: green | atomic-ex
   branch: feat/hook-stack-merge-leases
   base_branch: feat/stack-merge-remote-leases
   base_commit: f4b203e37b102f50f691712d203ae14ca9e75878
-  commits: 3d16e42619791679c4dc3a3e3d7b1e99e78086fe, 40dc918b717f1887e8f8744f3dbe743d391deb22, 9f1e3a57a9884f1e084c17197b92dae6a1be95e7
-  pr:
+  commits: 3d16e42619791679c4dc3a3e3d7b1e99e78086fe, 40dc918b717f1887e8f8744f3dbe743d391deb22, 9f1e3a57a9884f1e084c17197b92dae6a1be95e7, 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/292
   last_action: atomic validation complete — DONE at 9f1e3a57: AC-11, AC-12, AC-22, AC-23 met; C-1 conditions 2–6 evaluated only for the matched planned remote deletion in 4 + N reads; safety suite 27 OK
   target_files: hooks/git_rails.py, scripts/check-finalization-safety.py
   blocker: none
@@ -150,7 +150,12 @@ T-03 | Hook verification of stack-merge leases | atomic-tests: green | atomic-ex
          validation: clean clone of feat/hook-stack-merge-leases at 9f1e3a57 — validate-contracts.sh 925 passed, 0 failed, 2 skipped, exit 0
 
 T-04 | Stack-merge policy, decision record and baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+  branch: feat/stack-merge-policy-records
+  base_branch: feat/hook-stack-merge-leases
+  base_commit: 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
+  commits:
+  pr:
+  last_action: branch created
   target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
   blocker: none
   notes:
