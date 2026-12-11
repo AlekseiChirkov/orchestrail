@@ -134,6 +134,7 @@ class _Plan:
     adapters: list[_Adapter]
     journal: _Journal
     leftovers: tuple[Path, ...]
+    obsolete_retired_names: frozenset[str]
 
 
 def _digest(data: bytes) -> str:
@@ -732,9 +733,10 @@ def _plan_harness(
             if stat.S_ISDIR(mode):
                 skill = directory / "SKILL.md"
                 skill_mode = _mode(skill, "unsafe-target")
-                if skill_mode is not None and not stat.S_ISREG(skill_mode):
+                if skill_mode is not None:
                     leftovers.append(skill)
-                    continue
+                    if not stat.S_ISREG(skill_mode):
+                        continue
             leftovers.append(directory)
         elif stat.S_ISDIR(mode):
             leftovers.append(directory)
@@ -822,7 +824,8 @@ def _build_plan(
     manifest_dir = state.manifest_dir
     journal = _read_journal(manifest_dir / _JOURNAL_NAME, adapters) if recover else _Journal({}, None)
     skills = _load_skill_sources(source)
-    leftover_names = sorted((_load_leftover_names(source) | _RETIRED_SKILL_NAMES) - skills.keys())
+    obsolete_retired_names = _RETIRED_SKILL_NAMES.difference(skills)
+    leftover_names = sorted((_load_leftover_names(source) - skills.keys()) | obsolete_retired_names)
     source_revision = _source_revision(source)
 
     actions: list[_Action] = []
@@ -845,7 +848,8 @@ def _build_plan(
         if manifest is None or manifest.contents != updated:
             manifests[path] = updated
             previous_manifests[path] = None if manifest is None else _digest(manifest.contents)
-    return _Plan(tuple(actions), manifests, tuple(notices), previous_manifests, adapters, journal, tuple(leftovers))
+    return _Plan(tuple(actions), manifests, tuple(notices), previous_manifests, adapters, journal,
+                 tuple(leftovers), obsolete_retired_names)
 
 
 def _plan_deployment(source: Path, hook_result: str) -> _Plan:
@@ -987,6 +991,9 @@ def _clean_deployment_temporaries(plan: _Plan, state: _DeploymentPaths) -> None:
     for adapter in plan.adapters:
         root = adapter.skills_dir_resolved
         preserve = {path.name for path in plan.leftovers if path.parent == root}
+        # Retirement removes only the digest-owned skill file, including when
+        # its directory contains files that resemble deployment temporaries.
+        preserve.update(plan.obsolete_retired_names)
         _clean_target_temporaries(root, visit_children=True, preserve=preserve)
     for directory in {adapter.always_on_resolved.parent for adapter in plan.adapters}:
         preserve = {path.name for path in state.registry_addresses if path.parent == directory}
