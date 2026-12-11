@@ -144,8 +144,8 @@ T-04 | Serve bounded graph navigation | atomic-tests: green | atomic-execution: 
   branch: feat/codegraph-navigation
   base_branch: feat/codegraph-index-cache
   base_commit: f081410af202ac43a710d53df871aaeba31acd56
-  commits: 33c9d2f215bef74944f0d71c2b4576e44d0ce4e2, 558cd4f276ea0e3e008803662690ba29b9e75d3a, 11d232b1da049fd175c526edd0c1f0a41abf0152, df98864efee054736604d3a3a29bcdbd6f439039, 14ab2740118ebf2c4d73498e7e8fd2cdc0d1f4c5, b3f6b54b471ea58e2ebf1c5bf078833d68370d6c, 6784ec0afc7cbeee4dc217cb8da0a2afbb69a958, d08e600557e8c1c4ea20919b7bdc8b255596d401
-  pr: none
+  commits: 33c9d2f215bef74944f0d71c2b4576e44d0ce4e2, 558cd4f276ea0e3e008803662690ba29b9e75d3a, 11d232b1da049fd175c526edd0c1f0a41abf0152, df98864efee054736604d3a3a29bcdbd6f439039, 14ab2740118ebf2c4d73498e7e8fd2cdc0d1f4c5, b3f6b54b471ea58e2ebf1c5bf078833d68370d6c, 6784ec0afc7cbeee4dc217cb8da0a2afbb69a958, d08e600557e8c1c4ea20919b7bdc8b255596d401, 356c5f39cd36be7351dd97630b8e626c1fdf7803
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/302
 
 T-05 | Deploy graph navigation to both harnesses | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Discovery decomposition recorded
