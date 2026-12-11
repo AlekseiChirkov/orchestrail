@@ -1657,59 +1657,6 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
         self.assertIn('prior', ' '.join(prior['trust_limitations']))
         self.assertEqual('unverified', prior['outcomes']['deployment'])
 
-    STACK_PULL_REQUESTS = ('https://github.com/fixture-org/product/pull/201',
-                           'https://github.com/fixture-org/product/pull/202',
-                           'https://github.com/fixture-org/product/pull/203')
-    NOT_MERGE_ONLY = 'head is not a merge-only first-parent descendant of the recorded tip'
-
-    def stack_branches(self) -> tuple[str, str]:
-        """Return to the baseline and cut two stacked leaves above the delivery tip."""
-        self.git(self.repo, 'reset', '--hard', self.base)
-        tips = []
-        for branch, start, name in (('feat/next', self.tip, 'next'), ('feat/third', 'feat/next', 'third')):
-            self.git(self.repo, 'checkout', '-b', branch, start)
-            (self.repo / name).write_text(name + ' stack leaf\n')
-            self.git(self.repo, 'add', name)
-            self.git(self.repo, 'commit', '-m', 'feat: add ' + name + ' stack leaf')
-            tips.append(self.git(self.repo, 'rev-parse', 'HEAD'))
-        self.git(self.repo, 'checkout', 'main')
-        return tips[0], tips[1]
-
-    def detached_merge(self, onto: str, other: str) -> str:
-        """Merge without moving any local branch, as a hosted stack merge does."""
-        self.git(self.repo, 'checkout', '--detach', onto)
-        self.git(self.repo, 'merge', '--no-ff', other, '-m', 'merge: integrate stacked work')
-        merge = self.git(self.repo, 'rev-parse', 'HEAD')
-        self.git(self.repo, 'checkout', 'main')
-        return merge
-
-    def integrate(self, head: str) -> str:
-        self.git(self.repo, 'merge', '--no-ff', head, '-m', 'merge: integrate delivery')
-        return self.git(self.repo, 'rev-parse', 'HEAD')
-
-    def write_stack_state(self, next_tip: str, third_tip: str) -> None:
-        self.write_state(extra='  pr: ' + self.STACK_PULL_REQUESTS[0] + '\n')
-        leaves = ''.join(
-            f'T-0{number} | Stack leaf {number} | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
-            f'  branch: {branch}\n  base_branch: {base_branch}\n  base_commit: {base_commit}\n'
-            f'  commits: {tip}\n  pr: {self.STACK_PULL_REQUESTS[number - 1]}\n'
-            for number, branch, base_branch, base_commit, tip in (
-                (2, 'feat/next', 'feat/delivery', self.tip, next_tip),
-                (3, 'feat/third', 'feat/next', next_tip, third_tip)))
-        path = self.task / 'state.md'
-        path.write_text(path.read_text().replace('## Solution Design', leaves + '## Solution Design', 1))
-        with (self.task / 'plan.md').open('a') as stream:
-            stream.write('| T-02 | Stack leaf 2 | T-01 | reviewed |\n| T-03 | Stack leaf 3 | T-02 | reviewed |\n')
-
-    def stack_receipt(self, index: int, head: str, merge: str | None, state: str = 'MERGED') -> dict:
-        head_ref, base_ref = (('feat/delivery', 'main'), ('feat/next', 'feat/delivery'),
-                              ('feat/third', 'feat/next'))[index]
-        merged = state == 'MERGED'
-        return {'url': self.STACK_PULL_REQUESTS[index], 'repository': str(self.repo), 'head_ref': head_ref,
-                'head_sha': head, 'base_ref': base_ref, 'state': state,
-                'merge_commit': merge if merged else None,
-                'merged_at': datetime.now(timezone.utc).isoformat() if merged else None}
-
     def put_stack_evidence(self, receipts: list[dict], *, verified: bool, **fields: object) -> None:
         attestations = [self.final_verification_receipt()] if verified else []
         self.put_evidence(pull_requests=receipts, attestations=attestations, **fields)
@@ -1726,10 +1673,6 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
         self.put_stack_evidence([self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
                                  self.stack_receipt(2, third_tip, upper)], verified=verified)
         return {'next': next_tip, 'third': third_tip, 'upper': upper, 'lower': lower, 'integration': integration}
-
-    def stack_merge_heads(self, result: dict) -> dict[str, object]:
-        return {candidate['branch']: candidate.get('stack_merge_heads')
-                for candidate in result['repositories'][0]['candidates']}
 
     def refused_head(self, result: dict, *fragments: str) -> None:
         self.blocked(result, 'pr-head-mismatch')

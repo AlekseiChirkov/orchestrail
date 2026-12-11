@@ -1676,6 +1676,274 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual('ready', result['status'], result)
         self.assertEqual({'service', 'client'}, {r['name'] for r in result['repositories']})
 
+    def test_foreign_repository_tip_brought_into_a_remote_tip_is_not_a_recorded_branch(self) -> None:
+        self.test_recorded_multi_repository_set_checks_every_stack()
+        service, client = self.root / 'service', self.root / 'client'
+        client_tip = self.git(client, 'rev-parse', 'feat/client')
+        self.git(client, 'fetch', str(service), 'feat/delivery')
+        self.assertEqual(self.tip, self.git(client, 'rev-parse', 'FETCH_HEAD'))
+        self.git(client, 'checkout', '--detach', client_tip)
+        self.git(client, 'merge', '--no-ff', '--allow-unrelated-histories', self.tip, '-m', 'merge: integrate service work')
+        foreign = self.git(client, 'rev-parse', 'HEAD')
+        self.git(client, 'checkout', 'main')
+        self.git(client, 'merge', '--no-ff', foreign, '-m', 'merge: integrate client delivery')
+        remote = self.root / 'client-origin.git'
+        self.git(self.root, 'init', '--bare', str(remote))
+        self.git(client, 'remote', 'add', 'origin', str(remote))
+        self.git(client, 'push', 'origin', 'main', foreign + ':refs/heads/feat/client')
+        self.git(remote, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+        self.refused_remote(self.call(), 'merge ' + foreign + ' brings in no other recorded branch')
+
+    STACK_PULL_REQUESTS = ('https://github.com/fixture-org/product/pull/201',
+                           'https://github.com/fixture-org/product/pull/202',
+                           'https://github.com/fixture-org/product/pull/203')
+    NOT_MERGE_ONLY = 'head is not a merge-only first-parent descendant of the recorded tip'
+
+    def stack_branches(self) -> tuple[str, str]:
+        """Return to the baseline and cut two stacked leaves above the delivery tip."""
+        self.git(self.repo, 'reset', '--hard', self.base)
+        tips = []
+        for branch, start, name in (('feat/next', self.tip, 'next'), ('feat/third', 'feat/next', 'third')):
+            self.git(self.repo, 'checkout', '-b', branch, start)
+            (self.repo / name).write_text(name + ' stack leaf\n')
+            self.git(self.repo, 'add', name)
+            self.git(self.repo, 'commit', '-m', 'feat: add ' + name + ' stack leaf')
+            tips.append(self.git(self.repo, 'rev-parse', 'HEAD'))
+        self.git(self.repo, 'checkout', 'main')
+        return tips[0], tips[1]
+
+    def detached_merge(self, onto: str, other: str) -> str:
+        """Merge without moving any local branch, as a hosted stack merge does."""
+        self.git(self.repo, 'checkout', '--detach', onto)
+        self.git(self.repo, 'merge', '--no-ff', other, '-m', 'merge: integrate stacked work')
+        merge = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'checkout', 'main')
+        return merge
+
+    def integrate(self, head: str) -> str:
+        self.git(self.repo, 'merge', '--no-ff', head, '-m', 'merge: integrate delivery')
+        return self.git(self.repo, 'rev-parse', 'HEAD')
+
+    def write_stack_state(self, next_tip: str, third_tip: str) -> None:
+        self.write_state(extra='  pr: ' + self.STACK_PULL_REQUESTS[0] + '\n')
+        leaves = ''.join(
+            f'T-0{number} | Stack leaf {number} | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+            f'  branch: {branch}\n  base_branch: {base_branch}\n  base_commit: {base_commit}\n'
+            f'  commits: {tip}\n  pr: {self.STACK_PULL_REQUESTS[number - 1]}\n'
+            for number, branch, base_branch, base_commit, tip in (
+                (2, 'feat/next', 'feat/delivery', self.tip, next_tip),
+                (3, 'feat/third', 'feat/next', next_tip, third_tip)))
+        path = self.task / 'state.md'
+        path.write_text(path.read_text().replace('## Solution Design', leaves + '## Solution Design', 1))
+        with (self.task / 'plan.md').open('a') as stream:
+            stream.write('| T-02 | Stack leaf 2 | T-01 | reviewed |\n| T-03 | Stack leaf 3 | T-02 | reviewed |\n')
+
+    def stack_receipt(self, index: int, head: str, merge: str | None, state: str = 'MERGED') -> dict:
+        head_ref, base_ref = (('feat/delivery', 'main'), ('feat/next', 'feat/delivery'),
+                              ('feat/third', 'feat/next'))[index]
+        merged = state == 'MERGED'
+        return {'url': self.STACK_PULL_REQUESTS[index], 'repository': str(self.repo), 'head_ref': head_ref,
+                'head_sha': head, 'base_ref': base_ref, 'state': state,
+                'merge_commit': merge if merged else None,
+                'merged_at': datetime.now(timezone.utc).isoformat() if merged else None}
+
+    def stack_merge_heads(self, result: dict) -> dict[str, object]:
+        return {candidate['branch']: candidate.get('stack_merge_heads')
+                for candidate in result['repositories'][0]['candidates']}
+
+    def publish_stack(self, delivery: str, following: str, third: str) -> Path:
+        """Publish integration and the three stack branches at the given commits on a bare origin."""
+        remote = self.root / 'origin.git'
+        self.git(self.root, 'init', '--bare', str(remote))
+        self.git(self.repo, 'remote', 'add', 'origin', str(remote))
+        self.git(self.repo, 'push', 'origin', 'main', delivery + ':refs/heads/feat/delivery',
+                 following + ':refs/heads/feat/next', third + ':refs/heads/feat/third')
+        self.git(remote, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+        return remote
+
+    def merged_remote_stack(self, *, published: bool = True) -> dict:
+        """Leaves merged one pull request at a time; remote branches are left at their merge tips."""
+        next_tip, third_tip = self.stack_branches()
+        upper = self.detached_merge(next_tip, third_tip)
+        lower = self.detached_merge(self.tip, upper)
+        integration = self.integrate(lower)
+        self.write_stack_state(next_tip, third_tip)
+        self.put_evidence(pull_requests=[self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
+                                         self.stack_receipt(2, third_tip, upper)])
+        stack = {'next': next_tip, 'third': third_tip, 'upper': upper, 'lower': lower, 'integration': integration}
+        if published:
+            stack['remote'] = self.publish_stack(lower, upper, third_tip)
+        return stack
+
+    def remote_entry(self, branch: str, head: str, brought_in: list[str]) -> dict:
+        return {'source': 'remote', 'reference': 'refs/heads/' + branch, 'head_sha': head,
+                'chain_merges': [head], 'brought_in': brought_in}
+
+    def refused_remote(self, result: dict, *fragments: str) -> None:
+        self.blocked(result, 'remote-tip-changed')
+        reason = next(item['reason'] for item in result['failures'] if item['check'] == 'remote-tip-changed')
+        for fragment in fragments:
+            self.assertIn(fragment, reason, result)
+
+    def rewrite_remote_lease(self, prior: dict, branch: str, lease: str) -> str:
+        """Rebind a prepared journal and its hook receipt to another remote lease; return the new revision."""
+        from finalization_support import digest, encoded
+        journal_path = Path(prior['journal_path'])
+        journal = json.loads(journal_path.read_text())
+        for repository in journal['repositories']:
+            for candidate in repository['candidates']:
+                if candidate['branch'] == branch:
+                    candidate['expected_remote_tip'] = lease
+        for action in journal['actions']:
+            if action['kind'] == 'remote-delete' and action['branch'] == branch:
+                action['expected_tip'] = lease
+                action['command'][4] = '--force-with-lease=refs/heads/' + branch + ':' + lease
+        journal['plan_digest'] = digest(encoded({key: journal[key] for key in ('repositories', 'actions')}))
+        journal_path.write_bytes(encoded(journal))
+        revision = digest(journal_path.read_bytes())
+        for receipt_path in map(Path, prior['hook_receipts']):
+            receipt = json.loads(receipt_path.read_text())
+            receipt['candidates'] = next(repository['candidates'] for repository in journal['repositories']
+                                         if repository['path'] == receipt['repository'])
+            receipt['journal_revision'] = revision
+            receipt['plan_digest'] = journal['plan_digest']
+            receipt_path.write_bytes(encoded(receipt))
+        return revision
+
+    def remote_deletion_receipt(self, result: dict, branch: str) -> dict:
+        planned = next(action['id'] for action in result['actions']
+                       if action['kind'] == 'remote-delete' and action['branch'] == branch)
+        return next(row for row in result['action_receipts'] if row['id'] == planned)
+
+    def test_remote_stack_merge_tips_are_leased_while_recovery_keeps_original_tips(self) -> None:
+        stack = self.merged_remote_stack()
+        result = self.prepare()
+        leases = {'feat/delivery': stack['lower'], 'feat/next': stack['upper'], 'feat/third': stack['third']}
+        remote_actions = {action['branch']: action for action in result['actions'] if action['kind'] == 'remote-delete'}
+        self.assertEqual(set(leases), set(remote_actions))
+        for branch, lease in leases.items():
+            self.assertEqual(['git', '-C', str(self.repo), 'push', f'--force-with-lease=refs/heads/{branch}:{lease}',
+                              'origin', ':refs/heads/' + branch], remote_actions[branch]['command'])
+            self.assertEqual(lease, remote_actions[branch]['expected_tip'])
+        originals = {'feat/delivery': self.tip, 'feat/next': stack['next'], 'feat/third': stack['third']}
+        candidates = {candidate['branch']: candidate for candidate in result['repositories'][0]['candidates']}
+        for branch, tip in originals.items():
+            self.assertEqual(tip, candidates[branch]['expected_tip'])
+            self.assertEqual(['git', '-C', str(self.repo), 'branch', branch, tip], candidates[branch]['recovery_command'])
+            self.assertEqual(leases[branch], candidates[branch]['expected_remote_tip'])
+        local_actions = {action['branch']: action['expected_tip'] for action in result['actions'] if action['kind'] == 'local-delete'}
+        self.assertEqual(originals, local_actions)
+        tips = [self.tip, stack['next'], stack['third']]
+        self.assertEqual(tips, result['recovery_actions'][0]['tips'])
+        self.assertEqual(''.join(tip + '\n' for tip in tips), result['recovery_actions'][0]['stdin'])
+        self.assertEqual(tips, result['recovery'][0]['tips'])
+        self.assertEqual({
+            'feat/delivery': [self.remote_entry('feat/delivery', stack['lower'], ['feat/next', 'feat/third'])],
+            'feat/next': [self.remote_entry('feat/next', stack['upper'], ['feat/third'])],
+            'feat/third': [],
+        }, self.stack_merge_heads(result))
+
+    def test_remote_tip_with_unrecorded_commit_is_unrelated_work_naming_it(self) -> None:
+        next_tip, third_tip = self.stack_branches()
+        upper = self.detached_merge(next_tip, third_tip)
+        self.git(self.repo, 'checkout', '--detach', upper)
+        (self.repo / 'unrecorded').write_text('unrecorded work\n')
+        self.git(self.repo, 'add', 'unrecorded')
+        self.git(self.repo, 'commit', '-m', 'feat: add unrecorded work')
+        unrecorded = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'checkout', 'main')
+        lower = self.detached_merge(self.tip, unrecorded)
+        integration = self.integrate(lower)
+        self.write_stack_state(next_tip, third_tip)
+        self.put_evidence(pull_requests=[self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
+                                         self.stack_receipt(2, third_tip, upper)])
+        self.publish_stack(lower, upper, third_tip)
+        self.refused_remote(self.call(), 'Remote refs/heads/feat/delivery has unrelated work; unrecorded commit ' + unrecorded)
+
+    def test_remote_tip_merging_a_non_candidate_branch_names_the_merge(self) -> None:
+        stack = self.merged_remote_stack(published=False)
+        self.git(self.repo, 'checkout', '-b', 'topic/other', self.base)
+        (self.repo / 'other').write_text('other work\n')
+        self.git(self.repo, 'add', 'other')
+        self.git(self.repo, 'commit', '-m', 'feat: add other work')
+        self.git(self.repo, 'checkout', 'main')
+        other = self.detached_merge(stack['lower'], 'topic/other')
+        self.integrate(other)
+        self.publish_stack(other, stack['upper'], stack['third'])
+        self.refused_remote(self.call(), 'merge ' + other + ' brings in no other recorded branch')
+
+    def refused_single_parent_remote_tip(self, squash: bool) -> None:
+        next_tip, third_tip = self.stack_branches()
+        if squash:
+            self.git(self.repo, 'checkout', '--detach', self.tip)
+            self.git(self.repo, 'merge', '--squash', next_tip)
+            self.git(self.repo, 'commit', '-m', 'feat: squash next stack leaf')
+            head = self.git(self.repo, 'rev-parse', 'HEAD')
+            self.git(self.repo, 'checkout', 'main')
+        else:
+            head = third_tip
+        integration = self.integrate(head)
+        self.write_stack_state(next_tip, third_tip)
+        self.put_evidence(pull_requests=[self.stack_receipt(0, head, integration), self.stack_receipt(1, next_tip, head),
+                                         self.stack_receipt(2, third_tip, head)])
+        self.publish_stack(head, next_tip, third_tip)
+        self.refused_remote(self.call(), 'Remote refs/heads/feat/delivery has unrelated work; ' + self.NOT_MERGE_ONLY)
+
+    def test_squashed_remote_tip_is_not_merge_only(self) -> None:
+        self.refused_single_parent_remote_tip(squash=True)
+
+    def test_fast_forwarded_remote_tip_is_not_merge_only(self) -> None:
+        self.refused_single_parent_remote_tip(squash=False)
+
+    def test_journal_bound_original_tip_refuses_a_later_stack_merge_tip(self) -> None:
+        next_tip, third_tip = self.stack_branches()
+        upper = self.detached_merge(next_tip, third_tip)
+        lower = self.detached_merge(self.tip, upper)
+        integration = self.integrate(lower)
+        self.write_stack_state(next_tip, third_tip)
+        self.put_evidence(pull_requests=[self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
+                                         self.stack_receipt(2, third_tip, upper)])
+        self.publish_stack(self.tip, next_tip, third_tip)
+        prior = self.prepare()
+        self.git(self.repo, 'push', 'origin', lower + ':refs/heads/feat/delivery')
+        self.blocked(self.checkpoint('record', prior), 'remote-tip-changed')
+
+    def test_remote_tip_object_missing_locally_is_unavailable(self) -> None:
+        stack = self.merged_remote_stack()
+        clone = self.root / 'second-clone'
+        self.git(self.root, 'clone', '--quiet', str(stack['remote']), str(clone))
+        tree = self.git(clone, 'rev-parse', stack['lower'] + '^{tree}')
+        unseen = self.git(clone, '-c', 'user.name=Fixture Author', '-c', 'user.email=fixture@example.invalid',
+                          'commit-tree', '-p', stack['lower'], '-p', stack['third'], '-m', 'merge: integrate elsewhere', tree)
+        self.git(clone, 'push', 'origin', unseen + ':refs/heads/feat/delivery')
+        missing = subprocess.run(['git', '-C', str(self.repo), 'cat-file', '-e', unseen + '^{commit}'],
+                                 capture_output=True, env=self.environment())
+        self.assertNotEqual(0, missing.returncode, 'The new remote tip must be absent locally')
+        self.refused_remote(self.call(), 'head object is unavailable')
+
+    def test_journal_bound_stack_merge_tip_stays_reported_until_and_after_remote_deletion(self) -> None:
+        stack = self.merged_remote_stack()
+        prior = self.prepare()
+        entry = self.remote_entry('feat/delivery', stack['lower'], ['feat/next', 'feat/third'])
+        unchanged = self.checkpoint('record', prior)
+        self.assertEqual('recorded', unchanged['status'], unchanged)
+        self.assertFalse(self.remote_deletion_receipt(unchanged, 'feat/delivery')['satisfied'], unchanged)
+        self.assertIn(entry, self.stack_merge_heads(unchanged)['feat/delivery'])
+        self.git(stack['remote'], 'update-ref', '-d', 'refs/heads/feat/delivery')
+        deleted = self.checkpoint('record', unchanged)
+        self.assertEqual('recorded', deleted['status'], deleted)
+        self.assertTrue(self.remote_deletion_receipt(deleted, 'feat/delivery')['satisfied'], deleted)
+        self.assertIn(entry, self.stack_merge_heads(deleted)['feat/delivery'])
+
+    def test_journal_rebound_to_a_non_stack_remote_lease_is_refused(self) -> None:
+        stack = self.merged_remote_stack()
+        prior = self.prepare()
+        candidates = {candidate['branch']: candidate for candidate in prior['repositories'][0]['candidates']}
+        self.assertEqual(stack['lower'], candidates['feat/delivery']['expected_remote_tip'])
+        self.git(self.repo, 'push', '--force', 'origin', stack['next'] + ':refs/heads/feat/delivery')
+        revision = self.rewrite_remote_lease(prior, 'feat/delivery', stack['next'])
+        self.blocked(self.call('record', args=('--authorize', '--expected-revision', revision)), 'remote-tip-changed')
+
 
 class ArchivedRelocationChecks(unittest.TestCase):
     TASK_OLD = '.ai/tasks/completed/task-25-spec-driven-pr-review-p1'
