@@ -240,6 +240,9 @@ class InstructionMetadataTests(unittest.TestCase):
         scripts.mkdir()
         for name in ("lint-instructions.py", "measure-context.py"):
             shutil.copyfile(SOURCE / "scripts" / name, scripts / name)
+        inventory = scripts / "retired-workflows.txt"
+        self.assertTrue(inventory.is_file(), "The exported lint fixture lacks retirement metadata.")
+        self.assertEqual(inventory.read_bytes(), (SOURCE / "scripts" / inventory.name).read_bytes())
         before = {path.relative_to(self.workspace) for path in self.workspace.rglob("*")}
 
         result = subprocess.run(
@@ -2670,6 +2673,10 @@ class MigrationEvidenceContract(unittest.TestCase):
         rows = self.table("## Pre-existing reference defects", 3)
         mapped = {f"{row['kind']}s/{row['old']}.md": f"{row['kind']}s/{row['new'][0]}.md"
                   for row in name_map()["rows"] if row["kind"] in {"rule", "workflow"}}
+        retired = "workflows/phase-pipeline.md"
+        self.assertEqual(sum(location.startswith(f"`{retired}:") for location, _, _ in rows), 22)
+        for relative in (retired, mapped[retired]):
+            self.assertFalse((SOURCE / relative).exists(), f"Historical repair restored a callable source: {relative}")
         moved_readers = {
             ("rules/contract-orchestration.md", "/spec-run → ## Step 4 — Subtask loop"):
                 "rules/contract-orchestration-roles.md",
