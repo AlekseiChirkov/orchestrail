@@ -144,14 +144,19 @@ T-05-fix-retired-skill-path-spelling | Protect case-distinct legacy skill paths 
   branch: fix/protect-retired-skill-path-spelling
   base_branch: refactor/retire-legacy-pipeline-skill
   base_commit: 7a4e6b5a44defc36fd2e94060c0465af30e45872
-  commits: 9180268a85d86cc85689742706ebd38532e278bd, 6081b50acfbff089646e68ac12a67e1c01e7cbed, dd424ff75cba42ff928de3e8581977cbbc58b9f8, dfc927e93ac7f016825235ad4052ba8895ba3c85
-  pr: none
+  commits: 9180268a85d86cc85689742706ebd38532e278bd, 6081b50acfbff089646e68ac12a67e1c01e7cbed, dd424ff75cba42ff928de3e8581977cbbc58b9f8, dfc927e93ac7f016825235ad4052ba8895ba3c85, af35bd73dff64371b0447324797de870a90fa5e8
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/304
 
-T-06-fix-historical-golden-attempts | Protect historical golden experiment writes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
-  target_files:
+T-06-fix-historical-golden-attempts | Protect historical golden experiment writes | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently verified retirement before writes to existing attempts
+  target_files: scripts/golden_runner.py, scripts/golden_evaluation.py, tests/golden-runs.py
   blocker: none
-  notes: none
+  notes: tdd: integration, one new test observed four intended assertion failures and passed unchanged. Five retirement and fourteen prior tests passed. Independent review confirmed approval before compatibility check, refusal before any attempt or ledger write, preserved compatible and offline paths, and no catalog dependency for stored data.
+  branch: fix/protect-historical-golden-attempts
+  base_branch: fix/protect-retired-skill-path-spelling
+  base_commit: af35bd73dff64371b0447324797de870a90fa5e8
+  commits: 30768277ab5390736afa910cb8dfd1e24604099a, 8dedea31fdc5f80cb8f214b9db8fdc5018fe6b53
+  pr: none
 
 T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started

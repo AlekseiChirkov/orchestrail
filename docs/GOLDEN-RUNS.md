@@ -342,6 +342,11 @@ about the prefix used for a live experiment.
 
 ## Cancellation and resume
 
+An old experiment plan that still contains adapter arguments for a retired workflow remains
+readable in offline reports. Experiment updates refuse it with `retired-plan`, including
+resume, retry, recorded import, `evaluate`, and `attach-usage`. Use a separate compatible
+experiment to record new evidence. Existing plan, attempt, and ledger bytes stay intact.
+
 Send SIGINT with Ctrl+C in the foreground terminal, or send SIGTERM to the runner.
 Cancellation stops new reservations, requests termination of the active adapter process
 group and escalates to a kill after the approved grace interval if needed. The ledger
