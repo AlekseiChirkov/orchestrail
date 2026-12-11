@@ -113,8 +113,8 @@ T-02 | Build confined source snapshots | atomic-tests: green | atomic-execution:
   branch: feat/codegraph-source-scope
   base_branch: feat/codegraph-release
   base_commit: e5d77a06366fc4330b4250fff1f7a373ebe8a6dc
-  commits: 76b170cd474a749ec7a41a595130d0007664fc8a, 880544adf9ddea55dcc6a9a8618e266b3b68a5e8, 85ea4bd0112c0ac12ad43af256b7633f43c96b4e, ca0c9378723712fcb5127ed6a197bc50cc0f9807
-  pr: none
+  commits: 76b170cd474a749ec7a41a595130d0007664fc8a, 880544adf9ddea55dcc6a9a8618e266b3b68a5e8, 85ea4bd0112c0ac12ad43af256b7633f43c96b4e, ca0c9378723712fcb5127ed6a197bc50cc0f9807, ac98aacdd7e2b6aa54abaabec87eb9e7bdc57ab6
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/297
 
 T-03 | Coordinate private index generations | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Discovery decomposition recorded
