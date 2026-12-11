@@ -98,8 +98,8 @@ T-02 | Stack-merge remote tips and deletion lease | atomic-tests: green | atomic
   branch: feat/stack-merge-remote-leases
   base_branch: feat/stack-merge-pull-request-heads
   base_commit: aa912b0390f289d3957f55b645bec782bcc0e36e
-  commits: 16f96ac9ad7e6db9bc6a1dbc32895d7b2950ff80, 5a1061f4e33c13e110f18812e0ea393751c0a4f1, 7ea24d65417afae9c5b4a56f40999245045f490e, d35c33bd438547b4226adffd1ffb933e0ac5d317
-  pr:
+  commits: 16f96ac9ad7e6db9bc6a1dbc32895d7b2950ff80, 5a1061f4e33c13e110f18812e0ea393751c0a4f1, 7ea24d65417afae9c5b4a56f40999245045f490e, d35c33bd438547b4226adffd1ffb933e0ac5d317, f4b203e37b102f50f691712d203ae14ca9e75878
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/291
   last_action: atomic validation complete — DONE at d35c33bd: all eight criteria met (AC-02, AC-03 remote, AC-04, AC-06, AC-10, AC-13, AC-20, AC-21), source-guard re-pin verified (two digests), validator clean-clone 925 passed 0 failed
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py, scripts/check-finalization-workflow.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
@@ -122,10 +122,15 @@ T-02 | Stack-merge remote tips and deletion lease | atomic-tests: green | atomic
          verification: review T-02 check none — unavailable
 
 T-03 | Hook verification of stack-merge leases | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  branch: feat/hook-stack-merge-leases
+  base_branch: feat/stack-merge-remote-leases
+  base_commit: f4b203e37b102f50f691712d203ae14ca9e75878
+  commits:
+  pr:
   last_action: not-started
   target_files: hooks/git_rails.py, scripts/check-finalization-safety.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:4d4d8cf03abda9b8878cf4c822400850217881ba856b8a9917e98d845b6b3a9d
 
 T-04 | Stack-merge policy, decision record and baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
