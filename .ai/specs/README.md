@@ -146,7 +146,7 @@ script names in historical context identify their earlier locations.
 | Delivered | [025 — task finalization](completed/025-task-finalization.md) | Multi-repository support | Implementation integrated; task archival remains separate |
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Direction | [027 — parallel execution program](027-parallel-execution-program.md) | Reconcile peer contracts; resolve program blockers | Owner direction and staged plan; not an implementation-ready replacement for the dependent specs |
-| Owner priority | [029 — test suite optimization](029-test-suite-optimization.md) | — (independent of 017; requires no other open spec) | Owner requirement of 2026-12-03: all tests within 15 minutes on the reference host, under both CPython 3.12.16 and the system CPython 3.14, without coverage loss; drafted by `/spec-draft --auto-mode`, refined interactively the same day with the owner's answers to Q-01–Q-07; independent review 98/100 in 3 rounds, READY FOR DEVELOPMENT |
+| Delivered | [029 — test suite optimization](029-test-suite-optimization.md) | — | Test suite optimization was integrated through PRs #230–#261. The specification and task records remain active for pending post-merge finalization. |
 | Delivered; optional scope deferred | [031 — macOS native host support](031-macos-native-host-support.md) | — | Delivered on 2026-12-10 through PRs #273–#287 and archived by #288: the validator, `scripts/sync.sh` and `scripts/setup-new-project.sh` run on stock macOS with Bash 5.1+, Python 3.11+, Git, `jq` and `flock`; `scripts/run-tests.sh` stays Linux-only by owner decision (D-05, ADR-0043). Five optional review findings remain deferred, so the specification stays active |
 | Owner priority | [032 — finalization after stacked merges](032-finalization-after-stacked-merges.md) | 025 (delivered) | Owner decision of 2026-12-05: finalization must accept a stack merged one pull request at a time without rewriting recorded fields; blocks the closure of 029. Ready for development; not started |
 | Delivered | [009 — state tool](completed/009-state-tool.md) | — | Scheduled by the owner on 2026-11-13 (ADR-0021); delivered 2026-11-16 on stacked pull requests #80–#98, merged into main the same day (ADR-0022); specification archived; optional and unwired, not a prerequisite of the nine tasks |
@@ -225,3 +225,7 @@ protection, test-first order or independent review.
 ## CodeGraph project navigation
 
 [CodeGraph project navigation](034-codegraph-project-navigation.md) specifies automatic setup and graph-assisted source navigation for Claude Code and Codex.
+
+## Retire the legacy pipeline skill
+
+[Retire the legacy pipeline skill](035-retire-pipeline-skill.md) covers removal from active workflows and managed installations while preserving standalone phases and historical evidence.
