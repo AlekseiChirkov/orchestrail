@@ -34,7 +34,8 @@ _CASE_FIELDS = {
     "max_changed_files", "published",
 }
 _WORKFLOW_FIELDS = {"entry", "prompt", "commits", "expect_flow"}
-_WORKFLOW_ENTRIES = {"spec-run", "pipeline", "bugfix"}
+RETIRED_WORKFLOW_ENTRIES = frozenset({"pipeline", "phase-pipeline"})
+_WORKFLOW_ENTRIES = {"spec-run", "bugfix"} | RETIRED_WORKFLOW_ENTRIES
 _DEFECT_SEVERITIES = {"critical", "important", "optional"}
 _GIT_CONFIG = (
     "-c", "commit.gpgsign=false",

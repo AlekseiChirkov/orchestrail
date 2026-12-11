@@ -4005,7 +4005,7 @@ class GoldenManifestTests(unittest.TestCase):
             "approval": None,
             "execution_enabled": True,
             "sources": {"source_revision": "a" * 40, "instructions_digest": "b" * 64},
-            "tasks": [self.task("flat", "pipeline")],
+            "tasks": [self.task("flat", "spec-run")],
             "exclusion_rules": [{"rule_id": "unusable-seed", "description": "Exclude an unusable seed."}],
             "variants": [self.variant("A", "executable")],
             "baseline_variant": None,
@@ -5242,13 +5242,13 @@ class GoldenManifestTests(unittest.TestCase):
                 ("D", "unavailable"), ("E", "manual"), ("B", "executable"),
             )
         ]
-        document["tasks"].insert(0, self.task("quick", "pipeline"))
+        document["tasks"].insert(0, self.task("bugfix", "bugfix"))
         return document
 
     def test_run_rejects_stale_source_case_and_instructions_pins(self) -> None:
         self.preflight_checkout()
         document = self.manifest()
-        document["tasks"].append(self.task("quick", "pipeline"))
+        document["tasks"].append(self.task("bugfix", "bugfix"))
         pinned = self.preflight_pins(document)
         self.assertEqual(pinned["sources"]["source_revision"], self.preflight_git("rev-parse", "HEAD").strip())
         stale_case = {**pinned["tasks"][1], "case_digest": "0" * 64}
@@ -6628,11 +6628,10 @@ class GoldenManifestTests(unittest.TestCase):
     def test_live_plan_persists_all_units_before_launch_and_reopens_for_a_different_selector(self) -> None:
         self.live_checkout()
         document = self.live_manifest()
-        document["tasks"].extend((self.task("composite", "spec-run"),
-                                  {**self.task("flat", "pipeline"), "task_id": "sample-flat-pipeline"}))
+        document["tasks"].extend((self.task("composite", "spec-run"), self.task("bugfix", "bugfix")))
         directory = self.authorize_live(document)
         self.set_live_script(directory, version="different-version")
-        chosen = "sample-flat-pipeline.A1.r1"
+        chosen = "sample-bugfix.A1.r1"
         expected_units = ["sample-flat.A1.r1", "sample-composite.A1.r1", chosen]
 
         self.assert_preflight_refusal(self.run_live("--case", "composite", "--workflow", "spec-run"), 5, "version")
@@ -6646,7 +6645,7 @@ class GoldenManifestTests(unittest.TestCase):
                                 for unit in expected_units})
         self.set_live_script(directory, script={"exit_code": 1})
 
-        result = self.run_live("--case", "flat", "--workflow", "pipeline")
+        result = self.run_live("--case", "bugfix", "--workflow", "bugfix")
 
         self.assertEqual((directory / "plan.json").read_bytes(), before)
         if pytest is None:
@@ -6654,7 +6653,7 @@ class GoldenManifestTests(unittest.TestCase):
             return
         self.assert_live_code(result, 8)
         launch, = self.live_calls()
-        self.assertEqual(launch["argv"][1], self.cases.load_case(CASES / "flat")["workflows"]["pipeline"]["prompt"])
+        self.assertEqual(launch["argv"][1], self.cases.load_case(CASES / "bugfix")["workflows"]["bugfix"]["prompt"])
         events = self.live_lines(directory / "ledger.jsonl")
         self.assertEqual([entry["event"] for entry in events], ["reserved", "launched", "finished"])
         self.assertEqual({(entry["unit_id"], entry["attempt_key"]) for entry in events}, {(chosen, keys[chosen])})
@@ -6985,9 +6984,23 @@ class GoldenManifestTests(unittest.TestCase):
         for case, workflows in WORKFLOWS.items():
             for workflow in workflows:
                 with self.subTest(case=case, workflow=workflow):
+                    task = self.task(case, workflow)
+                    if workflow == "pipeline":
+                        cases_root = self.scratch / "visibility-cases"
+                        case_root = cases_root / case
+                        shutil.copytree(CASES / case, case_root, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+                        case_file = case_root / "case.json"
+                        catalog = self.cases.read_json(case_file)
+                        variant = catalog["workflows"][workflow]
+                        supported_workflow = "bugfix-visibility"
+                        catalog["workflows"][supported_workflow] = {
+                            **variant, "entry": "bugfix", "prompt": variant["prompt"].replace("/pipeline ", "/bugfix ", 1),
+                        }
+                        case_file.write_bytes(self.cases.canonical_json(catalog))
+                        task.update(cases_root=str(cases_root), workflow=supported_workflow)
                     document = self.isolation_manifest(hidden=True, network=True)
                     document["experiment_id"] = f"visibility-{case}-{workflow}"
-                    document["tasks"] = [self.task(case, workflow)]
+                    document["tasks"] = [task]
                     directory = self.authorize_live(document)
                     self.set_live_script(directory, script={"exit_code": 1})
                     self.set_isolation_observer(hash_files=True)
@@ -8737,7 +8750,7 @@ class GoldenManifestTests(unittest.TestCase):
         parser.write_text(code.replace(correct, defective, 1), encoding="utf-8")
 
         document = self.launch_limits_manifest(repetitions=2, comparison=True)
-        document["tasks"] = [self.task("composite", "spec-run"), self.task("flat", "pipeline")]
+        document["tasks"] = [self.task("composite", "spec-run"), self.task("flat", "spec-run")]
         candidate = self.variant("B", "executable")
         for role in candidate["roles"].values():
             role["model"] = "test-model-2"
