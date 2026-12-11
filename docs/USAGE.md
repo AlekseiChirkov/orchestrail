@@ -1035,6 +1035,7 @@ in top-level rules; no historical or optional reference substitutes for these ob
 | Task state | `contract-task-description`, `contract-task-plan`, `contract-state-progress`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` and `contract-spec-phases` define descriptions, plans and progress. `contract-project-files` and `contract-project-state` cover project knowledge. |
 | Model requests | `contract-model-selection` loads `contract-model-guidance`, `contract-model-reasoning` and `contract-task-plan` before resolving supported requests. |
 | Context reuse | `contract-context` owns packet consumption, receipts, expansion, epochs and trust. `contract-workflow-context` owns stable-pack substitution. |
+| Project navigation | `contract-codegraph-navigation` governs per-root setup, verified source scope, graph-first relationship queries and direct search fallback in Claude Code and Codex. |
 | Tool output | `contract-output` owns capture, reading, search sufficiency and evidence of check output for the five check-running workflows. |
 
 ### `principles/`
