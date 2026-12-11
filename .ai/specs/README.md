@@ -225,3 +225,7 @@ protection, test-first order or independent review.
 ## CodeGraph project navigation
 
 [CodeGraph project navigation](034-codegraph-project-navigation.md) specifies automatic setup and graph-assisted source navigation for Claude Code and Codex.
+
+## Retire the legacy pipeline skill
+
+[Retire the legacy pipeline skill](035-retire-pipeline-skill.md) covers removal from active workflows and managed installations while preserving standalone phases and historical evidence.

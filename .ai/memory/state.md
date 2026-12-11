@@ -6,6 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+- [Retire the legacy pipeline skill](../specs/035-retire-pipeline-skill.md) | status: planned | note: specification ready for development.
 - [CodeGraph project navigation](../specs/034-codegraph-project-navigation.md) | status: planned | note: specification recorded for owner review.
 - [Project-defined task directory names](../specs/033-project-task-directory-names.md) | implemented and verified locally | harness deployment pending.
 
