@@ -836,12 +836,15 @@ def selected_files(controls, tracked, links, inherited, fold):
     return {path: observed for path, observed in sources.items() if observed[:2] not in final_controls}
 
 
-def physical_root(request):
+def physical_root(request: str | Path, *, verify_spelling: bool = False) -> Path:
     try:
         raw = os.fspath(request)
         require(isinstance(raw, str) and raw.startswith("/") and "\0" not in raw, "invalid-root")
         raw.encode("utf-8")
         root = Path(raw).resolve(strict=True)
+        if verify_spelling:
+            with directory(root) as root_fd:
+                root = verified_directory_path(root_fd)
         str(root).encode("utf-8")
         # The longest defined empty response uses an unavailable status and a
         # 17-byte reason (index-unavailable, permission-denied or unsupported-input).

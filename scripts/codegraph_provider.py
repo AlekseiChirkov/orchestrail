@@ -1,5 +1,6 @@
 """Run the pinned CodeGraph CLI against a verified private source projection."""
 
+from collections.abc import Callable
 from contextlib import closing
 import hashlib
 import json
@@ -7,25 +8,38 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+from subprocess import CompletedProcess
 import time
+from typing import Any, TypedDict, TypeVar
 
 import codegraph_cache as cache
 import codegraph_scope as scope
 from codegraph_release import VERSION
 
 
+Runner = Callable[..., CompletedProcess[bytes]]
+JsonContainer = TypeVar("JsonContainer", dict, list)
+
+
+class Match(TypedDict):
+    path: str
+    start_line: int
+    end_line: int
+    text: str
+
+
 class ProviderError(Exception):
-    def __init__(self, reason):
+    def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(reason)
 
 
-def require(condition, reason="provider-error"):
+def require(condition: bool, reason: str = "provider-error") -> None:
     if not condition:
         raise ProviderError(reason)
 
 
-def environment(projection):
+def environment(projection: Path) -> dict[str, str]:
     # A non-directory home prevents discovery or creation of a user profile.
     return {"PATH": os.defpath, "HOME": os.devnull, "XDG_CONFIG_HOME": os.devnull,
             "XDG_CACHE_HOME": os.devnull, "XDG_STATE_HOME": os.devnull,
@@ -35,7 +49,7 @@ def environment(projection):
             "LANG": "C.UTF-8", "NO_COLOR": "1"}
 
 
-def object_pairs(pairs):
+def object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
         require(key not in result)
@@ -43,7 +57,7 @@ def object_pairs(pairs):
     return result
 
 
-def decoded(raw, kind):
+def decoded(raw: bytes, kind: type[JsonContainer]) -> JsonContainer:
     try:
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=object_pairs,
                            parse_constant=lambda _: require(False))
@@ -53,7 +67,7 @@ def decoded(raw, kind):
     return value
 
 
-def projected_bytes(projection, relative, deadline):
+def projected_bytes(projection: Path, relative: str, deadline: float) -> bytes:
     path = projection / relative
     with scope.directory(path.parent) as parent:
         info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
@@ -62,14 +76,15 @@ def projected_bytes(projection, relative, deadline):
                                 deadline, "index-unavailable")
 
 
-def check_projection(projection, snapshot, deadline, *, initialized, staged=False):
+def check_projection(projection: Path, snapshot: scope.Snapshot, deadline: float, *,
+                     initialized: bool, staged: bool = False) -> dict[str, bytes]:
     """Bind every projected byte and path to the current session snapshot before use."""
     allowed = set(snapshot.paths)
     directories = {parent.as_posix() for path in allowed for parent in Path(path).parents}
     hashes = {}
     metadata_files = set()
 
-    def walk_error(error):
+    def walk_error(error: OSError) -> None:
         raise error
 
     with scope.directory(projection) as root:
@@ -114,7 +129,7 @@ def check_projection(projection, snapshot, deadline, *, initialized, staged=Fals
     return hashes
 
 
-def checkpoint(projection, deadline):
+def checkpoint(projection: Path, deadline: float) -> None:
     db = projection / ".codegraph/codegraph.db"
     try:
         with scope.directory(db.parent) as parent:
@@ -132,7 +147,7 @@ def checkpoint(projection, deadline):
         raise ProviderError("index-unavailable") from None
 
 
-def check_status(status, projection, snapshot):
+def check_status(status: dict[str, Any], projection: Path, snapshot: scope.Snapshot) -> None:
     require(isinstance(status.get("projectPath"), str) and isinstance(status.get("indexPath"), str))
     require(status["projectPath"] == str(projection) and
             status["indexPath"] == str(projection / ".codegraph") and
@@ -156,12 +171,12 @@ def check_status(status, projection, snapshot):
 
 
 class Provider:
-    def __init__(self, launcher, snapshot, deadline):
+    def __init__(self, launcher: Path, snapshot: scope.Snapshot, deadline: float) -> None:
         self.launcher = str(launcher)
         self.snapshot = snapshot
         self.deadline = deadline
 
-    def run(self, runner, projection, *args):
+    def run(self, runner: Runner, projection: Path, *args: str | Path) -> bytes:
         try:
             return runner([self.launcher, *map(str, args)], env=environment(projection),
                           max_output_bytes=cache.OUTPUT_LIMIT).stdout
@@ -172,7 +187,7 @@ class Provider:
                 raise ProviderError("provider-error") from None
             raise
 
-    def build(self, projection, runner):
+    def build(self, projection: Path, runner: Runner) -> None:
         check_projection(projection, self.snapshot, self.deadline, initialized=False)
         self.run(runner, projection, "init", "--yes", "--local-only", projection)
         check_projection(projection, self.snapshot, self.deadline, initialized=True, staged=True)
@@ -201,19 +216,25 @@ class Provider:
             paths.add(row["path"])
         require(paths == set(self.snapshot.paths), "index-unavailable")
 
-    def explore(self, projection, question):
+    def explore(self, projection: Path, question: str, *, writer: Runner | None = None) -> list[Match]:
         hashes = check_projection(projection, self.snapshot, self.deadline, initialized=True)
         with scope.directory(projection) as directory:
-            # Reuse deadline, bounded pipes and process-group cancellation for
-            # the pinned read-only command. No writer lease is taken here.
-            runner = cache.ManagedWriter(projection, [directory], self.deadline)
+            # Cold queries use the builder's lease-owning process supervisor.
+            # A published read-only generation needs only its directory handle.
+            runner = writer or cache.ManagedWriter(projection, [directory], self.deadline).run
+            if writer is not None:
+                database = cache.database_digest(directory, self.deadline)
+                require(database is not None, "index-unavailable")
             try:
-                raw = self.run(runner.run, projection, "context", "--path", projection,
+                raw = self.run(runner, projection, "context", "--path", projection,
                                "--format", "json", "--max-nodes", "12", "--", question)
             except cache.CacheError as error:
                 if error.reason == "index-unavailable":
                     raise ProviderError("provider-error") from None
                 raise
+            if writer is not None:
+                require(cache.database_digest(directory, self.deadline) == database, "index-unavailable")
+        check_projection(projection, self.snapshot, self.deadline, initialized=True)
         context = decoded(raw, dict)
         require(context.get("query") == question)
         blocks = context.get("codeBlocks")
@@ -224,7 +245,7 @@ class Provider:
             require(isinstance(node, dict) and isinstance(node.get("filePath"), str)
                     and node["filePath"] in hashes)
         require(all(isinstance(path, str) and path in hashes for path in context["relatedFiles"]))
-        matches = []
+        matches: list[Match] = []
         for block in blocks:
             require(isinstance(block, dict))
             path, start, end = block.get("filePath"), block.get("startLine"), block.get("endLine")
@@ -240,5 +261,5 @@ class Provider:
             excerpt = lines[start - 1:end]
             require("\n".join(excerpt) == block["content"])
             text = "\n".join(f"{number}\t{line}" for number, line in enumerate(excerpt, start))
-            matches.append(dict(path=path, start_line=start, end_line=end, text=text))
+            matches.append(Match(path=path, start_line=start, end_line=end, text=text))
         return matches
