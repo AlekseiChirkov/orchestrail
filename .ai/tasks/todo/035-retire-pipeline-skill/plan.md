@@ -11,6 +11,7 @@
 | T-05-fix-retired-skill-path-spelling | Protect case-distinct legacy skill paths | Preserve case-distinct user objects even if a stale obsolete manifest path resolves to the same inode. | T-04 | reviewed |
 | T-06-fix-historical-golden-attempts | Protect historical golden experiment writes | Reject evaluation and usage attachment to an experiment whose stored plan contains executable retired units. | T-05-fix-retired-skill-path-spelling | reviewed |
 | T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | Restore disposable source dependencies and exact historical/current assertions | T-06-fix-historical-golden-attempts | reviewed |
+| T-08-fix-replaced-retired-skill-files | Preserve a replacement retired skill file | Verify file identity immediately before removal and report literal leftover filenames | T-07-fix-retirement-verification-fixtures | reviewed |
 
 ## Execution Strategy
 

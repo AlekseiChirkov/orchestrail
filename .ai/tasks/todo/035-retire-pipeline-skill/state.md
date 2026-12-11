@@ -166,7 +166,18 @@ T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verifi
   branch: fix/align-retirement-verification-fixtures
   base_branch: fix/protect-historical-golden-attempts
   base_commit: 4ed148b2151ae3a09665afe1e3d31c69eda41d96
-  commits: 982601d9e6c967df4dffb06c85fbf3493feb5cc6, 7a4b9168a157c6c15d11c48a8437ee7ef957060a
+  commits: 982601d9e6c967df4dffb06c85fbf3493feb5cc6, 7a4b9168a157c6c15d11c48a8437ee7ef957060a, 36bfcce93bd97f3cd4c010115f27c7268437eae3
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/307
+
+T-08-fix-replaced-retired-skill-files | Preserve a replacement retired skill file | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently verified replacement preservation and actual file diagnostics
+  target_files: scripts/deploy-skills.py, scripts/check-deploy-skills.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
+  blocker: none
+  notes: tdd: integration, two tests observed three intended failures before implementation. Both cases and five retained cases passed independently. Full isolated deployment ran 83/83, source guard and all 27 inventory oracle cases passed. Only four existing dependency hashes and the manifest hash changed in guard evidence, with the inventory unchanged.
+  branch: fix/protect-replaced-retired-skill-files
+  base_branch: fix/align-retirement-verification-fixtures
+  base_commit: 36bfcce93bd97f3cd4c010115f27c7268437eae3
+  commits: e0c10935969f27e59a0d4d83b2ae6971b76c1995, 6a4d04a341b3b14999c79f87502d4e2c1cfc7964
   pr: none
 
 ## Execution Report
@@ -180,10 +191,11 @@ All four leaves passed independent review with their failing test commits preser
 1. Exact path ownership and diagnostics during retired skill cleanup
 2. Historical experiment updates bypassing the retired-plan guard
 3. Retained verification fixtures omit retirement dependencies and expect the retired source
+4. The verified file can be replaced in the held directory before unlink
 
 ### Summary
 
-Independent task-level review found required repairs before promotion. Retirement must preserve case-distinct objects even when a manifest path aliases their bytes and report preserved link targets. Old incompatible experiments must refuse writes to existing attempts and their ledger from evaluation and usage attachment. The complete Linux run identified exact test-input gaps and a stale architecture inventory.
+Independent task-level review found required repairs before promotion. Retirement must preserve case-distinct objects even when a manifest path aliases their bytes and report preserved link targets. Old incompatible experiments refuse evaluation and usage attachment before writes. Retained Linux test inputs and architecture counts have been reconciled. Deployment verifies the file and directory identity at the removal boundary and reports observed paths and targets. Independent reviews passed all four scoped repairs.
 
 ## Issue List
 
@@ -195,6 +207,8 @@ Independent task-level review found required repairs before promotion. Retiremen
     Reason: Automatically approved as important under stack validation. Refuse writes into historical attempt evidence and the experiment ledger while keeping offline readers and derived reports supported.
 3. Retained verification fixtures omit retirement dependencies and expect the retired source
     Reason: Automatically approved as important. Existing method identities and meaningful assertions stay covered.
+4. The verified file can be replaced in the held directory before unlink
+    Reason: Automatically approved as critical after an independent exact reproduction. Include the literal diagnostic for an unowned case alias.
 
 ### Deferred
 
@@ -203,8 +217,8 @@ None
 ## Fix-Tasks
 
 fixes-created: complete
-fixes-count: 3
-Created: T-05-fix-retired-skill-path-spelling, T-06-fix-historical-golden-attempts, T-07-fix-retirement-verification-fixtures
+fixes-count: 4
+Created: T-05-fix-retired-skill-path-spelling, T-06-fix-historical-golden-attempts, T-07-fix-retirement-verification-fixtures, T-08-fix-replaced-retired-skill-files
 
 ### Fix Classification
 
@@ -213,3 +227,4 @@ Created: T-05-fix-retired-skill-path-spelling, T-06-fix-historical-golden-attemp
 | #1 Exact path ownership and diagnostics during retired skill cleanup | critical | pass | pass | fail | pass | dedicated | T-05-fix-retired-skill-path-spelling |
 | #2 Historical experiment updates bypassing the retired-plan guard | important | pass | pass | fail | pass | dedicated | T-06-fix-historical-golden-attempts |
 | #3 Retained verification fixtures omit retirement dependencies and expect the retired source | important | fail | pass | pass | pass | dedicated | T-07-fix-retirement-verification-fixtures |
+| #4 The verified file can be replaced in the held directory before unlink | critical | pass | pass | fail | pass | dedicated | T-08-fix-replaced-retired-skill-files |
