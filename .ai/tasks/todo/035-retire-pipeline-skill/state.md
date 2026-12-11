@@ -84,14 +84,19 @@ T-01 | Retire live dispatch of historical golden workflows | atomic-tests: green
   branch: feat/retire-golden-workflow-dispatch
   base_branch: main
   base_commit: 341b25fe739bd227446ba6cb04fd19b997cba303
-  commits: 338cdd309172ffa6346ed43429feb9d9d435bffc, a75f9489d5e3f0fe4e471c82cddbf29e18cfc756, e4c2df37afee5b536a0dee5ab0a5498133326ade, e3c64de67ccdf247154f2a6e8d1d9186f9434def
+  commits: 338cdd309172ffa6346ed43429feb9d9d435bffc, a75f9489d5e3f0fe4e471c82cddbf29e18cfc756, e4c2df37afee5b536a0dee5ab0a5498133326ade, e3c64de67ccdf247154f2a6e8d1d9186f9434def, cf3b1017af4158d919e0d7e15058bf7c95332390
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/298
 
-T-02 | Retire managed legacy skill files and project links | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed during Discovery
-  target_files:
+T-02 | Retire managed legacy skill files and project links | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently verified exact diagnostics and companion preservation
+  target_files: scripts/check-deploy-skills.py, scripts/deploy-skills.py, scripts/link-skills.sh
   blocker: none
-  notes: none
+  notes: tdd: integration, six original tests reached RED with 15 intended failures and no errors, then passed unchanged. Independent review found exact-path, unsafe-companion, and owned-companion omissions. Two corrective tests observed three intended RED failures; all eight focused tests then passed unchanged. Full deployment checker 77/77 under physical TMPDIR with isolated homes. The case-insensitive alias and physical TMPDIR failures were recovered. Independent recheck passed.
+  branch: fix/retire-managed-skill-links
+  base_branch: feat/retire-golden-workflow-dispatch
+  base_commit: cf3b1017af4158d919e0d7e15058bf7c95332390
+  commits: 0ae523983acd21d92f2dc4c42f42f8c552ad4722, b30f361cf3a12e9f82ad24fac5e75d43ef0b9caa, 8b02316c8353722f26276702c99fd477da6c8cd3, d43de6cc91b7c55701fdf37662e8e0cb2a33d523
+  pr: none
 
 T-03 | Preserve guarded standalone recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed during Discovery
