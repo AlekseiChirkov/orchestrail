@@ -960,12 +960,21 @@ def _replace_file(path: Path, payload: bytes, expected: str | None) -> None:
                     pass
 
 
+def _check_directory_entry_identity(path: Path, parent: int, directory: int) -> None:
+    opened = os.fstat(directory)
+    current = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+    if not os.path.samestat(opened, current):
+        raise OSError(errno.EBUSY, "directory changed after validation", str(path))
+
+
 def _unlink_file(path: Path, directory: int, expected: str | None, *, retired_root: int | None = None) -> None:
     _check_directory_identity(path.parent, directory)
     _matches_at(directory, path, expected)
     if retired_root is not None:
         _check_entry_spelling(retired_root, path.parent, required=True)
         _check_entry_spelling(directory, path, required=True)
+        _check_directory_identity(path.parent.parent, retired_root)
+        _check_directory_entry_identity(path.parent, retired_root, directory)
     os.unlink(path.name, dir_fd=directory)
     os.fsync(directory)
 
@@ -980,10 +989,10 @@ def _remove_skill(path: Path, expected: str | None) -> bool:
         if retiring:
             _check_entry_spelling(directory, path, required=True)
         _unlink_file(path, directory, expected, retired_root=root if retiring else None)
-        if not os.path.samestat(os.fstat(directory), os.stat(parent.name, dir_fd=root, follow_symlinks=False)):
-            raise OSError(errno.EBUSY, "directory changed after validation", str(parent))
         if retiring:
             _check_entry_spelling(root, parent, required=True)
+            _check_directory_identity(parent.parent, root)
+        _check_directory_entry_identity(parent, root, directory)
         try:
             os.rmdir(parent.name, dir_fd=root)
         except OSError as error:
