@@ -2,13 +2,16 @@
 """Exercise publication scope for an accepted archive and knowledge delta."""
 
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from delivery_closure import closure_delta, verify_staged
+from delivery_closure import accepted_finish, closure_delta, verify_staged
 from delivery_state import Blocked
+from finalization_archive import identity, journal_path
+from finalization_knowledge import index_observations
 
 
 class ClosureTests(unittest.TestCase):
@@ -66,6 +69,74 @@ class ClosureTests(unittest.TestCase):
         })
         self.git("add", "--", *(change.path for change in delta))
         verify_staged(self.root, self.tip, delta)
+
+    def complete_after_owner_update(self, reconciled: str, relocated: str | None = None) -> dict:
+        owner_content = "owner update\n"
+        self.knowledge.write_text(owner_content)
+        path = self.relative(self.knowledge)
+        self.git("add", "--", path)
+        self.git("commit", "-qm", "Integrate an owner update")
+        self.tip = self.git("rev-parse", "HEAD")
+        self.old.rename(self.new)
+        self.knowledge.write_text(relocated if relocated is not None else reconciled)
+        spec = self.root / ".ai/specs/example.md"
+        stable = identity(self.root, self.old)
+        journal = journal_path(self.root, stable)
+        journal.parent.mkdir(parents=True)
+        self.report["resolution"]["spec_path"] = str(spec)
+        self.report["knowledge_changes"] = [{
+            "path": path,
+            "before_sha256": self.digest("before\n"),
+            "after_sha256": self.digest(reconciled),
+        }]
+        document = {
+            "schema_version": 1, "id": stable, "project_root": str(self.root),
+            "task_original": str(self.old), "task_current": str(self.new),
+            "spec_original": str(spec), "spec_current": str(spec),
+            "snapshot_path": str(journal.parent / "snapshot"),
+            "authorization": {"invocation": "phase-finalize", "task_path": str(self.old), "cleanup": True},
+            "complete": True, "actions": [], "manifest": self.report["manifest"],
+            "repositories": [{"path": str(self.root), "integration": {"tip": self.tip}}],
+            "knowledge_files": [{"path": path, "kind": "current-record", "before_sha256": self.digest("before\n")}],
+            "knowledge_changes": self.report["knowledge_changes"],
+        }
+        document["knowledge_indexes"] = index_observations(document, lambda _, *args: self.git(*args))
+        if relocated is not None:
+            document["archive_intent"] = {"current_links": [{
+                "path": path,
+                "before_sha256": self.digest(reconciled),
+                "after_sha256": self.digest(relocated),
+            }]}
+        journal.write_text(json.dumps(document))
+        self.report.update(journal_path=str(journal), revision=hashlib.sha256(journal.read_bytes()).hexdigest())
+        return accepted_finish(self.root, self.report)
+
+    def test_already_integrated_owner_update_is_excluded(self) -> None:
+        accepted = self.complete_after_owner_update("owner update\n")
+        delta = closure_delta(self.root, self.tip, accepted)
+        self.assertNotIn(self.relative(self.knowledge), {change.path for change in delta})
+
+    def test_closure_edit_and_relocation_use_verified_baseline(self) -> None:
+        accepted = self.complete_after_owner_update("task closed\n", "task archived\n")
+        delta = closure_delta(self.root, self.tip, accepted)
+        knowledge, = (change for change in delta if change.path == self.relative(self.knowledge))
+        self.assertEqual(knowledge.before, ("100644", self.git("rev-parse", "HEAD:" + knowledge.path)))
+        self.assertEqual(knowledge.after, ("100644", self.git("hash-object", "--", knowledge.path)))
+
+    def test_verified_knowledge_baseline_rejects_further_change(self) -> None:
+        accepted = self.complete_after_owner_update("task closed\n")
+        self.knowledge.write_text("new owner update\n")
+        self.git("add", "--", self.relative(self.knowledge))
+        self.git("commit", "-qm", "Advance the affected record again")
+        self.knowledge.write_text("task closed\n")
+        with self.assertRaisesRegex(Blocked, "knowledge baseline differs"):
+            closure_delta(self.root, self.git("rev-parse", "HEAD"), accepted)
+
+    def test_verified_knowledge_baseline_rejects_unaccepted_live_bytes(self) -> None:
+        accepted = self.complete_after_owner_update("task closed\n")
+        self.knowledge.write_text("unaccepted bytes\n")
+        with self.assertRaisesRegex(Blocked, "knowledge delta differs"):
+            closure_delta(self.root, self.tip, accepted)
 
     def test_foreign_tracked_edit_blocks(self) -> None:
         self.old.rename(self.new)
