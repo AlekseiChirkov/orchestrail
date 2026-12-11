@@ -1750,8 +1750,13 @@
             },
             {
               "path": "tests/codegraph-navigation.py",
-              "sha256": "3be32547eb4aa1f7d407ff3bea2e83bcd3a1a2dcbc8d462a3e031d10a5ff5a30",
+              "sha256": "d202a572c58d392bf4446339397c4f745d0a6c3b14b3065776ce4abb584a5756",
               "provenance": "direct lexical reference"
+            },
+            {
+              "path": "tests/codegraph-scope-regressions.py",
+              "sha256": "613a2d979226ba786c3c32653c156e7fea109c10983988229a414c64325dcbd9",
+              "provenance": "static import or dynamic target candidate"
             }
           ],
           "dynamic_dependencies": [
@@ -1782,6 +1787,15 @@
               "callsite_candidates": [
                 "scripts/check-codegraph-release-safety.py",
                 "scripts/check-codegraph-release.py",
+                "scripts/check-codegraph-scope.py",
+                "tests/codegraph-scope-regressions.py"
+              ]
+            },
+            {
+              "path": "tests/codegraph-scope-regressions.py",
+              "line": 12,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
                 "scripts/check-codegraph-scope.py"
               ]
             }
