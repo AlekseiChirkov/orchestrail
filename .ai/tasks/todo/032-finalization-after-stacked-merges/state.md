@@ -153,7 +153,7 @@ T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | 
   branch: feat/stack-merge-policy-records
   base_branch: feat/hook-stack-merge-leases
   base_commit: 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
-  commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139, 1f5e3bcb0a30b44f0fc35158bb369398b3639acb, 7d664ce0c22f1988fd248edf080d10c3719ee68a
+  commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139, 1f5e3bcb0a30b44f0fc35158bb369398b3639acb, 7d664ce0c22f1988fd248edf080d10c3719ee68a, 98575197b9de744b9a2fc3230b89f8aa507391c3, d2f4b42c9f13195d77042fb693ef0c926015d6e8
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/296
   last_action: atomic validation complete — DONE at 1f5e3bcb: AC-17, AC-18 and the AC-16 baseline contribution met; safety suite 28 OK; baseline keeps every previous identity
   target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
