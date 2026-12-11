@@ -5,7 +5,7 @@ base_branch: main
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: in-progress
+- validation: complete
 
 ## Task Analysis
 
@@ -177,12 +177,52 @@ T-08-fix-replaced-retired-skill-files | Preserve a replacement retired skill fil
   branch: fix/protect-replaced-retired-skill-files
   base_branch: fix/align-retirement-verification-fixtures
   base_commit: 36bfcce93bd97f3cd4c010115f27c7268437eae3
-  commits: e0c10935969f27e59a0d4d83b2ae6971b76c1995, 6a4d04a341b3b14999c79f87502d4e2c1cfc7964
-  pr: none
+  commits: e0c10935969f27e59a0d4d83b2ae6971b76c1995, 6a4d04a341b3b14999c79f87502d4e2c1cfc7964, 8887a7ac842d3f1afd80bdba6684f67b4c3f6ad4, 2d2ce1d7c29141602b6f4b2555c59906fdddeea3
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/308
 
 ## Execution Report
 
-All four leaves passed independent review with their failing test commits preserved. The full validator and staged export passed on the committed product source. Proposal application was not needed.
+The four implementation leaves and four approved fixes preserved their failing test commits and passed independent review. The full release runner passed all 27 units with zero coverage violations. The last product fix passed the deployment suite and the isolated staged validator for both harnesses. No execution proposals required application.
+
+Final verification: PASS
+
+## Contract Check
+
+contract-format: exact
+
+### Invariants
+
+| Invariant | Status |
+|---|---|
+| Retain both legacy identities for offline golden and historical telemetry readers. | PASS: Both raw run labels are retained by the independent historical filter and offline golden suites. |
+| Preserve exact ownership and link-target boundaries for managed installation cleanup. | PASS: The Linux deployment suite passed 83 exact ownership, target identity, retry and replacement tests. |
+| Retain supported phase guards, TDD order, and independent review before integration. | PASS: Every leaf retains observed RED, independent GREEN and a reviewed plan status. The delivery and phase handoff suites passed. |
+
+### Acceptance Criteria
+
+| Criterion | Status |
+|---|---|
+| AC-01. Given an implementation checkout and a fresh staged export, when active sources, invocation references, capability tables, and all harness skill inventories are checked, then neither retired name is an Orchestrail entry or recommendation and `deliver-spec` is present with its existing signature. | PASS: The retired-workflow guard and staged export passed. Claude and Codex both contain deliver-spec and contain neither retired entry or alias. Instructions and capability inventory passed the contract validator. |
+| AC-02. Given verified and blocked isolated delivery fixtures, when existing delivery checks run, then the eligible fixture reaches closure only after independent draft review, validated stack, verified integration, and completed Finalization. Blocked fixtures keep their current stops. Standalone stack fixtures retain the local-only default and the ready-PR endpoint with `--allow-pr`. | PASS: The Linux full runner passed the existing delivery-handoff, protected publication, Finalization and local or ready standalone stack cases. |
+| AC-03. Given each missing, absent, or unpermitted required capability, when standalone `/spec-run` is requested, then it identifies the first unusable key in the existing order, its exact declaration (`yes`, `no`, `unknown`, or `absent`), and session tool availability or permissions. It shows capability restoration or conditional standalone guidance before any write, branch, worker, or log start. | PASS: The independent handoff review and the capability projection regression passed for the unavailable capability and permission cases in declaration order. |
+| AC-04. Given equivalent fresh and resumed quick states with completed Discovery, when `/spec-run` routes them, then it preserves evidence, creates zero leaves or branches, and gives the same resolved task path. It recommends Execution or Validation as appropriate, reports already-completed Validation, and gives no phase recommendation for a blocked question or an out-of-order phase marker. | PASS: The independent handoff review passed fresh and resumed quick states, invalid optional Finalization markers, blocked questions and tracked-status preflight. |
+| AC-05. Given legacy-created full and quick task records with valid checkpoints, when the advised standalone phase is used, then it continues its recorded first incomplete step and stops at the phase boundary, keeping completed predecessors complete. Given malformed or missing prerequisites already covered by a standalone phase guard, the same guard still stops. | PASS: Standalone guard and continuation fixtures were independently reviewed with the full workflow and context inventory runs passing in Linux. |
+| AC-06. Given pending proposals and test or validation fixtures, when standalone and stack paths are checked, then standalone has its three explicit choices, the stack retains pending proposals, and no legacy automatic marker is emitted. The test `--batch` suppresses only duplicate display, and proposal `--batch` records without prompting or applying. The stack approves critical and important findings and defers optional ones in both relevant review flows. Failed Invariants or Off-limits stop. The context check accepts `none` and `spec-run` and rejects `pipeline` as an active orchestrator. | PASS: The staged contract validator verified standalone and stack choices, both batch paths, critical gates and the allowed orchestrator vocabulary. |
+| AC-07. Given an isolated prior manifest-owned install, when upgraded and synced again, then owned retired files and ownership entries are absent in both harnesses, the same retry makes no further retirement change, and supported installed skills remain available. | PASS: The final 83-case deployment suite verified both owned installations, repeated upgrade and retained supported skills. |
+| AC-08. Given exact retired links and foreign or repointed links, in both resolving and dangling cases, when sync refreshes an eligible project or setup runs in an eligible existing project, then only the exact retired links disappear. Fresh setup and the manual link helper create neither retired link. Foreign links and companion objects remain, with diagnostics for surviving retired-name links. A deferred project follows the existing active-task policy and succeeds on a later eligible refresh. | PASS: Deployment, setup and manual link fixtures passed exact retired links, aliases, preserved foreign and dangling objects, and the later eligible refresh. |
+| AC-09. Given modified and manifest-free legacy skill files, top-level symlink or regular-file objects, and unsafe `SKILL.md` entries, when sync runs, then those objects and any targets remain and diagnostics identify their exact paths for review or an existing unsafe-target stop. A nonempty directory with a verified managed skill loses only that skill and keeps its companion files. | PASS: Final deployment tests preserved modified, unowned, unsafe, case-distinct and replacement objects and checked actual diagnostic filenames and companion files. |
+| AC-10. Given historical run labels and legacy task and golden evidence, when historical reporting and offline fixture checks run, then the original labels and digests compare equal and both raw labels can be filtered. Current supported producers retain logging behavior, with zero new production run starts or override events emitted by either retired command. | PASS: The historical fixture digests and both raw filter labels passed. Source guards excluded both old command producers from the active inventory. |
+| AC-11. Given historical flat and quick references, when offline checks and a matching authorized recorded-only import are run, then the projections and recorded input remain usable without invoking an adapter. Given an otherwise eligible live selection resolving to a retired entry, including a prefixed workflow name, live, dry-run, resume and retry paths return the retirement diagnostic before adapter arguments or experiment effects. | PASS: Historical projections and recorded-only imports passed alongside denial before adapter effects, including prefixed workflow names. |
+| AC-12. Given the pre-change checkout and reviewed implementation, when the retirement regression and full validator are run, then the regression has observed RED on the old checkout and passes on the implementation. The pinned oracle accounts for exact retired checks, surviving checks retain their assertions, and the source guard and coverage ledger verify with required owner evidence for actual reductions and independent evidence for passing replacements. | PASS: All RED commits precede their implementation. The recorded owner-authorized comparative oracle accounts for exactly 16 retired identities and 70 retained comparative checks. The release coverage ledger and exact candidate source guard passed. |
+| AC-13. Given a new mixed plan filtered to a supported live unit, when it runs, then only that supported unit launches, and every retired unit has null arguments. Given an existing mixed plan with non-null retired arguments, an ordinary run reopening an initialized experiment, resume, retry, and additional import refuse with a retired-plan diagnostic and leave its plan, ledger and artifacts byte-identical and readable offline. | PASS: Mixed plan tests passed supported-only launches and null retired arguments. Incompatible stored plans refused reopen, resume, retry, import, evaluation and usage attachment without a byte change. |
+
+### Off-limits
+
+| Constraint | Status |
+|---|---|
+| Preserve delivery eligibility, integration policy, checkpoint formats, and Finalization gates. | PASS: The full release included existing eligibility, checkpoint, ordered integration and Finalization suites. Their authored gates are outside the product delta. |
+| Preserve historical fixture bytes, foreign installation content, and unapproved test coverage. | PASS: Preserved source quotation and fixture bytes were independently reviewed. Deployment preserved foreign content and recorded only the exact authorized validator retirements. |
+| Verify deployment in disposable or staged roots and leave live rollout to separately evidenced work. | PASS: Both harnesses were verified in an isolated staged export. The delivery uses no live deployment criterion. |
 
 ## Code Review
 
@@ -228,3 +268,18 @@ Created: T-05-fix-retired-skill-path-spelling, T-06-fix-historical-golden-attemp
 | #2 Historical experiment updates bypassing the retired-plan guard | important | pass | pass | fail | pass | dedicated | T-06-fix-historical-golden-attempts |
 | #3 Retained verification fixtures omit retirement dependencies and expect the retired source | important | fail | pass | pass | pass | dedicated | T-07-fix-retirement-verification-fixtures |
 | #4 The verified file can be replaced in the held directory before unlink | critical | pass | pass | fail | pass | dedicated | T-08-fix-replaced-retired-skill-files |
+
+## Deferred
+
+None
+
+## Spec Sync
+
+sync: complete
+synced_at: 2026-12-11T20:13:00+06:00
+deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/035-retire-pipeline-skill.md
+
+## Final Verification
+
+verification-record: {"observed_at":"2026-12-11T20:13:00+06:00","provenance":"Independent leaf and task reviews, sealed Linux release report and export, and native scoped checks on the recorded source tip.","coverage":"Full Linux release runner passed 27 of 27 units with zero coverage violations on 7a4b9168a157c6c15d11c48a8437ee7ef957060a (report SHA-256 38527e77457658e46d01565db245735ffe797963b0f11b3711fc63fc24914dd0, ceiling not applicable with explicit jobs). On 8887a7ac842d3f1afd80bdba6684f67b4c3f6ad4, the isolated release verifier passed 83 deployment, 10 context deployment, and 27 inventory cases, with source guard (focused log SHA-256 eda6e3dc92abdb4fded9b1fee924b7ba4156c84d879a52a1df4453c97db28782). The exact same candidate passed the staged sync's validator (910 passed, zero failures, two skips) and both generated inventories (staged log SHA-256 7782230a307772bb0129e4b068bdb76b381b5fcfa99998e5e34ce933d47d3cd0). The recorded tip adds only the reviewed subtask description and the two scoped checks passed on that history. No live installation was performed.","source_tips":{".":"2d2ce1d7c29141602b6f4b2555c59906fdddeea3"},"commands":[{"argv":["bash","scripts/validate-contracts.sh","--retired-workflow-only"],"exit_code":0,"stdout":"","stderr":""},{"argv":["/private/tmp/orchestrail-035-python313/bin/python","-I","-B","tests/fixtures/validator-runtime/source_guard.py","--root","/private/tmp/orchestrail-035-worktree"],"exit_code":0,"stdout":"nested validator source guard: pass\n","stderr":""}]}

@@ -7,6 +7,8 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-11 — Legacy workflow retirement passed validation.** Both staged harnesses expose `deliver-spec` and omit the two retired command names. The release runner passed 27 units with zero coverage violations. After the last installer correction, 83 deployment cases and the staged validator passed, with exact ownership tests and historical evidence preserved.
+
 - **2026-12-08 — Scoped verification passed delivery validation.** The reviewed tree at `7a264cf2ae4437f6f3d08b3d98fb45a99aebb636` passed all 27 registered units, including 213 scoped verification and 318 golden cases, with no coverage violations. The scoped review checks enforce current reuse permission, completed and current check evidence, and bounded recovery with exact local and hosted bookkeeping. The task and scope index link to the specification for post-merge closure.
 
 - **2026-12-04 — Quick execution validation and scoped capability evidence.**
