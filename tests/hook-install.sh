@@ -792,7 +792,10 @@ class HookInstallation(unittest.TestCase):
             (self.home / '.claude' / 'CLAUDE.md', self.checkout / 'harness' / 'claude' / 'always-on.md', claude_cap, 'installed'),
             (self.home / '.codex' / 'AGENTS.md', self.checkout / 'harness' / 'codex' / 'always-on.md', codex_cap, 'unavailable')):
             content = target.read_text()
-            self.assertTrue(content.startswith(body.read_text()))
+            helper = self.checkout.resolve() / 'scripts/codegraph-navigation.py'
+            expected = body.read_text().replace('codegraph-helper: {{selected-source}}',
+                                                'codegraph-helper: ' + json.dumps(str(helper)))
+            self.assertTrue(content.startswith(expected))
             self.assertEqual(content.count(capability.read_text().strip()), 1)
             results = [json.loads(line.split(': ', 1)[1])['status'] for line in content.splitlines() if line.startswith('installation-result: ')]
             self.assertEqual(results, [installation], str(target))
