@@ -6,7 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [032-finalization-after-stacked-merges](../tasks/todo/032-finalization-after-stacked-merges/state.md) | phase: discovery | status: complete | note: plan ready, 4 subtasks (helper pull request heads, helper remote tips and lease, hook lease verification, policy records and baseline); delivered by `/deliver-spec` to unblock the closure of task 029
+- [032-finalization-after-stacked-merges](../tasks/todo/032-finalization-after-stacked-merges/state.md) | phase: execution | status: complete | note: 4 subtasks reviewed as draft PRs #290, #291, #292, #296 (helper pull request heads, helper remote tips and lease, hook lease verification, policy records and baseline); delivered by `/deliver-spec` to unblock the closure of task 029
 - [CodeGraph project navigation](../specs/034-codegraph-project-navigation.md) | status: planned | note: specification recorded for owner review.
 - [Project-defined task directory names](../specs/033-project-task-directory-names.md) | implemented and verified locally | harness deployment pending.
 

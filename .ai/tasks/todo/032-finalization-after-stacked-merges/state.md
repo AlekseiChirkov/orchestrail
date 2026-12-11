@@ -4,7 +4,7 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: complete
 - validation: not-started
 
 ## Task Analysis
@@ -153,8 +153,8 @@ T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | 
   branch: feat/stack-merge-policy-records
   base_branch: feat/hook-stack-merge-leases
   base_commit: 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
-  commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139
-  pr:
+  commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139, 1f5e3bcb, 7d664ce0
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/296
   last_action: atomic validation complete — DONE at 1f5e3bcb: AC-17, AC-18 and the AC-16 baseline contribution met; safety suite 28 OK; baseline keeps every previous identity
   target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
   blocker: none
@@ -234,6 +234,15 @@ design-basis: v1 local:adr/index.md=e06963050fc4eb5a2b3d4b45e8a221fdfd9b677162be
 | Total | 23 | 14 | 14 |
 
 Winner: V1. Anti-overengineering check: no new module, no new limit, no cache; each side adds one function in an existing file. Evidence: spec C-1, REQ-14..REQ-16, REQ-28, Notes H-1..H-3; `hooks/git_rails.py:3231-3238`, `:3406-3417`; `scripts/finalization_evidence.py:55-68`, `:1713-1715`, `:1732-1734`.
+
+## Execution Report
+
+- T-01: reviewed — stack-merge pull request heads in the finalization helper | PR #290
+- T-02: reviewed — stack-merge remote tips, journal binding and deletion lease | PR #291
+- T-03: reviewed — hook verification of stack-merge leases | PR #292
+- T-04: reviewed — policy text, helper header, architecture paragraph, migration map rows and coverage baseline | PR #296
+- Blocked: none. Deferred: none. Not reached: none.
+- Improvement proposals: Do Now none in any leaf; Optional items retained in the per-leaf sections for post-delivery review (spec-run: proposals retained for post-delivery review; no application).
 
 ## Improvement Proposals (T-01)
 ### Do Now
