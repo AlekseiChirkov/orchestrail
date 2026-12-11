@@ -1,0 +1,41 @@
+harness/claude/always-on.md
+  s_c0b13d6273731c::t_7b4b9bd342f033 109-118,121,123-124
+harness/codex/always-on.md
+  s_c0b13d6273731c::t_e021063cd93592 40-49,52,54-55
+scripts/deploy-skills.py
+  s_c0b13d6273731c::t_cefc817be8e955 47-52,557,559-579,1375-1376,1389-1392
+scripts/sync.sh
+  s_c0b13d6273731c::t_17549730af84fd 81
+tests/fixtures/validator-runtime/source_guard.py
+  s_c0b13d6273731c::t_76ede238d19d0a 968
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_c0b13d6273731c::t_af52e849165a4f 308,333,349,3626,3648,4662,4678
+rules/contract-codegraph-navigation.md
+  s_7430a008da8ae8::t_0c3d79d9bb024f 1-71
+workflows/discovery-analyze.md
+  s_7430a008da8ae8::t_66f50aac8de810 8,72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "55307f08d84d688b219690f30f365b2530b8494f",
+  "prompts": {},
+  "sessions": {
+    "s_7430a008da8ae8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26537-5b25-7b70-88f5-cb7c02044438",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c0b13d6273731c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26428-765c-7e93-ad96-5369a66b6981",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}

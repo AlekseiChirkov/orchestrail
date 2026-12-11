@@ -1,0 +1,25 @@
+scripts/codegraph-navigation.py
+  s_c0b13d6273731c::t_c3a63429cc05df 8,21,33,62,76-77,83,94,120,129-130,133,146-166,168-171,173-174,176,189
+scripts/codegraph_cache.py
+  s_c0b13d6273731c::t_58f68f57904220 181,191-192,327-356,382,611-613
+scripts/codegraph_provider.py
+  s_c0b13d6273731c::t_211c2c4e8dd43c 3,11,13,20-30,32,37,42,52,60,70,79-80,87,132,150,174,179,190,219,222-227,229,235-237,248,264
+scripts/codegraph_scope.py
+  s_c0b13d6273731c::t_f900cf4cda084e 839,845-847
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b3f6b54b471ea58e2ebf1c5bf078833d68370d6c",
+  "prompts": {},
+  "sessions": {
+    "s_c0b13d6273731c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26428-765c-7e93-ad96-5369a66b6981",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}

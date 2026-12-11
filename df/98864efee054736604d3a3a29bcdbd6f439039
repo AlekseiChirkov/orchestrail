@@ -1,0 +1,19 @@
+scripts/check-codegraph-navigation.py
+  s_c0b13d6273731c::t_60ef4a1513931d 5,81,108-115,350-351,356,359-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df98864efee054736604d3a3a29bcdbd6f439039",
+  "prompts": {},
+  "sessions": {
+    "s_c0b13d6273731c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26428-765c-7e93-ad96-5369a66b6981",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_c0b13d6273731c::t_775af0801ed333 1743,1748,1831,1837,2017,2022,2027-2037,2042,2047,2052,2057,2062,2067,2072,2077,2082,2087,2092,2097-2107,2112,2117,2345-2359,2404,2494-2498,2501,2506,2511,2516,2521,2526,2531,2534-2538,2686-2690,2693-2694,2698-2713,2718,2723,2728,2733-2734,2738-2744,2748-2749
+tests/validator-runtime-oracle.py
+  s_c0b13d6273731c::t_9a982d581f6805 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6784ec0afc7cbeee4dc217cb8da0a2afbb69a958",
+  "prompts": {},
+  "sessions": {
+    "s_c0b13d6273731c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26428-765c-7e93-ad96-5369a66b6981",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}

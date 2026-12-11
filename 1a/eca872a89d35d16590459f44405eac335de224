@@ -1,0 +1,21 @@
+.ai/tasks/todo/034-codegraph-project-navigation/plan.md
+  s_c0b13d6273731c::t_74dbd9fef49d67 9
+.ai/tasks/todo/034-codegraph-project-navigation/state.md
+  s_c0b13d6273731c::t_1033e13b46925d 94-96,108-111,157-159,161-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1aeca872a89d35d16590459f44405eac335de224",
+  "prompts": {},
+  "sessions": {
+    "s_c0b13d6273731c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26428-765c-7e93-ad96-5369a66b6981",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
