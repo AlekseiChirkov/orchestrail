@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": "88d8e476e1eed0623e2332f52cc4fd85ac5c4bda",
-  "interpreter_version": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+  "revision": "a71cd5597a2383c6ab03487bf0b631f0280dd2c3",
+  "interpreter_version": "3.12.16 (main, Dec  1 2026, 15:54:46) [Clang 23.1.3 ]",
   "units": [
     "contract-validator",
     "golden-runs",
@@ -3590,6 +3590,121 @@
     {
       "unit": "contract-validator",
       "identity": "test_shell_paths_relocated_checkout_preserves_overrides#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_physical_tmpdir_validator_fixture_is_physical#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_physical_tmpdir_children_see_normalized_path#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_physical_tmpdir_unset_stage_uses_resolved_tmp#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_physical_tmpdir_unusable_directory_is_refused#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_portability_scan_reports_each_banned_form#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_portability_scan_accepts_quoted_commented_and_marked_lines#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_portability_scan_tracks_quotes_here_documents_and_wrappers#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_portability_scan_rejects_unusable_root#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PORTABILITY: no GNU-only command in shipped shell code#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_bounded_run_expiry_kills_the_process_group#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_bounded_run_returns_the_child_status#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_bounded_run_rejects_malformed_bounds#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_identity_scan_reads_bytes_under_a_utf8_locale#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_validator_fixtures_avoid_gnu_only_forms#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_acceptance_cleanup_stops_worker_descendants_without_proc#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_acceptance_cleanup_final_sweep_stops_session_children#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_acceptance_cleanup_interrupt_sweep_stops_recorded_groups#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_acceptance_cleanup_owns_groups_only_with_the_recorded_leader#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_acceptance_cleanup_warns_once_without_a_process_table#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_result_timing_check_duration_without_uptime_source#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_result_timing_worker_duration_without_uptime_source#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_result_timing_fallback_clock_reads_comma_and_short_fractions#1",
+      "outcome": "pass"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_result_timing_stays_disabled_unless_requested#1",
       "outcome": "pass"
     },
     {
@@ -11744,6 +11859,11 @@
     },
     {
       "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_fast_forwarded_remote_tip_is_not_merge_only",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_ff_refresh_postcondition_records_exact_advertised_tip",
       "outcome": "pass"
     },
@@ -11775,6 +11895,11 @@
     {
       "unit": "finalization-coordinator",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_fix_inventory_rejects_unknown_and_conflicting_ids",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_foreign_repository_tip_brought_into_a_remote_tip_is_not_a_recorded_branch",
       "outcome": "pass"
     },
     {
@@ -11829,12 +11954,27 @@
     },
     {
       "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_bound_original_tip_refuses_a_later_stack_merge_tip",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_bound_stack_merge_tip_stays_reported_until_and_after_remote_deletion",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_lock_serializes_writers",
       "outcome": "pass"
     },
     {
       "unit": "finalization-coordinator",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_owned_tracked_state_phase_edit_is_safe_on_integration_checkout",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_rebound_to_a_non_stack_remote_lease_is_refused",
       "outcome": "pass"
     },
     {
@@ -11890,6 +12030,11 @@
     {
       "unit": "finalization-coordinator",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_phase_history_refuses_unfinished_later_plan_despite_validation_marker",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_phase_history_uses_project_names_and_recorded_phase_identity",
       "outcome": "pass"
     },
     {
@@ -11979,7 +12124,27 @@
     },
     {
       "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_stack_merge_tips_are_leased_while_recovery_keeps_original_tips",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_tip_drift_is_not_hidden_by_stale_tracking_ref",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_tip_merging_a_non_candidate_branch_names_the_merge",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_tip_object_missing_locally_is_unavailable",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_tip_with_unrecorded_commit_is_unrelated_work_naming_it",
       "outcome": "pass"
     },
     {
@@ -12030,6 +12195,11 @@
     {
       "unit": "finalization-coordinator",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_spec_input_selects_exact_task_without_guessing",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-coordinator",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_squashed_remote_tip_is_not_merge_only",
       "outcome": "pass"
     },
     {
@@ -12129,6 +12299,11 @@
     },
     {
       "unit": "finalization-safety",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_forged_classification_never_verifies_a_lease_and_its_absence_changes_nothing",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-safety",
       "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_generic_verifier_interfaces_are_preserved",
       "outcome": "pass"
     },
@@ -12139,12 +12314,22 @@
     },
     {
       "unit": "finalization-safety",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_lease_on_an_object_absent_locally_gets_no_exception",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-safety",
       "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_missing_stale_and_unbound_receipts_cannot_authorize_deletion",
       "outcome": "pass"
     },
     {
       "unit": "finalization-safety",
       "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_pack_change_missing_or_symlink_blocks_otherwise_valid_receipt",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-safety",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_policy_and_helper_header_document_stack_merge_heads_and_original_tip_recovery",
       "outcome": "pass"
     },
     {
@@ -12179,7 +12364,17 @@
     },
     {
       "unit": "finalization-safety",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_stack_merge_lease_adds_at_most_two_bounded_evaluations_of_git_reads",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-safety",
       "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_url_rewrites_cannot_retarget_the_original_remote_scope",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-safety",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_verified_stack_merge_leases_are_allowed_beside_unchanged_original_tip_decisions",
       "outcome": "pass"
     },
     {
@@ -12250,6 +12445,11 @@
     {
       "unit": "finalization-workflow",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_clean_owner_source_advance_refreshes_index_generation_and_requires_fresh_evidence",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_closed_pull_request_with_stack_merge_head_is_refused",
       "outcome": "pass"
     },
     {
@@ -12374,6 +12574,21 @@
     },
     {
       "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_metadata_commit_bound_as_delivery_head_is_recorded_history",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_metadata_commit_without_delivery_head_is_unrecorded_for_lower_leaves",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_mixed_stack_reports_only_the_advanced_head",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_new_failed_verification_invalidates_older_pass_until_fresh_attestation",
       "outcome": "pass"
     },
@@ -12385,6 +12600,11 @@
     {
       "unit": "finalization-workflow",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_normal_and_staged_rule_skills_preserve_provider_artifact_parity",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_octopus_head_is_refused_as_not_merge_only",
       "outcome": "pass"
     },
     {
@@ -12415,6 +12635,11 @@
     {
       "unit": "finalization-workflow",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_pr_receipts_resolve_under_the_verified_new_name",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_pre_review_keeps_refusing_an_advanced_open_head",
       "outcome": "pass"
     },
     {
@@ -12559,6 +12784,16 @@
     },
     {
       "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_stack_merge_head_outside_integration_is_refused",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_stack_merge_head_with_unrecorded_commit_is_refused_naming_it",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_successful_command_cannot_claim_verified_postcondition",
       "outcome": "pass"
     },
@@ -12584,12 +12819,22 @@
     },
     {
       "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_unverified_stack_leaves_heads_unchecked_and_reports_none",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_verified_hosting_rename_continues_and_is_recorded_append_only",
       "outcome": "pass"
     },
     {
       "unit": "finalization-workflow",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_verified_rename_grants_no_hook_deletion_authority",
+      "outcome": "pass"
+    },
+    {
+      "unit": "finalization-workflow",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_verified_stack_merge_heads_are_accepted_and_reported",
       "outcome": "pass"
     },
     {
@@ -13365,6 +13610,11 @@
     {
       "unit": "run-tests-suite",
       "identity": "scripts/check-run-tests.py::OwnedProcessStopTest.test_an_unmarked_child_of_a_marked_process_is_stopped_when_its_unit_ends",
+      "outcome": "pass"
+    },
+    {
+      "unit": "run-tests-suite",
+      "identity": "scripts/check-run-tests.py::PreconditionTest.test_a_host_without_a_boot_clock_still_reports_the_platform",
       "outcome": "pass"
     },
     {
@@ -14874,6 +15124,11 @@
     },
     {
       "unit": "delivery-state",
+      "identity": "scripts/check-delivery-state.py::DeliveryStateTests.test_delivery_requires_a_unique_recorded_source",
+      "outcome": "pass"
+    },
+    {
+      "unit": "delivery-state",
       "identity": "scripts/check-delivery-state.py::DeliveryStateTests.test_detached_checkout_of_the_target_tip_still_blocks",
       "outcome": "pass"
     },
@@ -14885,6 +15140,11 @@
     {
       "unit": "delivery-state",
       "identity": "scripts/check-delivery-state.py::DeliveryStateTests.test_durable_intent_cannot_be_overwritten_on_resume",
+      "outcome": "pass"
+    },
+    {
+      "unit": "delivery-state",
+      "identity": "scripts/check-delivery-state.py::DeliveryStateTests.test_existing_project_named_task_blocks_a_new_delivery",
       "outcome": "pass"
     },
     {
@@ -15130,6 +15390,11 @@
     {
       "unit": "delivery-handoffs",
       "identity": "scripts/check-delivery-handoffs.py::HandoffTests.test_confirmed_transient_retry_honors_provider_delay",
+      "outcome": "pass"
+    },
+    {
+      "unit": "delivery-handoffs",
+      "identity": "scripts/check-delivery-handoffs.py::HandoffTests.test_custom_task_name_survives_the_development_handoff",
       "outcome": "pass"
     },
     {
@@ -16406,7 +16671,7 @@
     },
     {
       "name": "test_native_hook_adapter_acceptance",
-      "inner_ran": 38,
+      "inner_ran": 41,
       "inner_skipped": 0
     },
     {
@@ -16421,7 +16686,7 @@
     },
     {
       "name": "test_git_rails_acceptance",
-      "inner_ran": 2336,
+      "inner_ran": 2338,
       "inner_skipped": 0
     },
     {
@@ -21468,6 +21733,11 @@
     },
     {
       "path": "scripts/check-delivery-handoffs.py",
+      "identity": "scripts/check-delivery-handoffs.py::HandoffTests.test_custom_task_name_survives_the_development_handoff",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-delivery-handoffs.py",
       "identity": "scripts/check-delivery-handoffs.py::HandoffTests.test_resume_between_integration_and_verified_noop",
       "skip_markers": 0
     },
@@ -21599,6 +21869,16 @@
     {
       "path": "scripts/check-delivery-state.py",
       "identity": "scripts/check-delivery-state.py::DeliveryStateTests.test_bind_defaults_to_dev_and_preserves_physical_identity",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-delivery-state.py",
+      "identity": "scripts/check-delivery-state.py::DeliveryStateTests.test_existing_project_named_task_blocks_a_new_delivery",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-delivery-state.py",
+      "identity": "scripts/check-delivery-state.py::DeliveryStateTests.test_delivery_requires_a_unique_recorded_source",
       "skip_markers": 0
     },
     {
@@ -22143,7 +22423,32 @@
     },
     {
       "path": "scripts/check-finalization-safety.py",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_verified_stack_merge_leases_are_allowed_beside_unchanged_original_tip_decisions",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-safety.py",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_forged_classification_never_verifies_a_lease_and_its_absence_changes_nothing",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-safety.py",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_lease_on_an_object_absent_locally_gets_no_exception",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-safety.py",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_stack_merge_lease_adds_at_most_two_bounded_evaluations_of_git_reads",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-safety.py",
       "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_canonical_policy_gives_only_the_scoped_exception_precedence",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-safety.py",
+      "identity": "scripts/check-finalization-safety.py::SafetyChecks.test_policy_and_helper_header_document_stack_merge_heads_and_original_tip_recovery",
       "skip_markers": 0
     },
     {
@@ -22554,6 +22859,56 @@
     {
       "path": "scripts/check-finalization-workflow.py",
       "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_source_bound_verification_retains_honest_reuse_limits",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_verified_stack_merge_heads_are_accepted_and_reported",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_stack_merge_head_with_unrecorded_commit_is_refused_naming_it",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_octopus_head_is_refused_as_not_merge_only",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_stack_merge_head_outside_integration_is_refused",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_closed_pull_request_with_stack_merge_head_is_refused",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_mixed_stack_reports_only_the_advanced_head",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_pre_review_keeps_refusing_an_advanced_open_head",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_unverified_stack_leaves_heads_unchecked_and_reports_none",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_metadata_commit_without_delivery_head_is_unrecorded_for_lower_leaves",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-finalization-workflow.py",
+      "identity": "scripts/check-finalization-workflow.py::WorkflowBehavior.test_metadata_commit_bound_as_delivery_head_is_recorded_history",
       "skip_markers": 0
     },
     {
@@ -23074,6 +23429,11 @@
     {
       "path": "scripts/check-lint-instructions.py",
       "identity": "scripts/check-lint-instructions.py::MigrationEvidenceContract.test_live_guidance_uses_canonical_workflow_families",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_phase_history_uses_project_names_and_recorded_phase_identity",
       "skip_markers": 0
     },
     {
@@ -23599,6 +23959,56 @@
     {
       "path": "scripts/check-phase-finalize.py",
       "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_recorded_multi_repository_set_checks_every_stack",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_foreign_repository_tip_brought_into_a_remote_tip_is_not_a_recorded_branch",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_stack_merge_tips_are_leased_while_recovery_keeps_original_tips",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_tip_with_unrecorded_commit_is_unrelated_work_naming_it",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_tip_merging_a_non_candidate_branch_names_the_merge",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_squashed_remote_tip_is_not_merge_only",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_fast_forwarded_remote_tip_is_not_merge_only",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_bound_original_tip_refuses_a_later_stack_merge_tip",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_remote_tip_object_missing_locally_is_unavailable",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_bound_stack_merge_tip_stays_reported_until_and_after_remote_deletion",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-phase-finalize.py",
+      "identity": "scripts/check-phase-finalize.py::FinalizationChecks.test_journal_rebound_to_a_non_stack_remote_lease_is_refused",
       "skip_markers": 0
     },
     {
@@ -24214,6 +24624,11 @@
     {
       "path": "scripts/check-run-tests.py",
       "identity": "scripts/check-run-tests.py::PreconditionTest.test_a_platform_other_than_linux_stops_the_engine",
+      "skip_markers": 0
+    },
+    {
+      "path": "scripts/check-run-tests.py",
+      "identity": "scripts/check-run-tests.py::PreconditionTest.test_a_host_without_a_boot_clock_still_reports_the_platform",
       "skip_markers": 0
     },
     {
@@ -26334,6 +26749,16 @@
     {
       "path": "tests/git-rails.sh",
       "identity": "tests/git-rails.sh#PY.1::GitReadIsolation.test_no_gh_or_network_command_is_run",
+      "skip_markers": 0
+    },
+    {
+      "path": "tests/git-rails.sh",
+      "identity": "tests/git-rails.sh#PY.1::FixtureGitMaintenance.test_fixture_git_disables_automatic_maintenance",
+      "skip_markers": 0
+    },
+    {
+      "path": "tests/git-rails.sh",
+      "identity": "tests/git-rails.sh#PY.1::FixtureGitMaintenance.test_hook_environment_receives_no_fixture_git_settings",
       "skip_markers": 0
     },
     {
@@ -29294,6 +29719,21 @@
     {
       "path": "tests/log-step-hook.sh",
       "identity": "tests/log-step-hook.sh#PY.1::HookContract.test_hook_bounded_transcript_tail_requires_dispatch_input",
+      "skip_markers": 0
+    },
+    {
+      "path": "tests/log-step-hook.sh",
+      "identity": "tests/log-step-hook.sh#PY.1::HookContract.test_hook_transcript_evidence_independent_of_stat_flavor",
+      "skip_markers": 0
+    },
+    {
+      "path": "tests/log-step-hook.sh",
+      "identity": "tests/log-step-hook.sh#PY.1::HookContract.test_hook_transcript_size_uses_one_portable_process",
+      "skip_markers": 0
+    },
+    {
+      "path": "tests/log-step-hook.sh",
+      "identity": "tests/log-step-hook.sh#PY.1::HookContract.test_hook_repeated_dispatch_with_trailing_only_mktemp",
       "skip_markers": 0
     },
     {
