@@ -34,7 +34,7 @@ if __name__ == "__main__":
 
 from atomic_filesystem import rename_no_replace
 from codegraph_release import ReleaseError, cache_directory
-from codegraph_scope import ScopeError, build_snapshot, directory, physical_root
+from codegraph_scope import ScopeError, build_snapshot, directory, inspect, physical_root, verified_directory_path
 from delivery_state import Blocked, WriterLease
 
 
@@ -253,7 +253,10 @@ def open_entry(store, entry_path, root, create):
 
 
 def generation_dir(entry, gen):
-    fd = os.open(gen["name"], READ_DIR, dir_fd=entry)
+    try:
+        fd = os.open(gen["name"], READ_DIR, dir_fd=entry)
+    except FileNotFoundError:
+        return None
     try:
         private(os.fstat(fd), stat.S_ISDIR)
         require(physical_id(fd) == gen["id"])
@@ -276,7 +279,9 @@ def database_digest(projection, deadline):
         with descriptor(os.open(DATABASE, READ_FILE, dir_fd=db_dir)) as fd:
             before = os.fstat(fd)
             require(stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid()
-                    and before.st_nlink == 1 and before.st_size > 0)
+                    and before.st_nlink == 1)
+            if before.st_size == 0:
+                return None
             digest = hashlib.sha256()
             while True:
                 remaining(deadline)
@@ -295,10 +300,18 @@ def published(entry, entry_path, record, binding, deadline):
     if current is None:
         return None
     gen = current["generation"]
-    with descriptor(generation_dir(entry, gen)) as projection:
+    found = generation_dir(entry, gen)
+    if found is None:
+        return None
+    with descriptor(found) as projection:
         if current["binding"] != binding:
             return None
-        require(current["database"] == database_digest(projection, deadline))
+        try:
+            digest = database_digest(projection, deadline)
+        except FileNotFoundError:
+            return None
+        if digest != current["database"]:
+            return None
         same_path(entry_path / gen["name"], projection)
     return entry_path / gen["name"]
 
@@ -439,6 +452,26 @@ def check_snapshot(expected, root_fd, common_fd, scope, destination, deadline):
     require(current == expected, "stale")
 
 
+def cache_location(root, requested):
+    """Validate an external cache location without creating any directories."""
+    requested = Path(requested)
+    require(requested.is_absolute() and ".." not in requested.parts)
+    with directory(root) as root_fd:
+        source = verified_directory_path(root_fd)
+    for prefix in (requested, *requested.parents):
+        try:
+            with directory(prefix) as fd:
+                location = verified_directory_path(fd) / requested.relative_to(prefix)
+            break
+        except FileNotFoundError:
+            continue
+    else:
+        raise CacheError("index-unavailable")
+    require(not location.is_relative_to(source) and not source.is_relative_to(location))
+    require(not any(inspect(p / ".git") is not None for p in (location, *location.parents)))
+    return location
+
+
 def ensure_index(root, scope, cache, release, build, *, deadline, parent_lease_fd=None):
     """Return the stable private projection of a verified complete current generation."""
     try:
@@ -462,17 +495,16 @@ def _ensure_index(root, scope, cache, release, build, deadline, inherited):
         root_id = physical_id(root_fd)
         require(snapshot.root_identity == tuple(root_id[:2]), "stale")
         same_path(root, root_fd)
+        root = snapshot.root
+        same_path(root, root_fd)
+        cache = cache_location(root, cache)
         common_fd, common_id = None, None
         if snapshot.common_dir is not None:
-            require(not cache.is_relative_to(snapshot.common_dir))
             common_fd = stack.enter_context(directory(snapshot.common_dir))
+            require(not cache.is_relative_to(verified_directory_path(common_fd)))
             common_id = physical_id(common_fd)
             require(snapshot.common_identity == tuple(common_id[:2]), "stale")
         binding = digest_binding(snapshot, root_id, common_id, release)
-        require(cache.is_absolute() and ".." not in cache.parts and not cache.is_relative_to(root)
-                and not root.is_relative_to(cache))
-        for ancestor in (cache, *cache.parents):
-            require(not os.path.lexists(ancestor / ".git"))
         entry_path = cache / ("index-" + hashlib.sha256(os.fsencode(root)).hexdigest())
 
         def lookup():
@@ -495,8 +527,10 @@ def _ensure_index(root, scope, cache, release, build, deadline, inherited):
         lease = stack.enter_context(git_lease(snapshot.common_dir, inherited, deadline))
         # Refresh after waiting before any mutation or publication.
         check_snapshot(snapshot, root_fd, common_fd, scope, None, deadline)
+        require(cache_location(root, cache) == cache, "stale")
         cache_directory(cache, True)
         store = stack.enter_context(directory(cache))
+        require(verified_directory_path(store) == cache, "stale")
         entry = stack.enter_context(descriptor(open_entry(store, entry_path, root, True)))
         private(os.fstat(entry), stat.S_ISDIR)
         acquire(entry, deadline)
@@ -511,12 +545,13 @@ def _ensure_index(root, scope, cache, release, build, deadline, inherited):
         # locks and after verifying its recorded directory incarnation.
         pending = record["pending"]
         if pending is not None:
-            with descriptor(generation_dir(entry, pending)):
-                # Clearing the pointer first makes an interruption during
-                # removal retryable. Abandoned directories are never queried.
-                record["pending"] = None
-                write_record(entry, record)
-                shutil.rmtree(pending["name"], dir_fd=entry)
+            found = generation_dir(entry, pending)
+            if found is not None:
+                with descriptor(found):
+                    # Clear the pointer before removal so interruption is retryable.
+                    record["pending"] = None
+                    write_record(entry, record)
+                    shutil.rmtree(pending["name"], dir_fd=entry)
 
         name = "gen-" + secrets.token_hex(16)
         os.mkdir(name, 0o700, dir_fd=entry)
@@ -532,6 +567,7 @@ def _ensure_index(root, scope, cache, release, build, deadline, inherited):
         finally:
             writer.fds = ()
         database = database_digest(gen_fd, deadline)
+        require(database is not None)
         check_snapshot(snapshot, root_fd, common_fd, scope, None, deadline)
         same_path(projection, gen_fd)
         same_path(entry_path, entry)
