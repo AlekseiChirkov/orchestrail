@@ -2208,6 +2208,18 @@ esac
                 for pattern in patterns:
                     self.assertRegex(contents, pattern)
 
+    def test_navigation_policy_diagnoses_insufficient_evidence_before_direct_search(self) -> None:
+        policy = self.source / "rules/contract-codegraph-navigation.md"
+        sentences = re.split(r"(?<=[.!?])\s+", " ".join(policy.read_text().lower().split()))
+        for condition, diagnosis in (("unavailab", r"reason"), ("insufficient", r"missing|unverified")):
+            with self.subTest(condition=condition):
+                self.assertTrue(any(
+                    condition in sentence and re.search(
+                        rf"(?:report|state|name)\b[^.]*\broot\b[^.]*(?:{diagnosis})[^.]*\bdirect\b",
+                        sentence,
+                    ) for sentence in sentences
+                ), f"{condition} evidence needs a root-specific diagnosis before direct search")
+
     def test_normal_sync_uses_selected_source_and_installs_every_adapter(self) -> None:
         result = self.sync()
 
