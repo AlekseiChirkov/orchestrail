@@ -170,7 +170,7 @@ Approval binds the canonical configuration hash and approved limits to the exact
 
 `scripts/golden_runner.py` verifies the pinned Git tree, index and tracked bytes, case and instruction digests, exact model IDs, workspace location, adapter CLI version, and pytest availability. Dry-run returns the preflight results and deterministic unit plan with attempt keys and adapter arguments while preserving the filesystem and launch ledger.
 
-Selected live units whose resolved entry is retired fail before adapter arguments or experiment effects. Mixed plans retain historical unit identities with null arguments for retired entries. An execution update, resume, retry, or additional recorded import refuses an older plan with arguments for a retired entry. Offline evaluation and reporting still read the historical experiment.
+Selected live units whose resolved entry is retired fail before adapter arguments or experiment effects. Mixed plans retain historical unit identities with null arguments for retired entries. Execution updates, resume, retry, recorded import, attempt evaluation, and usage attachment refuse an older plan with arguments for a retired entry. Offline readers and derived reporting still read the historical experiment.
 
 Authorized runs open the experiment under a nonblocking exclusive lock before source and adapter preflight. The runner stores exact manifest and approval bytes, a plan and blinded variant labels. It publishes retention metadata after the other artifacts are durable. Ledger writes flush and fsync before the next action, and a truncated final JSON line leaves all earlier events readable.
 
