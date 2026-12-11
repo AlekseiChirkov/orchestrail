@@ -1,0 +1,29 @@
+.ai/tasks/todo/032-finalization-after-stacked-merges/plan.md
+  s_31517a66c01a09::t_5ccdf76694eb5b 10
+.ai/tasks/todo/032-finalization-after-stacked-merges/state.md
+  s_c642c99534cf95::t_aaa6c0dcd197e3 152,158,174-181,269-278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d664ce0c22f1988fd248edf080d10c3719ee68a",
+  "prompts": {},
+  "sessions": {
+    "s_31517a66c01a09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a264ab-4c24-71a0-8f1d-7f572a2b284f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
