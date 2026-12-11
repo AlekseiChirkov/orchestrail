@@ -1,0 +1,33 @@
+.ai/memory/progress.md
+  s_c642c99534cf95::t_c68651a70e8959 502-507
+.ai/memory/state.md
+  s_874e8003ebfc48::t_cbc755916be5e8 10
+.ai/specs/035-retire-pipeline-skill.md
+  s_c642c99534cf95::t_8c868da344e8a7 1-195
+.ai/specs/README.md
+  s_c642c99534cf95::t_eb0af43faa5dce 149,228-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b018a24fd86d978bf341597834bb98e294028896",
+  "prompts": {},
+  "sessions": {
+    "s_874e8003ebfc48": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a264dc-f926-7b92-b950-5735b34cc2ca",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
