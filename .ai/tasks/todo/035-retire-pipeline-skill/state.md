@@ -95,8 +95,8 @@ T-02 | Retire managed legacy skill files and project links | atomic-tests: green
   branch: fix/retire-managed-skill-links
   base_branch: feat/retire-golden-workflow-dispatch
   base_commit: cf3b1017af4158d919e0d7e15058bf7c95332390
-  commits: 0ae523983acd21d92f2dc4c42f42f8c552ad4722, b30f361cf3a12e9f82ad24fac5e75d43ef0b9caa, 8b02316c8353722f26276702c99fd477da6c8cd3, d43de6cc91b7c55701fdf37662e8e0cb2a33d523
-  pr: none
+  commits: 0ae523983acd21d92f2dc4c42f42f8c552ad4722, b30f361cf3a12e9f82ad24fac5e75d43ef0b9caa, 8b02316c8353722f26276702c99fd477da6c8cd3, d43de6cc91b7c55701fdf37662e8e0cb2a33d523, ea112ba5580b4f32303b45af857e352e48b13f34
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/299
 
 T-03 | Preserve guarded standalone recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed during Discovery
