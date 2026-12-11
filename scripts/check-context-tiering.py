@@ -3321,10 +3321,23 @@ class ReferenceDeploymentFixture(LauncherFixture):
 
 class ReferenceDeploymentTests(ReferenceDeploymentFixture):
     def test_deployment_source_package_preserves_retired_workflow_inventory(self) -> None:
-        relative = Path("scripts/retired-workflows.txt")
-        packaged = self.root / relative
-        self.assertTrue(packaged.is_file(), "The exported deployment fixture lacks retirement metadata.")
-        self.assertEqual(packaged.read_bytes(), (SOURCE / relative).read_bytes())
+        inputs = (
+            "scripts/retired-workflows.txt",
+            "scripts/codegraph-navigation.py",
+            "scripts/codegraph_cache.py",
+            "scripts/codegraph_provider.py",
+            "scripts/codegraph_release.py",
+            "scripts/codegraph_scope.py",
+            "scripts/atomic_filesystem.py",
+            "scripts/delivery_state.py",
+            "scripts/finalization_support.py",
+            "rules/contract-codegraph-navigation.md",
+        )
+        for relative in inputs:
+            with self.subTest(path=relative):
+                packaged = self.root / relative
+                self.assertTrue(packaged.is_file(), f"The exported deployment fixture lacks {relative}.")
+                self.assertEqual(packaged.read_bytes(), (SOURCE / relative).read_bytes())
 
     def test_sync_copies_reference_bytes_and_records_both_harness_owners(self) -> None:
         self.cli("check")

@@ -2300,6 +2300,15 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             (package / "scripts").mkdir()
             for name in ("deploy-skills.py", "retired-workflows.txt"):
                 shutil.copyfile(SOURCE / "scripts" / name, package / "scripts" / name)
+            navigation_sources = (
+                "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
+                "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
+                "scripts/delivery_state.py", "scripts/finalization_support.py", "rules/contract-codegraph-navigation.md",
+            )
+            missing = [relative for relative in navigation_sources if not (package / relative).is_file()]
+            self.assertEqual(missing, [], "The isolated export must contain every CodeGraph source")
+            for relative in navigation_sources:
+                self.assertEqual((package / relative).read_bytes(), (SOURCE / relative).read_bytes(), relative)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
             environment.update(HOME=str(fixture / "home"), XDG_CONFIG_HOME=str(fixture / "config"),
                                XDG_STATE_HOME=str(fixture / "state"), GIT_CEILING_DIRECTORIES=str(fixture))
