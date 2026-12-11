@@ -1799,8 +1799,13 @@
               "provenance": "static import or dynamic target candidate"
             },
             {
+              "path": "tests/codegraph-cache-regressions.py",
+              "sha256": "6b60a8802c9ab3fe925f6832bf0235c86bca17220348bccfbc04b9f410eafc52",
+              "provenance": "static import or dynamic target candidate"
+            },
+            {
               "path": "tests/codegraph-navigation.py",
-              "sha256": "b0913ba79bbd0d969a51be6cf081f3b8bf77da35898690645831b13776f14135",
+              "sha256": "fa20f5a1616bc201d2432ec4bc3035b5f734b5e68a8438c141f8cd915ee73a1d",
               "provenance": "direct lexical reference"
             },
             {
@@ -1837,6 +1842,14 @@
               "callsite_candidates": []
             },
             {
+              "path": "tests/codegraph-cache-regressions.py",
+              "line": 11,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/check-codegraph-cache.py"
+              ]
+            },
+            {
               "path": "tests/codegraph-navigation.py",
               "line": 15,
               "reason": "dynamic loading unresolved",
@@ -1845,6 +1858,7 @@
                 "scripts/check-codegraph-release-safety.py",
                 "scripts/check-codegraph-release.py",
                 "scripts/check-codegraph-scope.py",
+                "tests/codegraph-cache-regressions.py",
                 "tests/codegraph-scope-regressions.py"
               ]
             },
@@ -2119,6 +2133,31 @@
                 "path": "scripts/scoped_verification_engine.py",
                 "line": 1151,
                 "line_sha256": "07cd7a77412d4b6d4f0d49c371ec19676a0551c9d2eaf7f884fc23185439a982"
+              },
+              {
+                "path": "tests/codegraph-cache-regressions.py",
+                "line": 45,
+                "line_sha256": "bdf020804417e9a93e67dcaed5c5a70df1db1ad614ea2d6c32926fd313f9e74a"
+              },
+              {
+                "path": "tests/codegraph-cache-regressions.py",
+                "line": 53,
+                "line_sha256": "af99b659b36521d8c71da0dc01bf292ad34eec57fac3b90137f9833cfb5721fe"
+              },
+              {
+                "path": "tests/codegraph-cache-regressions.py",
+                "line": 74,
+                "line_sha256": "1dde2f98f58adcf11c020711fceacfd699ce75aeebb35d701c2dcea996bf20e5"
+              },
+              {
+                "path": "tests/codegraph-cache-regressions.py",
+                "line": 75,
+                "line_sha256": "5ae40e9176432bf0176a616eb8cf11d3b4fe5c10939b000ff294f47e4119cc1d"
+              },
+              {
+                "path": "tests/codegraph-cache-regressions.py",
+                "line": 96,
+                "line_sha256": "433c28bd00d9905311b95b89503e474f98b7ac0513646e831f6cca365a5fc1da"
               }
             ],
             "bytecode": [],

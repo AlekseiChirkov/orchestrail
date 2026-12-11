@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "86e36e00cfc76c7bf66479914cace0ef32cc8ad6a7591434cb21e672a417f8e9"
+AMENDMENT_SHA256 = "65104beb2524c49d6efb4ff4cb3551ed30e531d0c87bf8719b571d7291e94a79"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -104,7 +104,7 @@ ADDED_RESOURCE_PATHS = {
     "test_codegraph_navigation_acceptance": frozenset({
         "tests/codegraph-navigation.py", "scripts/check-codegraph-release.py", "scripts/check-codegraph-release-safety.py",
         "scripts/check-codegraph-scope.py", "tests/codegraph-scope-regressions.py",
-        "scripts/check-codegraph-cache.py",
+        "scripts/check-codegraph-cache.py", "tests/codegraph-cache-regressions.py",
         "scripts/atomic_filesystem.py",
         "scripts/delivery_state.py",
         "scripts/finalization_archive.py",
