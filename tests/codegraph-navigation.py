@@ -19,6 +19,7 @@ def fixture(relative_path):
 def load_tests(loader, suite, pattern):
     suite.addTests(loader.loadTestsFromModule(fixture("scripts/check-codegraph-release.py")))
     suite.addTests(loader.loadTestsFromModule(fixture("scripts/check-codegraph-release-safety.py")))
+    suite.addTests(loader.loadTestsFromModule(fixture("scripts/check-codegraph-scope.py")))
     return suite
 
 
