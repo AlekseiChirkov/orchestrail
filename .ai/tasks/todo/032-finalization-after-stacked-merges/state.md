@@ -149,16 +149,24 @@ T-03 | Hook verification of stack-merge leases | atomic-tests: green | atomic-ex
          verification: review T-03 check none — unavailable
          validation: clean clone of feat/hook-stack-merge-leases at 9f1e3a57 — validate-contracts.sh 925 passed, 0 failed, 2 skipped, exit 0
 
-T-04 | Stack-merge policy, decision record and baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
   branch: feat/stack-merge-policy-records
   base_branch: feat/hook-stack-merge-leases
   base_commit: 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
   commits:
   pr:
-  last_action: branch created
+  last_action: GREEN — policy section, helper header and architecture paragraph updated; baseline regeneration awaits the feature commit
   target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
-  blocker: none
-  notes:
+  blocker: decision — baseline --write-baseline requires a clean HEAD whose sequential full-run report matches it (scripts/run-tests.py dirty-tree and head checks); feature changes are uncommitted, so the baseline cannot be regenerated until the orchestrator commits them
+  notes: context-packet: implementer sha256:bf46266875f9ddba15b204a09ed1ab291a799ec033ffa55928a5e808991c6ba0
+         context-receipt: implementer packet sha256:bf46266875f9ddba15b204a09ed1ab291a799ec033ffa55928a5e808991c6ba0 fresh
+         tdd: unit — 1 test, AC coverage 1/1 (AC-17); AC-18 review, AC-16 smoke (baseline comparison) per Test Plan
+         tdd: red digest — AC-17 → test_policy_and_helper_header_document_stack_merge_heads_and_original_tip_recovery (scripts/check-finalization-safety.py, SafetyChecks, after the existing policy test)
+         tdd: red output — OUTPUT eef4258c9eed62e9c163fa079c71af8c | sha256:34881e29a8c63ae235e358ffe424b91215b50814563f3a0c77ff6cb362234fca | exit:1 | capture:complete (1 FAIL: 'stack-merge' not found in the policy section; existing policy test ok; docstring terms independently confirmed absent)
+         tdd: green output — OUTPUT 9f38f8444fd864cdbecb8cb4f8b9a8d7 | sha256:c724731720c5f5d9bb3089fa9151a5b8dda52078a71a6782b5c0059dde68e7da | exit:0 | capture:complete; test file byte-identical to test commit a8fa18ea
+         checks: finalization suites with physical TMPDIR — check-finalization-safety 28 OK, check-phase-finalize 124 OK, check-finalization-workflow 93 OK; validate-contracts.sh 924 passed, 1 failed (identity ledger, untracked .ai/context/finalization/ only), 2 skipped
+         source-guard: no re-pin needed — phase-finalize.py and the other changed files are not pinned; source_guard.py --root pass
+         adr: ADR-0045 matches delivered behaviour (helper C-1 order and phrases, hook conditions 2–6 at 4 + N reads, original-tip recovery); only promotion-time fields returned as a delta
 
 ## Solution Design
 

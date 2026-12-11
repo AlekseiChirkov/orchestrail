@@ -168,6 +168,31 @@ or matching authoritative reachable PR evidence, and explicit remote compare/del
 Receipts never authorize any other mutation. Old-path resolution requires the exact
 original identity; no branch/task names are guessed.
 
+Stack-merge heads: a stacked delivery merged one pull request at a time leaves a lower
+pull request head or remote branch advanced past its original tip. An advanced head H of
+a candidate is a stack-merge head when every applicable condition holds, checked in order;
+the first failure appends '; ' and its phrase to pr-head-mismatch or remote-tip-changed:
+  1. pull request heads only, the receipt state is MERGED: 'pull request is not merged';
+  2. H is a full SHA whose commit exists locally: 'head object is unavailable';
+  3. first parents from H reach the original tip through two-parent commits only, at least
+     one: 'head is not a merge-only first-parent descendant of the recorded tip';
+  4. every chain merge brings in another candidate of the task in the same repository:
+     'merge <full sha> brings in no other recorded branch';
+  5. every commit outside the original and other recorded tips has exactly two parents:
+     'unrecorded commit <full sha>' (first offender in rev-list --topo-order order);
+  6. H is an ancestor of, or equal to, the integration tip: 'head is not reachable from integration'.
+The rule is evaluated afresh on every assessment. Every candidate carries stack_merge_heads,
+a list of {source:'remote'|'pull-request', reference, head_sha, chain_merges, brought_in}:
+the remote entry first (expected_remote_tip is then the stack-merge tip, also after the remote
+ref was deleted), then pull request entries in pr_receipts order. The field travels into the
+journal and hook receipts under the plan digest; pre-review results do not carry it. The
+remote deletion action leases expected_remote_tip, so it may name a stack-merge tip, while
+expected_tip, recovery_command, recovery packs and local deletion stay on original tips.
+The hook has one additional duty: for the planned remote deletion whose lease differs from
+the original tip, it re-establishes conditions 2 to 6 itself from the bound journal's
+candidates and local read-only Git (at most 4 + N reads for N chain merges) and never reads
+stack_merge_heads as evidence; any failed read or condition keeps the existing ask/deny.
+
 Evidence JSON v1: schema_version=1, provenance object, pull_requests[],
 attestations[], optional delivery_records[]. Caller PR claims are not authoritative:
 canonical pr: none means no PR. #N draft/#N ready resolve via this repository's exact configured GitHub origin; explicit GitHub URLs must match that identity. Production re-reads gh pr view N --repo OWNER/REPO, verifies returned URL identity, and preserves the original pr audit string unchanged.
