@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: not-started
+- validation: complete
 
 ## Task Analysis
 
@@ -153,7 +153,7 @@ T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | 
   branch: feat/stack-merge-policy-records
   base_branch: feat/hook-stack-merge-leases
   base_commit: 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
-  commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139, 1f5e3bcb, 7d664ce0
+  commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139, 1f5e3bcb0a30b44f0fc35158bb369398b3639acb, 7d664ce0c22f1988fd248edf080d10c3719ee68a
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/296
   last_action: atomic validation complete — DONE at 1f5e3bcb: AC-17, AC-18 and the AC-16 baseline contribution met; safety suite 28 OK; baseline keeps every previous identity
   target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
@@ -188,7 +188,7 @@ T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | 
 ### Decision
 V1 — independent helper and hook implementations of C-1, each through its component's existing read wrappers, with the hook limited to conditions 2–6 for the exact planned remote deletion of one candidate.
 adr: triggered — validation/authorization strategy and a lasting constraint (independent hook verification, original tips alone define recovery); provisional record created by `/adr-new --provisional` and promoted at task Validation.
-adr: [ADR-0045](../../../adr/0045-task-032-stack-merge-finalization.md) — Provisional 2026-12-10
+adr: [ADR-0045](../../../adr/0045-task-032-stack-merge-finalization.md) — Accepted 2026-12-11 (promoted at task validation)
 design-basis: v1 local:adr/index.md=e06963050fc4eb5a2b3d4b45e8a221fdfd9b677162be31332c4955ed6ece44a8; local:principles/architecture.md=0d3c81b3aa7c0a3bae451ddfbb9701e8e8c5bf261f5c1197b255e95118a783c8; local:principles/coding.md=b5cf4c24c7b142ec9226198cb663dfc2692881c76d2deb90fb41a29019215d93; local:principles/domain.md=3b1b094f02edb166aa2ed8ac90f6641caf14a2cb4be83ded4f6cac842656ca28; spec:032-finalization-after-stacked-merges.md=14e4321c6a8bf7b1a5e75fc3cb2476f27a68b88ee3551400f8c9dacc6e894909
 
 ### Scope
@@ -243,6 +243,98 @@ Winner: V1. Anti-overengineering check: no new module, no new limit, no cache; e
 - T-04: reviewed — policy text, helper header, architecture paragraph, migration map rows and coverage baseline | PR #296
 - Blocked: none. Deferred: none. Not reached: none.
 - Improvement proposals: Do Now none in any leaf; Optional items retained in the per-leaf sections for post-delivery review (spec-run: proposals retained for post-delivery review; no application).
+
+## Contract Check
+contract-format: exact
+
+### Invariants
+| Invariant | Status |
+|-----------|--------|
+| Recovery plans and verified recovery packs contain only the candidates' original tips. | PASS: `assess` changes only the remote-lease classification and adds `stack_merge_heads`; recovery construction is untouched (no diff in `scripts/finalization_recovery.py`). AC-02 test `test_remote_stack_merge_tips_are_leased_while_recovery_keeps_original_tips` asserts `recovery_actions[0].tips == [t1, t2, t3]`; the hook still binds `finalization_pack` to original tips. |
+| A candidate's `expected_tip`, local deletion action and `recovery_command` name its original tip. | PASS: the hook still requires `candidate['expected_tip'] == original` and `recovery_command` on the original tip; local deletion sets `leased = original`. AC-02 asserts `expected_tip` and `recovery_command` on original tips; AC-11 has a local deletion allow guard. |
+| A journal-bound `expected_remote_tip` is never rebound; a live remote that differs from it is refused with `remote-tip-changed`. | PASS: the journal-bound `expected_remote` and its equality requirement are unchanged and run before stack-merge evaluation. Covered by AC-13 `test_journal_bound_original_tip_refuses_a_later_stack_merge_tip` and AC-21(c). |
+| Every refusal outside the stack-merge acceptance keeps its existing code and existing reason text, with only `; <C-2 phrase>` appended where the spec requires it. | PASS: remote path raises `remote-tip-changed` with `has unrelated work; <phrase>`; `merged_pr_head` re-raises the original `pr-head-mismatch` unchanged on head_ref mismatch, otherwise appends `; <phrase>`. No new code. AC-03 to AC-08, AC-10, AC-19(a) and AC-20 assert the phrases. |
+| The hook decision leaves every project file and Git object unchanged and adds at most 4 + N Git reads per evaluation. | PASS: `finalization_stack_merge` issues rev-parse, a first-parent rev-list, N per-merge rev-lists, one topo rev-list and one merge-base through `finalization_git`/`finalization_ancestor` (read-only, no-replace, no lazy fetch), only for the matched planned command whose lease differs from the original tip. The safety-suite `decision` helper asserts unchanged bytes; AC-23 asserts delta ≤ 2 × (4 + 1); safety suite 28 OK. |
+| Every existing test of the three finalization suites passes unmodified. | PASS: `git diff -U0 573b14a6..HEAD` on the three suites removes no line; macOS 28/124/93 OK; container units finalization-safety, finalization-coordinator and finalization-workflow PASS. |
+
+### Acceptance Criteria
+| Criterion | Status |
+|-----------|--------|
+| AC-01 to AC-23 of `.ai/specs/032-finalization-after-stacked-merges.md` hold as written there, distributed as T-01 (AC-01, AC-03 pull request clause, AC-05, AC-07, AC-08, AC-09, AC-14, AC-15, AC-19), T-02 (AC-02, AC-03 remote clause, AC-04, AC-06, AC-10, AC-13, AC-20, AC-21), T-03 (AC-11, AC-12, AC-22, AC-23), T-04 (AC-17, AC-18 and the baseline part of AC-16); AC-16's full-runner gate runs at task Validation on Linux. | PASS: every criterion maps to a named test present and passing at HEAD 98575197 (macOS 28/124/93 OK; container units PASS). AC-18: index row 0045 and the record's Summary state it amends ADR-0025 for stack-merge heads; the architecture finalization paragraph contains `stack-merge`. AC-16: fresh history-bearing clone of HEAD in an ubuntu:24.04 systemd container — sequential run 27/27 units, 0 coverage violations, 2065.0 s, `--write-baseline --previous` reproduces the committed baseline except `revision`; parallel default run (10 jobs) 27/27 units, 0 coverage violations, 562.088 s, ceiling verdict `not-applicable (host-below-reference)` (7934 MiB < 14336 MiB), so 900 s is met by measurement. |
+
+### Off-limits
+| Constraint | Status |
+|------------|--------|
+| Recorded `commits:`, `base_commit:`, `pr:` and `delivery_heads` data are never written or supplemented. | PASS: the helper only adds the journal field `stack_merge_heads`; AC-15 asserts task `state.md` bytes unchanged and `original_tip` equal to the last recorded commit. |
+| Pre-review keeps requiring an `OPEN` pull request at the exact original tip and a remote branch at the original tip. | PASS: `pre_review` is not in the diff; AC-14 guard `test_pre_review_keeps_refusing_an_advanced_open_head` passes. |
+| `scripts/finalization_recovery.py`, recovery pack contents, recovery commands and `workflows/finalization.md` stay unchanged. | PASS: none is in `git diff --stat 573b14a6..HEAD`; recovery commands remain on original tips. |
+| The frozen inventory of `scripts/validate-contracts.sh` (its check list) stays unchanged; re-pinning the source-guard dependency digests and manifest digest after a pinned dependency such as `scripts/finalization_evidence.py` changes is required maintenance, not an inventory change (amended 2026-12-10, see Decomposition Decisions in plan.md). | PASS: `scripts/validate-contracts.sh` is not in the diff; the only fixture changes are the `finalization_evidence.py` dependency digest and the `source_guard.py` manifest digest; the contract-validator unit passed at HEAD in the container. |
+| The hook reads no `stack_merge_heads`, pull request receipt or other journal classification as evidence, and makes no network read. | PASS: `stack_merge_heads` appears nowhere in `hooks/git_rails.py`; AC-12(a) forged classification → ask/deny; AC-12(b) field removed → allow. |
+| No new refusal code, CLI subcommand or option, and no new hosted-service read. | PASS: only `pr-head-mismatch`/`remote-tip-changed` are raised; no argparse or `gh` call added; the Git allowlist is unchanged. |
+
+### Check Findings
+None. `bash scripts/validate-contracts.sh` on a clean clone at 1f5e3bcb: 925 passed, 0 failed, 2 skipped (later commits 7d664ce0 and 98575197 touch only task state; the contract-validator unit also passed at HEAD in both container runs). Lint: `bash -n` clean at HEAD (shellcheck absent, tolerated). Typecheck: none configured.
+verification: review task contract none — unavailable
+
+## Code Review
+
+### Findings
+1. AC-16 evidence — the parallel ceiling verdict is `not-applicable (host-below-reference)` on the available Linux host (7934 MiB < 14336 MiB); the measured 562.088 s is within 900 s. Record it as measured, not enforced, evidence when promoting the decision record. — optional
+2. `hooks/git_rails.py` `finalization_stack_merge` — hook-level tests pin only C-1 conditions 2 (AC-22) and 3 (AC-12 a); conditions 4 to 6 are verified by validator probe only. — optional (carried from T-03)
+3. `hooks/git_rails.py` `finalization_stack_merge` — `--end-of-options` in the condition 2 `rev-parse` is redundant after the full-SHA check and fails closed on an older Git, undocumented. — optional (carried from T-03)
+4. `hooks/git_rails.py` `finalization_stack_merge` — the per-merge `rev-list <second> --not <first>` prints every commit brought in; on a very large merge it can reach `GIT_READ_SECONDS` and deny with `limit-exceeded` (fail-closed). A per-tip ancestry read would exceed the 4 + N budget; awareness only. — optional
+5. `scripts/check-finalization-workflow.py` — the pull-request path has no test for the condition 2 and condition 4 phrases (covered on the remote path by AC-04, AC-10, AC-20). — optional (carried from T-01)
+6. `scripts/check-phase-finalize.py` — `test_journal_rebound_to_a_non_stack_remote_lease_is_refused` asserts the code only; no test for a kept journal-bound stack-merge tip that later fails condition 6. — optional (carried from T-02)
+7. ADR-0045 is still Provisional with Verification "Not yet verified"; promote it at validation finalize with this evidence. The T-04 `commits:` line mixes full and abbreviated SHAs. — optional
+
+### Summary
+0 critical, 0 important, 7 optional. The delivered stack meets every Acceptance Criterion, Invariant and Off-limits constraint; the implementation matches Decision V1, C-1 order and phrases match the helper header and policy text, no planning identifiers appear in product code, and tests drive the real CLI and in-process hook core without repository mocks.
+verification: review task review none — unavailable
+
+## Issue List
+
+### Approved
+None
+
+### Deferred
+1. Record the AC-16 ceiling as measured, not enforced, evidence
+    Reason: optional; spec-run override defers optional findings; the evidence is recorded in the ADR Verification at promotion.
+2. Add hook-level tests for C-1 conditions 4 to 6
+    Reason: optional; spec-run override defers optional findings; behaviour verified by the T-03 validator probe.
+3. Drop or document the redundant --end-of-options in the condition 2 read
+    Reason: optional; spec-run override defers optional findings; fails closed.
+4. Note the unbounded per-merge rev-list output under the read timeout
+    Reason: optional; awareness only, fail-closed within REQ-28.
+5. Add pull-request-path tests for the condition 2 and condition 4 phrases
+    Reason: optional; spec-run override defers optional findings; shared function covered on the remote path.
+6. Strengthen the rebound-journal test and cover a kept binding failing condition 6
+    Reason: optional; spec-run override defers optional findings; verified by probe.
+7. Promote ADR-0045 and normalize the T-04 commit SHAs
+    Reason: resolved at validation finalize (ADR promotion and full SHAs recorded there).
+
+## Fix-Tasks
+fixes-created: complete
+fixes-count: 0
+Created: none
+
+## Deferred
+- Record the AC-16 ceiling as measured, not enforced, evidence [source: issues] — recorded in ADR-0045 Verification
+- Add hook-level tests for C-1 conditions 4 to 6 [source: issues] — optional
+- Drop or document the redundant --end-of-options in the condition 2 read [source: issues] — optional
+- Note the unbounded per-merge rev-list output under the read timeout [source: issues] — optional, awareness only
+- Add pull-request-path tests for the condition 2 and condition 4 phrases [source: issues] — optional
+- Strengthen the rebound-journal test and cover a kept binding failing condition 6 [source: issues] — optional
+- Promote ADR-0045 and normalize the T-04 commit SHAs [source: issues] — resolved at validation finalize
+
+## Final Verification
+verification-record: {"observed_at": "2026-12-11T17:56:32+06:00", "provenance": "independent task validator agent (contract check and code review), separate from the implementers; orchestrator-run clean-clone contract validator", "coverage": "whole delivered diff 573b14a6..98575197 (helper, hook, coordinator docstring, policy rule, tests, migration map, coverage baseline); full runner on Linux at the tip; finalization suites on macOS at the tip; contract validator on a clean clone at 1f5e3bcb, later commits change only task records; parallel ceiling verdict not-applicable (host-below-reference), 900 s met by measurement", "source_tips": {".": "98575197b9de744b9a2fc3230b89f8aa507391c3"}, "commands": [{"argv": ["bash", "scripts/run-tests.sh", "--sequential"], "exit_code": 0, "stdout": "27 units passed, 0 not passed; coverage 0 violations; wall 2065.0 s; ceiling not-enforced (sequential-fallback)", "stderr": ""}, {"argv": ["bash", "scripts/run-tests.sh"], "exit_code": 0, "stdout": "27 units passed, 0 not passed; coverage 0 violations; wall 562.088 s; ceiling not-applicable (host-below-reference)", "stderr": ""}, {"argv": ["python3", "scripts/check-finalization-safety.py"], "exit_code": 0, "stdout": "Ran 28 tests OK", "stderr": ""}, {"argv": ["python3", "scripts/check-phase-finalize.py"], "exit_code": 0, "stdout": "Ran 124 tests OK", "stderr": ""}, {"argv": ["python3", "scripts/check-finalization-workflow.py"], "exit_code": 0, "stdout": "Ran 93 tests OK", "stderr": ""}, {"argv": ["bash", "scripts/validate-contracts.sh"], "exit_code": 0, "stdout": "Passed: 925 Failed: 0 Skipped: 2 (clean clone at 1f5e3bcb0a30b44f0fc35158bb369398b3639acb)", "stderr": ""}]}
+
+## Spec Sync
+sync: complete
+synced_at: 2026-12-11T17:56:32+06:00
+deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/032-finalization-after-stacked-merges.md
+note: every requirement and criterion delivered as written (spec-was-right); the migration map rows and the superseded task-naming row are record maintenance outside the spec's requirements; no completion marker added, following the delivered specs 030 and 031 which carry none
 
 ## Improvement Proposals (T-01)
 ### Do Now
