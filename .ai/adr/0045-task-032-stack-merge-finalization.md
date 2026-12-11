@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -11,10 +11,14 @@ Provisional
 ## Related Task
 
 - Task: [032-finalization-after-stacked-merges](../tasks/todo/032-finalization-after-stacked-merges/state.md)
-- Related pull request: not yet created
+- Related pull request: #290, #291, #292, #296 (stacked)
 - Related files: `scripts/finalization_evidence.py`, `hooks/git_rails.py`, `scripts/phase-finalize.py`,
   `rules/contract-git-finalization.md`, `scripts/check-phase-finalize.py`,
-  `scripts/check-finalization-safety.py`, `scripts/check-finalization-workflow.py`
+  `scripts/check-finalization-safety.py`, `scripts/check-finalization-workflow.py`,
+  `.ai/memory/architecture.md`, `scripts/test-coverage-baseline.json`,
+  `docs/audits/2026-11-25-rule-migration-map.md`,
+  `tests/fixtures/validator-runtime/source_guard_exceptions.json`,
+  `tests/fixtures/validator-runtime/source_guard.py` (re-pinned when the helper evidence module changed)
 
 ## Summary
 
@@ -104,10 +108,20 @@ Any change to C-1 must change the helper and the hook together, with tests on bo
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on the delivered stack at 98575197 (2026-12-11): helper C-1 order and phrases in
+`scripts/finalization_evidence.py` (`stack_merge_head`, `merged_pr_head`, `assess`); hook conditions
+2–6 at 4 + N reads in `hooks/git_rails.py` (`finalization_stack_merge`), with conditions 4–6 also
+checked by a validator probe; policy and helper header checked by
+`test_policy_and_helper_header_document_stack_merge_heads_and_original_tip_recovery`. Finalization
+suites on macOS: safety 28 OK, coordinator 124 OK, workflow 93 OK. Contract validator on a clean
+clone: 925 passed, 0 failed, 2 skipped. Full runner in an ubuntu:24.04 container on a fresh clone of
+the tip: sequential 27/27 units, 0 coverage violations (2065 s); parallel default 27/27 units, 0
+coverage violations, 562 s. Limitation: the runner's ceiling verdict was `not-applicable
+(host-below-reference)` because the container had 7934 MiB of memory against the 14336 MiB
+reference, so the 900 s ceiling was met by measurement, not enforced.
 
 ## References
 
 - Task: `.ai/tasks/todo/032-finalization-after-stacked-merges/state.md`
-- Pull request: not yet created
+- Pull request: #290, #291, #292, #296
 - Related documents: `.ai/specs/032-finalization-after-stacked-merges.md`, ADR-0025

@@ -26,6 +26,15 @@ ordinary local deletion remains incomplete. Restack verifier defaults and all un
 rails retain their original semantics. The explicit full-SHA remote lease is checked by
 Git against the server at execution; the hook never treats a tracking ref as live proof.
 
+After a stacked delivery is merged one pull request at a time, the remote deletion lease
+may name a verified stack-merge tip instead of the original tip: a head whose first-parent
+path reaches the original tip through two-parent merges only, each bringing in another
+recorded branch of the task, with no other unrecorded commit and reachable from integration.
+The hook re-establishes that rule itself from the bound journal's candidates and local
+read-only Git; the helper's classification is never evidence. The original tips alone
+define recovery: recovery packs, recovery commands, local deletion and recorded audit
+fields stay bound to them.
+
 This narrow verified exception takes precedence over the deletion and unverified-lease
 fallback rows below. The planned temporary child-branch exception is a separate feature.
 Original Git audit-field ownership remains with `/spec-run` and `/restack`.

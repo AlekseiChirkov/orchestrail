@@ -7,6 +7,7 @@ Staging always uses a copied source, controlled HOME, and instrumented preflight
 """
 from __future__ import annotations
 
+import ast
 import copy
 import hashlib
 import importlib.util
@@ -426,6 +427,19 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
                      'git branch -d', '--force-with-lease=', 'Restack verifier defaults'):
             self.assertIn(term, section)
         self.assertIn('Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `text only`.', (SOURCE / 'rules/contract-git-flow.md').read_text())
+
+    def test_policy_and_helper_header_document_stack_merge_heads_and_original_tip_recovery(self) -> None:
+        policy = (SOURCE / 'rules/contract-git-finalization.md').read_text()
+        section = policy.split('## Finalization Git ownership\n', 1)[1].split('\n## ', 1)[0]
+        for term in ('stack-merge', 'original tips'):
+            self.assertIn(term, section)
+        header = ast.get_docstring(ast.parse((SOURCE / 'scripts/phase-finalize.py').read_text())) or ''
+        for term in ('stack_merge_heads', 'stack-merge head', 'pull request is not merged',
+                     'head object is unavailable',
+                     'head is not a merge-only first-parent descendant of the recorded tip',
+                     'merge <full sha> brings in no other recorded branch', 'unrecorded commit <full sha>',
+                     'head is not reachable from integration'):
+            self.assertIn(term, header)
 
 
 class StagingChecks(unittest.TestCase):
