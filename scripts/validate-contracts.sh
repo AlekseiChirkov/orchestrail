@@ -6337,6 +6337,20 @@ check "test_state_tool_acceptance" \
   "$(test_state_tool_acceptance && echo pass || echo 'state tool reads, guarded writes, receipts, lock and recovery fixtures must pass')"
 GROUP
 
+test_codegraph_navigation_acceptance() {
+  local output
+  output="$(python3 -IB "$REPO_ROOT/tests/codegraph-navigation.py" 2>&1)" || {
+    [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
+    printf '%s\n' "$output" | tail -n 35
+    return 1
+  }
+  [ -z "$ACCEPTANCE_GROUP_DIR" ] || keep_acceptance_output "$output"
+}
+acceptance_literal_group <<'GROUP'
+check "test_codegraph_navigation_acceptance" \
+  "$(test_codegraph_navigation_acceptance && echo pass || echo 'offline CodeGraph navigation fixtures must pass')"
+GROUP
+
 # Every acceptance group above may run beside the others: the resource inventory finds no
 # shared tracked file, port, lock or home write. A group that fails under contention
 # leaves this table rather than gaining a retry.
