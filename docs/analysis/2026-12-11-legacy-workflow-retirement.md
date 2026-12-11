@@ -30,3 +30,7 @@ The golden review verified all four frozen regression tests, retained historical
 ## Staged verification
 
 An isolated Linux checkout at `1c89ee3f6e289b61d0763ddbb25cc3d6db893779` ran with a non-root test user and a UTF-8 locale. The complete contract validator returned 910 passed, zero failed, and two skipped. Staged sync generated both harness inventories. Both contain `deliver-spec`, and neither contains either retired name. The captured staged command log has SHA-256 `3160bef531db0dcae11b50fff7a6cfab797b2b2ed9eeb234488512371199590d`. The staged run did not install to personal harness directories.
+
+## Review corrections
+
+Independent review verified exact filename and directory identity, preserved case aliases and replaced objects, and checked that valid retired removals still succeed. The final isolated deployment suite passed 83 tests. The golden review checked both stored attempt writers and retained offline readers. The context and instruction suites passed 290 and 97 tests after fixing their fixture inputs. The [exact archived source](../audits/workflow-retirement-source.txt) preserves the historical instruction evidence outside the callable inventory.
