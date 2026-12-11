@@ -127,8 +127,8 @@ T-03 | Coordinate private index generations | atomic-tests: green | atomic-execu
   branch: feat/codegraph-index-cache
   base_branch: feat/codegraph-source-scope
   base_commit: 01ac75c15fad9b351f25db9d4affa559bed5cf2a
-  commits: 8c69be940b049610f3559c15029549c8160dbc22, 571011d8c7a9c2055bb549f15c548889bad86b89, 698d0db47146698d72bd211364838d83c69d2ceb, c080bbfa2e2d5eb16eeb3333669db30cde1cc49b
-  pr: none
+  commits: 8c69be940b049610f3559c15029549c8160dbc22, 571011d8c7a9c2055bb549f15c548889bad86b89, 698d0db47146698d72bd211364838d83c69d2ceb, c080bbfa2e2d5eb16eeb3333669db30cde1cc49b, ff534d0d3debff836b0304ec9554dd9a8d83bdcf
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/300
 
 T-04 | Serve bounded graph navigation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Discovery decomposition recorded
