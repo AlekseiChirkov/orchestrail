@@ -1,0 +1,47 @@
+.ai/adr/index.md
+  s_c642c99534cf95::t_17251ef45b017a 57
+.ai/memory/state.md
+  s_3da42dd409969a::t_e63564823fcdac 9
+.ai/specs/032-finalization-after-stacked-merges.md
+  s_c642c99534cf95::t_e721aed4936287 5,38,65,67,69,71,74,76,85,94,133-134,151-152,158-162,180,196,199,220,240,278,288,312-314,334,377,406,422,427-428,434,454,497,558,566,665,667,669-670,699-700,704,711,725,728
+.ai/tasks/todo/032-finalization-after-stacked-merges/T-04-stack-merge-policy-records/description.md
+  s_c642c99534cf95::t_a039b888b0e3f0 1-33
+.ai/tasks/todo/032-finalization-after-stacked-merges/plan.md
+  s_c642c99534cf95::t_dd77e9e1934e99 1-35
+.ai/tasks/todo/032-finalization-after-stacked-merges/state-archive.md
+  s_c642c99534cf95::t_f04378154cf27c 1-64
+.ai/tasks/todo/032-finalization-after-stacked-merges/state.md
+  s_c642c99534cf95::t_9a2d112be01568 1-148
+.ai/adr/0045-task-032-stack-merge-finalization.md
+  s_c642c99534cf95::t_e5843b4958dd0b 1-113
+.ai/tasks/todo/032-finalization-after-stacked-merges/T-01-stack-merge-pull-request-heads/description.md
+  s_c642c99534cf95::t_fa702893e365a7 1-39
+.ai/tasks/todo/032-finalization-after-stacked-merges/T-02-stack-merge-remote-tips/description.md
+  s_c642c99534cf95::t_7348565e17bbda 1-38
+.ai/tasks/todo/032-finalization-after-stacked-merges/T-03-hook-stack-merge-lease/description.md
+  s_c642c99534cf95::t_585eab09339f7f 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d0979ab9d3b7304ab47a2eefc6446b832c728a8",
+  "prompts": {},
+  "sessions": {
+    "s_3da42dd409969a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a260c6-9e19-7181-8bdd-be3f9ff759a5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
