@@ -106,8 +106,8 @@ T-03 | Preserve guarded standalone recovery | atomic-tests: green | atomic-execu
   branch: fix/preserve-standalone-recovery
   base_branch: fix/retire-managed-skill-links
   base_commit: 7bd8c650298b2a1d1b81df4fdc619b735ff60f2e
-  commits: 377b1623bbf5d852a999f461daa606ff4a684bf2, de09c4be40ed93df661d2f0c89954b3d18a2ffb0, c164fa7dc8d84e1b768517b8123017dc086ee0b4, aa4755a08170daedb2e4cce5cb98d3cd523c2379
-  pr: none
+  commits: 377b1623bbf5d852a999f461daa606ff4a684bf2, de09c4be40ed93df661d2f0c89954b3d18a2ffb0, c164fa7dc8d84e1b768517b8123017dc086ee0b4, aa4755a08170daedb2e4cce5cb98d3cd523c2379, 5971cccf099b9de49ff9a9a4ac0c847bae50a1a8
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/301
 
 T-04 | Remove the retired workflow from active instructions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed during Discovery
