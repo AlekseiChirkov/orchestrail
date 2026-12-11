@@ -3403,19 +3403,57 @@ def finalization_bound(path: str, name: str, kind: str, invocation: Invocation, 
         if kind == 'local-delete':
             arguments = ['branch', '-d', branch]
             valid_tip = branch_tip(branch, invocation, context) == original
+            leased = original
         else:
             remote_ref, tip = candidate['remote_ref'], candidate['expected_remote_tip']
             arguments = ['push', '--force-with-lease=' + str(remote_ref) + ':' + str(tip), 'origin', ':' + str(remote_ref)]
-            valid_tip = candidate['remote'] == 'origin' and remote_ref == BRANCH_PREFIX + branch and tip == original
+            valid_tip = candidate['remote'] == 'origin' and remote_ref == BRANCH_PREFIX + branch and finalization_sha(tip)
+            leased = tip
             # The explicit full-SHA lease protects against a concurrently changed server tip;
             # this read-only hook never contacts a remote or substitutes tracking-ref evidence.
         if valid_tip and [invocation.subcommand, *invocation.argv] == arguments:
+            # Only the candidate whose planned command is this invocation is verified further.
+            if leased != original and not finalization_stack_merge(
+                    leased, original, [row['original_tip'] for row in candidates if row is not candidate],
+                    integration['tip'], invocation, context):
+                continue
             expected = ['git', '-C', invocation.repository, *arguments]
             matching.extend(row for row in journal['actions'] if row.get('kind') == kind
                             and row.get('repository') == invocation.repository and row.get('branch') == branch
-                            and row.get('expected_tip') == original and row.get('command') == expected
+                            and row.get('expected_tip') == leased and row.get('command') == expected
                             and (kind != 'remote-delete' or row.get('remote_ref') == candidate['remote_ref']))
     return len(matching) == 1
+
+
+def finalization_stack_merge(head: str, original: str, others: list[str], integration_tip: str,
+                             invocation: Invocation, context: Context) -> bool:
+    """Independently decide that a leased remote tip only merges recorded stack branches.
+
+    The head must exist locally, reach the original tip through first parents of two-parent
+    commits only, have every such merge bring in another candidate's original tip, contain no
+    commit with other than two parents outside the recorded tips, and be integrated. Evidence
+    is local read-only Git and the bound candidates, never a journal classification. The
+    reads are 4 + N for N chain merges; any failed read or unmet condition is a refusal.
+    """
+    found = finalization_git(['rev-parse', '--verify', '--quiet', '--end-of-options', head + '^{commit}'],
+                             invocation, context)
+    if found.returncode != 0 or found.stdout.strip() != head:
+        return False
+    walk = finalization_git(['rev-list', '--first-parent', '--parents', original + '..' + head], invocation, context)
+    path = [line.split() for line in walk.stdout.splitlines()]
+    if (walk.returncode != 0 or not path or any(len(row) != 3 for row in path)
+            or any(row[1] != below[0] for row, below in zip(path, path[1:])) or path[0][0] != head
+            or path[-1][1] != original):
+        return False
+    for _, first, second in path:
+        brought = finalization_git(['rev-list', second, '--not', first], invocation, context)
+        if brought.returncode != 0 or not set(brought.stdout.split()) & set(others):
+            return False
+    unrecorded = finalization_git(['rev-list', '--topo-order', '--parents', head, '--not', original, *others],
+                                  invocation, context)
+    if unrecorded.returncode != 0 or any(len(row.split()) != 3 for row in unrecorded.stdout.splitlines()):
+        return False
+    return finalization_ancestor(head, integration_tip, invocation, context)
 
 
 def finalization_exception(kind: str, invocation: Invocation, context: Context) -> bool:

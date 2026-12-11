@@ -19,6 +19,7 @@ import subprocess
 import sys
 from types import ModuleType
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parent.parent
@@ -316,6 +317,107 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
         self.git(self.repo, 'remote', 'set-url', 'origin', str(other))
         self.blocked(self.checkpoint('prepare', prior), 'remote-identity-changed')
         self.assertEqual(original, self.journal_path.read_bytes())
+
+    def merged_stack_on_origin(self) -> dict:
+        """Stack leaves merged one pull request at a time; origin keeps each branch at its merge tip."""
+        stack = self.merged_remote_stack(published=False)
+        self.git(self.repo, 'push', 'origin', '+main', stack['lower'] + ':refs/heads/feat/delivery',
+                 stack['upper'] + ':refs/heads/feat/next', stack['third'] + ':refs/heads/feat/third')
+        return stack
+
+    def planned(self, kind: str, branch: str) -> str:
+        journal = json.loads(self.journal_path.read_bytes())
+        return shlex.join(next(row['command'] for row in journal['actions']
+                               if row['kind'] == kind and row['branch'] == branch))
+
+    def rewrite_plan(self, change) -> None:
+        """Apply a change to the bound plan and recompute every digest, as a forger could."""
+        journal = json.loads(self.journal_path.read_bytes())
+        change(journal)
+        receipt = json.loads(self.receipt_path.read_bytes())
+        receipt['candidates'] = journal['repositories'][0]['candidates']
+        self.rebind(journal, receipt)
+
+    @staticmethod
+    def leasing(branch: str, lease: str, forged_heads: list | None = None):
+        def change(journal: dict) -> None:
+            for candidate in journal['repositories'][0]['candidates']:
+                if candidate['branch'] == branch:
+                    candidate['expected_remote_tip'] = lease
+                    if forged_heads is not None:
+                        candidate['stack_merge_heads'] = forged_heads
+            for action in journal['actions']:
+                if action['kind'] == 'remote-delete' and action['branch'] == branch:
+                    action['expected_tip'] = lease
+                    action['command'][4] = '--force-with-lease=refs/heads/' + branch + ':' + lease
+        return change
+
+    def restore_plan(self, journal: bytes, receipt: bytes) -> None:
+        self.journal_path.write_bytes(journal)
+        self.receipt_path.write_bytes(receipt)
+
+    def counted_decision(self, command: str) -> tuple[str, int]:
+        reads: list[object] = []
+        original = CORE.read_git
+
+        def counting(*arguments, **options):
+            reads.append(arguments[0] if arguments else options.get('arguments'))
+            return original(*arguments, **options)
+
+        with mock.patch.object(CORE, 'read_git', counting):
+            decision = self.decision(command)
+        return decision, len(reads)
+
+    def test_verified_stack_merge_leases_are_allowed_beside_unchanged_original_tip_decisions(self) -> None:
+        stack = self.merged_stack_on_origin()
+        self.prepared()
+        self.assert_allowed(self.planned('remote-delete', 'feat/third'))
+        self.assert_allowed(self.planned('local-delete', 'feat/delivery'))
+        self.assertIn(stack['lower'], self.planned('remote-delete', 'feat/delivery'))
+        original_lease = self.planned('remote-delete', 'feat/delivery').replace(stack['lower'], self.tip)
+        self.assert_guarded(original_lease)
+        self.assert_allowed(self.planned('remote-delete', 'feat/delivery'))
+        self.assert_allowed(self.planned('remote-delete', 'feat/next'))
+
+    def test_forged_classification_never_verifies_a_lease_and_its_absence_changes_nothing(self) -> None:
+        stack = self.merged_stack_on_origin()
+        self.prepared()
+        journal, receipt = self.journal_path.read_bytes(), self.receipt_path.read_bytes()
+        forged = [{'source': 'remote', 'reference': 'refs/heads/feat/delivery', 'head_sha': stack['next'],
+                   'chain_merges': [stack['next']], 'brought_in': ['feat/next', 'feat/third']}]
+        self.rewrite_plan(self.leasing('feat/delivery', stack['next'], forged))
+        self.assertIn(stack['next'], self.planned('remote-delete', 'feat/delivery'))
+        self.assert_guarded(self.planned('remote-delete', 'feat/delivery'))
+        self.restore_plan(journal, receipt)
+
+        def without_classification(document: dict) -> None:
+            for candidate in document['repositories'][0]['candidates']:
+                candidate.pop('stack_merge_heads', None)
+        self.rewrite_plan(without_classification)
+        self.assertNotIn('stack_merge_heads', json.loads(self.receipt_path.read_bytes())['candidates'][0])
+        self.assert_allowed(self.planned('remote-delete', 'feat/delivery'))
+
+    def test_lease_on_an_object_absent_locally_gets_no_exception(self) -> None:
+        self.merged_stack_on_origin()
+        self.prepared()
+        journal, receipt = self.journal_path.read_bytes(), self.receipt_path.read_bytes()
+        absent = hashlib.sha1(b'commit object that was never written').hexdigest()
+        missing = subprocess.run(['git', '-C', str(self.repo), 'cat-file', '-e', absent + '^{commit}'],
+                                 capture_output=True, env=self.environment())
+        self.assertNotEqual(0, missing.returncode, 'The lease object must be absent locally')
+        self.rewrite_plan(self.leasing('feat/delivery', absent))
+        self.assert_guarded(self.planned('remote-delete', 'feat/delivery'))
+        self.restore_plan(journal, receipt)
+        self.assert_allowed(self.planned('remote-delete', 'feat/delivery'))
+
+    def test_stack_merge_lease_adds_at_most_two_bounded_evaluations_of_git_reads(self) -> None:
+        self.merged_stack_on_origin()
+        self.prepared()
+        original_decision, original_reads = self.counted_decision(self.planned('remote-delete', 'feat/third'))
+        self.assertEqual('allow', original_decision)
+        stack_decision, stack_reads = self.counted_decision(self.planned('remote-delete', 'feat/delivery'))
+        self.assertEqual('allow', stack_decision)
+        self.assertLessEqual(stack_reads - original_reads, 2 * (4 + 1), (stack_reads, original_reads))
 
     def test_canonical_policy_gives_only_the_scoped_exception_precedence(self) -> None:
         policy = (SOURCE / 'rules/contract-git-finalization.md').read_text()

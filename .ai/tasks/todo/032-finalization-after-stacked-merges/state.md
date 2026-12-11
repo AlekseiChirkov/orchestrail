@@ -98,8 +98,8 @@ T-02 | Stack-merge remote tips and deletion lease | atomic-tests: green | atomic
   branch: feat/stack-merge-remote-leases
   base_branch: feat/stack-merge-pull-request-heads
   base_commit: aa912b0390f289d3957f55b645bec782bcc0e36e
-  commits: 16f96ac9ad7e6db9bc6a1dbc32895d7b2950ff80, 5a1061f4e33c13e110f18812e0ea393751c0a4f1, 7ea24d65417afae9c5b4a56f40999245045f490e, d35c33bd438547b4226adffd1ffb933e0ac5d317
-  pr:
+  commits: 16f96ac9ad7e6db9bc6a1dbc32895d7b2950ff80, 5a1061f4e33c13e110f18812e0ea393751c0a4f1, 7ea24d65417afae9c5b4a56f40999245045f490e, d35c33bd438547b4226adffd1ffb933e0ac5d317, f4b203e37b102f50f691712d203ae14ca9e75878
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/291
   last_action: atomic validation complete — DONE at d35c33bd: all eight criteria met (AC-02, AC-03 remote, AC-04, AC-06, AC-10, AC-13, AC-20, AC-21), source-guard re-pin verified (two digests), validator clean-clone 925 passed 0 failed
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py, scripts/check-finalization-workflow.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
@@ -121,11 +121,33 @@ T-02 | Stack-merge remote tips and deletion lease | atomic-tests: green | atomic
          validation: optional — AC-21(c) test asserts the code only, not the reason; no test pins the condition 6 failure of a kept journal binding or the remote-before-pull-request order for the same head (both verified by probe)
          verification: review T-02 check none — unavailable
 
-T-03 | Hook verification of stack-merge leases | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
+T-03 | Hook verification of stack-merge leases | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  branch: feat/hook-stack-merge-leases
+  base_branch: feat/stack-merge-remote-leases
+  base_commit: f4b203e37b102f50f691712d203ae14ca9e75878
+  commits: 3d16e42619791679c4dc3a3e3d7b1e99e78086fe, 40dc918b717f1887e8f8744f3dbe743d391deb22, 9f1e3a57a9884f1e084c17197b92dae6a1be95e7
+  pr:
+  last_action: atomic validation complete — DONE at 9f1e3a57: AC-11, AC-12, AC-22, AC-23 met; C-1 conditions 2–6 evaluated only for the matched planned remote deletion in 4 + N reads; safety suite 27 OK
   target_files: hooks/git_rails.py, scripts/check-finalization-safety.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:4d4d8cf03abda9b8878cf4c822400850217881ba856b8a9917e98d845b6b3a9d
+         context-receipt: implementer packet sha256:4d4d8cf03abda9b8878cf4c822400850217881ba856b8a9917e98d845b6b3a9d expanded by direct reads of the task state, description, spec and code (packet built before a task-state bookkeeping commit)
+         tdd: integration — 4 tests, AC coverage 4/4; all in scripts/check-finalization-safety.py SafetyChecks (in-process CORE.decide through the read-only decision helper); F-1 with remote built from the shared merged_remote_stack(published=False) plus a push of main and the three merge tips to the suite's existing origin; guard clauses run first, the RED clause last in each test
+         tdd: red digest — AC-11 → test_verified_stack_merge_leases_are_allowed_beside_unchanged_original_tip_decisions (guards: feat/third t3 lease allow, feat/delivery local deletion allow, t1 lease ask/deny; RED: m2 and m3 leases allow); AC-12 → test_forged_classification_never_verifies_a_lease_and_its_absence_changes_nothing ((a) guard t2 lease with forged stack_merge_heads ask/deny; (b) RED stack_merge_heads removed, m2 lease allow); AC-22 → test_lease_on_an_object_absent_locally_gets_no_exception (guard absent full SHA ask/deny; RED clause restored m2 lease allow); AC-23 → test_stack_merge_lease_adds_at_most_two_bounded_evaluations_of_git_reads (counted read_git; RED m2 decision allow, then delta ≤ 10)
+         tdd: red output — OUTPUT 1c77956cec621be844a20618aaf56eea | sha256:cd6186a63cbf89c67215e714c752d3e776dc2658c0a7590417c4f5824672bedb | exit:1 | capture:complete — 4 run, 4 FAIL, each `'allow' != 'ask'` on the feat/delivery m2 lease (lines 379, 398, 411, 419) after every preceding guard passed
+         tdd: green output — OUTPUT 5569212adc7abd0cd600d5c0a05c43fe | sha256:167634b8287e88d9c1ba685f1aa7862281f8c9e37490e76f90f34de9a80ff04a | exit:0 | capture:complete — frozen set 4/4 OK; scripts/check-finalization-safety.py byte-identical to the test commit 40dc918b
+         impl: hooks/git_rails.py — finalization_bound remote branch accepts any full-SHA expected_remote_tip for argument building; after the invocation equals the planned command, a lease differing from the original tip must pass finalization_stack_merge (rev-parse --verify existence; rev-list --first-parent --parents O..H with two-parent chain ending at O; per chain merge rev-list M^2 --not M^1 intersecting other candidates' original tips; rev-list --topo-order --parents H --not O <others> with only two-parent rows; merge-base --is-ancestor H integration.tip), all through finalization_git/finalization_ancestor; the planned row's expected_tip must equal the lease (original tip for local deletions, unchanged); stack_merge_heads never read; failed read → no exception, timeout propagates as today
+         verify: read probe on the fixture — feat/third t3 53 reads, feat/delivery m2 63, feat/next m3 63 (delta 10 = 2 × (4 + 1)), local deletion 28
+         verify: suites with physical TMPDIR — check-finalization-safety 27 OK (OUTPUT a0945a07…, 106 s), check-phase-finalize 124 OK (OUTPUT fb3056a8…, 371 s), check-finalization-workflow 93 OK (OUTPUT 675c631c…, 594 s); tests/git-rails.sh 2338 run OK, 1 skipped (OUTPUT 95b29af5…, 1078 s)
+         verify: validate-contracts.sh run 1 — 923 passed, 2 failed (identity ledger, known; test_native_hook_adapter_acceptance: tests/log-step-hook.sh subprocess TimeoutExpired after 12 s under parallel acceptance load; standalone rerun 41 OK in 69.9 s); run 2 — 924 passed, 1 failed (identity ledger only), 2 skipped (OUTPUT 85423b3c…); test_git_rails_acceptance, test_nested_validator_source_guard and test_validator_runtime_oracle PASS; no pin covers hooks/git_rails.py or the safety suite, no re-pin needed
+         architecture: no update — the hook's finalization paragraph and stack-merge snapshot line are owned by the policy and baseline subtask
+         context-packet: validator sha256:658e08fe95838f83044b8b8f781c70a9f3d7751288274e683b268e7544d9807b
+         validation: DONE — all four criteria met; TDD audit clean: scripts/check-finalization-safety.py byte-identical between 40dc918b and HEAD (git diff --exit-code), additions only against f4b203e3; RED reproduced independently on a git archive of 40dc918b: 4 run, 4 FAIL `'allow' != 'ask'` at lines 379, 398, 411, 419 after their guards; GREEN check-finalization-safety 27 OK (224.3 s, physical TMPDIR)
+         validation: contract — finalization_stack_merge runs only when the invocation equals the candidate's planned command and the lease differs from the original tip (REQ-28); others are the bound repository's other candidates' original tips and the integration tip is journal integration.tip (REQ-14); planned row expected_tip must equal the lease; local deletions and original-tip remote leases keep leased = original with no added read (REQ-17); no stack_merge_heads, receipt or classification read (REQ-16); failed read refuses, timeout keeps limit-exceeded (REQ-15); receipt field set and journal checks unchanged (C-4)
+         validation: probes — direct finalization_stack_merge on a crafted repository with counted read_git: valid m2 (N = 1) True in 5 reads; condition 2 absent object False after 1; condition 3 single-parent tip and lease = original False after 2; condition 4 unrelated merge False after 3; condition 5 unrecorded single-parent commit False after 4; condition 6 not integrated False after 5
+         validation: optional — hook tests pin only conditions 2 (AC-22) and 3 (AC-12 a); conditions 4–6 verified by probe only; --end-of-options in the condition 2 read is redundant and fails closed on older Git
+         verification: review T-03 check none — unavailable
+         validation: clean clone of feat/hook-stack-merge-leases at 9f1e3a57 — validate-contracts.sh 925 passed, 0 failed, 2 skipped, exit 0
 
 T-04 | Stack-merge policy, decision record and baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
@@ -208,3 +230,14 @@ None
 ### Optional
 - Strengthen test_journal_rebound_to_a_non_stack_remote_lease_is_refused in a later leaf by asserting the REQ-08 reason with the condition 3 phrase (observed by probe); low effect, behaviour already correct.
 - Add tests for a kept journal-bound stack-merge tip that later fails condition 6 (refused `has unrelated work; head is not reachable from integration`) and for the DM-1 order when the remote and a pull request report the same head ([remote, pull-request]); low effect, both verified by probe.
+
+## Improvement Proposals (T-03)
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- Add safety-suite hook decisions for stack-merge leases that fail C-1 conditions 4, 5 and 6 (merge of a non-candidate commit, unrecorded single-parent commit brought in by a chain merge, lease not an ancestor of integration.tip); today only conditions 2 and 3 are pinned at hook level and 4-6 were verified by validator probe only.
+- Drop the redundant --end-of-options from the condition 2 rev-parse read (head is already a validated full SHA) or comment that an older Git without rev-parse support fails closed.
