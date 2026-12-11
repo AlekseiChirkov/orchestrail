@@ -1149,6 +1149,50 @@ class InstructionMetadataTests(unittest.TestCase):
             "README.md:1", "README.md:3", "templates/.ai/example.md:1", "scripts/validate-contracts.sh:2",
         }, result.stdout)
 
+    def test_retired_workflows_cannot_be_recommended_or_reintroduced(self) -> None:
+        self.write("README.md", "\n".join((
+            "Run /pipeline <spec-path>.",
+            "Use `/phase-pipeline <task-directory>`.",
+            "Read workflows/pipeline.md.",
+            "Use /pipeline-preview or /phase-pipeline-preview.",
+            "A pipeline event can use either historical label.",
+            "Offline evidence identifiers are `flat/pipeline` and `quick/pipeline`.",
+            "Historical telemetry labels include `pipeline` and `phase-pipeline`.",
+        )) + "\n")
+        self.write("docs/audits/historical.md", "Original recommendation: `/phase-pipeline`.\n")
+        names = ("pipeline", "phase-pipeline")
+        for name in names:
+            self.write(f"workflows/{name}.md", workflow('"-"', "orchestrated", name))
+
+        result = self.run_checker()
+
+        findings = {" ".join(line.split()[:2]) for line in result.stdout.splitlines()}
+        self.assertEqual({line for line in findings if line.startswith("retired-workflow-reference README.md:")}, {
+            "retired-workflow-reference README.md:1",
+            "retired-workflow-reference README.md:2",
+            "retired-workflow-reference README.md:3",
+        }, result.stdout)
+        for name in names:
+            self.assertIn(f"retired-workflow-source workflows/{name}.md:0", findings, result.stdout)
+        self.assertNotIn("retired-workflow-reference docs/audits/historical.md:1", findings, result.stdout)
+
+    def test_historical_rename_row_does_not_publish_a_retired_workflow(self) -> None:
+        self.write("docs/name-map.json", json.dumps({"schema_version": 1, "rows": [
+            {"kind": "workflow", "old": "old-command", "new": ["new-command"]},
+            {"kind": "workflow", "old": "phase-pipeline", "new": ["pipeline"]},
+        ]}))
+        self.write(
+            "docs/USAGE.md",
+            "## Renamed commands and rules\n\n| Kind | Old | New |\n| --- | --- | --- |\n"
+            "| workflow | `old-command` | `new-command` |\n",
+        )
+        self.write("README.md", "Historical telemetry can contain `phase-pipeline`.\n")
+        self.write("workflows/new-command.md", workflow('"-"', "entry", "new-command"))
+
+        result = self.run_checker()
+
+        self.assertEqual(self.findings_for_minimal_fixture(result), [], result.stdout)
+
     def test_stale_name_scan_skips_only_the_generated_coverage_baseline(self) -> None:
         self.write("docs/name-map.json", json.dumps({"schema_version": 1, "rows": [
             {"kind": "workflow", "old": "old-command", "new": ["new-command"]},
