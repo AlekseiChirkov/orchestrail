@@ -2,6 +2,7 @@
 """Exercise the navigation command with isolated source, cache and provider processes."""
 
 import errno
+import fcntl
 import importlib
 import json
 import os
@@ -77,7 +78,7 @@ def provider(base, args):
         print("1.6.7")
     elif verb in {"init", "index", "sync"}:
         if mode == "slow":
-            time.sleep(2)
+            time.sleep(6)
             (base / "late-write").touch()
         db.parent.mkdir(exist_ok=True)
         connection = sqlite3.connect(db)
@@ -104,6 +105,14 @@ def provider(base, args):
             rows = [{**row, "errors": []} for row in rows]
         print(json.dumps(rows[:-1] if mode == "omission" else rows))
     elif verb == "context":
+        if mode == "wait-in-context":
+            with (base / "context-owner").open("a") as owner:
+                fcntl.flock(owner, fcntl.LOCK_EX)
+                (base / "context-entered").touch()
+                expires = time.monotonic() + 10
+                while not (base / "release-context").exists() and time.monotonic() < expires:
+                    time.sleep(0.02)
+                (base / "context-finished").touch()
         if mode == "malformed":
             print(SOURCE + QUESTION + INDEX_MARKER, file=sys.stderr)
             print("fixture stdout " + INDEX_MARKER)
@@ -338,14 +347,67 @@ class NavigationContract(unittest.TestCase):
     def test_provider_deadline_leaves_no_late_write_or_published_generation(self):
         self.mode("slow")
         start = time.monotonic()
-        self.outcome("ensure", "unavailable", "timeout", budget=900)
-        self.assertLess(time.monotonic() - start, 1.6)
+        self.outcome("ensure", "unavailable", "timeout", budget=2400)
+        self.assertLess(time.monotonic() - start, 3.4)
         self.assertTrue(any(c["verb"] == "init" for c in self.calls()))
         self.mode("normal")
         self.outcome("ensure", "ready")
         self.assertEqual(sum(c["verb"] == "init" for c in self.calls()), 2)
-        time.sleep(max(0, start + 2.6 - time.monotonic()))
+        time.sleep(max(0, start + 9.5 - time.monotonic()))
         self.assertFalse((self.base / "late-write").exists())
+
+    def published(self):
+        records = [json.loads(p.read_bytes()) for p in (self.home / "cache").rglob("generation.json")]
+        return [r["current"] for r in records if r["root"] == str(self.root) and r["current"]]
+
+    def check_query_timeout_and_recovery(self, expected):
+        before = self.published()
+        self.mode("wait-in-context")
+        gate = self.base / "release-context"
+        try:
+            self.outcome("explore", "unavailable", "timeout", budget=3500)
+            self.assertTrue((self.base / "context-entered").is_file(), "provider must start the query")
+            with (self.base / "context-owner").open() as observer:
+                # The fixture holds this lock through its last possible write.
+                # Acquiring it after the response proves cancellation completed.
+                fcntl.flock(observer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            at_timeout = self.published()
+        finally:
+            gate.touch()
+        self.mode("normal")
+        self.evidence({"sample.py": expected})
+        self.assertFalse((self.base / "context-finished").exists())
+        self.assertTrue(self.published())
+        self.assertNotEqual(self.published(), before, "recovery must publish the requested snapshot")
+        self.assertEqual(at_timeout, before, "timed-out query published a new current generation")
+
+    def test_cold_query_timeout_preserves_unpublished_state_and_recovers(self):
+        self.assertEqual(self.published(), [])
+        self.check_query_timeout_and_recovery(SOURCE)
+
+    def test_changed_source_query_timeout_preserves_previous_generation_and_recovers(self):
+        self.outcome("ensure", "ready")
+        self.assertEqual(len(self.published()), 1)
+        changed = SOURCE.replace("amber", "purple")
+        self.source.write_text(changed)
+        self.check_query_timeout_and_recovery(changed)
+
+    def test_case_equivalent_root_and_unverified_scope_return_physical_spelling(self):
+        alternate = self.root.with_name(self.root.name.upper())
+        if not alternate.exists() or not alternate.samefile(self.root):
+            self.skipTest("fixture filesystem distinguishes case-only directory names")
+        expected = dict(version=1, root=str(self.root), status="unavailable",
+                        reason="scope-unverified", matches=[])
+        for operation in ("ensure", "explore"):
+            args = [operation, "--root", str(alternate)]
+            if operation == "explore":
+                args += ["--", QUESTION]
+            for raw in (b"", b"{}"):
+                with self.subTest(operation=operation, scope=raw):
+                    result = self.raw(args, scope=raw)
+                    self.assertEqual((result.returncode, result.stderr), (0, b""))
+                    self.assertEqual(json.loads(result.stdout), expected)
+        self.assertFalse((self.base / "provision").exists())
 
     def test_multibyte_evidence_and_escaped_json_are_limited_as_complete_records(self):
         for value in ("花" * 2850, "\\" * 4200):
