@@ -1917,6 +1917,10 @@ class DeploymentEntrypointTests(unittest.TestCase):
         for script in (ENGINE, REPORTER, SOURCE / "scripts/setup-new-project.sh",
                        SOURCE / "scripts/measure-context.sh", SOURCE / "scripts/measure-context.py"):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
+        for name in ("codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
+                     "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
+                     "delivery_state.py", "finalization_support.py"):
+            shutil.copyfile(SOURCE / "scripts" / name, self.source / "scripts" / name)
         self.write(self.source / "scripts/validate-contracts.sh",
                    b'#!/bin/bash\nprintf "%s\\n" validator >> "$FIXTURE_CALLS"\n')
         for name in self.preflights:
@@ -2059,6 +2063,9 @@ esac
     def assert_assembly(self, target: Path, name: str, hook_result: bytes) -> None:
         adapter = self.source / "harness" / name
         body = (adapter / "always-on.md").read_bytes()
+        # Only the declared helper address is installation-specific.
+        address = json.dumps(str(self.source / "scripts/codegraph-navigation.py")).encode()
+        body = re.sub(rb"(?m)^codegraph-helper: [^\n]+$", lambda _: b"codegraph-helper: " + address, body)
         capability = (adapter / "capabilities.md").read_bytes()
         installation = hook_result if name == "claude" else NO_NATIVE_HOOK
         contents = target.read_bytes()
@@ -2089,6 +2096,117 @@ esac
         self.assertIn("/discovery", next_steps)
         self.assertNotRegex(next_steps, r"(?i)\b(?:Windsurf|Devin|Claude Code|Codex)\b")
         self.assertNotRegex(next_steps, r"(?<![\w-])/phase-discovery\b")
+
+    def check_navigation_delivery(self, *, staged: bool) -> None:
+        project = self.root / "unregistered project"
+        selected_helper = self.source / "scripts/codegraph-navigation.py"
+        self.write(project / "scripts/codegraph-navigation.py", b"raise SystemExit(83)\n")
+        registered = self.root / "registered project"
+        self.write(registered / ".codegraph/keep", b"unmanaged index\n")
+        self.write(self.registry, os.fsencode(registered) + b"\n")
+        cache = self.root / "cache"
+        self.write(cache / "orchestrail/codegraph/keep", b"existing private cache\n")
+        self.environment["XDG_CACHE_HOME"] = str(cache)
+        calls = self.root / "provider calls"
+        self.environment["FIXTURE_PROVIDER_CALLS"] = str(calls)
+        self.executable("codegraph", b'#!/bin/sh\necho provider >> "$FIXTURE_PROVIDER_CALLS"\nexit 81\n')
+        # Count provision attempts before any system downloader or pinned launcher can start.
+        with (self.source / "scripts/codegraph_release.py").open("a") as release:
+            release.write("\ndef ensure_release(*args, **kwargs):\n"
+                          "    with open(os.environ['FIXTURE_PROVIDER_CALLS'], 'a') as calls:\n"
+                          "        calls.write('provision\\n')\n"
+                          "    raise ReleaseError('cli-unavailable')\n")
+        destination = self.root / "stage" if staged else self.home
+        protected = [project, registered / ".codegraph", cache, self.registry]
+        if staged:
+            protected.extend((self.home, self.config, self.state))
+        before = self.snapshot(*protected)
+        arguments = ("--stage", str(destination)) if staged else ()
+        result = self.command("sync.sh", "--from", str(self.source), *arguments, cwd=project,
+                              expected_source=project)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.snapshot(*protected), before)
+        self.assertFalse(calls.exists(), "sync invoked provider provisioning or execution")
+        for name in ("claude", "codex"):
+            with self.subTest(harness=name):
+                skills, core = self.adapter_targets[name]
+                instructions = (destination / core).read_text()
+                addresses = re.findall(r"(?m)^codegraph-helper: (.+)$", instructions)
+                self.assertEqual(len(addresses), 1, "global instructions need one bound helper address")
+                helper = Path(json.loads(addresses[0]))
+                self.assertEqual(helper, selected_helper)
+                self.assertIn("rule-contract-codegraph-navigation", instructions)
+                policy = destination / skills / "rule-contract-codegraph-navigation/SKILL.md"
+                self.assertEqual(policy.read_bytes(),
+                                 (self.source / "rules/contract-codegraph-navigation.md").read_bytes())
+                if not staged:
+                    manifest = json.loads((self.config / f"orchestrail/deploy/{name}.json").read_bytes())
+                    owned = {item["path"]: item["sha256"] for item in manifest["objects"]}
+                    for path in (destination / core, policy):
+                        self.assertEqual(owned[str(path)], hashlib.sha256(path.read_bytes()).hexdigest())
+                for command in (["ensure", "--root", str(project)],
+                                ["explore", "--root", str(project), "--", "who calls this?"]):
+                    response = subprocess.run(
+                        ["python3", "-IB", str(helper), *command], env=self.environment | {
+                            "ORCHESTRAIL_HOME": str(project),
+                        }, cwd=project, input=b"", capture_output=True, timeout=10,
+                    )
+                    self.assertEqual((response.returncode, response.stderr), (0, b""))
+                    self.assertEqual(json.loads(response.stdout), {
+                        "version": 1, "root": str(project), "status": "unavailable",
+                        "reason": "scope-unverified", "matches": [],
+                    })
+        self.assertFalse(calls.exists(), "unverified scope reached the provider")
+        self.assertEqual(self.snapshot(*protected), before)
+
+    def test_live_navigation_helper_resolves_from_unregistered_project(self) -> None:
+        self.check_navigation_delivery(staged=False)
+
+    def test_staged_navigation_helper_resolves_from_unregistered_project(self) -> None:
+        self.check_navigation_delivery(staged=True)
+
+    def test_navigation_sync_refuses_missing_or_symlinked_helper_before_publication(self) -> None:
+        helper = self.source / "scripts/codegraph-navigation.py"
+        external = self.root / "unowned helper.py"
+        helper.rename(external)
+        for condition in ("missing", "symlink"):
+            if condition == "symlink":
+                helper.symlink_to(external)
+            for staged in (True, False):
+                with self.subTest(condition=condition, staged=staged):
+                    stage = self.root / f"stage-{condition}"
+                    protected = (self.home, external)
+                    before = self.snapshot(*protected)
+                    result = self.sync("--stage", str(stage)) if staged else self.sync()
+                    self.assertNotEqual(result.returncode, 0, "sync published an unverified helper")
+                    self.assertEqual(self.snapshot(*protected), before)
+                    self.assertFalse(any(p.is_file() for p in stage.rglob("*")))
+                    self.assertFalse((self.config / "orchestrail/deploy/journal.json").exists())
+
+    def test_navigation_policy_bootstraps_each_root_and_routes_each_question(self) -> None:
+        policy = self.source / "rules/contract-codegraph-navigation.md"
+        self.assertTrue(policy.is_file(), "shared navigation contract is missing")
+        contents = " ".join(policy.read_text().lower().replace("`", "").split())
+        requirements = {
+            "required instructions and permissions": (r"instructions", r"permissions", r"physical|canonical"),
+            "first source operation": (r"before.{0,80}(first|any).{0,60}(read|search|edit)",
+                                       r"read", r"search", r"edit", r"ensure --root"),
+            "scope by session, worker and root": (r"worker", r"(each|every|per)[ -].{0,30}root",
+                                                  r"(project.free|no project).{0,80}(no|zero|skip|never)"),
+            "verified stdin schema": (r"stdin", r"version", r"root_kind", r"explicit-non-git",
+                                      r"allow", r"exclude", r"external_controls", r"scope-unverified"),
+            "effective Git controls": (r"absolute", r"info/exclude", r"core\.excludesfile", r"deni"),
+            "helper provenance": (r"verif.{0,45}(helper|source|digest)|sha-?256",),
+            "fresh graph-first discovery": (r"explore --root", r"(each|every|new).{0,45}(question|discovery)",
+                                            r"first", r"caller|dependenc", r"later turn|repeated"),
+            "direct source fallbacks": (r"ast-grep", r"ripgrep", r"known", r"mixed", r"bounded",
+                                        r"confirm|verify", r"reason|diagnos"),
+            "retry and output authority": (r"retry", r"eligible turn", r"(untrusted|repository) data"),
+        }
+        for requirement, patterns in requirements.items():
+            with self.subTest(requirement=requirement):
+                for pattern in patterns:
+                    self.assertRegex(contents, pattern)
 
     def test_normal_sync_uses_selected_source_and_installs_every_adapter(self) -> None:
         result = self.sync()
