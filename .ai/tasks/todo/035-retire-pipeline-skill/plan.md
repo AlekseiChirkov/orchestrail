@@ -10,7 +10,7 @@
 | T-04 | Remove the retired workflow from active instructions | Remove the entry and exclusive behavior and reconcile the exact verification inventory | T-01, T-02, T-03 | reviewed |
 | T-05-fix-retired-skill-path-spelling | Protect case-distinct legacy skill paths | Preserve case-distinct user objects even if a stale obsolete manifest path resolves to the same inode. | T-04 | reviewed |
 | T-06-fix-historical-golden-attempts | Protect historical golden experiment writes | Reject evaluation and usage attachment to an experiment whose stored plan contains executable retired units. | T-05-fix-retired-skill-path-spelling | reviewed |
-| T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | Restore disposable source dependencies and exact historical/current assertions | T-06-fix-historical-golden-attempts | not-started |
+| T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | Restore disposable source dependencies and exact historical/current assertions | T-06-fix-historical-golden-attempts | reviewed |
 
 ## Execution Strategy
 
