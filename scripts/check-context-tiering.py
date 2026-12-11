@@ -3195,7 +3195,10 @@ class ReferenceDeploymentFixture(LauncherFixture):
         for directory in ("rules", "workflows", "principles", "harness", "templates"):
             shutil.copytree(SOURCE / directory, self.root / directory, symlinks=True)
         for name in ("sync.sh", "physical-tmpdir.sh", "deploy-skills.py", "retired-workflows.txt",
-                     "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py"):
+                     "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py",
+                     "codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
+                     "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
+                     "delivery_state.py", "finalization_support.py"):
             self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
         for name in self.preflights:
