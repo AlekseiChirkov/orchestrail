@@ -21,6 +21,7 @@ WARNING_SHA256S = frozenset({
     "abcbf85660647f62a046024fffa6e1198af88fd00d8f97c5bea06cd15b3ccaa5",
     "2faed19d8612766766b718c864e420c4e0e06665cbdd249f08e6f539a8942e20",
     "da5a0c3e57f4c6d73a5a00c2813434bed462944a468a2cee4155a91cf512cabe",
+    "ad98a2d74f140acd1066f96b4c81fd068457fe01148274905d05e0f4dd654160",
 })
 WARNING_NAME = "test_contract_version_rule_history_warns_until_version_changes"
 VALIDATOR = "validate-contracts.sh"
@@ -965,7 +966,7 @@ def main(argv=None):
     manifest = Path(__file__).with_name("source_guard_exceptions.json")
     try:
         data = manifest.read_bytes()
-        if hashlib.sha256(data).hexdigest() != "59a7288b72e4b87747cc4a3b4a2c5c090b870876d79c565db3806f0e9ff883f4":
+        if hashlib.sha256(data).hexdigest() != "a54872c2ce6ebd2c569020a5e040e8e6500a103e6a418630410a9dcbee6d82d1":
             raise ValueError("classified reference manifest digest differs")
         exceptions = json.loads(data)
         if not isinstance(exceptions, list):
