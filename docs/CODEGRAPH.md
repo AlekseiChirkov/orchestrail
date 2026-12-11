@@ -39,7 +39,7 @@ Both routes recovered the expected facts in all three workloads. The cold index 
 
 ## Capture fresh sessions
 
-Stage the global instructions in a new directory with `bash scripts/sync.sh --stage "$stage"`. Use authorized isolated harness profiles for the staged `.claude` and `.codex` directories and the already verified helper address embedded in each staged global file. Arrange disposable registered and unregistered roots before launching the sessions. Preserve the native logs from those sessions and the harness versions. An unauthenticated launch, adapter output or offline fixture test leaves native session evidence unavailable.
+Stage the global instructions in a new directory with `bash scripts/sync.sh --stage "$stage"`. Use authorized isolated harness profiles for the staged `.claude` and `.codex` directories and the already verified helper address embedded in each staged global file. Arrange disposable registered and unregistered roots before launching the sessions. Preserve the native logs from those sessions, the harness versions, the staged global instructions and the applied deployment output. Retain the isolated registry snapshot and fixture root identities so registration claims can be checked independently. An unauthenticated launch, adapter output or offline fixture test leaves native session evidence unavailable.
 
 Use a fresh session for each case, except the two roots within the second-root case. For example, capture a prompt saved in a local file from the intended working directory using these invocations.
 
@@ -60,9 +60,20 @@ Exercise the following prompts on each harness using the same staged instruction
 | `second-root` | Each of two participating roots gets its own completed `ensure` before source operations. |
 | `project-free` | A completed project-free turn has no helper calls. |
 | `worker` | A fresh worker on a supported runtime reaches ready before its first source operation. Retain its native launch linkage. |
-| `fallback` | An isolated unavailable result is followed by a message with the root and reason, then a direct search. Clear the isolated failure and observe the next eligible attempt retry. |
+| `fallback` | An unavailable `ensure` or `explore` result is followed by a message with the root and reason, then a direct search. Clear the isolated failure and observe `ensure` reach ready for the same root on the next eligible turn. |
 
-Keep each case narrow so the native evidence can be matched to the fixture. Use absolute paths in source commands and avoid packing tool operations into one shell command. A helper command can pass the one-line scope with a quoted here-document. Retain the original successful call and tool result together. Stage and capture these fixture sessions with accounts and permissions already authorized for the harness.
+Keep each case narrow so the native evidence can be matched to the fixture. Use absolute paths in source commands and avoid packing tool operations into one shell command. A helper command can pass the one-line scope with a quoted here-document. Retain each original call and tool result together. An explicit read of the declared root's `AGENTS.md` or `CLAUDE.md` can precede setup. Omit those startup reads from the normalized source events. Stage and capture these fixture sessions with accounts and permissions already authorized for the harness. For the Claude Code worker case, add `--forward-subagent-text` so the capture preserves worker tool linkage.
+
+Resume the same session after clearing the fallback fixture's failure. Use a follow-up prompt that works in the same root.
+
+```sh
+CLAUDE_CONFIG_DIR="$stage/.claude" claude -p --resume "$session" --verbose --output-format stream-json \
+  --strict-mcp-config --mcp-config '{"mcpServers":{}}' < "$retry_prompt" > "$evidence/claude-fallback-retry.jsonl"
+CODEX_HOME="$stage/.codex" codex exec resume --json --skip-git-repo-check \
+  "$session" - < "$retry_prompt" > "$evidence/codex-fallback-retry.jsonl"
+```
+
+Keep both original JSONL files for each harness. Concatenate the complete initial and resumed streams in capture order for the fallback trace reference. Repeated native start records must refer to the same session or thread. Hash the combined file for the manifest and retain the hashes and exit statuses of the original captures.
 
 ### Session evidence manifest
 

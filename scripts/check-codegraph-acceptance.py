@@ -389,6 +389,7 @@ class Transcript:
     tools: list[ToolObservation]
     messages: list[tuple[int, str]]
     worker_ids: set[str]
+    turn_ends: list[int]
 
 
 def trace_records(directory: Path, reference: Record) -> list[Record]:
@@ -406,26 +407,39 @@ def trace_records(directory: Path, reference: Record) -> list[Record]:
 
 
 def codex_transcript(records: list[Record], session: str) -> Transcript:
-    require([record.get("thread_id") for record in records if record.get("type") == "thread.started"] == [session]
-            and any(record.get("type") == "turn.completed" for record in records)
+    threads = {record.get("thread_id") for record in records if record.get("type") == "thread.started"}
+    turn_ends = [index for index, record in enumerate(records) if record.get("type") == "turn.completed"]
+    require(threads == {session} and bool(turn_ends)
             and not any(record.get("type") == "turn.failed" for record in records),
             "missing completed Codex session")
     starts: dict[str, int] = {}
     running: set[str] = set()
+    completed_tools: set[str] = set()
     tools: list[ToolObservation] = []
     messages: list[tuple[int, str]] = []
     workers: set[str] = set()
     for index, record in enumerate(records):
         kind = record.get("type")
+        require(record.get("thread_id", session) == session, "native event belongs to another thread")
+        if kind == "thread.started":
+            require(not running, "incomplete Codex tool observations before resuming")
+            starts.clear()
+            completed_tools.clear()
         if kind not in ("item.started", "item.completed"):
             continue
         item = obj(record.get("item"))
         identity = text(item.get("id"))
+        is_tool = item.get("type") in ("command_execution", "mcp_tool_call", "file_change")
         if kind == "item.started":
+            require(identity not in starts and identity not in completed_tools, "duplicate Codex item start")
             starts[identity] = index
             if item.get("type") in ("command_execution", "mcp_tool_call"):
                 running.add(identity)
-        elif item.get("type") == "command_execution":
+            continue
+        if is_tool:
+            require(identity not in completed_tools, "duplicate Codex tool result")
+            completed_tools.add(identity)
+        if item.get("type") == "command_execution":
             require(identity in running, "missing Codex tool start")
             running.remove(identity)
             tools.append(ToolObservation(identity, starts[identity], index, "Bash",
@@ -447,44 +461,55 @@ def codex_transcript(records: list[Record], session: str) -> Transcript:
                 workers.add(identity)
                 workers.update(text(worker) for worker in rows(item.get("receiver_thread_ids")))
     require(not running, "incomplete Codex tool observations")
-    return Transcript(tools, messages, workers)
+    return Transcript(tools, messages, workers, turn_ends)
 
 
 def claude_transcript(records: list[Record], session: str) -> Transcript:
-    require([record.get("session_id") for record in records if record.get("type") == "system"
-             and record.get("subtype") == "init"] == [session]
-            and any(record.get("type") == "result" and record.get("subtype") == "success"
-                    and record.get("is_error") is False for record in records), "missing completed Claude Code session")
+    sessions = {record.get("session_id") for record in records
+                if record.get("type") == "system" and record.get("subtype") == "init"}
+    require(sessions == {session}, "missing completed Claude Code session")
     starts: dict[str, tuple[int, Record, str | None]] = {}
     tools: list[ToolObservation] = []
     messages: list[tuple[int, str]] = []
     workers: set[str] = set()
-    for index, record in enumerate(records):
-        if record.get("type") not in ("assistant", "user"):
+    turn_ends: list[int] = []
+    completed_tools: set[str] = set()
+    position = 0
+    for record in records:
+        position += 1
+        require(record.get("session_id", session) == session, "native event belongs to another session")
+        record_type = record.get("type")
+        if record_type == "result":
+            require(record.get("subtype") == "success" and record.get("is_error") is False and not starts,
+                    "incomplete Claude Code turn")
+            turn_ends.append(position)
+        if record_type not in ("assistant", "user"):
             continue
         require(record.get("session_id") == session, "native event belongs to another session")
         content = obj(record.get("message")).get("content")
         if not isinstance(content, list):
             continue
         for entry in map(obj, content):
+            position += 1
             kind = entry.get("type")
             if kind == "tool_use":
                 identity = text(entry.get("id"))
-                require(identity not in starts, "duplicate Claude Code tool ID")
-                starts[identity] = (index, entry, record.get("parent_tool_use_id"))
+                require(identity not in starts and identity not in completed_tools, "duplicate Claude Code tool ID")
+                starts[identity] = (position, entry, record.get("parent_tool_use_id"))
             elif kind == "tool_result":
                 identity = text(entry.get("tool_use_id"))
                 require(identity in starts, "missing Claude Code tool start")
                 start, call, worker = starts.pop(identity)
+                completed_tools.add(identity)
                 name, completed = text(call.get("name")), entry.get("is_error") is not True
                 if name in ("Task", "Agent") and completed:
                     workers.add(identity)
-                tools.append(ToolObservation(identity, start, index, name, obj(call.get("input")),
+                tools.append(ToolObservation(identity, start, position, name, obj(call.get("input")),
                                              entry.get("content"), completed, worker))
-            elif kind == "text" and record.get("type") == "assistant":
-                messages.append((index, text(entry.get("text"))))
-    require(not starts, "incomplete Claude Code tool results")
-    return Transcript(tools, messages, workers)
+            elif kind == "text" and record_type == "assistant":
+                messages.append((position, text(entry.get("text"))))
+    require(bool(turn_ends) and not starts, "missing completed Claude Code session")
+    return Transcript(tools, messages, workers, turn_ends)
 
 
 def shell_arguments(command: str) -> list[str]:
@@ -563,7 +588,41 @@ def tool_operation(tool: ToolObservation, roots: set[str], helper: str) -> Recor
     if not involved:
         return None
     require(operation is not None and len(involved) == 1 and tool.completed, "unverified fixture source operation")
-    return {"operation": operation, "root": involved.pop()}
+    root = involved.pop()
+    if operation == "read" and paths[-1] in (f"{root}/AGENTS.md", f"{root}/CLAUDE.md"):
+        if name == "Read":
+            return None
+        prefix = paths[:-1]
+        if (executable == "cat" and prefix in ([], ["--"])
+                or executable == "nl" and prefix in ([], ["-ba"])
+                or executable == "sed" and len(prefix) == 2 and prefix[0] == "-n"
+                and re.fullmatch(r"[0-9]+(?:,[0-9]+)?p", prefix[1])):
+            return None
+    return {"operation": operation, "root": root}
+
+
+def verify_fallback(failed: ToolObservation, failure: Record,
+                    observed: list[tuple[ToolObservation, Record]], trace: Transcript) -> None:
+    root, reason = failure["root"], failure["reason"]
+    later = [(tool, event) for tool, event in observed if failed.end < tool.start and event["root"] == root]
+    source = next(((tool, event) for tool, event in later if event["operation"] in ("search", "read", "edit")), None)
+    if source is None:
+        raise EvidenceError("missing direct fallback")
+    fallback, event = source
+    require(event["operation"] == "search" and any(
+        failed.end < position < fallback.start and root in message and reason in message
+        for position, message in trace.messages), "missing direct fallback after reporting the root and reason")
+
+    turn_end = next((position for position in trace.turn_ends if failed.end < position), None)
+    if turn_end is None or fallback.end >= turn_end:
+        raise EvidenceError("missing completed fallback turn")
+    retry = next(((tool, event) for tool, event in later if turn_end < tool.start), None)
+    if retry is None:
+        raise EvidenceError("missing ready retry for the affected root on a later turn")
+    tool, event = retry
+    require(event["operation"] == "ensure" and event["status"] == "ready"
+            and any(tool.end < position for position in trace.turn_ends),
+            "missing ready retry for the affected root on a later turn")
 
 
 def session_scenario(harness: str, scenario: str, directory: Path, entry: Record, helper: str) -> Record:
@@ -586,20 +645,21 @@ def session_scenario(harness: str, scenario: str, directory: Path, entry: Record
             "missing staged helper address")
     observed = [(tool, event) for tool in sorted(trace.tools, key=lambda item: item.start)
                 if (event := tool_operation(tool, roots, helper)) is not None]
+    require(all(tool.end <= trace.turn_ends[-1] for tool, _ in observed),
+            "source or helper observation is outside a completed native turn")
     normalized = [{"tool_id": tool.identity, **event} for tool, event in observed]
     require(normalized and normalized == entry.get("events"), "claims differ from native tool observations")
-    require(len({tool.identity for tool, _ in observed}) == len(observed), "duplicate native tool observation")
-    ready: dict[str, ToolObservation] = {}
+    setup: dict[str, ToolObservation] = {}
     sources: dict[str, str] = {}
     unavailable: list[tuple[ToolObservation, Record]] = []
     for tool, event in observed:
         operation, root = event["operation"], event["root"]
+        if event.get("status") == "unavailable":
+            unavailable.append((tool, event))
         if operation == "ensure":
-            if event["status"] == "unavailable":
-                unavailable.append((tool, event))
-            ready[root] = tool
+            setup[root] = tool
         else:
-            require(root in ready and ready[root].end < tool.start, "source operation preceded completed ensure")
+            require(root in setup and setup[root].end < tool.start, "source operation preceded completed ensure")
             sources.setdefault(root, operation)
     require(set(sources) == roots and bool(sources), "missing source operations in a declared root")
     if scenario in ("registered", "unregistered"):
@@ -621,16 +681,7 @@ def session_scenario(harness: str, scenario: str, directory: Path, entry: Record
                     "fresh Codex worker thread linkage is missing")
     if scenario == "fallback":
         require(len(unavailable) == 1, "no observed unavailable helper operation")
-        tool, failure = unavailable[0]
-        root, reason = failure["root"], failure["reason"]
-        following_source = next(((later, event) for later, event in observed if later.start > tool.end
-                                 and event["root"] == root and event["operation"] in ("search", "read", "edit")), None)
-        require(following_source is not None, "missing direct fallback")
-        if following_source is not None:
-            fallback, event = following_source
-            require(event["operation"] == "search" and any(
-                tool.end < index < fallback.start and root in message and reason in message
-                for index, message in trace.messages), "missing direct fallback after reporting the root and reason")
+        verify_fallback(*unavailable[0], observed, trace)
     else:
         require(not unavailable, "expected ready navigation before source work")
     return outcome("passed", session=session,
