@@ -205,7 +205,8 @@ proceed through its reconciliation action; report and stop on all other tracked 
 
 For existing quick state on a non-dry run, apply `spec-run → ## Standalone quick recovery`
 after applicable repository preflight and before checkpoint recovery actions and run
-logging. Continue preflight below only for an unfinished Discovery checkpoint.
+logging. Pass the held tracked-clean result from item 1 when present. Continue
+preflight below only for an unfinished Discovery checkpoint.
 
 Recognize a verified stopped composite attempt before ordinary helper recovery.
 Inspect its bound private evidence read-only even when the checkpoint helper is
@@ -342,17 +343,26 @@ If work remains under one of these owners, or ownership cannot be established,
 Route verified delivery children back to the bound parent.
 
 Read `## Phases` in `state.md`. Require one canonical marker each for Discovery,
-Execution and Validation. If present, Finalization must follow the same order.
-A started phase requires all predecessors to be complete. If a required marker
-is missing, duplicated, malformed or out of order, **stop**: "Repair
-<marker or contradiction> in <task-directory>/state.md." If `## Open Questions (batch)`
-has unanswered class-B questions, retain and report them at the existing decision stop.
-For these blockers, give no phase recommendation.
+Execution and Validation. The `finalization:` marker may be absent in legacy state.
+If present, require one canonical marker for Finalization. A started phase requires
+all predecessors to be complete. If a required marker is missing or any marker is
+duplicated, malformed or out of order, **stop**: "Repair <marker or contradiction>
+in <task-directory>/state.md." If `## Open Questions (batch)` has unanswered class-B
+questions, retain and report them at the existing decision stop. For these blockers,
+give no phase recommendation.
 
 If Discovery is unfinished and the ordered markers are valid, return to its existing
 resume checkpoint in Step 0. Once `discovery: complete`, require `## Contract (quick)`
 with Off-limits, Invariants and Acceptance Criteria. If incomplete, **stop**: "Resolve
 the incomplete quick contract in <task-directory>/state.md." Give no phase recommendation.
+
+Before a phase handoff, apply the held tracked-clean decision from Step 0 read-only.
+Otherwise verify the current tracked status read-only. After fresh Discovery, use
+the preflight result and the recorded artifact changes to attribute expected unstaged
+Discovery writes. Refuse any staged changes, unrelated unstaged changes or conflicted
+tracked entries. If any of those are present or the check is unverifiable, **stop**:
+"Resolve <exact tracked paths or missing preflight evidence> before resuming
+<task-directory>." Give no phase recommendation.
 
 With all prerequisites satisfied, substitute the actual resolved task path in the
 applicable command. Report the command without invoking it.
