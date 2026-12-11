@@ -6058,6 +6058,189 @@ class GoldenManifestTests(unittest.TestCase):
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         self.assertIsInstance(self.cases.loads_json(result.stdout), dict)
 
+    def test_live_retired_workflow_refuses_each_run_mode_before_effects(self) -> None:
+        self.live_checkout()
+        document = self.live_manifest()
+        flat = {**self.task("flat", "pipeline"), "task_id": "sample-flat-history"}
+        root = self.scratch / "additional-cases"
+        quick_case = root / "quick"
+        shutil.copytree(CASES / "quick", quick_case)
+        case_file = quick_case / "case.json"
+        case = self.cases.read_json(case_file)
+        case["workflows"]["pipeline-archived"] = case["workflows"]["pipeline"]
+        case_file.write_bytes(self.cases.canonical_json(case))
+        quick = {**self.task("quick", "pipeline-archived"), "cases_root": str(root)}
+        document["tasks"].extend((flat, quick))
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, version="different-version")
+        self.assert_preflight_refusal(self.run_live("--workflow", "spec-run"), 5, "version")
+        self.set_live_script(directory, script={"exit_code": 1})
+        argument_log = self.scratch / "retired-arguments"
+        observe_arguments = f"""\
+            actual_arguments = golden_runner._adapter_arguments
+
+            def observe_arguments(declaration, variant, prompt, cap):
+                if prompt.startswith('/pipeline '):
+                    Path({str(argument_log)!r}).touch()
+                return actual_arguments(declaration, variant, prompt, cap)
+
+            golden_runner._adapter_arguments = observe_arguments
+        """
+
+        for task in (flat, quick):
+            selected = ("--case", task["case"], "--workflow", task["workflow"])
+            for operation, options in (
+                ("run", ()), ("dry-run", ("--dry-run",)), ("resume", ("--resume", str(directory))),
+                ("dry-resume", ("--resume", str(directory), "--dry-run")),
+                ("retry", ("--resume", str(directory), "--retry-incomplete")),
+            ):
+                with self.subTest(workflow=task["workflow"], operation=operation):
+                    new_root = self.scratch / f"new-{task['workflow']}-{operation}"
+                    before = self.experiment_snapshot(directory)
+                    argument_log.unlink(missing_ok=True)
+                    with patch.object(self, "artifacts", new_root):
+                        argv = self.hooked_live_argv(observe_arguments)
+                    result = subprocess.run([*argv, *selected, *options], cwd=self.scratch, env=self.environment,
+                                            capture_output=True, text=True, timeout=15, check=False)
+
+                    self.assertEqual(self.cases.loads_json(result.stdout).get("reason"), "retired-workflow",
+                                     result.stderr)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn(task["case"], result.stderr)
+                    self.assertIn(task["workflow"], result.stderr)
+                    self.assertFalse(argument_log.exists())
+                    self.assertFalse(new_root.exists())
+                    self.assertEqual(self.experiment_snapshot(directory), before)
+                    self.assertEqual(self.live_calls(), [])
+
+        with self.subTest(adapter="unavailable"):
+            (self.bin / "claude").unlink()
+            result = self.run_live("--case", "flat", "--workflow", "pipeline", "--dry-run")
+            self.assertEqual(self.cases.loads_json(result.stdout).get("reason"), "retired-workflow", result.stderr)
+
+    def test_live_historical_workflow_spelling_reports_retirement(self) -> None:
+        self.live_checkout()
+        document = self.live_manifest()
+        root = self.scratch / "legacy-cases"
+        case_root = root / "flat"
+        shutil.copytree(CASES / "flat", case_root)
+        task = {**self.task("flat", "pipeline"), "cases_root": str(root)}
+        document["tasks"] = [task]
+        self.authorize_live(document)
+        case_file = case_root / "case.json"
+        case = self.cases.read_json(case_file)
+        legacy = {**case["workflows"]["pipeline"], "entry": "phase-pipeline"}
+        legacy["prompt"] = legacy["prompt"].replace("/pipeline ", "/phase-pipeline ", 1)
+        self.set_live_script(self.experiment_path(document), script={"exit_code": 1})
+
+        for workflow in ("phase-pipeline", "phase-pipeline-archived"):
+            with self.subTest(workflow=workflow):
+                workflows = {**case["workflows"], workflow: legacy}
+                case_file.write_bytes(self.cases.canonical_json({**case, "workflows": workflows}))
+                document["tasks"][0].update(workflow=workflow, case_digest=self.cases.case_digest(case_root))
+                self.write_preflight_approval(document)
+                result = self.run_live("--case", "flat", "--workflow", workflow, "--dry-run")
+
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.cases.loads_json(result.stdout).get("reason"), "retired-workflow", result.stderr)
+                self.assertIn("flat", result.stderr)
+                self.assertIn(workflow, result.stderr)
+                self.assertFalse(self.artifacts.exists())
+                self.assertEqual(self.live_calls(), [])
+
+    @requires_pytest
+    def test_live_mixed_plan_dispatches_only_supported_work_and_keeps_retired_rows_inert(self) -> None:
+        self.live_checkout()
+        document = self.live_manifest()
+        document["tasks"].extend(({**self.task("flat", "pipeline"), "task_id": "sample-flat-history"},
+                                  self.task("quick", "pipeline")))
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, script={"exit_code": 1})
+
+        result = self.run_live("--workflow", "spec-run")
+
+        self.assert_live_code(result, 8)
+        launch, = self.live_calls()
+        self.assertEqual(launch["argv"][1], self.cases.load_case(CASES / "flat")["workflows"]["spec-run"]["prompt"])
+        self.assertEqual([event["unit_id"] for event in self.live_lines(directory / "ledger.jsonl")],
+                         ["sample-flat.A1.r1"] * 3)
+        plan = self.experiment_json(directory, "plan.json")
+        digest = self.approval_hash(document)
+        self.assertEqual(plan["config_sha256"], digest)
+        self.assertEqual([(unit["unit_id"], unit["attempt_key"], unit["source"], unit["argv"] is None)
+                          for unit in plan["units"]], [
+            (unit_id, self.evaluation_key(digest, unit_id, 1), "live", inert) for unit_id, inert in (
+                ("sample-flat.A1.r1", False), ("sample-flat-history.A1.r1", True), ("sample-quick.A1.r1", True),
+            )
+        ])
+
+    @requires_pytest
+    def test_historical_plan_refuses_every_execution_update_and_stays_readable(self) -> None:
+        self.live_checkout(with_reference=True)
+        # The reference builder uses an isolated executable path.
+        for name in ("bash", "flock"):
+            if executable := shutil.which(name):
+                (self.bin / name).unlink(missing_ok=True)
+                (self.bin / name).symlink_to(executable)
+        expected = Path("tests", "expected", "flat", "pipeline")
+        shutil.copytree(ROOT / expected, self.checkout / expected)
+        reference = self.live_reference()
+        historical = self.scratch / "historical-reference"
+        self.recorded_result(self.recorded_command("build-reference", "--case", "flat", "--workflow", "pipeline",
+                                                   "--out", str(historical)), 0)
+        recorded = self.recorded_manifest()
+        recorded.update(experiment_id="historical-recording", tasks=[self.task("flat", "pipeline")])
+        recorded_directory = self.authorize_live(recorded)
+        metadata = self.recorded_metadata(recorded["variants"][0])
+        self.recorded_result(self.import_reference(historical, metadata), 0)
+        _, record = self.live_attempt(recorded_directory)
+        unit, = self.experiment_json(recorded_directory, "plan.json")["units"]
+        self.assertEqual((record["workflow"], record["execution_source"], unit["source"], unit["argv"]),
+                         ("pipeline", "recorded", "recorded", None))
+        self.assertEqual(record["golden"]["status"], "passed")
+        self.assertEqual(self.live_calls(), [])
+
+        document = self.manifest(comparison=True)
+        supported = self.live_manifest()
+        document.update(tasks=[*supported["tasks"], {**self.task("flat", "pipeline"), "task_id": "sample-flat-history"}],
+                        environment=supported["environment"])
+        document["variants"][0] = supported["variants"][0]
+        directory = self.authorize_live(document)
+        self.set_live_script(directory, version="different-version")
+        self.assert_preflight_refusal(self.run_live("--workflow", "spec-run"), 5, "version")
+        plan = self.experiment_json(directory, "plan.json")
+        current, _, retired, _ = plan["units"]
+        historical_prompt = self.cases.load_case(CASES / "flat")["workflows"]["pipeline"]["prompt"]
+        retired["argv"] = [*current["argv"]]
+        retired["argv"][1] = historical_prompt
+        (directory / "plan.json").write_bytes(self.cases.canonical_json(plan))
+        (directory / "ledger.jsonl").write_bytes(self.ledger_lines(self.ledger_event(
+            1, "reserved", unit_id=retired["unit_id"], attempt_key=retired["attempt_key"], details={"source": "live"},
+        )))
+        saved_plan = (directory / "plan.json").read_bytes()
+        saved_ledger = (directory / "ledger.jsonl").read_bytes()
+        _, report, _ = self.report_artifacts(directory)
+        self.assertEqual(report["experiment_id"], document["experiment_id"])
+        self.assertEqual((directory / "plan.json").read_bytes(), saved_plan)
+        self.assertEqual((directory / "ledger.jsonl").read_bytes(), saved_ledger)
+        metadata = self.recorded_metadata(document["variants"][1])
+        updates = (
+            ("run", lambda: self.run_live("--workflow", "spec-run")),
+            ("resume", lambda: self.run_live("--workflow", "spec-run", "--resume", str(directory))),
+            ("retry", lambda: self.run_live("--workflow", "spec-run", "--resume", str(directory), "--retry-incomplete")),
+            ("import", lambda: self.import_reference(reference, metadata, "sample-flat.B1.r1")),
+        )
+
+        for operation, update in updates:
+            with self.subTest(operation=operation):
+                before = self.experiment_snapshot(directory)
+                result = update()
+
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.cases.loads_json(result.stdout).get("reason"), "retired-plan", result.stderr)
+                self.assertEqual(self.experiment_snapshot(directory), before)
+                self.assertEqual(self.live_calls(), [])
+
     @requires_pytest
     def test_live_attempt_launches_exact_argv_with_private_seed_and_allowlisted_environment(self) -> None:
         self.live_checkout()
