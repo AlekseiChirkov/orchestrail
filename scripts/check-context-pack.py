@@ -2367,7 +2367,8 @@ class ContextWorkflowContractTests(unittest.TestCase):
         quick_recovery = (
             "For existing quick state on a non-dry run, apply `spec-run → ## Standalone quick recovery`\n"
             "after applicable repository preflight and before checkpoint recovery actions and run\n"
-            "logging. Continue preflight below only for an unfinished Discovery checkpoint.\n\n"
+            "logging. Pass the held tracked-clean result from item 1 when present. Continue\n"
+            "preflight below only for an unfinished Discovery checkpoint.\n\n"
         )
         self.assertEqual(resume.count(quick_recovery), 1)
         resume = resume.replace(quick_recovery, "", 1)
