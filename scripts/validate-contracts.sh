@@ -1606,12 +1606,6 @@ check "TDD: subtask-description template has ## Test Plan" \
 check "TDD: quick-flow mandates inline TDD step" \
   "$(grep -q '## TDD (quick)' rules/contract-quick-execution.md 2>/dev/null && echo pass || echo 'contract-quick-flow.md missing inline TDD step / ## TDD (quick) section')"
 
-check "TDD: phase-pipeline registers pae-tests child" \
-  "$(grep -q 'atomic-execution-tests' workflows/pipeline.md 2>/dev/null && echo pass || echo 'pipeline.md missing atomic-execution-tests in child workflow list')"
-
-check "TDD: phase-pipeline does not allow skipping the TDD step" \
-  "$(grep -q 'never skipped' workflows/pipeline.md 2>/dev/null && echo pass || echo 'pipeline.md must state the TDD step is never skipped in autonomous mode')"
-
 check "TDD: compress-state protects the tdd audit trail" \
   "$(grep -q 'atomic-tests\|tdd:' workflows/compress-state.md 2>/dev/null && echo pass || echo 'compress-state.md does not protect atomic-tests / tdd: notes lines')"
 
@@ -2234,7 +2228,7 @@ check "ADR: the superseded index schema appears in no deployed file" \
 # ── Group 33: composite integration-validation has one trigger owner ──
 # pav-close step 5 and pe-execute step 1 both used to invoke /phase-composite-validation. The
 # second invocation lands on the workflow's Step 0.3 "already complete — confirm? (yes/no)"
-# Guard, which is an unplanned stop inside /phase-pipeline and /spec-run. The check counts
+# Guard, which is an unplanned stop inside /spec-run. The check counts
 # *invocations*, not mentions: a negated line ("do not call") is not an invocation, and a
 # user-facing "Run /phase-composite-validation" report string is not one either.
 # The backtick before /phase-... is matched as '.' — a backtick inside a single-quoted pattern
@@ -2348,67 +2342,19 @@ check "SHARED: pav-close step 2 names its orchestrated-mode behaviour" \
 check "SHARED: the progress-block carve-out is not extended to plan.md" \
   "$(tr '\n' ' ' < rules/contract-orchestration-state.md 2>/dev/null | tr -s ' ' | grep -q 'does \*\*not\*\* extend to .plan.md.' && echo pass || echo 'contract-orchestration ## Shared-file discipline no longer states that the own-progress-block carve-out excludes plan.md')"
 
-# ── Group 37: phase-pipeline does not re-derive the task directory name ─
-# phase-pipeline Step 0.2a computed task_dir = .ai/tasks/todo/task- + basename(spec) and then
-# said "proceed as phase-discovery Step 0", skipping Step 0.4b (-p<N> multi-phase naming) and
-# Step 0.5 (numeric-prefix collision guard). A multi-phase spec was silently discovered as one
-# unphased task. Either it delegates, or it carries both dropped rules itself.
-PIPE_FLAT="$(tr '\n' ' ' < workflows/pipeline.md 2>/dev/null | tr -s ' ' || true)"
-PIPE_DELEGATES="$(printf '%s' "$PIPE_FLAT" | grep -qE 'Run .discovery. Step 0 in full' && echo yes || echo no)"
-PIPE_RESTATES="$(printf '%s' "$PIPE_FLAT" | grep -q 'p<N>' && printf '%s' "$PIPE_FLAT" | grep -qi 'prefix collision' && echo yes || echo no)"
-check "PIPE: phase-pipeline delegates task-directory naming to phase-discovery Step 0" \
-  "$([ "$PIPE_DELEGATES" = yes ] || [ "$PIPE_RESTATES" = yes ] && echo pass || echo 'pipeline.md neither delegates to discovery Step 0 nor carries the -p<N> derivation and the prefix-collision stop — a multi-phase spec gets a non-phased task directory')"
-
-check "PIPE: phase-pipeline no longer computes the task directory itself" \
-  "$(printf '%s' "$PIPE_FLAT" | grep -q 'task_dir = .\.ai/tasks/todo/task-. + basename' && echo 'pipeline.md still derives task_dir from the spec basename, which bypasses discovery Step 0.4b multi-phase naming' || echo pass)"
-
-check "PIPE: phase-pipeline names the multi-phase suffix it must not drop" \
-  "$(printf '%s' "$PIPE_FLAT" | grep -q '\-p<N>' && echo pass || echo 'pipeline.md Step 0 does not mention the -p<N> multi-phase directory suffix, so nothing tells the reader which naming rule applies')"
-
-# The rule it delegates to must still exist where it delegates to.
+# ── Group 37: Discovery task naming preserves phase suffixes and collision stops ─
 check "PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix" \
-  "$(grep -Fq 'NNN-<slug>-p<N>' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/bugfix.md && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory — pipeline delegates to a rule that is gone')"
+  "$(grep -Fq 'NNN-<slug>-p<N>' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/bugfix.md && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory — the shared naming rule is gone')"
 
 check "PIPE: phase-discovery Step 0.5 still guards numeric-prefix collisions" \
-  "$(grep -q 'Spec prefix collision' workflows/discovery.md 2>/dev/null && echo pass || echo 'discovery.md lost the numeric-prefix collision stop that pipeline delegates to')"
+  "$(grep -q 'Spec prefix collision' workflows/discovery.md 2>/dev/null && echo pass || echo 'discovery.md lost the numeric-prefix collision stop')"
 
-# ── Group 38: /phase-pipeline accounts for every stop it can reach ────
-# The command advertises a fully autonomous run, but pe-finalize step 5 said "Wait for user
-# choice" with no override, and the pipeline's own pav-propose override ("auto-apply") flatly
-# contradicted the --batch it passes ("do NOT prompt and do NOT apply"). The check is a mapping:
-# any child workflow that can stop for a user outside its ## Guard must be named in the
-# pipeline's ## Pipeline Overrides region — the curated region, not the child-workflow list.
-PIPE_OVERRIDE_REGION="$(awk '/^## Pipeline Overrides/,/^## Deep Architectural Analysis Protocol/' workflows/pipeline.md 2>/dev/null || true)"
-check "PIPE: the Pipeline Overrides region exists" \
-  "$([ -n "$PIPE_OVERRIDE_REGION" ] && echo pass || echo 'pipeline.md has no ## Pipeline Overrides region — nothing declares which stops the autonomous run suspends')"
-
-# Children of the pipeline, taken from its own child-workflow lists.
-PIPE_CHILDREN="$(sed -n 's/^- `\/\([a-z0-9-]*\)` → .*/\1/p' workflows/pipeline.md 2>/dev/null | sort -u || true)"
-for child in $PIPE_CHILDREN; do
-  [ -f "workflows/$child.md" ] || continue
-  # Wait instructions outside the Guard / Pre-check sections: those are Guard confirmations,
-  # which no mode override may suspend and which the region covers with one blanket row.
-  BODY="$(awk '/^## (Instructions|Steps|Execution|Step 1)/,0' "workflows/$child.md" 2>/dev/null || true)"
-  if printf '%s' "$BODY" | grep -qiE 'wait for (user|answers|approval|confirmation|explicit user decision|the user)|\*\*Wait for user' ; then
-    check "PIPE: $child can stop for a user and is named in the Pipeline Overrides region" \
-      "$(printf '%s' "$PIPE_OVERRIDE_REGION" | grep -q "$child" && echo pass || echo "workflows/$child.md waits for a user outside its Guard, and pipeline.md ## Pipeline Overrides neither overrides that step nor lists it as a declared stop — the autonomy claim is false for this path")"
-  fi
-done
-
-check "PIPE: pe-finalize step 5 is answered by the pipeline, not waited on" \
-  "$(printf '%s' "$PIPE_OVERRIDE_REGION" | grep -q 'execution-finalize' && printf '%s' "$PIPE_OVERRIDE_REGION" | grep -q 'option 2' && echo pass || echo 'pipeline.md does not auto-answer execution-finalize step 5 — the run stops mid-Execution on the batched Do Now prompt')"
-
-check "PIPE: pv-contract's critical-failure gate is still a declared stop" \
-  "$(printf '%s' "$PIPE_OVERRIDE_REGION" | grep -q 'validation-contract' && echo pass || echo 'pipeline.md no longer lists the validation-contract critical-failure gate among the stops it does not override')"
-
-check "PIPE: Guard confirmations are still a declared stop" \
-  "$(printf '%s' "$PIPE_OVERRIDE_REGION" | grep -qi 'Guard confirmation' && echo pass || echo 'pipeline.md no longer declares that Guard confirmations remain unsuspended')"
-
+# ── Group 38: proposal batch contract ─
 # --batch must mean the same thing in every file that passes or receives it.
 check "BATCH: workflow-globals fixes the single meaning of --batch" \
   "$(tr '\n' ' ' < rules/contract-phase-control.md 2>/dev/null | tr -s ' ' | grep -q 'record every proposal, prompt for nothing, apply nothing' && echo pass || echo 'contract-phases does not define --batch, so each caller is free to invent its own meaning')"
 
-for f in workflows/atomic-validation-propose.md workflows/execution-execute.md workflows/atomic-validation.md workflows/validation-execute-fixes.md workflows/spec-run.md workflows/pipeline.md; do
+for f in workflows/atomic-validation-propose.md workflows/execution-execute.md workflows/atomic-validation.md workflows/validation-execute-fixes.md workflows/spec-run.md; do
   check "BATCH: $(basename $f) passes or receives --batch" \
     "$(grep -q -- '--batch' "$f" 2>/dev/null && echo pass || echo "$f is part of the --batch chain but never names the flag")"
 done
@@ -2516,7 +2462,7 @@ if grep -qi 'approved' "$CCV" 2>/dev/null; then
     "$(printf '%s' "$CCV_FLAT" | grep -q 'Write the decision to the parent .state.md. before creating any directory' && echo pass || echo 'composite-validation.md does not record the approve/defer decision before creating fix siblings, so a re-run cannot tell what was already decided')"
 
   check "APPROVE: an autonomous caller has a declared rule instead of a stop" \
-    "$(printf '%s' "$CCV_FLAT" | grep -q 'Approve every .critical. and .important. failure' && echo pass || echo 'composite-validation.md adds a user prompt with no autonomous branch — /pipeline and /spec-run reach it through /atomic-validation-close and would stop undeclared')"
+    "$(printf '%s' "$CCV_FLAT" | grep -q 'Approve every .critical. and .important. failure' && echo pass || echo 'composite-validation.md adds a user prompt with no autonomous branch — /spec-run reaches it through /atomic-validation-close and would stop undeclared')"
 
   check "APPROVE: the recorded decision section is compression-protected" \
     "$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/contract-state-files.md 2>/dev/null | grep -qF '## Integration Issues' && echo pass || echo 'contract-state-files Protected Sections Contract does not protect ## Integration Issues (T-XX) — /compress-state may delete the approve/defer decision before the D8 step reads it')"
@@ -2561,17 +2507,9 @@ for f in workflows/discovery-finalize.md workflows/execution-finalize.md workflo
     "$(grep -q 'flow: quick' "$f" 2>/dev/null && echo pass || echo "$f never mentions flow: quick, so a quick task hits a Guard written for artifacts only the full tier produces")"
 done
 
-# ── Group 44: pe-finalize's composite stop is declared by the pipeline ─
-# pe-finalize step 2b stops the run when a composite's children are all reviewed while its
-# integration-validation is failed. That is reachable in an autonomous run (every integration
-# failure optional → all auto-deferred → the field stays failed), and it was in neither the
-# override table nor the declared-stops table, so /phase-pipeline's autonomy claim did not
-# account for it. Group 38 scans for "wait for user" phrasing and this stop uses none.
-check "PIPE: pe-finalize's composite-failure stop appears in the Pipeline Overrides region" \
-  "$(printf '%s' "$PIPE_OVERRIDE_REGION" | tr '\n' ' ' | tr -s ' ' | grep -q 'integration-validation: failed' && echo pass || echo 'pipeline.md neither overrides nor declares execution-finalize step 2b, which stops the run when a composite is left with integration-validation: failed')"
-
+# ── Group 44: Execution finalization preserves the composite stop ─
 check "PIPE: the stop pe-finalize declares still exists in pe-finalize" \
-  "$(printf '%s' "$PEF_FLAT" | grep -q 'integration-validation: failed' && echo pass || echo 'execution-finalize.md no longer carries the composite integration-validation: failed stop that pipeline declares — the declared-stops table names a step that is gone')"
+  "$(printf '%s' "$PEF_FLAT" | grep -q 'integration-validation: failed' && echo pass || echo 'execution-finalize.md no longer carries the composite integration-validation: failed stop')"
 
 
 # ── Group 45: composite validation obeys the shared-file discipline ───
@@ -2660,7 +2598,7 @@ check "LOG: run-log forbids model-written log lines" \
 check "LOG: run-log names the three helper calls" \
   "$(for c in run-start step run-end; do grep -q "scripts/log-step.sh $c" rules/procedure-run-log.md || exit 1; done && echo pass || echo 'rules/procedure-run-log.md does not document all three of run-start / step / run-end')"
 
-for wf in spec-run pipeline discovery execution validation; do
+for wf in spec-run discovery execution validation; do
   check "LOG: $wf declares its run logging" \
     "$(grep -q '## Run Logging' "workflows/$wf.md" 2>/dev/null && echo pass || echo "workflows/$wf.md has no ## Run Logging section, although run-log names it as a producer")"
   check "LOG: $wf opens the run through the helper" \
@@ -2668,10 +2606,6 @@ for wf in spec-run pipeline discovery execution validation; do
   check "LOG: $wf names its pipeline correctly in run-start" \
     "$(grep -q -- "--pipeline $wf" "workflows/$wf.md" 2>/dev/null && echo pass || echo "workflows/$wf.md passes a --pipeline value that is not '$wf'; /retro groups by that field")"
 done
-
-# One run per pipeline invocation: phase-pipeline must not open a second run for its children.
-check "LOG: phase-pipeline keeps a single run across its child phases" \
-  "$(grep -qi 'Do not open a second run' workflows/pipeline.md 2>/dev/null && echo pass || echo 'pipeline.md does not forbid opening a second run when it invokes the phase workflows — one pipeline run would then be split across four files')"
 
 # The Orchestrator owns shared files; a sub-agent calling the helper breaks that discipline.
 check "LOG: spec-run keeps log calls with the Orchestrator" \
@@ -2888,7 +2822,7 @@ test_shell_paths_relocated_checkout_preserves_overrides() (
   for selected in "$source_tree" "$alternate"; do
     mkdir -p "$selected"/{workflows,rules,principles,scripts,templates/.ai,templates/.ai-umbrella}
     cp scripts/sync.sh scripts/log-step.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh scripts/link-skills.sh "$selected/scripts/"
-    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh scripts/physical-tmpdir.sh "$selected/scripts/"
+    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh scripts/physical-tmpdir.sh scripts/retired-workflows.txt "$selected/scripts/"
     cp -R harness "$selected/harness"
     printf '%s\n' "$selected" > "$selected/templates/.ai/source-marker"
     printf '%s\n' "$selected" > "$selected/templates/.ai-umbrella/source-marker"
@@ -3061,7 +2995,7 @@ check "test_result_timing_stays_disabled_unless_requested" \
 test_runtime_instructions_public_configuration_uses_orchestrail() {
   local file bad=0
   local -a helper_docs=(rules/contract-run-log.md workflows/discovery.md workflows/execution.md
-    workflows/pipeline.md workflows/validation.md workflows/spec-run.md
+    workflows/validation.md workflows/spec-run.md
     workflows/discovery-finalize.md workflows/execution-finalize.md .ai/principles/coding.md docs/USAGE.md)
   for file in "${helper_docs[@]}" .ai/context/environment.md; do
     if ! grep -Fq 'ORCHESTRAIL_HOME' "$file"; then

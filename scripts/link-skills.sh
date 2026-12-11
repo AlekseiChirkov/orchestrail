@@ -14,12 +14,16 @@ if [ ! -d "$PROJECT_SKILLS" ]; then
   exit 0
 fi
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+RETIRED_WORKFLOWS="$SCRIPT_DIR/retired-workflows.txt"
+[ -r "$RETIRED_WORKFLOWS" ] || { echo "Cannot read $RETIRED_WORKFLOWS" >&2; exit 1; }
+
 echo "Linking global skills into project..."
 for skill in ~/.claude/skills/*/; do
   name=$(basename "$skill")
-  case "$name" in
-    phase-pipeline|pipeline) continue ;;
-  esac
+  if grep -Fxq -- "$name" "$RETIRED_WORKFLOWS"; then
+    continue
+  fi
   if [ ! -e "$PROJECT_SKILLS/$name" ]; then
     ln -sf "$skill" "$PROJECT_SKILLS/$name"
     echo "  linked: $name"

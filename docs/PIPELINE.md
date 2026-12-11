@@ -4,9 +4,10 @@ description: Reference documentation — pipeline map and command index; not an 
 
 # AI-Assisted SDLC Pipeline
 
-Discovery → Execution → Validation. Run phases manually, or authorize automatic
-transitions through Validation with `/pipeline` or `/spec-run`. After owner integration,
-invoke `/finalization` separately. This file is a navigation reference;
+Run Discovery → Execution → Validation as standalone phases or use `/spec-run` for
+context-bounded development. After owner integration, invoke `/finalization` separately.
+For eligible end-to-end delivery including integration and closure, invoke `/deliver-spec`.
+This file is a navigation reference;
 workflow headers own invocations, rules own contracts. Do not load the entire reference
 as a prerequisite for an individual child.
 
@@ -172,7 +173,6 @@ has loaded context. Their Guards detect completed work before overwrite.
 | Atomic validation | `/atomic-validation-check`, `/atomic-validation-propose`, `/atomic-validation-close` |
 | Composite integration | `/composite-validation` |
 | Validation | `/validation-contract`, `/validation-review`, `/validation-issues`, `/validation-create-fixes`, `/validation-classify-fixes` (always called by fix creation), `/validation-execute-fixes`, `/validation-finalize` |
-| Automatic phases | `/pipeline` |
 | Context-bounded delivery | `/spec-run`, `/restack` |
 | Autonomous end-to-end delivery | `/deliver-spec <spec-path> [--base <branch>]` with the session's existing GitHub permissions |
 | Entry points | `/spec-draft`, `/bugfix`, `/onboard-legacy-project` |
@@ -232,9 +232,8 @@ recommends workflow changes without applying them.
 ## Quick Start
 
 Create a spec with H1 and acceptance criteria. Configure real verification commands in
-the runbook before testable execution. Run the manual cycle above or authorize the
-three delivery phases with `/pipeline <spec-path>`. Finalization remains separately
-invoked after owner integration. Quick eligibility and promotion are
+the runbook before testable execution. Run the standalone cycle above and invoke
+Finalization after owner integration. Quick eligibility and promotion are
 owned by `contract-quick-flow`; a small diff alone does not qualify.
 
 ## Known Limitations

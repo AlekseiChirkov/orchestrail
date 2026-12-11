@@ -61,10 +61,11 @@ baseline. Sync checks the source after its existing preflight and before provide
 Domain-quality rules for Python, FastAPI and GCP, deployed as `principle-*` skills.
 `testing-standards` defines test style. `rules/contract-tdd.md` defines the test process.
 
-### Layer 3 — `workflows/` (slash commands, 42 files)
+### Layer 3 — `workflows/` (slash commands)
 
 ```
-Orchestrators        discovery  execution  validation  pipeline
+Orchestrators        discovery  execution  validation
+Autonomous delivery  deliver-spec
 Post-integration     finalization (separate invocation, no public children)
 Atomic orchestrators atomic-execution  atomic-validation  composite-validation
 Discovery children   discovery-analyze → discovery-decompose → (discovery-select-model) → discovery-design → discovery-finalize → discovery-archive
@@ -169,7 +170,9 @@ Approval binds the canonical configuration hash and approved limits to the exact
 
 `scripts/golden_runner.py` verifies the pinned Git tree, index and tracked bytes, case and instruction digests, exact model IDs, workspace location, adapter CLI version, and pytest availability. Dry-run returns the preflight results and deterministic unit plan with attempt keys and adapter arguments while preserving the filesystem and launch ledger.
 
-Authorized runs open the experiment under a nonblocking exclusive lock before preflight. The runner stores exact manifest and approval bytes, a plan and blinded variant labels. It publishes retention metadata after the other artifacts are durable. Ledger writes flush and fsync before the next action, and a truncated final JSON line leaves all earlier events readable.
+Selected live units whose resolved entry is retired fail before adapter arguments or experiment effects. Mixed plans retain historical unit identities with null arguments for retired entries. An execution update, resume, retry, or additional recorded import refuses an older plan with arguments for a retired entry. Offline evaluation and reporting still read the historical experiment.
+
+Authorized runs open the experiment under a nonblocking exclusive lock before source and adapter preflight. The runner stores exact manifest and approval bytes, a plan and blinded variant labels. It publishes retention metadata after the other artifacts are durable. Ledger writes flush and fsync before the next action, and a truncated final JSON line leaves all earlier events readable.
 
 The locked runner keeps the full approved schedule on disk and applies invocation filters to the current execution. It reserves each attempt before launch, builds the deterministic seed and helper home, starts the approved adapter in a separate process group, and records raw output and named environment variables. The live path shares the offline evaluation stages and uses the Python interpreter verified by preflight. It publishes an attempt record before syncing the finished event.
 
@@ -266,7 +269,7 @@ scripts/log-step.sh ──▶ logs/runs/*.jsonl ──▶ read-only lint ──�
 - **Cross-reference syntax** — `<file> → ## <Section>`; offline instruction checks
   validate canonical workflow/rule section targets, alongside the existing contract checks.
 - **Mode overrides registry** (`contract-phase-control → ## Phase control`) —
-  the only place a workflow may declare autonomy; `/pipeline → ## Pipeline Overrides` is the detail.
+  declares the authorized modes and records the scoped handoff from delivery to development.
 - **`--batch`** — proposal callers record, prompt for nothing, apply nothing.
   `/atomic-execution-tests --batch` only suppresses duplicate digest display; it grants no authority.
 - **Rule-name resolution** — Claude Code and Codex install rules as `rule-<name>` skills.
