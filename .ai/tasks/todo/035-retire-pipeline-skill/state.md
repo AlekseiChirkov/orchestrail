@@ -4,8 +4,8 @@ base_branch: main
 
 ## Phases
 - discovery: complete
-- execution: in-progress
-- validation: not-started
+- execution: complete
+- validation: in-progress
 
 ## Task Analysis
 
@@ -60,15 +60,31 @@ Retire the two installed names, related runtime-only behavior, and exact owner-a
 
 ### Off-limits
 
-Delivery eligibility, integration policy, checkpoint formats, historical fixture bytes, foreign installation content, and unapproved coverage changes.
+- Preserve delivery eligibility, integration policy, checkpoint formats, and Finalization gates.
+- Preserve historical fixture bytes, foreign installation content, and unapproved test coverage.
+- Verify deployment in disposable or staged roots and leave live rollout to separately evidenced work.
 
 ### Invariants
 
-Preserve historical identities, surviving tests and workflow gates, exact project ownership, and independent acceptance.
+- Retain both legacy identities for offline golden and historical telemetry readers.
+- Preserve exact ownership and link-target boundaries for managed installation cleanup.
+- Retain supported phase guards, TDD order, and independent review before integration.
 
 ### Acceptance Criteria
 
-Apply all thirteen specification criteria on the complete stack. Record focused evidence for each leaf and the complete validator and staged export before publication.
+- AC-01. Given an implementation checkout and a fresh staged export, when active sources, invocation references, capability tables, and all harness skill inventories are checked, then neither retired name is an Orchestrail entry or recommendation and `deliver-spec` is present with its existing signature.
+- AC-02. Given verified and blocked isolated delivery fixtures, when existing delivery checks run, then the eligible fixture reaches closure only after independent draft review, validated stack, verified integration, and completed Finalization. Blocked fixtures keep their current stops. Standalone stack fixtures retain the local-only default and the ready-PR endpoint with `--allow-pr`.
+- AC-03. Given each missing, absent, or unpermitted required capability, when standalone `/spec-run` is requested, then it identifies the first unusable key in the existing order, its exact declaration (`yes`, `no`, `unknown`, or `absent`), and session tool availability or permissions. It shows capability restoration or conditional standalone guidance before any write, branch, worker, or log start.
+- AC-04. Given equivalent fresh and resumed quick states with completed Discovery, when `/spec-run` routes them, then it preserves evidence, creates zero leaves or branches, and gives the same resolved task path. It recommends Execution or Validation as appropriate, reports already-completed Validation, and gives no phase recommendation for a blocked question or an out-of-order phase marker.
+- AC-05. Given legacy-created full and quick task records with valid checkpoints, when the advised standalone phase is used, then it continues its recorded first incomplete step and stops at the phase boundary, keeping completed predecessors complete. Given malformed or missing prerequisites already covered by a standalone phase guard, the same guard still stops.
+- AC-06. Given pending proposals and test or validation fixtures, when standalone and stack paths are checked, then standalone has its three explicit choices, the stack retains pending proposals, and no legacy automatic marker is emitted. The test `--batch` suppresses only duplicate display, and proposal `--batch` records without prompting or applying. The stack approves critical and important findings and defers optional ones in both relevant review flows. Failed Invariants or Off-limits stop. The context check accepts `none` and `spec-run` and rejects `pipeline` as an active orchestrator.
+- AC-07. Given an isolated prior manifest-owned install, when upgraded and synced again, then owned retired files and ownership entries are absent in both harnesses, the same retry makes no further retirement change, and supported installed skills remain available.
+- AC-08. Given exact retired links and foreign or repointed links, in both resolving and dangling cases, when sync refreshes an eligible project or setup runs in an eligible existing project, then only the exact retired links disappear. Fresh setup and the manual link helper create neither retired link. Foreign links and companion objects remain, with diagnostics for surviving retired-name links. A deferred project follows the existing active-task policy and succeeds on a later eligible refresh.
+- AC-09. Given modified and manifest-free legacy skill files, top-level symlink or regular-file objects, and unsafe `SKILL.md` entries, when sync runs, then those objects and any targets remain and diagnostics identify their exact paths for review or an existing unsafe-target stop. A nonempty directory with a verified managed skill loses only that skill and keeps its companion files.
+- AC-10. Given historical run labels and legacy task and golden evidence, when historical reporting and offline fixture checks run, then the original labels and digests compare equal and both raw labels can be filtered. Current supported producers retain logging behavior, with zero new production run starts or override events emitted by either retired command.
+- AC-11. Given historical flat and quick references, when offline checks and a matching authorized recorded-only import are run, then the projections and recorded input remain usable without invoking an adapter. Given an otherwise eligible live selection resolving to a retired entry, including a prefixed workflow name, live, dry-run, resume and retry paths return the retirement diagnostic before adapter arguments or experiment effects.
+- AC-12. Given the pre-change checkout and reviewed implementation, when the retirement regression and full validator are run, then the regression has observed RED on the old checkout and passes on the implementation. The pinned oracle accounts for exact retired checks, surviving checks retain their assertions, and the source guard and coverage ledger verify with required owner evidence for actual reductions and independent evidence for passing replacements.
+- AC-13. Given a new mixed plan filtered to a supported live unit, when it runs, then only that supported unit launches, and every retired unit has null arguments. Given an existing mixed plan with non-null retired arguments, an ordinary run reopening an initialized experiment, resume, retry, and additional import refuse with a retired-plan diagnostic and leave its plan, ledger and artifacts byte-identical and readable offline.
 
 ### Rejected
 
@@ -106,11 +122,20 @@ T-03 | Preserve guarded standalone recovery | atomic-tests: green | atomic-execu
   branch: fix/preserve-standalone-recovery
   base_branch: fix/retire-managed-skill-links
   base_commit: 7bd8c650298b2a1d1b81df4fdc619b735ff60f2e
-  commits: 377b1623bbf5d852a999f461daa606ff4a684bf2, de09c4be40ed93df661d2f0c89954b3d18a2ffb0, c164fa7dc8d84e1b768517b8123017dc086ee0b4, aa4755a08170daedb2e4cce5cb98d3cd523c2379, 5971cccf099b9de49ff9a9a4ac0c847bae50a1a8
+  commits: 377b1623bbf5d852a999f461daa606ff4a684bf2, de09c4be40ed93df661d2f0c89954b3d18a2ffb0, c164fa7dc8d84e1b768517b8123017dc086ee0b4, aa4755a08170daedb2e4cce5cb98d3cd523c2379, 5971cccf099b9de49ff9a9a4ac0c847bae50a1a8, 86d5c74bd275aeb5f949b61cf63237fe44dbe9ad
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/301
 
-T-04 | Remove the retired workflow from active instructions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed during Discovery
-  target_files:
+T-04 | Remove the retired workflow from active instructions | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Passed independent source review and staged verification for both harnesses
+  target_files: .ai/adr/0046-retire-legacy-pipeline-skill.md, .ai/adr/index.md, .ai/memory/architecture.md, .ai/principles/architecture.md, .ai/principles/domain.md, .ai/specs/019-local-repair-and-escalation.md, docs/GOLDEN-RUNS.md, docs/PIPELINE.md, docs/README.md, docs/USAGE.md, docs/analysis/2026-12-11-legacy-workflow-retirement.md, rules/contract-execution-control.md, rules/contract-finalization-state.md, rules/contract-loads.md, rules/contract-phase-control.md, rules/contract-phases.md, rules/contract-run-log-routing.md, rules/contract-run-log.md, rules/contract-tdd-lifecycle.md, rules/protocol-autonomous-decision.md, scripts/check-context-tiering.py, scripts/check-finalization-workflow.py, scripts/check-inventory-amendment.py, scripts/check-lint-instructions.py, scripts/deploy-skills.py, scripts/link-skills.sh, scripts/lint-instructions.py, scripts/retired-workflows.txt, scripts/test-coverage-baseline.json, scripts/validate-contracts.sh, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/workflow-retirement-amendment.json, tests/golden-runs.py, tests/hook-workflow-contract.sh, tests/validator-runtime-oracle.py, tests/workflow-instructions.py, workflows/atomic-execution-tests.md, workflows/composite-validation.md, workflows/discovery.md, workflows/execution-finalize.md, workflows/execution.md, workflows/pipeline.md, workflows/validation-finalize.md, workflows/validation-issues.md, workflows/validation.md
   blocker: none
-  notes: none
+  notes: tdd: smoke, stale entry, active condition, obsolete producer, and isolated linter failures observed before implementation. Frozen retirement and historical filtering checks passed unchanged. Compared 70 retained validator checks on both revisions and verified exactly the 16 owner-approved retirements. The initial stage run exposed an omitted relocation fixture dependency and sandbox process permissions. The host run exposed missing native sha256sum PATH, worktree deletion before staging, an exact version-warning pin, and an unrelated hook fixture watchdog timeout. Fixture and pin fixes passed independently. The isolated Linux stage at 1c89ee3f passed the full validator with 910 passed, 0 failed, and 2 skipped, then generated and verified both harness inventories. The Linux full runner now verifies the complete baseline.
+  branch: refactor/retire-legacy-pipeline-skill
+  base_branch: fix/preserve-standalone-recovery
+  base_commit: 86d5c74bd275aeb5f949b61cf63237fe44dbe9ad
+  commits: 060750bc7d193dcd6e4543e9261ea4887c21bdff, 02fbc5a1943a9905a6cb18b92691cca3ad0a047f, 1c89ee3f6e289b61d0763ddbb25cc3d6db893779
+  pr: none
+
+## Execution Report
+
+All four leaves passed independent review with their failing test commits preserved. The full validator and staged export passed on the committed product source. Proposal application was not needed.
