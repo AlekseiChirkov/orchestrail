@@ -22,6 +22,8 @@ import struct
 import subprocess
 import time
 
+from atomic_filesystem import directory_path
+
 
 class ScopeError(Exception):
     def __init__(self, reason):
@@ -158,6 +160,18 @@ def directory(path):
         yield fd
     finally:
         os.close(fd)
+
+
+def verified_directory_path(fd):
+    """Get the filesystem's spelling and verify it still names the open directory."""
+    try:
+        path = Path(directory_path(fd))
+        require(path.is_absolute() and ".." not in path.parts, "stale")
+        with directory(path) as observed:
+            require(os.path.samestat(os.fstat(fd), os.fstat(observed)), "stale")
+        return path
+    except FileNotFoundError as error:
+        raise ScopeError("stale") from error
 
 
 def inspect(path):
@@ -848,6 +862,7 @@ def destination_id(destination, root):
         require(destination.is_absolute() and not destination.is_relative_to(root), "index-unavailable")
         require(destination.resolve(strict=True) == destination, "index-unavailable")
         with directory(destination) as fd:
+            require(not verified_directory_path(fd).is_relative_to(root), "index-unavailable")
             info = os.fstat(fd)
             require(info.st_uid == os.getuid() and not info.st_mode & 0o077, "index-unavailable")
             require(not os.listdir(fd), "index-unavailable")
@@ -867,8 +882,11 @@ def build_snapshot(root: Path | str, scope: bytes, destination: Path | str | Non
     declaration = parse_scope(scope)
     root = physical_root(root)
     try:
-        controls = Controls(root, declaration, deadline)
         with directory(root) as root_fd:
+            stored = verified_directory_path(root_fd)
+            if stored != root:
+                root = physical_root(stored)
+            controls = Controls(root, declaration, deadline)
             root_id = identity(os.fstat(root_fd))
             common = None
             tracked, links, inherited, fold = set(), set(), [], False
