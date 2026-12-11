@@ -83,8 +83,7 @@ from the spec and record that assumption.
 
 Escalate only on the protocol's threshold, a hard blocker, or an overwrite Guard.
 Under `/spec-run`, its Class A/B escalation and Discovery batch gate take precedence.
-Overwrite Guards still apply. Only an encompassing workflow such as
-`/pipeline` may advance phases.
+Overwrite Guards still apply. Standalone Discovery stops at its phase boundary.
 
 ### Step-by-step mode behavior
 

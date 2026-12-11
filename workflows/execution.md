@@ -84,7 +84,7 @@ with `--tests` mirroring the leaf's `atomic-tests:` value, `--files` from its
 plus `--blocker` when the subtask ends blocked. Log `execution-finalize` as its own step.
 
 Close with `run-end` only when `PHASE_OWNS_RUN=true`; an inherited run stays open for
-its owner. Do not open a second run for `/pipeline` or `/spec-run`.
+its owner. Do not open a second run for `/spec-run`.
 
 Logging is best-effort: if `$LOG_HELPER` is missing or a call fails,
 continue unchanged and mention it once in the final report. Never stop, retry, or ask the

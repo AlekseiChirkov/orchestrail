@@ -373,7 +373,8 @@ the opt-in, behaviour is exactly today's.
 - Repair of composite integration failures (D8 fix siblings stay as they are), of task-level
   validation issues (fix-tasks stay as they are), of quick-tier tasks and of `/bugfix`.
 - Repair outside `/spec-run`: standalone `/atomic-validation`, `/atomic-validation-check`,
-  `/execution`, `/execution-execute` and `/pipeline` keep today's NEEDS WORK stop.
+  `/execution` and `/execution-execute` keep today's NEEDS WORK stop. The former
+  single-session workflow has been retired.
 - Parallel admission, isolation, capacity, claims, scheduling, broad-stop orchestration,
   candidate integration and scheduler recovery (spec 027). This delivery covers the
   existing sequential `/spec-run` path. Spec 024 owns its separate sequential composite
@@ -2727,8 +2728,8 @@ N/A — auto mode; every resolution is recorded under Assumptions.
 - Q-02 | non-blocker | Should a repair be allowed to add tests to an existing test file when every
   test named in the RED digest stays byte-identical? Impact: fewer `repair-scope` stops.
   Recommended: no until spec 012 shows misses do not rise.
-- Q-03 | non-blocker | Should repair apply in `/pipeline` single-session runs? Impact: a second
-  integration point. Recommended: later spec; today's stop kept.
+- Q-03 | closed | The question of adding repair to the former single-session workflow
+  was retired with that workflow. The standalone NEEDS WORK stop still applies.
 
 ## Notes
 

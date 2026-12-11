@@ -27,7 +27,7 @@ FEATURE_LINES = (
     "Condition feature leaf.atomic-tests: status values for `atomic-tests` | `absent`",
     "Condition feature leaf.atomic-execution: status values for atomic-execution / atomic-validation | `absent`",
     "Condition feature invocation.mode: `standalone` | `child`",
-    "Condition feature run.orchestrator: `none` | `pipeline` | `spec-run`",
+    "Condition feature run.orchestrator: `none` | `spec-run`",
     "Condition feature flag.characterize: `yes` | `no`",
 )
 LOADS = (
@@ -144,7 +144,7 @@ class LoadDeclarationTests(DeclarationFixture):
             "task.flow": ("full", "quick"), "leaf.type": ("leaf", "composite"),
             "leaf.atomic-tests": ("not-started", "red", "pinned", "green", "n-a", "failed", "absent"),
             "leaf.atomic-execution": ("not-started", "in-progress", "complete", "blocked", "skipped", "failed", "absent"),
-            "invocation.mode": ("standalone", "child"), "run.orchestrator": ("none", "pipeline", "spec-run"),
+            "invocation.mode": ("standalone", "child"), "run.orchestrator": ("none", "spec-run"),
             "flag.characterize": ("yes", "no"),
         }
         validator = self.public_validator("validate_load_declaration")
@@ -187,6 +187,11 @@ class LoadDeclarationTests(DeclarationFixture):
                     engine["condition_registry"](self.root)
 
                 self.assertEqual(rejected.exception.code, "vocabulary-anchor-invalid")
+
+    def test_condition_registry_rejects_the_retired_orchestrator(self) -> None:
+        retired = LOADS.replace("task.flow == full and leaf.type != composite", "run.orchestrator == pipeline")
+        self.write("workflows/demo.md", workflow(retired))
+        self.assert_findings(self.validate(), ["condition-value-unknown"], "workflows/demo.md")
 
     def test_condition_registry_counts_top_level_alias_owner_once(self) -> None:
         engine = runpy.run_path(str(ENGINE))
