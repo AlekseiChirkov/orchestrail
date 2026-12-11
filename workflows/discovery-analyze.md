@@ -5,6 +5,7 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-codegraph-navigation.md
     - path: rules/contract-delivery.md
     - path: rules/contract-project-files.md
     - path: rules/contract-flow-tiers.md
@@ -68,7 +69,7 @@ autonomous; `--step-by-step` waits for requirement clarification. Reuse parent c
      that does not depend on them; mark dependent conclusions provisional. The
      parent presents the entire batch to the human before creating branches and
      reconciles affected analysis/design before execution.
-4. Inspect only the affected codebase using the rule's reading budget: at most
+4. Apply `contract-codegraph-navigation` when inspecting the affected codebase. Keep the reading budget: at most
    8 entry-point and 4 one-level-deeper files, 12 total. Use architecture context
    to scope reading; verify affected interfaces and freshness in source, beginning
    with entry points; read deeper only when needed. Record paths, reasons and
