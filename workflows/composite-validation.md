@@ -274,7 +274,7 @@ Completion and delivery both recompute it against the recorded owning worktree o
       ```
    b. **Interactive mode (default):** present the list and **wait for the user's decision** —
       which failures to fix now, which to defer.
-   c. **Autonomous mode** (`/pipeline`, `/spec-run`): do not wait. Approve every
+   c. **Autonomous mode** (`/spec-run`): do not wait. Approve every
       `critical` and `important` failure, defer every `optional` one. Record the automatic split.
    d. Write the decision to the parent `state.md` before creating any directory:
       ```

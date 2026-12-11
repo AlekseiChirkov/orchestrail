@@ -7,9 +7,8 @@ load: on-demand
 
 ## Autonomous Decision Protocol
 
-Canonical definition. Used by any workflow running in autonomous mode
-(`/pipeline` at all times; `/discovery` unless `--step-by-step`
-is passed) whenever an architectural or design choice is required. It replaces
+Canonical definition. Use it when a workflow declares autonomous mode and needs
+an architectural or design decision. It replaces
 "present options, wait for user" at that decision point.
 
 ### Step 1 — Generate variants (2–3)

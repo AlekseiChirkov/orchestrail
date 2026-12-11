@@ -180,7 +180,7 @@ class WorkflowLogging(unittest.TestCase):
 
     def test_unavailable_hooks_keep_every_prompt_step_approximate(self) -> None:
         self.unavailable_fixtures()
-        for name in ('spec-run', 'pipeline', 'discovery', 'execution', 'validation'):
+        for name in ('spec-run', 'discovery', 'execution', 'validation', 'finalization'):
             text = (SOURCE / 'workflows' / (name + '.md')).read_text()
             with self.subTest(workflow=name):
                 self.assertTrue(re.search(r'--note[ \t]+["\']?approximate', text), 'ordinary prompt paths lack approximate note')
