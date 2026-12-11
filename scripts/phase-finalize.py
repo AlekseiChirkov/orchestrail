@@ -293,7 +293,7 @@ if _SCRIPTS not in sys.path:
 from finalization_attempts import observe_operations, record_attempt, receipt_is_newer
 from finalization_archive import (apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
                                   pointer_plans, resolve, snapshot, spec_eligible)
-from finalization_evidence import assess, commit, evidence_file, git, pre_review, remote_refs
+from finalization_evidence import assess, commit, evidence_file, git, pre_review, process, remote_refs
 from finalization_history import inspect_completed_phase
 from finalization_recovery import check_verified, prepare_recovery, recovery_plan
 from finalization_knowledge import (capture as capture_knowledge, capture_indexes, changes as knowledge_changes,
@@ -562,6 +562,29 @@ def response(command: str, status: str, root: Path, task: Path, spec: Path, path
     return result
 
 
+def committed_progress_prepend(journal: dict, path: Path, before: bytes, after: bytes) -> bool:
+    marker = b'\n## Log\n\n'
+    preamble, separator, history = before.partition(marker)
+    header = preamble + separator
+    if not separator or not history or not after.startswith(header) or not after.endswith(history):
+        return False
+    inserted = after[len(header):-len(history)]
+    if not re.fullmatch(rb'(?:- [^\n]+(?:\n {2,}[^\n]+)*\n\n)+', inserted):
+        return False
+    for repository in journal['repositories']:
+        checkout = Path(repository['path'])
+        if not path.is_relative_to(checkout):
+            continue
+        original = journal.get('knowledge_indexes_original', {}).get(str(checkout), {}).get('head')
+        current = journal.get('knowledge_indexes', {}).get(str(checkout), {}).get('head')
+        if not original or current == original or current != repository['integration']['tip']:
+            return False
+        name = path.relative_to(checkout).as_posix()
+        observed = process(['git', 'cat-file', 'blob', f'{current}:{name}'], checkout, binary=True)
+        return observed.returncode == 0 and observed.stdout == after
+    return False
+
+
 def reconcile_knowledge_input(command: str, dry_run: bool, root: Path, task: Path,
                               spec: Path, journal: dict, evidence: dict, observations: dict) -> None:
     if command != 'knowledge' or dry_run:
@@ -577,7 +600,8 @@ def reconcile_knowledge_input(command: str, dry_run: bool, root: Path, task: Pat
         fresh = assess(root, task, spec, evidence, journal)
         reconcile_indexes(journal, observations, fresh['repositories'], git)
         bind(journal, fresh)
-    knowledge_changes(journal, evidence, root, task)
+    knowledge_changes(journal, evidence, root, task,
+                      lambda path, before, after: committed_progress_prepend(journal, path, before, after))
 
 
 def execute(args: argparse.Namespace) -> dict:

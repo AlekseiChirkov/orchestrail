@@ -149,7 +149,7 @@ def capture_indexes(journal: dict, git: Callable[..., str]) -> None:
     journal['knowledge_indexes_original'] = deepcopy(indexes)
 
 
-def changes(journal: dict, evidence: dict, root: Path, task: Path) -> None:
+def changes(journal: dict, evidence: dict, root: Path, task: Path, committed_prepend: Callable[[Path, bytes, bytes], bool]) -> None:
     rows = [row for row in evidence.get('attestations', []) if isinstance(row, dict)
             and row.get('kind') == 'knowledge' and 'file_changes' in row]
     if not rows:
@@ -183,7 +183,7 @@ def changes(journal: dict, evidence: dict, root: Path, task: Path) -> None:
         after = path.read_bytes()
         after.decode('utf-8')
         if original['kind'] == 'progress':
-            require(after.startswith(before), 'knowledge-change-invalid', 'Progress history is append-only')
+            require(after.startswith(before) or committed_prepend(path, before, after), 'knowledge-change-invalid', 'Progress history is append-only')
         if original['kind'] == 'adr-index':
             # Existing decision titles, links and historical rows remain exact. Only
             # current status cells and appended dated pointers/rows may change.
