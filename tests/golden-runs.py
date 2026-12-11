@@ -6628,10 +6628,21 @@ class GoldenManifestTests(unittest.TestCase):
     def test_live_plan_persists_all_units_before_launch_and_reopens_for_a_different_selector(self) -> None:
         self.live_checkout()
         document = self.live_manifest()
-        document["tasks"].extend((self.task("composite", "spec-run"), self.task("bugfix", "bugfix")))
+        cases_root = self.scratch / "reopen-cases"
+        case_root = cases_root / "flat"
+        shutil.copytree(CASES / "flat", case_root, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        case_file = case_root / "case.json"
+        case = self.cases.read_json(case_file)
+        base_workflow = case["workflows"]["spec-run"]
+        workflow = "spec-run-reopen"
+        prompt = base_workflow["prompt"] + " --dry-run"
+        case["workflows"][workflow] = {**base_workflow, "prompt": prompt}
+        case_file.write_bytes(self.cases.canonical_json(case))
+        alternate = {**self.task("flat", workflow), "task_id": "sample-flat-reopen", "cases_root": str(cases_root)}
+        document["tasks"].extend((self.task("composite", "spec-run"), alternate))
         directory = self.authorize_live(document)
         self.set_live_script(directory, version="different-version")
-        chosen = "sample-bugfix.A1.r1"
+        chosen = "sample-flat-reopen.A1.r1"
         expected_units = ["sample-flat.A1.r1", "sample-composite.A1.r1", chosen]
 
         self.assert_preflight_refusal(self.run_live("--case", "composite", "--workflow", "spec-run"), 5, "version")
@@ -6645,7 +6656,7 @@ class GoldenManifestTests(unittest.TestCase):
                                 for unit in expected_units})
         self.set_live_script(directory, script={"exit_code": 1})
 
-        result = self.run_live("--case", "bugfix", "--workflow", "bugfix")
+        result = self.run_live("--case", "flat", "--workflow", workflow)
 
         self.assertEqual((directory / "plan.json").read_bytes(), before)
         if pytest is None:
@@ -6653,7 +6664,7 @@ class GoldenManifestTests(unittest.TestCase):
             return
         self.assert_live_code(result, 8)
         launch, = self.live_calls()
-        self.assertEqual(launch["argv"][1], self.cases.load_case(CASES / "bugfix")["workflows"]["bugfix"]["prompt"])
+        self.assertEqual(launch["argv"][1], prompt)
         events = self.live_lines(directory / "ledger.jsonl")
         self.assertEqual([entry["event"] for entry in events], ["reserved", "launched", "finished"])
         self.assertEqual({(entry["unit_id"], entry["attempt_key"]) for entry in events}, {(chosen, keys[chosen])})
