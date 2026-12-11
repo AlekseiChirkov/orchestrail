@@ -31,7 +31,7 @@ from golden_capture import (
     verify_recorded_seed,
 )
 from golden_cases import (
-    CASE_CATALOG_PATH, _LOG_ENV_NAMES, _claim_builder_directory, _file_mode, _git_environment,
+    CASE_CATALOG_PATH, RETIRED_WORKFLOW_ENTRIES, _LOG_ENV_NAMES, _claim_builder_directory, _file_mode, _git_environment,
     CaseInputError, EnvironmentUnavailable, JsonValue, WorkspaceLocationError,
     canonical_json, copy_helper_home, create_seed_workspace, load_case, loads_json, seed_digest, tree_digest,
 )
@@ -336,7 +336,19 @@ def _read_experiment_object(contents: bytes, name: str) -> dict[str, JsonValue]:
     return record
 
 
-def _experiment_is_initialized(directory: int, authorization: RunAuthorization) -> bool:
+def _check_retired_plan(plan: dict[str, JsonValue], retired_tasks: set[str]) -> None:
+    units = plan.get("units")
+    if not isinstance(units, list):
+        return
+    for unit in units:
+        if not isinstance(unit, dict) or unit.get("argv") is None:
+            continue
+        task_id = unit.get("task_id")
+        if isinstance(task_id, str) and task_id in retired_tasks:
+            raise CaseInputError("retired-plan", f"stored plan has adapter arguments for retired task {task_id!r}")
+
+
+def _experiment_is_initialized(directory: int, authorization: RunAuthorization, retired_tasks: set[str]) -> bool:
     inputs = _experiment_inputs(authorization)
     stored = {name: _experiment_file(directory, name) for name in inputs}
     for name, contents in stored.items():
@@ -355,7 +367,9 @@ def _experiment_is_initialized(directory: int, authorization: RunAuthorization) 
         contents = _experiment_file(directory, name)
         if contents is None:
             raise OSError(f"an initialized experiment directory is missing {name}")
-        _read_experiment_object(contents, name)
+        value = _read_experiment_object(contents, name)
+        if name == "plan.json" and retired_tasks:
+            _check_retired_plan(value, retired_tasks)
     return True
 
 
@@ -685,8 +699,25 @@ def _attempt_key(config: str, unit_id: str, attempt_no: int) -> str:
     return "a-" + _sha256(f"{config}:{unit_id}:{attempt_no}")[:16]
 
 
+def _task_workflows(
+    validation: ManifestValidation, tasks: list[dict[str, JsonValue]],
+) -> dict[str, dict[str, JsonValue]]:
+    resolved = {}
+    for task in tasks:
+        task_id = cast(str, task["task_id"])
+        case = load_case(validation.case_roots[task_id])
+        workflows = cast(dict[str, dict[str, JsonValue]], case["workflows"])
+        resolved[task_id] = workflows[cast(str, task["workflow"])]
+    return resolved
+
+
+def _retired_tasks(workflows: dict[str, dict[str, JsonValue]]) -> set[str]:
+    return {task_id for task_id, workflow in workflows.items() if workflow["entry"] in RETIRED_WORKFLOW_ENTRIES}
+
+
 def _plan(
     validation: ManifestValidation, tasks: list[dict[str, JsonValue]], variants: list[dict[str, JsonValue]],
+    workflows: dict[str, dict[str, JsonValue]], retired_tasks: set[str],
 ) -> dict[str, JsonValue]:
     document = validation.document
     digest = configuration_hash(document)
@@ -698,15 +729,13 @@ def _plan(
     units: list[dict[str, JsonValue]] = []
     for task in tasks:
         task_id = cast(str, task["task_id"])
-        case = load_case(validation.case_roots[task_id])
         workflow = cast(str, task["workflow"])
-        workflows = cast(dict[str, dict[str, JsonValue]], case["workflows"])
-        prompt = cast(str, workflows[workflow]["prompt"])
+        prompt = cast(str, workflows[task_id]["prompt"])
         for variant in variants:
             variant_id = variant["variant_id"]
             executable = variant["availability"] == "executable"
             argv = None
-            if executable:
+            if executable and task_id not in retired_tasks:
                 adapter = cast(str, variant["adapter"])
                 argv = _adapter_arguments(validation.adapters[adapter], variant, prompt, cap)
             for repetition in range(1, repetitions + 1):
@@ -874,10 +903,9 @@ class PreparedRun:
     additional_artifact_roots: tuple[Path, ...] = ()
 
 
-def _select_units(plan: dict[str, JsonValue], *, case: str | None, workflow: str | None) -> dict[str, JsonValue]:
+def _select_units(plan: dict[str, JsonValue], selected_tasks: set[str]) -> dict[str, JsonValue]:
     units = cast(list[dict[str, JsonValue]], plan["units"])
-    return {**plan, "units": [unit for unit in units if
-            (case is None or case == unit["case"]) and (workflow is None or workflow == unit["workflow"])]}
+    return {**plan, "units": [unit for unit in units if unit["task_id"] in selected_tasks]}
 
 
 def _verify_stored_plan(directory: int, plan: dict[str, JsonValue]) -> None:
@@ -988,11 +1016,18 @@ def prepare_run(
     validation = authorization.manifest
     document = validation.document
     tasks = cast(list[dict[str, JsonValue]], document["tasks"])
-    if not any((case is None or case == task["case"]) and (workflow is None or workflow == task["workflow"])
-               for task in tasks):
+    matching = [task for task in tasks
+                if (case is None or case == task["case"]) and (workflow is None or workflow == task["workflow"])]
+    if not matching:
         raise ValueError("no manifest task matches the requested case and workflow")
     variants = [variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
                 if variant["availability"] in ("executable", "recorded")]
+    workflows = _task_workflows(validation, tasks)
+    retired = _retired_tasks(workflows)
+    if any(variant["availability"] == "executable" for variant in variants):
+        for task in matching:
+            if task["task_id"] in retired:
+                raise PreflightError("retired-workflow", f"case {task['case']}, workflow {task['workflow']} is retired for live runs")
     experiment_id = cast(str, document["experiment_id"])
     configured_root = configured_artifact_root(document, manifest.absolute().parent, source)
     selected_root = configured_root if artifact_root is None else artifact_root
@@ -1005,7 +1040,7 @@ def prepare_run(
     context = (open_experiment(experiment, create=resume is None, source=source)
                if write_experiment else nullcontext(None))
     with context as directory, ExitStack() as workspaces:
-        initialized = directory is not None and _experiment_is_initialized(directory, authorization)
+        initialized = directory is not None and _experiment_is_initialized(directory, authorization, retired)
         if directory is not None:
             if resume is not None:
                 if not initialized:
@@ -1015,8 +1050,8 @@ def prepare_run(
                     raise AuthorizationError("resume-disabled", "the approved experiment does not allow resume")
             elif initialized and any(event["event"] == "launched" for event in read_ledger(directory)):
                 raise CaseInputError("experiment-exists", "experiment-exists: the experiment has already launched an attempt")
-        plan = _plan(validation, tasks, variants)
-        selected = _select_units(plan, case=case, workflow=workflow)
+        plan = _plan(validation, tasks, variants, workflows, retired)
+        selected = _select_units(plan, {cast(str, task["task_id"]) for task in matching})
         orphans = None
         if directory is not None:
             if resume is not None:
@@ -2068,7 +2103,7 @@ def _execute_schedule(run: PreparedRun, *, update: bool) -> tuple[int, bool]:
     selected_ids = {unit["unit_id"] for unit in units}
     approved = run.approved_plan if run.approved_plan is not None else run.plan
     excluded = [unit for unit in cast(list[dict[str, JsonValue]], approved["units"])
-                if unit["source"] == "live" and unit["unit_id"] not in selected_ids]
+                if unit["source"] == "live" and unit["unit_id"] not in selected_ids and unit["argv"] is not None]
     if _refuse_excluded_critical_units(run, excluded, history):
         highest = max(highest, 6)
     launched = False
@@ -2154,13 +2189,13 @@ def _read_evidence_document(path: Path, schema: dict[str, Schema], reason: str) 
 
 
 def _recorded_plan(
-    validation: ManifestValidation, unit_id: str,
+    validation: ManifestValidation, tasks: list[dict[str, JsonValue]], workflows: dict[str, dict[str, JsonValue]],
+    retired_tasks: set[str], unit_id: str,
 ) -> tuple[dict[str, JsonValue], dict[str, JsonValue], dict[str, JsonValue]]:
     document = validation.document
-    tasks = cast(list[dict[str, JsonValue]], document["tasks"])
     variants = [variant for variant in cast(list[dict[str, JsonValue]], document["variants"])
                 if variant["availability"] in ("executable", "recorded")]
-    plan = _plan(validation, tasks, variants)
+    plan = _plan(validation, tasks, variants, workflows, retired_tasks)
     units = cast(list[dict[str, JsonValue]], plan["units"])
     unit = next((entry for entry in units if entry["unit_id"] == unit_id), None)
     if unit is None or unit["source"] != "recorded":
@@ -2239,7 +2274,10 @@ def import_recorded(
     """Capture independently produced evidence in the locked experiment plan."""
     validation = authorization.manifest
     document = validation.document
-    plan, unit, variant = _recorded_plan(validation, request.unit_id)
+    tasks = cast(list[dict[str, JsonValue]], document["tasks"])
+    workflows = _task_workflows(validation, tasks)
+    retired = _retired_tasks(workflows)
+    plan, unit, variant = _recorded_plan(validation, tasks, workflows, retired, request.unit_id)
     metadata = _read_evidence_document(request.metadata, _RECORDED_METADATA, "invalid-recorded-metadata")
     _check_recorded_models(metadata, variant, claude_declaration(validation, source))
     record = _recorded_attempt_record(document, unit, metadata)
@@ -2259,7 +2297,7 @@ def import_recorded(
     prepared = _prepare_switches(request.manifest, validation, [variant], artifacts)
     overlay = prepared[cast(str, unit["variant_id"])].overlay
     with open_experiment(experiment, create=True, source=source) as directory:
-        if not _experiment_is_initialized(directory, authorization):
+        if not _experiment_is_initialized(directory, authorization, retired):
             _initialize_experiment(directory, authorization, plan)
         else:
             _verify_stored_plan(directory, plan)
