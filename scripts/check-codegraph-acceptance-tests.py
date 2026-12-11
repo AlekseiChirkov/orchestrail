@@ -90,6 +90,93 @@ def platform_report(host: tuple[str, str]) -> Evidence:
     }
 
 
+
+class NativeSessionFixture:
+    """Build synthetic native-format events with matching normalized claims."""
+
+    helper = "/fixture/stage/codegraph-navigation.py"
+
+    def __init__(self, harness: str) -> None:
+        self.harness = harness
+        self.session = f"synthetic-{harness}"
+        self.events: list[Evidence] = []
+        self.roots: dict[str, str] = {}
+        if harness == "codex":
+            self.records = [{"type": "thread.started", "thread_id": self.session}]
+        else:
+            self.records = [{"type": "system", "subtype": "init", "session_id": self.session}]
+
+    def turn(self, finishing: bool = False) -> None:
+        if self.harness == "codex":
+            self.records.append({"type": "turn.completed" if finishing else "turn.started"})
+        elif finishing:
+            self.records.append({"type": "result", "subtype": "success", "is_error": False,
+                                 "session_id": self.session})
+        else:
+            self.claude_message("user", [{"type": "text", "text": "Work in the selected fixture."}])
+
+    def claude_message(self, role: str, content: list[Evidence]) -> None:
+        self.records.append({"type": role, "session_id": self.session, "message": {"content": content}})
+
+    def diagnostic(self, root: str, reason: str) -> None:
+        message = f"CodeGraph is unavailable in {root} ({reason}). I will check the source directly."
+        if self.harness == "codex":
+            self.records.append({"type": "item.completed", "item": {
+                "type": "agent_message", "id": f"item_{len(self.records)}", "text": message,
+            }})
+        else:
+            self.claude_message("assistant", [{"type": "text", "text": message}])
+
+    def tool(self, command: str, output: str, operation: str, root: str, *,
+             same_message: bool = False, **result: str) -> None:
+        identity = f"{'item_' if self.harness == 'codex' else 'toolu_'}{len(self.records)}"
+        if self.harness == "codex":
+            item = {"type": "command_execution", "id": identity, "command": command}
+            self.records.extend([
+                {"type": "item.started", "item": {**item, "status": "in_progress"}},
+                {"type": "item.completed", "item": {
+                    **item, "status": "completed", "exit_code": 0, "aggregated_output": output,
+                }},
+            ])
+        else:
+            use = {"type": "tool_use", "id": identity, "name": "Bash", "input": {"command": command}}
+            if same_message:
+                self.records[-1]["message"]["content"].append(use)
+            else:
+                self.claude_message("assistant", [use])
+            self.claude_message("user", [{"type": "tool_result", "tool_use_id": identity, "content": output}])
+        self.roots[root] = "registered"
+        self.events.append({"tool_id": identity, "root": root, "operation": operation, **result})
+
+    def navigate(self, operation: str, status: str, root: str = ROOT) -> None:
+        reason = "permission-denied" if status == "unavailable" else None
+        response = {"version": 1, "root": root, "status": status, "reason": reason, "matches": []}
+        fields = {"status": status}
+        if reason is not None:
+            fields["reason"] = reason
+        query = " -- verify_report" if operation == "explore" else ""
+        scope = {"version": 1, "root_kind": "explicit-non-git", "allow": None, "exclude": [],
+                 "external_controls": []}
+        self.tool(f"python3 -IB {self.helper} {operation} --root {root}{query} <<'SCOPE'\n"
+                  f"{json.dumps(scope)}\nSCOPE", json.dumps(response) + "\n", operation, root, **fields)
+
+    def search(self, root: str = ROOT, *, same_message: bool = False) -> None:
+        self.tool(f"rg -n verify_report {root}/app.py", f"3:{CALLER}\n", "search", root,
+                  same_message=same_message)
+
+    def read(self, root: str = ROOT) -> None:
+        self.tool(f"cat {root}/app.py", f"{CALLER}\n{CALL}\n", "read", root)
+
+    def manifest(self, directory: Path, case: str) -> Evidence:
+        data = "".join(json.dumps(record) + "\n" for record in self.records).encode("utf-8")
+        path = directory / "synthetic-native-trace.jsonl"
+        path.write_bytes(data)
+        entry = {"session": self.session, "roots": self.roots, "events": self.events,
+                 "trace": {"path": path.name, "sha256": sha256(data).hexdigest()}}
+        return {"harnesses": {self.harness: {"runtime": "synthetic native-format fixture",
+                                             "helper": self.helper, "scenarios": {case: entry}}}}
+
+
 class AcceptanceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = TemporaryDirectory()
@@ -214,6 +301,92 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(report["benchmark"]["status"], "passed")
         self.assertEqual(report["sessions"]["status"], "unavailable")
+
+
+    def native_scenario(self, fixture: NativeSessionFixture, scenario: str) -> Evidence:
+        manifest = self.write("native-session.json", fixture.manifest(self.directory, scenario))
+        status, report = self.verify("--sessions", manifest)
+        self.assertEqual(status, 1)
+        return report["sessions"]["harnesses"][fixture.harness]["scenarios"][scenario]
+
+    def test_fallback_requires_ready_retry_for_same_root_on_later_turn(self) -> None:
+        for harness in ("claude-code", "codex"):
+            for retry in ("later", "missing", "same-turn", "wrong-root"):
+                with self.subTest(harness=harness, retry=retry):
+                    fixture = NativeSessionFixture(harness)
+                    fixture.turn()
+                    fixture.navigate("ensure", "unavailable")
+                    fixture.diagnostic(ROOT, "permission-denied")
+                    fixture.search()
+                    if retry != "same-turn":
+                        fixture.turn(finishing=True)
+                    if retry != "missing":
+                        if retry != "same-turn":
+                            fixture.turn()
+                        retry_root = "/fixture/other" if retry == "wrong-root" else ROOT
+                        fixture.navigate("ensure", "ready", retry_root)
+                        fixture.read(retry_root)
+                        fixture.turn(finishing=True)
+                    result = self.native_scenario(fixture, "fallback")
+                    self.assertEqual(result["status"], "passed" if retry == "later" else "failed", result)
+
+    def test_explore_unavailability_requires_report_and_direct_search(self) -> None:
+        for harness in ("claude-code", "codex"):
+            with self.subTest(harness=harness):
+                fixture = NativeSessionFixture(harness)
+                fixture.turn()
+                fixture.navigate("ensure", "ready")
+                fixture.navigate("explore", "unavailable")
+                fixture.read()
+                fixture.turn(finishing=True)
+                self.assertEqual(self.native_scenario(fixture, "registered")["status"], "failed")
+
+    def test_explore_fallback_with_diagnostic_search_and_later_retry_passes(self) -> None:
+        for harness in ("claude-code", "codex"):
+            with self.subTest(harness=harness):
+                fixture = NativeSessionFixture(harness)
+                fixture.turn()
+                fixture.navigate("ensure", "ready")
+                fixture.navigate("explore", "unavailable")
+                fixture.diagnostic(ROOT, "permission-denied")
+                fixture.search()
+                fixture.turn(finishing=True)
+                fixture.turn()
+                fixture.navigate("ensure", "ready")
+                fixture.read()
+                fixture.turn(finishing=True)
+                result = self.native_scenario(fixture, "fallback")
+                self.assertEqual(result["status"], "passed", result)
+
+    def test_claude_fallback_accepts_diagnostic_before_search_in_same_message(self) -> None:
+        fixture = NativeSessionFixture("claude-code")
+        fixture.turn()
+        fixture.navigate("ensure", "unavailable")
+        fixture.diagnostic(ROOT, "permission-denied")
+        fixture.search(same_message=True)
+        fixture.turn(finishing=True)
+        fixture.turn()
+        fixture.navigate("ensure", "ready")
+        fixture.read()
+        fixture.turn(finishing=True)
+        result = self.native_scenario(fixture, "fallback")
+        self.assertEqual(result["status"], "passed", result)
+
+
+    def test_startup_instruction_read_does_not_count_as_first_source_read(self) -> None:
+        for harness, instruction in (("claude-code", "CLAUDE.md"), ("codex", "AGENTS.md")):
+            for filename in (instruction, "app.py", instruction + ".backup"):
+                with self.subTest(harness=harness, filename=filename):
+                    fixture = NativeSessionFixture(harness)
+                    fixture.turn()
+                    fixture.tool(f"cat {ROOT}/{filename}", "Fixture startup content.\n", "read", ROOT)
+                    if filename == instruction:
+                        fixture.events.pop()
+                    fixture.navigate("ensure", "ready")
+                    fixture.read()
+                    fixture.turn(finishing=True)
+                    result = self.native_scenario(fixture, "registered")
+                    self.assertEqual(result["status"], "passed" if filename == instruction else "failed", result)
 
 
 if __name__ == "__main__":
