@@ -178,7 +178,7 @@ def git_lease(common, inherited, deadline):
         yield fd
 
 
-def write_record(entry_fd, record):
+def write_record(entry_fd: int, record: dict, *, publish_by: float | None = None) -> None:
     raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
     name = ".record-" + secrets.token_hex(16)
     with descriptor(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -188,6 +188,8 @@ def write_record(entry_fd, record):
                 stream.write(raw)
                 stream.flush()
             os.fsync(fd)
+            if publish_by is not None:
+                remaining(publish_by)
             os.replace(name, RECORD, src_dir_fd=entry_fd, dst_dir_fd=entry_fd)
             os.fsync(entry_fd)
         finally:
@@ -322,6 +324,36 @@ def digest_binding(snapshot, root_id, common_id, release):
     return hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
 
 
+class _DarwinSiginfo(ctypes.Structure):
+    # Darwin's <sys/signal.h> siginfo_t on the supported LP64 architectures.
+    # The sigval union is pointer-sized and pointer-aligned on both.
+    _fields_ = [("signo", ctypes.c_int), ("error", ctypes.c_int), ("code", ctypes.c_int),
+                ("pid", ctypes.c_int), ("uid", ctypes.c_uint), ("status", ctypes.c_int),
+                ("address", ctypes.c_void_p), ("value", ctypes.c_void_p), ("band", ctypes.c_long),
+                ("padding", ctypes.c_ulong * 7)]
+
+
+def child_exited(pid: int) -> bool:
+    """Observe a child without reaping it or releasing its process-group identity."""
+    options = os.WEXITED | os.WNOHANG | os.WNOWAIT
+    waitid = getattr(os, "waitid", None)
+    if waitid is not None:
+        return waitid(os.P_PID, pid, options) is not None
+
+    # Some Darwin Python distributions omit the wrapper while libc provides it.
+    require(sys.platform == "darwin")
+    native = ctypes.CDLL(None, use_errno=True).waitid
+    native.argtypes = [ctypes.c_int, ctypes.c_uint, ctypes.POINTER(_DarwinSiginfo), ctypes.c_int]
+    native.restype = ctypes.c_int
+    info = _DarwinSiginfo()
+    if native(os.P_PID, pid, ctypes.byref(info), options) < 0:
+        code = ctypes.get_errno()
+        if code == errno.EINTR:
+            return False
+        raise OSError(code, os.strerror(code))
+    return info.pid == pid
+
+
 def supervise(argv, env, deadline, limit, cancel):
     """Own the writing process group and its inherited leases through quiescence."""
     if sys.platform.startswith("linux"):
@@ -347,8 +379,7 @@ def supervise(argv, env, deadline, limit, cancel):
                         streams[key.data].extend(chunk)
                     else:
                         reads.unregister(key.fd)
-                ended = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-                if ended is not None:
+                if child_exited(child.pid):
                     # The leader is a zombie. End remaining group members before
                     # draining pipes which they may have inherited.
                     with suppress(ProcessLookupError, PermissionError):
@@ -577,8 +608,9 @@ def _ensure_index(root, scope, cache, release, build, deadline, inherited):
         remaining(deadline)
         record["current"] = {"generation": generation, "binding": binding, "database": database}
         record["pending"] = None
-        write_record(entry, record)
-        remaining(deadline)
+        # The atomic rename commits the result. Check the budget just before
+        # that point, then finish durability without retroactively timing out.
+        write_record(entry, record, publish_by=deadline)
         return projection
 
 

@@ -176,6 +176,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("codegraph-release-safety", "unittest", ("{python}", "-I", "scripts/check-codegraph-release-safety.py"), ()),
     ("codegraph-scope", "unittest", ("{python}", "-I", "scripts/check-codegraph-scope.py"), ()),
     ("codegraph-cache", "unittest", ("{python}", "-I", "scripts/check-codegraph-cache.py"), ()),
+    ("codegraph-navigation", "unittest", ("{python}", "-I", "scripts/check-codegraph-navigation.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -714,7 +715,7 @@ class DeliveredDefinitionTest(unittest.TestCase):
 
         starting_overrides = {unit_id: overrides for unit_id, _, _, _, overrides in STARTING_UNITS}
         for unit_id in ("scoped-verification", "codegraph-release", "codegraph-release-safety",
-                        "codegraph-scope", "codegraph-cache"):
+                        "codegraph-scope", "codegraph-cache", "codegraph-navigation"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         for unit in definition["units"]:
             if not unit.get("provisional", False):

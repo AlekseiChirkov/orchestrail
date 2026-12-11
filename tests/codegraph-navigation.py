@@ -23,6 +23,7 @@ def load_tests(loader, suite, pattern):
     suite.addTests(loader.loadTestsFromModule(fixture("tests/codegraph-scope-regressions.py")))
     suite.addTests(loader.loadTestsFromModule(fixture("scripts/check-codegraph-cache.py")))
     suite.addTests(loader.loadTestsFromModule(fixture("tests/codegraph-cache-regressions.py")))
+    suite.addTests(loader.loadTestsFromModule(fixture("scripts/check-codegraph-navigation.py")))
     return suite
 
 
