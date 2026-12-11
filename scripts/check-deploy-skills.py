@@ -2236,7 +2236,8 @@ class DeploymentEntrypointTests(unittest.TestCase):
         self.calls.touch()
         self.executable("git", b"#!/bin/bash\nexit 128\n")
         (self.bin / "python3").symlink_to(sys.executable)
-        for script in (ENGINE, REPORTER, SOURCE / "scripts/setup-new-project.sh",
+        for script in (ENGINE, ENGINE.with_name("retired-workflows.txt"), REPORTER,
+                       SOURCE / "scripts/setup-new-project.sh",
                        SOURCE / "scripts/measure-context.sh", SOURCE / "scripts/measure-context.py"):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
         for name in ("codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",

@@ -211,9 +211,36 @@ def _read_at(directory: int, name: str) -> bytes | None:
         return None
 
 
-def _read_managed_file(path: Path, error_code: str) -> bytes | None:
+def _check_entry_spelling(directory: int, path: Path, *, required: bool = False) -> None:
+    names = os.listdir(directory)
+    if path.name in names:
+        return
+    for name in sorted(names):
+        if name.casefold() == path.name.casefold():
+            raise _DeploymentError(
+                "ownership-conflict", f"found a case-distinct entry at {path.with_name(name)}", path=path,
+            )
+    if not required:
+        try:
+            os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+    raise _DeploymentError("ownership-conflict", "no entry has the recorded spelling", path=path)
+
+
+def _is_retired_skill(path: Path) -> bool:
+    return path.name == "SKILL.md" and path.parent.name in _RETIRED_SKILL_NAMES
+
+
+def _read_managed_file(path: Path, error_code: str, *, exact_skill_path: bool = False) -> bytes | None:
     try:
-        with _managed_directory(path.parent) as directory:
+        with ExitStack() as stack:
+            if exact_skill_path:
+                root = stack.enter_context(_managed_directory(path.parent.parent))
+                _check_entry_spelling(root, path.parent)
+            directory = stack.enter_context(_managed_directory(path.parent))
+            if exact_skill_path:
+                _check_entry_spelling(directory, path)
             return _read_at(directory, path.name)
     except FileNotFoundError:
         return None
@@ -640,17 +667,20 @@ def _read_journal(path: Path, adapters: list[_Adapter]) -> _Journal:
         targets[managed] = target
 
     for managed, target in targets.items():
-        current = _read_managed_file(target, "journal-mismatch")
+        entry = entries[managed]
+        current = _read_managed_file(
+            target, "journal-mismatch", exact_skill_path=entry.new_sha256 is None and _is_retired_skill(target),
+        )
         digest = None if current is None else _digest(current)
-        _check_recovery_digest(managed, digest, entries[managed])
+        _check_recovery_digest(managed, digest, entry)
     return _Journal(entries, _digest(contents))
 
 
-def _read_target_digest(path: Path, adapter: _Adapter) -> str | None:
+def _read_target_digest(path: Path, adapter: _Adapter, *, retiring: bool = False) -> str | None:
     target = _adapter_target(adapter, path)
     if target is None:
         raise _DeploymentError("unsafe-target", f"{path} is outside the targets for {adapter.name}")
-    data = _read_managed_file(target, "unsafe-target")
+    data = _read_managed_file(target, "unsafe-target", exact_skill_path=retiring and _is_retired_skill(target))
     return None if data is None else _digest(data)
 
 
@@ -697,7 +727,7 @@ def _plan_harness(
     obsolete = (owned.keys() | journal.keys()) - desired.keys()
     owned_obsolete: set[Path] = set()
     for path in sorted(obsolete, key=str):
-        digest = _read_target_digest(path, adapter)
+        digest = _read_target_digest(path, adapter, retiring=True)
         entry = journal.get(path)
         if entry is not None:
             _check_recovery_digest(path, digest, entry)
@@ -930,19 +960,30 @@ def _replace_file(path: Path, payload: bytes, expected: str | None) -> None:
                     pass
 
 
-def _unlink_file(path: Path, directory: int, expected: str | None) -> None:
+def _unlink_file(path: Path, directory: int, expected: str | None, *, retired_root: int | None = None) -> None:
     _check_directory_identity(path.parent, directory)
     _matches_at(directory, path, expected)
+    if retired_root is not None:
+        _check_entry_spelling(retired_root, path.parent, required=True)
+        _check_entry_spelling(directory, path, required=True)
     os.unlink(path.name, dir_fd=directory)
     os.fsync(directory)
 
 
 def _remove_skill(path: Path, expected: str | None) -> bool:
     parent = path.parent
-    with _managed_directory(parent.parent) as root, _managed_directory(parent) as directory:
-        _unlink_file(path, directory, expected)
+    with _managed_directory(parent.parent) as root, ExitStack() as stack:
+        retiring = _is_retired_skill(path)
+        if retiring:
+            _check_entry_spelling(root, parent, required=True)
+        directory = stack.enter_context(_managed_directory(parent))
+        if retiring:
+            _check_entry_spelling(directory, path, required=True)
+        _unlink_file(path, directory, expected, retired_root=root if retiring else None)
         if not os.path.samestat(os.fstat(directory), os.stat(parent.name, dir_fd=root, follow_symlinks=False)):
             raise OSError(errno.EBUSY, "directory changed after validation", str(parent))
+        if retiring:
+            _check_entry_spelling(root, parent, required=True)
         try:
             os.rmdir(parent.name, dir_fd=root)
         except OSError as error:
@@ -966,10 +1007,14 @@ def _clean_temporaries(directory: int, names: list[str]) -> None:
 
 def _clean_target_temporaries(
     path: Path, *, visit_children: bool = False, preserve: set[str] | None = None,
+    retired_names: frozenset[str] = frozenset(),
 ) -> None:
     try:
         with _managed_directory(path) as directory:
-            names = [name for name in os.listdir(directory) if preserve is None or name not in preserve]
+            names = [
+                name for name in os.listdir(directory)
+                if (preserve is None or name not in preserve) and name.casefold() not in retired_names
+            ]
             if visit_children:
                 for name in names:
                     try:
@@ -991,10 +1036,11 @@ def _clean_deployment_temporaries(plan: _Plan, state: _DeploymentPaths) -> None:
     for adapter in plan.adapters:
         root = adapter.skills_dir_resolved
         preserve = {path.name for path in plan.leftovers if path.parent == root}
-        # Retirement removes only the digest-owned skill file, including when
-        # its directory contains files that resemble deployment temporaries.
-        preserve.update(plan.obsolete_retired_names)
-        _clean_target_temporaries(root, visit_children=True, preserve=preserve)
+        # A case-only rename during deployment can make the retired directory
+        # appear under a different spelling before the removal recheck runs.
+        _clean_target_temporaries(
+            root, visit_children=True, preserve=preserve, retired_names=plan.obsolete_retired_names,
+        )
     for directory in {adapter.always_on_resolved.parent for adapter in plan.adapters}:
         preserve = {path.name for path in state.registry_addresses if path.parent == directory}
         _clean_target_temporaries(directory, preserve=preserve)
@@ -1215,8 +1261,12 @@ def _reconcile_project_links(
                         os.unlink(entry.name, dir_fd=directory)
                         unlinked += 1
                         continue
+                    if retired:
+                        if not stat.S_ISLNK(current.st_mode):
+                            continue
+                        target = os.readlink(entry.name, dir_fd=directory)
                 if retired:
-                    _report_leftovers((link,))
+                    print(f"leftover {link} -> {target!r} (not removed; review, then remove it manually)")
             except FileNotFoundError:
                 continue
     return unlinked
