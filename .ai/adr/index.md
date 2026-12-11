@@ -56,3 +56,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0044 | Project-defined parent task directories and source-based lookup | Accepted | 2026-12-10 | [0044-project-task-directory-names.md](0044-project-task-directory-names.md) |
 | 0045 | Accept stack-merge heads in finalization and verify their leases independently in the hook (amends ADR-0025) | Accepted | 2026-12-10 | [0045-task-032-stack-merge-finalization.md](0045-task-032-stack-merge-finalization.md) |
 | 0046 | Bind CodeGraph to private worktree projections | Accepted | 2026-12-11 | [0046-codegraph-source-projection.md](0046-codegraph-source-projection.md) |
+| 0047 | Retire the legacy workflow entry while preserving guarded recovery and historical evidence | Accepted | 2026-12-11 | [0047-retire-legacy-pipeline-skill.md](0047-retire-legacy-pipeline-skill.md) |

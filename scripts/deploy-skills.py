@@ -42,7 +42,7 @@ _JOURNAL_NAME = "journal.json"
 _LOCK_NAME = "deploy.lock"
 _REGISTRY_PATH = Path("orchestrail/projects")
 _LEGACY_PROJECT_DIRS = frozenset({".windsurf", ".devin"})
-_RETIRED_SKILL_NAMES = frozenset({"phase-pipeline", "pipeline"})
+_RETIRED_SKILL_NAMES = frozenset(Path(__file__).with_name("retired-workflows.txt").read_text(encoding="utf-8").splitlines())
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _NO_NATIVE_HOOK = '{"reason":"no-native-adapter","status":"unavailable"}'
 _NAVIGATION_DECLARATION = b"codegraph-helper: {{selected-source}}"

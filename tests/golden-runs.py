@@ -687,7 +687,7 @@ class GoldenReferenceTests(unittest.TestCase):
                    if path.split("/", 1)[0] not in ("tests", CONTEXT, "docs")}
         actual = {path.relative_to(helper).as_posix() for path in helper.rglob("*") if path.is_file()}
         self.assertEqual(actual, allowed)
-        for relative in ("scripts/log-step.sh", "rules/contract-tdd.md", "workflows/pipeline.md"):
+        for relative in ("scripts/log-step.sh", "rules/contract-tdd.md", "workflows/spec-run.md"):
             self.assertEqual(
                 (helper / relative).read_bytes(),
                 self.git(ROOT, "show", f"HEAD:{relative}").encode("utf-8"),

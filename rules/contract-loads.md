@@ -34,7 +34,7 @@ Condition feature leaf.type: `leaf` | `composite`
 Condition feature leaf.atomic-tests: status values for `atomic-tests` | `absent`
 Condition feature leaf.atomic-execution: status values for atomic-execution / atomic-validation | `absent`
 Condition feature invocation.mode: `standalone` | `child`
-Condition feature run.orchestrator: `none` | `pipeline` | `spec-run`
+Condition feature run.orchestrator: `none` | `spec-run`
 Condition feature flag.characterize: `yes` | `no`
 
 Read task.flow from the task's flow field (absent means full); leaf.type from the leaf's

@@ -37,7 +37,11 @@ def reference_errors() -> list[str]:
 def bootstrap_errors() -> list[str]:
     errors = []
     phase_contract = (ROOT / "rules/contract-phase-control.md").read_text()
-    if "except `/pipeline` and `/spec-run`" not in phase_contract:
+    if not all(text in phase_contract for text in (
+        "Standalone phase transitions require a user invocation.",
+        "`/spec-run` advances within its authorized development phases.",
+        "Direct `/deliver-spec` invocation authorizes its scoped handoffs",
+    )):
         errors.append("contract-phases: phase-transition exceptions are not explicit")
     for path in (ROOT / "rules").glob("bootstrap-*.md"):
         if "Always load full context regardless" in path.read_text():

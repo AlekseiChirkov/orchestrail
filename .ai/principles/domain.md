@@ -112,8 +112,8 @@ appears in a rule.
 
 1. Implementation is never the first step of an atomic cycle (test-first, all modes).
 2. A RED set is frozen during GREEN; any amendment carries a `tdd: test amended` note.
-3. A phase never auto-advances into the next phase, except inside `/pipeline` and
-   `/spec-run`, which declare it.
+3. A standalone phase stops at its phase boundary. `/spec-run` and `/deliver-spec`
+   advance only through their authorized handoffs.
 4. Every workflow reads `state.md` before writing anything, and resumes rather than restarts.
 5. Exactly one writer per shared file at any moment; sub-agents return deltas.
 6. Proposal `--batch` means record, prompt for nothing, apply nothing. The separate

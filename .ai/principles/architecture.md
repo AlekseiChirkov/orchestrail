@@ -55,7 +55,7 @@ references).
 
 ### P7 — Test-first is not suspended by any mode
 `/atomic-execution-tests` precedes `/atomic-execution-implement` on every leaf; the quick tier runs the same cycle
-inline; `/pipeline` and `/spec-run` do not override it; `none` needs a written
+inline. `/spec-run` applies the same rule. The `none` test level requires written
 justification. This repository applies it to itself at the `smoke` level via
 `scripts/validate-contracts.sh`.
 *Rationale:* tests written after the code describe the code, not the requirement.
