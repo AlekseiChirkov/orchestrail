@@ -63,13 +63,13 @@ note: helper `scripts/model-catalog.py --select` run per leaf on 2026-12-10 (sta
 
 ## Subtask Progress
 
-T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
   branch: feat/stack-merge-pull-request-heads
   base_branch: main
   base_commit: 573b14a6edf58d4ce09b8987291f071a2d3508ca
-  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33
+  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb
   pr:
-  last_action: pae-finalize done — stack-merge rule evaluation added to the finalization helper and applied to post-merge pull request heads, with stack_merge_heads on every post-merge candidate
+  last_action: verification check NEEDS WORK — re-pin pending (was: pae-finalize done — stack-merge rule evaluation added to the finalization helper and applied to post-merge pull request heads, with stack_merge_heads on every post-merge candidate
   target_files: scripts/finalization_evidence.py, scripts/check-finalization-workflow.py, scripts/check-phase-finalize.py
   blocker: none
   notes: context-packet: implementer sha256:fbb7a424cebc34bcbd5037dc0d46914a056c915dca7ce30468dab48e5c4444ee
@@ -80,6 +80,14 @@ T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: 
          tdd: green output — frozen set 10/10 ok; full suites with physical TMPDIR: check-finalization-workflow 93 OK (652 s), check-phase-finalize 114 OK (343 s), check-finalization-safety 23 OK (74 s); test files byte-identical to the test commit 7a7a5089
          impl: scripts/finalization_evidence.py — stack_merge_head (conditions 1–6, first-failure phrase; state=None skips condition 1 for remote tips) and merged_pr_head (wraps the unchanged check_pr_head, appends `; <phrase>`); assess sets stack_merge_heads=[] per candidate and appends pull-request entries in pr_receipts order; pre_review untouched
          architecture: no update — architecture.md describes finalization_evidence.py only at module level (read-only Git/PR checks), which still holds; the stack-merge snapshot line is owned by the policy and baseline subtask; plan row and compression returned as deltas
+         fix: source-guard re-pin — tests/fixtures/validator-runtime/source_guard_exceptions.json dependency digest of scripts/finalization_evidence.py c08959f1…845fbf → 8af2e3f4…59574d (one line, entry for the state-tool helper call site); manifest digest in tests/fixtures/validator-runtime/source_guard.py e680884c…dd790b → beeb2003…149838; inventory_sha256 untouched (inventory covers tests/ and the validator only); no oracle or inventory-amendment file needed
+         fix: evidence — source_guard.py --root exit 0; validator-runtime-guard, -regressions, -production, -dynamic, -external-source-guard and validator-runtime-oracle all exit 0; full validate-contracts.sh 924 passed, 1 failed, 2 skipped — the single failure is test_public_identity_matches_exact_ledger_and_preserves_knowledge from untracked .ai/context/finalization/ (known unrelated); test_nested_validator_source_guard and test_validator_runtime_oracle PASS
+         context-packet: validator sha256:d1c4d02debe9d00f9438d7477410093839db8f247a3f40fed6f240a19499a18b
+         context-receipt: validator packet sha256:d1c4d02debe9d00f9438d7477410093839db8f247a3f40fed6f240a19499a18b stale epoch 1 — task:state.md source-changed; expanded by direct reads of the spec, task state, description and code
+         validation: NEEDS WORK — all criteria met (AC-01, AC-03 pull request clause, AC-05, AC-07, AC-08, AC-09, AC-14, AC-15, AC-19); TDD audit clean (test files unchanged since 7a7a5089; 10/10 red-digest tests pass); finalization suites 93/114/23 OK with physical TMPDIR
+         validation: important — bash scripts/validate-contracts.sh fails: test_nested_validator_source_guard and test_validator_runtime_oracle, because b61b8801 changed scripts/finalization_evidence.py, pinned as a dependency of the tests/state-tool.py:5104 entry in tests/fixtures/validator-runtime/source_guard_exceptions.json; resolution: re-pin (decision source-guard-repin, Off-limits planning error corrected 2026-12-10)
+         validation: optional — condition 2 and 4 phrases untested on the pull request path in this leaf (covered by later remote criteria); identity-ledger validator failure caused by untracked local finalization state of task 031, not this leaf
+         verification: review T-01 check none — helper-error
 
 T-02 | Stack-merge remote tips and deletion lease | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
@@ -126,7 +134,7 @@ design-basis: v1 local:adr/index.md=e06963050fc4eb5a2b3d4b45e8a221fdfd9b677162be
 - Recorded `commits:`, `base_commit:`, `pr:` and `delivery_heads` data are never written or supplemented.
 - Pre-review keeps requiring an `OPEN` pull request at the exact original tip and a remote branch at the original tip.
 - `scripts/finalization_recovery.py`, recovery pack contents, recovery commands and `workflows/finalization.md` stay unchanged.
-- The frozen inventory of `scripts/validate-contracts.sh` and the pinned validator-runtime fixtures stay unchanged.
+- The frozen inventory of `scripts/validate-contracts.sh` (its check list) stays unchanged; re-pinning the source-guard dependency digests and manifest digest after a pinned dependency such as `scripts/finalization_evidence.py` changes is required maintenance, not an inventory change (amended 2026-12-10, see Decomposition Decisions in plan.md).
 - The hook reads no `stack_merge_heads`, pull request receipt or other journal classification as evidence, and makes no network read.
 - No new refusal code, CLI subcommand or option, and no new hosted-service read.
 
