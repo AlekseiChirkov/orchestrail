@@ -726,6 +726,31 @@
         "home": "inherit"
       },
       "provisional": true
+    },
+    {
+      "id": "codegraph-scope",
+      "kind": "unittest",
+      "source": "scripts/check-codegraph-scope.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-codegraph-scope.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 5,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
     }
   ],
   "excluded": [
