@@ -621,12 +621,11 @@ class DeploymentTransactionTests(unittest.TestCase):
         return fixture.manifest_path("journal")
 
     def deploy(
-        self, fixture: PlannerFixture, *, interrupt_after: Path | None = None,
+        self, fixture: PlannerFixture, *, interrupt_after: Path | None = None, launcher: tuple[str, ...] = (),
     ) -> subprocess.CompletedProcess[str]:
-        launcher = []
         if interrupt_after is not None:
             # Kill only the fixture process just after a global atomic replacement completes.
-            launcher = ["-c", """
+            launcher = ("-c", """
 import os
 from pathlib import Path
 import runpy
@@ -643,7 +642,7 @@ def replace_then_interrupt(source, target, **kwargs):
 
 os.replace = replace_then_interrupt
 runpy.run_path(sys.argv[0], run_name="__main__")
-""", str(interrupt_after)]
+""", str(interrupt_after))
         return subprocess.run(
             [sys.executable, "-I", *launcher, str(ENGINE), "deploy", "--from", str(fixture.source),
              "--hook-result", HOOK_RESULT],
@@ -853,6 +852,127 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         retry = self.deploy(fixture)
         self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
         self.assertEqual(fixture.snapshot(), before)
+
+    def assert_preserved_case_distinct_skill(
+        self, result: subprocess.CompletedProcess[str], skill: Path, companion: Path,
+    ) -> None:
+        diagnostic = result.stdout + result.stderr
+        self.assertIn(result.returncode, (0, 1), diagnostic)
+        self.assertIn(skill.name, {path.name for path in skill.parent.iterdir()})
+        self.assertEqual(skill.read_bytes(), SKILL_BYTES)
+        self.assertEqual(companion.read_bytes(), b"Personal companion\n")
+        if str(skill) not in diagnostic:
+            self.assertEqual(result.returncode, 1, diagnostic)
+            self.assertRegex(result.stderr, r"^ERROR (?:ownership-conflict|unsafe-target|journal-mismatch)(?: |:)")
+
+    def test_deploy_preserves_case_distinct_obsolete_manifest_paths(self) -> None:
+        for rename in ("directory", "file"):
+            with self.subTest(rename=rename):
+                fixture = self.fixture()
+                recorded = fixture.skill("pipeline")
+                actual = (recorded.parent.with_name("Pipeline") / recorded.name
+                          if rename == "directory" else recorded.with_name("skill.md"))
+                companion = actual.with_name("notes.md")
+                fixture.write(actual, SKILL_BYTES)
+                fixture.write(companion, b"Personal companion\n")
+                manifest = fixture.manifest("alpha", fixture.manifest_object(recorded, SKILL_BYTES, "pipeline"))
+                fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+
+                result = self.deploy(fixture)
+
+                self.assert_preserved_case_distinct_skill(result, actual, companion)
+                before = fixture.snapshot()
+                retry = self.deploy(fixture)
+                self.assertEqual(retry.returncode, result.returncode, retry.stdout + retry.stderr)
+                self.assertEqual(fixture.snapshot(), before)
+
+    def test_deploy_rechecks_retired_skill_spelling_after_journal_write(self) -> None:
+        for boundary in ("apply", "replay"):
+            with self.subTest(boundary=boundary):
+                fixture = self.fixture()
+                recorded = fixture.skill("pipeline")
+                companion = recorded.with_name("notes.md")
+                fixture.write(recorded, SKILL_BYTES)
+                fixture.write(companion, b"Personal companion\n")
+                manifest = fixture.manifest("alpha", fixture.manifest_object(recorded, SKILL_BYTES, "pipeline"))
+                fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+                original = recorded.parent if boundary == "apply" else recorded
+                alias = original.with_name("Pipeline" if boundary == "apply" else "skill.md")
+                skill = alias / recorded.name if boundary == "apply" else alias
+                launcher = ("-c", """
+import os
+from pathlib import Path
+import runpy
+import sys
+
+journal, original, alias = map(Path, sys.argv[1:4])
+boundary = sys.argv[4]
+sys.argv = sys.argv[5:]
+replace = os.replace
+
+def replace_then_rename(source, target, **kwargs):
+    replace(source, target, **kwargs)
+    if Path(target).absolute() != journal:
+        return
+    intermediate = original.with_name("case change in progress")
+    replace(original, intermediate)
+    replace(intermediate, alias)
+    if boundary == "replay":
+        os._exit(73)
+
+os.replace = replace_then_rename
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", str(self.journal_path(fixture)), str(original), str(alias), boundary)
+
+                result = self.deploy(fixture, launcher=launcher)
+                if boundary == "replay":
+                    self.assertEqual(result.returncode, 73, result.stdout + result.stderr)
+                    self.assertTrue(self.journal_path(fixture).is_file())
+                    result = self.deploy(fixture)
+
+                self.assertIn(alias.name, {path.name for path in alias.parent.iterdir()})
+                self.assert_preserved_case_distinct_skill(result, skill, skill.with_name(companion.name))
+
+    def test_deploy_preserves_skill_if_its_open_directory_moves_after_digest_check(self) -> None:
+        fixture = self.fixture()
+        skill = fixture.skill("pipeline")
+        fixture.write(skill, SKILL_BYTES)
+        fixture.write(skill.with_name("notes.md"), b"Original companion\n")
+        manifest = fixture.manifest("alpha", fixture.manifest_object(skill, SKILL_BYTES, "pipeline"))
+        fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+        relocated = fixture.root / "relocated/Pipeline"
+        relocated.parent.mkdir()
+        launcher = ("-c", r"""
+from pathlib import Path
+import runpy
+import sys
+
+skill, relocated = map(Path, sys.argv[1:3])
+sys.argv = sys.argv[3:]
+
+def move_directory_after_verified_digest(frame, event, value):
+    if event != "return" or frame.f_code.co_name != "_matches_at" or frame.f_locals["path"] != skill:
+        return
+    sys.setprofile(None)
+    skill.parent.rename(relocated)
+    skill.parent.mkdir()
+    skill.write_bytes(b"Replacement skill\n")
+    skill.with_name("notes.md").write_bytes(b"Replacement companion\n")
+
+sys.setprofile(move_directory_after_verified_digest)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", str(skill), str(relocated))
+
+        result = self.deploy(fixture, launcher=launcher)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("directory changed after validation", result.stderr)
+        self.assertEqual(skill.read_bytes(), b"Replacement skill\n")
+        self.assertEqual(skill.with_name("notes.md").read_bytes(), b"Replacement companion\n")
+        self.assertEqual((relocated / "notes.md").read_bytes(), b"Original companion\n")
+        original = relocated / skill.name
+        self.assertTrue(original.is_file(), f"The moved original was removed: {original}")
+        self.assertEqual(original.read_bytes(), SKILL_BYTES)
 
     def test_first_deploy_journals_global_changes_before_replacing_targets(self) -> None:
         fixture = self.fixture()
@@ -1335,6 +1455,31 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertTrue(link.is_symlink(), link)
         self.assertTrue(os.path.samestat(link.lstat(), replacement_info), link)
         self.assertIn(os.fsencode(link), result.stdout + result.stderr)
+
+    def test_refresh_reports_raw_targets_of_preserved_retired_links(self) -> None:
+        fixture = self.fixture
+        self.include_links("alpha", ".alpha/skills")
+        project = self.project("legacy consumer")
+        links = project / ".alpha/skills"
+        links.mkdir(parents=True)
+        (links.parent / "personal/live").mkdir(parents=True)
+        targets = {
+            links / "pipeline": "../personal/../personal/live",
+            links / "phase-pipeline": f"{fixture.skills_dir()}/missing-target/",
+        }
+        for link, target in targets.items():
+            link.symlink_to(target)
+        fixture.write(self.registry, os.fsencode(project) + b"\n")
+
+        result = self.deploy()
+
+        self.assert_success(result)
+        for link, target in targets.items():
+            with self.subTest(link=link):
+                self.assertEqual(os.readlink(link), target)
+                lines = (result.stdout + result.stderr).splitlines()
+                self.assertTrue(any(os.fsencode(link) in line and os.fsencode(target) in line
+                                    for line in lines), result.stdout + result.stderr)
 
     def test_deployment_skips_legacy_destinations_and_symlinked_project_parents(self) -> None:
         fixture = self.fixture
@@ -2132,7 +2277,8 @@ class DeploymentEntrypointTests(unittest.TestCase):
         self.calls.touch()
         self.executable("git", b"#!/bin/bash\nexit 128\n")
         (self.bin / "python3").symlink_to(sys.executable)
-        for script in (ENGINE, REPORTER, SOURCE / "scripts/setup-new-project.sh",
+        for script in (ENGINE, ENGINE.with_name("retired-workflows.txt"), REPORTER,
+                       SOURCE / "scripts/setup-new-project.sh",
                        SOURCE / "scripts/measure-context.sh", SOURCE / "scripts/measure-context.py"):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
         for name in ("codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
