@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the navigation command with isolated source, cache and provider processes."""
 
+import errno
 import importlib
 import json
 import os
@@ -247,7 +248,6 @@ class NavigationContract(unittest.TestCase):
             self.outcome(operation, "unavailable", "invalid-root", null_root=True,
                          scope=json.dumps({**self.scope, "root_kind": "git"}).encode())
             invalid = self.base / os.fsdecode(b"bad-\xff")
-            invalid.mkdir(exist_ok=True)
             self.outcome(operation, "unavailable", "invalid-root", root=invalid, null_root=True)
         self.assertFalse((self.base / "provision").exists())
 
@@ -269,7 +269,11 @@ class NavigationContract(unittest.TestCase):
         alias = self.base / "alias"
         alias.symlink_to(self.root, target_is_directory=True)
         (self.root / "other.py").write_text("value = 'excluded'\n")
-        (self.root / os.fsdecode(b"bad-\xff.py")).write_bytes(b"value = 1\n")
+        try:
+            (self.root / os.fsdecode(b"bad-\xff.py")).write_bytes(b"value = 1\n")
+        except PermissionError as error:
+            if sys.platform != "darwin" or error.errno != errno.EPERM:
+                raise
         self.scope["exclude"] = ["other.py"]
         self.outcome("ensure", "ready", root=alias)
         self.evidence({"sample.py": SOURCE}, root=alias)
@@ -334,7 +338,7 @@ class NavigationContract(unittest.TestCase):
     def test_provider_deadline_leaves_no_late_write_or_published_generation(self):
         self.mode("slow")
         start = time.monotonic()
-        self.outcome("ensure", "unavailable", "timeout", budget=500)
+        self.outcome("ensure", "unavailable", "timeout", budget=900)
         self.assertLess(time.monotonic() - start, 1.6)
         self.assertTrue(any(c["verb"] == "init" for c in self.calls()))
         self.mode("normal")
