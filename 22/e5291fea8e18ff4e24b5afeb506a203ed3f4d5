@@ -1,0 +1,33 @@
+rules/contract-codegraph-navigation.md
+  s_83e0f19bf00758::t_d191f99a4709d2 24-26,69-71
+.ai/context/environment.md
+  s_c0b13d6273731c::t_e251862e6e5f56 43-48
+.ai/context/runbook.md
+  s_c0b13d6273731c::t_6b2696057938ea 274-276,279
+docs/USAGE.md
+  s_c0b13d6273731c::t_cc04830da5b165 1038
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "22e5291fea8e18ff4e24b5afeb506a203ed3f4d5",
+  "prompts": {},
+  "sessions": {
+    "s_83e0f19bf00758": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a264ae-01f4-77f0-9288-209a0319f876",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c0b13d6273731c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26428-765c-7e93-ad96-5369a66b6981",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
