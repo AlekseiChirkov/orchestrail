@@ -8,6 +8,14 @@
           "expression": "\"$(test_state_tool_acceptance && echo pass || echo 'state tool reads, guarded writes, receipts, lock and recovery fixtures must pass')\"",
           "name": "test_state_tool_acceptance"
         }
+      },
+      {
+        "after": "test_state_tool_acceptance",
+        "value": {
+          "name": "test_codegraph_navigation_acceptance",
+          "expression": "\"$(test_codegraph_navigation_acceptance && echo pass || echo 'offline CodeGraph navigation fixtures must pass')\"",
+          "body": "test_codegraph_navigation_acceptance() {\n  local output\n  output=\"$(python3 -IB \"$REPO_ROOT/tests/codegraph-navigation.py\" 2>&1)\" || {\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n    printf '%s\\n' \"$output\" | tail -n 35\n    return 1\n  }\n  [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || keep_acceptance_output \"$output\"\n}"
+        }
       }
     ],
     "focused": [
@@ -1717,6 +1725,268 @@
             ]
           }
         }
+      },
+      {
+        "after": "test_state_tool_acceptance",
+        "value": {
+          "name": "test_codegraph_navigation_acceptance",
+          "classification": "exclusive",
+          "evidence": "Lexical observations are not proof of isolation; serialize until each conflict and bound is audited.",
+          "source_references": [
+            {
+              "path": "scripts/check-codegraph-release-safety.py",
+              "sha256": "631af43e00bdc809a7ad1cffa5a104cfb3fca370b9141ca6a0b14d5112f420a6",
+              "provenance": "static import or dynamic target candidate"
+            },
+            {
+              "path": "scripts/check-codegraph-release.py",
+              "sha256": "64903d7219d54b3d996ccb5b273872b26e35f6fc66e55938c1ea49f42c83fe89",
+              "provenance": "static import or dynamic target candidate"
+            },
+            {
+              "path": "tests/codegraph-navigation.py",
+              "sha256": "fee297f993612cd0da5b4eeb2bfff4a66488cea163a580162c5c0f84ab8636e3",
+              "provenance": "direct lexical reference"
+            }
+          ],
+          "dynamic_dependencies": [
+            {
+              "path": "scripts/check-codegraph-release-safety.py",
+              "line": 16,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/check-codegraph-release.py"
+              ]
+            },
+            {
+              "path": "scripts/check-codegraph-release.py",
+              "line": 29,
+              "reason": "dynamic loading unresolved",
+              "callsite_candidates": []
+            },
+            {
+              "path": "tests/codegraph-navigation.py",
+              "line": 15,
+              "reason": "dynamic loading unresolved",
+              "callsite_candidates": [
+                "scripts/check-codegraph-release-safety.py",
+                "scripts/check-codegraph-release.py"
+              ]
+            }
+          ],
+          "transitive_status": "unresolved",
+          "observations": {
+            "source_writes": [
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 55,
+                "line_sha256": "da2dc912278a4d20995d46c45dfb7b54fcaf6f40664e80f9d370ed8e23052f0c"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 60,
+                "line_sha256": "fdf639ea71112678c5b8cc76bb802d23f220169069677e97ff6e377848e026c6"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 66,
+                "line_sha256": "457ec09086b6a9863f0b6adac9f9fa8a7f9cd9ba53f04d654aa1b710a1cac601"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 43,
+                "line_sha256": "1ddd213771ba9b7755d7073cdb2b4a573449ce9ffcb88f05bd95b33493db5d0c"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 173,
+                "line_sha256": "3566b8ee2bbd53ff9110dfd1e7c8b29a9727e06766b5c3f069994eb75a3989ab"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 176,
+                "line_sha256": "35757b1da971612cbda3b15bcb9e337b1ee3389da9e6924ad6b26b69a88b3b51"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 236,
+                "line_sha256": "c8db1279877488808eee515e60abd9f9707fe1532e6f12eca8d42ba3e09d2ff2"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 238,
+                "line_sha256": "1314e2484672bce14e7477d35658092265f70504a88d0842526c38bf44b97853"
+              }
+            ],
+            "bytecode": [],
+            "fixed_paths": [],
+            "locks": [],
+            "ports": [],
+            "inherited_stores": [],
+            "runtime_bounds": [
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 2,
+                "line_sha256": "8707efcdf145ce5db50f91e0d53f94643e1d3a9ff2f2c100141092b0cbfdd24b"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 41,
+                "line_sha256": "8ea5dfcdb09dfb415e1b0d8f7611094c147ae56b465fb2a2ad8505578d4bc285"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 45,
+                "line_sha256": "b5cca21cd653a2f2c42861409f5c9f16b240fa2657160c814763ef776f8725fc"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 49,
+                "line_sha256": "59031835f7216721a44b56b36709e1c055a48708a6799eb1bd71457c75839eae"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 57,
+                "line_sha256": "8ea5dfcdb09dfb415e1b0d8f7611094c147ae56b465fb2a2ad8505578d4bc285"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 63,
+                "line_sha256": "0b8783740d3f65df3288add498b946aafa1f9e5fdf1468652fac02d3cda8dee7"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 67,
+                "line_sha256": "29f941b5ad3edc75cd10024d1876cc91543c45fdc6b58698d60171890fc8b139"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 77,
+                "line_sha256": "d0f8215866f7fee7f24205d12926c4266e54a86d216a4febe485efb5b73bb1dd"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 83,
+                "line_sha256": "0b8783740d3f65df3288add498b946aafa1f9e5fdf1468652fac02d3cda8dee7"
+              },
+              {
+                "path": "scripts/check-codegraph-release-safety.py",
+                "line": 86,
+                "line_sha256": "973c649319133ee6b2ecd4d7bf82d2032a8db1938aa09ce57628ac0e3794b76f"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 64,
+                "line_sha256": "71330031085f01bbb86a16044c928109b90b466d2513bc99becc8fb9c060cfb3"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 67,
+                "line_sha256": "aa6f948cd77a7092ed8ce90df967ae8733b681e231a6e2d57151ed0f6e07402f"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 100,
+                "line_sha256": "24b5446eed57d3eb553f1a0ba15659bcf522f050cc71aab967a247ccecc43739"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 102,
+                "line_sha256": "fd55854bc6aae07836f36a3d17e2d69f54176f57c52ae54e764abeb6b3702239"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 105,
+                "line_sha256": "f4f1b3a6dee426bbfcc3c789e40f03ba5a0d0ca672a99cadf172da960d99d95c"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 109,
+                "line_sha256": "6b6003804d08ef58df8165876c10fe7192add9c872ed9ca2f4c66d2b8287e392"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 226,
+                "line_sha256": "b493fef8a154cb8bea8df672a5b64ca6b9dd1ad6d4ed617e6e0e06c8a5d838c2"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 228,
+                "line_sha256": "10bd2fd0c8872fb0523df74f43cabca41b19981086a1c57418e95eec70beea36"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 254,
+                "line_sha256": "1cc76eff5f11cd95f5f433a60d6368fa72d96ed9630d86b8064f49f4d0b27019"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 256,
+                "line_sha256": "220ce3eb9f6532fa890d37af2e375b8f1dba47d8fbcf09c28c7fd6080153e5d8"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 257,
+                "line_sha256": "0b8783740d3f65df3288add498b946aafa1f9e5fdf1468652fac02d3cda8dee7"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 259,
+                "line_sha256": "05df1633fa3017c5650438e6803c7b73bd5c28dd783b8d0294510ba9eb75d267"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 270,
+                "line_sha256": "fe8209596bddee5f1007d97311384886b7c0046c2c9be777a3e171852e6f36e7"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 271,
+                "line_sha256": "ae0317eb5e31505c6791e76643a402a68282e038584d002ce846e1778fe93a22"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 284,
+                "line_sha256": "b8cb3afcbc6597e739d4a3fa8c4cad1b30c025cde48febd3562dcd993f6b545a"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 285,
+                "line_sha256": "6f8c9315b489e6ff2bfb709cf8c877459316b96d7dc517b8c90d5e0b425993a9"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 286,
+                "line_sha256": "a21e1c8d846dd93d38cf5432a5f0c03cb04a8e0ff8867555c0c7179325626892"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 287,
+                "line_sha256": "9576e530fb409f4a61cd73ea1c5438767c27cfa31aaff5518a8111ab00fcb3ee"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 293,
+                "line_sha256": "c028e93e6b0fe21983cd5641bec73485e71f11def3bf179252c9b551507a5c1a"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 297,
+                "line_sha256": "fa176e60c8bd51db3f4d39b50c7df15aaaa6ad0a20d6b132225fc8d9bfc27b83"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 305,
+                "line_sha256": "8e2f8efecbefc4576e14ad4db3162c970bfd0e1c044d8526792bddcf7c363448"
+              },
+              {
+                "path": "scripts/check-codegraph-release.py",
+                "line": 325,
+                "line_sha256": "f25c1079c723e717ba31cc985e29097a0a721828fa347f0678a624e59a1332eb"
+              }
+            ]
+          }
+        }
       }
     ],
     "results": [
@@ -1988,6 +2258,16 @@
         "value": {
           "expression": "\"$(python3 \"$REPO_ROOT/tests/result-timing.py\" disabled && echo pass || echo 'no time_ms line may appear unless ORCHESTRAIL_TEST_TIMINGS is 1 and a clock can be read')\"",
           "name": "test_result_timing_stays_disabled_unless_requested"
+        }
+      },
+      {
+        "after": {
+          "name": "test_state_tool_acceptance",
+          "expression": "\"$(test_state_tool_acceptance && echo pass || echo 'state tool reads, guarded writes, receipts, lock and recovery fixtures must pass')\""
+        },
+        "value": {
+          "name": "test_codegraph_navigation_acceptance",
+          "expression": "\"$(test_codegraph_navigation_acceptance && echo pass || echo 'offline CodeGraph navigation fixtures must pass')\""
         }
       }
     ]

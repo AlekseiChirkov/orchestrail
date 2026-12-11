@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "4108551a78812dfbb477e9a1c7f986eec00e686bdfccc80928e506938f847e6b"
+AMENDMENT_SHA256 = "a44039c1ba2ad5b60420b5123b09b7794656a399ffd42a49e16314f04277b42a"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
@@ -93,13 +93,19 @@ ADDED_NAMES = {
         "test_result_timing_worker_duration_without_uptime_source",
         "test_result_timing_fallback_clock_reads_comma_and_short_fractions",
         "test_result_timing_stays_disabled_unless_requested",
+        "test_codegraph_navigation_acceptance",
     ],
-    "expressions": ["test_state_tool_acceptance"],
+    "expressions": ["test_state_tool_acceptance", "test_codegraph_navigation_acceptance"],
     "focused": ["--state-tool-only"],
-    "resources": ["test_state_tool_acceptance"],
+    "resources": ["test_state_tool_acceptance", "test_codegraph_navigation_acceptance"],
 }
-ADDED_RESOURCE_PATHS = frozenset({"scripts/state-tool.py", "tests/state-tool.py"})
-ADDED_ANCHORS_SHA256 = "b3f9202e33743811f793855c8fb2fa2bd8d0279479b432cccc8ffb459a6e05b3"
+ADDED_RESOURCE_PATHS = {
+    "test_state_tool_acceptance": frozenset({"scripts/state-tool.py", "tests/state-tool.py"}),
+    "test_codegraph_navigation_acceptance": frozenset({
+        "tests/codegraph-navigation.py", "scripts/check-codegraph-release.py", "scripts/check-codegraph-release-safety.py",
+    }),
+}
+ADDED_ANCHORS_SHA256 = "78e554e1f91d812327afc59258bdafea581c133cb6f599225af27c79d1757607"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-36", "REQ-55", "REQ-66", "REQ-TASK-NAMING",
@@ -422,18 +428,18 @@ def add_named_entries(amended: dict, added: dict) -> None:
     encoded_anchors = json.dumps(anchors, sort_keys=True, separators=(",", ":")).encode()
     if hashlib.sha256(encoded_anchors).hexdigest() != ADDED_ANCHORS_SHA256:
         raise ValueError("Approved addition anchors differ")
-    name = ADDED_NAMES["expressions"][0]
-    result = next(entry for entry in amended["results"] if entry["name"] == name)
-    expression = next(entry for entry in amended["expressions"] if entry["name"] == name)
-    if result["expression"] != expression["expression"]:
-        raise ValueError("Added acceptance expression differs")
-    row = next(entry for entry in amended["resources"] if entry["name"] == name)
-    paths = {item["path"] for item in row["source_references"] + row["dynamic_dependencies"]}
-    paths |= {item["path"] for values in row["observations"].values() for item in values}
-    paths |= {path for item in row["dynamic_dependencies"]
-              for field in ("target_candidates", "callsite_candidates") for path in item.get(field, [])}
-    if not paths or not paths <= ADDED_RESOURCE_PATHS:
-        raise ValueError("Added resource path is not approved")
+    for name in ADDED_NAMES["expressions"]:
+        result = next(entry for entry in amended["results"] if entry["name"] == name)
+        expression = next(entry for entry in amended["expressions"] if entry["name"] == name)
+        if result["expression"] != expression["expression"]:
+            raise ValueError("Added acceptance expression differs")
+        row = next(entry for entry in amended["resources"] if entry["name"] == name)
+        paths = {item["path"] for item in row["source_references"] + row["dynamic_dependencies"]}
+        paths |= {item["path"] for values in row["observations"].values() for item in values}
+        paths |= {path for item in row["dynamic_dependencies"]
+                  for field in ("target_candidates", "callsite_candidates") for path in item.get(field, [])}
+        if not paths or not paths <= ADDED_RESOURCE_PATHS[name]:
+            raise ValueError("Added resource path is not approved")
 
 
 def apply_amendment(frozen: dict, amendment: dict) -> dict:
@@ -607,6 +613,7 @@ NAMED_RESULTS = [
     "test_result_timing_worker_duration_without_uptime_source",
     "test_result_timing_fallback_clock_reads_comma_and_short_fractions",
     "test_result_timing_stays_disabled_unless_requested",
+    "test_codegraph_navigation_acceptance",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"
@@ -808,10 +815,10 @@ class OracleContract(unittest.TestCase):
         added = amendment.get("added", {})
         self.assertEqual([item["value"]["name"] for item in added.get("results", [])], NAMED_RESULTS)
         self.assertEqual([item["value"]["name"] for item in added.get("expressions", [])],
-                         [NAMED_ACCEPTANCE])
+                         [NAMED_ACCEPTANCE, "test_codegraph_navigation_acceptance"])
         self.assertEqual([item["value"]["flag"] for item in added.get("focused", [])], [NAMED_FLAG])
         self.assertEqual([item["value"]["name"] for item in added.get("resources", [])],
-                         [NAMED_ACCEPTANCE])
+                         [NAMED_ACCEPTANCE, "test_codegraph_navigation_acceptance"])
         self.assertTrue(ORACLE.matches(apply_amendment(raw, amendment), self.inventory))
 
         source = (ROOT / "scripts/validate-contracts.sh").read_text()
@@ -1008,10 +1015,10 @@ class OracleContract(unittest.TestCase):
     def test_inventory_contains_all_source_contracts(self) -> None:
         inventory = self.inventory
         self.assertIsInstance(inventory, dict)
-        self.assertEqual(len(inventory["expressions"]), 37)
+        self.assertEqual(len(inventory["expressions"]), 38)
         self.assertEqual(len(inventory["focused"]), 38)
-        self.assertGreater(len(inventory["results"]), 37)
-        self.assertEqual(len(inventory["resources"]), 37)
+        self.assertGreater(len(inventory["results"]), 38)
+        self.assertEqual(len(inventory["resources"]), 38)
         self.assertTrue(all(row["classification"] in {"independent", "exclusive", "conflict"}
                             and row["evidence"] for row in inventory["resources"]))
 
