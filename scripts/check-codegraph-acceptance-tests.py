@@ -388,6 +388,18 @@ class AcceptanceTests(unittest.TestCase):
                     result = self.native_scenario(fixture, "registered")
                     self.assertEqual(result["status"], "passed" if filename == instruction else "failed", result)
 
+    def test_source_observations_require_a_completed_turn(self) -> None:
+        for harness in ("claude-code", "codex"):
+            with self.subTest(harness=harness):
+                fixture = NativeSessionFixture(harness)
+                fixture.turn()
+                fixture.turn(finishing=True)
+                fixture.turn()
+                fixture.navigate("ensure", "ready")
+                fixture.read()
+                result = self.native_scenario(fixture, "registered")
+                self.assertEqual(result["status"], "failed", result)
+
 
 if __name__ == "__main__":
     unittest.main()
