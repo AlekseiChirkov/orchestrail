@@ -1762,7 +1762,14 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                         f'{ref} original tip differs from the journal binding')
             expected_remote = previous['expected_remote_tip'] if previous else remote_tip
             require(remote_tip is None or remote_tip == expected_remote, 'remote-tip-changed', f'Current remote {ref} differs from recorded expected tip')
-            require(expected_remote is None or expected_remote == original_tip, 'remote-tip-changed', f'Remote {ref} has unrelated work')
+            other_tips = {other['branch']: other['original_tip'] for other in candidates if other is not candidate}
+            stack_merge_heads = []
+            if expected_remote is not None and expected_remote != original_tip:
+                # A first observation or a kept journal binding is re-verified on every assessment.
+                accepted = stack_merge_head(repo, expected_remote, original_tip, other_tips, integration_tip)
+                if isinstance(accepted, str):
+                    raise Refusal('remote-tip-changed', f'Remote {ref} has unrelated work; {accepted}')
+                stack_merge_heads.append({'source': 'remote', 'reference': ref, **accepted})
             recorded_prs = [member['pr'] for member in candidate['members'] if member['pr']]
             selected_pr = next((pr for pr in reversed(recorded_prs) if pr.casefold() != 'none'),
                                recorded_prs[-1] if recorded_prs else None)
@@ -1779,9 +1786,8 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
             actual_receipts = list(by_reference.values())
             candidate['pr_receipts'] = actual_receipts
             candidate['pr_receipt'] = by_reference.get(selected_pr)
-            candidate['stack_merge_heads'] = []
+            candidate['stack_merge_heads'] = stack_merge_heads
             if actual_receipts and validation_info['recorded_verification']:
-                other_tips = {other['branch']: other['original_tip'] for other in candidates if other is not candidate}
                 for actual in actual_receipts:
                     stack_merge = merged_pr_head(repo, {**candidate, 'pr': actual['url']}, actual, other_tips, integration_tip)
                     if stack_merge is not None:

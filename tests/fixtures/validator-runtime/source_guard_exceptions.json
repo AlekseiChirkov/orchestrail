@@ -4645,7 +4645,7 @@
     "count": 1,
     "reason": "The reviewed helper runs bash with an argument list from one of its three call sites, of two forms: the pinned task validator script on a disposable task fixture, the same script on a completed task directory of this project (read only), or -c with a script assembled from the contract validator's own result renderer, the helper functions one statement calls and that two-line statement, never the complete validator, run in a disposable tree holding copies of the two rule files and the state tool; the inherited test fault variable is removed, no shell is requested and a 60 second timeout applies.",
     "dependencies": {
-      "scripts/finalization_evidence.py": "8af2e3f4dbeac7adbad3cffd0c76c39ecaeec1f540b20f192767a4b28259574d",
+      "scripts/finalization_evidence.py": "9604d954f9835d56a79fe6877cebb77b131fe5d67343d7effa1bfc2119b73999",
       "scripts/validate-task.sh": "11e816e4085f11b2b0c91a7e20b68117a6ec190611216b31b8a1f1618c5d1573"
     },
     "inventory_sha256": "83aadebd05079069378f28a0c207236ff5d9c8cd50fe4a4608cce190a7c6844f"

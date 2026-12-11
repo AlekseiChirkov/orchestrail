@@ -5,7 +5,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------| --- | --- |
 | T-01 | Stack-merge pull request heads | F-1 fixture with Final Verification → RED head cases → C-1 rule → receipt loop acceptance and `stack_merge_heads` | — | reviewed | claude-opus-5-5 |  |
-| T-02 | Stack-merge remote tips and deletion lease | remote fixtures → RED remote cases → first-observation and journal-bound C-1 → lease and remote entry | T-01 | not-started | claude-opus-5-5 |  |
+| T-02 | Stack-merge remote tips and deletion lease | remote fixtures → RED remote cases → first-observation and journal-bound C-1 → lease and remote entry | T-01 | reviewed | claude-opus-5-5 |  |
 | T-03 | Hook verification of stack-merge leases | prepared journal fixture → RED hook decisions → bounded C-1 in `finalization_bound` | T-02 | not-started | claude-opus-5-5 |  |
 | T-04 | Stack-merge policy, decision record and baseline | RED policy-text test → rule and header → ADR check and architecture → coverage baseline | T-03 | not-started | claude-opus-5-5 |  |
 

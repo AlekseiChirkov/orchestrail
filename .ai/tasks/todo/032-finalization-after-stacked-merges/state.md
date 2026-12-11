@@ -67,8 +67,8 @@ T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: 
   branch: feat/stack-merge-pull-request-heads
   base_branch: main
   base_commit: 573b14a6edf58d4ce09b8987291f071a2d3508ca
-  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb, 4826a0559a4f71a0cfde5aa7e35cc8b294166bd8
-  pr:
+  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb, 4826a0559a4f71a0cfde5aa7e35cc8b294166bd8, aa912b0390f289d3957f55b645bec782bcc0e36e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/290
   last_action: atomic validation complete — DONE on recheck at 4826a055: all nine criteria met, source-guard re-pin verified (two digests), validator clean-clone 925 passed 0 failed
   target_files: scripts/finalization_evidence.py, scripts/check-finalization-workflow.py, scripts/check-phase-finalize.py
   blocker: none
@@ -94,11 +94,32 @@ T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: 
          validation: optional — condition 2 and 4 phrases untested on the pull request path in this leaf (carried; remote criteria of the next subtask cover them)
          verification: review T-01 check none — unavailable
 
-T-02 | Stack-merge remote tips and deletion lease | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
-  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+T-02 | Stack-merge remote tips and deletion lease | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  branch: feat/stack-merge-remote-leases
+  base_branch: feat/stack-merge-pull-request-heads
+  base_commit: aa912b0390f289d3957f55b645bec782bcc0e36e
+  commits: 16f96ac9ad7e6db9bc6a1dbc32895d7b2950ff80, 5a1061f4e33c13e110f18812e0ea393751c0a4f1, 7ea24d65417afae9c5b4a56f40999245045f490e, d35c33bd438547b4226adffd1ffb933e0ac5d317
+  pr:
+  last_action: atomic validation complete — DONE at d35c33bd: all eight criteria met (AC-02, AC-03 remote, AC-04, AC-06, AC-10, AC-13, AC-20, AC-21), source-guard re-pin verified (two digests), validator clean-clone 925 passed 0 failed
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py, scripts/check-finalization-workflow.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:21962bd7d88526c172eaeb5e30ca9e3682d67767c2d671b417f8336b93082d4e
+         context-receipt: implementer packet sha256:21962bd7d88526c172eaeb5e30ca9e3682d67767c2d671b417f8336b93082d4e expanded by direct reads of the task state, description, spec and code (packet built before a task-state bookkeeping commit)
+         tdd: integration — 10 tests (9 RED, 1 guard), AC coverage 8/8; all in scripts/check-phase-finalize.py FinalizationChecks; the generic stack fixture helpers (STACK_PULL_REQUESTS, NOT_MERGE_ONLY, stack_branches, detached_merge, integrate, write_stack_state, stack_receipt, stack_merge_heads) moved unchanged from WorkflowBehavior to FinalizationChecks so both suites share them; no workflow-suite test changed
+         tdd: red digest — AC-02 → test_remote_stack_merge_tips_are_leased_while_recovery_keeps_original_tips; AC-03 remote → test_remote_tip_with_unrecorded_commit_is_unrelated_work_naming_it; AC-04 → test_remote_tip_merging_a_non_candidate_branch_names_the_merge; AC-06 → test_squashed_remote_tip_is_not_merge_only, test_fast_forwarded_remote_tip_is_not_merge_only; AC-10 → test_foreign_repository_tip_brought_into_a_remote_tip_is_not_a_recorded_branch; AC-13 (guard, passes) → test_journal_bound_original_tip_refuses_a_later_stack_merge_tip; AC-20 → test_remote_tip_object_missing_locally_is_unavailable; AC-21 (a)(b) → test_journal_bound_stack_merge_tip_stays_reported_until_and_after_remote_deletion; AC-21 (c) → test_journal_rebound_to_a_non_stack_remote_lease_is_refused (prepare and expected_remote_tip m2 are the RED clause, the refusal after rebinding to t2 is the guard)
+         tdd: red output — 10 run, 9 FAIL (prepare blocked with remote-tip-changed `Remote refs/heads/feat/delivery has unrelated work` where prepared expected ×3: AC-02, AC-21 a/b, AC-21 c; remote-tip-changed without the C-2 phrase ×6: AC-03, AC-04, AC-06 squash, AC-06 fast-forward, AC-10, AC-20), 1 ok (AC-13 guard); workflow-suite stack tests 10/10 OK after the helper move
+         tdd: green output — frozen set 10/10 OK (34 s); test files byte-identical to the test commit 5a1061f4; full suites with physical TMPDIR: check-phase-finalize 124 OK (477 s), check-finalization-safety 23 OK (82 s), check-finalization-workflow 93 OK (734 s)
+         impl: scripts/finalization_evidence.py assess — other recorded tips computed once per candidate before the remote check; a first-observed or journal-bound expected_remote_tip differing from the original tip is evaluated by stack_merge_head(state=None) and refused as `Remote <ref> has unrelated work; <phrase>` or added as the `remote` entry ahead of pull request entries; the live-tip mismatch refusal is unchanged and runs first; remote deletion action formula unchanged (leases expected_remote_tip); recovery plan, expected_tip, local deletion and recovery_command untouched
+         fix: source-guard re-pin — tests/fixtures/validator-runtime/source_guard_exceptions.json dependency digest of scripts/finalization_evidence.py 8af2e3f4…59574d → 9604d954f9835d56a79fe6877cebb77b131fe5d67343d7effa1bfc2119b73999; manifest digest in tests/fixtures/validator-runtime/source_guard.py beeb2003…149838 → 3c34f9966973f674dfe7e51aba7073e230ad640e41df57a965efccf05b38c40e; nothing else in either file
+         fix: evidence — source_guard.py --root exit 0 (nested validator source guard: pass); bash scripts/validate-contracts.sh 924 passed, 1 failed — only test_public_identity_matches_exact_ledger_and_preserves_knowledge (untracked .ai/context/finalization/, known unrelated); test_nested_validator_source_guard and test_validator_runtime_oracle PASS
+         architecture: no update — architecture.md describes finalization_evidence.py only at module level (read-only Git/PR checks), which still holds; the stack-merge snapshot line is owned by the policy and baseline subtask; plan row and compression returned as deltas
+         context-packet: validator sha256:8c84511dd5b7c42c8d726dee53f1dbb91218f051360eb4481b30948a134b4eff
+         validation: DONE — all criteria met; TDD audit clean: test files unchanged since 5a1061f4, check-phase-finalize.py test count 114 → 124 (ten added, none removed), workflow-suite change deletion-only and every deleted helper line present contiguously and identically in check-phase-finalize.py; frozen set 10/10 OK (46.9 s, physical TMPDIR); check-finalization-safety 23 OK
+         validation: contract — remote path matches REQ-07, REQ-08, REQ-09, REQ-21 (conditions 2–6 via state=None), REQ-02 (same-repository other tips), DM-1 (remote entry first, follows bound expected_remote_tip after deletion), REQ-10/REQ-23/REQ-11 unchanged formulas; pre_review, finalization_recovery.py, phase-finalize.py, validate-contracts.sh, hooks untouched; no new git subcommand or refusal code
+         validation: re-pin — source_guard_exceptions.json dependency digest = SHA-256 of scripts/finalization_evidence.py at d35c33bd (9604d954…b73999), source_guard.py manifest digest = SHA-256 of the manifest (3c34f996…b38c40e), one line each; source_guard.py --root exit 0; validator-runtime-oracle 26 OK; clean-clone validate-contracts.sh at d35c33bd 925 passed, 0 failed, 2 skipped
+         validation: probes — AC-21(c) reason is the REQ-08 reason with the condition 3 phrase; journal-bound stack-merge tip later unreachable from integration refused with `has unrelated work; head is not reachable from integration`; remote absent without journal ready with no remote action and []; remote and pull request at the same head give [remote, pull-request]; journal at original tip with remote deleted recorded with []
+         validation: optional — AC-21(c) test asserts the code only, not the reason; no test pins the condition 6 failure of a kept journal binding or the remote-before-pull-request order for the same head (both verified by probe)
+         verification: review T-02 check none — unavailable
 
 T-03 | Hook verification of stack-merge leases | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
@@ -176,3 +197,14 @@ None
 
 ### Optional
 - Add pull-request-path tests for the C-2 phrases of conditions 2 (head object is unavailable) and 4 (merge <sha> brings in no other recorded branch) in scripts/check-finalization-workflow.py; low effect because stack_merge_head is shared with the remote-tip path whose criteria cover both phrases.
+
+## Improvement Proposals (T-02)
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- Strengthen test_journal_rebound_to_a_non_stack_remote_lease_is_refused in a later leaf by asserting the REQ-08 reason with the condition 3 phrase (observed by probe); low effect, behaviour already correct.
+- Add tests for a kept journal-bound stack-merge tip that later fails condition 6 (refused `has unrelated work; head is not reachable from integration`) and for the DM-1 order when the remote and a pull request report the same head ([remote, pull-request]); low effect, both verified by probe.
