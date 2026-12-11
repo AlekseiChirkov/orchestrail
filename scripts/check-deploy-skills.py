@@ -832,6 +832,21 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertTrue(companion.is_file(), companion)
         self.assertEqual(companion.read_bytes(), b"Personal notes\n")
 
+    def test_deploy_reports_the_observed_spelling_of_an_unowned_skill_file(self) -> None:
+        fixture = self.fixture()
+        canonical = fixture.skill("pipeline")
+        actual = canonical.with_name("skill.md")
+        fixture.write(actual, b"Personal skill\n")
+
+        result = self.deploy(fixture)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(actual.read_bytes(), b"Personal skill\n")
+        self.assertIn(f"leftover {actual} (not removed; review, then remove it manually)",
+                      result.stdout.splitlines())
+        self.assertNotIn(f"leftover {canonical} (not removed; review, then remove it manually)",
+                         result.stdout.splitlines())
+
     def test_deploy_keeps_temporary_named_companion_of_owned_retired_skill(self) -> None:
         fixture = self.fixture()
         retired = fixture.skill("pipeline")
@@ -973,6 +988,53 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         original = relocated / skill.name
         self.assertTrue(original.is_file(), f"The moved original was removed: {original}")
         self.assertEqual(original.read_bytes(), SKILL_BYTES)
+
+    def test_deploy_preserves_file_replaced_or_edited_after_retired_skill_digest(self) -> None:
+        for change in ("replace", "rewrite"):
+            with self.subTest(change=change):
+                fixture = self.fixture()
+                skill = fixture.skill("pipeline")
+                companion = skill.with_name("notes.md")
+                fixture.write(skill, SKILL_BYTES)
+                fixture.write(companion, b"Personal notes\n")
+                manifest = fixture.manifest("alpha", fixture.manifest_object(skill, SKILL_BYTES, "pipeline"))
+                fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+                launcher = ("-c", """
+import os
+from pathlib import Path
+import runpy
+import sys
+
+skill = Path(sys.argv[1])
+change = sys.argv[2]
+sys.argv = sys.argv[3:]
+
+def change_file_after_verified_digest(frame, event, value):
+    if event != "return" or frame.f_code.co_name != "_matches_at" or frame.f_locals["path"] != skill:
+        return
+    sys.setprofile(None)
+    original = skill.stat()
+    if change == "replace":
+        replacement = skill.with_name("replacement")
+        replacement.write_bytes(skill.read_bytes())
+        os.replace(replacement, skill)
+    else:
+        skill.write_bytes(skill.read_bytes()[::-1])
+    os.utime(skill, ns=(original.st_atime_ns, original.st_mtime_ns))
+
+sys.setprofile(change_file_after_verified_digest)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", str(skill), change)
+
+                result = self.deploy(fixture, launcher=launcher)
+
+                self.assertTrue(skill.is_file(), f"The {change} file was removed: {skill}")
+                expected = SKILL_BYTES if change == "replace" else SKILL_BYTES[::-1]
+                self.assertEqual(skill.read_bytes(), expected)
+                self.assertEqual(companion.read_bytes(), b"Personal notes\n")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(str(skill), result.stderr)
+                self.assertIn("changed after validation", result.stderr)
 
     def test_first_deploy_journals_global_changes_before_replacing_targets(self) -> None:
         fixture = self.fixture()
