@@ -95,8 +95,8 @@ T-01 | Verify and provision CodeGraph releases | atomic-tests: green | atomic-ex
   branch: feat/codegraph-release
   base_branch: main
   base_commit: 341b25fe739bd227446ba6cb04fd19b997cba303
-  commits: 1851edaf3cc570ec9ffbd4ac4656566ad51f7822, e4796f34d9b678e54f2935fcfdf9744c43f8b456, dd10c91671a30d4748bf341003302fe5cf72189b, 5281d6d7681ed6c414151294588b55da4e23305f, 3247d9c4a4814bcd741c5fd45c50608f1bbde856
-  pr: none
+  commits: 1851edaf3cc570ec9ffbd4ac4656566ad51f7822, e4796f34d9b678e54f2935fcfdf9744c43f8b456, dd10c91671a30d4748bf341003302fe5cf72189b, 5281d6d7681ed6c414151294588b55da4e23305f, 3247d9c4a4814bcd741c5fd45c50608f1bbde856, 315d9284780a60deae512e5bd88edd6afd345f7f
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/295
 
 T-02 | Build confined source snapshots | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Discovery decomposition recorded
