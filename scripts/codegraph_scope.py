@@ -319,9 +319,9 @@ def git_index(raw, hash_name, deadline):
             cursor = start + ((cursor - start + 7) // 8 * 8)
         require(cursor <= end and name and not name.startswith(b"/"))
         require(all(part not in (b"", b".", b"..") for part in name.rstrip(b"/").split(b"/")))
-        if mode in (0o160000, 0o120000):
+        if mode == 0o160000:
             gitlinks.add(os.fsdecode(name))
-        elif stat.S_ISREG(mode):
+        elif stat.S_ISREG(mode) or stat.S_ISLNK(mode):
             paths.add(os.fsdecode(name))
         else:
             raise ScopeError("scope-unverified")
@@ -702,6 +702,50 @@ def projection_file(destination, expected_id, relative, body, deadline):
             os.close(fd)
 
 
+def same_directory_entry(root, indexed, actual):
+    """Require each alternate spelling to resolve to the enumerated directory entry."""
+    folder = root
+    for stored, live in zip(indexed.split("/"), actual.split("/"), strict=True):
+        if stored != live:
+            with directory(folder) as fd:
+                try:
+                    looked_up = os.stat(stored, dir_fd=fd, follow_symlinks=False)
+                    enumerated = os.stat(live, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    return False
+                if identity(looked_up) != identity(enumerated):
+                    return False
+                # Distinct names can hard-link one inode on a case-sensitive volume.
+                if stored in os.listdir(fd):
+                    return False
+        folder /= live
+    return True
+
+
+class IndexEntries:
+    def __init__(self, tracked, links):
+        self.kinds = {}
+        for name in tracked:
+            parent = name.rpartition("/")[0]
+            while parent and parent not in self.kinds:
+                self.kinds[parent] = "directory"
+                parent = parent.rpartition("/")[0]
+        self.kinds.update(dict.fromkeys(tracked, "source"))
+        self.kinds.update(dict.fromkeys(links, "gitlink"))
+        self.spellings = {}
+        for name in self.kinds:
+            self.spellings.setdefault(name.casefold(), []).append(name)
+
+    def kind(self, root, relative):
+        spellings = self.spellings.get(relative.casefold(), ())
+        if len(spellings) == 1 and spellings[0] == relative:
+            return self.kinds[relative]
+        kinds = {self.kinds[name] for name in spellings
+                 if name == relative or same_directory_entry(root, name, relative)}
+        require(len(kinds) <= 1)
+        return next(iter(kinds), None)
+
+
 def selected_files(controls, tracked, links, inherited, fold):
     root, scope = controls.root, controls.scope
     allow = scope["allow"]
@@ -717,12 +761,7 @@ def selected_files(controls, tracked, links, inherited, fold):
         require(pattern.isascii() and not any(char in pattern for char in "[]\\"))
         project_rules.extend(rules(pattern.encode(), "", True))
     character_wildcard = any("?" in value for value in patterns_config)
-    tracked_dirs = set()
-    for name in tracked:
-        parent = name.rpartition("/")[0]
-        while parent and parent not in tracked_dirs:
-            tracked_dirs.add(parent)
-            parent = parent.rpartition("/")[0]
+    indexed = IndexEntries(tracked, links)
     sources = {}
     initial = []
     for content in inherited:
@@ -752,7 +791,7 @@ def selected_files(controls, tracked, links, inherited, fold):
                 except UnicodeError:
                     continue
                 rel = prefix + "/" + name if prefix else name
-                if (name in (".git", ".gitignore", "codegraph.json") or rel in links
+                if (name in (".git", ".gitignore", "codegraph.json")
                         or below(rel, scope["exclude"])):
                     continue
                 info = entry.stat(follow_symlinks=False)
@@ -768,14 +807,19 @@ def selected_files(controls, tracked, links, inherited, fold):
                     raise ScopeError("scope-unverified")
                 if ignored(rel, is_dir, project_rules):
                     continue
+                kind = indexed.kind(root, rel)
+                if kind == "gitlink":
+                    continue
                 rejected = parent_ignored or ignored(rel, is_dir, patterns)
                 if is_dir:
-                    if not rejected or rel in tracked_dirs:
+                    if not rejected or kind == "directory":
                         pending.append((rel, patterns, rejected))
                 elif (stat.S_ISREG(info.st_mode) and info.st_size <= SOURCE_LIMIT
-                      and (not rejected or rel in tracked) and supported(root, rel, scope)):
+                      and (not rejected or kind == "source") and supported(root, rel, scope)):
                     sources[rel] = stamp(info)
-    return sources
+    # A policy discovered in a later directory may identify an earlier candidate.
+    final_controls = frozenset(controls.control_files)
+    return {path: observed for path, observed in sources.items() if observed[:2] not in final_controls}
 
 
 def physical_root(request):
@@ -785,8 +829,10 @@ def physical_root(request):
         raw.encode("utf-8")
         root = Path(raw).resolve(strict=True)
         str(root).encode("utf-8")
+        # The longest defined empty response uses an unavailable status and a
+        # 17-byte reason (index-unavailable, permission-denied or unsupported-input).
         envelope = {"version": 1, "root": str(root), "status": "unavailable",
-                    "reason": "scope-unverified", "matches": []}
+                    "reason": "index-unavailable", "matches": []}
         require(len(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode()) + 1 <= 8192,
                 "invalid-root")
         require(root.is_dir() and root != root.parent, "invalid-root")
