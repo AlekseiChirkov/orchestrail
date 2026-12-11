@@ -812,6 +812,48 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertIn(str(edited), refused.stderr)
         self.assertEqual(fixture.snapshot(), before)
 
+    def test_deploy_reports_unowned_skill_file_and_preserves_unsafe_skill_companions(self) -> None:
+        fixture = self.fixture()
+        unowned = fixture.skill("pipeline")
+        fixture.write(unowned, b"Unowned skill\n")
+        unsafe = fixture.skill("phase-pipeline", "omega")
+        companion = unsafe.with_name(".user-notes.orchestrail-tmp")
+        fixture.write(companion, b"Personal notes\n")
+        unsafe.symlink_to(unowned)
+
+        result = self.deploy(fixture)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(unowned.read_bytes(), b"Unowned skill\n")
+        self.assertEqual(os.readlink(unsafe), str(unowned))
+        for skill in (unowned, unsafe):
+            with self.subTest(diagnostic=skill):
+                self.assertIn(f"leftover {skill} (not removed; review, then remove it manually)",
+                              result.stdout.splitlines())
+        self.assertTrue(companion.is_file(), companion)
+        self.assertEqual(companion.read_bytes(), b"Personal notes\n")
+
+    def test_deploy_keeps_temporary_named_companion_of_owned_retired_skill(self) -> None:
+        fixture = self.fixture()
+        retired = fixture.skill("pipeline")
+        companion = retired.with_name(".user-notes.orchestrail-tmp")
+        fixture.write(retired, SKILL_BYTES)
+        fixture.write(companion, b"Personal notes\n")
+        manifest = fixture.manifest("alpha", fixture.manifest_object(retired, SKILL_BYTES, "pipeline"))
+        fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+
+        result = self.deploy(fixture)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(retired.exists(), retired)
+        self.assertTrue(companion.is_file(), companion)
+        self.assertEqual(companion.read_bytes(), b"Personal notes\n")
+        self.assertIn(f"keep-nonempty {retired.parent}", result.stdout.splitlines())
+        before = fixture.snapshot()
+        retry = self.deploy(fixture)
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertEqual(fixture.snapshot(), before)
+
     def test_first_deploy_journals_global_changes_before_replacing_targets(self) -> None:
         fixture = self.fixture()
         skill = fixture.skill("current")
