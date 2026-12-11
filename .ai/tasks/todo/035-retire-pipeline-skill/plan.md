@@ -5,7 +5,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status |
 |---|---|---|---|---|
 | T-01 | Retire live dispatch of historical golden workflows | Resolve dispatch by workflow entry, make retired rows inert, and preserve historical experiment reads | — | reviewed |
-| T-02 | Retire managed legacy skill files and project links | Keep ownership paths safe, retire exact project targets, and report preserved legacy objects | — | not-started |
+| T-02 | Retire managed legacy skill files and project links | Keep ownership paths safe, retire exact project targets, and report preserved legacy objects | — | reviewed |
 | T-03 | Preserve guarded standalone recovery | Diagnose the first unusable capability and route valid fresh or resumed quick tasks | — | not-started |
 | T-04 | Remove the retired workflow from active instructions | Remove the entry and exclusive behavior and reconcile the exact verification inventory | T-01, T-02, T-03 | not-started |
 
