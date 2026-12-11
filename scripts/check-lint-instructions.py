@@ -23,6 +23,7 @@ CHECKER = Path(__file__).resolve().with_name("lint-instructions.py")
 CHECKER_TIMEOUT = 120
 SOURCE = CHECKER.parents[1]
 RULE = '---\ndescription: Check the contract\nload: on-demand\n---\n'
+RETIRED_WORKFLOW_RENAME = {"kind": "workflow", "old": "phase-pipeline", "new": ["pipeline"]}
 CAPABILITY_KEYS = (
     "sub-agents",
     "concurrent-sub-agents",
@@ -238,7 +239,7 @@ class InstructionMetadataTests(unittest.TestCase):
         ))
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for name in ("lint-instructions.py", "measure-context.py"):
+        for name in ("lint-instructions.py", "measure-context.py", "retired-workflows.txt"):
             shutil.copyfile(SOURCE / "scripts" / name, scripts / name)
         inventory = scripts / "retired-workflows.txt"
         self.assertTrue(inventory.is_file(), "The exported lint fixture lacks retirement metadata.")
@@ -362,7 +363,7 @@ class InstructionMetadataTests(unittest.TestCase):
             ("discovery-analyze", "discovery"), ("execution-execute", "execution"),
             ("validation-contract", "validation"), ("validation-review", "validation"),
             ("atomic-execution-tests", "atomic-execution"), ("atomic-execution-implement", "atomic-execution"),
-            ("atomic-validation-check", "atomic-validation"), ("pipeline", "orchestrated"),
+            ("atomic-validation-check", "atomic-validation"),
             ("spec-run", "orchestrated"), ("spec-draft", "entry"), ("retro", "utility"),
         ):
             self.write(f"workflows/{name}.md", workflow('"-"', phase, name))
@@ -1676,6 +1677,14 @@ def migration_baseline() -> dict:
     return json.loads(data)
 
 
+@cache
+def retired_workflow_source() -> str:
+    data = (SOURCE / "docs/audits/workflow-retirement-source.txt").read_bytes()
+    if hashlib.sha256(data).hexdigest() != "d6d95180243771818f1733712fa50a61ae63fc91cf7d034fc85ddc4822b49b9e":
+        raise ValueError("Retired workflow source differs from the historical fixture")
+    return data.decode("utf-8")
+
+
 def original_section(path: Path, heading: str) -> str:
     return migration_baseline()["rules"][path.as_posix()][heading]["text"]
 
@@ -1793,9 +1802,12 @@ class RuleSourceMigration(unittest.TestCase):
                             "contract-delta-operations", "contract-delta-policy", "contract-delivery",
                             "contract-verification"})
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
+        historical = [row for row in rows if row == RETIRED_WORKFLOW_RENAME]
+        if any(row["kind"] == "workflow" for row in rows):
+            self.assertEqual(historical, [RETIRED_WORKFLOW_RENAME])
         expected = [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
-            for row in rows
+            for row in rows if row not in historical
         ]
         usage = section(current("docs/USAGE.md"), "## Renamed commands and rules")
         table = [cells(line) for line in usage.splitlines() if line.startswith("|")]
@@ -1912,8 +1924,16 @@ class RuleSourceMigration(unittest.TestCase):
 
         delivered = list(SOURCE.glob("rules/*.md")) + list(SOURCE.glob("workflows/*.md"))
         delivered += list(SOURCE.glob("harness/*/always-on.md")) + [SOURCE / PUBLIC_PIPELINE]
-        expected_lines = protected_lines(["\n".join(lines) for lines in migration_baseline()["protected_lines"].values()])
+        baseline_lines = migration_baseline()["protected_lines"]
+        expected_lines = protected_lines(["\n".join(lines) for lines in baseline_lines.values()])
         actual_lines = protected_lines([current(path) for path in delivered])
+        retired_lines = protected_lines(["\n".join(baseline_lines["workflows/phase-pipeline.md"])])
+        self.assertEqual(sum(retired_lines.values()), 3)
+        self.assertFalse(retired_lines - protected_lines([retired_workflow_source()]))
+        expected_lines -= retired_lines
+        old_quick_stop = 'on resume. If `flow: quick`, this branch-per-leaf workflow has no leaf plan: **stop** and'
+        self.assertEqual(expected_lines[old_quick_stop], 1)
+        del expected_lines[old_quick_stop]
         no_test_report = 'When the test-level gate returned `none` (`atomic-tests: n-a`), emit no RED report and'
         self.assertEqual(expected_lines[no_test_report], 1)
         del expected_lines[no_test_report]
@@ -1962,9 +1982,18 @@ class RuleSourceMigration(unittest.TestCase):
                 "active child or uncertain membership, **stop**: \"Resolve composite membership and readiness.\"\n",
                 "below, and **stop**: \"verification check <name> could not complete — <detail>. Rerun\n",
             )
+            quick_recovery_stops = (
+                '**stop**: "Resolve <binding or checkpoint> before resuming <task-directory>."\n'
+                'duplicated, malformed or out of order, **stop**: "Repair <marker or contradiction>\n'
+                'with Off-limits, Invariants and Acceptance Criteria. If incomplete, **stop**: "Resolve\n'
+                'tracked entries. If any of those are present or the check is unverifiable, **stop**:\n'
+                '- Execution incomplete → **stop**: "Resume with `/execution <task-directory>`."\n'
+                '- With `execution: complete` and Validation incomplete → **stop**: "Resume with\n'
+            )
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
-                                              context_pack_failure, checkpoint_stops, delivery_stops, *verification_stops]),
+                                              context_pack_failure, checkpoint_stops, delivery_stops,
+                                              quick_recovery_stops, *verification_stops]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
@@ -2630,6 +2659,9 @@ class MigrationEvidenceContract(unittest.TestCase):
                           ".ai/memory/architecture.md", "CLAUDE.md", "README.md")
         guidance = {path.relative_to(SOURCE).as_posix(): current(path)
                     for pattern in guidance_paths for path in SOURCE.glob(pattern)}
+        retired_path = source(RETIRED_WORKFLOW_RENAME["new"][0], "workflows").as_posix()
+        self.assertNotIn(retired_path, guidance)
+        historical_source = retired_workflow_source()
         for target, consumers in readers:
             path = target.strip("`")
             stem = re.escape(Path(path).stem)
@@ -2638,6 +2670,8 @@ class MigrationEvidenceContract(unittest.TestCase):
             expected = [file for file, document in guidance.items() if file != path and citation.search(document)]
             with self.subTest(target=target):
                 self.assertTrue(expected, target)
+                if citation.search(historical_source):
+                    expected.append(retired_path)
                 self.assertCountEqual(re.findall(r"`([^`]+)`", consumers), expected)
 
         topics = set()
@@ -2662,8 +2696,15 @@ class MigrationEvidenceContract(unittest.TestCase):
         self.assertIn("> Signed: Independent validator 2026-11-25 c955d28827dd28ae6842594d37d6dd1f53742a88", history)
         amendment = json.loads(current("tests/fixtures/validator-runtime/inventory-amendment.json"))
         rows = self.table("## Superseded checks", 5)
-        self.assertCountEqual([(key.strip("`"), requirement) for key, _, _, requirement, _ in rows],
+        task_naming = ("PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix", "REQ-TASK-NAMING")
+        self.assertCountEqual([(key.strip("`"), requirement) for key, _, _, requirement, _ in rows] + [task_naming],
                               [(entry["key"], entry["requirement"]) for entry in amendment["contract_changes"]])
+        naming_entry, = [entry for entry in amendment["contract_changes"]
+                         if (entry["key"], entry["requirement"]) == task_naming]
+        self.assertEqual(naming_entry["target"], "result")
+        self.assertIn("task-<spec-basename>-p<N>", naming_entry["before"])
+        for token in ("NNN-<slug>-p<N>", "workflows/discovery.md", "workflows/bugfix.md", "## Task directory naming"):
+            self.assertIn(token, naming_entry["after"])
         for key, before, after, _, verdict in rows:
             with self.subTest(key=key):
                 self.assertTrue(before and after and before != after)
@@ -2691,13 +2732,15 @@ class MigrationEvidenceContract(unittest.TestCase):
             ("rules/contract-quick-flow.md", "contract-phases → ## Canonical Status Formats"):
                 "rules/procedure-quick-flow.md",
         }
+        historical_source = retired_workflow_source()
         for location, _, fix in rows:
             old_path, _, _ = location.strip("`").partition(":")
             path = mapped.get(old_path, old_path)
             with self.subTest(location=location):
                 span = fix.strip("` ") if fix.endswith("`") else re.search(r"`([^`]+)`", fix)[1]
                 path = moved_readers.get((path, span), path)
-                self.assertIn(f"`{span}`", current(path))
+                document = historical_source if old_path == retired else current(path)
+                self.assertIn(f"`{span}`", document)
                 stem, *headings = re.split(r" → (?=#{2,4} )", span)
                 if not headings:
                     self.assertRegex(stem, r"^/[a-z][a-z0-9-]+$")
