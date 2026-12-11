@@ -40,6 +40,12 @@ repositories and creates declared skill links.
   digests for each adapter. The same directory holds `journal.json` during recovery.
 - `<config>/orchestrail/deploy.lock` coordinates the deployment passes.
 - `scripts/report-legacy-artifacts.sh` reports retired paths for owner review.
+- Navigation instructions in both harnesses record a verified absolute helper
+  address in the selected physical source checkout. Keep that checkout
+  available while using the deployed instructions.
+- CodeGraph releases and indexes use `${XDG_CACHE_HOME:-$HOME/.cache}/orchestrail/codegraph`.
+  Sync verifies helper sources and writes instructions. The session starts
+  provider setup when eligible project work begins.
 
 ### Consumer projects
 - Seeded by `scripts/setup-new-project.sh`: `CLAUDE.md`, `AGENTS.md`, `.ai/` including
