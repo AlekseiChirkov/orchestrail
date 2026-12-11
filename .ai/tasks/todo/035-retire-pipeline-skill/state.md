@@ -95,14 +95,19 @@ T-02 | Retire managed legacy skill files and project links | atomic-tests: green
   branch: fix/retire-managed-skill-links
   base_branch: feat/retire-golden-workflow-dispatch
   base_commit: cf3b1017af4158d919e0d7e15058bf7c95332390
-  commits: 0ae523983acd21d92f2dc4c42f42f8c552ad4722, b30f361cf3a12e9f82ad24fac5e75d43ef0b9caa, 8b02316c8353722f26276702c99fd477da6c8cd3, d43de6cc91b7c55701fdf37662e8e0cb2a33d523, ea112ba5580b4f32303b45af857e352e48b13f34
+  commits: 0ae523983acd21d92f2dc4c42f42f8c552ad4722, b30f361cf3a12e9f82ad24fac5e75d43ef0b9caa, 8b02316c8353722f26276702c99fd477da6c8cd3, d43de6cc91b7c55701fdf37662e8e0cb2a33d523, ea112ba5580b4f32303b45af857e352e48b13f34, 7bd8c650298b2a1d1b81df4fdc619b735ff60f2e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/299
 
-T-03 | Preserve guarded standalone recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Decomposed during Discovery
-  target_files:
+T-03 | Preserve guarded standalone recovery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently verified capability diagnostics and ordered handoff preflight
+  target_files: workflows/spec-run.md, scripts/check-lint-instructions.py, scripts/check-context-pack.py
   blocker: none
-  notes: none
+  notes: tdd: smoke, three initial and two corrective tests failed for the expected reason, then passed unchanged. Independent review required applying held tracked cleanliness and validating present optional Finalization markers. Both corrections passed focused recheck and existing context fingerprint checks. Related retired-name lint references remain for the source removal leaf.
+  branch: fix/preserve-standalone-recovery
+  base_branch: fix/retire-managed-skill-links
+  base_commit: 7bd8c650298b2a1d1b81df4fdc619b735ff60f2e
+  commits: 377b1623bbf5d852a999f461daa606ff4a684bf2, de09c4be40ed93df661d2f0c89954b3d18a2ffb0, c164fa7dc8d84e1b768517b8123017dc086ee0b4, aa4755a08170daedb2e4cce5cb98d3cd523c2379
+  pr: none
 
 T-04 | Remove the retired workflow from active instructions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed during Discovery
