@@ -486,7 +486,7 @@ class GraphMeasurementTests(LauncherFixture):
 
     def test_overlapping_regions_duplicate_paths_and_features_count_whole_files_once(self) -> None:
         self.write_rule("x", load="always")
-        self.append("harness/claude/always-on.md", "Load `x`.\n")
+        self.append("harness/claude/always-on.md", "Load `x` for verification.\n")
         self.write("rules/a.md", sized_text("---\ndescription: Apply policy\nload: on-demand\n---\n## Policy\n", 40))
         self.write("rules/b.md", sized_text("---\ndescription: Apply policy\nload: on-demand\n---\n## X\n### Y\nNested.\n## Z\n", 50))
         self.write("rules/reference/c.md", sized_text("---\ndescription: Explain policy\n---\n## Rationale\n", 25))
@@ -2993,8 +2993,22 @@ class DeliveredInstructionTierTests(unittest.TestCase):
         self.assertGreater(len(record["rows"]), 0)
         graph = engine["InstructionGraph"](engine["SourceInputs"](SOURCE))
         reach = engine["ObligationReach"](graph)
+        retired_consumer = "pipeline"
+        retired_path = f"workflows/{retired_consumer}.md"
+        self.assertNotIn(retired_path, graph.sources.names)
+        historical_source = (SOURCE / "docs/audits/workflow-retirement-source.txt").read_bytes()
+        source_digest = hashlib.sha256(historical_source).hexdigest()
+        self.assertEqual(source_digest, "d6d95180243771818f1733712fa50a61ae63fc91cf7d034fc85ddc4822b49b9e")
+        historical_inputs = engine["SourceInputs"](SOURCE)
+        historical_inputs.names.append(retired_path)
+        historical_inputs.paths.append(retired_path)
+        historical_inputs.files[retired_path] = engine["SourceFile"](
+            historical_source, historical_source.decode("utf-8"), source_digest)
+        historical_graph = engine["InstructionGraph"](historical_inputs)
+        historical_reach = engine["ObligationReach"](historical_graph)
         identifiers = set()
         narrowed = []
+        historical_rows = []
         for row in record["rows"]:
             with self.subTest(row=row.get("id")):
                 required = {"id", "kind", "statement", "source", "disposition", "consumers",
@@ -3011,7 +3025,12 @@ class DeliveredInstructionTierTests(unittest.TestCase):
                     self.assertIsInstance(row[field], str)
                     self.assertTrue(row[field].strip())
                 self.assertIsInstance(row["consumers"], list)
-                for consumer in row["consumers"]:
+                active_consumers = [consumer for consumer in row["consumers"] if consumer != retired_consumer]
+                has_historical_consumer = retired_consumer in row["consumers"]
+                if has_historical_consumer:
+                    historical_rows.append(row["id"])
+                    self.assertEqual(row["consumers"].count(retired_consumer), 1)
+                for consumer in active_consumers:
                     self.assertIn(f"workflows/{consumer}.md", graph.sources.names)
                 condition = row["load_condition"]
                 self.assertIsInstance(condition, str)
@@ -3036,16 +3055,30 @@ class DeliveredInstructionTierTests(unittest.TestCase):
                     continue
                 destination = row.get("destination")
                 self.assertTrue(engine["map_location"](destination), destination)
-                self.assertIn(destination["path"], graph.sources.files)
-                target = graph.sources.files[destination["path"]]
+                path = destination["path"]
+                if path == retired_path:
+                    self.assertEqual(row["consumers"], [retired_consumer])
+                    self.assertNotIn(path, graph.sources.files)
+                sources = historical_inputs if path == retired_path else graph.sources
+                self.assertIn(path, sources.files)
+                target = sources.files[path]
                 region = (1, len(target.text.splitlines()))
                 if "section" in destination:
                     matches = engine["resolve_sections"](target.text, destination["section"])
                     self.assertEqual(len(matches), 1, destination)
                     region = (matches[0].start, matches[0].end)
                 if row["kind"] in engine["OBLIGATION_KINDS"]:
-                    self.assertFalse(destination["path"].startswith("rules/reference/"))
-                    self.assertEqual(reach.missing(row, destination["path"], region), [], row)
+                    self.assertFalse(path.startswith("rules/reference/"))
+                    if has_historical_consumer:
+                        historical = {**row, "consumers": [retired_consumer]}
+                        self.assertEqual(historical_reach.missing(historical, path, region), [], row)
+                    if active_consumers or not has_historical_consumer:
+                        active = {**row, "consumers": active_consumers}
+                        self.assertEqual(reach.missing(active, path, region), [], row)
+        self.assertEqual(historical_rows, [
+            f"OBL-{number:03d}" for number in (28, 30, 31, 32, 33, 34, 36, 38, 39, 40,
+                                              53, 55, 57, 65, 66, 74, 82, 85, 154, 155)
+        ])
         self.assertTrue(self.summary_path.is_file(), "Record scoped changes in the measurement summary.")
         summary = self.summary_path.read_text(encoding="utf-8")
         for identifier in narrowed:
@@ -3161,7 +3194,7 @@ class ReferenceDeploymentFixture(LauncherFixture):
         shutil.rmtree(self.root)
         for directory in ("rules", "workflows", "principles", "harness", "templates"):
             shutil.copytree(SOURCE / directory, self.root / directory, symlinks=True)
-        for name in ("sync.sh", "physical-tmpdir.sh", "deploy-skills.py",
+        for name in ("sync.sh", "physical-tmpdir.sh", "deploy-skills.py", "retired-workflows.txt",
                      "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py"):
             self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
