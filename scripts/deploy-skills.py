@@ -42,6 +42,7 @@ _JOURNAL_NAME = "journal.json"
 _LOCK_NAME = "deploy.lock"
 _REGISTRY_PATH = Path("orchestrail/projects")
 _LEGACY_PROJECT_DIRS = frozenset({".windsurf", ".devin"})
+_RETIRED_SKILL_NAMES = frozenset({"phase-pipeline", "pipeline"})
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _NO_NATIVE_HOOK = '{"reason":"no-native-adapter","status":"unavailable"}'
 _NAVIGATION_DECLARATION = b"codegraph-helper: {{selected-source}}"
@@ -722,7 +723,20 @@ def _plan_harness(
         if directory in owned_obsolete:
             continue
         mode = _mode(directory, "unsafe-target")
-        if mode is not None and stat.S_ISDIR(mode):
+        if mode is None:
+            continue
+        if name in _RETIRED_SKILL_NAMES:
+            # Path lookup can also find a differently cased skill on some filesystems.
+            if directory not in directory.parent.iterdir():
+                continue
+            if stat.S_ISDIR(mode):
+                skill = directory / "SKILL.md"
+                skill_mode = _mode(skill, "unsafe-target")
+                if skill_mode is not None and not stat.S_ISREG(skill_mode):
+                    leftovers.append(skill)
+                    continue
+            leftovers.append(directory)
+        elif stat.S_ISDIR(mode):
             leftovers.append(directory)
 
     data = {
@@ -808,7 +822,7 @@ def _build_plan(
     manifest_dir = state.manifest_dir
     journal = _read_journal(manifest_dir / _JOURNAL_NAME, adapters) if recover else _Journal({}, None)
     skills = _load_skill_sources(source)
-    leftover_names = sorted(_load_leftover_names(source) - skills.keys())
+    leftover_names = sorted((_load_leftover_names(source) | _RETIRED_SKILL_NAMES) - skills.keys())
     source_revision = _source_revision(source)
 
     actions: list[_Action] = []
@@ -821,13 +835,13 @@ def _build_plan(
         manifest = _read_manifest(path, adapter)
         adapter_journal = {key: entry for key, entry in journal.entries.items()
                            if _adapter_target(adapter, key) is not None}
-        changes, updated, messages, leftover_directories = _plan_harness(
+        changes, updated, messages, leftover_paths = _plan_harness(
             adapter, skills, hook_result, manifest, adapter_journal, source_revision=source_revision,
             leftover_names=leftover_names,
         )
         actions.extend(changes)
         notices.extend(messages)
-        leftovers.extend(leftover_directories)
+        leftovers.extend(leftover_paths)
         if manifest is None or manifest.contents != updated:
             manifests[path] = updated
             previous_manifests[path] = None if manifest is None else _digest(manifest.contents)
@@ -1050,9 +1064,9 @@ def _apply_plan(
     _report_leftovers(plan.leftovers)
 
 
-def _report_leftovers(directories: tuple[Path, ...]) -> None:
-    for directory in directories:
-        print(f"leftover {directory} (not removed; review, then remove it manually)")
+def _report_leftovers(paths: tuple[Path, ...]) -> None:
+    for path in paths:
+        print(f"leftover {path} (not removed; review, then remove it manually)")
 
 
 def _read_project_registry(registry: Path) -> tuple[Path, ...] | None:
@@ -1137,7 +1151,7 @@ def _add_project_links(
     linked = 0
     with entries:
         for entry in entries:
-            if destination / entry.name in registry_addresses:
+            if entry.name in _RETIRED_SKILL_NAMES or destination / entry.name in registry_addresses:
                 continue
             try:
                 if not entry.is_dir():
@@ -1155,31 +1169,47 @@ def _add_project_links(
     return linked
 
 
-def _remove_broken_project_links(
-    adapter: _Adapter, destination: Path, directory: int, registry_addresses: set[Path],
+def _project_link_is_broken(name: str, directory: int) -> bool:
+    try:
+        os.stat(name, dir_fd=directory)
+    except OSError as error:
+        if error.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+            return True
+        raise
+    return False
+
+
+def _reconcile_project_links(
+    adapter: _Adapter, destination: Path, directory: int, registry_addresses: set[Path], *, refresh: bool,
 ) -> int:
-    prefixes = (f"{adapter.skills_dir}/", f"{adapter.skills_dir_resolved}/")
+    global_roots = (adapter.skills_dir, adapter.skills_dir_resolved)
+    prefixes = tuple(f"{root}/" for root in global_roots)
     unlinked = 0
     with os.scandir(directory) as entries:
         for entry in entries:
-            if destination / entry.name in registry_addresses or not entry.is_symlink():
+            retired = entry.name in _RETIRED_SKILL_NAMES
+            link = destination / entry.name
+            if (not refresh and not retired) or link in registry_addresses or not entry.is_symlink():
                 continue
             try:
                 original = entry.stat(follow_symlinks=False)
-                if not os.readlink(entry.name, dir_fd=directory).startswith(prefixes):
-                    continue
-                try:
-                    os.stat(entry.name, dir_fd=directory)
-                except OSError as error:
-                    if error.errno not in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
-                        raise
+                target = os.readlink(entry.name, dir_fd=directory)
+                if retired:
+                    # Generated links may carry a trailing slash. Keep every other
+                    # difference in the stored target, including relative paths.
+                    exact_targets = tuple(str(root / entry.name) for root in global_roots)
+                    remove = target.rstrip("/") in exact_targets
                 else:
-                    continue
-                _check_directory_identity(destination, directory)
-                current = os.stat(entry.name, dir_fd=directory, follow_symlinks=False)
-                if os.path.samestat(original, current):
-                    os.unlink(entry.name, dir_fd=directory)
-                    unlinked += 1
+                    remove = target.startswith(prefixes) and _project_link_is_broken(entry.name, directory)
+                if remove:
+                    _check_directory_identity(destination, directory)
+                    current = os.stat(entry.name, dir_fd=directory, follow_symlinks=False)
+                    if os.path.samestat(original, current):
+                        os.unlink(entry.name, dir_fd=directory)
+                        unlinked += 1
+                        continue
+                if retired:
+                    _report_leftovers((link,))
             except FileNotFoundError:
                 continue
     return unlinked
@@ -1208,7 +1238,7 @@ def _project_links(
             if refresh and error.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
                 return 0, 0
             raise
-        unlinked = _remove_broken_project_links(adapter, destination, directory, registry_addresses) if refresh else 0
+        unlinked = _reconcile_project_links(adapter, destination, directory, registry_addresses, refresh=refresh)
         return _add_project_links(adapter, destination, directory, registry_addresses), unlinked
 
 
