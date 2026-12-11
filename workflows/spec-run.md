@@ -74,9 +74,24 @@ Read the capability records from the always-on instructions. Check `sub-agents`,
 `agent-messaging`, then `git`, in that order. For each, require `state: yes` and
 the matching session tool with permission to use it. Run this check before
 repository mode, Step 0, and any write, branch, commit, spawn or run-log record.
-For the first unavailable key, report its declaration, including `absent` if the
-record is missing, and the session tool's availability. **stop**: "spec-run requires capability <key> (declared: <yes|no|unknown|absent>; session tool: <available|unavailable>). <next-step>"
-Replace `<next-step>` with `Use /pipeline <task-directory> for the single-session path.`
+For the first unavailable key, report its exact declaration, using `absent` when
+the record is missing. Report the session tool as `available` if present and permitted,
+`unavailable` if absent, or `unpermitted` if present without established permission.
+A scoped positive record that does not match this session cannot satisfy the guard.
+Keep its declaration verbatim and explain the scope mismatch in the recovery guidance.
+**stop**: "spec-run requires capability <key> (declared: <yes|no|unknown|absent>; session tool: <available|unavailable|unpermitted>). <next-step>"
+For `<next-step>`, explain how to restore the failed capability. For a standalone
+invocation, offer phase guidance only if its prerequisites can be verified read-only.
+Apply Discovery Step 0's spec, phase and task resolution rules. Check the resolved spec
+and any matching task for a delivery binding or unresolved orchestrated checkpoint.
+For a valid new spec without pending ownership, give `/discovery <spec-path>` with
+`--phase N` when applicable. For an existing task, require valid ordered phase markers
+and no pending class-B questions before advising any phase. For completed Discovery
+in a quick task, use `spec-run → ## Standalone quick recovery`. Otherwise report the
+first incomplete phase with the actual resolved path only if its own Guard is met.
+If ownership or prerequisites cannot be established, report that blocker and the
+capability restoration step. Execute no suggested phase. Verified delivery children
+retain the bound checkpoint and report the failure to their parent.
 Unavailable `worktrees` or `concurrent-sub-agents` do not stop the sequential run.
 
 Require an existing spec, supported worker messaging, and passing git preflight. Read
@@ -188,6 +203,11 @@ proceed through its reconciliation action; report and stop on all other tracked 
    multi-phase selection and collision guards. Resolution itself writes nothing; let
    Discovery initialize a fresh task once.
 
+For existing quick state on a non-dry run, apply `spec-run → ## Standalone quick recovery`
+after applicable repository preflight and before checkpoint recovery actions and run
+logging. Pass the held tracked-clean result from item 1 when present. Continue
+preflight below only for an unfinished Discovery checkpoint.
+
 Recognize a verified stopped composite attempt before ordinary helper recovery.
 Inspect its bound private evidence read-only even when the checkpoint helper is
 available. Use the manual stopped path for that boundary without a receipt and
@@ -267,10 +287,8 @@ questions to the parent for a recorded decision before affected work starts.
 In multi-repository mode supply the repository set; Discovery records it in
 `state.md → ## Repositories` and routes every leaf to one repository. Discovery writes
 only the shared knowledge base in `ROOT`, never inside a repository.
-Spawn the **Arbiter** after task artifacts exist, before execution; give it current spec,
-state, plan and relevant project context. Use the session-default role worker without a
-model override after checking current worker capabilities, permissions and restrictions;
-no leaf plan cell governs this spawn. Retain it by message for this session.
+Reuse Discovery's artifact and progress report. Hold the phase recommendation from
+its return until the batch gate and quick recovery checks have finished.
 
 `protocol-orchestration-escalation → ## Escalation protocol` governs Discovery: resolve class A with cited
 sources; collect class B in `## Open Questions (batch)`. No worker may infer missing intent.
@@ -286,8 +304,9 @@ verified scope, **stop** and retain the pending question and checkpoint.
 
 Standalone: stop at the class-B gate when there are open questions.
 
-- **Empty** → report "No open questions. Proceeding to execution." and continue.
-- **Non-empty** → present every question as one list. For each: the question, why it is not
+- **Empty** → report "No open questions." and continue.
+- **Non-empty** → start or reuse the Arbiter for this decision gate using the dispatch
+  rules below. Present every question as one list. For each: the question, why it is not
   answerable from the artifacts, 2–3 options with consequences, and the Arbiter's
   recommendation. Then **stop and wait**.
 
@@ -296,9 +315,64 @@ Write the human's answers into `### Assumptions` (one line each, source: `user`)
 
 The batch gate runs before any branch is created. After answers, reconcile any affected
 unstarted plan, descriptions and design before continuing; skip no unresolved questions
-on resume. If `flow: quick`, this branch-per-leaf workflow has no leaf plan: **stop** and
-report `/pipeline <task-directory>` as the supported inline route. Do not invent a
-leaf, silently promote the tier or implement code in the Orchestrator.
+on resume. For `flow: quick`, apply `spec-run → ## Standalone quick recovery` before
+model selection, stack setup or any execution. Close the existing run as stopped for
+a handoff or blocker, or as completed when reporting completed Validation.
+
+Spawn the **Arbiter** for continuing full-flow work if the batch gate has not already
+started one. Give it the current spec, state, plan if present and relevant project
+context. Use the session-default role worker without a model override after checking
+current worker capabilities, permissions and restrictions. No leaf plan cell governs
+this spawn. Retain it by message for this session.
+
+---
+
+## Standalone quick recovery
+
+Apply this read-only route to `flow: quick` using the resolved absolute task directory
+from Discovery Step 0. Preserve the state and every checkpoint. Create no leaves or
+branches, dispatch no workers and perform no stack reconciliation writes.
+
+Before advising a phase, check the exact task for a delivery binding or unresolved
+orchestrated checkpoint. Inspect recorded delivery, branch and publication state,
+including the interrupted composite evidence described in Step 0. For existing private
+attempts, reports and receipts, apply the evidence checks in
+`contract-checkpoint-manual → ## Manual route` without taking its recovery actions.
+If work remains under one of these owners, or ownership cannot be established,
+**stop**: "Resolve <binding or checkpoint> before resuming <task-directory>."
+Route verified delivery children back to the bound parent.
+
+Read `## Phases` in `state.md`. Require one canonical marker each for Discovery,
+Execution and Validation. The `finalization:` marker may be absent in legacy state.
+If present, require one canonical marker for Finalization. A started phase requires
+all predecessors to be complete. If a required marker is missing or any marker is
+duplicated, malformed or out of order, **stop**: "Repair <marker or contradiction>
+in <task-directory>/state.md." If `## Open Questions (batch)` has unanswered class-B
+questions, retain and report them at the existing decision stop. For these blockers,
+give no phase recommendation.
+
+If Discovery is unfinished and the ordered markers are valid, return to its existing
+resume checkpoint in Step 0. Once `discovery: complete`, require `## Contract (quick)`
+with Off-limits, Invariants and Acceptance Criteria. If incomplete, **stop**: "Resolve
+the incomplete quick contract in <task-directory>/state.md." Give no phase recommendation.
+
+Before a phase handoff, apply the held tracked-clean decision from Step 0 read-only.
+Otherwise verify the current tracked status read-only. After fresh Discovery, use
+the preflight result and the recorded artifact changes to attribute expected unstaged
+Discovery writes. Refuse any staged changes, unrelated unstaged changes or conflicted
+tracked entries. If any of those are present or the check is unverifiable, **stop**:
+"Resolve <exact tracked paths or missing preflight evidence> before resuming
+<task-directory>." Give no phase recommendation.
+
+With all prerequisites satisfied, substitute the actual resolved task path in the
+applicable command. Report the command without invoking it.
+
+- Execution incomplete → **stop**: "Resume with `/execution <task-directory>`."
+- With `execution: complete` and Validation incomplete → **stop**: "Resume with
+  `/validation <task-directory>`."
+- With `validation: complete`, report completion. Finalization remains a separate
+  invocation of `/finalization <task-directory>` after verified integration and subject
+  to its existing Guard.
 
 ---
 

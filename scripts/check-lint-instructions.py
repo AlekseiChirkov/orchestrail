@@ -2135,18 +2135,74 @@ class CanonicalWorkflowMigration(unittest.TestCase):
         self.assertIn("always-on", guard)
         stop = [line for line in guard.splitlines() if "**stop**" in line]
         message = ("spec-run requires capability <key> (declared: <yes|no|unknown|absent>; "
-                   "session tool: <available|unavailable>). <next-step>")
+                   "session tool: <available|unavailable|unpermitted>). <next-step>")
         self.assertEqual(len(stop), 1, guard)
         self.assertIn(message, stop[0])
-        self.assertTrue(any(
-            "Use /pipeline <task-directory> for the single-session path." in line and "**stop**" not in line
-            for line in guard.splitlines()
-        ), guard)
+        self.assertNotIn("/pipeline", guard)
+        self.assertRegex(guard, r"(?is)restor.{0,120}capabilit")
+        self.assertRegex(guard, r"(?is)standalone.{0,160}prerequisite")
+        self.assertIn("`/discovery <spec-path>`", guard)
+        for blocker in ("delivery binding", "orchestrated checkpoint"):
+            self.assertIn(blocker, guard)
         self.assertRegex(guard, r"(?is)state: yes.{0,180}(?:session|tool)")
         self.assertRegex(guard, r"(?is)before.{0,200}writ.{0,200}branch.{0,100}commit.{0,100}spawn.{0,100}(?:log|telemetry)")
         for heading in ("## Run Logging", "## Step 0"):
             self.assertLess(document.index("## Guard"), document.index(heading))
         self.assertNotRegex(guard, r"(?m)\brequire\b[^\n]*(?:worktrees|concurrent-sub-agents)")
+
+    def test_standalone_quick_recovery_precedes_stack_effects_on_both_paths(self) -> None:
+        document = current("workflows/spec-run.md")
+        resume = section(document, "## Step 0 — Preflight and resume")
+        discovery = section(document, "## Step 1 — Discovery, with the batch gate")
+        route = section(document, "## Standalone quick recovery")
+        shared_route = "`spec-run → ## Standalone quick recovery`"
+        for entry in (resume, discovery):
+            self.assertIn(shared_route, entry)
+        self.assertLess(resume.index("resolution only"), resume.index(shared_route))
+        self.assertLess(resume.index(shared_route), resume.index("Checkpoint route:"))
+        self.assertLess(discovery.index("### The batch gate"), discovery.index(shared_route))
+        self.assertLess(discovery.index(shared_route), discovery.index("Spawn the **Arbiter**"))
+        self.assertRegex(route, r"(?is)resolved.{0,60}absolute task directory")
+        self.assertRegex(route, r"(?is)read-only")
+        self.assertRegex(route, r"(?is)create no.{0,100}leav.{0,100}branch")
+
+    def test_standalone_quick_recovery_checks_ownership_and_state_before_advising(self) -> None:
+        route = section(current("workflows/spec-run.md"), "## Standalone quick recovery")
+        self.assertIn("`flow: quick`", route)
+        self.assertIn("`discovery: complete`", route)
+        preconditions, execution_command, remaining = route.partition("`/execution <task-directory>`")
+        self.assertTrue(execution_command, "Incomplete Execution needs a standalone resume command")
+        self.assertIn("`## Phases`", preconditions)
+        self.assertIn("`## Contract (quick)`", preconditions)
+        self.assertIn("`## Open Questions (batch)`", preconditions)
+        for blocker in ("delivery binding", "orchestrated checkpoint", "out of order"):
+            self.assertIn(blocker, preconditions)
+        self.assertIn("**stop**", preconditions)
+        self.assertRegex(preconditions, r"(?i)no phase recommendation")
+        self.assertIn("`execution: complete`", remaining)
+        self.assertIn("`/validation <task-directory>`", remaining)
+        self.assertRegex(remaining, r"(?is)`validation: complete`.{0,120}report.{0,100}complet")
+        self.assertRegex(remaining, r"(?is)finalization.{0,160}integration|integration.{0,160}finalization")
+        for phase in ("execution", "validation"):
+            guard = section(current(f"workflows/{phase}.md"), "## Guard")
+            self.assertIn("resume", guard)
+            self.assertIn("absent `flow:` means `full`", guard.lower())
+
+    def test_standalone_quick_handoff_applies_read_only_tracked_clean_check(self) -> None:
+        route = section(current("workflows/spec-run.md"), "## Standalone quick recovery")
+        preconditions = route.partition("`/execution <task-directory>`")[0]
+        self.assertRegex(preconditions, r"(?is)held tracked-clean decision.{0,120}read-only")
+        self.assertRegex(preconditions, r"(?is)otherwise.{0,70}verify.{0,60}tracked")
+        self.assertRegex(preconditions, r"(?is)staged.{0,30}unstaged.{0,100}\*\*stop\*\*")
+        self.assertRegex(preconditions, r"(?is)no phase recommendation")
+        self.assertIn("perform no stack reconciliation writes", preconditions)
+
+    def test_standalone_quick_handoff_validates_optional_finalization_marker(self) -> None:
+        route = section(current("workflows/spec-run.md"), "## Standalone quick recovery")
+        preconditions = route.partition("`/execution <task-directory>`")[0]
+        self.assertRegex(preconditions, r"(?is)`finalization:`.{0,65}(?:absent|omitted)")
+        self.assertRegex(preconditions, r"(?is)(?:present|exists).{0,90}(?:one|unique).{0,45}canonical")
+        self.assertRegex(preconditions, r"(?is)duplicat.{0,35}malform.{0,90}\*\*stop\*\*")
 
     def test_isolated_export_installation_matches_all_resolved_sources(self) -> None:
         commands = {new for _, new, *_ in COMMANDS} | {name for names in UNCHANGED_WORKFLOWS.values() for name in names}
