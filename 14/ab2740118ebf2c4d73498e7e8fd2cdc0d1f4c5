@@ -1,0 +1,19 @@
+scripts/check-codegraph-cache.py
+  s_4b45b87a4e56e4::t_0fb219cdb354ab 296-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14ab2740118ebf2c4d73498e7e8fd2cdc0d1f4c5",
+  "prompts": {},
+  "sessions": {
+    "s_4b45b87a4e56e4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2651c-f0d4-7f01-b48c-a765a22c0bf3",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
