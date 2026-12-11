@@ -1,0 +1,31 @@
+.ai/memory/architecture.md
+  s_c642c99534cf95::t_42262dc490569b 555
+rules/contract-git-finalization.md
+  s_d6d4d129923967::t_748be3b4d70ad5 29-37
+scripts/phase-finalize.py
+  s_d6d4d129923967::t_91b76213561bfa 171-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a4503bf0de32adad651f3b32021d477a386dbaa8",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_d6d4d129923967": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-abd09abd711367b34",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
