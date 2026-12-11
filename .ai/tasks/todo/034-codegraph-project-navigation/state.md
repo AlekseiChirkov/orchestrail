@@ -162,8 +162,8 @@ T-05 | Deploy graph navigation to both harnesses | atomic-tests: green | atomic-
   branch: feat/codegraph-global-policy
   base_branch: feat/codegraph-navigation
   base_commit: 9af8544f0a4da7757f3726fc2b4bd25a6d4128fa
-  commits: caf4b5afdb23c82456b4e4d8b5b5b4990ca84d41, 55307f08d84d688b219690f30f365b2530b8494f, cff1a07fd0c946d357e4819a4948a9ea1ca34e6c, 22e5291fea8e18ff4e24b5afeb506a203ed3f4d5, c4ef25b82f175d5cfef48fcf66e2e9dd6633d91b
-  pr: none
+  commits: caf4b5afdb23c82456b4e4d8b5b5b4990ca84d41, 55307f08d84d688b219690f30f365b2530b8494f, cff1a07fd0c946d357e4819a4948a9ea1ca34e6c, 22e5291fea8e18ff4e24b5afeb506a203ed3f4d5, c4ef25b82f175d5cfef48fcf66e2e9dd6633d91b, 1aeca872a89d35d16590459f44405eac335de224
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/306
 
 T-06 | Verify release and discovery evidence | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Discovery decomposition recorded
