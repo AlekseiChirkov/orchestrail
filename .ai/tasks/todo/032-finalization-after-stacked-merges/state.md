@@ -1,0 +1,148 @@
+spec_path: .ai/specs/032-finalization-after-stacked-merges.md
+contract_version: 0.9.0
+flow: full
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+
+### Goal
+→ archived to state-archive.md
+
+### Affected Parts
+→ archived to state-archive.md
+
+### Codebase Analysis
+→ archived to state-archive.md
+
+### Open Questions
+→ archived to state-archive.md
+
+### Assumptions
+- Task directory name → `032-finalization-after-stacked-merges`, the default `NNN-<slug>` of the
+  source discovery contract (no `## Task directory naming` section in `.ai/README.md`) (source:
+  `workflows/discovery.md` Step 0 item 3; spec 033).
+- Test location for pull request head criteria needing a Final Verification record → the
+  Implementer may place them in `scripts/check-finalization-workflow.py` or move the fixture
+  helpers to the shared fixture (source: spec Notes H-4).
+- flow: full — gate: 1fail 2fail 3fail 4pass (more than 3 files; new acceptance invariant; shipped
+  finalization and hook behaviour change; no schema migration — DM-1 is additive). Verified
+  delivery child: full flow is the delegated route (source: `contract-delivery → ## Child handoffs`).
+
+## Open Questions (batch)
+None
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04
+
+## Model Selection
+selection: complete
+provider: anthropic (Claude Code session; workers spawned through the sub-agent tool)
+catalog: absent (`~/.config/orchestrail/model-catalog.md`); no refresh authorized
+fallback: owner configuration `~/.config/orchestrail/model-fallback.json` (created 2026-12-09 on the owner's instruction): default `anthropic/claude-opus-5-5`, effort `high`
+support: unknown — on 2026-12-10 the sub-agent tool exposes only the aliases sonnet, opus, haiku and fable; exact identities, context windows and tool bounds not observed
+economics: no qualified comparable-task cost evidence; `cost_comparisons` empty
+actual execution identity and effort: unobserved
+note: helper `scripts/model-catalog.py --select` run per leaf on 2026-12-10 (status selected, confidence preliminary); workers run as session-default role workers without a model override unless eligibility is independently established
+- T-01 | model: `claude-opus-5-5` | confidence: preliminary | floor 5, core-invariant | scores C4 A2 V3 R4 Ver4 Crit4 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 598900f19ecaf1efaf06d5e4398fe36af7a79001afb9c6de08fb0ba19320b3f4
+  plan_row_sha256: 675a9555a31be268501ee20b45b99c0739a186f7b60dd7cf3adba077ca66b053
+- T-02 | model: `claude-opus-5-5` | confidence: preliminary | floor 5, core-invariant | scores C4 A2 V3 R4 Ver4 Crit4 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: a22efdfc0642db141428ad4603e4a42a7fc22e6a5189fb4a3b5cdfc530ec3b06
+  plan_row_sha256: 4765eda283357eda280d757a597178da2fd0a31a42333e9b9a9e2ce2a1fd5f44
+- T-03 | model: `claude-opus-5-5` | confidence: preliminary | floor 5, security and core-invariant | scores C4 A2 V3 R5 Ver4 Crit5 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 704d6d603c57340a2ede95839f48961aa4eebc1766abc81902e67875b241ccff
+  plan_row_sha256: 2a5a02faac4d2ea9b41e1a82fcf07683d3528e9cff4f4166e09abc441f063520
+- T-04 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V2 R2 Ver4 Crit2 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 67ea75781994ac5e9e8f99af80b65c87c29f4d898e63a334dcf0e902b824c3e3
+  plan_row_sha256: 413fb03d1eb73e71e49b313564dec3055a1bec63c617401aee1cfec8ec291fcd
+
+## Subtask Progress
+
+T-01 | Stack-merge pull request heads | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  branch: feat/stack-merge-pull-request-heads
+  base_branch: main
+  base_commit: 573b14a6edf58d4ce09b8987291f071a2d3508ca
+  commits:
+  pr:
+  last_action: not-started
+  target_files: scripts/finalization_evidence.py, scripts/check-finalization-workflow.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+T-02 | Stack-merge remote tips and deletion lease | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+T-03 | Hook verification of stack-merge leases | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: hooks/git_rails.py, scripts/check-finalization-safety.py
+  blocker: none
+  notes:
+
+T-04 | Stack-merge policy, decision record and baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
+  blocker: none
+  notes:
+
+## Solution Design
+
+### Variants
+→ archived to state-archive.md
+
+### Decision
+V1 — independent helper and hook implementations of C-1, each through its component's existing read wrappers, with the hook limited to conditions 2–6 for the exact planned remote deletion of one candidate.
+adr: triggered — validation/authorization strategy and a lasting constraint (independent hook verification, original tips alone define recovery); provisional record created by `/adr-new --provisional` and promoted at task Validation.
+adr: [ADR-0045](../../../adr/0045-task-032-stack-merge-finalization.md) — Provisional 2026-12-10
+design-basis: v1 local:adr/index.md=e06963050fc4eb5a2b3d4b45e8a221fdfd9b677162be31332c4955ed6ece44a8; local:principles/architecture.md=0d3c81b3aa7c0a3bae451ddfbb9701e8e8c5bf261f5c1197b255e95118a783c8; local:principles/coding.md=b5cf4c24c7b142ec9226198cb663dfc2692881c76d2deb90fb41a29019215d93; local:principles/domain.md=3b1b094f02edb166aa2ed8ac90f6641caf14a2cb4be83ded4f6cac842656ca28; spec:032-finalization-after-stacked-merges.md=14e4321c6a8bf7b1a5e75fc3cb2476f27a68b88ee3551400f8c9dacc6e894909
+
+### Scope
+#### In
+- C-1 stack-merge rule and C-2 phrases in the finalization helper, applied to post-merge pull request heads and to remote tips (first observation and journal-bound), with `stack_merge_heads` on every post-merge candidate.
+- Remote deletion lease on a verified stack-merge tip; recovery, local deletion and candidate `expected_tip` unchanged.
+- Independent hook verification of a stack-merge lease within 4 + N added reads per evaluation.
+- Policy rule text, helper docstring, decision record, architecture snapshot, regenerated coverage baseline.
+#### Out
+- Squash, rebase, fast-forward and octopus integration; merge-content verification; pre-review changes; local branches moved to merges; new refusal codes, CLI options, hosted reads or hook network reads; `scripts/validate-contracts.sh` inventory; running the finalization of task 029.
+
+### Rejected
+→ archived to state-archive.md
+
+### Off-limits
+- Recorded `commits:`, `base_commit:`, `pr:` and `delivery_heads` data are never written or supplemented.
+- Pre-review keeps requiring an `OPEN` pull request at the exact original tip and a remote branch at the original tip.
+- `scripts/finalization_recovery.py`, recovery pack contents, recovery commands and `workflows/finalization.md` stay unchanged.
+- The frozen inventory of `scripts/validate-contracts.sh` and the pinned validator-runtime fixtures stay unchanged.
+- The hook reads no `stack_merge_heads`, pull request receipt or other journal classification as evidence, and makes no network read.
+- No new refusal code, CLI subcommand or option, and no new hosted-service read.
+
+### Invariants
+- Recovery plans and verified recovery packs contain only the candidates' original tips.
+- A candidate's `expected_tip`, local deletion action and `recovery_command` name its original tip.
+- A journal-bound `expected_remote_tip` is never rebound; a live remote that differs from it is refused with `remote-tip-changed`.
+- Every refusal outside the stack-merge acceptance keeps its existing code and existing reason text, with only `; <C-2 phrase>` appended where the spec requires it.
+- The hook decision leaves every project file and Git object unchanged and adds at most 4 + N Git reads per evaluation.
+- Every existing test of the three finalization suites passes unmodified.
+
+### Acceptance Criteria
+- AC-01 to AC-23 of `.ai/specs/032-finalization-after-stacked-merges.md` hold as written there, distributed as T-01 (AC-01, AC-03 pull request clause, AC-05, AC-07, AC-08, AC-09, AC-14, AC-15, AC-19), T-02 (AC-02, AC-03 remote clause, AC-04, AC-06, AC-10, AC-13, AC-20, AC-21), T-03 (AC-11, AC-12, AC-22, AC-23), T-04 (AC-17, AC-18 and the baseline part of AC-16); AC-16's full-runner gate runs at task Validation on Linux.
+
+### Autonomous Decision
+
+| Lens | V1 | V2 | V3 |
+|---|---|---|---|
+| Spec fit (REQ-14, REQ-16, REQ-28) | 5 | 3 | 1 |
+| Safety / trust boundary | 5 | 3 | 1 |
+| Simplicity (anti-overengineering) | 4 | 3 | 5 |
+| Consistency with existing patterns (`finalization_git`, helper allowlist) | 5 | 2 | 3 |
+| Reversibility | 4 | 3 | 4 |
+| Total | 23 | 14 | 14 |
+
+Winner: V1. Anti-overengineering check: no new module, no new limit, no cache; each side adds one function in an existing file. Evidence: spec C-1, REQ-14..REQ-16, REQ-28, Notes H-1..H-3; `hooks/git_rails.py:3231-3238`, `:3406-3417`; `scripts/finalization_evidence.py:55-68`, `:1713-1715`, `:1732-1734`.
