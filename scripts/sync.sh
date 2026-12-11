@@ -78,6 +78,7 @@ bash "$ROOT/scripts/measure-context.sh" check --root "$ROOT" || {
 }
 
 HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
+python3 -I "$ENGINE" check-source --from "$ROOT" || exit 1
 if [ -n "$STAGE_ROOT" ]; then
   # Recheck the destination after preflight, before deployment can create anything.
   python3 -I "$ENGINE" stage-target --from "$ROOT" --stage "$STAGE_ROOT" >/dev/null || exit 1

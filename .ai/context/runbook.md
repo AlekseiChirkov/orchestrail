@@ -271,8 +271,12 @@ run directory, and the summary prints its last 60 lines.
    `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`. Active consumers defer
    global changes. `--force` overrides that deferment and the active-project skip.
    Ownership checks, input validation and the deployment lock still apply.
+   Sync verifies the CodeGraph helper source before hook installation and checks
+   it again when assembling managed instructions. Choose a durable source
+   checkout because the generated instructions retain its absolute address.
 3. Check the target paths printed by sync and confirm `/discovery` is available.
 4. Restart open sessions to load the refreshed global instructions.
+   Fresh sessions prepare CodeGraph when eligible project work begins.
 
 ### Add a workflow
 1. Create `workflows/<name>.md` following `.ai/principles/coding.md → Workflow file shape`.

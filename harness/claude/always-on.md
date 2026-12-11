@@ -106,17 +106,22 @@ In multi-repo projects, always load umbrella context before local:
 Principles in `.ai/principles/` extend or narrow `../.ai/principles/` — they do not
 replace unless explicitly stated. Local principles must note what they override and why.
 
+## Project source navigation
+
+Before project source work, apply the global `rule-contract-codegraph-navigation`
+skill, including in fresh workers. Prepare each selected root and query CodeGraph
+first for relationships and flow. The deployed helper address is a JSON string.
+
+```text
+codegraph-helper: {{selected-source}}
+```
+
 ## AST-GREP STRUCTURAL SEARCH POLICY
 
-- Prefer AST-Grep for structural code searches.
-- Use it to locate functions, classes, methods, imports, exports, function calls, and specific syntax patterns.
+- Prefer AST-Grep for exact syntax, including declarations, imports, exports and call expressions.
 - Use ripgrep for plain text, documentation, comments, log messages, and configuration values.
-- Avoid reading entire large files when targeted search results and nearby context are sufficient.
-- Use targeted paths and language filters to limit irrelevant results and project-wide scans.
-- Inspect surrounding code before making changes.
-- Never run broad or destructive structural rewrites without first reviewing the affected matches and impact.
-- Respect project-specific AGENTS.md files. Prefer project-specific rules when they provide more relevant guidance.
-- Fall back to ripgrep when AST-Grep cannot represent the needed search reliably.
+- Scope searches by path and language. Use targeted excerpts when sufficient. Read surrounding code before edits. Review matches and impact before broad or destructive rewrites.
+- Follow project-specific instructions. Use ripgrep when AST-Grep cannot express the search reliably.
 - On this Linux host, run the shared CLI by its full name because /usr/bin/sg is the setgroups utility:
   /home/scareface/Documents/projects/.tools/ast-grep/node_modules/.bin/ast-grep
 - Pass the shared configuration explicitly:

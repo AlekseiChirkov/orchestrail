@@ -44,6 +44,12 @@ _REGISTRY_PATH = Path("orchestrail/projects")
 _LEGACY_PROJECT_DIRS = frozenset({".windsurf", ".devin"})
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _NO_NATIVE_HOOK = '{"reason":"no-native-adapter","status":"unavailable"}'
+_NAVIGATION_DECLARATION = b"codegraph-helper: {{selected-source}}"
+_NAVIGATION_FILES = (
+    "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
+    "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
+    "scripts/delivery_state.py", "scripts/finalization_support.py", "rules/contract-codegraph-navigation.md",
+)
 _OWNERSHIP_RESOLUTION = (
     "changed since the last deployment; save your changes elsewhere, then delete the "
     "file or restore its deployed bytes, and rerun"
@@ -548,8 +554,29 @@ def _load_skill_sources(source: Path) -> dict[str, bytes]:
     return skills
 
 
-def _assemble_always_on(adapter: _Adapter, hook_result: str) -> bytes:
+def _bound_adapter_body(adapter: _Adapter) -> bytes:
     body = _read_source_file(adapter.directory / "always-on.md", "adapter-incomplete")
+    declarations = [line for line in body.splitlines() if line.startswith(b"codegraph-helper:")]
+    if not declarations and b"rule-contract-codegraph-navigation" not in body:
+        return body
+    if declarations != [_NAVIGATION_DECLARATION]:
+        raise _DeploymentError("adapter-incomplete", f"{adapter.name}: expected one CodeGraph helper declaration")
+    source = adapter.directory.parent.parent
+    for relative in _NAVIGATION_FILES:
+        path = source / relative
+        if not _read_managed_file(path, "adapter-incomplete"):
+            raise _DeploymentError("adapter-incomplete", f"missing or empty navigation source: {path}")
+    helper = source / "scripts/codegraph-navigation.py"
+    try:
+        str(helper).encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _DeploymentError("adapter-incomplete", "navigation helper path requires UTF-8") from error
+    address = b"codegraph-helper: " + json.dumps(str(helper)).encode("ascii")
+    return body.replace(_NAVIGATION_DECLARATION, address)
+
+
+def _assemble_always_on(adapter: _Adapter, hook_result: str) -> bytes:
+    body = _bound_adapter_body(adapter)
     capabilities = _read_source_file(adapter.directory / "capabilities.md", "adapter-incomplete")
     result = hook_result if (adapter.directory / "hooks.json").is_file() else _NO_NATIVE_HOOK
     return (body + b"\n<!-- Logging capabilities -->\n" + capabilities
@@ -1345,6 +1372,8 @@ def main() -> int:
     stage_target.add_argument("--stage", dest="target", type=Path, required=True)
     targets = commands.add_parser("targets", allow_abbrev=False)
     targets.add_argument("--from", dest="source", type=Path, required=True)
+    check = commands.add_parser("check-source", allow_abbrev=False)
+    check.add_argument("--from", dest="source", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "deploy":
@@ -1357,6 +1386,10 @@ def main() -> int:
             _link_project(Path(os.path.realpath(args.source)), Path(os.path.abspath(args.project)))
         elif args.command == "stage-target":
             print(_stage_target(Path(os.path.realpath(args.source)), args.target))
+        elif args.command == "check-source":
+            home, _ = _deployment_home()
+            for adapter in _load_adapters(Path(os.path.realpath(args.source)), home):
+                _bound_adapter_body(adapter)
         else:
             _print_targets(Path(os.path.realpath(args.source)))
     except _DeploymentError as error:
