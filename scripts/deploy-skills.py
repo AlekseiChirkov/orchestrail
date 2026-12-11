@@ -191,18 +191,19 @@ def _managed_directory(path: Path, *, create: bool = False) -> Iterator[int]:
         os.close(descriptor)
 
 
-def _read_at(directory: int, name: str) -> bytes | None:
+def _read_at(directory: int, name: str) -> tuple[bytes | None, os.stat_result | None]:
     try:
         info = os.stat(name, dir_fd=directory, follow_symlinks=False)
         if not stat.S_ISREG(info.st_mode):
             raise OSError(errno.EINVAL, "expected a regular file", name)
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
         with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode):
                 raise OSError(errno.EINVAL, "expected a regular file", name)
-            return stream.read()
+            return stream.read(), opened
     except FileNotFoundError:
-        return None
+        return None, None
 
 
 def _check_entry_spelling(directory: int, path: Path, *, required: bool = False) -> None:
@@ -235,7 +236,8 @@ def _read_managed_file(path: Path, error_code: str, *, exact_skill_path: bool = 
             directory = stack.enter_context(_managed_directory(path.parent))
             if exact_skill_path:
                 _check_entry_spelling(directory, path)
-            return _read_at(directory, path.name)
+            contents, _ = _read_at(directory, path.name)
+            return contents
     except FileNotFoundError:
         return None
     except OSError as error:
@@ -662,6 +664,29 @@ def _check_recovery_digest(path: Path, digest: str | None, entry: _JournalEntry)
         raise _DeploymentError("journal-mismatch", f"{path} differs from both recorded digests")
 
 
+def _retired_directory_leftovers(directory: Path) -> list[Path]:
+    files = []
+    report_directory = True
+    try:
+        with _managed_directory(directory) as descriptor, os.scandir(descriptor) as entries:
+            for entry in sorted(entries, key=lambda entry: entry.name):
+                if entry.name.casefold() != "skill.md":
+                    continue
+                try:
+                    mode = entry.stat(follow_symlinks=False).st_mode
+                except FileNotFoundError:
+                    continue
+                files.append(directory / entry.name)
+                report_directory = report_directory and stat.S_ISREG(mode)
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise _DeploymentError("unsafe-target", f"cannot inspect {directory}: {error.strerror}") from error
+    if report_directory:
+        files.append(directory)
+    return files
+
+
 def _plan_harness(
     adapter: _Adapter, skills: dict[str, bytes], hook_result: str, manifest: _Manifest | None,
     journal: dict[Path, _JournalEntry], *, source_revision: str | None, leftover_names: list[str],
@@ -734,12 +759,8 @@ def _plan_harness(
             if directory not in directory.parent.iterdir():
                 continue
             if stat.S_ISDIR(mode):
-                skill = directory / "SKILL.md"
-                skill_mode = _mode(skill, "unsafe-target")
-                if skill_mode is not None:
-                    leftovers.append(skill)
-                    if not stat.S_ISREG(skill_mode):
-                        continue
+                leftovers.extend(_retired_directory_leftovers(directory))
+                continue
             leftovers.append(directory)
         elif stat.S_ISDIR(mode):
             leftovers.append(directory)
@@ -878,11 +899,12 @@ def _deployment_lock(path: Path) -> Iterator[None]:
             os.close(descriptor)
 
 
-def _matches_at(directory: int, path: Path, expected: str | None) -> None:
-    contents = _read_at(directory, path.name)
+def _matches_at(directory: int, path: Path, expected: str | None) -> os.stat_result | None:
+    contents, opened = _read_at(directory, path.name)
     current = None if contents is None else _digest(contents)
     if current != expected:
         raise OSError(errno.EBUSY, "target changed after validation", str(path))
+    return opened
 
 
 def _check_directory_identity(path: Path, descriptor: int) -> None:
@@ -940,14 +962,26 @@ def _check_directory_entry_identity(path: Path, parent: int, directory: int) -> 
         raise OSError(errno.EBUSY, "directory changed after validation", str(path))
 
 
+def _check_verified_file(path: Path, directory: int, verified: os.stat_result | None) -> None:
+    try:
+        current = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError as error:
+        raise OSError(errno.EBUSY, "target changed after validation", str(path)) from error
+    if (verified is None or not os.path.samestat(verified, current)
+            or verified.st_mode != current.st_mode or verified.st_size != current.st_size
+            or verified.st_mtime_ns != current.st_mtime_ns or verified.st_ctime_ns != current.st_ctime_ns):
+        raise OSError(errno.EBUSY, "target changed after validation", str(path))
+
+
 def _unlink_file(path: Path, directory: int, expected: str | None, *, retired_root: int | None = None) -> None:
     _check_directory_identity(path.parent, directory)
-    _matches_at(directory, path, expected)
+    verified = _matches_at(directory, path, expected)
     if retired_root is not None:
         _check_entry_spelling(retired_root, path.parent, required=True)
         _check_entry_spelling(directory, path, required=True)
         _check_directory_identity(path.parent.parent, retired_root)
         _check_directory_entry_identity(path.parent, retired_root, directory)
+        _check_verified_file(path, directory, verified)
     os.unlink(path.name, dir_fd=directory)
     os.fsync(directory)
 
@@ -1334,7 +1368,8 @@ def _ignore_untracked_knowledge(project: Path, state: _DeploymentPaths) -> None:
         try:
             descriptor = os.open(name, flags, mode=0o666, dir_fd=directory)
         except PermissionError:
-            if _has_knowledge_ignore(_read_at(directory, name) or b""):
+            current, _ = _read_at(directory, name)
+            if _has_knowledge_ignore(current or b""):
                 return
             raise
         with os.fdopen(descriptor, "r+b") as stream:
