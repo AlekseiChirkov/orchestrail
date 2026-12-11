@@ -67,8 +67,8 @@ T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: 
   branch: feat/stack-merge-pull-request-heads
   base_branch: main
   base_commit: 573b14a6edf58d4ce09b8987291f071a2d3508ca
-  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb, 4826a0559a4f71a0cfde5aa7e35cc8b294166bd8
-  pr:
+  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb, 4826a0559a4f71a0cfde5aa7e35cc8b294166bd8, aa912b0390f289d3957f55b645bec782bcc0e36e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/290
   last_action: atomic validation complete — DONE on recheck at 4826a055: all nine criteria met, source-guard re-pin verified (two digests), validator clean-clone 925 passed 0 failed
   target_files: scripts/finalization_evidence.py, scripts/check-finalization-workflow.py, scripts/check-phase-finalize.py
   blocker: none
@@ -95,10 +95,15 @@ T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: 
          verification: review T-01 check none — unavailable
 
 T-02 | Stack-merge remote tips and deletion lease | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  branch: feat/stack-merge-remote-leases
+  base_branch: feat/stack-merge-pull-request-heads
+  base_commit: aa912b0390f289d3957f55b645bec782bcc0e36e
+  commits:
+  pr:
   last_action: not-started
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:21962bd7d88526c172eaeb5e30ca9e3682d67767c2d671b417f8336b93082d4e
 
 T-03 | Hook verification of stack-merge leases | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
