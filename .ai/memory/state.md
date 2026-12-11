@@ -7,7 +7,6 @@ of every session. Updated after every phase transition.
 ## Active Tasks
 
 - [032-finalization-after-stacked-merges](../tasks/todo/032-finalization-after-stacked-merges/state.md) | phase: validation | status: complete | note: validated 2026-12-11 (contract 29/29 PASS, review 0 critical/0 important, full Linux runner 27/27 units, 0 coverage violations); ADR-0045 accepted; awaiting integration of draft PRs #290, #291, #292, #296 (helper pull request heads, helper remote tips and lease, hook lease verification, policy records and baseline); delivered by `/deliver-spec` to unblock the closure of task 029
-- [CodeGraph project navigation](../tasks/todo/034-codegraph-project-navigation/state.md) | phase: validation | status: complete | note: local delivery scope passed. Fresh authenticated harness traces remain unverified.
 - [Project-defined task directory names](../specs/033-project-task-directory-names.md) | implemented and verified locally | harness deployment pending.
 
 
@@ -37,6 +36,8 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+
+- [CodeGraph project navigation](../tasks/completed/034-codegraph-project-navigation/state.md) | status: integrated and locally verified | note: main `3ef298584a93`. Fresh authenticated Claude Code and Codex observations remain pending under the owner-approved verification exception.
 - [Retire the legacy pipeline skill](../specs/035-retire-pipeline-skill.md) | validation complete: 2026-12-11 | note: verified retirement, historical compatibility, and isolated exports for Claude and Codex. Integration and closure follow the reviewed pull request stack.
 - [macOS native host support](../tasks/completed/task-031-macos-native-host-support/state.md) | completed: 2026-12-10 | note: integrated into main at 094f96eb through PRs #273–#287 (seven leaves, eight validation fixes); macOS 26 baseline without GNU coreutils, physical TMPDIR at entry, portability guard; `scripts/run-tests.sh` stays Linux-only (D-05); [ADR-0043](../adr/0043-task-031-macos-host-baseline.md) accepted; deferred: 5 optional issues in the task record.
 - [Claude capability declaration](../adr/0042-claude-capability-declaration.md) | completed: 2026-12-08 | note: five Claude records declared `yes` for Claude Code 2.1.339 from live probes; Git-rails fixture Git runs without automatic maintenance (spec 031 REQ-11 delivered early); prerequisite for delivering spec 031 with `/deliver-spec --base main`.

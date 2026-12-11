@@ -224,7 +224,7 @@ protection, test-first order or independent review.
 
 ## CodeGraph project navigation
 
-[CodeGraph project navigation](034-codegraph-project-navigation.md) specifies automatic setup and graph-assisted source navigation for Claude Code and Codex.
+[CodeGraph project navigation](completed/034-codegraph-project-navigation.md) specifies automatic setup and graph-assisted source navigation for Claude Code and Codex.
 
 ## Retire the legacy pipeline skill
 
