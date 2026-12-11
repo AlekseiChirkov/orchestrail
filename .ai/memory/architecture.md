@@ -435,7 +435,7 @@ complete output to a numbered log with an index, and per-result `time_ms` lines,
 its acceptance groups concurrently up to `ORCHESTRAIL_TEST_JOBS` with output replayed in the
 original order. Acceptance: three runs per reference interpreter within 900 s (665.8–757.1 s)
 ([ADR-0040](../adr/0040-task-029-test-suite-optimization.md),
-[plan](../tasks/todo/task-029-test-suite-optimization/plan.md)).
+[plan](../tasks/completed/task-029-test-suite-optimization/plan.md)).
 
 The [archived runtime plan](../tasks/completed/task-008-test-suite-runtime/plan.md)
 records the remaining design. Main contains the guarded real warning prefix, per-file
