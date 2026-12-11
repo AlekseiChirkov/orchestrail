@@ -1,0 +1,39 @@
+.ai/tasks/todo/032-finalization-after-stacked-merges/plan.md
+  s_c642c99534cf95::t_0fe09bc6056c64 7
+scripts/finalization_evidence.py
+  s_e3cee6ca84ff4d::t_b2dc203d631cd1 1577-1626,1782,1784,1786-1788
+.ai/tasks/todo/032-finalization-after-stacked-merges/state.md
+  s_185a3ae58b5cc4::t_543eaa4fd3d50f 66,70,72,75-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b61b8801f1a2d647640c35e79b54cbba24e56ecb",
+  "prompts": {},
+  "sessions": {
+    "s_185a3ae58b5cc4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aad06f5752ae8421c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_e3cee6ca84ff4d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262a6-8938-7653-babe-441f15ddd579",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
