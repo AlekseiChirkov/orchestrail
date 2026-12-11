@@ -1436,6 +1436,44 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
                 self.assertEqual('phase-completion-unverified', archived['outcomes']['spec_archival'])
                 self.assertTrue((other / 'state.md').is_file())
 
+    def test_clean_owner_progress_prepend_preserves_the_original_log(self) -> None:
+        header = '# Progress\n\n## Log\n\n'
+        history = '- Historical delivery.\n'
+        prior, path, original = self.knowledge_fixture(kind='progress', relative='.ai/memory/progress.md',
+                                                       original=header + history)
+        updated = (header + '- Recent owner delivery.\n\n' + history).encode()
+        uncommitted = self.knowledge_delta(prior, path, original, updated)
+        self.blocked(uncommitted, 'knowledge-change-invalid')
+        self.git(self.repo, 'add', '-f', str(path))
+        self.git(self.repo, 'commit', '-m', 'docs: add current progress to the newest-first log')
+        advanced = self.git(self.repo, 'rev-parse', 'HEAD')
+        rows = json.loads(self.evidence.read_bytes())['attestations']
+        for row in rows:
+            row['source_tips'] = {str(self.repo): advanced}
+        self.put_evidence(attestations=rows)
+        reconciled = self.checkpoint('knowledge', prior)
+        self.assertEqual('recorded', reconciled['status'], reconciled)
+        self.assertEqual(original, Path(reconciled['knowledge_files'][0]['snapshot_path']).read_bytes())
+        self.assertEqual(updated, path.read_bytes())
+        archived = self.checkpoint('archive', reconciled)
+        self.assertEqual('archived', archived['status'], archived)
+        self.assertTrue(self.checkpoint('finish', archived)['complete'])
+
+    def test_clean_owner_progress_prepend_cannot_rewrite_history(self) -> None:
+        header = '# Progress\n\n## Log\n\n'
+        prior, path, original = self.knowledge_fixture(kind='progress', relative='.ai/memory/progress.md',
+                                                       original=header + '- Historical delivery.\n')
+        updated = (header + '- Recent owner delivery.\n\n- Rewritten historical record.\n').encode()
+        path.write_bytes(updated)
+        self.git(self.repo, 'add', '-f', str(path))
+        self.git(self.repo, 'commit', '-m', 'docs: alter the existing log')
+        rows = json.loads(self.evidence.read_bytes())['attestations']
+        advanced = self.git(self.repo, 'rev-parse', 'HEAD')
+        for row in rows:
+            row['source_tips'] = {str(self.repo): advanced}
+        self.put_evidence(attestations=rows)
+        self.blocked(self.knowledge_delta(prior, path, original, updated), 'knowledge-change-invalid')
+
     def test_clean_owner_source_advance_refreshes_index_generation_and_requires_fresh_evidence(self) -> None:
         prior, path, original = self.knowledge_fixture()
         old = json.loads(Path(prior['journal_path']).read_bytes())['knowledge_indexes']

@@ -1785,7 +1785,7 @@
             },
             {
               "path": "scripts/finalization_knowledge.py",
-              "sha256": "4b75b4468ae77d9e55d1fdda1872386368dbc5dce83fb99695cb8fca87824201",
+              "sha256": "02fbd39d28ed932f92f62f419c599d64f005c26c20070e09309b6dbec715cc4a",
               "provenance": "static import or dynamic target candidate"
             },
             {
