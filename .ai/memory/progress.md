@@ -7,6 +7,8 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-11 — Legacy workflow retirement passed validation.** Both staged harnesses retain the supported autonomous delivery entry and omit the retired names. The combined validator passed 914 checks. All five affected standalone units passed on the final source. The remaining static test registry failure reproduces on the untouched integration base.
+
 - **2026-12-08 — Scoped verification passed delivery validation.** The reviewed tree at `7a264cf2ae4437f6f3d08b3d98fb45a99aebb636` passed all 27 registered units, including 213 scoped verification and 318 golden cases, with no coverage violations. The scoped review checks enforce current reuse permission, completed and current check evidence, and bounded recovery with exact local and hosted bookkeeping. The task and scope index link to the specification for post-merge closure.
 
 - **2026-12-04 — Quick execution validation and scoped capability evidence.**

@@ -3195,7 +3195,10 @@ class ReferenceDeploymentFixture(LauncherFixture):
         for directory in ("rules", "workflows", "principles", "harness", "templates"):
             shutil.copytree(SOURCE / directory, self.root / directory, symlinks=True)
         for name in ("sync.sh", "physical-tmpdir.sh", "deploy-skills.py", "retired-workflows.txt",
-                     "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py"):
+                     "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py",
+                     "codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
+                     "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
+                     "delivery_state.py", "finalization_support.py"):
             self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
         for name in self.preflights:
@@ -3321,10 +3324,23 @@ class ReferenceDeploymentFixture(LauncherFixture):
 
 class ReferenceDeploymentTests(ReferenceDeploymentFixture):
     def test_deployment_source_package_preserves_retired_workflow_inventory(self) -> None:
-        relative = Path("scripts/retired-workflows.txt")
-        packaged = self.root / relative
-        self.assertTrue(packaged.is_file(), "The exported deployment fixture lacks retirement metadata.")
-        self.assertEqual(packaged.read_bytes(), (SOURCE / relative).read_bytes())
+        inputs = (
+            "scripts/retired-workflows.txt",
+            "scripts/codegraph-navigation.py",
+            "scripts/codegraph_cache.py",
+            "scripts/codegraph_provider.py",
+            "scripts/codegraph_release.py",
+            "scripts/codegraph_scope.py",
+            "scripts/atomic_filesystem.py",
+            "scripts/delivery_state.py",
+            "scripts/finalization_support.py",
+            "rules/contract-codegraph-navigation.md",
+        )
+        for relative in inputs:
+            with self.subTest(path=relative):
+                packaged = self.root / relative
+                self.assertTrue(packaged.is_file(), f"The exported deployment fixture lacks {relative}.")
+                self.assertEqual(packaged.read_bytes(), (SOURCE / relative).read_bytes())
 
     def test_sync_copies_reference_bytes_and_records_both_harness_owners(self) -> None:
         self.cli("check")

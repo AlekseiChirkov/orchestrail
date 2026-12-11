@@ -23,6 +23,7 @@ CHECKER = Path(__file__).resolve().with_name("lint-instructions.py")
 CHECKER_TIMEOUT = 120
 SOURCE = CHECKER.parents[1]
 RULE = '---\ndescription: Check the contract\nload: on-demand\n---\n'
+CODEGRAPH_RULE = "contract-codegraph-navigation"
 RETIRED_WORKFLOW_RENAME = {"kind": "workflow", "old": "phase-pipeline", "new": ["pipeline"]}
 CAPABILITY_KEYS = (
     "sub-agents",
@@ -937,7 +938,7 @@ class InstructionMetadataTests(unittest.TestCase):
         legacy_rules = ("git-flow", "phase-finalize", "tdd", "workflow-globals")
         for name in legacy_rules:
             self.write(f"rules/{name}.md", RULE)
-        for name in (*ALWAYS_LOADED_RULES, "contract-phases"):
+        for name in (*ALWAYS_LOADED_RULES, "contract-phases", CODEGRAPH_RULE):
             self.write(f"rules/{name}.md", RULE)
         self.write("rules/bootstrap-finalization.md", sized_bootstrap(100))
         for name in ("atomic-execution-tests", "atomic-execution-implement", "finalization", "phase-finalize"):
@@ -1237,7 +1238,7 @@ class InstructionMetadataTests(unittest.TestCase):
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
-                "contract-delivery",
+                "contract-delivery", CODEGRAPH_RULE,
                 *sorted(split_targets - set(ALWAYS_LOADED_RULES)),
             ),
         }
@@ -1795,12 +1796,15 @@ class RuleSourceMigration(unittest.TestCase):
                 for target in mapped_rules[old]:
                     load = "always" if target in ALWAYS_LOADED_RULES else "on-demand"
                     self.assertIn(f"\nload: {load}\n", current(source(target)).split("---", 2)[1])
-        self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")},
-                         {target for values in mapped_rules.values() for target in values}
-                         | {"contract-loads", "contract-reports", "contract-context", "contract-output",
-                            "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
-                            "contract-delta-operations", "contract-delta-policy", "contract-delivery",
-                            "contract-verification"})
+        renamed_rules = {target for values in mapped_rules.values() for target in values}
+        native_rules = {
+            "contract-loads", "contract-reports", "contract-context", "contract-output",
+            "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
+            "contract-delta-operations", "contract-delta-policy", "contract-delivery",
+            "contract-verification", CODEGRAPH_RULE,
+        }
+        self.assertTrue(renamed_rules.isdisjoint(native_rules), sorted(renamed_rules & native_rules))
+        self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")}, renamed_rules | native_rules)
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
         historical = [row for row in rows if row == RETIRED_WORKFLOW_RENAME]
         if any(row["kind"] == "workflow" for row in rows):
@@ -2298,8 +2302,18 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             (package / "docs").mkdir()
             shutil.copyfile(SOURCE / "docs/name-map.json", package / "docs/name-map.json")
             (package / "scripts").mkdir()
-            for name in ("deploy-skills.py", "retired-workflows.txt"):
-                shutil.copyfile(SOURCE / "scripts" / name, package / "scripts" / name)
+            navigation_scripts = (
+                "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
+                "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
+                "scripts/delivery_state.py", "scripts/finalization_support.py",
+            )
+            navigation_sources = (*navigation_scripts, f"rules/{CODEGRAPH_RULE}.md")
+            for relative in ("scripts/deploy-skills.py", "scripts/retired-workflows.txt", *navigation_scripts):
+                shutil.copyfile(SOURCE / relative, package / relative)
+            missing = [relative for relative in navigation_sources if not (package / relative).is_file()]
+            self.assertEqual(missing, [], "The isolated export must contain every CodeGraph source")
+            for relative in navigation_sources:
+                self.assertEqual((package / relative).read_bytes(), (SOURCE / relative).read_bytes(), relative)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
             environment.update(HOME=str(fixture / "home"), XDG_CONFIG_HOME=str(fixture / "config"),
                                XDG_STATE_HOME=str(fixture / "state"), GIT_CEILING_DIRECTORIES=str(fixture))
@@ -2324,6 +2338,10 @@ class CanonicalWorkflowMigration(unittest.TestCase):
                         '{"reason":"no-native-adapter","status":"unavailable"}'
                     )
                     instructions = (adapter.parent / "always-on.md").read_bytes()
+                    placeholder = b"codegraph-helper: {{selected-source}}"
+                    self.assertEqual(instructions.count(placeholder), 1)
+                    helper_address = json.dumps(str(package.resolve() / "scripts/codegraph-navigation.py")).encode("ascii")
+                    instructions = instructions.replace(placeholder, b"codegraph-helper: " + helper_address, 1)
                     declaration = (adapter.parent / "capabilities.md").read_bytes()
                     self.assertEqual(installed.read_bytes(), instructions + b"\n<!-- Logging capabilities -->\n"
                                      + declaration + b"\n## Current hook installation\n\ninstallation-result: "
