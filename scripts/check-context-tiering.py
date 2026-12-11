@@ -3287,6 +3287,12 @@ class ReferenceDeploymentFixture(LauncherFixture):
 
 
 class ReferenceDeploymentTests(ReferenceDeploymentFixture):
+    def test_deployment_source_package_preserves_retired_workflow_inventory(self) -> None:
+        relative = Path("scripts/retired-workflows.txt")
+        packaged = self.root / relative
+        self.assertTrue(packaged.is_file(), "The exported deployment fixture lacks retirement metadata.")
+        self.assertEqual(packaged.read_bytes(), (SOURCE / relative).read_bytes())
+
     def test_sync_copies_reference_bytes_and_records_both_harness_owners(self) -> None:
         self.cli("check")
         result = self.sync()
