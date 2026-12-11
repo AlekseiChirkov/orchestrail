@@ -1,0 +1,29 @@
+.ai/tasks/todo/032-finalization-after-stacked-merges/state.md
+  s_e3cee6ca84ff4d::t_42f083d519eb41 124,128,130,134-143
+hooks/git_rails.py
+  s_6ebaf9e9bd8cb9::t_a89ed40a0034c8 3406,3410-3411,3415-3419,3423,3428-3458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9f1e3a57a9884f1e084c17197b92dae6a1be95e7",
+  "prompts": {},
+  "sessions": {
+    "s_6ebaf9e9bd8cb9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a68fa3b9d487dc804",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_e3cee6ca84ff4d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262a6-8938-7653-babe-441f15ddd579",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
