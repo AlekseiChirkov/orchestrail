@@ -54,13 +54,13 @@ BOOTSTRAP_ROWS = (
 BEHAVIOUR_HEADER = "| Behaviour | Workflow | Requires | Without it |"
 BEHAVIOUR_ROWS = (
     "| Orchestrated run with Implementer, Validator and Arbiter workers | `spec-run` | "
-    "`sub-agents`, `agent-messaging`, `git` | Stop before Step 0; use `/pipeline <task-directory>` |",
+    "`sub-agents`, `agent-messaging`, `git` | Stop before Step 0; restore the capability or use an eligible standalone phase |",
     "| Parallel children | `spec-run` | `worktrees`, `concurrent-sub-agents` | "
     "Sequential path with a reason until parallel support is established |",
     "| Devil's Advocate critic | `spec-draft` | `sub-agents`, `agent-messaging` | Inline review, `critic: inline` |",
     "| Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | "
     "Run inline when no explicit switch is required, otherwise stop |",
-    "| Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `pipeline`, "
+    "| Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, "
     "`spec-run`, `retro` | `hooks` | Prompt logging with `note: approximate` |",
 )
 MISSING_PHASE_CONTRACT_FINDINGS = (
@@ -771,20 +771,20 @@ class InstructionMetadataTests(unittest.TestCase):
             [("bootstrap-size", f"rules/bootstrap-{name}.md") for name in ("changed", "unlisted")],
         )
 
-    def write_pipeline_command(self, name: str) -> None:
+    def write_reserved_command(self, name: str) -> None:
         self.write(f"workflows/{name}.md", workflow('"-"', "orchestrated", name))
         self.write("docs/name-map.json", json.dumps({
             "schema_version": 1,
-            "rows": [{"kind": "workflow", "old": "phase-pipeline", "new": [name]}],
+            "rows": [{"kind": "workflow", "old": "old-review-run", "new": [name]}],
         }))
         self.write(
             "docs/USAGE.md",
             "## Renamed commands and rules\n\n| Kind | Old | New |\n| --- | --- | --- |\n"
-            f"| workflow | `phase-pipeline` | `{name}` |\n",
+            f"| workflow | `old-review-run` | `{name}` |\n",
         )
 
     def test_absent_reserved_listing_is_informational(self) -> None:
-        self.write_pipeline_command("pipeline")
+        self.write_reserved_command("review-run")
         self.write_adapter("demo", "Fixture instructions", capability_declaration("demo", "no"))
 
         result = self.run_checker()
@@ -793,13 +793,13 @@ class InstructionMetadataTests(unittest.TestCase):
                          (1, MISSING_PHASE_CONTRACT_OUTPUT + "info reserved-names-absent demo\n", ""))
 
     def test_reserved_command_requires_the_prefixed_workflow_and_invocation(self) -> None:
-        self.write_pipeline_command("pipeline")
+        self.write_reserved_command("review-run")
         self.write_adapter("demo", "Fixture instructions", capability_declaration("demo", "no"))
         self.write_adapter("another", "Fixture instructions", capability_declaration("another", "no"))
         self.write(
             "harness/demo/reserved-names.txt",
             "runtime: Fixture runtime 1.0\nverified: 2024-02-29\nevidence: https://example.org/skills\n\n"
-            "# Names from the fixture listing\npipeline\n",
+            "# Names from the fixture listing\nreview-run\n",
         )
 
         with self.subTest(command="reserved"):
@@ -808,16 +808,16 @@ class InstructionMetadataTests(unittest.TestCase):
             findings = [line for line in self.findings_for_minimal_fixture(result) if not line.startswith("info ")]
             self.assertEqual(len(findings), 1, result.stdout)
             self.assertTrue(findings[0].startswith("reserved-name-collision "), result.stdout)
-            self.assertIn("orchestrail-pipeline", findings[0])
+            self.assertIn("orchestrail-review-run", findings[0])
 
-        (self.root / "workflows/pipeline.md").unlink()
-        self.write_pipeline_command("orchestrail-pipeline")
+        (self.root / "workflows/review-run.md").unlink()
+        self.write_reserved_command("orchestrail-review-run")
         source = "rules/contract-caller.md"
-        self.write(source, RULE + "\nInvoke `/pipeline`.\n")
+        self.write(source, RULE + "\nInvoke `/review-run`.\n")
         with self.subTest(command="uninstalled"):
             self.assert_finding(self.run_checker(), "reference-missing", source)
 
-        self.write(source, RULE + "\nInvoke `/orchestrail-pipeline`.\n")
+        self.write(source, RULE + "\nInvoke `/orchestrail-review-run`.\n")
         with self.subTest(command="prefixed"):
             result = self.run_checker()
             self.assertEqual((result.returncode, result.stderr), (1, ""), result.stdout)
@@ -825,12 +825,12 @@ class InstructionMetadataTests(unittest.TestCase):
                             result.stdout)
 
     def test_workflow_symlink_does_not_resolve_as_an_installed_command(self) -> None:
-        self.write_pipeline_command("orchestrail-pipeline")
-        (self.root / "workflows/pipeline.md").symlink_to("orchestrail-pipeline.md")
+        self.write_reserved_command("orchestrail-review-run")
+        (self.root / "workflows/review-run.md").symlink_to("orchestrail-review-run.md")
         caller = "workflows/caller.md"
         self.write(
             caller,
-            workflow("1", name="caller") + "\nCall `/orchestrail-pipeline`.\nCall `/pipeline`.\n",
+            workflow("1", name="caller") + "\nCall `/orchestrail-review-run`.\nCall `/review-run`.\n",
         )
 
         result = self.run_checker()
@@ -841,7 +841,7 @@ class InstructionMetadataTests(unittest.TestCase):
         self.assertTrue(missing[0].startswith(f"reference-missing {caller}:10 "), result.stdout)
 
     def test_rejects_a_reserved_names_fifo_without_blocking(self) -> None:
-        self.write_pipeline_command("pipeline")
+        self.write_reserved_command("review-run")
         self.write_adapter("demo", "Fixture instructions", capability_declaration("demo", "no"))
         relative = "harness/demo/reserved-names.txt"
         os.mkfifo(self.root / relative)
@@ -1148,6 +1148,50 @@ class InstructionMetadataTests(unittest.TestCase):
         self.assertEqual(locations, {
             "README.md:1", "README.md:3", "templates/.ai/example.md:1", "scripts/validate-contracts.sh:2",
         }, result.stdout)
+
+    def test_retired_workflows_cannot_be_recommended_or_reintroduced(self) -> None:
+        self.write("README.md", "\n".join((
+            "Run /pipeline <spec-path>.",
+            "Use `/phase-pipeline <task-directory>`.",
+            "Read workflows/pipeline.md.",
+            "Use /pipeline-preview or /phase-pipeline-preview.",
+            "A pipeline event can use either historical label.",
+            "Offline evidence identifiers are `flat/pipeline` and `quick/pipeline`.",
+            "Historical telemetry labels include `pipeline` and `phase-pipeline`.",
+        )) + "\n")
+        self.write("docs/audits/historical.md", "Original recommendation: `/phase-pipeline`.\n")
+        names = ("pipeline", "phase-pipeline")
+        for name in names:
+            self.write(f"workflows/{name}.md", workflow('"-"', "orchestrated", name))
+
+        result = self.run_checker()
+
+        findings = {" ".join(line.split()[:2]) for line in result.stdout.splitlines()}
+        self.assertEqual({line for line in findings if line.startswith("retired-workflow-reference README.md:")}, {
+            "retired-workflow-reference README.md:1",
+            "retired-workflow-reference README.md:2",
+            "retired-workflow-reference README.md:3",
+        }, result.stdout)
+        for name in names:
+            self.assertIn(f"retired-workflow-source workflows/{name}.md:0", findings, result.stdout)
+        self.assertNotIn("retired-workflow-reference docs/audits/historical.md:1", findings, result.stdout)
+
+    def test_historical_rename_row_does_not_publish_a_retired_workflow(self) -> None:
+        self.write("docs/name-map.json", json.dumps({"schema_version": 1, "rows": [
+            {"kind": "workflow", "old": "old-command", "new": ["new-command"]},
+            {"kind": "workflow", "old": "phase-pipeline", "new": ["pipeline"]},
+        ]}))
+        self.write(
+            "docs/USAGE.md",
+            "## Renamed commands and rules\n\n| Kind | Old | New |\n| --- | --- | --- |\n"
+            "| workflow | `old-command` | `new-command` |\n",
+        )
+        self.write("README.md", "Historical telemetry can contain `phase-pipeline`.\n")
+        self.write("workflows/new-command.md", workflow('"-"', "entry", "new-command"))
+
+        result = self.run_checker()
+
+        self.assertEqual(self.findings_for_minimal_fixture(result), [], result.stdout)
 
     def test_stale_name_scan_skips_only_the_generated_coverage_baseline(self) -> None:
         self.write("docs/name-map.json", json.dumps({"schema_version": 1, "rows": [
@@ -2049,7 +2093,6 @@ pav-propose atomic-validation-propose atomic-validation 2 <path-to-atomic-descri
 pav-close atomic-validation-close atomic-validation 3 <path-to-atomic-description>
 phase-composite-validation composite-validation atomic-validation "-" <path-to-composite-description>
 phase-finalize finalization finalization "-" <task-directory|spec-path> [--dry-run]
-phase-pipeline pipeline orchestrated "-" <spec-path|task-directory>
 """
 COMMANDS = tuple(tuple(line.split(maxsplit=4)) for line in COMMAND_MOVES.splitlines())
 UNCHANGED_WORKFLOWS = {
@@ -2064,13 +2107,15 @@ class CanonicalWorkflowMigration(unittest.TestCase):
     def test_command_map_usage_and_invocations_agree(self) -> None:
         rows = name_map()["rows"]
         expected = [{"kind": "workflow", "old": old, "new": [new]} for old, new, *_ in sorted(COMMANDS)]
-        observed = [row for row in rows if row["kind"] == "workflow"]
+        historical = {"kind": "workflow", "old": "phase-pipeline", "new": ["pipeline"]}
+        self.assertIn(historical, rows)
+        observed = [row for row in rows if row["kind"] == "workflow" and row != historical]
         self.assertEqual(observed, expected, "The map must publish all command renames in old-name order")
         usage = section(current("docs/USAGE.md"), "## Renamed commands and rules")
         table = [cells(line) for line in usage.splitlines() if line.startswith("|")]
         self.assertEqual(table[2:], [
             (row["kind"], f"`{row['old']}`", ", ".join(f"`{name}`" for name in row["new"]))
-            for row in rows
+            for row in rows if row != historical
         ])
         for old, new, phase, step, arguments in COMMANDS:
             with self.subTest(command=new):
@@ -2093,7 +2138,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
 
     def test_dispatches_and_capability_table_use_installed_commands(self) -> None:
         dispatches = {
-            "pipeline": ("discovery", "execution", "validation", "finalization"),
+            "deliver-spec": ("spec-draft", "spec-run", "finalization"),
             "discovery": ("discovery-analyze", "discovery-decompose", "discovery-select-model",
                           "discovery-design", "discovery-finalize"),
             "discovery-finalize": ("discovery-archive",),
@@ -2121,7 +2166,9 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             with self.subTest(behaviour=behaviour):
                 self.assertIn(behaviour, delivered)
                 self.assertEqual(delivered[behaviour][:2], (workflows, requires))
-        self.assertIn("`/pipeline <task-directory>`", delivered[cells(BEHAVIOUR_ROWS[0])[0]][2])
+        fallback = delivered[cells(BEHAVIOUR_ROWS[0])[0]][2]
+        for requirement in ("Stop before Step 0", "Restore capability", "eligible standalone phase"):
+            self.assertIn(requirement, fallback)
         self.assertIn("`note: approximate`", delivered[cells(BEHAVIOUR_ROWS[-1])[0]][2])
 
     def test_spec_run_stops_at_first_unavailable_sequential_capability_before_side_effects(self) -> None:
@@ -2219,7 +2266,8 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             (package / "docs").mkdir()
             shutil.copyfile(SOURCE / "docs/name-map.json", package / "docs/name-map.json")
             (package / "scripts").mkdir()
-            shutil.copyfile(SOURCE / "scripts/deploy-skills.py", package / "scripts/deploy-skills.py")
+            for name in ("deploy-skills.py", "retired-workflows.txt"):
+                shutil.copyfile(SOURCE / "scripts" / name, package / "scripts" / name)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
             environment.update(HOME=str(fixture / "home"), XDG_CONFIG_HOME=str(fixture / "config"),
                                XDG_STATE_HOME=str(fixture / "state"), GIT_CEILING_DIRECTORIES=str(fixture))
@@ -2258,9 +2306,10 @@ class CanonicalWorkflowMigration(unittest.TestCase):
     def test_audited_pipeline_reference_rows_name_the_applied_command_fixes(self) -> None:
         record, = SOURCE.glob("docs/audits/*-rule-migration-map.md")
         table = section(current(record), "## Pre-existing reference defects")
-        pipeline = SOURCE / "workflows/pipeline.md"
-        self.assertTrue(pipeline.is_file(), "Missing the pipeline that dispatches the canonical commands")
-        current_pipeline = pipeline.read_text()
+        phase_sources = ("discovery", "discovery-analyze", "discovery-design", "discovery-finalize",
+                         "execution", "execution-execute", "atomic-execution", "atomic-validation",
+                         "atomic-validation-close", "validation", "spec-run")
+        current_phase_calls = "\n".join(current(source(name, "workflows")) for name in phase_sources)
         mapped = {old: new for old, new, *_ in COMMANDS}
         mapped["compress-state"] = "compress-state"
         fixes = [
@@ -2273,7 +2322,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             with self.subTest(audited_reference=old):
                 self.assertIn(old, mapped)
                 self.assertIn(f"`/{mapped[old]}`", fix)
-                self.assertRegex(current_pipeline, rf"`/{mapped[old]}(?=[ `])")
+                self.assertRegex(current_phase_calls, rf"`/{mapped[old]}(?=[ `])")
 
     def test_finalization_retains_journal_authority_and_uses_the_new_log_name(self) -> None:
         old = "phase-finalize"

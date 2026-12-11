@@ -37829,6 +37829,182 @@
       "approved_by": "owner",
       "approved_on": "2026-12-05",
       "approval_reference": "Owner answer of 2026-12-05 during the integration of the test runner with main, approving both macOS-only skips"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "TDD: phase-pipeline registers pae-tests child#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "TDD: phase-pipeline does not allow skipping the TDD step#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "DOC: pipeline appears in docs/USAGE.md#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: phase-pipeline delegates task-directory naming to phase-discovery Step 0#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: phase-pipeline no longer computes the task directory itself#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: phase-pipeline names the multi-phase suffix it must not drop#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: the Pipeline Overrides region exists#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: pe-finalize step 5 is answered by the pipeline, not waited on#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: pv-contract's critical-failure gate is still a declared stop#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: Guard confirmations are still a declared stop#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "BATCH: pipeline.md passes or receives --batch#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "PIPE: pe-finalize's composite-failure stop appears in the Pipeline Overrides region#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "LOG: pipeline declares its run logging#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "LOG: pipeline opens the run through the helper#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "LOG: pipeline names its pipeline correctly in run-start#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "LOG: phase-pipeline keeps a single run across its child phases#1",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The approved check applies exclusively to the retired workflow.",
+      "evidence": "docs/analysis/2026-12-11-legacy-workflow-retirement.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-11",
+      "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
     }
   ]
 }

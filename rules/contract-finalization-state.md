@@ -8,7 +8,7 @@ load: on-demand
 `/finalization <task-directory|spec-path> [--dry-run]` is a separately invoked phase.
 Ordinary invocation authorizes mandatory cleanup only for the resolved task's proven
 resources; no repeated cleanup approval, public children or additional flags exist.
-Neither `/pipeline` nor `/spec-run` advances into it. Validation completion retains
+A standalone `/spec-run` ends before Finalization. Validation completion retains
 its existing meaning; task closure does not imply whole-product completion or deployment.
 
 Status values for finalization: `not-started` | `in-progress` | `complete`.

@@ -116,7 +116,7 @@ with explicit state on disk. The AI assistant is constrained by:
 ├── docs/PIPELINE.md                 phase order, command map and status glossary
 ├── workflows/                       slash-command definitions
 │   │                                  (installed as skills in Claude Code and Codex)
-│   ├── pipeline.md            autonomous Discovery→Execution→Validation
+│   ├── deliver-spec.md        autonomous delivery through integration and closure
 │   ├── discovery.md           Phase 1 orchestrator
 │   ├── execution.md           Phase 2 orchestrator
 │   ├── validation.md          Phase 3 orchestrator
@@ -519,23 +519,12 @@ stays local. Deployment is independently unverified without dated revision/envir
 proof, and required deployment blocks closure without that proof. Internal schemas and
 recovery details: [repository scripts](../scripts/README.md#post-merge-finalization).
 
-### Alternative — Fully autonomous pipeline
+### Standalone phase recovery
 
-```
-/pipeline .ai/tasks/todo/001-task-jwt-auth/
-```
-
-Runs all three delivery phases without phase boundaries. It only suggests separately
-invoked finalization after owner integration. Architectural choices use the
-**Deep Architectural Analysis Protocol** (5-lens scoring + anti-overengineering
-filter, recorded as `### Autonomous Decision` in `state.md`). Pauses only for:
-
-- Hard blockers (missing secret, unreachable service, missing requirement with
-  no reasonable default)
-- Breaking external-API-contract changes
-- Genuinely ambiguous requirements in `discovery-analyze`
-
-All other ambiguity is resolved autonomously and documented in `notes:`.
+When resuming an existing task outside a delivery binding or orchestrated checkpoint,
+read its recorded phase status and invoke the first incomplete standalone phase
+whose prerequisites are satisfied. Resolve any outstanding decision before
+continuing. Use the recorded task directory for Execution and Validation.
 
 ### Interruption recovery
 
@@ -568,7 +557,6 @@ Use the recorded directory path to resume older tasks.
 | `/validation <path>`    | Runs Validation steps 1–6                             | `state.md`, `plan.md`, codebase                | `## Contract Check`, `## Code Review`, `## Issue List`, `## Fix-Tasks`, `## Deferred`, fix-task code |
 | `/finalization <task-directory\|spec-path> [--dry-run]` | Close one proven integrated task with mandatory safe cleanup and lossless archival | Original state/spec, delivery and current evidence | Stable journal, recovery, relocated current pointers and archive |
 | `/deliver-spec <spec-path> [--base <branch>]` | Refine, deliver, integrate and close one specification from one invocation | One spec, the verified GitHub target and child phase evidence | Reviewed stack, verified merge and Finalization receipts, closure PR or verified no-op |
-| `/pipeline <path>`      | All three phases autonomously                         | same as above                                  | same as above + `### Autonomous Decision` blocks                |
 | `/atomic-execution <T>` | Implement one T-XX                                    | `T-XX/description.md`, parent `state.md`       | parent `state.md → ## Subtask Progress`, code                   |
 | `/atomic-validation <T>`| Validate one T-XX                                     | parent `state.md`, code                        | parent `state.md → ## Subtask Progress`, `plan.md` status       |
 
@@ -738,14 +726,13 @@ Run the full validator and deployment separately.
 
 (Defined in `rules/contract-phase-control.md` — loaded into every conversation.)
 
-- **Never auto-advance between phases** — `/pipeline` and `/spec-run` advance through
-  their authorized development phases. The directly invoked `/deliver-spec` parent can
+- **Standalone phase boundaries** — invoke each standalone phase explicitly. `/spec-run` advances through
+  its authorized development phases. The directly invoked `/deliver-spec` parent can
   also invoke Finalization after verifying integration. Standalone Finalization
   requires its own invocation after integration.
 - **Test-first execution** — every leaf subtask goes through `/atomic-execution-tests` (RED) before
   `/atomic-execution-implement` (GREEN). The failing tests are a frozen contract, not a draft. Non-testable
-  work passes an explicit, recorded gate. Contract: `rules/contract-tdd.md`. Not suspended by
-  `/pipeline`.
+  work passes an explicit, recorded gate. Contract: `rules/contract-tdd.md`.
 - **Orchestrated mode** — `/spec-run` runs a whole spec with context-bounded sub-agents, one
   stacked branch per subtask, strictly sequential. Contracts: `rules/contract-orchestration.md`,
   `rules/contract-git-flow.md`. With `--repo <directory>=<base-branch>` flags one shared spec runs
@@ -1052,7 +1039,6 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 
 | File                            | Role                                                                              |
 |---------------------------------|-----------------------------------------------------------------------------------|
-| `pipeline.md`             | Autonomous Discovery → Execution → Validation. Includes Deep Architectural Analysis Protocol. |
 | `discovery.md`            | Discovery orchestrator. Sequentially calls `discovery-analyze`, `discovery-decompose`, `discovery-design`, `discovery-finalize`. |
 | `execution.md`            | Execution orchestrator. Loops atomic-execution + atomic-validation per T-XX, then `execution-finalize`. |
 | `validation.md`           | Validation orchestrator. Sequentially calls `validation-contract` … `validation-finalize`.        |
@@ -1506,7 +1492,6 @@ printed in its report line.
 | workflow | `phase-discovery` | `discovery` |
 | workflow | `phase-execution` | `execution` |
 | workflow | `phase-finalize` | `finalization` |
-| workflow | `phase-pipeline` | `pipeline` |
 | workflow | `phase-validation` | `validation` |
 | workflow | `pv-classify-fixes` | `validation-classify-fixes` |
 | workflow | `pv-contract` | `validation-contract` |

@@ -83,11 +83,11 @@ fi
 Log one `step` line after each of `validation-contract`, `validation-review`, `validation-issues`,
 `validation-classify-fixes`, `validation-create-fixes`, `validation-execute-fixes`, and `validation-finalize`. Carry
 `--gate pass|fail` from `validation-contract` and `validation-review`, `--fix-tasks` from
-`validation-create-fixes`, `--stops 1` on the `validation-issues` approve/defer prompt when a human
-answered it, and `--decisions` when `/pipeline` answered it instead.
+`validation-create-fixes`, and `--stops 1` on the `validation-issues` approve/defer prompt when a human
+answered it.
 
 Close with `run-end` only when `PHASE_OWNS_RUN=true`; an inherited run stays open for
-its owner. Do not open a second run for `/pipeline` or `/spec-run`.
+its owner. Do not open a second run for `/spec-run`.
 
 Logging is best-effort: if `$LOG_HELPER` is missing or a call fails,
 continue unchanged and mention it once in the final report. Never stop, retry, or ask the

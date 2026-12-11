@@ -35,7 +35,7 @@ tests are written from `## Acceptance Criteria` and become a frozen contract the
 implementation must satisfy rather than edit. The step is additive: it precedes the existing
 cycle and replaces nothing. Work that is genuinely not testable passes an explicit,
 recorded gate rather than skipping silently. Full contract → the **`contract-tdd`** rule; test style →
-`testing-standards`. No autonomous mode — including `/pipeline` — suspends it.
+`testing-standards`. Autonomous modes retain this gate.
 
 **File updates after each phase.** After completing any phase, update relevant state/plan files and run `/compress-state --auto`. Only update files relevant to the completed phase. Current phase status must always be present in `state.md`. Finalization preserves its bound task snapshots and protected history; its helper owns the additive phase marker and mechanical relocation instead of running `/compress-state` on those artifacts.
 

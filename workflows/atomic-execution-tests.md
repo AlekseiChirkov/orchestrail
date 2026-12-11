@@ -274,7 +274,7 @@ Include the OUTPUT line of each captured run.
 Render `contract-reports → ## RED report` and apply
 `contract-reports → ## Consuming reports`. Keep passing pins distinct from failing RED tests.
 
-Display the digest unless `--batch` or `/pipeline` suppresses the duplicate output.
+Display the digest unless `--batch` suppresses the duplicate output.
 A valid gate returns immediately to the caller; this is a progress marker, not a handoff.
 Incomplete mapping, an untestable criterion, or a required level downgrade → **stop**:
 "Test contract requires a decision: <gap>. Clarify the criterion or scope before implementation."

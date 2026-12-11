@@ -1855,10 +1855,14 @@ class InstructionContracts(unittest.TestCase):
             self.assertIn(token, bootstrap + conduct)
 
     def test_delivery_endpoints_only_suggest_finalization_after_owner_merge(self) -> None:
-        for path in ('workflows/spec-run.md', 'workflows/pipeline.md', 'workflows/validation-finalize.md'):
+        for path in ('workflows/spec-run.md', 'workflows/validation-finalize.md'):
             text = (SOURCE / path).read_text()
             self.assertIn('/finalization', text, path)
             self.assertIn('owner merges', text, path)
+        delivery = (SOURCE / 'workflows/deliver-spec.md').read_text()
+        finalization = delivery.split('## Stage 4 — Finalization', 1)[1].split('## Stage 5', 1)[0]
+        self.assertLess(finalization.index('Verify the complete manifest on the integration branch'),
+                        finalization.index('/finalization <task-directory>'))
         for path in ('docs/PIPELINE.md', 'docs/USAGE.md', 'docs/SPEC-RUN-QUICKSTART.md',
                      'scripts/README.md', 'README.md'):
             self.assertIn('/finalization', (SOURCE / path).read_text(), path)
