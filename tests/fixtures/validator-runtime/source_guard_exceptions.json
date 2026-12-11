@@ -1981,7 +1981,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-output-relocation.py",
@@ -2019,7 +2019,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-output-relocation.py",
@@ -2057,7 +2057,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-delivery-integration.py",
@@ -2095,7 +2095,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-delivery-integration.py",
@@ -2133,7 +2133,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-delivery-integration.py",
@@ -2171,7 +2171,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-delivery-integration.py",
@@ -2209,7 +2209,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-delivery-integration.py",
@@ -2247,7 +2247,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-delivery-integration.py",
@@ -2285,7 +2285,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-normalize-cli.py",
@@ -2323,7 +2323,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-normalize-cli.py",
@@ -2361,7 +2361,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-normalize-cli.py",
@@ -2399,7 +2399,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-normalize-cli.py",
@@ -2437,7 +2437,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-normalize-cli.py",
@@ -2475,7 +2475,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-normalize-cli.py",
@@ -2513,7 +2513,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-selection.py",
@@ -2528,7 +2528,7 @@
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-selection.py",
@@ -2543,7 +2543,7 @@
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-selection.py",
@@ -2558,7 +2558,7 @@
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-selection.py",
@@ -2573,7 +2573,7 @@
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-analyze-cli-errors.py",
@@ -2611,7 +2611,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-analyze-cli-evidence.py",
@@ -2649,7 +2649,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-analyze-cli-evidence.py",
@@ -2687,7 +2687,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-cli.py",
@@ -2725,7 +2725,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-cli.py",
@@ -2763,7 +2763,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-cli.py",
@@ -2801,7 +2801,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-retrospective-integration.py",
@@ -2839,7 +2839,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-guard-regressions.py",
@@ -2849,7 +2849,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes only the pinned local guard or an isolated copy of pinned test source.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-guard-regressions.py",
@@ -2859,7 +2859,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes only the pinned local guard or an isolated copy of pinned test source.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-security.py",
@@ -2869,7 +2869,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes only the pinned local guard or an isolated copy of pinned test source.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-integrated.py",
@@ -2879,7 +2879,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes only the pinned local guard or an isolated copy of pinned test source.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-warning-guard.py",
@@ -2889,7 +2889,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes only the pinned local guard or an isolated copy of pinned test source.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -2899,7 +2899,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes a fixed local test module included in the pinned source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -2909,7 +2909,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes a fixed local test module included in the pinned source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -2919,7 +2919,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes a fixed local test module included in the pinned source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -2929,7 +2929,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes a fixed local test module included in the pinned source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -2939,7 +2939,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes a fixed local test module included in the pinned source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -2949,7 +2949,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes a fixed local test module included in the pinned source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -2959,7 +2959,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed test invokes a fixed local test module included in the pinned source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-report-consumer.py",
@@ -2997,7 +2997,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-report-consumer.py",
@@ -3035,7 +3035,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-status-cli-integration.py",
@@ -3073,7 +3073,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-catalog.py",
@@ -3088,7 +3088,7 @@
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-plan.py",
@@ -3103,7 +3103,7 @@
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-normalize-cli.py",
@@ -3142,7 +3142,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-producer-epochs-cli.py",
@@ -3181,7 +3181,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-producer-epochs-cli.py",
@@ -3220,7 +3220,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-cli.py",
@@ -3259,7 +3259,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-cli.py",
@@ -3298,7 +3298,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-cli.py",
@@ -3337,7 +3337,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-late-import.py",
@@ -3376,7 +3376,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-late-import.py",
@@ -3415,7 +3415,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-late-import.py",
@@ -3454,7 +3454,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-publication-run-race.py",
@@ -3493,7 +3493,7 @@
       "scripts/usage_telemetry_sources.py": "3904b61669f252b35704ebc906b7d02816d4659c86e6358cf9f1c59cd0a257ed",
       "scripts/usage_telemetry_stream.py": "d61730a78f56b0c6416d4e670e4c91c0624c8c8661bed93123f971acd610371e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-characterization.py",
@@ -3503,7 +3503,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "All current callers and their generated source are reviewed and bound to the complete source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-warning.py",
@@ -3513,7 +3513,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "All current callers and their generated source are reviewed and bound to the complete source inventory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -3523,7 +3523,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -3533,7 +3533,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -3543,7 +3543,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -3553,7 +3553,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-identity.py",
@@ -3563,7 +3563,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-identity.py",
@@ -3573,7 +3573,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-identity.py",
@@ -3583,7 +3583,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-oracle.py",
@@ -3593,7 +3593,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-version-isolation.py",
@@ -3603,7 +3603,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9"
     }
@@ -3616,7 +3616,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "docs/MODEL-CATALOG.md": "beba760a9b5c24f0354d26442fff19db3359092b586bfa86b451726d785d408f",
       "rules/contract-model-selection.md": "3202f19b7d36071f5e9aaf5b6a2752c920d3d214acb5b8bc4861878dc8d5eca5",
@@ -3638,7 +3638,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "docs/MODEL-CATALOG.md": "beba760a9b5c24f0354d26442fff19db3359092b586bfa86b451726d785d408f",
       "rules/contract-model-selection.md": "3202f19b7d36071f5e9aaf5b6a2752c920d3d214acb5b8bc4861878dc8d5eca5",
@@ -3660,7 +3660,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3698,7 +3698,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3736,7 +3736,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3774,7 +3774,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3812,7 +3812,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3850,7 +3850,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3888,7 +3888,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3926,7 +3926,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -3964,7 +3964,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -4002,7 +4002,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/usage-report-publish.py": "f940c3c934ad11cc4d5f349bea28a440741dc5b2cb39f428f14cb3209e0cff67",
@@ -4040,7 +4040,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-guard-executable.py",
@@ -4050,7 +4050,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/fixtures/validator-runtime/source_guard.py",
@@ -4060,7 +4060,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/fixtures/validator-runtime/source_guard.py",
@@ -4070,7 +4070,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/fixtures/validator-runtime/source_guard.py",
@@ -4080,7 +4080,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/fixtures/validator-runtime/source_guard.py",
@@ -4090,7 +4090,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/fixtures/validator-runtime/source_guard.py",
@@ -4100,7 +4100,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/fixtures/validator-runtime/source_guard.py",
@@ -4110,7 +4110,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/fixtures/validator-runtime/source_guard.py",
@@ -4120,7 +4120,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4130,7 +4130,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4140,7 +4140,7 @@
     "detail": "unclassified Python argument",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4150,7 +4150,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4160,7 +4160,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4170,7 +4170,7 @@
     "detail": "unclassified Python argument",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4180,7 +4180,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4190,7 +4190,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-external-source-guard.py",
@@ -4200,7 +4200,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The reviewed fixture uses a fixed test module or compares extracted shell with the trusted project source before execution.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-selection.py",
@@ -4215,7 +4215,7 @@
       "scripts/model_plan.py": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
       "scripts/model_selection.py": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-install.sh",
@@ -4225,7 +4225,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed statement is Python data inside a pinned heredoc, not a shell source command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-install.sh",
@@ -4235,7 +4235,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed statement is Python data inside a pinned heredoc, not a shell source command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-install.sh",
@@ -4245,7 +4245,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed statement is Python data inside a pinned heredoc, not a shell source command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-install.sh",
@@ -4255,7 +4255,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed statement is Python data inside a pinned heredoc, not a shell source command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-install.sh",
@@ -4265,7 +4265,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed statement is Python data inside a pinned heredoc, not a shell source command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/log-step.sh",
@@ -4275,7 +4275,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed statement is Python data inside a pinned heredoc, not a shell source command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/log-step.sh",
@@ -4285,7 +4285,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed statement is Python data inside a pinned heredoc, not a shell source command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/git-rails.sh",
@@ -4295,7 +4295,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed heredoc line is test input data for the command policy, not a shell invocation.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/log-step.sh",
@@ -4305,7 +4305,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed fixture sources focused functions extracted from the pinned validator and runs only their enumerated names.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647",
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58",
     "dependencies": {
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9"
     }
@@ -4318,7 +4318,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call generates an RSA key in a temporary fixture using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-authority.py",
@@ -4328,7 +4328,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call derives a public key from a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-authority.py",
@@ -4338,7 +4338,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call signs fixture data with a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-projection-token-scalars.py",
@@ -4348,7 +4348,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call signs fixture data with a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-projection.py",
@@ -4358,7 +4358,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call generates an RSA key in a temporary fixture using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-projection.py",
@@ -4368,7 +4368,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call derives a public key from a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-projection.py",
@@ -4378,7 +4378,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call signs fixture data with a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-projection.py",
@@ -4388,7 +4388,7 @@
     "detail": "unclassified Python executable",
     "count": 2,
     "reason": "The reviewed call signs fixture data with a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-lifecycle-projection.py",
@@ -4398,7 +4398,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call signs fixture data with a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-producer-epochs-cli.py",
@@ -4408,7 +4408,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call generates an RSA key in a temporary fixture using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-producer-epochs-cli.py",
@@ -4418,7 +4418,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call derives a public key from a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-producer-epochs-cli.py",
@@ -4428,7 +4428,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call generates an RSA key in a temporary fixture using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-producer-epochs-cli.py",
@@ -4438,7 +4438,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call derives a public key from a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/usage-producer-epochs-cli.py",
@@ -4448,7 +4448,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call signs fixture data with a temporary fixture key using the PATH-selected openssl command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-identity.py",
@@ -4458,7 +4458,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call lists available locales using the PATH-selected locale command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-runtime-identity.py",
@@ -4468,7 +4468,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed helper runs its callers\u2019 fixed git fixture operations in the temporary repository using the PATH-selected git command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "scripts/validate-contracts.sh",
@@ -4478,7 +4478,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed line is a check label; its quoted text is not an executable path.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/git-rails.sh",
@@ -4488,7 +4488,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed assignment resolves the test source directory using cd, dirname, and pwd; the path fragment is not a command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/git-rails.sh",
@@ -4498,7 +4498,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed line is Python heredoc data written to a fixture exclusion file, not a shell command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/git-rails.sh",
@@ -4508,7 +4508,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed line is Python heredoc data written to a fixture exclusion file, not a shell command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-install.sh",
@@ -4518,7 +4518,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed assignment resolves the test source directory using cd, dirname, and pwd; the path fragment is not a command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-shell-quality.sh",
@@ -4528,7 +4528,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed assignment resolves the test source directory using cd, dirname, and pwd; the path fragment is not a command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-timing.sh",
@@ -4538,7 +4538,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed assignment resolves the test source directory using cd, dirname, and pwd; the path fragment is not a command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/hook-workflow-contract.sh",
@@ -4548,7 +4548,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed assignment resolves the test source directory using cd, dirname, and pwd; the path fragment is not a command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/log-step-hook.sh",
@@ -4558,7 +4558,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed assignment resolves the test source directory using cd, dirname, and pwd; the path fragment is not a command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/log-step.sh",
@@ -4568,7 +4568,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed assignment resolves the test source directory using cd, dirname, and pwd; the path fragment is not a command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "scripts/validate-contracts.sh",
@@ -4578,7 +4578,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed line is a case pattern selecting a tracked data file, not an executable command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "scripts/validate-contracts.sh",
@@ -4588,7 +4588,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed line is an element of the helper documentation path array, not an executable command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "scripts/validate-contracts.sh",
@@ -4598,7 +4598,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed line is an element of the helper documentation path array, not an executable command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "scripts/validate-contracts.sh",
@@ -4608,7 +4608,7 @@
     "detail": "dynamic executable requires review",
     "count": 1,
     "reason": "The reviewed Python heredoc statement creates a fixture symlink and is not a shell command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/state-tool.py",
@@ -4621,7 +4621,7 @@
     "dependencies": {
       "scripts/state-tool.py": "d7026ce00adf4c88a99ea80a9ce58a852173519f60326c70a445e0bbbe935ae2"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/state-tool.py",
@@ -4634,7 +4634,7 @@
     "dependencies": {
       "scripts/state-tool.py": "d7026ce00adf4c88a99ea80a9ce58a852173519f60326c70a445e0bbbe935ae2"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/state-tool.py",
@@ -4648,7 +4648,7 @@
       "scripts/finalization_evidence.py": "9604d954f9835d56a79fe6877cebb77b131fe5d67343d7effa1bfc2119b73999",
       "scripts/validate-task.sh": "11e816e4085f11b2b0c91a7e20b68117a6ec190611216b31b8a1f1618c5d1573"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/state-tool.py",
@@ -4664,7 +4664,7 @@
       "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/model-workflow.py",
@@ -4692,7 +4692,7 @@
       "scripts/golden_manifest.py": "27e5c06806d7129166557f337560fd8895d33652a5e9afbe11ea5a07f0fbd8d8",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4708,7 +4708,7 @@
       "scripts/golden_manifest.py": "27e5c06806d7129166557f337560fd8895d33652a5e9afbe11ea5a07f0fbd8d8",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4724,7 +4724,7 @@
       "scripts/golden_manifest.py": "27e5c06806d7129166557f337560fd8895d33652a5e9afbe11ea5a07f0fbd8d8",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4737,7 +4737,7 @@
     "dependencies": {
       "tests/run-golden.sh": "27dc6ca8f0ee136c7153ec098fad914acfc79b85d06324f692fcfff581c7f90e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4750,7 +4750,7 @@
     "dependencies": {
       "tests/run-golden.sh": "27dc6ca8f0ee136c7153ec098fad914acfc79b85d06324f692fcfff581c7f90e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4763,7 +4763,7 @@
     "dependencies": {
       "tests/run-golden.sh": "27dc6ca8f0ee136c7153ec098fad914acfc79b85d06324f692fcfff581c7f90e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4778,7 +4778,7 @@
       "scripts/golden_cases.py": "1b50fd45dfd122c54766238847acc543a000f16fdb2d395e1ab359830e26d16a",
       "scripts/golden_manifest.py": "27e5c06806d7129166557f337560fd8895d33652a5e9afbe11ea5a07f0fbd8d8"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4798,7 +4798,7 @@
       "tests/golden/adapters/claude.json": "46370f4153e5db44168227fa92dfcd7a7974c41678620830659677f62131986c",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4818,7 +4818,7 @@
       "tests/golden/adapters/claude.json": "46370f4153e5db44168227fa92dfcd7a7974c41678620830659677f62131986c",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4838,7 +4838,7 @@
       "tests/golden/adapters/claude.json": "46370f4153e5db44168227fa92dfcd7a7974c41678620830659677f62131986c",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4858,7 +4858,7 @@
       "tests/golden/adapters/claude.json": "46370f4153e5db44168227fa92dfcd7a7974c41678620830659677f62131986c",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4878,7 +4878,7 @@
       "tests/golden/adapters/claude.json": "46370f4153e5db44168227fa92dfcd7a7974c41678620830659677f62131986c",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden/doubles/attempt-fixture.py",
@@ -4891,7 +4891,7 @@
     "dependencies": {
       "scripts/golden_cases.py": "1b50fd45dfd122c54766238847acc543a000f16fdb2d395e1ab359830e26d16a"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4914,7 +4914,7 @@
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17",
       "tests/golden/doubles/isolation-fixture.py": "a93e9c21eaacd171fc19f870206378764c6d5f86ca9810c48953ed84de94455c"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4930,7 +4930,7 @@
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9",
       "workflows/spec-run.md": "0a913dcdccf052e8bdcc5db0acade80c2c22aef5eba6b0ab329880f7ca80aab9"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4952,7 +4952,7 @@
       "scripts/golden_runner.py": "8006fd2fa53289b070863e03389c5fe9e6fd1459d596d5968fecfb181f548342",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4974,7 +4974,7 @@
       "scripts/golden_runner.py": "8006fd2fa53289b070863e03389c5fe9e6fd1459d596d5968fecfb181f548342",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -4996,7 +4996,7 @@
       "scripts/golden_runner.py": "8006fd2fa53289b070863e03389c5fe9e6fd1459d596d5968fecfb181f548342",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden/doubles/isolation-fixture.py",
@@ -5009,7 +5009,7 @@
     "dependencies": {
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden/doubles/isolation-fixture.py",
@@ -5026,7 +5026,7 @@
       "scripts/golden_runner.py": "8006fd2fa53289b070863e03389c5fe9e6fd1459d596d5968fecfb181f548342",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5044,7 +5044,7 @@
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17",
       "tests/golden/doubles/isolation-fixture.py": "a93e9c21eaacd171fc19f870206378764c6d5f86ca9810c48953ed84de94455c"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5070,7 +5070,7 @@
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5093,7 +5093,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5116,7 +5116,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5139,7 +5139,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5162,7 +5162,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5185,7 +5185,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5208,7 +5208,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5231,7 +5231,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5254,7 +5254,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5276,7 +5276,7 @@
       "scripts/golden_runner.py": "8006fd2fa53289b070863e03389c5fe9e6fd1459d596d5968fecfb181f548342",
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5299,7 +5299,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5322,7 +5322,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5340,7 +5340,7 @@
       "scripts/usage_telemetry_outcomes.py": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
       "tests/golden/calculator-example.json": "acf5b33df7df89085249ff25778571b8c87fe45b6ccde244f60c7848994f250f"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5350,7 +5350,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The validator and sync scripts are opened as UTF-8 source text to look for golden tooling registration. The script names also label the test cases. Neither script is started by this reference.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/golden-runs.py",
@@ -5369,7 +5369,7 @@
       "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "scripts/validate-contracts.sh",
@@ -5427,7 +5427,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Runs the reviewed entry point argv lists of this suite in their own session; each nested validator run is stopped at its first fixture or result line.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/physical-tmpdir.py",
@@ -5458,7 +5458,7 @@
     "dependencies": {
       "scripts/portability-scan.py": "30e9073f31a81e83ba370a6a64fafbdcbf455bd1ee42273e15a41fcfe690ce8e"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/portability-guard.py",
@@ -5480,7 +5480,7 @@
     "dependencies": {
       "scripts/run-with-timeout.py": "3aa1f2b734587262593f8f10250ffcd12172a6ce7db3f23e95fb5fc9933d4046"
     },
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-fixture-portability.py",
@@ -5490,7 +5490,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Reads one process state with the PATH-selected ps.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-fixture-portability.py",
@@ -5500,7 +5500,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "The reviewed call lists available locales using the PATH-selected locale command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-fixture-portability.py",
@@ -5510,7 +5510,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Runs only the identity scan loop extracted from the validator of this checkout over one disposable file; the loop reads with tr, grep and awk and writes inside the disposable root.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/validator-fixture-portability.py",
@@ -5520,7 +5520,7 @@
     "detail": "unclassified Python reference",
     "count": 1,
     "reason": "The validator and the hook timing suite are read as text for a source-form scan and are never executed.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5530,7 +5530,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Runs a disposable copy of this checkout's acceptance scheduler block with fixed stub result helpers through the PATH-selected bash in a new session; the copied scripts start only sleep, sh, env, python3 -I and ps inside a disposable directory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5540,7 +5540,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Reads one process state with the PATH-selected ps.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5550,7 +5550,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Prints the major and minor version of the PATH-selected bash with a fixed command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5560,7 +5560,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Starts the current interpreter in isolated mode to sleep 60 s in a new session; the scenario signals or reaps it.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5570,7 +5570,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Starts a disposable copy of this checkout's acceptance scheduler block with two held stub groups through the PATH-selected bash in a new session, then interrupts it.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5580,7 +5580,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Reads one process start time with the PATH-selected ps.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5590,7 +5590,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Runs a fixed sh command that leaves one sleep 60 in its new session and prints its process id.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/acceptance-cleanup.py",
@@ -5600,7 +5600,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Starts the PATH-selected true in a new session and keeps it unreaped as a zombie until the scenario reaps it.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/result-timing.py",
@@ -5610,7 +5610,7 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Prints the major and minor version of the PATH-selected bash with a fixed command.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   },
   {
     "path": "tests/result-timing.py",
@@ -5620,6 +5620,6 @@
     "detail": "unclassified Python executable",
     "count": 1,
     "reason": "Runs a disposable copy of this checkout's result helpers and acceptance scheduler block, with the uptime path optionally replaced by an absent one and a fixed body of check, sleep and acceptance group calls, through the PATH-selected bash in a new session; the copied script starts only sleep and its own workers inside a disposable directory.",
-    "inventory_sha256": "136ebd2ff03dd0f8994eef6a0ae1717aba8a58d715928886e3195f58d04bd647"
+    "inventory_sha256": "e7627c26dd0741ae67208a51d13b823a31985edb74cd705f62b7b2d6f39c7f58"
   }
 ]

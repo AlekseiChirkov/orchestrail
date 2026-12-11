@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "3e54f130fc370154e5f0bbcd2baf1d2e39490240c68a037fd188bbcd248c443b"
+AMENDMENT_SHA256 = "c3a96f35189e381cf79ab75d9eb6eddf39cc19f623577a63f4f46bd943fcee82"
 APPROVED_PATHS = frozenset({
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",

@@ -550,12 +550,13 @@ checks current provider rules, retains unresolved operations and scoped decision
 and verifies the results before advancing. Ordinary Finalization prepares the
 archive; a separate verified PR publishes the eligible tracked closure files.
 
-## CodeGraph project navigation — planned
+## CodeGraph project navigation
 
-The planned helper will verify an official CLI release and project eligible source into a
-private local cache generation bound to each physical worktree. Existing Git writer
-leases protect managed index writes. Global adapter instructions will prepare and query
-that index for project navigation, with direct search as the fallback.
+The managed helper verifies a pinned CLI release and projects eligible sources into a
+private cache generation bound to each physical project root. Existing Git writer
+leases protect managed index writes. The global Claude Code and Codex instructions
+prepare and query the graph during project work and fall back to direct source search.
+See [the navigation runbook](../../docs/CODEGRAPH.md) for verification and operation.
 
 ## Post-merge task closure mechanics
 

@@ -7,7 +7,7 @@
 | T-03 | Coordinate private index generations | Private generation ownership → Git lease → recoverable publication | T-01, T-02 | reviewed |  | gpt-6.2-astra |
 | T-04 | Serve bounded graph navigation | Resolve scope and deadlines → run provider → validate and serialize evidence | T-01, T-02, T-03 | reviewed |  | gpt-6.2-astra |
 | T-05 | Deploy graph navigation to both harnesses | Managed helper reference → staged and live adapters → graph-first policy | T-04 | reviewed |  | gpt-6.2-astra |
-| T-06 | Verify release and discovery evidence | Fixed discovery traces → real release matrix → fresh-session evidence | T-04, T-05 | not-started |  | gpt-6.2-sol |
+| T-06 | Verify release and discovery evidence | Fixed discovery traces → real release matrix → fresh-session evidence | T-04, T-05 | reviewed |  | gpt-6.2-sol |
 
 ## Execution Strategy
 

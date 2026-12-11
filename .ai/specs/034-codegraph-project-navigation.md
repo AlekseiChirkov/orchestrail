@@ -228,6 +228,20 @@ None.
 - Implementation hint: evaluate either a private projection built from permitted inputs with verified source-path mapping or a confined provider with an independently verified external cache binding. Verify scope, freshness, CLI behavior and artifact availability on every supported target before selecting the approach. The directly documented CLI data-directory override is a directory name relative to the provider root.
 - Roll back by reverting the integration and running the existing managed sync from the restored source. Retain existing index data for any later use that satisfies ownership and provenance rules. [Managed instruction rollback pattern](../context/runbook.md#instruction-tiering-rollback).
 
+## Delivery Verification
+
+The implementation was verified with isolated local fixtures, the full contract
+suite, and a previously recorded four-platform functional matrix for the pinned
+provider. The paired macOS arm64 workload recovered the same source facts and
+reduced the warm call-path search from two discovery calls to one.
+
+On 2026-12-11 the owner authorized closing this delivery on local evidence because
+fresh authenticated profiles could not be created. AC-01 and the authenticated
+session portions of AC-02 through AC-05 remain unverified. Local fixtures exercise
+the implemented bootstrap, routing, fallback and retry behaviors. Follow the
+[navigation runbook](../../docs/CODEGRAPH.md) to collect the fresh-session evidence
+when authenticated profiles are available.
+
 ## Readiness Checklist
 
 1. PASS — The Goal describes automatic project preparation and graph-assisted navigation in one paragraph.

@@ -117,6 +117,10 @@ EXCLUDED_MATRIX = {
     "path": "scripts/audit-git-matrix/run.sh",
     "reason": "needs Docker and network access; standalone container matrix",
 }
+EXCLUDED_CODEGRAPH_ACCEPTANCE = {
+    "path": "scripts/check-codegraph-acceptance.py",
+    "reason": "requires a verified release bundle or captured harness evidence",
+}
 
 # The initial units in report order: id, kind, argv, requires and the starting values
 # that differ from the defaults (slots 1, shards 1, exclusive false, memory 512 MiB,
@@ -177,6 +181,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("codegraph-scope", "unittest", ("{python}", "-I", "scripts/check-codegraph-scope.py"), ()),
     ("codegraph-cache", "unittest", ("{python}", "-I", "scripts/check-codegraph-cache.py"), ()),
     ("codegraph-navigation", "unittest", ("{python}", "-I", "scripts/check-codegraph-navigation.py"), ()),
+    ("codegraph-acceptance-tests", "unittest", ("{python}", "-I", "scripts/check-codegraph-acceptance-tests.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -715,7 +720,7 @@ class DeliveredDefinitionTest(unittest.TestCase):
 
         starting_overrides = {unit_id: overrides for unit_id, _, _, _, overrides in STARTING_UNITS}
         for unit_id in ("scoped-verification", "codegraph-release", "codegraph-release-safety",
-                        "codegraph-scope", "codegraph-cache", "codegraph-navigation"):
+                        "codegraph-scope", "codegraph-cache", "codegraph-navigation", "codegraph-acceptance-tests"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         for unit in definition["units"]:
             if not unit.get("provisional", False):
@@ -748,7 +753,7 @@ class DeliveredDefinitionTest(unittest.TestCase):
     def test_only_the_container_matrix_is_excluded(self) -> None:
         definition = read_real_definition(self)
 
-        self.assertEqual(definition["excluded"], [EXCLUDED_MATRIX])
+        self.assertEqual(definition["excluded"], [EXCLUDED_MATRIX, EXCLUDED_CODEGRAPH_ACCEPTANCE])
 
 
 class CompletenessTest(unittest.TestCase):
