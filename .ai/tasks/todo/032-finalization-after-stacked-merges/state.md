@@ -149,15 +149,15 @@ T-03 | Hook verification of stack-merge leases | atomic-tests: green | atomic-ex
          verification: review T-03 check none — unavailable
          validation: clean clone of feat/hook-stack-merge-leases at 9f1e3a57 — validate-contracts.sh 925 passed, 0 failed, 2 skipped, exit 0
 
-T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | atomic-execution: in-progress | atomic-validation: not-started
+T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
   branch: feat/stack-merge-policy-records
   base_branch: feat/hook-stack-merge-leases
   base_commit: 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
-  commits:
+  commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139
   pr:
-  last_action: GREEN — policy section, helper header and architecture paragraph updated; baseline regeneration awaits the feature commit
+  last_action: pae-finalize done — policy section, helper header and architecture paragraph document stack-merge heads; migration map records the changed lines; coverage baseline regenerated at a71cd559 (27/27 units, 0 violations)
   target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
-  blocker: decision — baseline --write-baseline requires a clean HEAD whose sequential full-run report matches it (scripts/run-tests.py dirty-tree and head checks); feature changes are uncommitted, so the baseline cannot be regenerated until the orchestrator commits them
+  blocker: none
   notes: context-packet: implementer sha256:bf46266875f9ddba15b204a09ed1ab291a799ec033ffa55928a5e808991c6ba0
          context-receipt: implementer packet sha256:bf46266875f9ddba15b204a09ed1ab291a799ec033ffa55928a5e808991c6ba0 fresh
          tdd: unit — 1 test, AC coverage 1/1 (AC-17); AC-18 review, AC-16 smoke (baseline comparison) per Test Plan
@@ -167,6 +167,10 @@ T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | 
          checks: finalization suites with physical TMPDIR — check-finalization-safety 28 OK, check-phase-finalize 124 OK, check-finalization-workflow 93 OK; validate-contracts.sh 924 passed, 1 failed (identity ledger, untracked .ai/context/finalization/ only), 2 skipped
          source-guard: no re-pin needed — phase-finalize.py and the other changed files are not pinned; source_guard.py --root pass
          adr: ADR-0045 matches delivered behaviour (helper C-1 order and phrases, hook conditions 2–6 at 4 + N reads, original-tip recovery); only promotion-time fields returned as a delta
+         baseline: run 1 (run directory on the macOS bind mount) invalid — case-insensitive, no O_TMPFILE temporary files; run 2 (container-local run directory) at a4503bf0: 25/27 units pass, 1827 s sequential, 7 coverage violations (6 lint not-pass, 1 newly-skipped cgroup quota test without a systemd user manager); --write-baseline refused (units did not pass)
+         baseline: run 3 in a systemd container with delegated cpu controller, a4503bf0 plus the two proposed migration-map edits uncommitted: 27/27 units pass, 1955 s, 0 coverage violations against the committed baseline, no relaxed condition; --write-baseline refused only for the dirty tree
+         baseline: final run in the systemd container at a71cd559 (clean clone): 27/27 units pass, 2085.1 s sequential, coverage 0 violations; --write-baseline --previous exit 0; --compare-coverage of the new baseline and of the previous baseline against the report both exit 0 with no relaxed condition; new baseline revision a71cd559, units 27, runtime 3243 → 3296 (+53, none lost), static 4182 → 4217 (+35, none lost), validator groups 37, approved changes unchanged; baseline_history_violations empty; sha256 a05019721c7b078f3e698b91123cf01074d815b141d8730d719ad1fc0b80ff60
+         architecture: applied — finalization paragraph of .ai/memory/architecture.md names stack-merge heads and ADR-0045 (committed a4503bf0); no new module or interface
 
 ## Solution Design
 
