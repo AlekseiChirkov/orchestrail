@@ -39,7 +39,7 @@ on 2026-11-19, and the post-merge closure implementation below does not advance 
 ## Test suite runtime, 2026-12-03
 
 The owner set an iron requirement: running all tests must take at most 15 minutes of
-wall-clock time. [Test suite optimization](completed/029-test-suite-optimization.md) defines "all
+wall-clock time. [Test suite optimization](029-test-suite-optimization.md) defines "all
 tests" as an explicit test set, makes the ceiling a verifiable acceptance requirement with
 a failing guard, forbids trading coverage for speed, and completes the concurrency and
 timing scope that [spec 008](completed/008-test-suite-runtime.md) left undelivered. It does
@@ -146,7 +146,7 @@ script names in historical context identify their earlier locations.
 | Delivered | [025 — task finalization](completed/025-task-finalization.md) | Multi-repository support | Implementation integrated; task archival remains separate |
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Direction | [027 — parallel execution program](027-parallel-execution-program.md) | Reconcile peer contracts; resolve program blockers | Owner direction and staged plan; not an implementation-ready replacement for the dependent specs |
-| Delivered | [029 — test suite optimization](completed/029-test-suite-optimization.md) | — | Test suite optimization was integrated through PRs #230–#261. The specification and task records are archived. Post-merge finalization remains pending. |
+| Delivered | [029 — test suite optimization](029-test-suite-optimization.md) | — | Test suite optimization was integrated through PRs #230–#261. The specification and task records remain active for pending post-merge finalization. |
 | Delivered; optional scope deferred | [031 — macOS native host support](031-macos-native-host-support.md) | — | Delivered on 2026-12-10 through PRs #273–#287 and archived by #288: the validator, `scripts/sync.sh` and `scripts/setup-new-project.sh` run on stock macOS with Bash 5.1+, Python 3.11+, Git, `jq` and `flock`; `scripts/run-tests.sh` stays Linux-only by owner decision (D-05, ADR-0043). Five optional review findings remain deferred, so the specification stays active |
 | Owner priority | [032 — finalization after stacked merges](032-finalization-after-stacked-merges.md) | 025 (delivered) | Owner decision of 2026-12-05: finalization must accept a stack merged one pull request at a time without rewriting recorded fields; blocks the closure of 029. Ready for development; not started |
 | Delivered | [009 — state tool](completed/009-state-tool.md) | — | Scheduled by the owner on 2026-11-13 (ADR-0021); delivered 2026-11-16 on stacked pull requests #80–#98, merged into main the same day (ADR-0022); specification archived; optional and unwired, not a prerequisite of the nine tasks |

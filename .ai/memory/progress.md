@@ -502,4 +502,6 @@ Six reviewed pull requests are ready for the integration gate.
 
 - **2026-12-11 — Legacy pipeline skill retirement specification recorded.** Added the [specification](../specs/035-retire-pipeline-skill.md) for removing the legacy command and routing autonomous delivery through `/deliver-spec`.
 
-- **2026-12-11 — Test suite optimization records archived.** Moved the [specification](../specs/completed/029-test-suite-optimization.md) and [task record](../tasks/completed/task-029-test-suite-optimization/state.md) to their archive locations and updated current links. The recorded integration and pending finalization outcomes remain separate.
+- **2026-12-11 — Test suite optimization records archived.** Moved the specification and task record to their archive locations and updated current links. The recorded integration and pending finalization outcomes remain separate.
+
+- **2026-12-11 — Test suite optimization records returned to active locations.** The archived task lacks verified finalization evidence. Restored the [specification](../specs/029-test-suite-optimization.md) and [task record](../tasks/todo/task-029-test-suite-optimization/state.md) to their active locations. The integration, validation and historical Git evidence are preserved.

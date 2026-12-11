@@ -29,12 +29,12 @@
   against main `1c048be`, where specs 015 and 016 are delivered, and the
   `scripts/check-capture-output.py` lines against the suite-hardening change that adds
   tests to it before this delivery starts.
-- **History reused:** [spec 008](008-test-suite-runtime.md) and its
-  [task record](../../tasks/completed/task-008-test-suite-runtime/state.md),
-  [the 2026-11-05 runtime review](../../../docs/analysis/2026-11-05-validator-runtime-review.md),
-  [ADR-0018](../../adr/0018-task-06-1-bounded-validator-runtime.md),
-  [ADR-0020](../../adr/0020-task-unknown-source-guard-watchdog-timeouts.md) and
-  [ADR-0029](../../adr/0029-task-011-instruction-contract-migration.md) Decisions 2–3.
+- **History reused:** [spec 008](completed/008-test-suite-runtime.md) and its
+  [task record](../tasks/completed/task-008-test-suite-runtime/state.md),
+  [the 2026-11-05 runtime review](../../docs/analysis/2026-11-05-validator-runtime-review.md),
+  [ADR-0018](../adr/0018-task-06-1-bounded-validator-runtime.md),
+  [ADR-0020](../adr/0020-task-unknown-source-guard-watchdog-timeouts.md) and
+  [ADR-0029](../adr/0029-task-011-instruction-contract-migration.md) Decisions 2–3.
 
 ## Context & Problem
 
