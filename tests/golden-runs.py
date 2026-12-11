@@ -6242,6 +6242,96 @@ class GoldenManifestTests(unittest.TestCase):
                 self.assertEqual(self.live_calls(), [])
 
     @requires_pytest
+    def test_historical_plan_refuses_usage_and_evaluation_writes_and_stays_readable(self) -> None:
+        from golden_evaluation import read_unit_outcome
+
+        self.live_checkout(with_reference=True)
+        for name in ("bash", "flock"):
+            if executable := shutil.which(name):
+                (self.bin / name).unlink(missing_ok=True)
+                (self.bin / name).symlink_to(executable)
+        reference = self.live_reference()
+        root = self.scratch / "historical-catalog"
+        case_root = root / "quick"
+        shutil.copytree(CASES / "quick", case_root, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        case_file = case_root / "case.json"
+        case = self.cases.read_json(case_file)
+        historical_workflow = "phase-pipeline-archived"
+        original = case["workflows"]["pipeline"]
+        historical_prompt = original["prompt"].replace("/pipeline ", "/phase-pipeline ", 1)
+        case["workflows"][historical_workflow] = {**original, "entry": "phase-pipeline", "prompt": historical_prompt}
+        case_file.write_bytes(self.cases.canonical_json(case))
+        document = self.manifest(comparison=True)
+        live = self.live_manifest()
+        historical_task = {**self.task("quick", historical_workflow), "cases_root": str(root)}
+        document.update(tasks=[*live["tasks"], historical_task], environment=live["environment"])
+        document["variants"][0] = live["variants"][0]
+        directory = self.authorize_live(document)
+        metadata = self.recorded_metadata(document["variants"][1])
+        unit_id = "sample-flat.B1.r1"
+        (self.bin / "claude").unlink()
+        self.recorded_result(self.import_reference(reference, metadata, unit_id), 0)
+        root.rename(root.with_name("archived-catalog"))
+
+        attempt, record = self.live_attempt(directory, unit_id)
+        key = record["attempt_key"]
+        ended = datetime.fromisoformat(record["ended_at"])
+        usage = self.scratch / "usage.json"
+        evidence = {"category": "workload", "cost_usd": "0.25", "coverage": "complete", "tokens": None,
+                    "source": "Fixture usage statements", "source_sha256": "d" * 64}
+        usage.write_bytes(self.cases.canonical_json(evidence))
+        arguments = ("attach-usage", "--experiment", str(directory), "--attempt", key, "--usage", str(usage))
+        plan_path = directory / "plan.json"
+        compatible_plan = plan_path.read_bytes()
+        self.recorded_result(self.recorded_command(*arguments), 0)
+        self.recorded_result(self.evaluate_attempt_command(
+            directory, key, "--verdict", "accepted", at=(ended + timedelta(seconds=1)).isoformat(),
+        ), 0)
+        self.assertEqual(self.experiment_json(attempt, "attempt.json")["usage"]["cost_usd"], "0.25")
+        self.assertEqual([event["event"] for event in self.live_lines(directory / "ledger.jsonl")],
+                         ["reserved", "finished", "usage-attached", "evaluation-recorded"])
+        self.assertEqual(plan_path.read_bytes(), compatible_plan)
+
+        plan = self.experiment_json(directory, "plan.json")
+        active, _, retired, _ = plan["units"]
+        self.assertIsNone(retired["argv"])
+        retired["argv"] = [*active["argv"]]
+        retired["argv"][1] = historical_prompt
+        plan_path.write_bytes(self.cases.canonical_json(plan))
+        self.assertEqual(read_unit_outcome(directory, unit_id), ("independently-accepted", None))
+        _, report, _ = self.report_artifacts(directory)
+        self.assertEqual(report["experiment_id"], document["experiment_id"])
+        usage.write_bytes(self.cases.canonical_json({**evidence, "cost_usd": "0.75"}))
+        later = (ended + timedelta(seconds=2)).isoformat()
+        operations = (
+            ("attach-usage", lambda: self.recorded_command(*arguments)),
+            ("evaluate", lambda: self.evaluate_attempt_command(directory, key, "--verdict", "rejected", at=later)),
+        )
+
+        approval = directory / "approval.json"
+        approved = approval.read_bytes()
+        approval.write_bytes(approved + b"\n")
+        for name, update in operations:
+            with self.subTest(operation=name, approval="mismatch"):
+                before = self.experiment_snapshot(directory)
+                self.recorded_result(update(), 2, "invalid-experiment")
+                self.assertEqual(self.experiment_snapshot(directory), before)
+        approval.write_bytes(approved)
+
+        for repeat in range(2):
+            for name, update in operations:
+                with self.subTest(operation=name, repeat=repeat):
+                    before = self.experiment_snapshot(directory)
+                    result = update()
+                    after = self.experiment_snapshot(directory)
+                    changed = sorted(path.as_posix() for path in before.keys() | after.keys()
+                                     if before.get(path) != after.get(path))
+                    reason = self.cases.loads_json(result.stdout).get("reason")
+                    self.assertEqual((result.returncode, reason, changed), (2, "retired-plan", []),
+                                     result.stdout + result.stderr)
+        self.assertEqual(self.live_calls(), [])
+
+    @requires_pytest
     def test_live_attempt_launches_exact_argv_with_private_seed_and_allowlisted_environment(self) -> None:
         self.live_checkout()
         self.environment.update(FIXTURE_PASSTHROUGH="allowed-value-d3ec34", FIXTURE_DROP="dropped-value-90a5ef",
