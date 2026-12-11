@@ -133,9 +133,73 @@ T-04 | Remove the retired workflow from active instructions | atomic-tests: gree
   branch: refactor/retire-legacy-pipeline-skill
   base_branch: fix/preserve-standalone-recovery
   base_commit: 86d5c74bd275aeb5f949b61cf63237fe44dbe9ad
-  commits: 060750bc7d193dcd6e4543e9261ea4887c21bdff, 02fbc5a1943a9905a6cb18b92691cca3ad0a047f, 1c89ee3f6e289b61d0763ddbb25cc3d6db893779
+  commits: 060750bc7d193dcd6e4543e9261ea4887c21bdff, 02fbc5a1943a9905a6cb18b92691cca3ad0a047f, 1c89ee3f6e289b61d0763ddbb25cc3d6db893779, 7a4e6b5a44defc36fd2e94060c0465af30e45872
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/303
+
+T-05-fix-retired-skill-path-spelling | Protect case-distinct legacy skill paths | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independently verified exact spelling and held-directory identity before removal
+  target_files: scripts/deploy-skills.py, scripts/check-deploy-skills.py
+  blocker: none
+  notes: tdd: integration, three initial tests observed six intended failures and one corrective race test reproduced deletion after directory replacement. Production and supplemental correction independently passed. The full deployment checker passed 81/81. The selected-source fixture copies required retirement metadata without modifying original test assertions.
+  branch: fix/protect-retired-skill-path-spelling
+  base_branch: refactor/retire-legacy-pipeline-skill
+  base_commit: 7a4e6b5a44defc36fd2e94060c0465af30e45872
+  commits: 9180268a85d86cc85689742706ebd38532e278bd, 6081b50acfbff089646e68ac12a67e1c01e7cbed, dd424ff75cba42ff928de3e8581977cbbc58b9f8, dfc927e93ac7f016825235ad4052ba8895ba3c85
   pr: none
+
+T-06-fix-historical-golden-attempts | Protect historical golden experiment writes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files:
+  blocker: none
+  notes: none
+
+T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files:
+  blocker: none
+  notes: none
 
 ## Execution Report
 
 All four leaves passed independent review with their failing test commits preserved. The full validator and staged export passed on the committed product source. Proposal application was not needed.
+
+## Code Review
+
+### Findings
+
+1. Exact path ownership and diagnostics during retired skill cleanup
+2. Historical experiment updates bypassing the retired-plan guard
+3. Retained verification fixtures omit retirement dependencies and expect the retired source
+
+### Summary
+
+Independent task-level review found required repairs before promotion. Retirement must preserve case-distinct objects even when a manifest path aliases their bytes and report preserved link targets. Old incompatible experiments must refuse writes to existing attempts and their ledger from evaluation and usage attachment. The complete Linux run identified exact test-input gaps and a stale architecture inventory.
+
+## Issue List
+
+### Approved
+
+1. Exact path ownership and diagnostics during retired skill cleanup
+    Reason: Automatically approved as critical under stack validation. Preserve exact registered spelling and report the observed foreign link target.
+2. Historical experiment updates bypassing the retired-plan guard
+    Reason: Automatically approved as important under stack validation. Refuse writes into historical attempt evidence and the experiment ledger while keeping offline readers and derived reports supported.
+3. Retained verification fixtures omit retirement dependencies and expect the retired source
+    Reason: Automatically approved as important. Existing method identities and meaningful assertions stay covered.
+
+### Deferred
+
+None
+
+## Fix-Tasks
+
+fixes-created: complete
+fixes-count: 3
+Created: T-05-fix-retired-skill-path-spelling, T-06-fix-historical-golden-attempts, T-07-fix-retirement-verification-fixtures
+
+### Fix Classification
+
+| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
+|---|---|---|---|---|---|---|---|
+| #1 Exact path ownership and diagnostics during retired skill cleanup | critical | pass | pass | fail | pass | dedicated | T-05-fix-retired-skill-path-spelling |
+| #2 Historical experiment updates bypassing the retired-plan guard | important | pass | pass | fail | pass | dedicated | T-06-fix-historical-golden-attempts |
+| #3 Retained verification fixtures omit retirement dependencies and expect the retired source | important | fail | pass | pass | pass | dedicated | T-07-fix-retirement-verification-fixtures |
