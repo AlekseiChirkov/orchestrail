@@ -149,13 +149,13 @@ T-03 | Hook verification of stack-merge leases | atomic-tests: green | atomic-ex
          verification: review T-03 check none — unavailable
          validation: clean clone of feat/hook-stack-merge-leases at 9f1e3a57 — validate-contracts.sh 925 passed, 0 failed, 2 skipped, exit 0
 
-T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   branch: feat/stack-merge-policy-records
   base_branch: feat/hook-stack-merge-leases
   base_commit: 045cf17deb2c4ea9d590d1ef8c1e44f57983015d
   commits: 91e5e9ca477445128626f9db6bbcf1e9f0b7a667, a8fa18eac6b10e4f8291a34bdd7cf5a403e29791, a4503bf0de32adad651f3b32021d477a386dbaa8, c347fd9536fefd78c2013e43b62a4e78c2c40e61, a71cd5597a2383c6ab03487bf0b631f0280dd2c3, 0cb79b2e8275d08f30b003e5ef11ce9ef1e67139
   pr:
-  last_action: pae-finalize done — policy section, helper header and architecture paragraph document stack-merge heads; migration map records the changed lines; coverage baseline regenerated at a71cd559 (27/27 units, 0 violations)
+  last_action: atomic validation complete — DONE at 1f5e3bcb: AC-17, AC-18 and the AC-16 baseline contribution met; safety suite 28 OK; baseline keeps every previous identity
   target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
   blocker: none
   notes: context-packet: implementer sha256:bf46266875f9ddba15b204a09ed1ab291a799ec033ffa55928a5e808991c6ba0
@@ -171,6 +171,14 @@ T-04 | Stack-merge policy, decision record and baseline | atomic-tests: green | 
          baseline: run 3 in a systemd container with delegated cpu controller, a4503bf0 plus the two proposed migration-map edits uncommitted: 27/27 units pass, 1955 s, 0 coverage violations against the committed baseline, no relaxed condition; --write-baseline refused only for the dirty tree
          baseline: final run in the systemd container at a71cd559 (clean clone): 27/27 units pass, 2085.1 s sequential, coverage 0 violations; --write-baseline --previous exit 0; --compare-coverage of the new baseline and of the previous baseline against the report both exit 0 with no relaxed condition; new baseline revision a71cd559, units 27, runtime 3243 → 3296 (+53, none lost), static 4182 → 4217 (+35, none lost), validator groups 37, approved changes unchanged; baseline_history_violations empty; sha256 a05019721c7b078f3e698b91123cf01074d815b141d8730d719ad1fc0b80ff60
          architecture: applied — finalization paragraph of .ai/memory/architecture.md names stack-merge heads and ADR-0045 (committed a4503bf0); no new module or interface
+         validation: DONE — TDD audit clean: scripts/check-finalization-safety.py byte-identical between a8fa18ea and HEAD (git diff --exit-code); RED reproduced on a git archive of a8fa18ea: 1 FAIL `'stack-merge' not found` in the policy section; GREEN check-finalization-safety 28 OK (121.1 s, physical TMPDIR)
+         validation: text — policy section has stack-merge and original tips; phase-finalize.py docstring has stack_merge_heads, stack-merge head and the six phrases with literal <full sha>, in the order and wording of stack_merge_head; remote-first then pr_receipts order, pre-review without the field, hook 4 + N reads only for the matched planned remote deletion with same-repository candidates, recovery on original tips all match the code; no planning identifiers in added rules/, docstring or test lines
+         validation: AC-18 — index row 0045 and the record's Summary state it amends ADR-0025 for stack-merge heads; architecture finalization paragraph contains stack-merge and cites ADR-0045
+         validation: baseline — committed file byte-identical to the container run output (sha256 a05019721c7b…0ff60); against 045cf17d: runtime 0 missing, 0 changed, +53; static 0 missing, 0 skip increases, +35; units equal; approved_changes equal; --compare-coverage new and previous vs report exit 0; baseline_history_violations []
+         validation: migration map — lint-instructions.py clean; MigrationEvidenceContract 5 OK at HEAD, 1 FAIL at 045cf17d (missing superseded row for the -p<N> naming check), so a71cd559 repairs an existing gap
+         validation: optional — ADR-0045 Status Provisional and Verification "Not yet verified" remain for promotion at task Validation
+         verification: review T-04 check none — unavailable
+         validation: clean clone of feat/stack-merge-policy-records at 1f5e3bcb — validate-contracts.sh 925 passed, 0 failed, 2 skipped, exit 0
 
 ## Solution Design
 
@@ -258,3 +266,13 @@ None
 ### Optional
 - Add safety-suite hook decisions for stack-merge leases that fail C-1 conditions 4, 5 and 6 (merge of a non-candidate commit, unrecorded single-parent commit brought in by a chain merge, lease not an ancestor of integration.tip); today only conditions 2 and 3 are pinned at hook level and 4-6 were verified by validator probe only.
 - Drop the redundant --end-of-options from the condition 2 rev-parse read (head is already a validated full SHA) or comment that an older Git without rev-parse support fails closed.
+
+## Improvement Proposals (T-04)
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- Pin the docstring sentence that keeps expected_tip, recovery_command, recovery packs and local deletion on original tips in the policy-text test; low effect, AC-17 requires the phrase only in the policy section and the docstring already states it.
