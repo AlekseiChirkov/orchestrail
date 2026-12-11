@@ -731,7 +731,7 @@ def record_evaluation(experiment: Path, key: str, action: Document, *, source: P
         raise CaseInputError("invalid-attempt-key", "--attempt must be an attempt key from the experiment")
     _validate_record(action, _RECORD_ACTION)
     with runner.open_experiment(experiment, source=source) as directory:
-        document = runner._stored_experiment_manifest(directory)
+        document = runner._stored_experiment_manifest_for_update(directory)
         policy = EvaluationPolicy.from_manifest(document)
         events = runner.read_ledger(directory)
         finish = _attempt_finish(events, key)
