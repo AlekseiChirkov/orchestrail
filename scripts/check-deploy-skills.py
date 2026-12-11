@@ -773,6 +773,45 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertIn(f"release-modified {edited}", result.stdout.splitlines())
         self.assert_deployed(fixture)
 
+    def test_deploy_reports_preserved_retired_skill_objects(self) -> None:
+        fixture = self.fixture()
+        edited = fixture.skill("pipeline")
+        unowned = fixture.skill("phase-pipeline")
+        regular = fixture.skill("pipeline", "omega").parent
+        symbolic = fixture.skill("phase-pipeline", "omega").parent
+        fixture.write(edited, b"Locally edited skill\n")
+        fixture.write(unowned, b"Unowned legacy skill\n")
+        fixture.write(regular, b"Personal file at a skill path\n")
+        symbolic.symlink_to(unowned.parent)
+        manifest = fixture.manifest("alpha", fixture.manifest_object(edited, SKILL_BYTES, "pipeline"))
+        fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+
+        result = self.deploy(fixture)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(edited.read_bytes(), b"Locally edited skill\n")
+        self.assertEqual(unowned.read_bytes(), b"Unowned legacy skill\n")
+        self.assertEqual(regular.read_bytes(), b"Personal file at a skill path\n")
+        self.assertEqual(os.readlink(symbolic), str(unowned.parent))
+        self.assertIn(f"release-modified {edited}", result.stdout.splitlines())
+        for path in (unowned.parent, regular, symbolic):
+            with self.subTest(path=path):
+                self.assertIn(f"leftover {path} (not removed; review, then remove it manually)",
+                              result.stdout.splitlines())
+
+        # An unsafe file recorded as owned must still trigger the target guard.
+        edited.unlink()
+        edited.symlink_to(unowned)
+        fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+        before = fixture.snapshot()
+
+        refused = self.deploy(fixture)
+
+        self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+        self.assertIn("ERROR unsafe-target", refused.stderr)
+        self.assertIn(str(edited), refused.stderr)
+        self.assertEqual(fixture.snapshot(), before)
+
     def test_first_deploy_journals_global_changes_before_replacing_targets(self) -> None:
         fixture = self.fixture()
         skill = fixture.skill("current")
@@ -965,18 +1004,18 @@ class RegisteredProjectTests(unittest.TestCase):
         self.fixture = PlannerFixture(Path(temporary.name).resolve())
         self.registry = self.fixture.config / "orchestrail/projects"
 
-    def command(self, *arguments: str) -> subprocess.CompletedProcess[bytes]:
+    def command(self, *arguments: str, launcher: tuple[str, ...] = ()) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
-            [sys.executable, "-I", str(ENGINE), *arguments],
+            [sys.executable, "-I", *launcher, str(ENGINE), *arguments],
             cwd=self.fixture.root,
             env=self.fixture.environment,
             capture_output=True,
             timeout=15,
         )
 
-    def deploy(self) -> subprocess.CompletedProcess[bytes]:
+    def deploy(self, *, launcher: tuple[str, ...] = ()) -> subprocess.CompletedProcess[bytes]:
         return self.command(
-            "deploy", "--from", str(self.fixture.source), "--hook-result", HOOK_RESULT,
+            "deploy", "--from", str(self.fixture.source), "--hook-result", HOOK_RESULT, launcher=launcher,
         )
 
     def project(self, name: str) -> Path:
@@ -1163,6 +1202,97 @@ fi
         self.assert_success(retry)
         self.assertIn(f"project updated {parent} (linked 0, unlinked 0)".encode(), retry.stdout.splitlines())
         self.assertEqual(fixture.snapshot(), after)
+
+    def test_refresh_retires_only_exact_legacy_links(self) -> None:
+        fixture = self.fixture
+        self.include_links("alpha", ".alpha/skills")
+        resolved = fixture.home / "resolved skills"
+        (resolved / "pipeline").mkdir(parents=True)
+        declared = fixture.skills_dir()
+        declared.parent.mkdir()
+        declared.symlink_to(resolved)
+
+        exact_project = self.project("exact legacy links")
+        exact = exact_project / ".alpha/skills"
+        exact.mkdir(parents=True)
+        (exact / "pipeline").symlink_to(f"{declared}/pipeline/")
+        (exact / "phase-pipeline").symlink_to(resolved / "phase-pipeline")
+
+        foreign_project = self.project("foreign legacy links")
+        foreign = foreign_project / ".alpha/skills"
+        foreign.mkdir(parents=True)
+        relative_target = os.path.relpath(resolved / "pipeline", foreign)
+        (foreign / "pipeline").symlink_to(relative_target)
+        (foreign / "phase-pipeline").symlink_to(resolved / "moved")
+
+        repointed_project = self.project("repointed legacy links")
+        repointed = repointed_project / ".alpha/skills"
+        repointed.mkdir(parents=True)
+        (repointed / "pipeline").symlink_to(resolved / "current")
+        (repointed / "phase-pipeline").symlink_to(f"{declared}-foreign/phase-pipeline")
+
+        fixture.write(self.registry, b"".join(os.fsencode(root) + b"\n" for root in (
+            exact_project, foreign_project, repointed_project,
+        )))
+
+        result = self.deploy()
+
+        self.assert_success(result)
+        for name in ("pipeline", "phase-pipeline"):
+            with self.subTest(removed=name):
+                self.assertFalse((exact / name).is_symlink(), exact / name)
+        for path, target in (
+            (foreign / "pipeline", relative_target),
+            (foreign / "phase-pipeline", str(resolved / "moved")),
+            (repointed / "pipeline", str(resolved / "current")),
+            (repointed / "phase-pipeline", f"{declared}-foreign/phase-pipeline"),
+        ):
+            with self.subTest(preserved=path):
+                self.assertTrue(path.is_symlink(), path)
+                self.assertEqual(os.readlink(path), target)
+                self.assertIn(os.fsencode(path), result.stdout + result.stderr)
+        self.assertTrue((resolved / "pipeline").is_dir())
+        self.assert_link(exact / "current", resolved / "current")
+
+    def test_refresh_preserves_a_legacy_link_replaced_during_inspection(self) -> None:
+        fixture = self.fixture
+        self.include_links("alpha", ".alpha/skills")
+        project = self.project("concurrent project edit")
+        link = project / ".alpha/skills/pipeline"
+        link.parent.mkdir(parents=True)
+        target = fixture.skill("pipeline").parent
+        target.mkdir(parents=True)
+        link.symlink_to(target)
+        replacement = fixture.root / "replacement"
+        replacement.symlink_to(target)
+        replacement_info = replacement.lstat()
+        fixture.write(self.registry, os.fsencode(project) + b"\n")
+        launcher = ("-c", """
+import os
+import runpy
+import sys
+
+link, replacement, expected = sys.argv[1:4]
+sys.argv = sys.argv[4:]
+readlink = os.readlink
+
+def read_and_replace(path, **kwargs):
+    target = readlink(path, **kwargs)
+    if os.fspath(path) in {link, os.path.basename(link)} and target == expected:
+        if os.path.lexists(replacement):
+            os.replace(replacement, link)
+    return target
+
+os.readlink = read_and_replace
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", str(link), str(replacement), str(target))
+
+        result = self.deploy(launcher=launcher)
+
+        self.assert_success(result)
+        self.assertTrue(link.is_symlink(), link)
+        self.assertTrue(os.path.samestat(link.lstat(), replacement_info), link)
+        self.assertIn(os.fsencode(link), result.stdout + result.stderr)
 
     def test_deployment_skips_legacy_destinations_and_symlinked_project_parents(self) -> None:
         fixture = self.fixture
@@ -1420,6 +1550,52 @@ runpy.run_path(sys.argv[0], run_name='__main__')
             self.assertTrue(link.is_symlink())
             self.assertEqual(link.resolve(strict=True), fixture.skills_dir() / "current")
             self.assertEqual((project / ".gitignore").read_bytes(), b"*.cache\n.ai/\n")
+
+    def test_retired_skill_upgrade_preserves_companions_and_retries_cleanly(self) -> None:
+        self.initialize_deployment()
+        fixture = self.fixture
+        for harness in ("alpha", "omega"):
+            manifest_path = fixture.manifest_path(harness)
+            manifest = json.loads(manifest_path.read_bytes())
+            for name in ("pipeline", "phase-pipeline"):
+                skill = fixture.skill(name, harness)
+                fixture.write(skill, SKILL_BYTES)
+                manifest["objects"].append(fixture.manifest_object(skill, SKILL_BYTES, name))
+            manifest["objects"].sort(key=lambda item: item["path"])
+            fixture.write(manifest_path, fixture.manifest_bytes(manifest))
+        companion = fixture.skill("pipeline").with_name("notes.md")
+        fixture.write(companion, b"Personal notes\n")
+        project = self.project("active legacy consumer")
+        link = project / ".claude/skills/pipeline"
+        link.symlink_to(companion.parent)
+        self.register(project)
+        task = self.task(project, "recent task", b"## Phases\n- execution: in-progress\n")
+        before = fixture.snapshot()
+
+        frozen = self.deploy()
+
+        self.assert_deferred(frozen, (project, task))
+        self.assertEqual(fixture.snapshot(), before)
+        fixture.write(task / "state.md", b"## Phases\n- execution: complete\n")
+
+        upgraded = self.deploy()
+
+        self.assertEqual(upgraded.returncode, 0, upgraded.stdout + upgraded.stderr)
+        for harness in ("alpha", "omega"):
+            manifest = json.loads(fixture.manifest_path(harness).read_bytes())
+            self.assertEqual({item["name"] for item in manifest["objects"]}, {None, "current"})
+            self.assertEqual(fixture.skill("current", harness).read_bytes(), SKILL_BYTES)
+            for name in ("pipeline", "phase-pipeline"):
+                self.assertFalse(fixture.skill(name, harness).exists(), fixture.skill(name, harness))
+        self.assertEqual(companion.read_bytes(), b"Personal notes\n")
+        after_upgrade = fixture.snapshot()
+
+        retry = self.deploy()
+
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertNotRegex(retry.stdout, rb"(?m)^(?:adopt|create|remove|replace) ")
+        self.assertEqual(fixture.snapshot(), after_upgrade)
+        self.assertFalse(link.is_symlink(), link)
 
     def test_changed_globals_defer_for_active_consumer_with_global_links(self) -> None:
         self.initialize_deployment()
@@ -2135,6 +2311,58 @@ esac
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), self.home / "demo/commands/discovery")
         self.assertIn(os.fsencode(project) + b"\n", self.registry.read_bytes())
+
+    def test_setup_retires_exact_legacy_links_and_preserves_foreign_links(self) -> None:
+        global_links = self.home / ".claude/skills"
+        companion = global_links / "pipeline/notes.md"
+        self.write(companion, b"Personal notes\n")
+        project = self.root / "existing legacy consumer"
+        skills = project / ".claude/skills"
+        skills.mkdir(parents=True)
+        (skills / "pipeline").symlink_to(global_links / "pipeline")
+        (skills / "phase-pipeline").symlink_to(global_links / "phase-pipeline")
+        second = self.root / "existing custom consumer"
+        foreign = second / ".claude/skills"
+        foreign.mkdir(parents=True)
+        preserved = foreign / "pipeline"
+        preserved.symlink_to(global_links / "moved")
+        local = foreign / "phase-pipeline"
+        local.write_bytes(b"Local skill file\n")
+
+        exact_result = self.command("setup-new-project.sh", cwd=project)
+        foreign_result = self.command("setup-new-project.sh", cwd=second)
+
+        self.assert_setup_discovery(exact_result)
+        self.assert_setup_discovery(foreign_result)
+        for name in ("pipeline", "phase-pipeline"):
+            with self.subTest(removed=name):
+                self.assertFalse((skills / name).is_symlink(), skills / name)
+        self.assertEqual(os.readlink(preserved), str(global_links / "moved"))
+        self.assertIn(str(preserved), foreign_result.stdout + foreign_result.stderr)
+        self.assertEqual(local.read_bytes(), b"Local skill file\n")
+        self.assertEqual(companion.read_bytes(), b"Personal notes\n")
+
+    def test_fresh_setup_and_manual_helper_skip_retired_names(self) -> None:
+        global_links = self.home / ".claude/skills"
+        retained = {"current", "pipeline-notes", "phase-pipeline-guide"}
+        for name in retained | {"pipeline", "phase-pipeline"}:
+            self.write(global_links / name / "SKILL.md", SKILL_BYTES)
+
+        for command in ("setup-new-project.sh", "link-skills.sh"):
+            with self.subTest(command=command):
+                project = self.root / command
+                skills = project / ".claude/skills"
+                project.mkdir()
+                if command == "link-skills.sh":
+                    skills.mkdir(parents=True)
+
+                result = self.command(command, cwd=project)
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual({path.name for path in skills.iterdir()}, retained)
+                for name in retained:
+                    self.assertTrue((skills / name).is_symlink(), skills / name)
+                    self.assertEqual((skills / name).resolve(strict=True), global_links / name)
 
     def test_umbrella_setup_reports_legacy_and_omits_it_in_fresh_services(self) -> None:
         umbrella = self.root / "umbrella"
