@@ -63,16 +63,23 @@ note: helper `scripts/model-catalog.py --select` run per leaf on 2026-12-10 (sta
 
 ## Subtask Progress
 
-T-01 | Stack-merge pull request heads | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
   branch: feat/stack-merge-pull-request-heads
   base_branch: main
   base_commit: 573b14a6edf58d4ce09b8987291f071a2d3508ca
-  commits:
+  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33
   pr:
-  last_action: not-started
+  last_action: pae-finalize done — stack-merge rule evaluation added to the finalization helper and applied to post-merge pull request heads, with stack_merge_heads on every post-merge candidate
   target_files: scripts/finalization_evidence.py, scripts/check-finalization-workflow.py, scripts/check-phase-finalize.py
   blocker: none
-  notes:
+  notes: context-packet: implementer sha256:fbb7a424cebc34bcbd5037dc0d46914a056c915dca7ce30468dab48e5c4444ee
+         context-receipt: implementer packet sha256:fbb7a424cebc34bcbd5037dc0d46914a056c915dca7ce30468dab48e5c4444ee fresh epoch 1
+         tdd: integration — 10 tests (9 RED, 1 guard), AC coverage 9/9; all in scripts/check-finalization-workflow.py (WorkflowBehavior, beside record_verification and final_verification_receipt); suites need a physical TMPDIR on macOS
+         tdd: red digest — AC-01 → test_verified_stack_merge_heads_are_accepted_and_reported; AC-03 → test_stack_merge_head_with_unrecorded_commit_is_refused_naming_it; AC-05 → test_octopus_head_is_refused_as_not_merge_only; AC-07 → test_stack_merge_head_outside_integration_is_refused; AC-08 → test_closed_pull_request_with_stack_merge_head_is_refused; AC-09 → test_mixed_stack_reports_only_the_advanced_head; AC-14 (guard, passes) → test_pre_review_keeps_refusing_an_advanced_open_head; AC-15 → test_unverified_stack_leaves_heads_unchecked_and_reports_none; AC-19 → test_metadata_commit_without_delivery_head_is_unrecorded_for_lower_leaves, test_metadata_commit_bound_as_delivery_head_is_recorded_history
+         tdd: red output — 10 run, 9 FAIL (pr-head-mismatch where ready expected ×3: AC-01, AC-09, AC-19b; pr-head-mismatch without the C-2 phrase ×5: AC-03, AC-05, AC-07, AC-08, AC-19a; stack_merge_heads absent ×1: AC-15), 1 ok (AC-14 guard)
+         tdd: green output — frozen set 10/10 ok; full suites with physical TMPDIR: check-finalization-workflow 93 OK (652 s), check-phase-finalize 114 OK (343 s), check-finalization-safety 23 OK (74 s); test files byte-identical to the test commit 7a7a5089
+         impl: scripts/finalization_evidence.py — stack_merge_head (conditions 1–6, first-failure phrase; state=None skips condition 1 for remote tips) and merged_pr_head (wraps the unchanged check_pr_head, appends `; <phrase>`); assess sets stack_merge_heads=[] per candidate and appends pull-request entries in pr_receipts order; pre_review untouched
+         architecture: no update — architecture.md describes finalization_evidence.py only at module level (read-only Git/PR checks), which still holds; the stack-merge snapshot line is owned by the policy and baseline subtask; plan row and compression returned as deltas
 
 T-02 | Stack-merge remote tips and deletion lease | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started

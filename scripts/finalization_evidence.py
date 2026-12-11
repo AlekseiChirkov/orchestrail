@@ -1574,6 +1574,56 @@ def check_pr_head(candidate: dict, receipt: dict) -> None:
             f'{candidate["pr"]}: headRefOid {receipt["head_sha"]} differs from recorded commits/delivery_heads {candidate["original_tip"]}')
 
 
+def stack_merge_head(repo: Path, head: object, original_tip: str, other_tips: dict[str, str],
+                     integration_tip: str, state: str | None = None) -> dict | str:
+    """Decide whether an advanced head only merges recorded stack branches onto the original tip.
+
+    other_tips maps the branch of every other candidate in the same repository to its
+    original tip. Returns the accepted chain merges and brought-in branches, or the
+    failure phrase of the first unmet condition. state is given for pull request heads only.
+    """
+    if state is not None and state != 'MERGED':
+        return 'pull request is not merged'
+    if not isinstance(head, str) or not SHA.fullmatch(head) or commit(repo, head) != head:
+        return 'head object is unavailable'
+    path = [line.split() for line in git(repo, 'rev-list', '--first-parent', '--parents',
+                                         original_tip + '..' + head).splitlines()]
+    chained = all(len(row) == 3 and row[1] == below[0] for row, below in zip(path, path[1:]))
+    if not path or not chained or len(path[-1]) != 3 or path[-1][1] != original_tip:
+        return 'head is not a merge-only first-parent descendant of the recorded tip'
+    brought_in: set[str] = set()
+    for merge, first, second in path:
+        branches = {branch for branch, tip in other_tips.items()
+                    if ancestor(repo, tip, second) and not ancestor(repo, tip, first)}
+        if not branches:
+            return f'merge {merge} brings in no other recorded branch'
+        brought_in |= branches
+    unrecorded = git(repo, 'rev-list', '--topo-order', '--parents', head, '--not', original_tip,
+                     *other_tips.values()).splitlines()
+    offending = next((row.split()[0] for row in unrecorded if len(row.split()) != 3), None)
+    if offending is not None:
+        return f'unrecorded commit {offending}'
+    if not ancestor(repo, head, integration_tip):
+        return 'head is not reachable from integration'
+    return {'head_sha': head, 'chain_merges': [row[0] for row in path], 'brought_in': sorted(brought_in)}
+
+
+def merged_pr_head(repo: Path, candidate: dict, receipt: dict, other_tips: dict[str, str],
+                   integration_tip: str) -> dict | None:
+    """Check a post-merge receipt head; return its stack-merge entry when the head advanced."""
+    try:
+        check_pr_head(candidate, receipt)
+        return None
+    except Refusal as error:
+        if receipt['head_ref'] != candidate['branch']:
+            raise
+        accepted = stack_merge_head(repo, receipt['head_sha'], candidate['original_tip'], other_tips,
+                                    integration_tip, receipt['state'])
+        if isinstance(accepted, str):
+            raise Refusal(error.check, error.reason + '; ' + accepted) from None
+    return {'source': 'pull-request', 'reference': receipt['url'], **accepted}
+
+
 def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
     state = text(task / 'state.md')
     manifest(task)
@@ -1729,9 +1779,13 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
             actual_receipts = list(by_reference.values())
             candidate['pr_receipts'] = actual_receipts
             candidate['pr_receipt'] = by_reference.get(selected_pr)
+            candidate['stack_merge_heads'] = []
             if actual_receipts and validation_info['recorded_verification']:
+                other_tips = {other['branch']: other['original_tip'] for other in candidates if other is not candidate}
                 for actual in actual_receipts:
-                    check_pr_head({**candidate, 'pr': actual['url']}, actual)
+                    stack_merge = merged_pr_head(repo, {**candidate, 'pr': actual['url']}, actual, other_tips, integration_tip)
+                    if stack_merge is not None:
+                        candidate['stack_merge_heads'].append(stack_merge)
             integrated = all(ancestor(repo, sha, integration_tip) for sha in candidate['original_commits'])
             if integrated:
                 candidate['integration_method'] = 'ancestry'
