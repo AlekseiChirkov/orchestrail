@@ -2364,6 +2364,13 @@ class ContextWorkflowContractTests(unittest.TestCase):
         self.assertRegex(prelude, r"(?i)(?:only|pass).{0,50}packet path")
         self.assertIn("`contract-context → ## Receipts and expansion`", prelude)
         resume = self.between(text, "## Step 0 —", "## Step 1 —")
+        quick_recovery = (
+            "For existing quick state on a non-dry run, apply `spec-run → ## Standalone quick recovery`\n"
+            "after applicable repository preflight and before checkpoint recovery actions and run\n"
+            "logging. Continue preflight below only for an unfinished Discovery checkpoint.\n\n"
+        )
+        self.assertEqual(resume.count(quick_recovery), 1)
+        resume = resume.replace(quick_recovery, "", 1)
         additions = (
             ("On a non-dry-run manual stopped composite resume,",
              "For a single-repository, non-dry run"),
