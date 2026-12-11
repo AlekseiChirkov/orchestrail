@@ -172,6 +172,8 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delivery-handoffs", "unittest", ("{python}", "scripts/check-delivery-handoffs.py"), ()),
     ("validate-task-contract", "check", ("bash", "scripts/check-validate-task.sh"), ()),
     ("scoped-verification", "unittest", ("{python}", "-I", "scripts/check-scoped-verification.py"), ()),
+    ("codegraph-release", "unittest", ("{python}", "-I", "scripts/check-codegraph-release.py"), ()),
+    ("codegraph-release-safety", "unittest", ("{python}", "-I", "scripts/check-codegraph-release-safety.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -709,7 +711,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         definition = read_real_definition(self)
 
         starting_overrides = {unit_id: overrides for unit_id, _, _, _, overrides in STARTING_UNITS}
-        starting_overrides["scoped-verification"] = {"memory_mib": 96, "expected_seconds": 5}
+        for unit_id in ("scoped-verification", "codegraph-release", "codegraph-release-safety"):
+            starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         for unit in definition["units"]:
             if not unit.get("provisional", False):
                 continue
@@ -8747,7 +8750,8 @@ def region_map(test: unittest.TestCase) -> RegionMap:
         records = results.read_bytes().split(b"\0")
         test.assertEqual(records[-1], b"", "every results record ends with NUL")
         names = [record.split(b"\t", 1)[1].decode("utf-8") for record in records[:-1]]
-        test.assertEqual(names, baseline_group_names(), "the region runs the baseline's groups in order")
+        test.assertEqual(names, [*baseline_group_names(), "test_codegraph_navigation_acceptance"],
+                         "the region runs the baseline groups followed by the approved addition")
         programs: list[list[str]] = [[] for _ in names]
         for program, before, _, _ in fixture.runs():
             programs[int(before)].append(program)
