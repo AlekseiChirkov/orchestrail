@@ -2188,6 +2188,22 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             self.assertIn("resume", guard)
             self.assertIn("absent `flow:` means `full`", guard.lower())
 
+    def test_standalone_quick_handoff_applies_read_only_tracked_clean_check(self) -> None:
+        route = section(current("workflows/spec-run.md"), "## Standalone quick recovery")
+        preconditions = route.partition("`/execution <task-directory>`")[0]
+        self.assertRegex(preconditions, r"(?is)held tracked-clean decision.{0,120}read-only")
+        self.assertRegex(preconditions, r"(?is)otherwise.{0,70}verify.{0,60}tracked")
+        self.assertRegex(preconditions, r"(?is)staged.{0,30}unstaged.{0,100}\*\*stop\*\*")
+        self.assertRegex(preconditions, r"(?is)no phase recommendation")
+        self.assertIn("perform no stack reconciliation writes", preconditions)
+
+    def test_standalone_quick_handoff_validates_optional_finalization_marker(self) -> None:
+        route = section(current("workflows/spec-run.md"), "## Standalone quick recovery")
+        preconditions = route.partition("`/execution <task-directory>`")[0]
+        self.assertRegex(preconditions, r"(?is)`finalization:`.{0,65}(?:absent|omitted)")
+        self.assertRegex(preconditions, r"(?is)(?:present|exists).{0,90}(?:one|unique).{0,45}canonical")
+        self.assertRegex(preconditions, r"(?is)duplicat.{0,35}malform.{0,90}\*\*stop\*\*")
+
     def test_isolated_export_installation_matches_all_resolved_sources(self) -> None:
         commands = {new for _, new, *_ in COMMANDS} | {name for names in UNCHANGED_WORKFLOWS.values() for name in names}
         paths = {name: source(name, "workflows") for name in commands}
