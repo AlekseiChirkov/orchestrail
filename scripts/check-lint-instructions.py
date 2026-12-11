@@ -2697,7 +2697,7 @@ class MigrationEvidenceContract(unittest.TestCase):
         amendment = json.loads(current("tests/fixtures/validator-runtime/inventory-amendment.json"))
         rows = self.table("## Superseded checks", 5)
         task_naming = ("PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix", "REQ-TASK-NAMING")
-        audited_changes = [(key.strip("`"), requirement) for key, _, _, requirement, _ in rows] + [task_naming]
+        audited_changes = [(key.strip("`"), requirement) for key, _, _, requirement, _ in rows]
         self.assertEqual(audited_changes.count(task_naming), 1,
                          "The migration audit must account for task directory naming exactly once")
         self.assertCountEqual(audited_changes,
