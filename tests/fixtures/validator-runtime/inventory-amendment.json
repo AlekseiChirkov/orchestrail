@@ -1740,12 +1740,12 @@
             },
             {
               "path": "scripts/check-codegraph-cache.py",
-              "sha256": "39ab1c2735211312dd651d6cadf5a84d85067b367f376bc64d03bb16690ad39f",
+              "sha256": "959d866bc1441c0cd0f786090fbb5b72fe1f3ab8212435d7802f182c1c46107c",
               "provenance": "static import or dynamic target candidate"
             },
             {
               "path": "scripts/check-codegraph-navigation.py",
-              "sha256": "a530aa70451159edc65959a265d3d444f35c1f0ed54fddbb29517f4c62e2ddf2",
+              "sha256": "164c61b46a120cd2d33df97df2cedcecde4e73d2b974665f269d285e304bd496",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -1828,13 +1828,13 @@
             },
             {
               "path": "scripts/check-codegraph-navigation.py",
-              "line": 36,
+              "line": 37,
               "reason": "dynamic loading unresolved",
               "callsite_candidates": []
             },
             {
               "path": "scripts/check-codegraph-navigation.py",
-              "line": 55,
+              "line": 56,
               "reason": "dynamic loading unresolved",
               "callsite_candidates": []
             },
@@ -2014,87 +2014,107 @@
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 81,
+                "line": 82,
                 "line_sha256": "acbdb833f40d503456999a83247ba7221b8d4e16f0b94f8fa82f422666d36291"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 82,
+                "line": 83,
                 "line_sha256": "775d9efa3a79fe6f912fcfbc6453f1f07f2eb9bd7df0b418d862cd02e66384b8"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 112,
+                "line": 111,
+                "line_sha256": "1b3b628f96fc9ebbbca232e99934300c6f96637202b2e45cf47ad66820009192"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 115,
+                "line_sha256": "13753e5678289e3dcdeb82be9246ad583cc53636868aeef0567c774da66545d9"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 121,
                 "line_sha256": "67788fa9a4ec69c6edac126aa00f363e0c12c7047bb2d4b7fe31a5d789dd56cf"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 150,
+                "line": 159,
                 "line_sha256": "c58a6dce3fbe89a0f754af4f0b5e87cab7e1a1d2ebf3a6c9996c2e03ab43a71c"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 151,
+                "line": 160,
                 "line_sha256": "55c8b8105425e19031da85a657a21b76aac85073317c6ff0a5d1434b4df4008e"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 153,
+                "line": 162,
                 "line_sha256": "6f92253829306e47bace74ff3bb957723e72ae05f01f94f922dc7be28e77b871"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 163,
+                "line": 172,
                 "line_sha256": "ce3d10f9ba33d0c147824f80079125d90546c679b098ae9353c6df6ff7fa4a0c"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 168,
+                "line": 177,
                 "line_sha256": "20e5695a83ad96a502a4196934d7409e5e6ec675aeb61dac6ecaa2db854d7f4e"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 271,
+                "line": 280,
                 "line_sha256": "c032db74a78de298aac915e15566d3e9c08238ab4001e59e38ec1f852c1fa396"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 273,
+                "line": 282,
                 "line_sha256": "b2445355d1977c3e5d3f815c1c44607c89dd40e6cdeed03c165df69628336998"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 302,
+                "line": 311,
                 "line_sha256": "282f9daa58157e3add54444a9ce5d561cbfa587edead3030a3fc676fe7dedf55"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 309,
+                "line": 318,
                 "line_sha256": "d4980194e4e6fd28e65731ec5241ae7d43db97743e163246b78ae3327650ba5a"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 321,
+                "line": 330,
                 "line_sha256": "83e2e4c55cf2c641eaed4950652c8d45eb814c93c5e05b0389a26be1f7dab99d"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 327,
+                "line": 336,
                 "line_sha256": "3d7c9c178b471476b4b17a1f7a54fd224757b6227ab5d0d17e74770f2ec89c7a"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 354,
+                "line": 376,
+                "line_sha256": "0a0451073baa1530d2c83d44248cae17e65535ee1a5d26852a3ba1452c1371a7"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 392,
+                "line_sha256": "282f9daa58157e3add54444a9ce5d561cbfa587edead3030a3fc676fe7dedf55"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 416,
                 "line_sha256": "e337d17d1bb8141e00a2445fef56229856c4718c2b902531c2122306b12a6c7d"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 356,
+                "line": 418,
                 "line_sha256": "510b3aa7e33727613df69aa25191cfcd35db97a74e99b13b8f0c6a3a2df2722c"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 362,
+                "line": 424,
                 "line_sha256": "25ea56b4b86843fcf133d526a30c6b58b66f120967c209ce26e063e09e09f4f4"
               },
               {
@@ -2323,6 +2343,21 @@
                 "line_sha256": "b3f35ce7143865f47340e73dcf321fde8e03c68e8e4250633097ab0a5c4daaa3"
               },
               {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 110,
+                "line_sha256": "fe9523a6744434b1f258bab3eaa80e14b6f9382deeb16e464f80cabf32dbbcc2"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 371,
+                "line_sha256": "4d38633b5722c808898c4230101981c5ce913005c8531a4eb40756b38ecc5795"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 373,
+                "line_sha256": "a827b55ac9b768b3876602f4e82afdf1a1c3b2451b158f0fbd9ceaa63e15e154"
+              },
+              {
                 "path": "scripts/delivery_state.py",
                 "line": 435,
                 "line_sha256": "50531fea4538476dbe1ac3108d33a4712a50cf66df8f94e2a417da42e2c9e6d9"
@@ -2366,7 +2401,7 @@
             "ports": [
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 49,
+                "line": 50,
                 "line_sha256": "73c1a21a3f60aaff50b0879a12e9b982b46b6382aab28d1ddee4dd2422b28d12"
               },
               {
@@ -2457,39 +2492,49 @@
                 "line_sha256": "baa3a14c95a3a8ab2f808abb7a6053ea8c268a66443d74c25fc72472e514c046"
               },
               {
+                "path": "scripts/check-codegraph-cache.py",
+                "line": 305,
+                "line_sha256": "0ffddcc8dcd9e34e854e89c45bc15f292350a568e617723983589f1d90673e20"
+              },
+              {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 73,
+                "line": 74,
                 "line_sha256": "371db296926412750e789805387450ba7f07396522666a41b81b0d6216601cda"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 149,
+                "line": 158,
                 "line_sha256": "1a48e601aa883a5bda11ad8000f0bd24c19cdfed53dad7268d2588ed71035b2a"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 151,
+                "line": 160,
                 "line_sha256": "55c8b8105425e19031da85a657a21b76aac85073317c6ff0a5d1434b4df4008e"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 156,
+                "line": 165,
                 "line_sha256": "0023ab22157d6f682d5653e096be8962e30514b73f2cb170271234ce8a6f7166"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 157,
+                "line": 166,
                 "line_sha256": "2cc65548b1a81ce41c4f55c107e1aa89ecc9a5c1c7f8a9dcf9bcc0741f60b9fc"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 158,
+                "line": 167,
                 "line_sha256": "518c4d52317f255503a5f6c43fda89d5451f20b91d449ede74f2b7808b225e27"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 160,
+                "line": 169,
                 "line_sha256": "be56968a091587a5b2c7ae202b1ea0c654af9128bd6bcb8f3ee961fde9a79b39"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 360,
+                "line_sha256": "e557a5bf0cb226a35e16d2027d6fd2bec9840db7476d0ab520a420f4cf5c75c9"
               },
               {
                 "path": "scripts/check-codegraph-scope.py",
@@ -2639,44 +2684,69 @@
                 "line_sha256": "9c4770b51de61db3611618b33f0af57a3c5ee013460ef4bffeed6bac81e8509b"
               },
               {
-                "path": "scripts/check-codegraph-navigation.py",
-                "line": 80,
-                "line_sha256": "1869369c89152a0d2fa919bec2957c03d33d3404b777e8b5a2ea02fe1c35e4f5"
+                "path": "scripts/check-codegraph-cache.py",
+                "line": 305,
+                "line_sha256": "0ffddcc8dcd9e34e854e89c45bc15f292350a568e617723983589f1d90673e20"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 163,
+                "line": 81,
+                "line_sha256": "da8998dfda548f048459eeeb06b2128c026cab53390f26fe64296b92c987eeb6"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 112,
+                "line_sha256": "8c138c63afc4c35f5163e8d8a702a984bcf9c4d6538191c1974dc7e69c5ed878"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 113,
+                "line_sha256": "d8a76e7488cc7ea7d2bde8ab6870c2594adc7b6375c540be94a5b05b437888bb"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 114,
+                "line_sha256": "e0fceec52938123caad0ba1e343f9207ce82fa3e9f30bddb1ed807d53da8bd19"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 172,
                 "line_sha256": "ce3d10f9ba33d0c147824f80079125d90546c679b098ae9353c6df6ff7fa4a0c"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 177,
+                "line": 186,
                 "line_sha256": "1ab582c95a9f16ad6c9c3354a1aaadd833e9a293fb4ae1872cb9db4853d55d16"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 293,
+                "line": 302,
                 "line_sha256": "93157339db8aa9d34adc67f844b7aa6626b538e5f7e39d4a6032318879280fec"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 340,
+                "line": 349,
                 "line_sha256": "3b0ece9e0b33dc15bd3f74a141bc97b9ae3ba0f40b41879f5db83f893fb8580b"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 341,
-                "line_sha256": "d169ecc6c9c5dc8fe8bc6a30f87a88c0d0ae9383187ed3f6998be5f619e98e2f"
+                "line": 350,
+                "line_sha256": "41d85a0b69581fc5e018952df58e7d6778ccb2d8ca3aa96c9488025dc2877068"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 342,
-                "line_sha256": "1b6efdc084304978d9d6ec87abebca28aed65fd3c6ade1d0c1dd3a3c30cd9336"
+                "line": 351,
+                "line_sha256": "210b5f82291e15f8c8fea99f0e00ed4aa00fcb9cff0cccddd8d7521e0b3224d8"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 347,
-                "line_sha256": "b55d8d56f69014cf253d9a49b06ed9167bcc60744a40272e4cc8da2d9b504b8d"
+                "line": 356,
+                "line_sha256": "18644b562490f378eb66a366cdd9c78b1ade7e2eb8765dc257ea47e4bfd4c502"
+              },
+              {
+                "path": "scripts/check-codegraph-navigation.py",
+                "line": 368,
+                "line_sha256": "fc333ebb95a4f112e8e6e3e91d9cf8f892fcdb92d7bed783d2db282aec189a74"
               },
               {
                 "path": "scripts/check-codegraph-release-safety.py",
